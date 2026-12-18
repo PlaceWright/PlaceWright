@@ -26,6 +26,7 @@ placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }
+placewright-quic = { path = "crates/quic" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -46,6 +47,14 @@ tokio = { version = "1.54", features = ["rt"] }
 # Signs and checks join tickets. Not linked by the client, which carries a ticket as bytes.
 ed25519-dalek = "3.0.0"
 getrandom = "0.4.4"
+# The QUIC transport. Not linked by the browser client, which uses the browser's own
+# WebTransport.
+quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
+ring = "0.17.14"
+time = "0.3.55"
+bytes = "1.12.2"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

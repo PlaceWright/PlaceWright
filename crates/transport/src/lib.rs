@@ -10,6 +10,9 @@
 //!
 //! The design is in `.claude/docs/core-design.md`, section "The transport".
 
+pub mod close;
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
 pub mod connection;
 pub mod control;
 pub mod frame;
