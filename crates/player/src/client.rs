@@ -13,10 +13,11 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
 use placewright_replication::{Applied, Change, Mirror, NetId, ToClient, ToServer};
-use placewright_script::{OutputSink, Runtime, User, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_roles::Ticket;
+use placewright_script::{OutputSink, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
-use placewright_transport::{Channel, Connection, MessageConnection};
+use placewright_transport::{Channel, Connection, ConnectionState, MessageConnection};
 
 use crate::simulation;
 
@@ -81,13 +82,12 @@ impl Client {
         })
     }
 
-    /// Asks the server to let the user in. The answer arrives with a later
-    /// [`receive`](Self::receive): the place, and then the local player.
-    pub fn join(&mut self, user: &User) -> Result<(), String> {
+    /// Asks the server to let in whoever the coordinator's ticket names. The answer
+    /// arrives with a later [`receive`](Self::receive): the place, and then the local
+    /// player; or, for a ticket the server refuses, the connection's close.
+    pub fn join(&mut self, ticket: &Ticket) -> Result<(), String> {
         let message = ToServer::Join {
-            name: user.name.clone(),
-            display_name: user.display_name.clone(),
-            user_id: user.user_id,
+            ticket: ticket.0.clone(),
         };
         self.connection
             .send_message(Channel::Reliable, &message)
@@ -133,10 +133,20 @@ impl Client {
         if applied {
             self.runtime.deliver();
         }
-        if self.connection.is_closed() {
-            return Err("the game server closed the connection".to_owned());
+        match self.connection.state() {
+            ConnectionState::Closed(info) if info.code == 0 => {
+                Err("the game server closed the connection".to_owned())
+            }
+            ConnectionState::Closed(info) if self.player.is_none() => Err(format!(
+                "the game server refused the join: {} (code {})",
+                info.reason, info.code
+            )),
+            ConnectionState::Closed(info) => Err(format!(
+                "the game server closed the connection: {} (code {})",
+                info.reason, info.code
+            )),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Applies a whole list of changes, and fires the signals of players and

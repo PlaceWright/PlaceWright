@@ -6,8 +6,8 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::{
-    GameId, LaunchError, Launcher, PlaceId, ServerAddress, ServerId, ServerReport, ServerSpec,
-    Unreachable, UserId,
+    GameId, LaunchError, Launcher, PlaceId, Seat, ServerAddress, ServerId, ServerReport,
+    ServerSpec, Ticket, TicketIssuer, Unreachable, UserId, UserRecord,
 };
 
 /// What becomes of a server when its last player leaves.
@@ -27,15 +27,9 @@ pub enum WhenEmpty {
 pub struct JoinRequest {
     pub game: GameId,
     pub place: PlaceId,
-    pub user: UserId,
+    /// Who is joining, as the identity role gave them.
+    pub user: UserRecord,
 }
-
-/// What lets a user into the server a join was answered with.
-///
-/// A placeholder: the coordinator does not sign it yet and a game server does not
-/// check it, so it holds no bytes that mean anything.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ticket(pub Vec<u8>);
 
 /// The server a join was given, and what the client needs to connect to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +38,23 @@ pub struct JoinAnswer {
     pub address: ServerAddress,
     pub ticket: Ticket,
 }
+
+/// A game server's word to its coordinator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ServerNotice {
+    /// A user's connection to the server has closed. The coordinator hears it as
+    /// [`Coordinator::leave`].
+    Left {
+        game: GameId,
+        server: ServerId,
+        user: UserId,
+    },
+}
+
+/// Where a game server sends its word to the coordinator, however that is reached.
+/// The wiring hands one to each server it starts.
+pub type NoticeSink = Box<dyn FnMut(&ServerNotice)>;
 
 /// One running server in the coordinator's registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,8 +127,8 @@ struct Entry {
 
 /// A coordinator that lives in the caller's process and holds its launchers
 /// directly.
-#[derive(Default)]
 pub struct InProcessCoordinator {
+    issuer: Box<dyn TicketIssuer>,
     launchers: Vec<Box<dyn Launcher>>,
     /// The most players a server of each place takes.
     places: HashMap<(GameId, PlaceId), usize>,
@@ -130,8 +141,17 @@ pub struct InProcessCoordinator {
 }
 
 impl InProcessCoordinator {
-    pub fn new() -> Self {
-        Self::default()
+    /// A coordinator that answers every join with a ticket from `issuer`.
+    pub fn new(issuer: Box<dyn TicketIssuer>) -> Self {
+        InProcessCoordinator {
+            issuer,
+            launchers: Vec::new(),
+            places: HashMap::new(),
+            when_empty: HashMap::new(),
+            registry: Vec::new(),
+            last_server: 0,
+            told: Rc::default(),
+        }
     }
 
     /// Adds a launcher that new servers can be started on.
@@ -163,11 +183,24 @@ impl InProcessCoordinator {
         self.when_empty.insert((game, place), when_empty);
     }
 
-    fn answer(entry: &Entry) -> JoinAnswer {
+    /// The answer to a join: the server, and a new ticket for the user's seat in it.
+    fn answer(
+        issuer: &mut dyn TicketIssuer,
+        record: &ServerRecord,
+        user: &UserRecord,
+    ) -> JoinAnswer {
+        let ticket = issuer.issue(&Seat {
+            game: record.game,
+            place: record.place,
+            server: record.server,
+            user: user.user,
+            name: user.name.clone(),
+            display_name: user.display_name.clone(),
+        });
         JoinAnswer {
-            server: entry.record.server,
-            address: entry.record.address.clone(),
-            ticket: Ticket::default(),
+            server: record.server,
+            address: record.address.clone(),
+            ticket,
         }
     }
 }
@@ -184,14 +217,23 @@ impl Coordinator for InProcessCoordinator {
             let record = &entry.record;
             record.game == request.game && record.place == request.place && !record.closing
         };
-        let seated = |entry: &&mut Entry| entry.record.players.contains(&request.user);
+        let user = request.user.user;
+        let seated = |entry: &&mut Entry| entry.record.players.contains(&user);
         if let Some(entry) = self.registry.iter_mut().filter(open).find(seated) {
-            return Ok(Self::answer(entry));
+            return Ok(Self::answer(
+                &mut *self.issuer,
+                &entry.record,
+                &request.user,
+            ));
         }
         let has_room = |entry: &&mut Entry| entry.record.players.len() < entry.record.max_players;
         if let Some(entry) = self.registry.iter_mut().filter(open).find(has_room) {
-            entry.record.players.push(request.user);
-            return Ok(Self::answer(entry));
+            entry.record.players.push(user);
+            return Ok(Self::answer(
+                &mut *self.issuer,
+                &entry.record,
+                &request.user,
+            ));
         }
 
         // The launcher running the fewest servers starts the new one.
@@ -207,6 +249,7 @@ impl Coordinator for InProcessCoordinator {
                 game: request.game,
                 place: request.place,
                 server,
+                ticket_key: self.issuer.key(),
             })
             .map_err(JoinError::Launch)?;
         self.last_server = server.0;
@@ -216,13 +259,13 @@ impl Coordinator for InProcessCoordinator {
                 place: request.place,
                 server,
                 address,
-                players: vec![request.user],
+                players: vec![user],
                 max_players,
                 closing: false,
             },
             launcher: index,
         };
-        let answer = Self::answer(&entry);
+        let answer = Self::answer(&mut *self.issuer, &entry.record, &request.user);
         self.registry.push(entry);
         Ok(answer)
     }
@@ -274,13 +317,22 @@ impl Coordinator for InProcessCoordinator {
 mod tests {
     use super::*;
     use crate::launcher::fake::{self, Started};
+    use crate::ticket::fake::Issuer;
+
+    fn user(id: i64) -> UserRecord {
+        UserRecord {
+            user: UserId(id),
+            name: format!("User{id}"),
+            display_name: format!("User {id}"),
+        }
+    }
 
     const GAME: GameId = GameId(7);
     const PLACE: PlaceId = PlaceId(1);
 
     fn coordinator(max_players: usize) -> (InProcessCoordinator, Started) {
         let (launcher, started) = fake::launcher();
-        let mut coordinator = InProcessCoordinator::new();
+        let mut coordinator = InProcessCoordinator::new(Box::new(Issuer));
         coordinator.add_launcher(Box::new(launcher));
         coordinator.add_place(GAME, PLACE, max_players);
         (coordinator, started)
@@ -290,7 +342,7 @@ mod tests {
         let request = JoinRequest {
             game: GAME,
             place: PLACE,
-            user: UserId(user),
+            user: self::user(user),
         };
         coordinator.join(&request).unwrap()
     }
@@ -304,7 +356,10 @@ mod tests {
         assert_eq!(first.address, ServerAddress("fake:1".to_owned()));
 
         let second = join(&mut coordinator, 2);
-        assert_eq!(second, first);
+        assert_eq!(
+            (&second.server, &second.address),
+            (&first.server, &first.address)
+        );
         assert_eq!(started.specs().len(), 1);
 
         let third = join(&mut coordinator, 3);
@@ -315,6 +370,28 @@ mod tests {
         assert_eq!(servers.len(), 2);
         assert_eq!(servers[0].players, [UserId(1), UserId(2)]);
         assert_eq!(servers[1].players, [UserId(3)]);
+    }
+
+    #[test]
+    fn every_answer_carries_a_ticket_for_that_user_and_the_server_gets_the_key() {
+        let (mut coordinator, started) = coordinator(2);
+        let first = join(&mut coordinator, 1);
+        let second = join(&mut coordinator, 2);
+        assert_eq!(first.ticket, Issuer.issue(&seat(first.server, 1)));
+        assert_eq!(second.ticket, Issuer.issue(&seat(first.server, 2)));
+        assert_eq!(started.specs()[0].ticket_key, Issuer.key());
+    }
+
+    fn seat(server: ServerId, id: i64) -> Seat {
+        let user = user(id);
+        Seat {
+            game: GAME,
+            place: PLACE,
+            server,
+            user: user.user,
+            name: user.name,
+            display_name: user.display_name,
+        }
     }
 
     #[test]
@@ -332,7 +409,7 @@ mod tests {
         let request = JoinRequest {
             game: GameId(8),
             place: PLACE,
-            user: UserId(1),
+            user: user(1),
         };
         assert_eq!(coordinator.join(&request), Err(JoinError::UnknownPlace));
         assert!(started.specs().is_empty());
@@ -346,7 +423,7 @@ mod tests {
         let request = JoinRequest {
             game: GameId(8),
             place: PLACE,
-            user: UserId(2),
+            user: user(2),
         };
         let theirs = coordinator.join(&request).unwrap();
         assert_ne!(mine.server, theirs.server);
@@ -415,13 +492,13 @@ mod tests {
                 Err(Unreachable)
             }
         }
-        let mut coordinator = InProcessCoordinator::new();
+        let mut coordinator = InProcessCoordinator::new(Box::new(Issuer));
         coordinator.add_launcher(Box::new(Dead));
         coordinator.add_place(GAME, PLACE, 2);
         let request = JoinRequest {
             game: GAME,
             place: PLACE,
-            user: UserId(1),
+            user: user(1),
         };
         coordinator.join(&request).unwrap();
         assert_eq!(coordinator.servers(GAME).len(), 1);
@@ -464,12 +541,12 @@ mod tests {
 
     #[test]
     fn a_join_fails_when_no_server_can_be_started() {
-        let mut coordinator = InProcessCoordinator::new();
+        let mut coordinator = InProcessCoordinator::new(Box::new(Issuer));
         coordinator.add_place(GAME, PLACE, 2);
         let request = JoinRequest {
             game: GAME,
             place: PLACE,
-            user: UserId(1),
+            user: user(1),
         };
         assert_eq!(coordinator.join(&request), Err(JoinError::NoLauncher));
         coordinator.add_launcher(Box::new(crate::InProcessLauncher::new(|_| {
@@ -488,7 +565,7 @@ mod tests {
     fn a_new_server_goes_to_the_launcher_running_fewest() {
         let (first, started_first) = fake::launcher();
         let (second, started_second) = fake::launcher();
-        let mut coordinator = InProcessCoordinator::new();
+        let mut coordinator = InProcessCoordinator::new(Box::new(Issuer));
         coordinator.add_launcher(Box::new(first));
         coordinator.add_launcher(Box::new(second));
         coordinator.add_place(GAME, PLACE, 1);
