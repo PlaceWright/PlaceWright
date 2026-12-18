@@ -26,5 +26,5 @@ pub use animator::{Animator, Track, TrackEvent, TrackId, DEFAULT_FADE};
 pub use clip::{Clip, Easing, Key, Marker, Priority};
 pub use joints::{apply_pose, assemble, assemble_under};
 pub use pose::JointPose;
-pub use rig::{Rig, RigImage, RigJoint, RigPart, RigShape, RigWeld};
+pub use rig::{Rig, RigImage, RigJoint, RigPart, RigShape};
 pub use text::ParseError;

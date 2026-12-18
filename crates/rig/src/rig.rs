@@ -7,9 +7,8 @@
 //! name DefaultRig
 //! hip-height 2
 //! root HumanoidRootPart
-//! part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>] [shape head | bevel] [in <Accessory>]
+//! part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>] [shape head | bevel]
 //! joint <Name> <parent part> <child part> at <x y z>
-//! weld <Name> <parent part> <child part>
 //! image <Name> <part> <face> <content name>
 //! ```
 //!
@@ -20,11 +19,8 @@
 //! pose.
 //!
 //! `shape head` draws a part as a head, rounded, instead of a box, and `shape bevel`
-//! as a box with bevelled edges. `in` puts a part
-//! inside an `Accessory` of that name instead of the model itself. A `weld` holds a
-//! part to another rigidly, where the rest pose has it; no animation moves it. An
-//! `image` is a `Decal` on one face of a part: `Right`, `Top`, `Back`, `Left`,
-//! `Bottom` or `Front`.
+//! as a box with bevelled edges. An `image` is a `Decal` on one face of a part:
+//! `Right`, `Top`, `Back`, `Left`, `Bottom` or `Front`.
 
 use std::collections::BTreeSet;
 
@@ -48,8 +44,6 @@ pub struct RigPart {
     pub transparency: f32,
     /// What it is drawn as.
     pub shape: RigShape,
-    /// The name of the `Accessory` it is inside, if it is not the model's own.
-    pub accessory: Option<String>,
 }
 
 /// What a part of a rig is drawn as. Any but a block is a `SpecialMesh` in the part.
@@ -73,18 +67,6 @@ impl RigShape {
             RigShape::Bevel => Some("Torso"),
         }
     }
-}
-
-/// One weld of a rig: a part held rigidly to another. It becomes a `Weld` inside the
-/// child part.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RigWeld {
-    /// The weld's `Name`.
-    pub name: String,
-    /// The name of the part it hangs from: `Part0`.
-    pub parent: String,
-    /// The name of the part it holds: `Part1`.
-    pub child: String,
 }
 
 /// One image of a rig. It becomes a `Decal` inside its part.
@@ -127,8 +109,6 @@ pub struct Rig {
     pub parts: Vec<RigPart>,
     /// The joints, in file order. A parent's joint comes before its children's.
     pub joints: Vec<RigJoint>,
-    /// The welds, in file order.
-    pub welds: Vec<RigWeld>,
     /// The images, in file order.
     pub images: Vec<RigImage>,
 }
@@ -155,7 +135,6 @@ impl Rig {
             root: String::new(),
             parts: Vec::new(),
             joints: Vec::new(),
-            welds: Vec::new(),
             images: Vec::new(),
         };
         for mut words in lines {
@@ -176,7 +155,6 @@ impl Rig {
                         color: [0.64; 3],
                         transparency: 0.0,
                         shape: RigShape::Block,
-                        accessory: None,
                     };
                     while let Some(key) = words.peek() {
                         words.word("a key")?;
@@ -195,7 +173,6 @@ impl Rig {
                                 "block" => part.shape = RigShape::Block,
                                 other => return error(line, format!("unknown shape `{other}`")),
                             },
-                            "in" => part.accessory = Some(words.word("a name")?.to_owned()),
                             other => return error(line, format!("unknown key `{other}`")),
                         }
                     }
@@ -216,11 +193,6 @@ impl Rig {
                         pivot: narrow(words.vector("a position")?),
                     });
                 }
-                "weld" => rig.welds.push(RigWeld {
-                    name: words.word("a weld name")?.to_owned(),
-                    parent: words.word("the parent part")?.to_owned(),
-                    child: words.word("the child part")?.to_owned(),
-                }),
                 "image" => {
                     let name = words.word("an image name")?.to_owned();
                     let part = words.word("a part name")?.to_owned();
@@ -244,34 +216,29 @@ impl Rig {
         Ok(rig)
     }
 
-    /// Checks that the joints and then the welds make one tree that reaches every
-    /// part from the root, and that every image is on a part.
+    /// Checks that the joints make one tree that reaches every part from the root,
+    /// and that every image is on a part.
     fn check(&self) -> Result<(), ParseError> {
         if self.part(&self.root).is_none() {
             return error(0, format!("the root part `{}` is not a part", self.root));
         }
         let mut reached: BTreeSet<&str> = BTreeSet::from([self.root.as_str()]);
-        let joints = self
-            .joints
-            .iter()
-            .map(|joint| ("joint", &joint.name, &joint.parent, &joint.child));
-        let welds = self
-            .welds
-            .iter()
-            .map(|weld| ("weld", &weld.name, &weld.parent, &weld.child));
-        for (kind, name, parent, child) in joints.chain(welds) {
-            for part in [parent, child] {
-                if self.part(part).is_none() {
-                    return error(0, format!("{kind} `{name}` names no part `{part}`"));
+        for joint in &self.joints {
+            for name in [&joint.parent, &joint.child] {
+                if self.part(name).is_none() {
+                    let message = format!("joint `{}` names no part `{name}`", joint.name);
+                    return error(0, message);
                 }
             }
-            if !reached.contains(parent.as_str()) {
-                let message =
-                    format!("{kind} `{name}` comes before the joint that holds `{parent}`");
+            if !reached.contains(joint.parent.as_str()) {
+                let message = format!(
+                    "joint `{}` comes before the joint that holds `{}`",
+                    joint.name, joint.parent
+                );
                 return error(0, message);
             }
-            if !reached.insert(child) {
-                return error(0, format!("part `{child}` is held twice"));
+            if !reached.insert(&joint.child) {
+                return error(0, format!("part `{}` is held twice", joint.child));
             }
         }
         for image in &self.images {
@@ -329,13 +296,12 @@ impl Rig {
     ///
     /// The model holds a `Humanoid` with the rig's `HipHeight` and an `Animator`, and
     /// one `Part` of smooth plastic for each part, in the rest pose with the soles on
-    /// Y = 0. Each joint is a `Motor6D` and each weld a `Weld` inside its child part,
-    /// and each image a `Decal` inside its part. A part drawn as a head or with
-    /// bevelled edges holds a `SpecialMesh` whose `MeshType` is `Head` or `Torso`. A
-    /// part of an accessory is inside an
-    /// `Accessory` of that name. The root part is the model's `PrimaryPart`. No part
-    /// collides and every part but the root is massless: the character's body in the
-    /// physics world is the character controller's, not the rig's.
+    /// Y = 0. Each joint is a `Motor6D` inside its child part, and each image a `Decal`
+    /// inside its part. A part drawn as a head or with bevelled edges holds a
+    /// `SpecialMesh` whose `MeshType` is `Head` or `Torso`. The root part is the
+    /// model's `PrimaryPart`. No part collides and every part but the root is
+    /// massless: the character's body in the physics world is the character
+    /// controller's, not the rig's.
     pub fn build(&self, model: &mut DataModel) -> Result<InstanceId, Error> {
         let character = model.create("Model")?;
         model.set(character, "Name", Value::string(self.name.as_str()))?;
@@ -394,21 +360,6 @@ impl Rig {
             model.set(id, "Part1", named(&joint.child))?;
             model.set_parent(id, Some(child))?;
         }
-        for weld in &self.welds {
-            let Value::Instance(Some(child)) = named(&weld.child) else {
-                continue;
-            };
-            let (from, to) = (self.part(&weld.parent), self.part(&weld.child));
-            let from = from.map(|part| part.position).unwrap_or_default();
-            let to = to.map(|part| part.position).unwrap_or_default();
-            let id = model.create("Weld")?;
-            model.set(id, "Name", Value::string(weld.name.as_str()))?;
-            let c0 = CFrame::from_position(minus(to, from));
-            model.set(id, "C0", Value::CFrame(c0))?;
-            model.set(id, "Part0", named(&weld.parent))?;
-            model.set(id, "Part1", named(&weld.child))?;
-            model.set_parent(id, Some(child))?;
-        }
         for image in &self.images {
             let Value::Instance(Some(part)) = named(&image.part) else {
                 continue;
@@ -422,27 +373,9 @@ impl Rig {
             model.set(id, "TextureContent", content)?;
             model.set_parent(id, Some(part))?;
         }
-        // The root first, then the rest in file order, then the accessories, then the
-        // Humanoid.
-        let mut accessories: Vec<(&str, InstanceId)> = Vec::new();
-        for (part, id) in self.parts.iter().zip(&parts) {
-            let Some(name) = part.accessory.as_deref() else {
-                model.set_parent(*id, Some(character))?;
-                continue;
-            };
-            let inside = match accessories.iter().find(|(known, _)| *known == name) {
-                Some((_, accessory)) => *accessory,
-                None => {
-                    let accessory = model.create("Accessory")?;
-                    model.set(accessory, "Name", Value::string(name))?;
-                    accessories.push((name, accessory));
-                    accessory
-                }
-            };
-            model.set_parent(*id, Some(inside))?;
-        }
-        for (_, accessory) in &accessories {
-            model.set_parent(*accessory, Some(character))?;
+        // The root first, then the rest in file order, then the Humanoid.
+        for id in &parts {
+            model.set_parent(*id, Some(character))?;
         }
         model.set_parent(humanoid, Some(character))?;
         model.set(character, "PrimaryPart", named(&self.root))?;

@@ -178,7 +178,8 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
     let character = client.find_first_child(workspace, "Ada").unwrap().unwrap();
     let named = client.get(player, "Character").unwrap();
     assert_eq!(named, Value::Instance(Some(character)));
-    assert_eq!(root_position(&client, player), Some([0.0, 4.0, 0.0]));
+    // The pad's top is at 1, the hip height is 2.191 and the root part is 2 tall.
+    assert_eq!(root_position(&client, player), Some([0.0, 4.191, 0.0]));
 
     // The client knows its player; the server has no local player.
     let players = client.service("Players").unwrap();
@@ -249,7 +250,7 @@ fn a_fall_is_judged_by_the_server_and_the_new_character_arrives() {
     let server_player = server.children(server.service("Players").unwrap()).unwrap()[0];
     let at = root_position(&pair.client.runtime.model().borrow(), player).unwrap();
     assert!(
-        (at[1] - 4.0).abs() < 0.01 && at[0] == 0.0 && at[2] == 0.0,
+        (at[1] - 4.191).abs() < 0.01 && at[0] == 0.0 && at[2] == 0.0,
         "{at:?}"
     );
     assert_eq!(root_position(&server, server_player), Some(at));

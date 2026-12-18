@@ -20,7 +20,7 @@ struct World {
 const SETUP: &str = r#"
     local rig = PlaceWrightDev.DefaultRig()
     rig.HumanoidRootPart.Anchored = true
-    rig.HumanoidRootPart.CFrame = CFrame.new(0, 3, 0)
+    rig.HumanoidRootPart.CFrame = CFrame.new(0, 3.191, 0)
     rig.Parent = workspace
     local animator = rig.Humanoid.Animator
     _G.rig, _G.animator = rig, animator

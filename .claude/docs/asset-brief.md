@@ -2,7 +2,7 @@
 
 Status: **Proposed.** Nothing here is settled until it is confirmed.
 
-This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig and four animations. All of them are made in this repo as original work: the rig and the animations written as data, the images drawn in code. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
+This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig with the images drawn on it, and four animations. All of them are made in this repo as original work: the rig and the animations written as data, the images drawn in code. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
 
 ## Section map
 
@@ -113,7 +113,7 @@ The [overview](project-overview.md#version-1-scope) asks for "PlaceWright's own 
 | Kind | What | Rule |
 |---|---|---|
 | Functional interface | Part names, joint names, the hierarchy, the root part's name | Match the public documentation exactly. Developers' animations and scripts find parts and joints by these names |
-| Art | Shape, proportions, silhouette, face, hair, clothes, colours | A blocky figure of the standard R15 build: part sizes and joint places as measured on a default R15 character in Studio, so that developers' animations pose it as they intend. A rounded head. The face, hair and clothes are our own drawings: no Roblox face, hair, clothing or logo is copied or traced |
+| Art | Shape, proportions, silhouette, face, hair, clothes, colours | A blocky figure of the standard R15 build: part sizes and joint places as measured on a default R15 character in Studio, so that developers' animations pose it as they intend. A rounded head and bevelled edges. The face and clothes are our own drawings, and it has no hair yet: no Roblox face, hair, clothing or logo is copied or traced |
 
 Whether using the standard names is acceptable is a question for the [legal review](project-overview.md#legal-review), under "How far can API compatibility go?". This brief takes no view on it.
 
@@ -167,31 +167,35 @@ For later: accessory attachments sit on named parts (for example hat and hair on
 
 ### The rig as built
 
-The rig is `assets/rigs/default.rig`: a mannequin of fifteen boxes, written by hand as text. Each part is a box because the renderer draws every part as a box.
+The rig is `assets/rigs/default.rig`: a blocky figure of fifteen parts, written by hand as text. The numbers are those measured on a default R15 character in Studio: each joint's place seen from the two parts it joins, and each part's size. A part's centre follows from the joints, so both of a joint's offsets are exact.
 
 | | |
 |---|---|
-| Height | 5 studs, standing on Y = 0, centred on the origin |
-| Width and depth | 2.9 across the hands, 1.8 across the chest, 1.1 deep at the head |
+| Height | 5.456 studs, standing on Y = 0, centred on the origin |
+| Width and depth | 3.95 across the arms, 1.94 across the chest, 1.16 deep at the head |
 | Facing | -Z, so its right side is +X: the root part's look direction is the way the character faces |
-| `HumanoidRootPart` | 2 by 2 by 1, centred at height 3, fully transparent |
-| HipHeight | 2: from the soles to the underside of `HumanoidRootPart` |
-| Rest pose | Upright and symmetrical, arms straight down and clear of the body, no part turned |
-| Colours | Tan limbs and head, a coral chest, dark blue hips, hands and feet. Our own choice |
+| `HumanoidRootPart` | 2 by 2 by 1, centred at height 3.191, fully transparent |
+| HipHeight | 2.191: from the soles to the underside of `HumanoidRootPart` |
+| Rest pose | Upright and symmetrical, arms straight down against the body, no part turned |
+| Shapes | The head is a rounded head: an upright cylinder with its rims rounded off. Every other part is a block with bevelled edges. Neighbouring parts overlap, as the measured ones do |
+| Material | Smooth plastic |
+| Colours | Light skin on the head, forearms and hands; a teal shirt on the chest and upper arms; dark slate trousers on the hips and legs; dark brown shoes. Our own choice |
+| Drawn on | A face on the front of the head; a pale band round the chest and sleeves, a neckline and cuffs; a belt with a buckle; a pale sole round each shoe. The images are listed in [core-design.md](core-design.md#the-default-characters-images) |
+| Hair | None yet |
 
 | Part | Size | Centre | Its joint turns at |
 |---|---|---|---|
-| Head | 1.15, 1.1, 1.1 | 0, 4.45, 0 | 0, 3.9, 0 |
-| UpperTorso | 1.8, 1.45, 1 | 0, 3.175, 0 | 0, 2.45, 0 |
-| LowerTorso | 1.5, 0.5, 0.9 | 0, 2.2, 0 | 0, 2.2, 0 |
-| Left and RightUpperArm | 0.5, 0.9, 0.5 | 1.2 to the side, 3.4, 0 | 1.2 to the side, 3.65, 0 |
-| Left and RightLowerArm | 0.45, 0.8, 0.45 | 1.2 to the side, 2.55, 0 | 1.2 to the side, 2.95, 0 |
-| Left and RightHand | 0.5, 0.45, 0.55 | 1.2 to the side, 1.925, 0 | 1.2 to the side, 2.15, 0 |
-| Left and RightUpperLeg | 0.7, 0.85, 0.7 | 0.45 to the side, 1.525, 0 | 0.45 to the side, 1.9, 0 |
-| Left and RightLowerLeg | 0.6, 0.8, 0.6 | 0.45 to the side, 0.7, 0 | 0.45 to the side, 1.1, 0 |
-| Left and RightFoot | 0.65, 0.3, 1 | 0.45 to the side, 0.15, -0.15 | 0.45 to the side, 0.3, 0 |
+| Head | 1.159, 1.182, 1.161 | 0, 4.865, 0 | 0, 4.289, 0 |
+| UpperTorso | 1.943, 1.698, 1.004 | 0, 3.44, 0 | 0, 2.591, 0 |
+| LowerTorso | 1.991, 0.401, 1.004 | 0, 2.391, 0 | 0, 2.191, 0 |
+| Left and RightUpperArm | 1.001, 1.242, 1.002 | 1.473 to the side, 3.619, 0 | 0.972 to the side, 4.038, 0 |
+| Left and RightLowerArm | 0.993, 1.118, 0.994 | 1.473 to the side, 2.989, 0 | 1.473 to the side, 3.264, 0 |
+| Left and RightHand | 0.984, 0.316, 1.028 | 1.473 to the side, 2.325, 0 | 1.473 to the side, 2.457, 0 |
+| Left and RightUpperLeg | 0.993, 1.363, 0.973 | 0.498 to the side, 1.72, 0 | 0.498 to the side, 2.191, 0 |
+| Left and RightLowerLeg | 0.985, 1.301, 0.965 | 0.498 to the side, 0.858, 0 | 0.498 to the side, 1.271, 0 |
+| Left and RightFoot | 0.989, 0.312, 1.001 | 0.498 to the side, 0.156, 0 | 0.498 to the side, 0.262, 0 |
 
-The left side is -X. A leg is 0.8 from hip to knee, 0.8 from knee to ankle and 0.3 from ankle to sole, so it is straight when the rig stands.
+The left side is -X. A leg is 0.92 from hip to knee, 1.009 from knee to ankle and 0.262 from ankle to sole, so it is straight when the rig stands. The forearms and shins are 0.008 narrower than measured and the feet 0.02, so that no two faces of overlapping parts lie in one plane.
 
 ## Animations
 
@@ -202,10 +206,10 @@ All four are in `assets/animations/`, authored on the default rig. They move onl
 | Idle | `idle.anim` | Yes | 3 seconds | Idle | Slow breathing and a little drift of the arms. The legs are not keyed, so the feet do not move |
 | Walk | `walk.anim` | Yes | 0.5 seconds for one cycle of two steps | Movement | Carries the body at 16 studs per second. Made by `assets/source/make_walk.rs` |
 | Jump | `jump.anim` | No | 0.3 seconds | Action | The arms are thrown up by 0.12 seconds, then the body settles into the fall's first pose |
-| Fall | `fall.anim` | Yes | 0.6 seconds | Action | Arms up and out, legs loose, the two sides trading places |
+| Fall | `fall.anim` | Yes | 0.6 seconds | Action | Arms out and a little up, clear of the head, legs loose, the two sides trading places |
 
 - **Looping.** The last keyframe equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player does not blend there either.
-- **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of 0.5 seconds covers 8 studs, 4 per step. That is longer than a 5-stud character's legs can reach, so at this scale the "walk" is a run: each foot is down for 0.15 of the cycle, 0.075 seconds and 1.2 studs, the left from 0 and the right from 0.25 seconds, and both are in the air in between. The generator places each ankle on such a path and solves the hip and knee for it. A test holds a planted foot's speed to within 5% of 16 over any 1/160 second and 1% over the stance, and its sole to within 0.02 studs of the ground.
+- **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of 0.5 seconds covers 8 studs, 4 per step. That is longer than this character's legs can reach, so at this scale the "walk" is a run: each foot is down for 0.15 of the cycle, 0.075 seconds and 1.2 studs, the left from 0 and the right from 0.25 seconds, and both are in the air in between. The generator places each ankle on such a path and solves the hip and knee for it. A test holds a planted foot's speed to within 5% of 16 over any 1/160 second and 1% over the stance, and its sole to within 0.02 studs of the ground.
 - **The authored speed is in the clip:** `authored-speed 16`. The default animation script plays the walk at `actual speed / authored speed`, so other walk speeds do not slide either.
 - **Jump timing.** With gravity 196.2 and jump height 7.2, take-off speed is about 53 studs per second, the top is reached after 0.27 seconds and the character lands after 0.54 seconds on flat ground. There is no room for a crouch before take-off: the jump starts on the key press.
 - **The jump hands over to the fall.** The jump's last pose is the fall's first. Walking off an edge goes straight to the fall.
@@ -240,7 +244,7 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 | Sky bottom | M4 slice 3 | Each of its four edges, placed against the bottom of the side image, shows no seam |
 | Sun | M4 slice 3 | On a blue background with additive blending, no square edge shows |
 | Moon | M4 slice 3 | The same test as the sun |
-| Default rig | M4 slice 8 | Made. The file holds 16 parts with the names and nesting in the table above; it stands on Y = 0 at 5 studs tall; HipHeight is in the file |
+| Default rig | M4 slice 8 | Made. The file holds 16 parts with the names and nesting in the table above; it stands on Y = 0 at 5.456 studs tall; HipHeight is in the file |
 | Idle | M4 slice 8 | Made. It loops with no jump from last keyframe to first |
 | Walk | M4 slice 8 | Made. It loops cleanly; moved at the authored speed, a planted foot stays on its spot |
 | Jump | M4 slice 8 | Made. The arms are up within 0.12 seconds and it ends on the fall's first pose |
@@ -253,14 +257,15 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 1. **Does this brief stand as the asset scope?** Recommendation: yes, after the points below.
 2. **Settled: the rig is 15 rigid parts**, one mesh per body part, joined at the standard joints. No skinning in version 1.
 3. **Settled: the sun and moon are additive.** Colour images on black, added to the sky. No transparency channel.
-4. **Proposed: HipHeight is 2 and the root part is 2 by 2 by 1.** Both come from our own rig and the size in Roblox's code sample; what Roblox's own default character uses is not in the documentation read. Recommendation: keep them. If the feel pass (M4 slice 10) needs Roblox's numbers, read the two properties from a running character in Studio as observed behaviour, and copy nothing else.
+4. **Proposed: HipHeight is 2.191 and the root part is 2 by 2 by 1.** Both are what a default R15 character measures in Studio; the hip height is what its joints add up to, against the 2.192 its `Humanoid` reports.
 5. **Proposed: the rig faces -Z.** That is the look direction of a part, so the root part's `CFrame.LookVector` is the way the character faces, as on Roblox.
 6. **Settled: the sky has painted clouds.** They are the owner's own artwork. The side image must still tile horizontally, since one image is used for all four sides, and meet the top image without a seam. Clouds must not be copied or traced from any existing sky.
 7. **Settled: there is a fall animation**, a fourth animation beside walk, jump and idle. It loops while the character is in the air and not rising.
 8. **Settled: assets live in the repo.** Exports go in `assets/`; source files and a provenance note per asset go in `assets/source/`. The repo is public, so everything there is published.
 9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states. The names are in one place, the rig file, so a change is cheap.
 10. **Proposed: the default rig's joints are `Motor6D`,** not the AnimationConstraint joints new Roblox places use. See [parts and joints](#parts-and-joints).
-11. **Is the rig's look good enough for version 1?** Its proportions, colours and the four animations are a first pass, judged from still pictures only.
+11. **Is the rig's look good enough for version 1?** Its colours, face, clothes and the four animations are a first pass, judged from still pictures only. It has no hair yet.
+12. **Proposed: a `SpecialMesh` of type `Torso` bevels a part.** The default rig's parts are bevelled that way, and its head rounded by one of type `Head`. Roblox's documentation names both types and describes neither; see [core-design.md](core-design.md#the-scene).
 
 [decal]: https://create.roblox.com/docs/reference/engine/classes/Decal
 [texture]: https://create.roblox.com/docs/reference/engine/classes/Texture

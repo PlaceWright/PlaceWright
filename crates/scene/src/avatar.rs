@@ -141,8 +141,7 @@ fn rounded(x: f32, y: f32, middle: [f32; 2], half: [f32; 2], corner: f32) -> f32
     corner - dx.max(0.0).hypot(dy.max(0.0)) - dx.max(dy).min(0.0)
 }
 
-/// The face: two round eyes under short brows and an open smile. The top third is
-/// left clear for the hair.
+/// The face: two round eyes under short brows and an open smile.
 pub fn face() -> Image {
     let mut canvas = Canvas::clear();
     for side in [-1.0, 1.0] {
@@ -246,7 +245,7 @@ mod tests {
     #[test]
     fn the_face_is_clear_but_for_its_features_and_the_same_shape_on_both_sides() {
         let face = face();
-        // The corners, the brow line's middle and the top third hold nothing.
+        // The corners, the middle of the brow line and the forehead hold nothing.
         for (x, y) in [(0, 0), (255, 255), (128, 100), (128, 40), (20, 128)] {
             assert_eq!(face.pixel(x, y)[3], 0, "{x} {y}");
         }

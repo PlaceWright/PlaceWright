@@ -294,7 +294,7 @@ fn a_part_holding_a_head_or_torso_mesh_is_drawn_as_that_shape() {
         Value::enum_item("MeshType", item.value)
     };
     let turned = CFrame::from_orientation([0.0, 90.0, 0.0]).with_position([1.0, 2.0, 3.0]);
-    let mut part = |model: &mut DataModel, mesh: Option<&str>| {
+    let part = |model: &mut DataModel, mesh: Option<&str>| {
         let part = child(model, "Part", workspace);
         model.set(part, "CFrame", Value::CFrame(turned)).unwrap();
         let size = Value::Vector3([2.0, 1.0, 1.0]);

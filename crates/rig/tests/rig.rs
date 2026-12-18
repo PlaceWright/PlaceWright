@@ -36,18 +36,10 @@ fn the_default_rig_has_the_documented_parts_and_joints() {
         let joint = rig.joint_of(child).unwrap_or_else(|| panic!("{child}"));
         assert_eq!((joint.name.as_str(), joint.parent.as_str()), (name, parent));
     }
-    // The body is the root and the fifteen parts; everything else is the hair.
-    let (hair, body): (Vec<_>, Vec<_>) = rig.parts.iter().partition(|p| p.accessory.is_some());
-    assert_eq!(body.len(), 16);
-    assert_eq!(hair.len(), 4);
-    for part in &hair {
-        assert_eq!(part.accessory.as_deref(), Some("Hair"));
-        assert_eq!(part.shape, RigShape::Head, "{} is rounded", part.name);
-        assert!(rig.welds.iter().any(|weld| weld.child == part.name));
-    }
+    assert_eq!(rig.parts.len(), 16);
     // The head is rounded, every other part of the body is bevelled, and the root is
     // a plain box nobody sees.
-    for part in &body {
+    for part in &rig.parts {
         let wanted = match part.name.as_str() {
             "HumanoidRootPart" => RigShape::Block,
             "Head" => RigShape::Head,
@@ -104,11 +96,9 @@ fn the_default_rig_has_the_stated_size() {
     let root = rig.part("HumanoidRootPart").unwrap();
     assert_eq!(root.size, [2.0, 2.0, 1.0]);
     assert_eq!(root.transparency, 1.0);
-    // It stands on Y = 0, and its head reaches 5.456 and its hair 5.66.
+    // It stands on Y = 0 and is 5.456 studs tall.
     assert!(rig.lowest().abs() < 1e-6);
-    let head = rig.part("Head").unwrap();
-    assert!((head.position[1] + head.size[1] / 2.0 - 5.456).abs() < 1e-5);
-    assert!((rig.highest() - 5.66).abs() < 1e-5);
+    assert!((rig.highest() - 5.456).abs() < 1e-5);
     // HipHeight is from the soles to the underside of the root part.
     let underside = root.position[1] - root.size[1] / 2.0;
     assert_eq!(rig.hip_height, 2.191);
@@ -178,7 +168,7 @@ fn it_builds_into_a_model_scripts_can_find_their_way_in() {
 }
 
 #[test]
-fn the_head_is_rounded_and_wears_a_face_and_hair() {
+fn the_head_is_rounded_and_wears_a_face() {
     let stage = Stage::new();
     let model = &stage.model;
     let head = stage.part("Head");
@@ -214,55 +204,6 @@ fn the_head_is_rounded_and_wears_a_face_and_hair() {
         model.get(face, "TextureContent").unwrap(),
         Value::Content(Some("placewright://avatar/face".into()))
     );
-
-    // The hair is an `Accessory` whose `Handle` is welded to the head.
-    let hair = model.find_first_child(stage.character, "Hair").unwrap();
-    let hair = hair.expect("the character has hair");
-    assert_eq!(&*model.class_name(hair).unwrap(), "Accessory");
-    let handle = model.find_first_child(hair, "Handle").unwrap().unwrap();
-    let weld = model.find_first_child(handle, "AccessoryWeld").unwrap();
-    let weld = weld.expect("the handle holds its weld");
-    assert_eq!(&*model.class_name(weld).unwrap(), "Weld");
-    assert_eq!(
-        model.get(weld, "Part0").unwrap(),
-        Value::Instance(Some(head))
-    );
-    assert_eq!(
-        model.get(weld, "Part1").unwrap(),
-        Value::Instance(Some(handle))
-    );
-    assert_eq!(model.children(hair).unwrap().len(), 4);
-}
-
-#[test]
-fn the_hair_follows_the_head_and_no_animation_moves_it() {
-    let mut stage = Stage::new();
-    let rest = |stage: &Stage, name: &str| {
-        let part = stage.rig.part(name).unwrap().position;
-        let head = stage.rig.part("Head").unwrap().position;
-        [part[0] - head[0], part[1] - head[1], part[2] - head[2]]
-    };
-    // Nod the head a quarter turn forward: the hair goes round with it.
-    let head = stage.part("Head");
-    let neck = stage.model.find_first_child(head, "Neck").unwrap().unwrap();
-    let turn = CFrame::from_euler_xyz([90.0, 0.0, 0.0]);
-    stage
-        .model
-        .set(neck, "Transform", Value::CFrame(turn))
-        .unwrap();
-    joints::assemble(&mut stage.model);
-    let head_at = stage.cframe("Head");
-    for name in ["Handle", "HairTop", "HairBack", "HairFringe"] {
-        let wanted = head_at * CFrame::from_position(rest(&stage, name));
-        let at = stage.cframe(name);
-        assert!(close(at.position, wanted.position, 1e-4), "{name}");
-        assert!(close(at.rotation[1], head_at.rotation[1], 1e-5), "{name}");
-    }
-    // A weld is no joint to pose: only the fifteen joints are.
-    assert_eq!(
-        joints::joints_under(&stage.model, stage.character).len(),
-        15
-    );
 }
 
 #[test]
@@ -275,10 +216,7 @@ fn at_rest_every_part_sits_where_the_rig_data_says() {
         stage.model.set(id, "CFrame", off).unwrap();
     }
     stage.model.take_pending();
-    assert_eq!(
-        joints::assemble(&mut stage.model),
-        stage.rig.parts.len() - 1
-    );
+    assert_eq!(joints::assemble(&mut stage.model), 15);
     for part in &stage.rig.parts {
         let at = stage.cframe(&part.name);
         assert!(close(at.position, part.position, 1e-5), "{}", part.name);
@@ -299,10 +237,7 @@ fn moving_the_root_moves_every_part_with_it() {
     let rest = CFrame::from_position(stage.rig.part("HumanoidRootPart").unwrap().position);
     let moved = CFrame::from_position([10.0, 7.0, -4.0]) * CFrame::from_euler_xyz([0.0, 90.0, 0.0]);
     stage.set_root(moved);
-    assert_eq!(
-        joints::assemble(&mut stage.model),
-        stage.rig.parts.len() - 1
-    );
+    assert_eq!(joints::assemble(&mut stage.model), 15);
     for part in &stage.rig.parts {
         let expected = moved * rest.inverse() * CFrame::from_position(part.position);
         let at = stage.cframe(&part.name);
@@ -345,13 +280,8 @@ fn a_disabled_joint_holds_nothing() {
         .set(neck, "Enabled", Value::Bool(false))
         .unwrap();
     stage.set_root(CFrame::from_position([0.0, 50.0, 0.0]));
-    // Neither the head nor the hair welded to it is placed.
     assert_eq!(joints::assemble(&mut stage.model), 14);
     assert_eq!(stage.cframe("Head").position, [0.0, 4.865, 0.0]);
-    assert_eq!(
-        stage.cframe("Handle").position,
-        stage.rig.part("Handle").unwrap().position
-    );
 }
 
 #[test]
@@ -367,11 +297,6 @@ fn a_rig_that_does_not_hold_together_is_refused() {
     assert_eq!(bad.to_string(), "line 3: a size expected");
     assert!(Rig::parse("something else").is_err());
 
-    let loose_weld = read("part A\npart B\npart C\nweld W C B\n").unwrap_err();
-    assert_eq!(
-        loose_weld.to_string(),
-        "weld `W` comes before the joint that holds `C`"
-    );
     let shape = read("part A shape ball\n").unwrap_err();
     assert_eq!(shape.to_string(), "line 3: unknown shape `ball`");
     let face = read("part A\nimage I A Side placewright://x\n").unwrap_err();
@@ -379,10 +304,7 @@ fn a_rig_that_does_not_hold_together_is_refused() {
     let nowhere = read("part A\nimage I B Front placewright://x\n").unwrap_err();
     assert_eq!(nowhere.to_string(), "image `I` names no part `B`");
 
-    let held =
-        read("part A\npart B shape head in Hat\nweld W A B\nimage I B Top placewright://x\n");
-    let held = held.unwrap();
-    assert_eq!(held.parts[1].shape, RigShape::Head);
-    assert_eq!(held.parts[1].accessory.as_deref(), Some("Hat"));
-    assert_eq!((held.welds.len(), held.images.len()), (1, 1));
+    let held = read("part A shape head\nimage I A Top placewright://x\n").unwrap();
+    assert_eq!(held.parts[0].shape, RigShape::Head);
+    assert_eq!(held.images.len(), 1);
 }

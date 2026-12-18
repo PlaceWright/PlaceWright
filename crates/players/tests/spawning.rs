@@ -245,7 +245,7 @@ fn a_starter_humanoid_replaces_the_rigs_humanoid() {
     assert_eq!(count.count(), 1);
     drop(model);
     world.steps(30);
-    assert!((world.position()[1] - 4.0).abs() < 0.01);
+    assert!((world.position()[1] - 4.191).abs() < 0.01);
 }
 
 #[test]
