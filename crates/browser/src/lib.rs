@@ -8,11 +8,17 @@
 //! from, and the frame loop, which the page holds.
 //!
 //! The client has no game server to join yet: it is connected to a loopback whose far
-//! end never speaks, so its tree holds only its own camera and the picture is the empty
-//! scene. Its Luau state runs [`GREETING`].
+//! end a game server would hold. Started with no pack, its tree holds only its own
+//! camera and the picture is the empty scene. Started with the URL of a client pack,
+//! it shows the [static scene](scene) the pack gives: the place's view, sent from the
+//! far end as a server would send it, the default rig and the images, all fetched
+//! through the pack loader over the page's [`fetch`](fetch::PageFetch). Its Luau state
+//! runs [`GREETING`].
 #![cfg(target_arch = "wasm32")]
 
 mod c_runtime;
+mod fetch;
+mod scene;
 
 use placewright_client::Client;
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
@@ -21,6 +27,8 @@ use placewright_simulation::pace::Pace;
 use placewright_transport::{Connection, Connector, Listener};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
+
+use scene::PackScene;
 
 /// What the canvas shows where there is no sky, as in the native player.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
@@ -46,8 +54,11 @@ pub struct BrowserClient {
     /// The page's clock at the last frame, in seconds.
     last_frame: Option<f64>,
     frames: u32,
-    /// The far end of the client's connection, held so that it stays open.
-    _far_end: (Box<dyn Listener>, Option<Box<dyn Connection>>),
+    /// The far end of the client's connection, held so that it stays open, and what
+    /// a static scene is sent from.
+    far_end: (Box<dyn Listener>, Option<Box<dyn Connection>>),
+    /// The static scene from a pack, if the page named one.
+    scene: Option<PackScene>,
 }
 
 /// The page's clock, in seconds: `performance.now()`, the clock `requestAnimationFrame`
@@ -70,10 +81,14 @@ fn console(level: OutputLevel, text: &str) {
 }
 
 /// Startup: makes the client and the renderer for `canvas`, and runs [`GREETING`].
+/// With `pack`, the URL of a client pack, starts fetching the static scene it gives.
 /// The one place the browser client chooses what stands behind the client's
 /// connection.
 #[wasm_bindgen]
-pub async fn start(canvas: HtmlCanvasElement) -> Result<BrowserClient, JsError> {
+pub async fn start(
+    canvas: HtmlCanvasElement,
+    pack: Option<String>,
+) -> Result<BrowserClient, JsError> {
     c_runtime::initialise();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&JsValue::from_str(&format!("placewright-browser: {info}")));
@@ -105,7 +120,8 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<BrowserClient, JsError> 
         pace: Pace::default(),
         last_frame: None,
         frames: 0,
-        _far_end: (Box::new(listener), far),
+        far_end: (Box::new(listener), far),
+        scene: pack.as_deref().map(PackScene::open),
     })
 }
 
@@ -117,6 +133,14 @@ impl BrowserClient {
         let now = now / 1000.0;
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
         let steps = self.pace.steps_due(now);
+        if let (Some(scene), Some(far)) = (self.scene.as_mut(), self.far_end.1.as_deref_mut()) {
+            for line in scene
+                .before(now, &self.client, far)
+                .map_err(|error| JsError::new(&error))?
+            {
+                web_sys::console::log_1(&JsValue::from_str(&line));
+            }
+        }
         self.client
             .frame(steps, passed)
             .map_err(|error| JsError::new(&error))?;
@@ -130,6 +154,18 @@ impl BrowserClient {
                 pointer: None,
             }
         };
+        if let Some(scene) = self.scene.as_mut() {
+            let (warnings, said) =
+                scene.images(now, &frame.blocks, &frame.lighting, &mut self.renderer);
+            for line in warnings {
+                web_sys::console::warn_1(&JsValue::from_str(&format!(
+                    "placewright-browser: {line}"
+                )));
+            }
+            for line in said {
+                web_sys::console::log_1(&JsValue::from_str(&line));
+            }
+        }
         self.renderer.render(&frame);
         self.frames += 1;
         Ok(())
@@ -144,6 +180,12 @@ impl BrowserClient {
         self.client
             .runtime
             .set_viewport_size([width as f32, height as f32]);
+    }
+
+    /// Whether the static scene from a pack is drawn whole: the place, the rig and
+    /// every image they name. False with no pack.
+    pub fn shown(&self) -> bool {
+        self.scene.as_ref().is_some_and(PackScene::complete)
     }
 
     /// How many frames have been drawn.

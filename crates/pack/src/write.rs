@@ -1,0 +1,185 @@
+//! Making a pack.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use crate::bundle::{Trailer, TRAILER_LEN};
+use crate::encoding;
+use crate::hash::Hash;
+use crate::index::{Asset, Index, Kind, Piece, Side, Sides, VERSION};
+use crate::{piece_path, INDEX_PATH};
+
+/// Gathers assets for a pack.
+#[derive(Clone, Debug, Default)]
+pub struct PackBuilder {
+    assets: BTreeMap<String, (Kind, Vec<u8>)>,
+    aliases: BTreeMap<String, String>,
+}
+
+/// Why a pack cannot be made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteError {
+    /// An alias names an id no asset has.
+    Alias { reference: String, id: String },
+    /// An id cannot be written in an index: it is empty, or holds a line break.
+    Id(String),
+}
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WriteError::Alias { reference, id } => {
+                write!(
+                    f,
+                    "`{reference}` is to stand for `{id}`, which the pack does not hold"
+                )
+            }
+            WriteError::Id(id) => write!(f, "`{id:?}` cannot be a content id"),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {}
+
+fn writable(id: &str) -> bool {
+    !id.is_empty() && !id.contains(['\n', '\r']) && !id.starts_with(' ')
+}
+
+impl PackBuilder {
+    pub fn new() -> PackBuilder {
+        PackBuilder::default()
+    }
+
+    /// Adds an asset under a content id, replacing one of the same id.
+    pub fn add(&mut self, id: &str, kind: Kind, bytes: Vec<u8>) {
+        self.assets.insert(id.to_owned(), (kind, bytes));
+    }
+
+    /// Has `reference` stand for the asset `id`.
+    pub fn alias(&mut self, reference: &str, id: &str) {
+        self.aliases.insert(reference.to_owned(), id.to_owned());
+    }
+
+    /// The pack, made for one build and the given sides. Assets of kinds those sides
+    /// do not carry are left out.
+    pub fn build(&self, build: &str, sides: Sides) -> Result<Pack, WriteError> {
+        let mut pieces = BTreeMap::new();
+        let mut stored = BTreeMap::new();
+        let mut assets = BTreeMap::new();
+        for (id, (kind, bytes)) in &self.assets {
+            if !writable(id) {
+                return Err(WriteError::Id(id.clone()));
+            }
+            let carried = kind.sides();
+            if !(carried.client && sides.client || carried.server && sides.server) {
+                continue;
+            }
+            let (bytes_stored, encoding) = encoding::encode(bytes, kind.is_compressed());
+            let hash = Hash::of(&bytes_stored);
+            pieces.insert(
+                hash,
+                Piece {
+                    hash,
+                    stored_size: bytes_stored.len() as u64,
+                    encoding,
+                    size: bytes.len() as u64,
+                    offset: None,
+                },
+            );
+            stored.insert(hash, bytes_stored);
+            assets.insert(
+                id.clone(),
+                Asset {
+                    kind: *kind,
+                    piece: hash,
+                },
+            );
+        }
+        let mut aliases = BTreeMap::new();
+        for (reference, id) in &self.aliases {
+            if !writable(reference) {
+                return Err(WriteError::Id(reference.clone()));
+            }
+            match self.assets.get(id) {
+                None => {
+                    return Err(WriteError::Alias {
+                        reference: reference.clone(),
+                        id: id.clone(),
+                    })
+                }
+                Some(_) if assets.contains_key(id) => {
+                    aliases.insert(reference.clone(), id.clone());
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(Pack {
+            index: Index {
+                build: build.to_owned(),
+                sides,
+                pieces,
+                assets,
+                aliases,
+            },
+            pieces: stored,
+        })
+    }
+}
+
+/// A pack in memory: its index and each piece's stored bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pack {
+    pub index: Index,
+    pub pieces: BTreeMap<Hash, Vec<u8>>,
+}
+
+impl Pack {
+    /// The pack one side is given.
+    pub fn subset(&self, side: Side) -> Pack {
+        let index = self.index.subset(side);
+        let pieces = self
+            .pieces
+            .iter()
+            .filter(|(hash, _)| index.pieces.contains_key(hash))
+            .map(|(hash, bytes)| (*hash, bytes.clone()))
+            .collect();
+        Pack { index, pieces }
+    }
+
+    /// The files of the pack laid out as a folder: each path from the folder, and
+    /// its bytes. The index comes first.
+    pub fn folder(&self) -> Vec<(String, Vec<u8>)> {
+        let mut index = self.index.clone();
+        for piece in index.pieces.values_mut() {
+            piece.offset = None;
+        }
+        let mut files = vec![(INDEX_PATH.to_owned(), index.write().into_bytes())];
+        for (hash, bytes) in &self.pieces {
+            files.push((piece_path(hash), bytes.clone()));
+        }
+        files
+    }
+
+    /// The pack as one file; see [`bundle`](crate::bundle).
+    pub fn bundle(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut index = self.index.clone();
+        for (hash, bytes) in &self.pieces {
+            if let Some(piece) = index.pieces.get_mut(hash) {
+                piece.offset = Some(out.len() as u64);
+            }
+            out.extend_from_slice(bytes);
+        }
+        let text = index.write();
+        let index_offset = out.len() as u64;
+        out.extend_from_slice(text.as_bytes());
+        let trailer = Trailer {
+            version: VERSION as u16,
+            index_offset,
+            index_len: text.len() as u64,
+            pack_len: out.len() as u64 + TRAILER_LEN,
+        };
+        out.extend_from_slice(&trailer.to_bytes());
+        out
+    }
+}

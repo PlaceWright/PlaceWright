@@ -18,9 +18,11 @@ pub const JUMP: &str = "placewright://animations/jump";
 /// See [`IDLE`].
 pub const FALL: &str = "placewright://animations/fall";
 
-const RIG_TEXT: &str = include_str!("../../../assets/rigs/default.rig");
+/// The default rig's text, as `assets/rigs/default.rig` holds it.
+pub const RIG_TEXT: &str = include_str!("../../../assets/rigs/default.rig");
 
-const CLIP_TEXTS: [(&str, &str); 4] = [
+/// Each default clip's content name and text, as `assets/animations/` holds it.
+pub const CLIP_TEXTS: [(&str, &str); 4] = [
     (IDLE, include_str!("../../../assets/animations/idle.anim")),
     (WALK, include_str!("../../../assets/animations/walk.anim")),
     (JUMP, include_str!("../../../assets/animations/jump.anim")),

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 placewright-core.workspace = true
 placewright-render.workspace = true
+placewright-pack.workspace = true
 
 [dev-dependencies]
 placewright-classdata.workspace = true

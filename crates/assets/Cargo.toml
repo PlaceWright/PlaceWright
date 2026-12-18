@@ -1,0 +1,22 @@
+[package]
+name = "placewright-assets"
+description = "The native side of packs: the engine's own assets as a pack, writing a pack to disk, reading one from disk or over HTTP, and a small static file server."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-render.workspace = true
+placewright-scene.workspace = true
+placewright-rig.workspace = true
+placewright-replication.workspace = true
+placewright-pack.workspace = true
+
+[dev-dependencies]
+placewright-place.workspace = true
+
+[lints]
+workspace = true

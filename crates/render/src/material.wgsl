@@ -7,9 +7,10 @@
 // A number from 0 to 1 for each corner of a grid of unit cells, the same on every
 // device.
 fn cell_value(cell: vec3<i32>) -> f32 {
-    var n = bitcast<u32>(cell.x) * 0x8da6b343u
-        ^ bitcast<u32>(cell.y) * 0xd8163841u
-        ^ bitcast<u32>(cell.z) * 0xcb1ab31fu;
+    // WGSL wants parentheses where `*` and `^` meet.
+    var n = (bitcast<u32>(cell.x) * 0x8da6b343u)
+        ^ (bitcast<u32>(cell.y) * 0xd8163841u)
+        ^ (bitcast<u32>(cell.z) * 0xcb1ab31fu);
     n = (n ^ (n >> 15u)) * 0x2c1b3c6du;
     n = (n ^ (n >> 12u)) * 0x297a2d39u;
     n = n ^ (n >> 15u);
