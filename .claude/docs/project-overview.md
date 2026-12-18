@@ -250,7 +250,7 @@ Each player's client simulates their own character and sends the result to the s
 | Rendering | Own renderer on `wgpu`, behind our own interface | Roblox's scene model does not fit ready-made renderers; `wgpu` also targets WebGPU for the browser client; the interface leaves room for console backends |
 | Physics | Rapier, behind our own interface | Pure Rust, so it compiles to WebAssembly for the browser client; Jolt would need a C++ toolchain there. Revisit at the obstacle-course rung, where character and moving-platform feel start to matter |
 | Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
-| Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer |
+| Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.
 
@@ -273,10 +273,13 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-starter` | The default control, camera and animation scripts, written in Luau, and how the scripts of the starter containers reach a player and its character | Yes |
 | `placewright-transport` | The transport interface, message framing and the in-memory loopback | Yes |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
+| `placewright-store` | The data store in a SQLite file, through `sqlx` | No |
 | `placewright-cli` | The headless command, `placewright` | No |
 | `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, starting the client, and the free camera for development | No |
 
-Only `placewright-cli` and `placewright-player` touch the disk.
+Only `placewright-cli` and `placewright-player` touch the disk, and `placewright-store`, which touches only the database file it is given.
+
+**Proposed:** a game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
 
 A client-safe crate must build for WebAssembly and must not use files, threads, sockets, processes or the wall clock. Its own `clippy.toml` rejects those, and CI builds it for `wasm32-unknown-unknown`.
 
