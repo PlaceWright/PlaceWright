@@ -1,0 +1,17 @@
+[package]
+name = "placewright-replication"
+description = "What crosses between a game server's tree and a client's copy of it: the wire form of values, the messages, and both ends."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-transport.workspace = true
+
+[dev-dependencies]
+placewright-classdata.workspace = true
+
+[lints]
+workspace = true

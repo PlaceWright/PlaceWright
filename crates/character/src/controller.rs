@@ -106,9 +106,22 @@ struct Floor {
 }
 
 /// The controller of every character under `Workspace`.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Characters {
     bodies: BTreeMap<InstanceId, Body>,
+    /// Says whether a character is this controller's to move, if not all are.
+    only: Option<Only>,
+}
+
+/// Says whether the character, the instance that holds a `Humanoid`, is moved here.
+type Only = Box<dyn Fn(&DataModel, InstanceId) -> bool>;
+
+impl std::fmt::Debug for Characters {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Characters")
+            .field("bodies", &self.bodies)
+            .finish_non_exhaustive()
+    }
 }
 
 fn number(model: &DataModel, id: InstanceId, name: &str, default: f32) -> f32 {
@@ -220,6 +233,18 @@ impl Characters {
         Self::default()
     }
 
+    /// Leaves some characters to another simulation. `mine` is asked each step about
+    /// each character, the instance that holds a `Humanoid`, and says whether this
+    /// controller moves it. One it does not move gets no body here and nothing of it
+    /// is written; its parts are still kept from physics, so they stay where the
+    /// other simulation's word puts them.
+    ///
+    /// A client moves only its own player's character, and a game server only the
+    /// characters no client moves.
+    pub fn move_only(&mut self, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) {
+        self.only = Some(Box::new(mine));
+    }
+
     /// How many characters are being moved.
     pub fn len(&self) -> usize {
         self.bodies.len()
@@ -266,7 +291,7 @@ impl Characters {
         physics: &mut Physics<W>,
         dt: f64,
     ) {
-        let found = find(model);
+        let mut found = find(model);
 
         // No part of a character is a box of its own: the capsule is its whole body.
         // A dead character is let go: only its root part is kept from the world.
@@ -283,6 +308,9 @@ impl Characters {
             }
         }
         physics.set_claimed(claimed);
+        if let Some(mine) = &self.only {
+            found.retain(|(_, character, _)| mine(model, *character));
+        }
 
         let alive: BTreeSet<InstanceId> = found.iter().map(|(humanoid, _, _)| *humanoid).collect();
         self.bodies.retain(|humanoid, body| {

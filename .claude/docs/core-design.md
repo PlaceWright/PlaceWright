@@ -23,8 +23,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 17. [Client scripts and the defaults](#client-scripts-and-the-defaults)
 18. [The transport](#the-transport)
 19. [The roles](#the-roles)
-20. [To verify](#to-verify)
-21. [Known gaps](#known-gaps)
+20. [Client and server](#client-and-server)
+21. [To verify](#to-verify)
+22. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -42,13 +43,14 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
 | `placewright-transport` | `crc32fast` only | Yes |
+| `placewright-replication` | core, transport | Yes |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, roles, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
-Everything is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`.
+Everything is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`. A game server and a client share none of it; see [client and server](#client-and-server).
 
 ## Values
 
@@ -327,16 +329,17 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server, and connects to that server. Then it has [the player join](#joining) and [starts the client](#starting-a-client), and runs the `--script` files.
+`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server, and connects a [client](#client-and-server) to that server's address. The client [joins](#joining-a-server), which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files.
 
-Each frame it reads the real clock, runs the scheduler steps that are due with the simulation inside each, delivers the window's input and runs the render step, reads the blocks from the tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+Each frame it reads the real clock and goes through [one frame of both sides](#one-frame-of-both-sides): the server's turn, then the client's scheduler steps that are due with the simulation inside each, the window's input and the render step. Then it reads the blocks from the client's tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
-- `--script` runs a file once the place's own scripts and the client's have started.
+- `--script` runs a file on the client once its scripts have started.
+- `--server-script` runs a file on the game server once the place's own scripts have started, before the player joins. **Proposed.**
 - `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
 - `--input` delivers [recorded input](#recorded-input).
 - `--hidden` keeps the window off the screen. Frames are still drawn and screenshots still taken, so an automated check uses it and disturbs nobody at the machine.
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
-- The command fails if anything was written as an error.
+- The command fails if anything was written as an error, on either side.
 
 The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts where `Workspace.CurrentCamera` was saved, levelled, or above the origin if the place has none. Scripts neither see it nor move it.
 
@@ -425,7 +428,7 @@ It runs once per scheduler step, between `Stepped` and `PostSimulation`. The hos
 `placewright-character` has two modules, kept apart because they end up on different sides of the wire:
 
 - `build` makes a character in the tree. When and where one is made is the server's business.
-- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership).
+- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them.
 
 ### What a character is
 
@@ -642,19 +645,19 @@ Animation comes before the simulation as on Roblox, whose documentation has a sc
 
 `placewright-players` is the server's side of a player: it makes and destroys instances and decides where a character stands. It knows nothing of input, the camera, drawing or how a character moves, which are the client's; see [character ownership](project-overview.md#character-ownership). Its time is the seconds it is stepped with, and its random numbers come from the host.
 
-The script runtime holds one `Server` and steps it. A host needs one call: `Runtime::add_local_player(&User)`, after `start_scripts` and before any client script runs. The command makes it with `User::default()`: the name and display name `Player` and the `UserId` 1. The player makes it with the user its [identity role](#identity) gave, which is the same one. `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
+The script runtime holds one `Server` and steps it. A game server calls `Runtime::add_player(&User)` for each client that joins, with the user the client named. The headless command has one tree and no client, so it calls `Runtime::add_local_player(&User)` instead, after `start_scripts`, with `User::default()`: the name and display name `Player` and the `UserId` 1. A client's runtime is told `Runtime::follow_server()` at startup: its tree is a copy, so it adds no player and loads no character, and [only watches health](#health-and-death). `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
 
 ### Joining
 
-`add_local_player` does, in order:
+`add_player` and `add_local_player` do, in order:
 
-1. Makes a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts` and `Backpack`.
-2. Sets `Players.LocalPlayer` and fires `PlayerAdded(player)`.
+1. Make a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts` and `Backpack`.
+2. `add_local_player` alone sets `Players.LocalPlayer`; a game server has none. `PlayerAdded(player)` fires.
 3. A resumption point, so a listener of `PlayerAdded` can connect to `CharacterAdded` in time.
 4. If `Players.CharacterAutoLoads` is true, loads the character as below.
 5. A resumption point.
 
-`Server::add_player` with `local` false adds a player who is not the local one, and `remove_player` fires `PlayerRemoving` and destroys the character and the `Player`. Nothing calls either for another player yet.
+`Runtime::remove_player` fires `PlayerRemoving` and destroys the character and the `Player`; a game server calls it when a client's connection closes.
 
 The server copies nothing into the containers. The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](#the-starter-containers), which listen to the player; `fill_player` and `fill_character` in the server are where `StarterGui` and `StarterPack` will be.
 
@@ -694,6 +697,8 @@ The server's `health` module looks at every `Humanoid` under `Workspace` once a 
 - A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
 - `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
 
+A runtime that [follows a server](#which-side-does-what) does all of this to its own copy but the fall: a character below the height keeps its parts there until the server, which is told where it is, takes them away. So `HealthChanged` and `Died` fire on a client too, and its copy of a character that died comes apart as the server's does.
+
 The [controller](#the-character) lets go of a character whose state is `Dead`: `StateChanged` fires for it, `MoveDirection` is zero, its capsule leaves the world and only its root part is kept from physics, where it died.
 
 ### Respawning
@@ -703,7 +708,7 @@ When the `Humanoid` of a player's character has died and `Players.CharacterAutoL
 ### The script API of players
 
 - **`Players`:** `LocalPlayer`, `RespawnTime` and `CharacterAutoLoads` are properties from the class data. `GetPlayers()` lists the `Player` children in the order they joined. `GetPlayerFromCharacter(model)` gives the player whose `Character` is that instance, or nil. Signals: `PlayerAdded(player)`, `PlayerRemoving(player)`.
-- **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
+- **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. On a client they raise `LoadCharacter failed: a character can only be loaded by the game server`. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
 - In deferred mode a listener of `CharacterRemoving` runs once the new character is in place, and one of `CharacterAdded` at the next resumption point, when the character is already in `Workspace`.
 
 ### One step of the server
@@ -832,7 +837,7 @@ So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox;
 
 ### Starting a client
 
-The player does this once the player has joined, in its `client` module, the one place that decides its runtime has a local player:
+The player's `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player. It works on the client's copy of the tree, so the default scripts, the copies in `PlayerScripts` and the copies in the character exist on the client alone. **Proposed:** Studio shows its own default scripts in the server's tree too; ours are client content, which a server need not carry.
 
 1. `defaults::install`, with all three scripts, or the animation script alone under `--fly`.
 2. `starter::attach`.
@@ -1019,11 +1024,133 @@ A `Login` is what a user shows; the one kind is `Local`, whoever is at the machi
 
 ### The player's wiring
 
-The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `MemoryDataStore`, a `LocalIdentity`, an `InProcessLauncher` and an `InProcessCoordinator` that knows the one place, with room for one player.
+The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `MemoryDataStore`, a `LocalIdentity`, an `InProcessLauncher`, an `InProcessCoordinator` that knows the one place, with room for one player, and a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`.
 
-The launcher's game server is the place loaded into a runtime in the same thread: starting one reads the place file, sets the clock, the script timeout, the physics and the ray cast, and starts the scripts. The server is handed the data store, which nothing reads yet.
+The launcher's game server is a [`GameServer`](#client-and-server): starting one reads the place file into a tree of its own and listens on the network at `local:` and the server's id, which is the address the coordinator answers a join with. The server is handed the data store, which nothing reads yet.
 
-There is no transport in the player yet. `Roles::connect(&ServerAddress)` stands where a connection will be: it hands the client the server's own runtime, once. After it, startup is as it was: the player joins the runtime as the user identity gave, and the client starts.
+**Proposed:** the server runs in the player's thread until [slice 6](roadmap.md#m5-all-roles-in-process-l) gives it one. A server has no time of its own there, so the roles also hand out `Hosted`, the servers that run in this thread, and the frame loop calls `Hosted::pump(now)` once a frame. With no server hosted it does nothing; the loop does not know which it is.
+
+## Client and server
+
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree and a `Listener`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. A test makes and runs the server in a thread of its own with only the `LoopbackNetwork` crossing into it, which compiles only while the two share no tree and no runtime.
+
+The messages, the rules of what is told, and the order of a frame are **Proposed**. This is the first, plain version of replication: the server compares; it does not listen to the tree.
+
+### Which side does what
+
+| | Game server | Client |
+|---|---|---|
+| Tree at the start | The place, loaded from its file | The root, and the empty `Workspace` its runtime makes for the `workspace` global |
+| Scripts | Every `Script` that [starts with the place](#setting-a-property-from-a-script) | [Client scripts](#client-scripts-and-the-defaults), the default control, camera and animation scripts among them |
+| Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
+| `Players.LocalPlayer` | Nil | The `Player` the server named |
+| Characters it moves | Those that are no player's | Its own player's, and no other |
+| Physics | Its own world | Its own world |
+| Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](#health-and-death) |
+| Animation | None plays | Plays on its copy |
+| Input, the camera, drawing | None | All of it |
+
+This is as on Roblox, from its public documentation: a `Script` runs on the server and a `LocalScript` on the client, `LocalPlayer` is nil on the server, and a player's client simulates that player's character ([character ownership](project-overview.md#character-ownership)).
+
+### The messages
+
+A connection carries `ToClient` one way and `ToServer` the other, each a [frame](#the-frame) on the reliable channel.
+
+| Message | Kind | Holds |
+|---|---|---|
+| `ToClient::Changes` | 1 | Whether it is the last of its list, and up to 1024 changes |
+| `ToClient::LocalPlayer` | 2 | The `Player` that is the client's own |
+| `ToServer::Join` | 1 | `Name`, `DisplayName` and `UserId` of who is joining |
+| `ToServer::Moved` | 2 | A part and the `CFrame` the client's simulation gave it |
+| `ToServer::HumanoidState` | 3 | A `Humanoid` and the number of the state the client's simulation put it in |
+
+A change is one of:
+
+| Change | Holds | The client |
+|---|---|---|
+| `Service` | A wire name and a class | Finds its service of that class, or makes it |
+| `Create` | A wire name and a class | Makes an instance with no parent |
+| `Set` | A wire name, a property and a value | Sets the property, whatever its tags. `Name` is a property here |
+| `Parent` | Two wire names | Puts the first under the second |
+| `Remove` | A wire name | Destroys the instance and everything under it |
+
+- An instance crosses as a **wire name**, a `NetId`: a number the server gives out once and never again. An `InstanceId` never crosses. The client's `Mirror` keeps which of its instances stands for each name.
+- A **value** is a tag byte and its fields, little-endian. Every variant of [`Value`](#values) has one but `Other`, which cannot cross: a property holding one is not told. A reference to an instance the client was not told of crosses as a reference to none.
+- A list of changes is cut into messages of at most 1024. The client applies none of a list until its last message has arrived, and then all of it before any script runs.
+
+### What a client is told
+
+`Replicator::changes(&DataModel, &mut ClientView)` gives the changes that bring one client's copy up to date. A `ClientView` remembers what that client was last told of each instance: its parent, its name and each property set. The replicated part of the tree is walked and compared with it, so a change is told however it was made, with a signal or quietly. The first call for a client gives everything.
+
+- **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services.
+- **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
+- **Not told to its owner:** the `CFrame` of a part under the character of the client's own player, once the part has been made. That client moves it.
+
+The changes of one call are in this order:
+
+1. Every new instance is made.
+2. The new instances get their properties.
+3. New instances go under their new parents, so a new subtree is whole before it is attached.
+4. New subtrees go under parents the client already has, and instances that moved are moved.
+5. Instances the client already has get their changed properties.
+6. Instances that are gone are removed.
+
+So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
+
+### What a client fires
+
+The signals of players are not part of the tree, so the client fires them as it applies changes, through `placewright_players::remote`:
+
+- A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player)`.
+- A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`.
+- `ToClient::LocalPlayer` sets `Players.LocalPlayer`.
+
+Every other signal is the tree's own: applying a change queues `ChildAdded`, `Changed` and the rest as any change does. Once everything that arrived is applied, `Runtime::deliver()` runs one resumption point.
+
+### What a client's word may change
+
+A client's own changes to its copy stay on the client, as on Roblox. Two things are taken from it, each checked by the `ClientView` of its connection:
+
+- `Moved`: only the part named `HumanoidRootPart` of the character of that client's own player, and only a `CFrame` of finite numbers. It is written quietly, as a simulation's move is. The server's own [placing of jointed parts](#joints) then puts the rest of the character round it.
+- `HumanoidState`: only the `Humanoid` of that character. `Dead` is refused, and so is any state once the server's `Humanoid` is dead: death is the server's word. The state is not told back to the client that sent it.
+
+A client sends each only when it differs from what it last sent, once a frame after its steps.
+
+### Joining a server
+
+1. The client connects and sends `Join` with the user its [identity role](#identity) gave.
+2. The server [adds the player](#joining), which spawns its character.
+3. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`.
+4. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
+
+The player gives the server turns and reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A client whose connection closes fails with `the game server closed the connection`; a server whose client's connection closes removes that player.
+
+### One frame of both sides
+
+1. `Hosted::pump(now)`: each server in this thread takes what its clients sent, runs the steps its own clock says are due, and sends each client its changes.
+2. The client takes what arrived and applies it, with a resumption point.
+3. The client runs its steps that are due.
+4. The client sends where its character is.
+5. The client's [render step](#one-frame), and the picture.
+
+Each side counts its own steps from the real clock. What the server decides in a frame reaches the client in the same frame; what the client's steps did reaches the server in the next.
+
+### What is left for the next slices
+
+Nothing of the game is shared: the two sides have no `Rc` in common. What the process does share is its wiring: the `Hosted` list through which the frame loop gives the server its turns, and standard output.
+
+What the first version leaves, for slices 4 and 5 of [M5](roadmap.md#m5-all-roles-in-process-l):
+
+1. **The server finds changes by walking** every replicated instance and comparing every property, for each client, each turn. It moves to change signals.
+2. **A place's `Camera` is replicated** like any instance, and the client then moves its copy. Roblox gives each client a camera of its own.
+3. **Only the root part and the state cross back.** The server's copy of a character has no animation: its other parts stand at rest round the root. `MoveDirection`, `FloorMaterial`, `Jump` and the `Humanoid`'s signals (`Running`, `Jumping`, `StateChanged`) stay on the client.
+4. **A server script cannot move a player's character:** a `CFrame` it writes to a part of one is not told to the owner. Nor does the server check a `Moved` for speed or distance.
+5. **Both sides simulate unanchored parts** that are no character's. The client's copy is put where the server's is whenever the server's moves. The parts of a dead character whose joints broke fall on each side by itself.
+6. **Every client is told of every player's `PlayerGui`, `PlayerScripts` and `Backpack`.** Roblox tells a client only of its own.
+7. **`StarterPlayer`'s settings reach a `Player` on the client only**, where [the starter containers](#the-starter-containers) copy them.
+8. **A reference to an instance that becomes replicated later** stays a reference to none on the client until the property is set again.
+9. **Everything is on the reliable channel,** and a `Join` is believed: the ticket is slice 6.
+10. **No remote events or functions,** and no `Instance` a client makes reaches the server.
 
 ## To verify
 
@@ -1114,6 +1241,9 @@ There is no transport in the player yet. `Roles::connect(&ServerAddress)` stands
 85. How each material looks in other light and from other distances. The tints and patterns were fitted to one mid grey block of each, 4 studs a side, at 14:30 from about 10 studs; a coloured part, night and a far view were not compared.
 86. The corner studs are counted from on the faces other than the top and the front, and which squares of a `Universal` face are bosses. The design counts from the bottom left seen from outside, and puts a hollow in the first square.
 87. Whether a `ForceField` or a `Glass` part casts a shadow, and what `Transparency` does to a `ForceField`. In the design a force field casts none, glass casts one only when its `Transparency` is 0, and `Transparency` fades a force field further.
+88. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
+89. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
+90. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
 
 ## Known gaps
 
