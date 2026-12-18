@@ -243,7 +243,7 @@ Each player's client simulates their own character and sends the result to the s
 
 ## Technology
 
-The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
+The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. Each game has a game key, made once by the packager and kept with the project, and reused by every later build: the client carries the public half, the server files the private half, and the coordinator makes its HTTPS certificate from it at startup, so a native client trusts the coordinator with no domain name and no bought certificate. A certificate from a public authority can be given in the server config in its place, and browser players need one. If the key leaks, a new one is made and both sides are rebuilt. Until the packager exists, the `run` command makes the key in its save folder and the client is given the public half by a flag. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
 
 | Piece | Choice | Why |
 |---|---|---|
