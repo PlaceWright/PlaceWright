@@ -28,13 +28,12 @@ pub(super) fn save(test: &str, player: &str) -> std::path::PathBuf {
     folder
 }
 
-/// Starts taking in friends on 127.0.0.1, the place's bytes given as a pack gives
-/// them, and returns the host's roles.
+/// Starts taking in friends on 127.0.0.1, the place baked as a pack gives it, and returns the host's roles.
 fn host(test: &str) -> (Roles, Hosting) {
     let setup = ServerSetup {
-        place: PlaceFrom::Bytes {
+        place: PlaceFrom::Baked {
             name: "friends".to_owned(),
-            bytes: Arc::new(super::network::PLACE.as_bytes().to_vec()),
+            bytes: Arc::new(super::packaged::baked(super::network::PLACE)),
         },
         scripts: Vec::new(),
         failed: Arc::new(AtomicBool::new(false)),

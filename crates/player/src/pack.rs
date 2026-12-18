@@ -22,10 +22,18 @@ const START_TURN: Duration = Duration::from_millis(2);
 /// How long the player waits for the game's start place from its pack.
 const PLACE_WAIT: Duration = Duration::from_secs(60);
 
-/// The content id of the place a packaged game starts in. **Stand-in** until the
-/// packager bakes places: an asset of the `place` kind holding the place file's bytes
-/// as Studio saved them.
-pub const START_PLACE: &str = "placewright://places/0";
+/// The reference of the place a packaged game starts in: the packager makes it
+/// stand for the start place's baked place.
+pub const START_PLACE: &str = placewright_assets::content::START_PLACE;
+
+/// The place a packaged game starts in, as its pack holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartPlace {
+    /// The baked place, which `placewright_assets::content::read_place` reads.
+    pub bytes: Vec<u8>,
+    /// The game's name, if the pack's index gives one.
+    pub game: Option<String>,
+}
 
 /// Where the game's pack is, in the order it is looked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,17 +120,19 @@ pub fn missing(program: &Path) -> String {
     )
 }
 
-/// The bytes of the place the game starts in, from its pack. Waits for them, at
-/// most [`PLACE_WAIT`].
-pub fn start_place(found: &Found) -> Result<Vec<u8>, String> {
+/// The place the game starts in, from its pack, with the game's name. Waits for it,
+/// at most [`PLACE_WAIT`].
+pub fn start_place(found: &Found) -> Result<StartPlace, String> {
     let mut loader = found.loader(Side::Server)?;
     loader.request(START_PLACE);
     let started = Instant::now();
     while started.elapsed() < PLACE_WAIT {
         if let Some(loaded) = loader.poll(started.elapsed().as_secs_f64()).pop() {
-            return loaded
+            let bytes = loaded
                 .result
-                .map_err(|error| format!("cannot read the game's start place: {error}"));
+                .map_err(|error| format!("cannot read the game's start place: {error}"))?;
+            let game = loader.index().and_then(|index| index.game.clone());
+            return Ok(StartPlace { bytes, game });
         }
         if let Some(error) = loader.failure() {
             return Err(format!("cannot read the game's files: {error}"));

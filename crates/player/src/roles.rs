@@ -63,8 +63,8 @@ const POLL_EVERY: Duration = Duration::from_millis(20);
 pub enum PlaceFrom {
     /// A place file, read when the server starts.
     File(String),
-    /// A place's bytes, read from the game's pack, and a name for it in messages.
-    Bytes { name: String, bytes: Arc<Vec<u8>> },
+    /// A baked place, read from the game's pack, and a name for it in messages.
+    Baked { name: String, bytes: Arc<Vec<u8>> },
 }
 
 /// What a game server is started with, besides its place.
@@ -371,16 +371,19 @@ fn start_server(
             spec.place, spec.game
         ));
     }
-    let (path, bytes) = match &setup.place {
-        PlaceFrom::File(path) => (
-            path,
-            std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?,
-        ),
-        PlaceFrom::Bytes { name, bytes } => (name, bytes.to_vec()),
-    };
     let classes = Rc::new(placewright_classdata::class_db());
-    let model = placewright_place::load(&bytes, &classes)
-        .map_err(|error| format!("cannot load `{path}`: {error}"))?;
+    let model = match &setup.place {
+        PlaceFrom::File(path) => {
+            let bytes =
+                std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
+            placewright_place::load(&bytes, &classes)
+                .map_err(|error| format!("cannot load `{path}`: {error}"))?
+        }
+        PlaceFrom::Baked { name, bytes } => {
+            placewright_assets::content::read_place(bytes, &classes)
+                .map_err(|error| format!("{name}: {error}"))?
+        }
+    };
     let data = SqliteDataStore::open_in(save).map_err(|error| error.to_string())?;
     let gate = TicketGate::new(
         &spec.ticket_key,

@@ -5,6 +5,7 @@
 //! and add one arm to the match in [`run`].
 
 mod pack;
+mod project;
 mod run;
 mod tree;
 
@@ -34,6 +35,15 @@ commands:
                                 and the place as a client is first shown it, as
                                 a pack: a folder, or one .pwpack file with
                                 --bundle. --side keeps what one side carries
+  check <placewright.toml | place>
+                                read a project file and its places, or a place
+                                file alone, and say what they hold: services,
+                                scripts, and each asset reference with what
+                                stands for it in a pack
+  build <placewright.toml> [--out <folder>]
+                                bake the project's places and the engine's own
+                                assets into the packs its outputs need, under
+                                <folder> (default: build beside the project)
   serve <folder> [--port N]     serve a folder over HTTP on 127.0.0.1 until
                                 stopped, for reading a pack from it
   help                          print this text
@@ -97,6 +107,8 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "tree" => tree::command(rest),
         "pack" => pack::command(rest),
         "serve" => pack::serve(rest),
+        "check" => project::check(rest),
+        "build" => project::build(rest),
         "help" | "--help" | "-h" => print(&format!("{USAGE}\n")),
         "--version" | "-V" => print(&format!("placewright {}\n", env!("CARGO_PKG_VERSION"))),
         other => Err(CliError::usage(format!("unknown command `{other}`"))),

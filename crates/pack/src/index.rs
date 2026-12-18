@@ -200,6 +200,9 @@ pub struct Index {
     /// The sides the pack is for: one pack for single player and the packager's
     /// output, a client pack and a server pack for a game hosted apart.
     pub sides: Sides,
+    /// The game's name, as its project file gives it, if the pack was made for a
+    /// game: a packaged game keeps its saves and titles its window by it.
+    pub game: Option<String>,
     pub pieces: BTreeMap<Hash, Piece>,
     /// Each content id and its asset.
     pub assets: BTreeMap<String, Asset>,
@@ -273,6 +276,9 @@ impl Index {
         let _ = writeln!(out, "{MAGIC} {VERSION}");
         let _ = writeln!(out, "build {}", self.build);
         let _ = writeln!(out, "sides {}", self.sides.names().join(" "));
+        if let Some(game) = &self.game {
+            let _ = writeln!(out, "game {game}");
+        }
         for piece in self.pieces.values() {
             let _ = write!(
                 out,
@@ -333,6 +339,7 @@ impl Index {
 
         let mut build = None;
         let mut sides = None;
+        let mut game = None;
         let mut pieces = BTreeMap::new();
         let mut assets = BTreeMap::new();
         let mut aliases = BTreeMap::new();
@@ -341,6 +348,7 @@ impl Index {
             let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
             match word {
                 "build" if !rest.is_empty() => build = Some(rest.to_owned()),
+                "game" if !rest.is_empty() => game = Some(rest.to_owned()),
                 "sides" => {
                     let mut found = Sides {
                         client: false,
@@ -393,6 +401,7 @@ impl Index {
         Ok(Index {
             build: build.ok_or_else(|| malformed(2, "the build is missing"))?,
             sides: sides.ok_or_else(|| malformed(3, "the sides are missing"))?,
+            game,
             pieces,
             assets,
             aliases,
@@ -415,6 +424,7 @@ impl Index {
                 Side::Client => Sides::CLIENT,
                 Side::Server => Sides::SERVER,
             },
+            game: self.game.clone(),
             pieces: self
                 .pieces
                 .iter()

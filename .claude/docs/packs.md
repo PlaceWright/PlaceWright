@@ -1,6 +1,6 @@
 # Packs and the asset loader
 
-A pack is what a game carries besides the engine: its images, rig, clips and places. This is its layout, the loader that reads it from disk or over HTTP, and what reaches the client through it. The layout is fixed in [M7](roadmap.md#m7-browser-client-l) because streaming to the browser is what constrains it; [M8](roadmap.md#m8-packager-m) bakes into it.
+A pack is what a game carries besides the engine: its images, rig, clips and places. This is its layout, the loader that reads it from disk or over HTTP, and what reaches the client through it. The layout is fixed in [M7](roadmap.md#m7-browser-client-l) because streaming to the browser is what constrains it; [the packager](packager.md) bakes a game into it.
 
 **Proposed:** everything in this doc. It is built and tested, and waits on the owner.
 
@@ -52,12 +52,14 @@ Text, one record a line, written in a fixed order so that one pack always writes
 placewright-pack 1
 build dev-0.0.0-wire1
 sides client server
+game <name>
 piece <hash> <stored size> <encoding> <size> [at <offset>]
 asset <kind> <hash> <content id>
 alias <content id> <reference>
 end <hash>
 ```
 
+- `game`: the game's name, as its project file gives it. Only a pack the [packager](packager.md) made has one; a packaged game keeps its saves and titles its window by it. **Proposed.**
 - `piece`: a piece's hash, how many bytes are stored, `none` or `deflate`, and how many bytes it holds decoded. `at` is its offset in a bundle; a folder has none. Pieces are sorted by hash.
 - `asset`: a content id, such as `placewright://sky/side`, its [kind](#kinds-and-sides) and its piece. Two assets with the same bytes share one piece. Sorted by id.
 - `alias`: a reference a place uses that stands for an asset, such as `rbxassetid://6444884337` for `placewright://sky/side`. A loader asked for either gets the asset. Sorted by reference.
@@ -90,12 +92,14 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | `sound` | A sound | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
-| `client-script` | A client script's source | Yes | Yes |
-| `server-script` | A server script's source | No | Yes |
-| `place` | A place as the server holds it | No | Yes |
+| `client-script` | A client script's source; not used, as scripts travel inside their place | Yes | Yes |
+| `server-script` | A server script's source; not used | No | Yes |
+| `place` | A [baked place](packager.md#baking): the whole tree as its game server holds it, scripts as bytecode | No | Yes |
 | `place-view` | A place as a client is first told of it | Yes | No |
 
 The index's `sides` line says which sides a pack is for: both for single player, one for each of a hosted game's packs. `Index::subset(side)` gives a side's index, `Pack::subset(side)` its pieces too, and `Index::misplaced()` lists every asset of a kind none of the pack's sides carries: empty for a pack that is right. That is the check M8 slice 4 runs. A loader told its side refuses a pack that is not for it.
+
+A `place` is the same frames for the whole tree, every service, instance and property, written by `snapshot::write_whole` and read by `placewright_assets::content::read_place`.
 
 A `place-view` is the [`ToClient::Changes`](design/client-and-server.md#the-messages) frames a game server sends a client that joins, one after another, written by `placewright_replication::snapshot::write` and applied to an empty tree by `snapshot::apply`. It holds what a client is told and nothing else, so no server script's source. It lets a client show a place before any server has told it anything, which the browser's static Baseplate needs.
 
@@ -186,11 +190,11 @@ The single-player game is the prebuilt player renamed to the game's name. Starte
 
 With none it fails with words for the player, "The game's files are missing: `MyGame.pwpack` should be in the same folder as `MyGame.exe`. Unpack the whole game again, keeping its files together.", on standard error and, when it was started with no arguments at all, as one would from its icon, in a Windows message box. A place file given on the command line is played as before, and the pack is then only `--pack`. Joining, the player still looks, for its client content. `crates/player/src/pack.rs` holds the order, `pack::find`.
 
-From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go in a folder named for the game in the user's application data: `%APPDATA%\MyGame` on Windows.
+From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go in a folder named for the game in the user's application data, `%APPDATA%\MyGame` on Windows, and its window is titled with the name: the index's `game`, else the executable's name.
 
-**Stand-in until the packager's baked place.** `pack::start_place` asks for the asset `placewright://places/0` (`pack::START_PLACE`), of kind `place`, and the game server reads its bytes with `placewright_place::load`, so it holds a place file as Studio saved it. The packager plugs in here: the start place's id, once the project file names it, and the baked place's reader in place of `placewright_place::load`, in `start_server` in `crates/player/src/roles.rs`, which takes the bytes as `PlaceFrom::Bytes`.
+**The start place.** `pack::start_place` asks for `placewright://places/start` (`content::START_PLACE`), which the packager makes stand for the start place's [baked place](packager.md#baking), and the game server reads it with `placewright_assets::content::read_place` in `start_server` in `crates/player/src/roles.rs`, given as `PlaceFrom::Baked`. A test has the packager build the Baseplate from a project file and checks that `placewright-player --pack <it>` plays it as the place file plays: the same tree on the server and the same scene told to the client.
 
-**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; the words and the message box; the save folder named for the executable, until the project file names the game; `placewright://places/0` for the start place.
+**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; the words and the message box; the save folder and title named for the game, else for the executable; `placewright://places/start` for the start place.
 
 ## Making a pack
 
@@ -231,8 +235,9 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 ## Where M8 picks up
 
-- Content from the project file and the place: each referenced asset, baked to an engine format, added under its id, and each Roblox default mapped by an `alias`, in place of the fixed list in `content::engine`.
-- The `place` kind: the server's baked place, and a server that reads its server pack.
-- Writing the bundle beside the prebuilt player or attached to it, which the player [finds](#how-a-packaged-game-finds-its-pack), the baked start place it reads, and dropping the drawing code from the player.
+[The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, and cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`. Still to come:
+
+- Content from the place beyond the defaults: each asset fetched and baked to an engine format, in place of the fixed list in `content::engine`.
+- A server executable that reads its server pack's `place`.
+- Writing the runtime beside the pack, or the pack attached to it, which the player [finds](#how-a-packaged-game-finds-its-pack), and dropping the drawing code from the player.
 - Stamping the build id the packs carry, as it stamps every output.
-- Running `Index::misplaced` on the client and server packs it writes.

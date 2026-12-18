@@ -787,10 +787,18 @@ fn run(options: &Options) -> Result<(), String> {
     // The roles are wired here and nowhere else. The game starts the same way in
     // every wiring: log in, ask the coordinator to join, connect to the server.
     let server_failed = Arc::new(AtomicBool::new(false));
-    // A packaged game keeps its saves under its own name.
+    // A packaged game played here starts in its pack's start place, and keeps its
+    // saves under its own name: the one its pack gives, else the executable's.
+    let mut start = match (&options.place, &options.join, &found) {
+        (None, None, Some(found)) => Some(pack::start_place(found)?),
+        _ => None,
+    };
     let game_name = match &options.place {
         Some(_) => None,
-        None => found.as_ref().map(pack::Found::game_name),
+        None => start
+            .as_ref()
+            .and_then(|start| start.game.clone())
+            .or_else(|| found.as_ref().map(pack::Found::game_name)),
     };
     let mut title = game_name
         .clone()
@@ -800,13 +808,17 @@ fn run(options: &Options) -> Result<(), String> {
         None => {
             let (place, save) = match (&options.place, &found) {
                 (Some(place), _) => (roles::PlaceFrom::File(place.clone()), save_folder(place)),
-                (None, Some(found)) => (
-                    roles::PlaceFrom::Bytes {
-                        name: found.game_name(),
-                        bytes: Arc::new(pack::start_place(found)?),
-                    },
-                    game_save_folder(&found.game_name()),
-                ),
+                (None, Some(_)) => {
+                    let name = game_name.clone().unwrap_or_default();
+                    let bytes = start.take().map(|start| start.bytes).unwrap_or_default();
+                    (
+                        roles::PlaceFrom::Baked {
+                            name: name.clone(),
+                            bytes: Arc::new(bytes),
+                        },
+                        game_save_folder(&name),
+                    )
+                }
                 (None, None) => return Err(pack::missing(&program)),
             };
             let save = match &options.save {

@@ -23,6 +23,24 @@ use crate::task::{ResumeWith, Task};
 use crate::values::{self, EnumRef};
 use crate::{sandbox, signal, task};
 
+/// What a script runs: source text, or Luau bytecode made by [`compile`].
+#[derive(Clone, Debug)]
+pub(crate) enum Code {
+    Text(String),
+    Bytecode(Rc<[u8]>),
+}
+
+/// Compiles Luau source to the bytecode this build's Luau runs, as the packager does
+/// for every script it bakes. Bytecode is read only by a Luau whose bytecode
+/// versions include the one it was written in, and Luau does not check bytecode for
+/// safety, so it is only ever loaded from a pack of the same build. A syntax error
+/// is returned in Luau's words.
+pub fn compile(source: &str) -> Result<Vec<u8>, String> {
+    mlua::chunk::Compiler::new()
+        .compile(source)
+        .map_err(|error| error.to_string())
+}
+
 /// The name the glue chunk has in tracebacks. Its lines are left out of reports.
 const GLUE_NAME: &str = "[placewright]";
 
@@ -377,19 +395,21 @@ impl Shared {
         Ok(env)
     }
 
-    /// Compiles a chunk into a new thread. Only source text is accepted.
+    /// Compiles a chunk, or loads its bytecode, into a new thread.
     pub(crate) fn load(
         &self,
         lua: &Lua,
         chunk_name: &str,
-        source: &str,
+        code: &Code,
         script: Option<InstanceId>,
     ) -> mlua::Result<Thread> {
         let env = self.environment(lua, script)?;
-        let function = lua
-            .load(source)
+        let chunk = match code {
+            Code::Text(source) => lua.load(source.as_str()).set_mode(ChunkMode::Text),
+            Code::Bytecode(bytes) => lua.load(&bytes[..]).set_mode(ChunkMode::Binary),
+        };
+        let function = chunk
             .set_name(format!("={chunk_name}"))
-            .set_mode(ChunkMode::Text)
             .set_environment(env)
             .into_function()?;
         lua.create_thread(function)
@@ -399,10 +419,10 @@ impl Shared {
         &self,
         lua: &Lua,
         chunk_name: &str,
-        source: &str,
+        code: &Code,
         script: Option<InstanceId>,
     ) -> Outcome {
-        match self.load(lua, chunk_name, source, script) {
+        match self.load(lua, chunk_name, code, script) {
             Ok(thread) => self.resume(&thread, Vec::new()),
             Err(error) => {
                 self.report(&error);
@@ -587,7 +607,8 @@ impl Runtime {
     /// threads and deferred signals run before this returns. `script` is not set. If
     /// the chunk yields, the scheduler resumes it in a later [`step`](Self::step).
     pub fn run_source(&self, chunk_name: &str, source: &str) -> Outcome {
-        let outcome = self.shared.start(&self.lua, chunk_name, source, None);
+        let code = Code::Text(source.to_owned());
+        let outcome = self.shared.start(&self.lua, chunk_name, &code, None);
         self.resumption_point();
         outcome
     }
@@ -599,7 +620,7 @@ impl Runtime {
     /// [`start_client_scripts`](Self::start_client_scripts). A resumption point
     /// follows the last script.
     pub fn start_scripts(&self) -> usize {
-        let scripts: Vec<(InstanceId, String, String)> = {
+        let scripts: Vec<(InstanceId, String, Code)> = {
             let model = self.shared.model.borrow();
             ["Workspace", "ServerScriptService"]
                 .into_iter()
