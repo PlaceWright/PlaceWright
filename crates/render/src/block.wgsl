@@ -112,7 +112,10 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
     let origin = world + normal * texel * (1.0 + 2.0 * (1.0 - facing));
     let at = globals.shadow_maps[index] * vec4<f32>(origin, 1.0);
     let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
-    let depth = at.z - 0.00002;
+    // What shades a point must stand this far towards the light from it, as in
+    // Studio, where a small part resting on a face hardly shades it. One unit of
+    // depth is the whole of what the map sees.
+    let depth = at.z - 0.00002 - SHADOW_GAP / (texel * side + SHADOW_BEHIND);
 
     // The edge is the same width wherever the shadow falls, as Studio's is: the taps
     // reach half of it, and never less than enough to smooth the map's own steps.
@@ -131,8 +134,12 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
 
 // The share of the sky's light that a point in the sun's shadow keeps, fitted to how
 // dark and how blue Studio's shadows are.
-const SHADE_KEEPS: vec3<f32> = vec3<f32>(0.70, 0.76, 0.88);
+const SHADE_KEEPS: vec3<f32> = vec3<f32>(1.13, 1.09, 1.05);
+// The share of the sky's mirrored light such a point keeps.
+const SHADE_MIRRORS: f32 = 0.5;
 
+// How far towards the light, in studs, what shades a point must be from it.
+const SHADOW_GAP: f32 = 0.35;
 // How many taps a shadow lookup takes.
 const SHADOW_TAPS: i32 = 32;
 
@@ -226,6 +233,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     // How much of the sky's light the point keeps: what shades it from the sun hides
     // some of the sky too.
     var open = vec3<f32>(1.0);
+    var shade_share = 1.0;
     if facing > 0.0 {
         share = lit_share(
             in.world,
@@ -234,6 +242,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
             ahead,
         );
         open = mix(SHADE_KEEPS, vec3<f32>(1.0), share);
+        shade_share = share;
     }
     let direct = globals.light.rgb * (facing * share);
 
@@ -263,7 +272,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
 
     var color = albedo * (direct + (globals.ambient.rgb + in.sky * globals.surface.x) * open)
         + glint
-        + mirrored * open;
+        + mirrored * mix(SHADE_MIRRORS, 1.0, shade_share);
 
     // Haze takes a share of the light for every stud and gives back its own: the
     // sky's light from the way one looks, tinted.

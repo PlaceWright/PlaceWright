@@ -47,6 +47,7 @@ const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
 const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
+                          [--hidden]
 
   <place>              a place file, .rbxl or .rbxlx
   --script <file>      run this script once the place's own scripts have started
@@ -56,6 +57,8 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   --input <file>       deliver the timed keyboard and mouse events in this file
   --fly                for development: leave out the default control and camera
                        scripts and look through a free camera instead
+  --hidden             do not show the window: for automated checks, which still
+                       draw every frame and can take screenshots
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
   mouse button and move the mouse to turn the camera; the wheel zooms.
@@ -70,6 +73,8 @@ struct Options {
     screenshot: Option<String>,
     input: Option<String>,
     fly: bool,
+    /// Whether the window is kept off the screen.
+    hidden: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -79,6 +84,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut screenshot = None;
     let mut input = None;
     let mut fly = false;
+    let mut hidden = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -88,6 +94,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
+            "--hidden" => hidden = true,
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
                 frames = Some(
@@ -113,6 +120,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         screenshot,
         input,
         fly,
+        hidden,
     })
 }
 
@@ -160,6 +168,8 @@ struct Player {
     camera: FlyCamera,
     /// Whether the picture comes from the free camera: only with `--fly`.
     fly: bool,
+    /// Whether the window is kept off the screen.
+    hidden: bool,
     /// Recorded input still to deliver, if a file of it was given.
     replay: Option<Replay>,
     /// The clock's reading at the last frame.
@@ -390,7 +400,8 @@ impl ApplicationHandler for Player {
         }
         let attributes = Window::default_attributes()
             .with_title("PlaceWright")
-            .with_inner_size(LogicalSize::new(1280.0, 720.0));
+            .with_inner_size(LogicalSize::new(1280.0, 720.0))
+            .with_visible(!self.hidden);
         let made = event_loop
             .create_window(attributes)
             .map_err(|error| format!("cannot open a window: {error}"))
@@ -523,6 +534,14 @@ impl ApplicationHandler for Player {
         }
     }
 
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // A window that is not shown is never asked to redraw, so its frames are
+        // driven from here instead.
+        if self.hidden && self.view.is_some() {
+            self.frame(event_loop);
+        }
+    }
+
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta: (x, y) } = event {
             self.camera.mouse_moved(x as f32, y as f32);
@@ -620,6 +639,7 @@ fn run(options: &Options) -> Result<(), String> {
         pace: Pace::default(),
         camera,
         fly: options.fly,
+        hidden: options.hidden,
         replay,
         last_frame: None,
         pointer: [0.0, 0.0],

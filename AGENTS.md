@@ -28,6 +28,7 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 - **Keep docs lean.** This file and everything in `.claude/docs/` state how things are now, and nothing else. Do not write dates, who decided something, "decided" labels, change notes or what a thing used to be. If a date or a record of a change is worth keeping, put it in `.claude/history/`.
 - **Follow Roblox by default.** When a design choice is open, recommend what Roblox does, from public documentation and observed behaviour, and say so. Recommend otherwise only with a stated reason. See [the rule](.claude/docs/project-overview.md#follow-roblox-by-default); it never overrides the rules above.
 - **One codebase for every tier.** Follow the [design rules](.claude/docs/project-overview.md#design-rules); in particular, no code may check which tier it is running in outside startup.
+- **Run the player hidden.** An automated run of `placewright-player` passes `--hidden`, so no window opens on the desktop of whoever is at the machine.
 - **Keep the overview current.** When a decision is made, update the overview in the same change, remove the **Proposed** mark or the matching open question, and add a line to the [decision log](.claude/history/decisions.md).
 
 ## Git

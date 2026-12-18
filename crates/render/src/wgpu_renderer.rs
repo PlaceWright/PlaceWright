@@ -715,7 +715,10 @@ const SHARED_SOURCE: [&str; 2] = [
 
 /// The shader that draws blocks, with what it shares put first.
 fn block_source() -> String {
-    [SHARED_SOURCE[0], include_str!("block.wgsl")].join("\n")
+    // How far towards the light a shadow map sees beyond the view, which the shader
+    // needs to turn studs into a map's depths.
+    let behind = format!("const SHADOW_BEHIND: f32 = {:?};", shadow::BEHIND);
+    [SHARED_SOURCE[0], &behind, include_str!("block.wgsl")].join("\n")
 }
 
 /// The shader that draws the sky, with what it shares put first.
