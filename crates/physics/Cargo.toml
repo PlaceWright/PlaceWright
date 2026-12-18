@@ -1,0 +1,21 @@
+[package]
+name = "placewright-physics"
+description = "The physics interface, the Rapier world behind it, and the DataModel sync."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+# No `parallel` and no `simd-*`: the crate is client-safe and single-threaded.
+# `enhanced-determinism` makes a run give the same numbers on every machine and in
+# the browser, which replication and replayable tests rely on.
+rapier3d = { version = "0.36.1", features = ["enhanced-determinism"] }
+
+[dev-dependencies]
+placewright-classdata.workspace = true
+placewright-place.workspace = true
+
+[lints]
+workspace = true

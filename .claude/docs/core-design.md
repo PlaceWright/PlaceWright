@@ -15,8 +15,12 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 9. [Place loading](#place-loading)
 10. [The command](#the-command)
 11. [Rendering and the player](#rendering-and-the-player)
-12. [To verify](#to-verify)
-13. [Known gaps](#known-gaps)
+12. [Physics](#physics)
+13. [The character](#the-character)
+14. [The rig and animation](#the-rig-and-animation)
+15. [Input and the camera](#input-and-the-camera)
+16. [To verify](#to-verify)
+17. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -24,11 +28,15 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
-| `placewright-script` | core, `mlua` with the `luau` feature | Yes |
+| `placewright-script` | core, rig, `mlua` with the `luau` feature | Yes |
 | `placewright-place` | core, classdata, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
-| `placewright-cli` | core, classdata, script, place | No |
-| `placewright-player` | core, classdata, script, place, render, `winit` | No |
+| `placewright-scene` | core, render | Yes |
+| `placewright-physics` | core, `rapier3d` | Yes |
+| `placewright-character` | core, physics | Yes |
+| `placewright-rig` | core | Yes |
+| `placewright-cli` | core, classdata, script, place, physics, character | No |
+| `placewright-player` | core, classdata, script, place, render, scene, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -88,6 +96,13 @@ The content pairs come from the migrations in the reflection database, which is 
 - A view has no default; it reads the stored property's default.
 
 The database has no methods or events. Those are listed by hand in the script crate for now and will come from the public API dump when the script API widens.
+
+### What the database leaves out
+
+Two more things are listed by hand in the classdata crate, from observed behaviour:
+
+- **Defaults of properties files do not store.** The database learns defaults from saved files, so it has none for `UserInputService.MouseBehavior` (Default), `MouseIconEnabled`, `MouseEnabled` and `KeyboardEnabled` (true), `MouseDeltaSensitivity` (1) and `Camera.ViewportSize` (1, 1), nor for `Humanoid.Health` (100), `Jump`, `Sit` and `PlatformStand` (false), `MoveDirection` and `WalkToPoint` (zero) and `FloorMaterial` (Air), nor for `Motor6D.Transform` (no turn and no move) and `Animation.AnimationId` (empty).
+- **Older names of enum items.** The database lists an item under its current name only. `Enum.KeyCode.Unknown` finds the item numbered 0, which reads back as `Enum.KeyCode.None`, as in Studio.
 
 ## The instance tree
 
@@ -172,16 +187,16 @@ One step, in order:
 4. Fire the per-step signals on `RunService`, in this order: `PreSimulation(dt)`, `Stepped(time, dt)`, `PostSimulation(dt)`, `Heartbeat(dt)`.
 5. Run the deferred queue and flush again until empty.
 
-Step 3 and step 5 are the resumption points.
+In step 4 the runtime also does the engine's own work of the step: animation before `PreSimulation`, and after `Stepped` the host's simulation and then the placing of jointed parts; see [one step of animation](#one-step-of-animation). Step 3 and step 5 are the resumption points. Input and the render signals are not part of a step: they belong to [one frame](#one-frame).
 
 ## The Luau binding
 
 One Luau state per `DataModel`. Scripts see instances, values and signals, and nothing of the host: no files, sockets, processes, environment or wall clock.
 
-- **Globals:** `game`, `workspace`, `Instance.new`, `Enum`, `task` (`wait`, `spawn`, `defer`, `delay`, `cancel`), `wait`, `print`, `warn`, `typeof`, `require` for ModuleScripts only, and constructors for `Vector3`, `Vector2`, `Color3` (`new`, `fromRGB`), `CFrame.new` (position only), `UDim`, `UDim2`.
+- **Globals:** `game`, `workspace`, `Instance.new`, `Enum`, `task` (`wait`, `spawn`, `defer`, `delay`, `cancel`), `wait`, `print`, `warn`, `typeof`, `require` for ModuleScripts only, and constructors for `Vector3`, `Vector2`, `Color3` (`new`, `fromRGB`), `CFrame`, `UDim`, `UDim2`. The arithmetic of vectors and frames is listed under [value arithmetic](#value-arithmetic).
 - **Removed:** `loadstring` and the built-in `require`.
 - **Instances** are userdata. Indexing tries, in order: a property, a method, a signal, a child by name; otherwise the "not a valid member" error. Two references to one instance are equal.
-- **Methods:** `FindFirstChild`, `FindFirstChildOfClass`, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Destroy`, `GetPropertyChangedSignal`, and `GetService` on `game`.
+- **Methods:** `FindFirstChild`, `FindFirstChildOfClass`, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Destroy`, `GetPropertyChangedSignal`, and `GetService` on `game`. A service's own methods and signals are found on that service only; see [input and the camera](#input-and-the-camera). A `Humanoid`'s are under [the character](#the-script-api-of-a-humanoid).
 - **Signals** are userdata with `Connect`, `Once` and `Wait`. A connection has `Disconnect` and `Connected`.
 - **Output** goes to a sink the host supplies, so the command prints it and tests capture it.
 - **Sandbox:** Luau's sandbox mode is on, so the built-in libraries and globals are read-only. Each script runs in its own environment that reads through to them; `_G` is the one shared, writable table. Scripts load as text only, never as bytecode.
@@ -226,13 +241,434 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 
 `placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
-`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts and the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
+`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts and the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
 
 ## Rendering and the player
 
-`placewright-render` holds the `Renderer` trait: `resize`, `render(&Frame)` and `description`. A `Frame` is plain data describing one picture; today it holds only the clear colour. Colours cross the interface in sRGB, as a script writes them. `WgpuRenderer` is the one implementation. It takes a surface target and a size, never a window type, so the same code serves a native window and a browser canvas, and it is made asynchronously because a browser cannot block.
+`placewright-render` holds the `Renderer` trait: `resize`, `set_image(name, &Image)`, `render(&Frame)`, `capture(&Frame)` and `description`. `WgpuRenderer` is the one implementation. It takes a surface target and a size, never a window type, so the same code serves a native window and a browser canvas, and it is made asynchronously because a browser cannot block. The renderer knows nothing of instances, and the core knows nothing of drawing.
 
-`placewright-player <place> [--frames N]` opens the place in a window. Each frame it reads the real clock, runs the scheduler steps that are due and draws. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up. `--frames` closes the window after N frames, for checks.
+### The frame
+
+A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space is right-handed with Y up, in studs. Colours cross the interface in sRGB, as a script writes them.
+
+| Part of a frame | Holds |
+|---|---|
+| `clear` | The colour behind everything, where there is no sky image |
+| `camera` | A `Transform` and the vertical field of view in degrees, as `Camera.CFrame` and `Camera.FieldOfView`. The camera looks along its own -Z. The field of view is held to 1 to 120 |
+| `lighting` | The directions towards the sun and the moon, and the `Lighting` properties as a script writes them: `Brightness`, `Ambient`, `OutdoorAmbient`, `ColorShift_Top`, `ColorShift_Bottom`, `GlobalShadows`, `ShadowSoftness`, `ExposureCompensation`, `EnvironmentDiffuseScale` and `EnvironmentSpecularScale`; an optional `Atmosphere` and an optional `Sky` |
+| The lighting's `sky` | The names of the six face images and of the sun and moon images, the angular sizes in degrees, `StarCount` and `CelestialBodiesShown` |
+| `blocks` | Each a `Transform` for the centre and turn, a size, a colour, a transparency, whether it casts a shadow, and its surfaces |
+| A block's `surfaces` | Each a `Face`, the name of an image, a `Tiling`, a tint and a transparency |
+
+- A `Transform` is a position and a row-major rotation, the same layout as the core's `CFrame`.
+- `Face` is Right, Top, Back, Left, Bottom, Front: the block's +X, +Y, +Z, -X, -Y, -Z, numbered as the `NormalId` enum.
+- `Tiling` is `Stretch`, the image once over the whole face, or `Repeat`, one copy for each `studs_per_tile` across and down whatever the size of the face, moved by `offset_studs`.
+- An `Image` is rows of RGBA bytes from the top, colour in sRGB, alpha straight. A surface names its image; the host gives the renderer the image under that name with `set_image`. A surface naming an image never given is not drawn.
+- Seen from outside the block, an image on a side face has the block's +Y at its top; on the top face it has -Z at its top, on the bottom face +Z. Tiles start at the face's top left corner, seen the same way. `uv_rows` is this mapping.
+
+### Drawing
+
+- Every draw is the same unit cube, once for each instance. A block is the whole cube under a white image; a surface is one face of it under its own image, placed by the same arithmetic so it lies at exactly the depth of its block. `plan` turns a frame into the instances and draws without touching the device.
+- Order: every solid block in one draw; the surfaces on solid blocks, one draw for each image and face; then each block with a transparency above 0, farthest first, followed by its own surfaces. Only solid blocks write depth.
+- A surface's colour is the image's times the tint, and its alpha the image's times one less the transparency. On a solid block the two colours are mixed as sRGB numbers and then lit as the block is, which is what Studio's ground measures as; on a see-through block the surface is blended over what is behind it. The Baseplate's grid is a white mask tinted black at transparency 0.8.
+- Depth is 32-bit float, 1 at the near plane (0.5 studs) and 0 at the far (100,000 studs). It is remade on `resize`.
+- The picture is drawn with four samples a pixel and resolved to the target.
+- Images get mipmaps, made on the processor, and are sampled repeating with anisotropic filtering.
+- `capture` draws a frame off screen and returns its pixels as an `Image`. It waits on the device, which a browser cannot do; there it returns an error.
+
+### Light, shadow and sky
+
+Lighting is worked out in linear light and bent to the screen by a tone curve in the fragment shader; there is no bright intermediate picture. `light::Lit` turns a frame's `lighting` into the numbers the shaders use. Its constants and the tone curve are fitted to colours measured from Studio's picture of the Baseplate at 14:30, 06:30 and midnight, for five part colours, lit and shaded, top and side; public documentation gives no formulas. At 14:30 a part's faces and the ground come out within about 5 of 255 levels of Studio's, shadows about 8 too light.
+
+- **One light.** The sun lights the scene while it is above the horizon, the moon otherwise, at about a fifth of the strength. Its strength is `Brightness` times a constant, tinted by one plus `ColorShift_Top`, and fades out as the body nears the horizon.
+- **Ambient.** A surface gets the larger of `Ambient` and `OutdoorAmbient`, plus the sky's own light from the way it faces. The sky's light is six colours, one for each axis direction, summed from small copies of the sky images whenever they change and blended by the surface's normal. This is what makes shade blue.
+- **Shine.** Every surface is plastic: a soft glint of the light, and a faint reflection of the sky's light that grows at a glancing view.
+- **Shadows.** Three shadow maps of 2048 pixels square cover the view out to 28, 120 and 520 studs. Each is fitted round a sphere about its slice of the view and moved in whole texels, so shadows do not crawl as the camera turns or moves. Only solid blocks whose `CastShadow` is true are drawn into them, back faces only. A point is looked up in the nearest map that holds it, 16 taps spread by `ShadowSoftness`. `GlobalShadows` false turns them off; the moon's shadows are faint. `shadow::cascades` is the fitting and needs no device.
+- **Haze.** With an `Atmosphere`, each stud takes a share of the light set by `Density` and gives back the sky's light from the way one looks, tinted by `Color`.
+- **Sky.** Drawn first, behind everything: the six face images, the sun and the moon added on top where `CelestialBodiesShown` is true, each spanning its angular size, and stars from a hash, as many as `StarCount`. As the sun sets the images fade to a near-black blue and the stars come out. A face with no image shows `clear`. Seen from inside, the four side images stand upright; the up image's bottom edge meets the top of the front image, and the down image's top edge meets its bottom. `sky::SkyFace` is this mapping.
+- `ExposureCompensation` doubles the light for each step, before the tone curve.
+
+### The scene
+
+`placewright-scene` reads the tree into frame data. `blocks(&DataModel)` walks everything under `Workspace` and gives one block for each instance of a class derived from `BasePart`, except `Terrain`, from its `CFrame`, `Size`, `Color` and `Transparency`. Each `Decal` child with an image becomes a `Stretch` surface from its `Face`, `TextureContent`, `Color3` and `Transparency`; each `Texture` child a `Repeat` surface, with `StudsPerTileU`, `StudsPerTileV`, `OffsetStudsU` and `OffsetStudsV` as well. The image's name is the content reference as the place states it. `camera(&DataModel)` gives the camera `Workspace.CurrentCamera` names. `lighting(&DataModel)` reads the `Lighting` service and its first `Sky` and `Atmosphere` children; a place with no `Lighting` gets plain daylight. The host calls all three every frame; nothing is kept between frames.
+
+The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` measures in Studio: with a = 2π × `ClockTime` / 24 and b = `GeographicLatitude` − 23.5°, the direction towards it is (cos b · sin a, −cos b · cos a, sin b). The moon is at (−x, −y, z) of the sun. `sun_direction` and `moon_direction` are these.
+
+### Placeholder images
+
+The images the Baseplate names are not ours and are never fetched. `placewright_scene::placeholders` draws a stand-in for each in code, and the player gives them to the renderer under the reference the place uses. An original image replaces a stand-in by being given under the same reference.
+
+| Content reference | Used by | Stand-in |
+|---|---|---|
+| `rbxassetid://6372755229` | `Baseplate.Texture` | `grid()`: 512 pixels square, white, the marks in alpha: a fine line each stud, a heavy line every 4 studs, and every other 4-stud square shaded like a chequerboard |
+| `rbxasset://textures/SpawnLocation.png` | `SpawnLocation.Decal` | `spawn_mark()`: 256 pixels square, a near-black sunburst (an open ring with eight rays) on a clear background |
+| `rbxassetid://6444884337` | The four sides of `Sky` | `sky(face)`: 512 pixels square, coloured by height alone, from deep blue overhead to pale at the horizon and grey below it, with a little grain. Studio shows no clouds in this sky, so there are none |
+| `rbxassetid://6412503613` | The up face of `Sky` | The same, for the up face |
+| `rbxassetid://6444884785` | The down face of `Sky` | The same, for the down face |
+| `rbxassetid://6196665106` | `Sky.SunTextureContent` | `sun()`: 256 pixels square, a white disc with a soft edge on black |
+| `rbxassetid://6444320592` | `Sky.MoonTextureContent` | `moon()`: 256 pixels square, a pale blue-grey disc with darker patches on black |
+
+### The player
+
+
+`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>]` opens the place in a window. Each frame it reads the real clock, delivers the window's input and runs the render step, runs the scheduler steps that are due with physics inside each, reads the blocks from the tree and draws. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The picture comes from `Workspace.CurrentCamera` once a script has set its `CameraType` to `Scriptable`, and from the free camera until then. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+
+- `--script` runs a file once the place's own scripts have started, as the headless command does.
+- `--frames` closes the window after N frames, for checks. `--screenshot` writes the last of them to a PNG file and needs `--frames`.
+- The command fails if anything was written as an error.
+
+The picture is seen through a **free camera**, in the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts where `Workspace.CurrentCamera` was saved, levelled, or above the origin if the place has none. It is a development tool: scripts neither see it nor move it, and it goes when the camera scripts drive the picture.
+
+## Physics
+
+`placewright-physics` holds the `PhysicsWorld` trait, `RapierWorld` behind it, and `Physics`, which keeps a world in step with a `DataModel`. No Rapier type crosses the trait: positions and rotations are the core's `CFrame`, vectors are `[f32; 3]`. Lengths are studs, times are seconds, up is +Y.
+
+A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a part, `Free(n)` for a body that belongs to no instance. A character's capsule goes by its root part.
+
+| Method | Behaviour |
+|---|---|
+| `set_gravity`, `gravity` | The downward acceleration. 196.2 in a new world |
+| `set_box(id, BoxDesc)` | Adds a box or replaces the body of that id: `CFrame`, size, fixed or dynamic, whether it collides, and its surface (density, friction, elasticity). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
+| `set_capsule(id, CapsuleDesc)` | Adds an upright dynamic capsule that cannot rotate: position, radius, full height, surface. It replaces the body of that id, at rest |
+| `remove`, `contains`, `len` | As named |
+| `step(dt)` | Advances the simulation |
+| `transform`, `set_transform` | A body's `CFrame`. Setting it keeps the velocity |
+| `linear_velocity`, `set_linear_velocity` | In studs per second. Setting it wakes the body |
+| `set_gravity_scale(id, scale)` | How much of the world's gravity pulls the body: 1 in a new body, 0 for none |
+| `is_asleep` | Whether a body has come to rest and is no longer simulated |
+| `cast_ray(origin, direction, max_distance, ignore)` | The first body hit: which, how far, where, and the surface normal |
+| `ground(id, max_distance)` | The body's own shape swept straight down: what it would land on, how far below, and the normal there. A body is grounded when the distance is near zero and the normal points mostly up |
+
+Queries see bodies where they were after the last step, and only bodies that collide. A body that does not collide still has mass and still falls.
+
+### The Rapier world
+
+- `rapier3d` with `enhanced-determinism` and without `parallel` or SIMD: one thread, and the same numbers on every machine and in the browser. The cost is speed: software maths in place of the processor's, and 8-lane SIMD cannot be turned on with it.
+- Rapier's tolerances are in metres. A stud is 0.28 m, so the length unit is 1 / 0.28.
+- Touching bodies use the mean of their frictions and of their elasticities. A capsule is the exception: the lower of the two is used for both, so a capsule with no elasticity never bounces and one with no friction slides on anything.
+- A capsule has continuous collision detection on; boxes do not.
+- A size is never less than 0.001 studs, and a body given a position or size that is not a number is not added.
+
+### Keeping it in step with the tree
+
+`Physics::sync(&DataModel)` walks `Workspace`. Every instance whose class derives from `BasePart`, other than `Terrain`, is a box, read from five properties:
+
+| Property | Becomes |
+|---|---|
+| `CFrame`, `Size` | The box |
+| `Anchored` | Fixed if true, dynamic if false |
+| `CanCollide` | Whether it collides |
+| `CustomPhysicalProperties` | Density, friction and elasticity. Without it the part is Plastic: 0.7, 0.3 and 0.5 |
+
+A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](#joints) puts it. A part is added when first seen, replaced when any of the five differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
+
+`Physics::set_claimed(parts)` names the parts something else simulates. They are no boxes and their `CFrame` is not written; the box of a part claimed now is removed at once, so the claimer may use the part's `BodyId` for a body of its own. The [character controller](#the-character) claims every part of a character.
+
+`Physics::step(&mut DataModel, dt)` is one scheduler step of physics:
+
+1. `sync`.
+2. Step the world 4 times, each by a quarter of `dt`. At 60 scheduler steps a second that is 240 Hz.
+3. Write the transform of each unanchored part that moved to its `CFrame`. A part at rest is asleep and is not written.
+4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`. A body that is not a part falls for ever.
+
+It runs once per scheduler step, between `Stepped` and `PostSimulation`. The host hands the script runtime a function with `Runtime::set_simulation`, and the runtime calls it there with the tree and the step's length; the player gives it the physics step. A move made by the simulation is written with `DataModel::set_quietly`, which stores the value and queues no events, so `Changed` does not fire for a part that physics moves.
+
+## The character
+
+`placewright-character` has two modules, kept apart because they end up on different sides of the wire:
+
+- `build` makes a character in the tree. When and where one is made is the server's business.
+- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership).
+
+### What a character is
+
+A character is a `Humanoid` whose parent, other than `Workspace` itself, holds a part named `HumanoidRootPart`. The controller needs nothing else, so a rig's parts and joints go in the same model without changing it. The root part is found by name, as `Humanoid.RootPart` is in Studio; `Model.PrimaryPart` is not consulted. A second `Humanoid` beside the first moves nothing.
+
+`build_character(&mut DataModel, &CharacterSettings, CFrame)` makes the smallest one under `Workspace`: a `Model` holding a `Part` named `HumanoidRootPart` at the given `CFrame`, 2 by 2 by 1 studs and fully transparent, and a `Humanoid` with `RigType` R15. The root part is the model's `PrimaryPart`. The model is parented last.
+
+`CharacterSettings` holds the model's name, `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower`, `MaxSlopeAngle` and `HipHeight`. Its defaults are those of the `StarterPlayer` class and a hip height of 2. `CharacterSettings::from_starter_player(&DataModel)` reads the first five from the place's `StarterPlayer`. The hip height belongs to the rig.
+
+### What scripts and the controller share
+
+The script crate and the controller do not know each other. Both read and write the `Humanoid` in the tree, through `placewright_core::humanoid`:
+
+| Property | Written by | Read by |
+|---|---|---|
+| `WalkDirection`, hidden from scripts | `Humanoid:Move` | The controller |
+| `NetworkHumanoidState`, hidden from scripts | The controller, and `Humanoid:ChangeState` | `Humanoid:GetState`, and the controller: a state it did not write is a request |
+| `Jump` | A script sets it true; the controller sets it false | Both |
+| `MoveDirection`, `FloorMaterial` | The controller | Scripts, which cannot set them |
+| `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower`, `HipHeight`, `MaxSlopeAngle`, `AutoRotate` | Scripts | The controller, every step |
+
+The two hidden properties are in the class data as hidden and not scriptable. `HumanoidState` is the `HumanoidStateType` enum in the core.
+
+### The script API of a Humanoid
+
+- **Properties** are those of the class data. `Health`, `MaxHealth`, `Sit` and `PlatformStand` are held and do nothing.
+- **`Move(direction, relativeToCamera)`** keeps the direction to walk in. With `relativeToCamera` the direction is turned, when the call is made, by the turn of `Workspace.CurrentCamera` about the vertical, so that -Z is the way the camera faces along the ground. The errors are Studio's: `Argument 1 missing or nil`, `Unable to cast double to Vector3`, `Unable to cast string to bool`.
+- **`GetState()`** gives the state: `None` for a `Humanoid` nothing has simulated, as in Studio.
+- **`ChangeState(state)`** takes an item, an item's name or an item's number. Nil, `None` and a name that is no state do nothing. An item of another enum raises `Unable to cast Material to HumanoidStateType`, as in Studio.
+- **Signals:** `StateChanged(old, new)`, `Running(speed)`, `Jumping(active)` and `FreeFalling(active)` are fired by the controller. `Died`, `HealthChanged`, `MoveToFinished`, `Seated`, `Climbing`, `Swimming`, `GettingUp`, `FallingDown`, `PlatformStanding`, `Ragdoll` and `Strafing` can be connected and never fire.
+
+### One step
+
+The host calls `Characters::step(&mut DataModel, &mut Physics, dt)` where it would call `Physics::step`, inside the function it gives `Runtime::set_simulation`. In order:
+
+1. `drive`: finds the characters, claims their parts, gives each a body, and turns what its `Humanoid` was asked into the body's velocity. Changes of state and their signals are queued here.
+2. `Physics::step`: the world moves.
+3. `settle`: each root part's `CFrame` is written from its body, upright and turned the way the character faces, with `set_quietly`.
+
+Driving comes first so that a `Move` or a jump asked for in this step's `Stepped` moves the character in this step. Settling comes last so that the root part and every other part are where the same moment of the world has them. The signals queued in `drive` reach scripts at the step's last resumption point, or right after the simulation in immediate mode.
+
+A root part whose `CFrame` is not the one last written was moved by a script: the body is moved there, keeps its velocity, and takes the turn about the vertical from it. An anchored root part holds the character still.
+
+### The body
+
+One upright capsule that cannot rotate and has no friction and no bounce, under the root part's `BodyId`. No part of a character is a box: the capsule is all of it that collides.
+
+| Measure | Is | With the default root part |
+|---|---|---|
+| Radius | Half the root part's width | 1 |
+| Height | The root part's height and 1 stud of room for a head | 3 |
+| Underside | Level with the root part's underside | |
+| Standing height | The underside is held `HipHeight` above the floor, so the root part's centre is `HipHeight` and half its height above it | 3 above the floor at `HipHeight` 2 |
+
+The capsule does not stand on the floor: nothing of the character touches it. That is the root part of a character as Roblox documents it, and it makes the legs no part of what collides, so a step lower than the hip height is walked up and down. For a `Humanoid` whose `RigType` is R6 the height of the part named `Left Leg` is added to the hip height, as documented.
+
+The floor is found each step with `ground`: the capsule swept down. While a floor holds the character its gravity is off and the controller sets its vertical velocity; in the air gravity is on and the controller leaves the vertical velocity alone.
+
+- A floor steeper than `MaxSlopeAngle` is no floor. The character falls onto it and slides down, in `Freefall`.
+- A floor whose normal is more than about 18 degrees from straight up must also lie under the middle of the capsule, found with a ray, to hold it. That tells a slope from the edge of a ledge, which the capsule touches the same way.
+- A character on the floor stays on it while it is no more than 0.5 studs above its standing height. One in the air lands when it would pass its standing height within the step, and not while it rises faster than 1 stud a second.
+
+### Movement
+
+Every number here is a choice for the feel pass to tune, not a measurement.
+
+| What | How |
+|---|---|
+| Walking | The horizontal velocity moves towards `MoveDirection` times `WalkSpeed` by at most 120 studs per second each second on the floor: 0 to 16 in 0.13 seconds |
+| In the air | The same, at 60 |
+| `MoveDirection` | The direction asked for, flattened to the ground and no longer than 1. A shorter one walks slower |
+| On a slope | The vertical velocity follows the floor, so the horizontal speed stays the walk speed |
+| Height | An error in the standing height is taken out at 20 times its size a second; on the step it lands, at once, which ends the fall at the standing height |
+| Turning | With `AutoRotate`, towards the direction walked at 720 degrees a second, in the air too. Otherwise the turn is kept |
+| Jumping | The vertical velocity becomes `JumpPower` if `UseJumpPower`, else the square root of 2 times `Workspace.Gravity` times `JumpHeight`. With 7.2 and 196.2 the rise is about 7.17 studs: steps of 1/240 of a second cost 0.03 |
+
+### States
+
+A new character is in `None` until its first step.
+
+| From | To | When |
+|---|---|---|
+| `Running`, `Landed` | `Jumping` | `Jump` is true and a floor holds it. `Jump` is set false in the same step, jump or no jump, so one asked for in the air is dropped |
+| Any | `Jumping` | A script called `ChangeState(Jumping)`: it jumps from where it is, the air included |
+| `Jumping` | `Freefall` | The next step |
+| `Freefall` | `Landed` | A floor holds it |
+| `Landed` | `Running` | The next step, if a floor still holds it |
+| Any but `Jumping` and `Freefall` | `Freefall` | No floor holds it |
+| Any other | `Running` | A floor holds it |
+
+`ChangeState` to any other state sets it at once. The next step fires `StateChanged` for it and then moves on from it by the table. A jump with no speed, from a `JumpHeight` or `JumpPower` of zero, does not happen.
+
+A change fires, in order: `Jumping(false)` or `FreeFalling(false)` for the state left, `StateChanged(old, new)`, then `Jumping(true)` or `FreeFalling(true)` for the state entered. `Running(speed)` fires on entering `Running`, and while in it whenever the speed over the ground differs from the last one told by more than 0.1 studs a second or stops being zero or becomes zero. `MoveDirection`, `FloorMaterial` and `Jump` fire their change signals when the controller changes them. `FloorMaterial` is the `Material` of the part that holds the character, and Air when none does.
+
+## The rig and animation
+
+`placewright-rig` holds the rig and clip formats, the joints, and animation playback. It reads text from memory and knows nothing of files or scripts. The script crate puts the playback behind `Animator` and `AnimationTrack`.
+
+### The rig format
+
+A rig is text: one line for each part and each joint. The first line is `placewright-rig 1`; `#` starts a comment.
+
+```text
+name DefaultRig
+root HumanoidRootPart
+hip-height 2
+part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>]
+joint <Name> <parent part> <child part> at <x y z>
+```
+
+- Positions are studs in the rest pose: upright on Y = 0, centred on the origin, facing -Z. A part's `at` is its centre; a joint's `at` is where it turns. Colours are 0 to 255. No part is turned in the rest pose.
+- A joint's `C0` is its pivot seen from the parent part's centre, and its `C1` the pivot seen from the child's.
+- The joints must make one tree from the root that reaches every part, each joint after the one that holds its parent. A file that does not is refused, with the line of a mistake where there is one.
+- It is our own format because a rig of boxes needs no mesh format: text is written by hand, shows in a diff, and needs no dependency.
+
+`Rig::parse(&str)` reads one. `Rig::build(&mut DataModel)` makes it in the tree and returns a `Model` with no parent:
+
+- a `Part` for each part, named as the file names it, at its rest place, with `CanCollide` false and, for all but the root, `Massless` true;
+- a `Motor6D` for each joint, inside its child part, with `Part0`, `Part1`, `C0` and `C1`;
+- a `Humanoid` with the rig's `HipHeight` and `RigType` R15, holding an `Animator`;
+- the root part as the model's `PrimaryPart`.
+
+That is a [character](#what-a-character-is) as the controller finds one. Whoever spawns it sets the root part's `CFrame` and the `Humanoid`'s numbers, and gives it a parent.
+
+**Proposed:** the joints are `Motor6D`. New Roblox places build characters with AnimationConstraint joints; `Motor6D` is the long-documented joint with a one-line placement rule, and the rig format names no class, so the choice is the builder's alone.
+
+The default rig is `assets/rigs/default.rig`: the fifteen documented R15 parts and `HumanoidRootPart`, 5 studs tall, with a `HipHeight` of 2. Its sizes are in the [asset brief](asset-brief.md#the-rig-as-built).
+
+### Joints
+
+A `Motor6D` holds its `Part1` to its `Part0`: `Part1.CFrame = Part0.CFrame * C0 * Transform * C1:Inverse()`. `Transform` is what animation writes; a joint nothing has posed has none.
+
+`placewright_rig::assemble(&mut DataModel)` places every jointed part under `Workspace`, and `assemble_under` does so under any instance:
+
+- A joint counts if it is enabled and both its parts are parts.
+- A part that joints hang from and that no joint holds is the root of its assembly. It stays where it is; every part joined to it, directly or through others, is placed from it.
+- The moves are written with `set_quietly`, as the simulation's are, so `Changed` does not fire for them.
+- A part held by two joints goes where the first to reach it puts it. A ring of joints with no root is left alone.
+
+Only the root of an assembly is simulated: the [physics sync](#keeping-it-in-step-with-the-tree) gives a held part no box, and the character controller claims every part of a character anyway.
+
+### The clip format
+
+A clip is text: keyframes of joint poses. The first line is `placewright-animation 1`.
+
+```text
+name walk
+length 0.5
+looped true
+priority Movement
+authored-speed 16
+at <seconds> [linear | constant | cubic-in | cubic-out | cubic-in-out]
+  <Part> [rot <x y z>] [pos <x y z>]
+```
+
+- Each `at` starts a keyframe; the lines after it pose joints at that time. A joint is named by the part it moves, its `Part1`, as Roblox matches a joint to an animation.
+- `rot` is degrees, turned as `CFrame.Angles(x, y, z)`; `pos` is studs. Together they are the joint's `Transform`.
+- A keyframe's easing shapes the way from it to the joint's next keyframe; it is linear if not given. `constant` holds, then jumps.
+- A joint a keyframe leaves out is not keyed there. Before its first keyframe and after its last, a joint holds that pose. A joint the clip never names is not moved by it.
+- `priority` is an item of `AnimationPriority`. `authored-speed` is the speed in studs per second at which the clip's feet do not slide.
+- Between two keyframes the move is a straight line and the turn the shortest one, at a steady rate before easing.
+
+`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose.
+
+### Bundled content
+
+The default rig and four clips are compiled into the rig crate from `assets/`, and `placewright_rig::bundled` gives them parsed. Each has a content name of our own:
+
+| Content name | File | Length | Loops | Priority |
+|---|---|---|---|---|
+| `placewright://rigs/default` | `assets/rigs/default.rig` | | | |
+| `placewright://animations/idle` | `assets/animations/idle.anim` | 3 | Yes | Idle |
+| `placewright://animations/walk` | `assets/animations/walk.anim` | 0.5 | Yes | Movement |
+| `placewright://animations/jump` | `assets/animations/jump.anim` | 0.3 | No | Action |
+| `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
+
+An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. Nothing reads the rig's content name yet.
+
+### Playback
+
+`placewright_rig::Animator` plays clips for one rig. It touches neither the tree nor a clock: the caller advances it and takes the pose.
+
+- `load(clip)` makes a track. A track has a time, a speed, a weight, the weight it is fading towards, and its own `looped` and `priority`, which start as the clip's.
+- `play(track, fade, weight, speed)` fades the weight to `weight` over `fade` seconds. A track that was not playing starts from the beginning.
+- `stop(track, fade)` fades the weight to zero. The track is no longer playing at once, and goes on moving joints until its weight is zero.
+- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped` and `Ended`. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
+- `pose()` gives each joint its mixed pose. For one joint, the tracks of the highest priority that move it are mixed by their weights. If those weights add up to less than one, what is left goes to the next priority down in the same way, and what is left at the bottom to the rest pose. Weights that add up to more than one are shares of the whole.
+- Priorities run `Core`, `Idle`, `Movement`, `Action`, `Action2`, `Action3`, `Action4`, lowest first.
+
+### The script API of animation
+
+- **`Animator:LoadAnimation(animation)`** gives a new `AnimationTrack`, an instance with no parent. An `AnimationId` that names no clip warns `Animation "x" is not known; its track is empty` and gives a track of length 0. Nil raises `Argument 1 missing or nil`; an instance that is not an `Animation` raises `Unable to cast Instance to Animation`.
+- **`Animator:GetPlayingAnimationTracks()`** lists the tracks that are playing.
+- **`AnimationTrack:Play(fadeTime, weight, speed)`**, **`:Stop(fadeTime)`**, **`:AdjustSpeed(speed)`** and **`:AdjustWeight(weight, fadeTime)`**. A fade is 0.1 seconds, and a weight and a speed 1, if not given.
+- **Properties:** `Animation`, `Length`, `IsPlaying`, `Speed`, `WeightCurrent` and `WeightTarget` are read; `TimePosition`, `Looped` and `Priority` can be set. What a script sets takes effect at the next step, or at the track's next method call.
+- **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round.
+- An `Animator` poses the joints under the instance its parent is in: the model that holds its `Humanoid` or `AnimationController`. Once it has loaded a track, a joint no track moves is put back to rest every step.
+- **`PlaceWrightDev.DefaultRig()`** is temporary and for development: it gives a new default rig with no parent, so a script can show one before the engine spawns characters. It goes with [slice 9](roadmap.md#m4-single-player-window-windows-xl).
+
+### One step of animation
+
+The runtime does this inside [a scheduler step](#the-task-scheduler); a host calls nothing for it.
+
+1. Before `PreSimulation`: every `Animator` that has loaded a track takes what scripts set on its tracks, advances by the step's length, writes each track's state to its instance and each joint's pose to its `Transform`, and fires the tracks' signals.
+2. `PreSimulation` and `Stepped` fire.
+3. The host's simulation runs: the character controller and physics move the root parts.
+4. `assemble` places every jointed part from its root.
+5. `PostSimulation` and `Heartbeat` fire.
+
+Animation comes before the simulation as on Roblox, whose documentation has a script write `Transform` in `Stepped` to pose a joint over an animation. That works here in immediate mode. A script that waits on `Heartbeat` sees the parts where this step put them; one that waits with `task.wait` is resumed before the step's animation.
+
+## Input and the camera
+
+The host tells the runtime what the keyboard, the mouse and the window did, and reads back what it must act on. Nothing here names a window type: a native window and a browser canvas use the same calls.
+
+### The host's side
+
+`placewright_core::input` holds plain values:
+
+| Type | Is |
+|---|---|
+| `Key` | A key, named after its `KeyCode` item (`Key::W`, `Key::LeftShift`). `Key::name()` gives that name; the number comes from the class data |
+| `MouseButton` | `Left`, `Right`, `Middle`: `UserInputType.MouseButton1`, `2` and `3` |
+| `InputEvent` | `KeyDown(Key)`, `KeyUp(Key)`, `MouseButtonDown(MouseButton)`, `MouseButtonUp(MouseButton)`, `MouseMove { position, delta }`, `MouseWheel(f32)`, `FocusLost`, `FocusGained` |
+| `MouseBehavior` | `Default`, `LockCenter`, `LockCurrentPosition` |
+
+Positions are pixels from the top left of the viewport, Y downwards. The wheel is positive away from the user, one per notch.
+
+On the script crate's `Runtime`:
+
+| Method | Does |
+|---|---|
+| `push_input(InputEvent)` | Queues an event. It may be called at any time |
+| `render_step(dt)` | Runs the part of a frame that comes before it is drawn; see below |
+| `set_viewport_size([f32; 2])` | Sets the current camera's `ViewportSize`. If `Workspace.CurrentCamera` is nil, the workspace's first `Camera` becomes current, or one is made |
+| `mouse_behavior()` | `UserInputService.MouseBehavior`, for the host to lock or free the pointer |
+| `mouse_icon_enabled()` | `UserInputService.MouseIconEnabled`, for the host to show or hide the pointer |
+| `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, its `CFrame` and its `FieldOfView`. None if there is no current camera |
+
+While the mouse is locked the host reports the movement the user tried to make as `delta` and leaves `position` where the pointer is held.
+
+### One frame
+
+`render_step(dt)` takes the seconds since the previous frame. It does not advance time and resumes no waiting task; `step` does that. In order:
+
+1. Each queued event is delivered in the order pushed: what is held and where the mouse is are updated, the event's `InputObject` is updated, the signal of `UserInputService` fires, and a resumption point follows. So a listener sees the state as of its own event, even when a key goes down and comes up in one frame.
+2. The functions bound with `BindToRenderStep` are called with `dt`, lowest priority number first and, among equals, in the order bound. Each runs in its own thread; an error in one is reported and the rest still run.
+3. `PreRender(dt)`, then `RenderStepped(dt)`, fire on `RunService`.
+4. A resumption point.
+
+The host calls it once a frame, then runs the scheduler steps that are due, then draws with the camera as it is. A host that never calls it, such as the headless command, never fires these signals.
+
+### What an event becomes
+
+| Event | Signal | `UserInputType` | `UserInputState` | `Position` | `Delta` |
+|---|---|---|---|---|---|
+| `KeyDown`, `KeyUp` | `InputBegan`, `InputEnded` | `Keyboard` | `Begin`, `End` | 0, 0, 0 | 0, 0, 0 |
+| `MouseButtonDown`, `MouseButtonUp` | `InputBegan`, `InputEnded` | `MouseButton1`, `2` or `3` | `Begin`, `End` | The pointer, Z 0 | 0, 0, 0 |
+| `MouseMove` | `InputChanged` | `MouseMovement` | `Change` | The pointer, Z 0 | The movement, Z 0 |
+| `MouseWheel` | `InputChanged` | `MouseWheel` | `Change` | The pointer, Z the turn | 0, 0, 0 |
+
+- Each signal passes the `InputObject` and `gameProcessedEvent`, which is always false: nothing of the engine takes input yet.
+- An `InputObject` is an instance with no parent. `KeyCode` is the key for the keyboard and `Unknown` otherwise. There is one object for each key, each mouse button, the mouse's movement and the wheel; it is updated for each event, so its change signals fire.
+- A `KeyDown` for a key already held is ignored, which drops the repeats a held key sends. A `KeyUp` or `MouseButtonUp` for something not held is ignored.
+- `KeyDown(Space)` also fires `JumpRequest`, once.
+- `FocusLost` releases every key and then every button held, each with its `InputEnded`, in the order they went down, and then fires `WindowFocusReleased`. `FocusGained` fires `WindowFocused`.
+
+### The script API
+
+- **`UserInputService`:** the signals above; `IsKeyDown(keyCode)`, `IsMouseButtonPressed(userInputType)`, `GetKeysPressed()`, `GetMouseButtonsPressed()`, `GetMouseLocation()`, `GetMouseDelta()`; and the properties `MouseBehavior` and `MouseIconEnabled`. `IsKeyDown` and `IsMouseButtonPressed` give false for anything that is not an item of their enum, and raise `Argument 1 missing or nil` for nil, as Studio does.
+- `GetMouseDelta()` is the sum of the movement delivered in the current frame, and zero while `MouseBehavior` is `Default`.
+- **`RunService`:** `PreRender`, `RenderStepped`, `BindToRenderStep(name, priority, function)` and `UnbindFromRenderStep(name)`. Binding a name again replaces the function. Unbinding a name that is not bound does nothing. A priority that is not a number raises `Unable to cast RenderPriority to int`, as Studio does.
+- **`Camera`:** `Workspace.CurrentCamera` and the properties `CFrame`, `Focus`, `FieldOfView`, `CameraType`, `CameraSubject` and `ViewportSize` are plain properties from the class data. `ViewportSize` is read-only to scripts. Nothing in the runtime moves the camera: a script does.
+- These methods and signals are members of their own service only. On any other instance the name is "not a valid member".
+
+### Value arithmetic
+
+Rotation maths is done in 64-bit and stored as 32-bit floats. The numbers match what Studio printed for the same expressions to 5 decimal places.
+
+| Type | Has |
+|---|---|
+| `CFrame` constructors | `new()`, `new(position)`, `new(position, lookAt)`, `new(x, y, z)`, `new(x, y, z, qX, qY, qZ, qW)`, `new` with 12 numbers, `lookAt(at, lookAt, up?)`, `lookAlong(at, direction, up?)`, `Angles` and `fromEulerAnglesXYZ`, `fromOrientation` and `fromEulerAnglesYXZ`, `fromAxisAngle`, `fromMatrix`, and `CFrame.identity` |
+| `CFrame` fields | `Position`, `Rotation`, `X`, `Y`, `Z`, `LookVector`, `RightVector`, `UpVector`, `XVector`, `YVector`, `ZVector` |
+| `CFrame` methods | `Inverse`, `Lerp`, `ToWorldSpace`, `ToObjectSpace`, `PointToWorldSpace`, `PointToObjectSpace`, `VectorToWorldSpace`, `VectorToObjectSpace`, `GetComponents`, `components`, `ToEulerAnglesXYZ`, `ToEulerAnglesYXZ`, `ToOrientation`, `FuzzyEq` |
+| `CFrame` operators | `*` with a `CFrame` or a `Vector3`, `+` and `-` with a `Vector3` |
+| `Vector3` | `X`, `Y`, `Z`, `Magnitude`, `Unit`; `Dot`, `Cross`, `Lerp`, `FuzzyEq`, `Angle`, `Max`, `Min`; `+`, `-`, `*`, `/`, `//`, unary minus; `zero`, `one`, `xAxis`, `yAxis`, `zAxis` |
+| `Vector2` | `X`, `Y`, `Magnitude`, `Unit`; `Dot`, `Cross`, `Lerp`; the same operators; `zero`, `one`, `xAxis`, `yAxis` |
+
+- A frame looking at a point straight above or below it takes the X axis as up, as Studio does. Looking at its own position gives a rotation that is not a number, as in Studio.
+- `Lerp` moves the position in a straight line and the rotation at a steady rate along the shortest turn; a fraction outside 0 to 1 carries on past either end.
 
 ## To verify
 
@@ -248,6 +684,49 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 10. How a float shows in `tostring` of a `Vector3` and the other value types when it is not exact, such as 0.1. The design prints the shortest text that reads back as the same 32-bit float.
 11. The error for a missing argument of `Connect`, and for an argument of the wrong type to a method.
 12. Whether a thread shares the script timeout of the thread that started or resumed it.
+13. Physics against Studio: how far a dropped part bounces and how soon it rests, whether an anchored part below `FallenPartsDestroyHeight` is left alone (the design leaves it), and whether the height is compared with a part's centre.
+14. The capsule's surface and bounce, and the 0.28 m stud as the physics length unit. All three are choices, not measurements.
+15. Which way up an image lies on each face, and whether a face mirrors it. The design is in [the frame](#the-frame); public documentation does not say.
+16. Where the first tile of a `Texture` starts and which way `OffsetStudsU` and `OffsetStudsV` move it. The design starts at the face's top left corner and moves the tiles left and up. The Baseplate cannot tell: its face is a whole number of tiles from any corner or from the middle.
+17. How a tint and a transparency blend a `Decal` over its part. The design multiplies the image's colour by `Color3` and its alpha by one less `Transparency`, and mixes it with the part's colour as sRGB numbers. The mixing is fitted to the Baseplate's ground alone.
+18. Whether a `Decal` still shows on a part whose `Transparency` is 1. The design shows it.
+19. Whether a key held when the window loses focus gets an `InputEnded`, in what order, and with which `UserInputState`. Public documentation says only that input events do not fire without focus. The design ends each with `End`, before `WindowFocusReleased`.
+20. Whether one `InputObject` is reused for every press of a key. Public documentation says an object is made when an input begins and lasts until it ends. The design keeps one for each key, button, the movement and the wheel.
+21. `GetMouseDelta()` while the mouse is free. Its own documentation says zero; the documentation of `MouseBehavior` says it is the same locked or free. The design gives zero.
+22. The order of `PreRender`, `RenderStepped` and the functions bound to the render step, and whether deferred signals are flushed between input events. The design runs the bound functions, then `PreRender`, then `RenderStepped`, and has a resumption point after each event.
+23. What binding a name twice with `BindToRenderStep` does. Studio raises nothing; the design replaces the first function.
+24. `JumpRequest`. Public documentation says it fires several times for one request and not at all without a character. The design fires it once for each press of Space.
+25. The `Position` of a keyboard `InputObject`, and the `Delta` of a mouse button's. The design gives zero for both.
+26. How far `CFrame.lookAt` may be from straight up or down before the X axis is taken as up, and what it does when `up` is given and runs along the look. The design switches only when the two are parallel, for any `up`.
+27. The text of an error for a wrong argument to a value method such as `CFrame:Lerp`. Studio writes `Unable to cast double to CoordinateFrame`; the design writes `invalid argument #2 to 'Lerp' (CFrame expected, got number)`.
+28. Whether `Humanoid:Move` with `relativeToCamera` follows the camera as it turns afterwards. The design turns the direction once, when the call is made; the control script calls it every frame.
+29. The order of `Jumping`, `FreeFalling` and `StateChanged` for one change, whether `Jumping(false)` fires at all, and how long `Jumping` lasts. The design fires the signal of the state left, `StateChanged`, then the signal of the state entered, and leaves `Jumping` after one step.
+30. When `Running` fires and with which speed. The design tells the measured speed over the ground when it changes by more than 0.1.
+31. Whether `MoveDirection`, `FloorMaterial` and `Jump` fire `Changed` when the engine changes them. The design fires them.
+32. What `Humanoid.Jump` set in the air does, and how soon it reads false again. The design drops it in the next step.
+33. `ChangeState(Jumping)` in the air, and `ChangeState` to a state such as `Physics` or `Seated`. The design jumps for the first and only holds the others until the next step.
+34. The states a new character passes through. The design goes from `None` to `Freefall` or `Running` in its first step.
+35. The state of a character sliding down a floor steeper than `MaxSlopeAngle`. The design says `Freefall`.
+36. Whether a `Move` direction shorter than 1 walks slower, and whether its vertical part is ignored. The design does both.
+37. The character's acceleration, its control in the air, how fast it turns and how it settles at its standing height. All are choices; see [movement](#movement).
+38. What collides for a character. Roblox collides its parts; the design has one capsule of radius 1 and height 3 about the root part.
+39. `CanCollide` and `Transparency` of the root part of a character. The design leaves `CanCollide` at its default and sets `Transparency` to 1.
+40. What a track that does not loop does at its end. The design holds its last pose, stops it and fades it out over 0.1 seconds.
+41. Whether a stopped track goes on through its clip while it fades out, and whether `DidLoop` fires then. The design moves it on and does not fire.
+42. How tracks of different priorities mix when the higher one's weight is under one, and what weights that add up to more than one do. The design is in [playback](#playback).
+43. What `Play` does to a track that is already playing. The design keeps its time and only fades its weight and sets its speed.
+44. `LoadAnimation` for an `AnimationId` that names nothing loadable. The design warns and gives an empty track.
+45. Which properties of an `AnimationTrack` fire `Changed`. The design writes `TimePosition` quietly and announces the others.
+46. Where a deferred listener of `Stepped` runs. Roblox's documentation has a script write `Motor6D.Transform` in `Stepped` to pose a joint over an animation, which needs the listener to run before the parts are placed. The design runs deferred listeners at the end of the step, after the simulation and the placing.
+47. Which part is the root of an assembly. Roblox chooses by rules of its own; the design takes the part that joints hang from and no joint holds.
+48. `CanCollide` and `Massless` on the parts of a default character. The design sets `CanCollide` false on all and `Massless` true on all but the root.
+49. Every lighting constant and the tone curve. They are fitted to Studio's picture of the Baseplate at three times of day with its own `Lighting` values, so how the picture follows `Brightness`, `ExposureCompensation`, `EnvironmentDiffuseScale`, `EnvironmentSpecularScale` and `ShadowSoftness` at other values is a guess. The two environment scales are not used.
+50. How `Ambient` and `OutdoorAmbient` combine. The Baseplate has them equal; the design takes the larger everywhere, indoors or out.
+51. How `ColorShift_Top` tints the light. The design multiplies the light by one plus it. `ColorShift_Bottom` is not used.
+52. How the light and the sky change as the sun rises and sets, and how strong moonlight and its shadows are. The design is fitted at 06:30 and midnight only.
+53. How `Atmosphere` thins the view. The design is a plain exponential in `Density`, fitted to the Baseplate's ground towards the horizon.
+54. Which way round the six `Sky` images lie. The design is in [light, shadow and sky](#light-shadow-and-sky); the Baseplate's sky is the same all the way round and cannot tell.
+55. How the sun and moon images are blended with the sky. The design adds them, so black adds nothing.
 
 ## Known gaps
 
@@ -257,3 +736,34 @@ These are not built. Each is needed by the milestone named.
 2. **Hostile place files.** `rbx-dom`'s binary reader panics on some malformed input and sizes allocations from the file's own counts. The loader checks the framing first and catches panics, so truncated and corrupted copies of the Baseplate return errors, but a crafted file can still abort the process. Acceptable while the packager reads only the developer's own files.
 3. **`WaitForChild` in immediate mode** misses a child that is renamed to the awaited name after it was parented.
 4. **The script API's methods and events are listed by hand.** They move to the public API dump when the script API widens (rung 2).
+5. **Every part is a box.** Balls, cylinders, wedges, meshes and `Terrain` are not shaped; `Terrain` has no body at all.
+6. **No joints or assemblies.** Welds and other constraints are ignored, so unanchored parts that are joined fall apart. `Massless`, collision groups, `CanQuery`, `CanTouch`, `Touched` and the `AssemblyLinearVelocity` family are not built.
+7. **Only `CustomPhysicalProperties` sets a part's surface.** The per-material table, `MaterialVariant`s and the friction and elasticity weights are not read.
+8. **The sync walks every instance under `Workspace` each step.** It moves to change signals when place size makes that cost matter.
+9. **Every part is drawn as a box of plastic.** `Shape`, wedges, meshes, `Material`, `Reflectance`, `LocalTransparencyModifier` and surface types are not read.
+10. **See-through blocks are sorted by their centres,** so two that cross, or a large one round a small one, can blend in the wrong order.
+11. **No image is loaded from anywhere.** The renderer draws only the [placeholders](#placeholder-images); a surface naming any other image is not drawn.
+12. **The whole scene is re-read every frame,** and nothing is culled. It moves to change signals when place size makes that cost matter.
+13. **`gameProcessedEvent` is always false,** and no input is kept from scripts: there is no interface, text box or menu to take it first.
+14. **Only the keyboard and the mouse.** No touch, gamepad or text input, no `ContextActionService` or input actions, no `Mouse` object, no `GetLastInputType`, and `InputObject:IsModifierKeyDown` is missing.
+15. **The camera is only its properties.** No `ScreenPointToRay`, `ViewportPointToRay` or `WorldToScreenPoint`, no `Workspace.CurrentCamera` that replaces itself when destroyed, and `CameraType` and `CameraSubject` do nothing by themselves: the camera script reads them.
+16. **No `LocalScript` runs,** so the default control and camera scripts have nowhere to run yet, and `RenderStepped` can be connected from any script.
+17. **The player does not use the input API yet.** It still flies its own camera; it has to push events, call `render_step` and draw `camera()`.
+18. **Value arithmetic is partial.** `CFrame:ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `fromRotationBetweenVectors`, `fromEulerAngles` and `ToEulerAngles` with a rotation order, the lower-case older names, `Vector3:Abs`, `Ceil`, `Floor` and `Sign`, and most of `Vector2`'s methods are missing. Trigonometry is 64-bit where Studio's is 32-bit, so a result can differ in its last digits.
+19. **A `Humanoid` only walks, jumps and falls.** `MoveTo`, `WalkToPoint` and `WalkToPart`, `SetStateEnabled`, sitting, platform standing, climbing and swimming are not built, and `Humanoid.RootPart` reads nil. `Health` is not held to `MaxHealth` (Studio does that), nothing kills a `Humanoid` at zero, and `Died` and `HealthChanged` never fire.
+20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity cannot be read or set by a script.
+21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
+22. **A character that falls off the world falls for ever.** `FallenPartsDestroyHeight` and respawning are slice 9.
+23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
+24. **The player does not move characters yet.** It steps physics alone; it has to call `Characters::step` in its place.
+25. **Only `Motor6D` joins parts.** `Weld`, `WeldConstraint`, `AnimationConstraint` and every other joint and constraint are ignored, and a joined part has no mass and no collision of its own.
+26. **The animation API is partial.** No `Humanoid:LoadAnimation`, no markers or keyframe signals (`GetMarkerReachedSignal`, `KeyframeReached`, `GetTimeOfKeyframe`), no `Animator.AnimationPlayed`, no `RunService.PreAnimation`. A track is kept for as long as its `Animator` lives.
+27. **Clips come only from our own text format.** A `KeyframeSequence` or a curve animation in a place, and an `rbxassetid://` animation, are not read.
+28. **Nothing plays the default clips by itself.** The default animation script is not written, and neither the player nor the command spawns the default rig: a script gets one from `PlaceWrightDev.DefaultRig()`, which is temporary.
+29. **Joints are found by walking every instance under `Workspace` each step,** and each `Animator` walks its rig. Both move to change signals when place size makes that cost matter.
+30. **The default rig is boxes.** No face, no attachments, no accessories, and its look has been judged from still pictures only.
+31. **No post effects.** `BloomEffect`, `SunRaysEffect`, `DepthOfFieldEffect` and the other effects under `Lighting` are not drawn. The Baseplate has the first three; the sun has no glow or rays.
+32. **Part of `Lighting` is not read.** The older fog (`FogColor`, `FogStart`, `FogEnd`), `ColorShift_Bottom`, the two environment scales, `Sky.SkyboxOrientation`, and `Atmosphere`'s `Offset`, `Decay`, `Glare` and `Haze`. Haze does not tint the sky itself. `Clouds` are not drawn.
+33. **Shadows are simple.** See-through blocks cast none, nothing past 520 studs is shadowed, the blur is the same near and far from the caster where Studio's sharpens at the point of contact, and there is no darkening in corners. One light only: no `PointLight`, `SpotLight` or `SurfaceLight`.
+34. **Reflections are only the sky's six colours.** Nothing mirrors the scene or the sky images themselves.
+35. **Two surfaces on one face of a solid block** do not blend with each other: the later one is mixed with the block's colour alone.

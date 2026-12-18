@@ -45,3 +45,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - Asset decisions: painted clouds in the sky, sun and moon additive on black, a fourth animation (fall), assets and their sources kept in `assets/` in the repo.
 - Script timeout added on 2026-12-18, following Studio: 10 seconds by default, error `Script timeout: exhausted allowed execution time`, on a clock the host supplies. Script-facing error texts, property coercion and the re-entrancy limit of 80 brought in line with measurements in Studio 0.751.
 - M4 started on 2026-12-18. Slice 1 adds two crates: `placewright-render` (client-safe renderer interface over `wgpu`) and `placewright-player` (the window). The player steps the scheduler at a fixed 60 steps a second.
+- 2026-12-18: correction. The rig and its animations are made in this repo by the coding agent, not by the owner; the earlier "You make them" answer was misread. Who makes the seven images is to be confirmed.
+- 2026-12-18: M4 slices 2, 4 and 6 built. New crates `placewright-scene` and `placewright-physics`. Physics runs between `Stepped` and `PostSimulation` and its moves fire no `Changed`, following Roblox.
+- 2026-12-18: the owner asked for the Baseplate to match Studio's look, colours included. Stand-in images now follow the originals' layout, colour and kind of symbol, drawn by us; image files are still never copied.
+- 2026-12-18: the seven images are made in this repo too, not by the owner. The owner asked for commits as work goes; pushing still needs an explicit ask.
+- 2026-12-18: M4 slices 3 and 5 built, and the default rig with its four animations. New crates `placewright-character` and `placewright-rig`. Lighting constants are fitted to Studio captures of the Baseplate.

@@ -249,7 +249,7 @@ Every other class in the file must load without error and can be held as an iner
 
 ### Classes the runtime adds
 
-Player, Model (the character), Humanoid, the rig's parts and joints, the animation classes, and the script classes for our default scripts. The rig's exact classes are settled with the rig.
+Player, Model (the character), Humanoid, the rig's parts and joints, the animation classes, and the script classes for our default scripts. The rig is Parts joined by Motor6Ds (**Proposed**; see the [asset brief](asset-brief.md#parts-and-joints)), and the animation classes are Animator, Animation and AnimationTrack.
 
 ### Rendering
 
@@ -275,4 +275,4 @@ Seven original images: grid texture, spawn decal, sky side, sky top, sky bottom,
 1. **The stray PluginToolbar stays in the file.** The loader skips `PluginToolbar` instances, as it must for any developer's file saved with plugins installed.
 2. **Streaming is read, not acted on.** Version 1 loads `StreamingEnabled` and its settings and replicates the whole place to every client.
 3. **Lighting.** Sky, sun, shadows and ambient light are required. Atmosphere, bloom and sun rays are best effort.
-4. **The owner makes the rig and its walk, jump, fall and idle animations.**
+4. **The rig and its walk, jump, fall and idle animations are made in this repo,** as original work written as data.

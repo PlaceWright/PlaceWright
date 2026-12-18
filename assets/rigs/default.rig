@@ -1,0 +1,52 @@
+placewright-rig 1
+
+# The default character: an original mannequin of fifteen boxes and a root part.
+#
+# Studs, in the rest pose: upright on Y = 0, centred on the origin, facing -Z, so the
+# right side is +X. A part's `at` is its centre; a joint's `at` is where it turns.
+# Colours are 0 to 255. The format is described in crates/rig/src/rig.rs.
+
+name DefaultRig
+root HumanoidRootPart
+
+# From the soles to the underside of the root part.
+hip-height 2
+
+part HumanoidRootPart  size 2 2 1          at 0 3 0             color 163 162 165  transparency 1
+
+part LowerTorso        size 1.5 0.5 0.9    at 0 2.2 0           color 52 62 84
+part UpperTorso        size 1.8 1.45 1     at 0 3.175 0         color 196 84 60
+part Head              size 1.15 1.1 1.1   at 0 4.45 0          color 196 160 116
+
+part LeftUpperArm      size 0.5 0.9 0.5    at -1.2 3.4 0        color 176 140 98
+part LeftLowerArm      size 0.45 0.8 0.45  at -1.2 2.55 0       color 148 114 78
+part LeftHand          size 0.5 0.45 0.55  at -1.2 1.925 0      color 52 62 84
+part RightUpperArm     size 0.5 0.9 0.5    at 1.2 3.4 0         color 176 140 98
+part RightLowerArm     size 0.45 0.8 0.45  at 1.2 2.55 0        color 148 114 78
+part RightHand         size 0.5 0.45 0.55  at 1.2 1.925 0       color 52 62 84
+
+part LeftUpperLeg      size 0.7 0.85 0.7   at -0.45 1.525 0     color 176 140 98
+part LeftLowerLeg      size 0.6 0.8 0.6    at -0.45 0.7 0       color 148 114 78
+part LeftFoot          size 0.65 0.3 1     at -0.45 0.15 -0.15  color 52 62 84
+part RightUpperLeg     size 0.7 0.85 0.7   at 0.45 1.525 0      color 176 140 98
+part RightLowerLeg     size 0.6 0.8 0.6    at 0.45 0.7 0        color 148 114 78
+part RightFoot         size 0.65 0.3 1     at 0.45 0.15 -0.15   color 52 62 84
+
+# joint <name> <parent part> <child part> at <pivot>. A parent's joint comes first.
+joint Root           HumanoidRootPart  LowerTorso     at 0 2.2 0
+joint Waist          LowerTorso        UpperTorso     at 0 2.45 0
+joint Neck           UpperTorso        Head           at 0 3.9 0
+
+joint LeftShoulder   UpperTorso        LeftUpperArm   at -1.2 3.65 0
+joint LeftElbow      LeftUpperArm      LeftLowerArm   at -1.2 2.95 0
+joint LeftWrist      LeftLowerArm      LeftHand       at -1.2 2.15 0
+joint RightShoulder  UpperTorso        RightUpperArm  at 1.2 3.65 0
+joint RightElbow     RightUpperArm     RightLowerArm  at 1.2 2.95 0
+joint RightWrist     RightLowerArm     RightHand      at 1.2 2.15 0
+
+joint LeftHip        LowerTorso        LeftUpperLeg   at -0.45 1.9 0
+joint LeftKnee       LeftUpperLeg      LeftLowerLeg   at -0.45 1.1 0
+joint LeftAnkle      LeftLowerLeg      LeftFoot       at -0.45 0.3 0
+joint RightHip       LowerTorso        RightUpperLeg  at 0.45 1.9 0
+joint RightKnee      RightUpperLeg     RightLowerLeg  at 0.45 1.1 0
+joint RightAnkle     RightLowerLeg     RightFoot      at 0.45 0.3 0

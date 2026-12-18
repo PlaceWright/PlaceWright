@@ -1,0 +1,186 @@
+// Blocks and the images on their faces.
+//
+// One mesh, a unit cube, drawn once for each instance. A block uses all of it under a
+// white image; a surface uses one face under its own image. Both place their corners
+// with the same arithmetic, so a surface lies at exactly the depth of its block.
+//
+// `globals.wgsl` is put before this file.
+
+@group(1) @binding(0) var image: texture_2d<f32>;
+@group(1) @binding(1) var image_sampler: sampler;
+
+struct VertexIn {
+    @location(0) corner: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+}
+
+struct InstanceIn {
+    // The block's X, Y and Z axes in the world; w is its length along that axis.
+    @location(2) axis_x: vec4<f32>,
+    @location(3) axis_y: vec4<f32>,
+    @location(4) axis_z: vec4<f32>,
+    @location(5) position: vec4<f32>,
+    // Linear colour, and how visible.
+    @location(6) color: vec4<f32>,
+    // Image coordinates from a point in studs about the block's centre.
+    @location(7) uv_u: vec4<f32>,
+    @location(8) uv_v: vec4<f32>,
+    // For an image on a solid block: the block's own linear colour, and 1.
+    @location(9) under: vec4<f32>,
+}
+
+struct VertexOut {
+    @invariant @builtin(position) clip: vec4<f32>,
+    @location(0) color: vec4<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) world: vec3<f32>,
+    @location(3) normal: vec3<f32>,
+    // The sky's light on this face.
+    @location(4) sky: vec3<f32>,
+    @location(5) under: vec4<f32>,
+}
+
+// The sky's light on a face with this normal: the light on a face square to each of
+// the six directions, shared out by how far the face is turned to each.
+fn sky_light(normal: vec3<f32>) -> vec3<f32> {
+    let share = normal * normal;
+    return mix(globals.sky_light[3].rgb, globals.sky_light[0].rgb, step(0.0, normal.x)) * share.x
+        + mix(globals.sky_light[4].rgb, globals.sky_light[1].rgb, step(0.0, normal.y)) * share.y
+        + mix(globals.sky_light[5].rgb, globals.sky_light[2].rgb, step(0.0, normal.z)) * share.z;
+}
+
+@vertex
+fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
+    let local = in.corner * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
+    let world = instance.position.xyz
+        + instance.axis_x.xyz * local.x
+        + instance.axis_y.xyz * local.y
+        + instance.axis_z.xyz * local.z;
+    let normal = normalize(instance.axis_x.xyz * in.normal.x
+        + instance.axis_y.xyz * in.normal.y
+        + instance.axis_z.xyz * in.normal.z);
+
+    var out: VertexOut;
+    out.clip = globals.view_projection * vec4<f32>(world, 1.0);
+    out.color = instance.color;
+    out.uv = vec2<f32>(
+        dot(instance.uv_u.xyz, local) + instance.uv_u.w,
+        dot(instance.uv_v.xyz, local) + instance.uv_v.w,
+    );
+    out.world = world;
+    out.normal = normal;
+    out.sky = sky_light(normal);
+    out.under = instance.under;
+    return out;
+}
+
+// How much of the light reaches a point: 1 in the open, 0 in shadow. `ahead` is how
+// far the point is from the eye along its look.
+fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f32 {
+    if globals.towards_light.w <= 0.0 || ahead >= globals.shadow_reach.z {
+        return 1.0;
+    }
+    var index = 0;
+    if ahead > globals.shadow_reach.x {
+        index = 1;
+    }
+    if ahead > globals.shadow_reach.y {
+        index = 2;
+    }
+    let texel = globals.shadow_texel[index];
+    // Looked up a little off the face, more so where the light only grazes it, so a
+    // face does not shade itself.
+    let origin = world + normal * texel * (1.0 + 2.0 * (1.0 - facing));
+    let at = globals.shadow_maps[index] * vec4<f32>(origin, 1.0);
+    let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
+    // The edge is spread over so many studs, and never less than a texel.
+    let spread = max(globals.shadow_reach.w / texel, 1.0) / globals.shadow_texel.w;
+    var share = 0.0;
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let off = (vec2<f32>(f32(x), f32(y)) - 1.5) / 1.5;
+            share += textureSampleCompareLevel(
+                shadow_map,
+                shadow_sampler,
+                uv + off * spread,
+                index,
+                at.z - 0.00002,
+            );
+        }
+    }
+    share /= 16.0;
+    // Shadows fade out over the last tenth of their reach.
+    let fade = clamp((ahead / globals.shadow_reach.z - 0.9) * 10.0, 0.0, 1.0);
+    return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
+}
+
+// Light of any strength brought into what a screen can show: the dim made a little
+// dimmer, and the bright eased towards white.
+fn tonemap(color: vec3<f32>) -> vec3<f32> {
+    let contrast = 1.332;
+    let bend = 1.293;
+    let held = pow(max(color, vec3<f32>(0.0)), vec3<f32>(contrast));
+    return held / pow(1.0 + pow(held, vec3<f32>(bend)), vec3<f32>(1.0 / bend));
+}
+
+@fragment
+fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
+    let texel = textureSample(image, image_sampler, in.uv);
+    var albedo = texel.rgb * in.color.rgb;
+    var alpha = texel.a * in.color.a;
+    if in.under.a > 0.5 {
+        // An image on a solid block is mixed into the block's colour as a painter
+        // would mix them, by the numbers a script writes, and the mix is then lit.
+        albedo = decode_srgb(mix(encode_srgb(in.under.rgb), encode_srgb(albedo), alpha));
+        alpha = step(0.001, alpha);
+    }
+
+    let normal = normalize(in.normal);
+    let to_eye = globals.eye.xyz - in.world;
+    let distance = length(to_eye);
+    let ahead = dot(-to_eye, globals.eye_look.xyz);
+    let towards_light = globals.towards_light.xyz;
+    let facing = max(dot(normal, towards_light), 0.0);
+    var share = 0.0;
+    if facing > 0.0 {
+        share = lit_share(in.world, normal, facing, ahead);
+    }
+    let direct = globals.light.rgb * (facing * share);
+
+    // The light's glint off a rough face: broad, and drawn out into a streak where
+    // the light and the eye are both low.
+    let to_eye_unit = to_eye / distance;
+    let seen = max(dot(normal, to_eye_unit), 0.0001);
+    let half_way = normalize(towards_light + to_eye_unit);
+    let rough = globals.surface.w * globals.surface.w;
+    let spread = max(dot(normal, half_way), 0.0);
+    let lobe = spread * spread * (rough - 1.0) + 1.0;
+    let glance_light = pow(1.0 - max(dot(to_eye_unit, half_way), 0.0), 5.0);
+    let hidden = facing * sqrt(seen * seen * (1.0 - rough) + rough)
+        + seen * sqrt(facing * facing * (1.0 - rough) + rough);
+    let glint = globals.light.rgb * (facing * share
+        * rough / (3.14159265 * lobe * lobe)
+        * (0.06 + 0.3 * glance_light)
+        * 0.5 / max(hidden, 0.0001));
+
+    // The sky mirrored in the face, blurred by its roughness: faint seen square on
+    // and stronger at a glance.
+    // What lies under the horizon is mostly the ground, darker than the sky's image.
+    let towards = reflect(-to_eye_unit, normal);
+    let mirror = (globals.surface.y + globals.surface.z * pow(1.0 - seen, 5.0))
+        * mix(0.5, 1.0, smoothstep(-0.4, 0.1, towards.y));
+    let mirrored = sky_light(towards) * mirror;
+
+    var color = albedo * (direct + globals.ambient.rgb + in.sky * globals.surface.x)
+        + glint
+        + mirrored;
+
+    // Haze takes a share of the light for every stud and gives back its own: the
+    // sky's light from the way one looks, tinted.
+    let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
+    let clear = exp(-distance * globals.haze.w);
+    color = mix(sky_light(level) * globals.haze.rgb, color, clear);
+
+    color = tonemap(color * globals.eye.w);
+    return vec4<f32>(to_target(color), alpha);
+}

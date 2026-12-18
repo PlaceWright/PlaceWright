@@ -12,8 +12,11 @@ placewright-classdata.workspace = true
 placewright-script.workspace = true
 placewright-place.workspace = true
 placewright-render.workspace = true
+placewright-physics.workspace = true
+placewright-scene.workspace = true
 winit.workspace = true
 pollster.workspace = true
+png.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,53 @@
+placewright-animation 1
+
+# Leaving the ground: from a near-neutral pose the arms are thrown up and the legs
+# push straight, then the body settles into the first pose of the fall, which takes
+# over. The character controller lifts the body; nothing here moves the root.
+
+name jump
+length 0.3
+looped false
+priority Action
+
+at 0 cubic-out
+  UpperTorso     rot -6 0 0
+  Head           rot 2 0 0
+  LeftUpperArm   rot -20 0 -6
+  LeftLowerArm   rot 15 0 0
+  RightUpperArm  rot -20 0 6
+  RightLowerArm  rot 15 0 0
+  LeftUpperLeg   rot 12 0 0
+  LeftLowerLeg   rot -24 0 0
+  LeftFoot       rot 12 0 0
+  RightUpperLeg  rot 12 0 0
+  RightLowerLeg  rot -24 0 0
+  RightFoot      rot 12 0 0
+
+at 0.12 cubic-in-out
+  UpperTorso     rot 6 0 0
+  Head           rot 8 0 0
+  LeftUpperArm   rot 150 0 -10
+  LeftLowerArm   rot 10 0 0
+  RightUpperArm  rot 150 0 10
+  RightLowerArm  rot 10 0 0
+  LeftUpperLeg   rot -6 0 0
+  LeftLowerLeg   rot -4 0 0
+  LeftFoot       rot -35 0 0
+  RightUpperLeg  rot -6 0 0
+  RightLowerLeg  rot -4 0 0
+  RightFoot      rot -35 0 0
+
+# The same pose as the fall's first keyframe.
+at 0.3
+  UpperTorso     rot -6 0 0
+  Head           rot -6 0 0
+  LeftUpperArm   rot -15 0 -140
+  LeftLowerArm   rot 35 0 0
+  RightUpperArm  rot -15 0 128
+  RightLowerArm  rot 35 0 0
+  LeftUpperLeg   rot 30 0 -8
+  LeftLowerLeg   rot -58 0 0
+  LeftFoot       rot -20 0 0
+  RightUpperLeg  rot 2 0 8
+  RightLowerLeg  rot -26 0 0
+  RightFoot      rot -20 0 0

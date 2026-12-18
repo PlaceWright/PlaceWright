@@ -1,37 +1,31 @@
 //! The renderer interface, and the renderer behind it built on `wgpu`.
 //!
 //! The rest of the engine draws through [`Renderer`] and never sees `wgpu`. A frame is
-//! described by a [`Frame`]: plain data, filled in by whoever owns the scene.
+//! described by a [`Frame`]: plain data, filled in by whoever owns the scene. The
+//! renderer knows nothing of instances or properties.
+//!
+//! Space is right-handed with Y up, in studs. A camera looks along its own -Z.
 //!
 //! This crate is client-safe: it does not open windows, read files or keep time. The
 //! host makes the window or canvas and hands it over as a surface target.
 
+mod frame;
+mod image;
+mod light;
+pub mod math;
+mod plan;
+pub mod shadow;
+pub mod sky;
 mod wgpu_renderer;
 
+pub use frame::{
+    Atmosphere, Block, Camera, Color, Face, Frame, Lighting, Sky, Surface, Tiling, Transform,
+};
+pub use image::Image;
+pub use plan::uv_rows;
 pub use wgpu_renderer::WgpuRenderer;
 
-/// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Color {
-    pub r: f32,
-    pub g: f32,
-    pub b: f32,
-}
-
-impl Color {
-    pub const fn new(r: f32, g: f32, b: f32) -> Self {
-        Self { r, g, b }
-    }
-}
-
-/// Everything the renderer needs to draw one frame.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Frame {
-    /// What the picture is cleared to before anything is drawn.
-    pub clear: Color,
-}
-
-/// Why a renderer could not be made.
+/// Why a renderer could not be made, or could not do what was asked.
 #[derive(Debug)]
 pub enum RenderError {
     /// The window or canvas could not be drawn to.
@@ -40,6 +34,8 @@ pub enum RenderError {
     NoAdapter(String),
     /// The adapter would not give a device.
     Device(String),
+    /// The picture could not be read back.
+    Capture(String),
 }
 
 impl std::fmt::Display for RenderError {
@@ -48,6 +44,7 @@ impl std::fmt::Display for RenderError {
             RenderError::Surface(why) => write!(f, "cannot draw to the window: {why}"),
             RenderError::NoAdapter(why) => write!(f, "no graphics adapter: {why}"),
             RenderError::Device(why) => write!(f, "cannot open the graphics device: {why}"),
+            RenderError::Capture(why) => write!(f, "cannot read the picture back: {why}"),
         }
     }
 }
@@ -70,8 +67,16 @@ pub trait Renderer {
     /// The picture is now this many pixels. A zero size is ignored.
     fn resize(&mut self, width: u32, height: u32);
 
+    /// Gives the renderer the image that surfaces name as `name`, replacing any image
+    /// already held under that name. A surface naming an image never given is not drawn.
+    fn set_image(&mut self, name: &str, image: &Image);
+
     /// Draws a frame and shows it.
     fn render(&mut self, frame: &Frame) -> Presented;
+
+    /// Draws a frame off screen, at the size of the picture, and returns its pixels.
+    /// Nothing is shown. A renderer that cannot wait for the pixels returns an error.
+    fn capture(&mut self, frame: &Frame) -> Result<Image, RenderError>;
 
     /// The adapter and backend in use, for logs.
     fn description(&self) -> String;

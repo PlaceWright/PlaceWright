@@ -5,8 +5,11 @@
 //!
 //! The design is in `.claude/docs/core-design.md`.
 
+mod cframe;
 pub mod classdb;
 pub mod datamodel;
+pub mod humanoid;
+pub mod input;
 pub mod scheduler;
 pub mod value;
 

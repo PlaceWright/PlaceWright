@@ -87,7 +87,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 
 - Place loading, parts, one texture, a sky, sun lighting with shadows
 - Physics for a character on a flat surface
-- The default rig with walk, jump, fall and idle animation, made by the owner
+- The default rig with walk, jump, fall and idle animation, made in this repo as original work
 - Keyboard and mouse input, and a follow camera
 - Replication of characters between players
 - Coordinator, launcher, ticketed join, guest login
@@ -265,8 +265,12 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-script` | The Luau binding over the core | Yes |
 | `placewright-place` | Place files into the core tree. Takes bytes, not paths | No |
 | `placewright-render` | The renderer interface and the `wgpu` renderer behind it. Draws to a surface the host hands it | Yes |
+| `placewright-scene` | Reads the parts and the camera out of the tree as the plain data the renderer draws; makes the placeholder images | Yes |
+| `placewright-physics` | The physics interface, the Rapier world behind it, and the sync between a world and the parts in the tree | Yes |
+| `placewright-character` | The smallest character a `Humanoid` can move, and the controller that walks, jumps and lands every character in the tree | Yes |
+| `placewright-rig` | The rig and animation formats, `Motor6D` joints, animation playback, and the bundled default rig and clips | Yes |
 | `placewright-cli` | The headless command, `placewright` | No |
-| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop and input | No |
+| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input and the free camera | No |
 
 Only `placewright-cli` and `placewright-player` touch the disk.
 

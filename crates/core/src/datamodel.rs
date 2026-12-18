@@ -647,6 +647,20 @@ impl DataModel {
     /// `Name`, `Parent` and `ClassName` still go through `set`. A view still sets the
     /// property it is a view of; only a value the view cannot take is stored under the
     /// view's own name.
+    /// Sets a property as [`set`](Self::set) does, but queues no events. For the
+    /// simulation, whose moves of a part are not announced through `Changed`.
+    pub fn set_quietly(
+        &mut self,
+        id: InstanceId,
+        property: &str,
+        value: Value,
+    ) -> Result<(), Error> {
+        let queued = self.pending.len();
+        let result = self.set(id, property, value);
+        self.pending.truncate(queued);
+        result
+    }
+
     pub fn set_unchecked(
         &mut self,
         id: InstanceId,

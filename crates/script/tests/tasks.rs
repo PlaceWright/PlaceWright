@@ -422,3 +422,31 @@ fn spawn_defer_delay_and_wait_run_in_the_observed_order() {
         ["spawn", "main", "defer1", "defer2", "delay0", "afterwait 1"]
     );
 }
+
+#[test]
+fn the_simulation_runs_between_stepped_and_post_simulation() {
+    use placewright_core::Value;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let w = World::immediate();
+    let workspace = w.service("Workspace");
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = Rc::clone(&seen);
+    w.runtime.set_simulation(move |model, dt| {
+        let gravity = model.borrow().get(workspace, "Gravity").unwrap();
+        record.borrow_mut().push((gravity, dt));
+    });
+    w.run(
+        r#"
+        local RunService = game:GetService("RunService")
+        RunService.Stepped:Connect(function() workspace.Gravity = 1 end)
+        RunService.PostSimulation:Connect(function() workspace.Gravity = 2 end)
+        "#,
+    );
+    w.steps(2);
+    w.assert_no_errors();
+    // Each time, `Stepped` had run and `PostSimulation` had not.
+    let after_stepped = (Value::Number(1.0), STEP);
+    assert_eq!(*seen.borrow(), [after_stepped.clone(), after_stepped]);
+}

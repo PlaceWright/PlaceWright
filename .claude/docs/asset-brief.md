@@ -2,7 +2,7 @@
 
 Status: **Proposed.** Nothing here is settled until it is confirmed.
 
-This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig and four animations. The owner makes them. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
+This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig and four animations. All of them are made in this repo as original work: the rig and the animations written as data, the images drawn in code. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
 
 ## Section map
 
@@ -24,7 +24,7 @@ This is the brief for making the version 1 assets on the [asset list](baseplate-
 - **Keep the source files** (layered image files, the 3D scene) beside the exported asset.
 - **Keep a provenance note per asset:** the tool and its version, the date started, and every third-party brush, texture, font or plugin used, with its licence. Nothing third-party is the simplest note to write.
 
-"Recognisably the Baseplate" means the scene reads the same: a large grey gridded floor, a grey pad with a symbol, a clear daytime sky with a sun. It does not mean matching the originals' artwork.
+"Recognisably the Baseplate" means the scene matches what Studio shows as closely as our own drawings allow: the same grid layout, the same colours for ground, pad, symbol, sky and haze, the same sun position and shadows. Colours, layouts and kinds of symbol are matched; the originals' image files are never copied or traced.
 
 ## Images
 
@@ -37,6 +37,10 @@ Common to all seven:
 | Size | Square, a power of two, so the renderer can build mipmaps and tile cleanly |
 
 The public documentation gives no sizes or formats for any of these images. The sizes below are our own.
+
+### Making the images
+
+Geometric images (the grid, the spawn mark, the sun and moon discs) are drawn in code. Painted images, such as the sky's clouds, may be generated with ComfyUI where a server is available; the `comfyui` skill in `.claude/skills/` says how. Prompts describe the picture wanted in plain words and never pass a Roblox image as a reference.
 
 ### Grid texture
 
@@ -52,7 +56,7 @@ The public documentation gives no sizes or formats for any of these images. The 
 - It must tile on all four edges. A line on a tile edge is drawn half on each side.
 - Lines sit on whole-stud positions, so parts placed on the grid line up with it.
 - It is seen mostly at a shallow angle and far away. Thin lines vanish in mipmaps; keep lines at least 4 pixels wide.
-- Recognisable needs: a plain square grid of thin dark lines. The cell size and line weights are our own choice.
+- Recognisable needs the same layout as the original, as seen in Studio: a fine line each stud, a heavier line every 4 studs, and alternate 4-stud squares a little darker, like a chequerboard. The drawing is our own; line weights and shading strength are our choice.
 
 ### Spawn decal
 
@@ -64,7 +68,7 @@ The public documentation gives no sizes or formats for any of these images. The 
 | Channels | RGBA. Transparent background, so the pad's grey (163, 162, 165) shows through |
 
 - A decal takes its size from the face ([Decal][decal]). The face is square, so a square image is not distorted.
-- Recognisable needs: one centred, light-coloured symbol on the grey pad that says "you start here". The symbol itself must be our own design, not a redrawing of the original.
+- Recognisable needs: one centred, near-black sunburst on the pad, the colour and kind of symbol Studio shows. The drawing is our own, not a tracing of the original.
 - Leave a clear margin so the symbol does not touch the pad's edge.
 
 ### Sky side, top and bottom
@@ -141,7 +145,7 @@ An R15 character is a Model holding a Humanoid, a root part named `HumanoidRootP
 - The Head joint is at the base of the neck ([body specification][spec]).
 - In the body specification's source-file naming, meshes carry a `_Geo` suffix and the skeleton has `Root` and `HumanoidRootNode` above `LowerTorso`. Those are import conventions for Roblox's importer, not names in the running character. Our export names are in [delivery formats](#delivery-formats).
 - The documentation also describes optional extra joints (spine, clavicles, fingers, toes) and face controls. Version 1 uses none of them.
-- New Roblox places build player characters with AnimationConstraint joints in place of Motor6D ([Motor6D][motor6d]). Which engine class our joints use is settled with the rig, as baseplate-contents.md says. It does not change what the owner makes.
+- **Proposed:** the default rig's joints are `Motor6D`. New Roblox places build player characters with AnimationConstraint joints in place of Motor6D ([Motor6D][motor6d]), so this departs from what Roblox does now. The reason: `Motor6D` is the long-documented joint, its placement rule is one line, and scripts that reach for `Waist.C0` or `Neck.Transform` find what they expect. The rig data names no class, so changing it later touches the builder only.
 
 ### Attachments
 
@@ -161,48 +165,67 @@ For later: accessory attachments sit on named parts (for example hat and hair on
 | Usual character height | "Around 5 studs" for classic proportions, "around 6 to 6.5" for more human ones | [Avatar settings][avatar] |
 | Allowed whole-body box, width / height / depth | 1.0 / 4.0 / 0.5 minimum, 8.0 / 10.0 / 4.0 maximum | [body specification][spec] |
 
-Recommended build, so the rig fits the scale that 16 and 7.2 were chosen for:
+### The rig as built
 
-- About 5 studs tall, about 2 wide at the shoulders, about 1 deep. This is a size, not a shape; the proportions inside it are ours.
-- 1 unit in the art tool is 1 stud. The rig stands on Y = 0, centred on the origin, upright.
-- `HumanoidRootPart` is an invisible box of 2, 2, 1 centred on the torso.
-- HipHeight is measured from our own rig: the distance from the soles to the underside of `HumanoidRootPart`. The owner records it in the provenance note. With the sizes above it lands near 2.
-- A symmetrical rest pose with arms clear of the body.
-- The 15 parts are separate rigid meshes, each with its pivot at its joint. No skinning in version 1.
+The rig is `assets/rigs/default.rig`: a mannequin of fifteen boxes, written by hand as text. Each part is a box because the renderer draws every part as a box.
+
+| | |
+|---|---|
+| Height | 5 studs, standing on Y = 0, centred on the origin |
+| Width and depth | 2.9 across the hands, 1.8 across the chest, 1.1 deep at the head |
+| Facing | -Z, so its right side is +X: the root part's look direction is the way the character faces |
+| `HumanoidRootPart` | 2 by 2 by 1, centred at height 3, fully transparent |
+| HipHeight | 2: from the soles to the underside of `HumanoidRootPart` |
+| Rest pose | Upright and symmetrical, arms straight down and clear of the body, no part turned |
+| Colours | Tan limbs and head, a coral chest, dark blue hips, hands and feet. Our own choice |
+
+| Part | Size | Centre | Its joint turns at |
+|---|---|---|---|
+| Head | 1.15, 1.1, 1.1 | 0, 4.45, 0 | 0, 3.9, 0 |
+| UpperTorso | 1.8, 1.45, 1 | 0, 3.175, 0 | 0, 2.45, 0 |
+| LowerTorso | 1.5, 0.5, 0.9 | 0, 2.2, 0 | 0, 2.2, 0 |
+| Left and RightUpperArm | 0.5, 0.9, 0.5 | 1.2 to the side, 3.4, 0 | 1.2 to the side, 3.65, 0 |
+| Left and RightLowerArm | 0.45, 0.8, 0.45 | 1.2 to the side, 2.55, 0 | 1.2 to the side, 2.95, 0 |
+| Left and RightHand | 0.5, 0.45, 0.55 | 1.2 to the side, 1.925, 0 | 1.2 to the side, 2.15, 0 |
+| Left and RightUpperLeg | 0.7, 0.85, 0.7 | 0.45 to the side, 1.525, 0 | 0.45 to the side, 1.9, 0 |
+| Left and RightLowerLeg | 0.6, 0.8, 0.6 | 0.45 to the side, 0.7, 0 | 0.45 to the side, 1.1, 0 |
+| Left and RightFoot | 0.65, 0.3, 1 | 0.45 to the side, 0.15, -0.15 | 0.45 to the side, 0.3, 0 |
+
+The left side is -X. A leg is 0.8 from hip to knee, 0.8 from knee to ankle and 0.3 from ankle to sole, so it is straight when the rig stands.
 
 ## Animations
 
-The public editor defaults to 30 frames per second ([Animation Editor][editor]); use it. All four are authored on the default rig and move only the 15 joints. None moves `HumanoidRootPart`: the character controller moves the character, the animation only poses it.
+All four are in `assets/animations/`, authored on the default rig. They move only the 15 joints. None moves `HumanoidRootPart`: the character controller moves the character, the animation only poses it. A clip is keyframes at times in seconds, not frames, so it has no frame rate.
 
-| Animation | Loops | Suggested length | Must do |
-|---|---|---|---|
-| Idle | Yes | 2 to 4 seconds | A standing pose with slight movement (breathing, weight shift). Feet do not move |
-| Walk | Yes | 0.5 seconds (15 frames) for one full cycle of two steps | Carry the body at 16 studs per second with no foot slide |
-| Jump | No | 0.3 to 0.5 seconds, then hold the last pose | Leave the ground at once and reach an airborne pose |
-| Fall | Yes | 0.5 to 1 second | An airborne pose with slight movement, for a fall that can last several seconds |
+| Animation | File | Loops | Length | Priority | What it does |
+|---|---|---|---|---|---|
+| Idle | `idle.anim` | Yes | 3 seconds | Idle | Slow breathing and a little drift of the arms. The legs are not keyed, so the feet do not move |
+| Walk | `walk.anim` | Yes | 0.5 seconds for one cycle of two steps | Movement | Carries the body at 16 studs per second. Made by `assets/source/make_walk.rs` |
+| Jump | `jump.anim` | No | 0.3 seconds | Action | The arms are thrown up by 0.12 seconds, then the body settles into the fall's first pose |
+| Fall | `fall.anim` | Yes | 0.6 seconds | Action | Arms up and out, legs loose, the two sides trading places |
 
-- **Looping.** The last frame equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player is assumed to behave the same.
-- **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of T seconds covers 16 x T studs: 8 studs at 0.5 seconds, so 4 studs per step. That is longer than a 5-stud character's legs can reach, so the cycle needs a moment with both feet off the ground. At this scale the "walk" is a run.
-- **Record the authored speed.** The owner notes the speed the cycle was built for. The default animation script plays the walk at `actual speed / authored speed`, so other walk speeds do not slide either.
+- **Looping.** The last keyframe equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player does not blend there either.
+- **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of 0.5 seconds covers 8 studs, 4 per step. That is longer than a 5-stud character's legs can reach, so at this scale the "walk" is a run: each foot is down for 0.15 of the cycle, 0.075 seconds and 1.2 studs, the left from 0 and the right from 0.25 seconds, and both are in the air in between. The generator places each ankle on such a path and solves the hip and knee for it. A test holds a planted foot's speed to within 5% of 16 over any 1/160 second and 1% over the stance, and its sole to within 0.02 studs of the ground.
+- **The authored speed is in the clip:** `authored-speed 16`. The default animation script plays the walk at `actual speed / authored speed`, so other walk speeds do not slide either.
 - **Jump timing.** With gravity 196.2 and jump height 7.2, take-off speed is about 53 studs per second, the top is reached after 0.27 seconds and the character lands after 0.54 seconds on flat ground. There is no room for a crouch before take-off: the jump starts on the key press.
-- **The jump hands over to the fall.** The jump's last pose should be close to the fall's first, so the blend is small. Walking off an edge goes straight to the fall.
-- **Priority.** Jump and fall override idle and walk; walk overrides idle. Roblox does this with animation priorities ([Animation Editor][editor]).
-- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time, so each animation's first pose should be near neutral.
+- **The jump hands over to the fall.** The jump's last pose is the fall's first. Walking off an edge goes straight to the fall.
+- **Priority.** Jump and fall override idle and walk; walk overrides idle. Roblox does this with animation priorities ([Animation Editor][editor]), and each clip states its own.
+- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time. It is not written yet.
 
 Roblox's own defaults also include run, fall, climb and swim, and two idle variants ([using animations][using]). Version 1 has only the four above.
 
 ## Delivery formats
 
-Recommendations only: the engine's importer does not exist yet.
+The image format is a recommendation: nothing loads an image file yet. The rig and animation formats are what the engine reads.
 
 | Asset | Format | Why |
 |---|---|---|
 | Images | PNG, as specified above | Lossless, open, with alpha; every tool and Rust image library reads it |
-| Rig | glTF 2.0, binary (`.glb`) | An open, documented standard with named nodes and a hierarchy, and mature Rust readers; no licence strings attached to the format |
-| Animations | glTF 2.0 animations on the same node names, one file per animation | Same reader as the rig; clips stay separate so one can be replaced alone |
-| Source files | The art tool's own format, kept beside the export | Needed for changes and as provenance |
+| Rig | Our own text format, `.rig`: one line for each part and each joint | Boxes and pivots need no mesh format. Text is written by hand, shows in a diff, needs no dependency and is read from memory by client-safe code |
+| Animations | Our own text format, `.anim`: keyframes of joint turns in degrees and moves in studs, one file per animation | The same reasons; clips stay separate so one can be replaced alone |
+| Source files | A hand-written text asset is its own source; a generated one has its generator in `assets/source/`, beside the provenance note | Needed for changes and as provenance |
 
-In the rig export, each node is named exactly as its part (`LeftUpperArm`, not `LeftUpperArm_Geo`), nested as in the hierarchy table, with `HumanoidRootPart` as the root node. Joint names need not be in the file: each follows from its child part.
+The two text formats are described in [core-design.md](core-design.md#the-rig-and-animation). In the rig file each part is named exactly as in the hierarchy table (`LeftUpperArm`, not `LeftUpperArm_Geo`), and each joint names its parent and child part. A developer's own character does not use these formats: it comes in the place file as a `StarterCharacter`. When rigs become meshes, glTF 2.0 is the format to look at first: open, documented, with named nodes and mature Rust readers.
 
 ## Checklist
 
@@ -217,10 +240,12 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 | Sky bottom | M4 slice 3 | Each of its four edges, placed against the bottom of the side image, shows no seam |
 | Sun | M4 slice 3 | On a blue background with additive blending, no square edge shows |
 | Moon | M4 slice 3 | The same test as the sun |
-| Default rig | M4 slice 8 | The export holds 16 nodes with the names and nesting in the table above; it stands on Y = 0 at about 5 studs tall; HipHeight is recorded |
-| Idle | M4 slice 8 | It loops with no visible jump from last frame to first |
-| Walk | M4 slice 8 | It loops cleanly; moved at the authored speed, a planted foot stays on its spot |
-| Jump | M4 slice 8 | The airborne pose is reached within 0.27 seconds and holds well for several seconds |
+| Default rig | M4 slice 8 | Made. The file holds 16 parts with the names and nesting in the table above; it stands on Y = 0 at 5 studs tall; HipHeight is in the file |
+| Idle | M4 slice 8 | Made. It loops with no jump from last keyframe to first |
+| Walk | M4 slice 8 | Made. It loops cleanly; moved at the authored speed, a planted foot stays on its spot |
+| Jump | M4 slice 8 | Made. The arms are up within 0.12 seconds and it ends on the fall's first pose |
+| Fall | M4 slice 8 | Made. It loops with no jump from last keyframe to first |
+| Rig and animations in motion | M4 slice 10 | The owner has seen them move in the window and finds them good enough |
 | Every asset | Before M8 slice 3 | Its source file and provenance note are kept, and the note lists nothing Roblox-owned |
 
 ## Open questions
@@ -228,12 +253,14 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 1. **Does this brief stand as the asset scope?** Recommendation: yes, after the points below.
 2. **Settled: the rig is 15 rigid parts**, one mesh per body part, joined at the standard joints. No skinning in version 1.
 3. **Settled: the sun and moon are additive.** Colour images on black, added to the sky. No transparency channel.
-4. **What HipHeight and root part size does Roblox's own default character use?** Not in the documentation read. Recommendation: do not chase it. Derive HipHeight from our rig. If the feel pass (M4 slice 10) needs the number, read the two properties from a running character in Studio as observed behaviour, and copy nothing else.
-5. **Which way does the rig face in the export?** Recommendation: record it in the provenance note and let the importer settle it. Any consistent choice works.
+4. **Proposed: HipHeight is 2 and the root part is 2 by 2 by 1.** Both come from our own rig and the size in Roblox's code sample; what Roblox's own default character uses is not in the documentation read. Recommendation: keep them. If the feel pass (M4 slice 10) needs Roblox's numbers, read the two properties from a running character in Studio as observed behaviour, and copy nothing else.
+5. **Proposed: the rig faces -Z.** That is the look direction of a part, so the root part's `CFrame.LookVector` is the way the character faces, as on Roblox.
 6. **Settled: the sky has painted clouds.** They are the owner's own artwork. The side image must still tile horizontally, since one image is used for all four sides, and meet the top image without a seam. Clouds must not be copied or traced from any existing sky.
 7. **Settled: there is a fall animation**, a fourth animation beside walk, jump and idle. It loops while the character is in the air and not rising.
 8. **Settled: assets live in the repo.** Exports go in `assets/`; source files and a provenance note per asset go in `assets/source/`. The repo is public, so everything there is published.
-9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states, and keep the names in one table in code so a change is cheap.
+9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states. The names are in one place, the rig file, so a change is cheap.
+10. **Proposed: the default rig's joints are `Motor6D`,** not the AnimationConstraint joints new Roblox places use. See [parts and joints](#parts-and-joints).
+11. **Is the rig's look good enough for version 1?** Its proportions, colours and the four animations are a first pass, judged from still pictures only.
 
 [decal]: https://create.roblox.com/docs/reference/engine/classes/Decal
 [texture]: https://create.roblox.com/docs/reference/engine/classes/Texture

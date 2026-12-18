@@ -1,0 +1,21 @@
+[package]
+name = "placewright-rig"
+description = "Rigs and animation: the rig and clip formats, joints, and animation playback."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+
+[dev-dependencies]
+placewright-classdata.workspace = true
+
+[lints]
+workspace = true
+
+# Writes the generated clips in `assets/animations/`; see `assets/source/README.md`.
+[[example]]
+name = "make_walk"
+path = "../../assets/source/make_walk.rs"

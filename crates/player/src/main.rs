@@ -1,45 +1,74 @@
 //! `placewright-player <place>`: open a place in a window.
 //!
 //! Loads the place, starts its scripts, then each frame runs the simulation steps that
-//! are due and draws.
+//! are due, reads the parts out of the tree and draws them.
 
+mod fly_camera;
+mod input;
 mod pace;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
-use placewright_script::{OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_core::Value;
+use placewright_physics::Physics;
+use placewright_render::{Color, Frame, Image, Renderer, WgpuRenderer};
+use placewright_script::{
+    InputEvent, MouseBehavior, Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT,
+};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::CursorGrabMode;
 use winit::window::{Window, WindowId};
 
+use fly_camera::{Control, FlyCamera};
 use pace::Pace;
 
 /// What the window shows until there is a sky to draw.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
-const USAGE: &str = "usage: placewright-player <place> [--frames N]
+/// Where the camera starts in a place that has none: above the ground, back from the
+/// middle and looking at it.
+const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
-  <place>      a place file, .rbxl or .rbxlx
-  --frames N   close by itself after N frames, for automated checks";
+const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]... [--frames N]
+                          [--screenshot <file.png>]
+
+  <place>              a place file, .rbxl or .rbxlx
+  --script <file>      run this script once the place's own scripts have started
+  --frames N           close by itself after N frames, for automated checks
+  --screenshot <file>  write the last frame to this PNG file; needs --frames
+
+  Fly the camera with W, A, S and D, Q for down and E for up. Hold Shift to go
+  faster. Hold the right mouse button and move the mouse to look round.";
 
 struct Options {
     place: String,
+    scripts: Vec<String>,
     frames: Option<u64>,
+    screenshot: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
     let mut frames = None;
+    let mut scripts = Vec::new();
+    let mut screenshot = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
+            "--script" => scripts.push(rest.next().ok_or("`--script` needs a file")?.clone()),
+            "--screenshot" => {
+                screenshot = Some(rest.next().ok_or("`--screenshot` needs a file")?.clone());
+            }
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
                 frames = Some(
@@ -52,21 +81,33 @@ fn parse(args: &[String]) -> Result<Options, String> {
             extra => return Err(format!("unexpected argument `{extra}`")),
         }
     }
+    if screenshot.is_some() && frames.is_none() {
+        return Err("`--screenshot` needs `--frames`, to say which frame".to_owned());
+    }
+    if frames == Some(0) {
+        return Err("`--frames` needs at least one frame".to_owned());
+    }
     Ok(Options {
         place: place.ok_or("a place file is needed")?,
+        scripts,
         frames,
+        screenshot,
     })
 }
 
-fn load(path: &str) -> Result<Runtime, String> {
+fn load(path: &str, failed: &Rc<Cell<bool>>) -> Result<Runtime, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
     let classes = Rc::new(placewright_classdata::class_db());
     let model = placewright_place::load(&bytes, &classes)
         .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-    let sink = |level: OutputLevel, text: &str| match level {
+    let failed = Rc::clone(failed);
+    let sink = move |level: OutputLevel, text: &str| match level {
         OutputLevel::Print => println!("{text}"),
         OutputLevel::Warn => eprintln!("warning: {text}"),
-        OutputLevel::Error => eprintln!("error: {text}"),
+        OutputLevel::Error => {
+            failed.set(true);
+            eprintln!("error: {text}");
+        }
     };
     Runtime::new(Rc::new(RefCell::new(model)), sink).map_err(|error| error.to_string())
 }
@@ -82,30 +123,138 @@ struct Player {
     runtime: Runtime,
     started: Instant,
     pace: Pace,
+    camera: FlyCamera,
+    /// The clock's reading at the last frame.
+    last_frame: Option<f64>,
+    /// Where the pointer was last seen, in pixels from the window's top left.
+    pointer: [f32; 2],
+    /// What the pointer was last made to do, so the window is told only of changes.
+    pointer_mode: (MouseBehavior, bool),
     view: Option<View>,
     frames_left: Option<u64>,
+    screenshot: Option<String>,
     failure: Option<String>,
 }
 
 impl Player {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
-        let steps = self.pace.steps_due(self.started.elapsed().as_secs_f64());
+        let now = self.started.elapsed().as_secs_f64();
+        let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
+        // Input and the render step come first, then the simulation, then the picture.
+        self.runtime.render_step(passed);
+        let steps = self.pace.steps_due(now);
         for _ in 0..steps {
             self.runtime.step(Pace::step_length());
         }
+        self.camera.advance(passed as f32);
+        self.apply_pointer_mode();
+
+        let camera = self.script_camera().unwrap_or_else(|| self.camera.camera());
         let Some(view) = self.view.as_mut() else {
             return;
         };
-        view.renderer.render(&Frame { clear: BACKGROUND });
+        let frame = Frame {
+            clear: BACKGROUND,
+            camera,
+            lighting: placewright_scene::lighting(&self.runtime.model().borrow()),
+            blocks: placewright_scene::blocks(&self.runtime.model().borrow()),
+        };
+        view.renderer.render(&frame);
         if let Some(left) = self.frames_left.as_mut() {
             *left = left.saturating_sub(1);
             if *left == 0 {
+                if let Some(path) = &self.screenshot {
+                    let saved = view
+                        .renderer
+                        .capture(&frame)
+                        .map_err(|error| error.to_string())
+                        .and_then(|picture| save_png(path, &picture));
+                    if let Err(error) = saved {
+                        self.failure = Some(format!("cannot save `{path}`: {error}"));
+                    }
+                }
                 event_loop.exit();
                 return;
             }
         }
         view.window.request_redraw();
     }
+}
+
+impl Player {
+    /// The place's camera, once a script has taken it over by making it `Scriptable`.
+    /// Until then the picture comes from the free camera.
+    fn script_camera(&self) -> Option<placewright_render::Camera> {
+        let view = self.runtime.camera()?;
+        let model = self.runtime.model().borrow();
+        let scriptable = model
+            .class_db()
+            .enum_item("CameraType", "Scriptable")?
+            .value;
+        match model.get(view.instance, "CameraType").ok()? {
+            Value::Enum(item) if item.value == scriptable => placewright_scene::camera(&model),
+            _ => None,
+        }
+    }
+
+    /// Holds, frees, hides or shows the pointer as scripts last asked.
+    fn apply_pointer_mode(&mut self) {
+        let wanted = (
+            self.runtime.mouse_behavior(),
+            self.runtime.mouse_icon_enabled(),
+        );
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        if wanted == self.pointer_mode {
+            return;
+        }
+        self.pointer_mode = wanted;
+        let grab = match wanted.0 {
+            MouseBehavior::Default => CursorGrabMode::None,
+            MouseBehavior::LockCenter | MouseBehavior::LockCurrentPosition => {
+                CursorGrabMode::Confined
+            }
+        };
+        // A platform that cannot hold the pointer leaves it free; nothing else to do.
+        let _ = view.window.set_cursor_grab(grab);
+        view.window.set_cursor_visible(wanted.1);
+    }
+
+    fn locked(&self) -> bool {
+        self.pointer_mode.0 != MouseBehavior::Default
+    }
+}
+
+/// Writes a picture as a PNG file.
+fn save_png(path: &str, picture: &Image) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    let mut encoder = png::Encoder::new(
+        std::io::BufWriter::new(file),
+        picture.width(),
+        picture.height(),
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+    writer
+        .write_image_data(picture.rgba())
+        .map_err(|error| error.to_string())?;
+    writer.finish().map_err(|error| error.to_string())
+}
+
+/// The camera control a key works, if any.
+fn control_of(key: KeyCode) -> Option<Control> {
+    Some(match key {
+        KeyCode::KeyW => Control::Forward,
+        KeyCode::KeyS => Control::Back,
+        KeyCode::KeyA => Control::Left,
+        KeyCode::KeyD => Control::Right,
+        KeyCode::KeyE => Control::Up,
+        KeyCode::KeyQ => Control::Down,
+        KeyCode::ShiftLeft | KeyCode::ShiftRight => Control::Fast,
+        _ => return None,
+    })
 }
 
 impl ApplicationHandler for Player {
@@ -122,9 +271,13 @@ impl ApplicationHandler for Player {
             .and_then(|window| {
                 let window = Arc::new(window);
                 let size = window.inner_size();
-                let renderer =
+                let mut renderer =
                     pollster::block_on(WgpuRenderer::new(window.clone(), size.width, size.height))
                         .map_err(|error| error.to_string())?;
+                // Stand-ins, until the images a place names can be loaded.
+                for (reference, image) in placewright_scene::placeholders::all() {
+                    renderer.set_image(reference, &image);
+                }
                 Ok(View {
                     renderer: Box::new(renderer),
                     window,
@@ -132,6 +285,9 @@ impl ApplicationHandler for Player {
             });
         match made {
             Ok(view) => {
+                let size = view.window.inner_size();
+                self.runtime
+                    .set_viewport_size([size.width as f32, size.height as f32]);
                 eprintln!(
                     "placewright-player: drawing with {}",
                     view.renderer.description()
@@ -154,9 +310,79 @@ impl ApplicationHandler for Player {
                     view.renderer.resize(size.width, size.height);
                     view.window.request_redraw();
                 }
+                if size.width > 0 && size.height > 0 {
+                    self.runtime
+                        .set_viewport_size([size.width as f32, size.height as f32]);
+                }
             }
             WindowEvent::RedrawRequested => self.frame(event_loop),
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    if let Some(control) = control_of(key) {
+                        self.camera.hold(control, event.state.is_pressed());
+                    }
+                    if let Some(key) = input::key(key) {
+                        self.runtime.push_input(if event.state.is_pressed() {
+                            InputEvent::KeyDown(key)
+                        } else {
+                            InputEvent::KeyUp(key)
+                        });
+                    }
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = state == ElementState::Pressed;
+                if button == MouseButton::Right {
+                    self.camera.hold(Control::Look, pressed);
+                }
+                if let Some(button) = input::button(button) {
+                    self.runtime.push_input(if pressed {
+                        InputEvent::MouseButtonDown(button)
+                    } else {
+                        InputEvent::MouseButtonUp(button)
+                    });
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                let position = [position.x as f32, position.y as f32];
+                let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
+                self.pointer = position;
+                // While the pointer is held, movement comes from the device instead.
+                if !self.locked() {
+                    self.runtime
+                        .push_input(InputEvent::MouseMove { position, delta });
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => lines,
+                    MouseScrollDelta::PixelDelta(pixels) => pixels.y as f32 / 120.0,
+                };
+                self.runtime.push_input(InputEvent::MouseWheel(notches));
+            }
+            WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.camera.release_all();
+                }
+                self.runtime.push_input(if focused {
+                    InputEvent::FocusGained
+                } else {
+                    InputEvent::FocusLost
+                });
+            }
             _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta: (x, y) } = event {
+            self.camera.mouse_moved(x as f32, y as f32);
+            if self.locked() {
+                self.runtime.push_input(InputEvent::MouseMove {
+                    position: self.pointer,
+                    delta: [x as f32, y as f32],
+                });
+            }
         }
     }
 
@@ -167,11 +393,33 @@ impl ApplicationHandler for Player {
 }
 
 fn run(options: &Options) -> Result<(), String> {
-    let runtime = load(&options.place)?;
+    // Read every file before anything runs, so a bad path fails cleanly.
+    let mut sources = Vec::new();
+    for path in &options.scripts {
+        let source = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read `{path}`: {error}"))?;
+        sources.push((path, source));
+    }
+
+    let failed = Rc::new(Cell::new(false));
+    let runtime = load(&options.place, &failed)?;
     let started = Instant::now();
     runtime.set_clock(move || started.elapsed().as_secs_f64());
     runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
+    // Physics runs inside each step, where the runtime says the simulation goes.
+    let mut physics = Physics::new();
+    runtime.set_simulation(move |model, dt| physics.step(&mut model.borrow_mut(), dt));
     runtime.start_scripts();
+    for (path, source) in &sources {
+        if runtime.run_source(path, source) == Outcome::Failed {
+            failed.set(true);
+        }
+    }
+
+    // Start where the place's own camera was left, if it has one.
+    let camera = placewright_scene::camera(&runtime.model().borrow())
+        .and_then(|camera| FlyCamera::from_camera(&camera))
+        .unwrap_or_else(|| FlyCamera::looking_at(START.0, START.1));
 
     let event_loop = EventLoop::new().map_err(|error| format!("cannot start: {error}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -179,8 +427,13 @@ fn run(options: &Options) -> Result<(), String> {
         runtime,
         started,
         pace: Pace::default(),
+        camera,
+        last_frame: None,
+        pointer: [0.0, 0.0],
+        pointer_mode: (MouseBehavior::Default, true),
         view: None,
         frames_left: options.frames,
+        screenshot: options.screenshot.clone(),
         failure: None,
     };
     event_loop
@@ -188,6 +441,7 @@ fn run(options: &Options) -> Result<(), String> {
         .map_err(|error| format!("the window failed: {error}"))?;
     match player.failure {
         Some(error) => Err(error),
+        None if failed.get() => Err("a script raised an error".to_owned()),
         None => Ok(()),
     }
 }

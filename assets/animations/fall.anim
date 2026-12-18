@@ -1,0 +1,51 @@
+placewright-animation 1
+
+# In the air and not rising: arms up and out, legs loose, the two sides trading
+# places twice a loop so a long fall keeps moving.
+
+name fall
+length 0.6
+looped true
+priority Action
+
+at 0 cubic-in-out
+  UpperTorso     rot -6 0 0
+  Head           rot -6 0 0
+  LeftUpperArm   rot -15 0 -140
+  LeftLowerArm   rot 35 0 0
+  RightUpperArm  rot -15 0 128
+  RightLowerArm  rot 35 0 0
+  LeftUpperLeg   rot 30 0 -8
+  LeftLowerLeg   rot -58 0 0
+  LeftFoot       rot -20 0 0
+  RightUpperLeg  rot 2 0 8
+  RightLowerLeg  rot -26 0 0
+  RightFoot      rot -20 0 0
+
+at 0.3 cubic-in-out
+  UpperTorso     rot -4 0 0
+  Head           rot -6 0 0
+  LeftUpperArm   rot -15 0 -128
+  LeftLowerArm   rot 35 0 0
+  RightUpperArm  rot -15 0 140
+  RightLowerArm  rot 35 0 0
+  LeftUpperLeg   rot 2 0 -8
+  LeftLowerLeg   rot -26 0 0
+  LeftFoot       rot -20 0 0
+  RightUpperLeg  rot 30 0 8
+  RightLowerLeg  rot -58 0 0
+  RightFoot      rot -20 0 0
+
+at 0.6
+  UpperTorso     rot -6 0 0
+  Head           rot -6 0 0
+  LeftUpperArm   rot -15 0 -140
+  LeftLowerArm   rot 35 0 0
+  RightUpperArm  rot -15 0 128
+  RightLowerArm  rot 35 0 0
+  LeftUpperLeg   rot 30 0 -8
+  LeftLowerLeg   rot -58 0 0
+  LeftFoot       rot -20 0 0
+  RightUpperLeg  rot 2 0 8
+  RightLowerLeg  rot -26 0 0
+  RightFoot      rot -20 0 0

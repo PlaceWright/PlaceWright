@@ -9,11 +9,14 @@ use mlua::chunk::ChunkMode;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, Lua, MultiValue, Table, Thread, Value as LuaValue};
 use mlua::{Variadic, VmState, WeakLua};
+use placewright_core::input::{InputEvent, MouseBehavior};
 use placewright_core::scheduler::{run_resumption_point, run_step, Deferred, Due, DueKind};
 use placewright_core::scheduler::{Scheduler, StepHost, StepReport, TaskHandle};
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 
 use crate::call::{error_message, fail, guard};
+use crate::camera::{self, CameraView};
+use crate::input::{self, InputState};
 use crate::instance::{self, InstanceRef};
 use crate::require::Module;
 use crate::task::{ResumeWith, Task};
@@ -188,7 +191,17 @@ pub(crate) struct Shared {
     /// script function then reports the drop instead of running.
     pub(crate) refusing: Cell<bool>,
     watchdog: Watchdog,
+    /// The keyboard and the mouse, and the functions bound to the render step.
+    pub(crate) input: InputState,
+    /// The clips scripts can load and the tracks that play them.
+    pub(crate) animation: crate::animation::AnimationState,
+    /// The host's simulation, run in each step between `Stepped` and
+    /// `PostSimulation`.
+    simulation: RefCell<Option<Simulation>>,
 }
+
+/// What the host runs to simulate one step: the tree and the step's length.
+type Simulation = Box<dyn FnMut(&Rc<RefCell<DataModel>>, f64)>;
 
 impl Shared {
     /// Sends a message to the sink.
@@ -467,6 +480,9 @@ impl Runtime {
             native_depth: Cell::new(0),
             refusing: Cell::new(false),
             watchdog: Watchdog::new(),
+            input: InputState::default(),
+            animation: crate::animation::AnimationState::new()?,
+            simulation: RefCell::new(None),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -485,6 +501,10 @@ impl Runtime {
         let raw = lua.create_table()?;
         let libraries = lua.create_table()?;
         instance::register(&lua, &shared, &raw, &libraries)?;
+        input::register(&lua, &shared, &raw)?;
+        crate::humanoid::register(&lua, &shared, &raw)?;
+        crate::animation::register(&lua, &shared, &raw, &libraries)?;
+        crate::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
         values::register(&lua, &shared, &raw, &libraries)?;
@@ -631,6 +651,88 @@ impl Runtime {
         report
     }
 
+    /// Gives the runtime the host's simulation. Each step calls it with the tree and
+    /// the step's length after `Stepped` has fired and before `PostSimulation`, which
+    /// is where physics runs. It must not hold a borrow of the tree when it returns.
+    pub fn set_simulation(&self, simulation: impl FnMut(&Rc<RefCell<DataModel>>, f64) + 'static) {
+        *self.shared.simulation.borrow_mut() = Some(Box::new(simulation));
+    }
+
+    /// Makes a clip loadable by scripts under a content name: an `Animation` whose
+    /// `AnimationId` is that name gives it to `Animator:LoadAnimation`. The bundled
+    /// clips are known from the start, under the names in `placewright_rig::bundled`.
+    pub fn add_animation(&self, name: &str, clip: placewright_rig::Clip) {
+        self.shared.animation.add_clip(name, clip);
+    }
+
+    /// Reports something that happened to the keyboard, the mouse or the window.
+    /// Scripts are told at the start of the next [`render_step`](Self::render_step),
+    /// in the order the events were pushed.
+    pub fn push_input(&self, event: InputEvent) {
+        self.shared.input.push(event);
+    }
+
+    /// Runs the part of a frame that comes before it is drawn. `dt` is the seconds
+    /// since the previous frame. In order:
+    ///
+    /// 1. Each event pushed since the last frame is delivered through
+    ///    `UserInputService`, followed by a resumption point.
+    /// 2. The functions bound with `BindToRenderStep` are called with `dt`, lowest
+    ///    priority number first.
+    /// 3. `PreRender(dt)` and then `RenderStepped(dt)` fire on `RunService`.
+    /// 4. A resumption point.
+    ///
+    /// It does not advance time; [`step`](Self::step) does. The host calls it once a
+    /// frame, before the steps of that frame, and draws with [`camera`](Self::camera)
+    /// afterwards.
+    pub fn render_step(&self, dt: f64) {
+        let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
+        for event in self.shared.input.begin_frame() {
+            input::deliver(&self.shared, event);
+            self.resumption_point();
+        }
+        input::run_render_bindings(&self.shared, &self.lua, dt);
+        let run_service = self.shared.model.borrow().service("RunService");
+        if let Some(run_service) = run_service {
+            for name in ["PreRender", "RenderStepped"] {
+                let fired = self.shared.model.borrow_mut().fire(
+                    run_service,
+                    &Signal::named(name),
+                    &[Value::Number(dt)],
+                );
+                if fired.is_ok() {
+                    signal::flush_if_immediate(&self.shared);
+                }
+            }
+        }
+        self.resumption_point();
+    }
+
+    /// What scripts asked the mouse to do: `UserInputService.MouseBehavior`. The host
+    /// locks or frees the pointer to match.
+    pub fn mouse_behavior(&self) -> MouseBehavior {
+        input::mouse_behavior(&self.shared)
+    }
+
+    /// Whether scripts want the pointer shown: `UserInputService.MouseIconEnabled`.
+    pub fn mouse_icon_enabled(&self) -> bool {
+        input::mouse_icon_enabled(&self.shared)
+    }
+
+    /// Tells scripts the size of what the host draws into, in pixels: the current
+    /// camera's `ViewportSize`. If the workspace has no current camera, its first
+    /// `Camera` becomes the current one, or a new one is made. The property's change
+    /// signals are delivered at the next resumption point.
+    pub fn set_viewport_size(&self, size: [f32; 2]) {
+        camera::set_viewport_size(&self.shared, size);
+    }
+
+    /// The current camera as the host draws it: `Workspace.CurrentCamera` with its
+    /// `CFrame` and `FieldOfView`. `None` if the workspace has no current camera.
+    pub fn camera(&self) -> Option<CameraView> {
+        camera::view(&self.shared)
+    }
+
     /// Simulated seconds since the runtime was made.
     pub fn time(&self) -> f64 {
         self.shared.scheduler.borrow().time()
@@ -679,10 +781,11 @@ impl StepHost<Task> for StepDriver<'_> {
 
     fn fire_step_signals(&mut self, dt: f64) {
         let run_service = self.shared.model.borrow().service("RunService");
-        let Some(run_service) = run_service else {
-            return;
-        };
         let now = self.shared.scheduler.borrow().time();
+        let seconds = dt;
+        // Animation comes before the simulation: the joints get their poses here and
+        // the parts are placed once the simulation has moved their roots.
+        crate::animation::step(self.shared, seconds);
         let dt = Value::Number(dt);
         let moments: [(&str, &[Value]); 4] = [
             ("PreSimulation", std::slice::from_ref(&dt)),
@@ -691,13 +794,30 @@ impl StepHost<Task> for StepDriver<'_> {
             ("Heartbeat", std::slice::from_ref(&dt)),
         ];
         for (name, args) in moments {
-            let fired =
-                self.shared
-                    .model
-                    .borrow_mut()
-                    .fire(run_service, &Signal::named(name), args);
-            if fired.is_ok() {
-                signal::flush_if_immediate(self.shared);
+            // A tree with no `RunService` has nobody to tell, but is still simulated.
+            if let Some(run_service) = run_service {
+                let fired =
+                    self.shared
+                        .model
+                        .borrow_mut()
+                        .fire(run_service, &Signal::named(name), args);
+                if fired.is_ok() {
+                    signal::flush_if_immediate(self.shared);
+                }
+            }
+            if name == "Stepped" {
+                // Taken out while it runs, so it may not be replaced from inside.
+                let simulation = self.shared.simulation.borrow_mut().take();
+                if let Some(mut simulation) = simulation {
+                    simulation(&self.shared.model, seconds);
+                    signal::flush_if_immediate(self.shared);
+                    self.shared
+                        .simulation
+                        .borrow_mut()
+                        .get_or_insert(simulation);
+                }
+                // Every part a joint holds follows the part it is held to.
+                placewright_rig::assemble(&mut self.shared.model.borrow_mut());
             }
         }
     }

@@ -1,0 +1,130 @@
+//! Reads the instance tree into the plain data the renderer draws.
+//!
+//! The renderer knows nothing of instances and the core knows nothing of drawing; this
+//! crate is where the two meet. It also makes the [stand-in images](placeholders) drawn
+//! until the real ones exist.
+//!
+//! This crate is client-safe: no files, threads or clocks.
+
+mod lighting;
+pub mod placeholders;
+
+pub use lighting::{lighting, moon_direction, sun_direction};
+
+use placewright_core::{DataModel, InstanceId, Value};
+use placewright_render::{Block, Camera, Color, Face, Surface, Tiling, Transform};
+
+/// Every part under `Workspace`, as a block to draw, in tree order.
+///
+/// A part is any instance of a class derived from `BasePart`, however deep, except the
+/// terrain. Each is drawn as a block whatever its shape. Its `Decal` and `Texture`
+/// children that name an image become the block's surfaces.
+pub fn blocks(model: &DataModel) -> Vec<Block> {
+    let Some(workspace) = model.service("Workspace") else {
+        return Vec::new();
+    };
+    model
+        .descendants(workspace)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|id| block(model, id))
+        .collect()
+}
+
+/// The camera `Workspace.CurrentCamera` names, if there is one.
+pub fn camera(model: &DataModel) -> Option<Camera> {
+    let workspace = model.service("Workspace")?;
+    let Value::Instance(Some(id)) = model.get(workspace, "CurrentCamera").ok()? else {
+        return None;
+    };
+    Some(Camera {
+        transform: transform(model, id)?,
+        field_of_view: number(model, id, "FieldOfView").unwrap_or(Camera::default().field_of_view),
+    })
+}
+
+fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
+    let is = |class: &str| model.is_a(id, class).unwrap_or(false);
+    if !is("BasePart") || is("Terrain") {
+        return None;
+    }
+    let Value::Vector3(size) = model.get(id, "Size").ok()? else {
+        return None;
+    };
+    Some(Block {
+        transform: transform(model, id)?,
+        size,
+        color: color(model, id, "Color").unwrap_or(Color::WHITE),
+        transparency: number(model, id, "Transparency").unwrap_or(0.0),
+        cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
+        surfaces: model
+            .children(id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|child| surface(model, child))
+            .collect(),
+    })
+}
+
+fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {
+    let is = |class: &str| model.is_a(id, class).unwrap_or(false);
+    // A `Texture` is a `Decal` that repeats.
+    if !is("Decal") {
+        return None;
+    }
+    let Value::Content(Some(image)) = model.get(id, "TextureContent").ok()? else {
+        return None;
+    };
+    let Value::Enum(face) = model.get(id, "Face").ok()? else {
+        return None;
+    };
+    let tiling = if is("Texture") {
+        let studs = |name: &str| number(model, id, name);
+        Tiling::Repeat {
+            studs_per_tile: [studs("StudsPerTileU")?, studs("StudsPerTileV")?],
+            offset_studs: [
+                studs("OffsetStudsU").unwrap_or(0.0),
+                studs("OffsetStudsV").unwrap_or(0.0),
+            ],
+        }
+    } else {
+        Tiling::Stretch
+    };
+    Some(Surface {
+        face: face_of(face.value)?,
+        image,
+        tiling,
+        tint: color(model, id, "Color3").unwrap_or(Color::WHITE),
+        transparency: number(model, id, "Transparency").unwrap_or(0.0),
+    })
+}
+
+/// The face an item of the `NormalId` enum names, by its number.
+pub fn face_of(normal_id: u32) -> Option<Face> {
+    Face::ALL.get(normal_id as usize).copied()
+}
+
+fn transform(model: &DataModel, id: InstanceId) -> Option<Transform> {
+    match model.get(id, "CFrame").ok()? {
+        Value::CFrame(cframe) => Some(Transform {
+            position: cframe.position,
+            rotation: cframe.rotation,
+        }),
+        _ => None,
+    }
+}
+
+fn color(model: &DataModel, id: InstanceId, property: &str) -> Option<Color> {
+    match model.get(id, property).ok()? {
+        Value::Color3([r, g, b]) => Some(Color::new(r, g, b)),
+        _ => None,
+    }
+}
+
+fn number(model: &DataModel, id: InstanceId, property: &str) -> Option<f32> {
+    match model.get(id, property).ok()? {
+        Value::Number(number) => Some(number as f32),
+        Value::Int(number) => Some(number as f32),
+        _ => None,
+    }
+}

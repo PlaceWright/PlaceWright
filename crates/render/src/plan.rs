@@ -1,0 +1,573 @@
+//! Turns a [`Frame`] into the instances and draw calls the graphics device runs.
+//!
+//! Nothing here touches the device, so it is tested without one.
+//!
+//! Every draw uses the block's mesh. A block is the whole mesh under a white image; a
+//! surface is one face of the same mesh under its own image, placed by the very same
+//! arithmetic so the two lie at the same depth.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::rc::Rc;
+
+use crate::{Block, Color, Face, Frame, Surface, Tiling, Transform};
+
+/// Floats in one corner of the mesh: a position and a normal.
+pub(crate) const VERTEX_FLOATS: usize = 6;
+/// Corners in one face of the mesh: two triangles.
+pub(crate) const FACE_VERTICES: u32 = 6;
+/// Corners in the whole mesh.
+pub(crate) const MESH_VERTICES: u32 = 6 * FACE_VERTICES;
+/// Floats in one instance: eight groups of four.
+pub(crate) const INSTANCE_FLOATS: usize = 32;
+
+/// The block's mesh: a cube one unit long each way about the origin, six corners a
+/// face, the faces in the order of [`Face::ALL`], wound anticlockwise seen from outside.
+pub(crate) fn block_mesh() -> Vec<f32> {
+    let mut mesh = Vec::with_capacity(Face::ALL.len() * FACE_VERTICES as usize * VERTEX_FLOATS);
+    for face in Face::ALL {
+        let (n, r, d) = (face.normal(), face.u_axis(), face.v_axis());
+        // A corner so many steps right and down of the face's middle.
+        let corner = |right: f32, down: f32| {
+            [
+                0.5 * (n[0] + right * r[0] + down * d[0]),
+                0.5 * (n[1] + right * r[1] + down * d[1]),
+                0.5 * (n[2] + right * r[2] + down * d[2]),
+            ]
+        };
+        let (top_left, top_right) = (corner(-1.0, -1.0), corner(1.0, -1.0));
+        let (bottom_left, bottom_right) = (corner(-1.0, 1.0), corner(1.0, 1.0));
+        for position in [
+            bottom_left,
+            bottom_right,
+            top_right,
+            bottom_left,
+            top_right,
+            top_left,
+        ] {
+            mesh.extend_from_slice(&position);
+            mesh.extend_from_slice(&n);
+        }
+    }
+    mesh
+}
+
+/// The corners of one face in the mesh.
+fn face_vertices(face: Face) -> Range<u32> {
+    let start = face.index() as u32 * FACE_VERTICES;
+    start..start + FACE_VERTICES
+}
+
+/// Where an image falls on a face of a block of the given size.
+///
+/// Returns two rows of four numbers. For a point on the face, given in studs from the
+/// block's centre along its own axes, the image coordinate across is the first row's
+/// first three numbers times the point, plus the fourth; the coordinate down is the
+/// same with the second row. 0 is the image's left or top edge and 1 its right or
+/// bottom; a repeated image carries on past 1.
+///
+/// `None` if the face has no area or the tile no size.
+pub fn uv_rows(face: Face, size: [f32; 3], tiling: Tiling) -> Option<[[f32; 4]; 2]> {
+    let row = |axis: [f32; 3], which: usize| {
+        // How far the face runs along this axis.
+        let extent = (axis[0] * size[0] + axis[1] * size[1] + axis[2] * size[2]).abs();
+        if !(extent.is_finite() && extent > 0.0) {
+            return None;
+        }
+        let (scale, offset) = match tiling {
+            Tiling::Stretch => (1.0 / extent, 0.5),
+            Tiling::Repeat {
+                studs_per_tile,
+                offset_studs,
+            } => {
+                let tile = studs_per_tile[which];
+                if !(tile.is_finite() && tile > 0.0) {
+                    return None;
+                }
+                // Whole tiles make no difference, and small numbers keep their detail.
+                let offset = (extent / 2.0 + offset_studs[which]) / tile;
+                (1.0 / tile, offset - offset.floor())
+            }
+        };
+        Some([axis[0] * scale, axis[1] * scale, axis[2] * scale, offset])
+    };
+    Some([row(face.u_axis(), 0)?, row(face.v_axis(), 1)?])
+}
+
+/// One sRGB channel as a linear value.
+pub(crate) fn srgb_to_linear(value: f32) -> f32 {
+    if value <= 0.04045 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// One call to the device: some corners of the mesh, for a run of instances, under
+/// one image.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Draw {
+    /// The image, or `None` for plain white.
+    pub image: Option<Rc<str>>,
+    pub vertices: Range<u32>,
+    pub instances: Range<u32>,
+    /// Whether what is drawn hides what is drawn behind it later.
+    pub writes_depth: bool,
+}
+
+/// The instances and the draws of one frame, in the order to run them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Plan {
+    pub instances: Vec<f32>,
+    pub draws: Vec<Draw>,
+    /// The instances that cast shadows: solid blocks, each drawn whole.
+    pub casters: Range<u32>,
+}
+
+impl Plan {
+    fn count(&self) -> u32 {
+        (self.instances.len() / INSTANCE_FLOATS) as u32
+    }
+
+    /// Adds an instance. `over` is the colour of the solid block a surface lies on, or
+    /// `None` for a block itself or a surface on a block that can be seen through.
+    fn push(
+        &mut self,
+        block: &Block,
+        color: Color,
+        alpha: f32,
+        uv: [[f32; 4]; 2],
+        over: Option<Color>,
+    ) {
+        let Transform { position, rotation } = block.transform;
+        for (axis, length) in block.size.iter().enumerate() {
+            self.instances.extend_from_slice(&[
+                rotation[0][axis],
+                rotation[1][axis],
+                rotation[2][axis],
+                *length,
+            ]);
+        }
+        self.instances.extend_from_slice(&position);
+        self.instances.push(1.0);
+        self.instances.extend_from_slice(&[
+            srgb_to_linear(color.r),
+            srgb_to_linear(color.g),
+            srgb_to_linear(color.b),
+            alpha,
+        ]);
+        self.instances.extend_from_slice(&uv[0]);
+        self.instances.extend_from_slice(&uv[1]);
+        self.instances.extend_from_slice(&match over {
+            Some(under) => [
+                srgb_to_linear(under.r),
+                srgb_to_linear(under.g),
+                srgb_to_linear(under.b),
+                1.0,
+            ],
+            None => [0.0; 4],
+        });
+    }
+
+    fn push_block(&mut self, block: &Block) {
+        self.push(
+            block,
+            block.color,
+            1.0 - block.transparency.clamp(0.0, 1.0),
+            [[0.0; 4]; 2],
+            None,
+        );
+    }
+}
+
+/// How visible something of the given transparency is; `None` if it cannot be seen.
+fn alpha(transparency: f32) -> Option<f32> {
+    let alpha = 1.0 - transparency;
+    (alpha > 0.0).then_some(alpha.min(1.0))
+}
+
+/// The surfaces of a block that can be drawn, each with where its image falls.
+fn drawable<'a>(
+    block: &'a Block,
+    has_image: &'a dyn Fn(&str) -> bool,
+) -> impl Iterator<Item = (&'a Surface, f32, [[f32; 4]; 2])> + 'a {
+    block.surfaces.iter().filter_map(move |surface| {
+        let alpha = alpha(surface.transparency)?;
+        let uv = uv_rows(surface.face, block.size, surface.tiling)?;
+        has_image(&surface.image).then_some((surface, alpha, uv))
+    })
+}
+
+/// Plans a frame. `has_image` says whether the renderer holds an image of that name;
+/// a surface naming any other is left out.
+///
+/// The solid blocks that cast shadows come first among the instances, as
+/// [`Plan::casters`].
+///
+/// The order is: every solid block in one draw; the surfaces on solid blocks, one draw
+/// for each image and face; then each block that can be seen through, farthest from
+/// the camera first, followed by its own surfaces.
+pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
+    let mut plan = Plan::default();
+    let sized = |block: &&Block| {
+        block
+            .size
+            .iter()
+            .all(|side| side.is_finite() && *side > 0.0)
+    };
+    let (mut solid, clear): (Vec<&Block>, Vec<&Block>) = frame
+        .blocks
+        .iter()
+        .filter(sized)
+        .partition(|block| block.transparency <= 0.0);
+    // Those that cast shadows first, otherwise in the order given.
+    solid.sort_by_key(|block| !block.cast_shadow);
+
+    for block in &solid {
+        plan.push_block(block);
+    }
+    plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
+    if !solid.is_empty() {
+        plan.draws.push(Draw {
+            image: None,
+            vertices: 0..Face::ALL.len() as u32 * FACE_VERTICES,
+            instances: 0..plan.count(),
+            writes_depth: true,
+        });
+    }
+
+    type Group<'a> = Vec<(&'a Block, &'a Surface, f32, [[f32; 4]; 2])>;
+    let mut groups: BTreeMap<(Rc<str>, Face), Group> = BTreeMap::new();
+    for block in &solid {
+        for (surface, alpha, uv) in drawable(block, has_image) {
+            groups
+                .entry((surface.image.clone(), surface.face))
+                .or_default()
+                .push((block, surface, alpha, uv));
+        }
+    }
+    for ((image, face), group) in groups {
+        let start = plan.count();
+        for (block, surface, alpha, uv) in group {
+            plan.push(block, surface.tint, alpha, uv, Some(block.color));
+        }
+        plan.draws.push(Draw {
+            image: Some(image),
+            vertices: face_vertices(face),
+            instances: start..plan.count(),
+            writes_depth: false,
+        });
+    }
+
+    let eye = frame.camera.transform.position;
+    let distance = |block: &Block| {
+        let p = block.transform.position;
+        (p[0] - eye[0]).powi(2) + (p[1] - eye[1]).powi(2) + (p[2] - eye[2]).powi(2)
+    };
+    let mut clear: Vec<(f32, &Block)> = clear.into_iter().map(|b| (distance(b), b)).collect();
+    clear.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, block) in clear {
+        if alpha(block.transparency).is_some() {
+            let start = plan.count();
+            plan.push_block(block);
+            plan.draws.push(Draw {
+                image: None,
+                vertices: 0..Face::ALL.len() as u32 * FACE_VERTICES,
+                instances: start..plan.count(),
+                writes_depth: false,
+            });
+        }
+        for (surface, alpha, uv) in drawable(block, has_image) {
+            let start = plan.count();
+            plan.push(block, surface.tint, alpha, uv, None);
+            plan.draws.push(Draw {
+                image: Some(surface.image.clone()),
+                vertices: face_vertices(surface.face),
+                instances: start..plan.count(),
+                writes_depth: false,
+            });
+        }
+    }
+    plan
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Camera;
+
+    fn block(z: f32, transparency: f32, surfaces: Vec<Surface>) -> Block {
+        Block {
+            transform: Transform::at([0.0, 0.0, z]),
+            size: [4.0, 1.0, 2.0],
+            color: Color::new(1.0, 0.5, 0.0),
+            transparency,
+            cast_shadow: true,
+            surfaces,
+        }
+    }
+
+    fn surface(image: &str, face: Face) -> Surface {
+        Surface {
+            face,
+            image: image.into(),
+            tiling: Tiling::Stretch,
+            tint: Color::WHITE,
+            transparency: 0.0,
+        }
+    }
+
+    fn frame(blocks: Vec<Block>) -> Frame {
+        Frame {
+            clear: Color::WHITE,
+            camera: Camera::default(),
+            lighting: crate::Lighting::default(),
+            blocks,
+        }
+    }
+
+    fn at(rows: [[f32; 4]; 2], point: [f32; 3]) -> [f32; 2] {
+        rows.map(|r| r[0] * point[0] + r[1] * point[1] + r[2] * point[2] + r[3])
+    }
+
+    fn close(a: [f32; 2], b: [f32; 2]) -> bool {
+        (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5
+    }
+
+    #[test]
+    fn the_mesh_has_six_faces_wound_outwards() {
+        let mesh = block_mesh();
+        assert_eq!(mesh.len(), 36 * VERTEX_FLOATS);
+        for triangle in mesh.chunks(3 * VERTEX_FLOATS) {
+            let p = |i: usize| [triangle[i * 6], triangle[i * 6 + 1], triangle[i * 6 + 2]];
+            let (a, b, c) = (p(0), p(1), p(2));
+            let (ab, ac) = (
+                [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+                [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+            );
+            let cross = [
+                ab[1] * ac[2] - ab[2] * ac[1],
+                ab[2] * ac[0] - ab[0] * ac[2],
+                ab[0] * ac[1] - ab[1] * ac[0],
+            ];
+            // Anticlockwise from outside: the winding's normal is the face's.
+            assert_eq!(cross, [triangle[3], triangle[4], triangle[5]]);
+        }
+    }
+
+    #[test]
+    fn a_stretched_image_fills_the_face() {
+        let size = [12.0, 1.0, 8.0];
+        let rows = uv_rows(Face::Top, size, Tiling::Stretch).unwrap();
+        // Seen from above with -Z at the top: the top left corner is -X, -Z.
+        assert!(close(at(rows, [-6.0, 0.5, -4.0]), [0.0, 0.0]));
+        assert!(close(at(rows, [6.0, 0.5, 4.0]), [1.0, 1.0]));
+        assert!(close(at(rows, [0.0, 0.5, 0.0]), [0.5, 0.5]));
+    }
+
+    #[test]
+    fn a_side_face_has_the_top_of_the_image_at_the_top() {
+        let rows = uv_rows(Face::Front, [4.0, 2.0, 6.0], Tiling::Stretch).unwrap();
+        // Seen from the front, the block's +X is on the left.
+        assert!(close(at(rows, [2.0, 1.0, -3.0]), [0.0, 0.0]));
+        assert!(close(at(rows, [-2.0, -1.0, -3.0]), [1.0, 1.0]));
+    }
+
+    #[test]
+    fn a_tile_keeps_its_size_whatever_the_size_of_the_face() {
+        let tiling = Tiling::Repeat {
+            studs_per_tile: [8.0, 4.0],
+            offset_studs: [0.0, 0.0],
+        };
+        for size in [[2048.0, 16.0, 2048.0], [24.0, 1.0, 12.0]] {
+            let rows = uv_rows(Face::Top, size, tiling).unwrap();
+            let here = at(rows, [1.0, 0.0, 1.0]);
+            let there = at(rows, [9.0, 0.0, 5.0]);
+            assert!(close([there[0] - here[0], there[1] - here[1]], [1.0, 1.0]));
+        }
+    }
+
+    #[test]
+    fn tiles_start_at_the_top_left_corner() {
+        let tiling = Tiling::Repeat {
+            studs_per_tile: [8.0, 8.0],
+            offset_studs: [0.0, 0.0],
+        };
+        // 20 studs is two and a half tiles: the corner is a tile's edge, the middle is
+        // a quarter of the way into one.
+        let rows = uv_rows(Face::Top, [20.0, 1.0, 20.0], tiling).unwrap();
+        let corner = at(rows, [-10.0, 0.5, -10.0]);
+        assert!(close([corner[0].fract(), corner[1].fract()], [0.0, 0.0]));
+        let middle = at(rows, [0.0, 0.5, 0.0]);
+        assert!(close([middle[0].fract(), middle[1].fract()], [0.25, 0.25]));
+    }
+
+    #[test]
+    fn an_offset_moves_the_tiles() {
+        let tiling = |offset| Tiling::Repeat {
+            studs_per_tile: [8.0, 8.0],
+            offset_studs: [offset, 0.0],
+        };
+        let plain = uv_rows(Face::Top, [16.0, 1.0, 16.0], tiling(0.0)).unwrap();
+        let moved = uv_rows(Face::Top, [16.0, 1.0, 16.0], tiling(2.0)).unwrap();
+        let point = [1.0, 0.5, 1.0];
+        assert!(close(
+            [at(moved, point)[0] - at(plain, point)[0], 0.0],
+            [0.25, 0.0]
+        ));
+        assert_eq!(at(moved, point)[1], at(plain, point)[1]);
+    }
+
+    #[test]
+    fn a_tile_or_face_of_no_size_gives_nothing() {
+        let tiling = Tiling::Repeat {
+            studs_per_tile: [0.0, 8.0],
+            offset_studs: [0.0, 0.0],
+        };
+        assert!(uv_rows(Face::Top, [4.0, 1.0, 4.0], tiling).is_none());
+        assert!(uv_rows(Face::Top, [0.0, 1.0, 4.0], Tiling::Stretch).is_none());
+    }
+
+    #[test]
+    fn solid_blocks_share_one_draw() {
+        let plan = plan(
+            &frame(vec![block(0.0, 0.0, vec![]), block(5.0, 0.0, vec![])]),
+            &|_| true,
+        );
+        assert_eq!(plan.instances.len(), 2 * INSTANCE_FLOATS);
+        assert_eq!(
+            plan.draws,
+            vec![Draw {
+                image: None,
+                vertices: 0..36,
+                instances: 0..2,
+                writes_depth: true
+            }]
+        );
+    }
+
+    #[test]
+    fn an_instance_holds_the_axes_size_position_and_linear_colour() {
+        let plan = plan(&frame(vec![block(7.0, 0.25, vec![])]), &|_| true);
+        let i = &plan.instances;
+        assert_eq!(&i[0..4], &[1.0, 0.0, 0.0, 4.0]);
+        assert_eq!(&i[4..8], &[0.0, 1.0, 0.0, 1.0]);
+        assert_eq!(&i[8..12], &[0.0, 0.0, 1.0, 2.0]);
+        assert_eq!(&i[12..16], &[0.0, 0.0, 7.0, 1.0]);
+        assert_eq!(i[16], 1.0);
+        assert!((i[17] - 0.214).abs() < 1e-3);
+        assert_eq!(i[19], 0.75);
+        assert_eq!(&i[28..32], &[0.0; 4]);
+        assert!(!plan.draws[0].writes_depth);
+    }
+
+    #[test]
+    fn surfaces_are_grouped_by_image_and_face() {
+        let blocks = vec![
+            block(0.0, 0.0, vec![surface("grid", Face::Top)]),
+            block(
+                5.0,
+                0.0,
+                vec![surface("mark", Face::Front), surface("grid", Face::Top)],
+            ),
+        ];
+        let plan = plan(&frame(blocks), &|_| true);
+        let summary: Vec<_> = plan
+            .draws
+            .iter()
+            .map(|d| (d.image.as_deref(), d.vertices.clone(), d.instances.clone()))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (None, 0..36, 0..2),
+                (Some("grid"), 6..12, 2..4),
+                (Some("mark"), 30..36, 4..5),
+            ]
+        );
+    }
+
+    #[test]
+    fn blocks_that_cast_shadows_come_first() {
+        let quiet = Block {
+            cast_shadow: false,
+            ..block(3.0, 0.0, vec![])
+        };
+        let glass = block(9.0, 0.5, vec![]);
+        let plan = plan(&frame(vec![quiet, block(5.0, 0.0, vec![]), glass]), &|_| {
+            true
+        });
+        assert_eq!(plan.casters, 0..1);
+        assert_eq!(plan.instances[14], 5.0);
+        assert_eq!(plan.instances[INSTANCE_FLOATS + 14], 3.0);
+    }
+
+    #[test]
+    fn a_surface_on_a_solid_block_carries_the_colour_under_it() {
+        let solid = block(0.0, 0.0, vec![surface("grid", Face::Top)]);
+        let glass = block(5.0, 0.5, vec![surface("grid", Face::Top)]);
+        let plan = plan(&frame(vec![solid, glass]), &|_| true);
+        let under = |instance: usize| {
+            let start = instance * INSTANCE_FLOATS + 28;
+            plan.instances[start..start + 4].to_vec()
+        };
+        // The solid block, its surface, the glass block, its surface.
+        assert_eq!(under(0), [0.0; 4]);
+        assert_eq!(under(1)[0], 1.0);
+        assert!((under(1)[1] - 0.214).abs() < 1e-3);
+        assert_eq!(under(1)[3], 1.0);
+        assert_eq!(under(3), [0.0; 4]);
+    }
+
+    #[test]
+    fn a_surface_with_no_image_or_no_visibility_is_left_out() {
+        let hidden = Surface {
+            transparency: 1.0,
+            ..surface("grid", Face::Top)
+        };
+        let blocks = vec![block(0.0, 0.0, vec![surface("missing", Face::Top), hidden])];
+        let plan = plan(&frame(blocks), &|name| name == "grid");
+        assert_eq!(plan.draws.len(), 1);
+    }
+
+    #[test]
+    fn see_through_blocks_are_drawn_last_and_farthest_first() {
+        let blocks = vec![
+            block(-10.0, 0.5, vec![]),
+            block(-30.0, 0.5, vec![surface("grid", Face::Top)]),
+            block(-20.0, 0.0, vec![]),
+        ];
+        let plan = plan(&frame(blocks), &|_| true);
+        let z = |draw: &Draw| plan.instances[draw.instances.start as usize * INSTANCE_FLOATS + 14];
+        let order: Vec<_> = plan
+            .draws
+            .iter()
+            .map(|d| (z(d), d.image.is_some()))
+            .collect();
+        assert_eq!(
+            order,
+            vec![
+                (-20.0, false),
+                (-30.0, false),
+                (-30.0, true),
+                (-10.0, false)
+            ]
+        );
+        assert!(plan.draws[1..].iter().all(|draw| !draw.writes_depth));
+    }
+
+    #[test]
+    fn an_invisible_block_still_shows_its_surfaces() {
+        let blocks = vec![block(0.0, 1.0, vec![surface("grid", Face::Top)])];
+        let plan = plan(&frame(blocks), &|_| true);
+        assert_eq!(plan.draws.len(), 1);
+        assert_eq!(plan.draws[0].image.as_deref(), Some("grid"));
+    }
+
+    #[test]
+    fn srgb_ends_and_middle() {
+        assert_eq!(srgb_to_linear(0.0), 0.0);
+        assert!((srgb_to_linear(1.0) - 1.0).abs() < 1e-6);
+        assert!((srgb_to_linear(0.5) - 0.214).abs() < 1e-3);
+    }
+}

@@ -1,0 +1,387 @@
+//! Animation playback as scripts see it: `Animator:LoadAnimation`, the
+//! `AnimationTrack` it gives, and the part of a step that advances every track and
+//! poses the joints.
+//!
+//! The playing itself is `placewright_rig::Animator`. This module keeps one for each
+//! `Animator` instance that has loaded a track, and keeps each `AnimationTrack`
+//! instance's properties in step with its track.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use mlua::{Lua, Table, Value as LuaValue};
+use placewright_core::{DataModel, EnumKey, InstanceId, Signal, Value};
+use placewright_rig::{bundled, Animator, Clip, Priority, TrackEvent, TrackId, DEFAULT_FADE};
+
+use crate::call::{fail, guard, Args};
+use crate::runtime::{OutputLevel, Shared};
+use crate::signal::flush_if_immediate;
+
+const ANIMATOR: &str = "Animator";
+const TRACK: &str = "AnimationTrack";
+const PRIORITY_ENUM: &str = "AnimationPriority";
+
+/// The methods only an `Animator` or an `AnimationTrack` has.
+pub(crate) const METHODS: [(&str, &str); 6] = [
+    ("LoadAnimation", ANIMATOR),
+    ("GetPlayingAnimationTracks", ANIMATOR),
+    ("Play", TRACK),
+    ("Stop", TRACK),
+    ("AdjustSpeed", TRACK),
+    ("AdjustWeight", TRACK),
+];
+
+/// The class whose signals [`TRACK_SIGNALS`] are.
+pub(crate) const TRACK_CLASS: &str = TRACK;
+
+/// The signals an `AnimationTrack` fires.
+pub(crate) const TRACK_SIGNALS: &[&str] = &["Stopped", "Ended", "DidLoop"];
+
+/// One track of a player and the `AnimationTrack` instance scripts hold for it.
+struct Handle {
+    id: TrackId,
+    instance: InstanceId,
+    /// The `TimePosition` last written to the instance. If the instance holds
+    /// another, a script set it.
+    written_time: f64,
+}
+
+/// The tracks of one `Animator` instance.
+#[derive(Default)]
+struct Player {
+    mixer: Animator,
+    handles: Vec<Handle>,
+}
+
+/// Every clip scripts can load, and every `Animator` that has loaded one.
+pub(crate) struct AnimationState {
+    /// Clips by the content name an `Animation.AnimationId` gives.
+    clips: RefCell<HashMap<String, Rc<Clip>>>,
+    players: RefCell<BTreeMap<InstanceId, Player>>,
+    /// For each `AnimationTrack` instance, its `Animator` instance and its track.
+    tracks: RefCell<HashMap<InstanceId, (InstanceId, TrackId)>>,
+}
+
+impl AnimationState {
+    /// A state that knows the bundled clips.
+    pub(crate) fn new() -> mlua::Result<AnimationState> {
+        let clips = bundled::clips().map_err(|error| {
+            mlua::Error::RuntimeError(format!("a bundled animation does not read: {error}"))
+        })?;
+        let clips = clips
+            .into_iter()
+            .map(|(name, clip)| (name.to_owned(), Rc::new(clip)))
+            .collect();
+        Ok(AnimationState {
+            clips: RefCell::new(clips),
+            players: RefCell::new(BTreeMap::new()),
+            tracks: RefCell::new(HashMap::new()),
+        })
+    }
+
+    /// Makes a clip loadable under a content name, in place of any it had.
+    pub(crate) fn add_clip(&self, name: &str, clip: Clip) {
+        self.clips
+            .borrow_mut()
+            .insert(name.to_owned(), Rc::new(clip));
+    }
+}
+
+fn priority_value(model: &DataModel, priority: Priority) -> Option<Value> {
+    let item = model.class_db().enum_item(PRIORITY_ENUM, priority.name())?;
+    Some(Value::enum_item(PRIORITY_ENUM, item.value))
+}
+
+/// Takes what a script set on the track's instance since the last write:
+/// `TimePosition`, `Looped` and `Priority`.
+fn read_back(model: &DataModel, mixer: &mut Animator, handle: &Handle) {
+    let Some(track) = mixer.track_mut(handle.id) else {
+        return;
+    };
+    match model.get(handle.instance, "TimePosition") {
+        Ok(Value::Number(time)) if time != handle.written_time && time.is_finite() => {
+            track.time = time.clamp(0.0, track.length().max(0.0));
+        }
+        _ => {}
+    }
+    if let Ok(Value::Bool(looped)) = model.get(handle.instance, "Looped") {
+        track.looped = looped;
+    }
+    if let Ok(Value::Enum(item)) = model.get(handle.instance, "Priority") {
+        let classes = model.class_db();
+        let found = classes.enum_item(PRIORITY_ENUM, EnumKey::Number(item.value));
+        if let Some(priority) = found.and_then(|item| Priority::from_name(&item.name)) {
+            track.priority = priority;
+        }
+    }
+}
+
+/// Writes the track's state to its instance. The properties scripts cannot set are
+/// written past that check; `TimePosition` moves every step and is written quietly.
+fn write(model: &mut DataModel, mixer: &Animator, handle: &mut Handle) {
+    let Some(track) = mixer.track(handle.id) else {
+        return;
+    };
+    let instance = handle.instance;
+    // Each fails only for an instance already gone, which needs nothing more.
+    let _ = model.set_quietly(instance, "TimePosition", Value::Number(track.time));
+    handle.written_time = track.time;
+    for (name, value) in [
+        ("IsPlaying", Value::Bool(track.playing)),
+        ("Speed", Value::Number(track.speed)),
+        ("WeightCurrent", Value::Number(track.weight)),
+        ("WeightTarget", Value::Number(track.target)),
+    ] {
+        if model.get(instance, name).ok().as_ref() != Some(&value) {
+            let _ = model.set_unchecked(instance, name, value);
+        }
+    }
+}
+
+/// The instance whose joints an `Animator` poses: the model its `Humanoid` or
+/// `AnimationController` is in.
+fn rig_of(model: &DataModel, animator: InstanceId) -> Option<InstanceId> {
+    let holder = model.parent(animator).ok()??;
+    model.parent(holder).ok()?
+}
+
+fn fire(shared: &Shared, instance: InstanceId, event: TrackEvent) {
+    let name = match event {
+        TrackEvent::DidLoop => "DidLoop",
+        TrackEvent::Stopped => "Stopped",
+        TrackEvent::Ended => "Ended",
+    };
+    let fired = shared
+        .model
+        .borrow_mut()
+        .fire(instance, &Signal::named(name), &[]);
+    if fired.is_ok() {
+        flush_if_immediate(shared);
+    }
+}
+
+/// The animation part of one step: lets `dt` seconds pass for every track, gives each
+/// joint its pose as its `Transform`, and fires the tracks' signals. It runs before
+/// `PreSimulation`, so a script may still change a `Transform` before the parts are
+/// placed.
+pub(crate) fn step(shared: &Shared, dt: f64) {
+    let state = &shared.animation;
+    let animators: Vec<InstanceId> = state.players.borrow().keys().copied().collect();
+    for animator in animators {
+        let gone = {
+            let model = shared.model.borrow();
+            model.is_destroyed(animator).unwrap_or(true)
+        };
+        if gone {
+            state.players.borrow_mut().remove(&animator);
+            state
+                .tracks
+                .borrow_mut()
+                .retain(|_, (of, _)| *of != animator);
+            continue;
+        }
+        let mut events = Vec::new();
+        {
+            let mut players = state.players.borrow_mut();
+            let Some(player) = players.get_mut(&animator) else {
+                continue;
+            };
+            let mut model = shared.model.borrow_mut();
+            for handle in &player.handles {
+                read_back(&model, &mut player.mixer, handle);
+            }
+            for (id, event) in player.mixer.advance(dt) {
+                let handle = player.handles.iter().find(|handle| handle.id == id);
+                events.extend(handle.map(|handle| (handle.instance, event)));
+            }
+            for handle in &mut player.handles {
+                write(&mut model, &player.mixer, handle);
+            }
+            if let Some(rig) = rig_of(&model, animator) {
+                placewright_rig::apply_pose(&mut model, rig, &player.mixer.pose());
+            }
+        }
+        for (instance, event) in events {
+            fire(shared, instance, event);
+        }
+    }
+}
+
+/// The instance a method of `class` was called on.
+fn this(shared: &Shared, args: &Args, class: &str, method: &str) -> mlua::Result<InstanceId> {
+    let id = args.this()?;
+    if shared.model.borrow().is_a(id, class).unwrap_or(false) {
+        Ok(id)
+    } else {
+        fail(format!(
+            "Expected ':' not '.' calling member function {method}"
+        ))
+    }
+}
+
+/// Runs `change` on the track a method was called on, then brings the instance up to
+/// date. Returns what `change` returned, or `None` for a track whose `Animator` is
+/// gone.
+fn with_track<R>(
+    shared: &Shared,
+    instance: InstanceId,
+    change: impl FnOnce(&mut Animator, TrackId) -> R,
+) -> Option<R> {
+    let (animator, id) = *shared.animation.tracks.borrow().get(&instance)?;
+    let mut players = shared.animation.players.borrow_mut();
+    let player = players.get_mut(&animator)?;
+    let mut model = shared.model.borrow_mut();
+    let handle = player.handles.iter_mut().find(|handle| handle.id == id)?;
+    read_back(&model, &mut player.mixer, handle);
+    let result = change(&mut player.mixer, id);
+    write(&mut model, &player.mixer, handle);
+    Some(result)
+}
+
+/// `Animator:LoadAnimation(animation)`: a new `AnimationTrack` for the clip the
+/// animation's `AnimationId` names. An unknown name warns and gives an empty track.
+fn load(shared: &Shared, animator: InstanceId, animation: InstanceId) -> mlua::Result<InstanceId> {
+    let id_text = match shared.model.borrow().get(animation, "AnimationId") {
+        Ok(Value::String(text)) => text.to_string(),
+        Ok(Value::Content(Some(text))) => text.to_string(),
+        _ => String::new(),
+    };
+    let known = shared.animation.clips.borrow().get(&id_text).cloned();
+    let clip = known.unwrap_or_else(|| {
+        let text = format!("Animation \"{id_text}\" is not known; its track is empty");
+        shared.emit(OutputLevel::Warn, &text);
+        Rc::new(Clip::empty(&id_text))
+    });
+
+    let mut model = shared.model.borrow_mut();
+    let made = model.create_unchecked(TRACK);
+    let instance = made.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    let priority = priority_value(&model, clip.priority);
+    let mut set = |name: &str, value: Value| {
+        // A class data without the property simply does not show it.
+        let _ = model.set_unchecked(instance, name, value);
+    };
+    set("Animation", Value::Instance(Some(animation)));
+    set("Length", Value::Number(clip.length));
+    set("Looped", Value::Bool(clip.looped));
+    if let Some(priority) = priority {
+        set("Priority", priority);
+    }
+    let mut players = shared.animation.players.borrow_mut();
+    let player = players.entry(animator).or_default();
+    let mut handle = Handle {
+        id: player.mixer.load(clip),
+        instance,
+        written_time: 0.0,
+    };
+    write(&mut model, &player.mixer, &mut handle);
+    let mut tracks = shared.animation.tracks.borrow_mut();
+    tracks.insert(instance, (animator, handle.id));
+    player.handles.push(handle);
+    Ok(instance)
+}
+
+/// Adds the methods of `Animator` and `AnimationTrack` to the method table the glue
+/// wraps, and the development library.
+pub(crate) fn register(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    raw: &Table,
+    libraries: &Table,
+) -> mlua::Result<()> {
+    let methods: Table = raw.raw_get("methods")?;
+    let method =
+        |name: &'static str,
+         class: &'static str,
+         f: fn(&Lua, &Rc<Shared>, InstanceId, &Args) -> mlua::Result<LuaValue>| {
+            let s = shared.clone();
+            let function = guard(lua, name, move |lua, args| {
+                let id = this(&s, &args, class, name)?;
+                f(lua, &s, id, &args)
+            })?;
+            methods.raw_set(name, function)
+        };
+
+    method("LoadAnimation", ANIMATOR, |lua, s, animator, args| {
+        let animation = match args.optional_instance(1)? {
+            Some(animation) if s.model.borrow().is_a(animation, "Animation") == Ok(true) => {
+                animation
+            }
+            Some(_) => return fail("Unable to cast Instance to Animation"),
+            None => return fail("Argument 1 missing or nil"),
+        };
+        let track = load(s, animator, animation)?;
+        flush_if_immediate(s);
+        s.instance(lua, track)
+    })?;
+    method(
+        "GetPlayingAnimationTracks",
+        ANIMATOR,
+        |lua, s, animator, _| {
+            let playing: Vec<InstanceId> = match s.animation.players.borrow().get(&animator) {
+                Some(player) => {
+                    let is_playing = |handle: &&Handle| {
+                        let track = player.mixer.track(handle.id);
+                        track.is_some_and(|track| track.playing)
+                    };
+                    let handles = player.handles.iter().filter(is_playing);
+                    handles.map(|handle| handle.instance).collect()
+                }
+                None => Vec::new(),
+            };
+            let table = lua.create_table_with_capacity(playing.len(), 0)?;
+            for track in playing {
+                table.raw_push(s.instance(lua, track)?)?;
+            }
+            Ok(LuaValue::Table(table))
+        },
+    )?;
+
+    method("Play", TRACK, |_, s, track, args| {
+        let fade = args.number_or(1, DEFAULT_FADE)?;
+        let weight = args.number_or(2, 1.0)?;
+        let speed = args.number_or(3, 1.0)?;
+        with_track(s, track, |mixer, id| mixer.play(id, fade, weight, speed));
+        flush_if_immediate(s);
+        Ok(LuaValue::Nil)
+    })?;
+    method("Stop", TRACK, |_, s, track, args| {
+        let fade = args.number_or(1, DEFAULT_FADE)?;
+        let stopped = with_track(s, track, |mixer, id| mixer.stop(id, fade));
+        flush_if_immediate(s);
+        if stopped == Some(true) {
+            fire(s, track, TrackEvent::Stopped);
+        }
+        Ok(LuaValue::Nil)
+    })?;
+    method("AdjustSpeed", TRACK, |_, s, track, args| {
+        let speed = args.number_or(1, 1.0)?;
+        with_track(s, track, |mixer, id| mixer.adjust_speed(id, speed));
+        flush_if_immediate(s);
+        Ok(LuaValue::Nil)
+    })?;
+    method("AdjustWeight", TRACK, |_, s, track, args| {
+        let weight = args.number_or(1, 1.0)?;
+        let fade = args.number_or(2, DEFAULT_FADE)?;
+        with_track(s, track, |mixer, id| mixer.adjust_weight(id, weight, fade));
+        flush_if_immediate(s);
+        Ok(LuaValue::Nil)
+    })?;
+
+    // TEMPORARY, for development only: `PlaceWrightDev.DefaultRig()` gives a new copy
+    // of the default rig, with no parent, so a script can show it before characters
+    // are spawned by the engine. It goes when spawning is built (M4 slice 9).
+    let s = shared.clone();
+    let default_rig = guard(lua, "DefaultRig", move |lua, _| {
+        let rig =
+            bundled::default_rig().map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+        let built = rig.build(&mut s.model.borrow_mut());
+        let character = built.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+        flush_if_immediate(&s);
+        s.instance(lua, character)
+    })?;
+    let library = lua.create_table()?;
+    library.raw_set("DefaultRig", default_rig)?;
+    libraries.raw_set("PlaceWrightDev", library)
+}

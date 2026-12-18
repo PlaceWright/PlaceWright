@@ -1,0 +1,223 @@
+//! The four default clips: what they hold, and what the walk does to the feet.
+
+mod support;
+
+use placewright_rig::{bundled, Clip, Easing, JointPose, Priority};
+use support::{clip, Stage};
+
+fn same(a: JointPose, b: JointPose) -> bool {
+    let turn: f64 = a.rotation.iter().zip(b.rotation).map(|(x, y)| x * y).sum();
+    let moved = a.translation.iter().zip(b.translation);
+    turn.abs() > 1.0 - 1e-9 && moved.into_iter().all(|(x, y)| (x - y).abs() < 1e-9)
+}
+
+#[test]
+fn each_clip_has_its_stated_length_loop_and_priority() {
+    let stated = [
+        (bundled::IDLE, "idle", 3.0, true, Priority::Idle),
+        (bundled::WALK, "walk", 0.5, true, Priority::Movement),
+        (bundled::JUMP, "jump", 0.3, false, Priority::Action),
+        (bundled::FALL, "fall", 0.6, true, Priority::Action),
+    ];
+    for (id, name, length, looped, priority) in stated {
+        let clip = clip(id);
+        assert_eq!(clip.name, name);
+        assert_eq!(clip.length, length, "{name}");
+        assert_eq!(clip.looped, looped, "{name}");
+        assert_eq!(clip.priority, priority, "{name}");
+    }
+    assert_eq!(clip(bundled::WALK).authored_speed, Some(16.0));
+    assert_eq!(clip(bundled::IDLE).authored_speed, None);
+}
+
+#[test]
+fn the_clips_move_only_joints_the_rig_has_and_never_the_root() {
+    let rig = bundled::default_rig().unwrap();
+    for (id, clip) in bundled::clips().unwrap() {
+        for part in clip.joints() {
+            assert!(rig.joint_of(part).is_some(), "{id} moves {part}");
+        }
+    }
+}
+
+#[test]
+fn a_looped_clip_ends_on_the_pose_it_starts_on() {
+    for id in [bundled::IDLE, bundled::WALK, bundled::FALL] {
+        let clip = clip(id);
+        let names: Vec<_> = clip.joints().cloned().collect();
+        for part in names {
+            let first = clip.sample(&part, 0.0).unwrap();
+            let last = clip.sample(&part, clip.length).unwrap();
+            // The walk is written to two decimals of a degree.
+            let turn: f64 = first
+                .rotation
+                .iter()
+                .zip(last.rotation)
+                .map(|(x, y)| x * y)
+                .sum();
+            assert!(turn.abs() > 1.0 - 1e-7, "{id} {part}");
+            assert_eq!(first.translation, last.translation, "{id} {part}");
+        }
+    }
+}
+
+#[test]
+fn the_jump_ends_on_the_falls_first_pose() {
+    let (jump, fall) = (clip(bundled::JUMP), clip(bundled::FALL));
+    let names: Vec<_> = fall.joints().cloned().collect();
+    for part in names {
+        let end = jump
+            .sample(&part, jump.length)
+            .expect("the jump moves it too");
+        assert!(same(end, fall.sample(&part, 0.0).unwrap()), "{part}");
+    }
+}
+
+#[test]
+fn the_idle_does_not_move_the_legs() {
+    let idle = clip(bundled::IDLE);
+    for part in idle.joints() {
+        assert!(!part.contains("Leg") && !part.contains("Foot"), "{part}");
+        assert_ne!(&**part, "LowerTorso");
+    }
+}
+
+#[test]
+fn a_clip_gives_the_expected_pose_at_a_time() {
+    let idle = clip(bundled::IDLE);
+    // On a keyframe: exactly what the file says.
+    let chest = idle.sample("UpperTorso", 1.5).unwrap();
+    assert!(same(
+        chest,
+        JointPose::from_degrees([-1.5, 2.0, 0.0], [0.0, 0.03, 0.0])
+    ));
+    // Half way along an eased stretch is half way; a quarter is an eighth.
+    let half = idle.sample("UpperTorso", 0.75).unwrap();
+    assert!((half.translation[1] - 0.015).abs() < 1e-12);
+    let quarter = idle.sample("UpperTorso", 0.375).unwrap();
+    assert!((quarter.translation[1] - 0.03 * Easing::CubicInOut.apply(0.25)).abs() < 1e-12);
+    assert!((Easing::CubicInOut.apply(0.25) - 0.0625).abs() < 1e-12);
+    // Outside the clip the nearest keyframe holds, and an unknown joint is not moved.
+    assert!(same(
+        idle.sample("UpperTorso", 99.0).unwrap(),
+        idle.sample("UpperTorso", 3.0).unwrap()
+    ));
+    assert!(idle.sample("LeftFoot", 1.0).is_none());
+
+    // The jump throws the arms up: at 0.12 seconds the shoulder is turned 150 degrees.
+    let jump = clip(bundled::JUMP);
+    let arm = jump.sample("RightUpperArm", 0.12).unwrap();
+    assert!(same(
+        arm,
+        JointPose::from_degrees([150.0, 0.0, 10.0], [0.0; 3])
+    ));
+}
+
+#[test]
+fn the_text_format_reads_keys_easing_and_errors() {
+    let clip = Clip::parse(
+        "placewright-animation 1\nname t\nlength 2\nat 0 constant\n A rot 0 90 0\n\
+         at 1\n A pos 1 2 3\n B rot 10 0 0 pos 0 1 0\nat 2 # the end\n A\n",
+    )
+    .unwrap();
+    assert_eq!(clip.keys("A").unwrap().len(), 3);
+    assert_eq!(clip.keys("B").unwrap().len(), 1);
+    // Constant easing holds until the next keyframe.
+    let held = clip.sample("A", 0.99).unwrap();
+    assert!(same(
+        held,
+        JointPose::from_degrees([0.0, 90.0, 0.0], [0.0; 3])
+    ));
+    assert_eq!(clip.sample("A", 1.5).unwrap().translation, [0.5, 1.0, 1.5]);
+    assert!(!clip.looped);
+
+    let fails = |body: &str| {
+        let text = format!("placewright-animation 1\n{body}");
+        Clip::parse(&text).unwrap_err().to_string()
+    };
+    assert_eq!(fails("name t\n"), "a clip needs a length above zero");
+    assert_eq!(
+        fails("length 1\nat 0\nat 0\n"),
+        "line 4: a keyframe must come after the one before it"
+    );
+    assert_eq!(
+        fails("length 1\nat 2\n"),
+        "the last keyframe is after the end of the clip"
+    );
+    assert_eq!(
+        fails("length 1\nat 0 bouncy\n"),
+        "line 3: unknown easing `bouncy`"
+    );
+    assert_eq!(
+        fails("length 1\npriority High\n"),
+        "line 3: unknown priority `High`"
+    );
+    assert_eq!(
+        fails("length 1\nat 0\n A rot 1 2\n"),
+        "line 4: an angle expected"
+    );
+}
+
+/// Where a foot is at a time in the walk, with the root part at its rest place, so
+/// the ground is Y = 0 and forward is -Z.
+fn foot(stage: &mut Stage, walk: &Clip, name: &str, time: f64) -> ([f32; 3], f32) {
+    stage.pose(walk, time);
+    let at = stage.cframe(name);
+    (at.position, at.rotation[1][1])
+}
+
+#[test]
+fn a_planted_foot_moves_back_at_the_walk_speed() {
+    // Tolerances: the speed of a planted foot over any 1/120 second is within 5% of
+    // the authored 16 studs a second, and over the whole stance within 1%; the sole
+    // stays within 0.02 studs of the ground and within 2 degrees of flat.
+    let walk = clip(bundled::WALK);
+    let speed = walk.authored_speed.unwrap();
+    let mut stage = Stage::new();
+    // Each foot is down for 0.15 of the cycle: the left from 0, the right from half.
+    let stance = walk.length * 0.15;
+    for (name, start) in [("LeftFoot", 0.0), ("RightFoot", walk.length / 2.0)] {
+        let steps = 12;
+        let dt = stance / f64::from(steps);
+        let mut last = foot(&mut stage, &walk, name, start).0;
+        let first = last;
+        for step in 1..=steps {
+            let time = start + dt * f64::from(step);
+            let (at, up) = foot(&mut stage, &walk, name, time);
+            let back = f64::from(at[2] - last[2]) / dt;
+            assert!(
+                (back - speed).abs() < speed * 0.05,
+                "{name} at {time}: {back}"
+            );
+            // The foot's centre is 0.15 above its sole.
+            assert!(
+                (at[1] - 0.15).abs() < 0.02,
+                "{name} at {time}: height {}",
+                at[1]
+            );
+            assert!(up > 2f32.to_radians().cos(), "{name} at {time}: tilted");
+            last = at;
+        }
+        let whole = f64::from(last[2] - first[2]) / stance;
+        assert!((whole - speed).abs() < speed * 0.01, "{name}: {whole}");
+    }
+}
+
+#[test]
+fn the_walk_never_has_both_feet_down_and_lifts_each_clear() {
+    let walk = clip(bundled::WALK);
+    let mut stage = Stage::new();
+    let mut highest = 0f32;
+    for step in 0..100 {
+        let time = walk.length * f64::from(step) / 100.0;
+        let left = foot(&mut stage, &walk, "LeftFoot", time).0[1];
+        let right = foot(&mut stage, &walk, "RightFoot", time).0[1];
+        assert!(
+            left.min(right) > 0.15 - 0.02,
+            "a foot is under the ground at {time}"
+        );
+        assert!(left.max(right) > 0.3, "both feet are down at {time}");
+        highest = highest.max(left);
+    }
+    assert!(highest > 0.45, "the swinging foot lifts only to {highest}");
+}

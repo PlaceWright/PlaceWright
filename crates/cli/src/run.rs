@@ -4,6 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
+use placewright_character::Characters;
+use placewright_physics::Physics;
 use placewright_script::{Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 
 use crate::{load_place, note_skipped, CliError};
@@ -91,6 +93,13 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let started = Instant::now();
     runtime.set_clock(move || started.elapsed().as_secs_f64());
     runtime.set_script_timeout(timeout);
+    // The simulation runs inside each step, where the runtime says it goes: the
+    // characters are driven, the world moves, and the characters settle.
+    let mut physics = Physics::new();
+    let mut characters = Characters::new();
+    runtime.set_simulation(move |model, dt| {
+        characters.step(&mut model.borrow_mut(), &mut physics, dt);
+    });
 
     runtime.start_scripts();
     for (path, source) in &sources {

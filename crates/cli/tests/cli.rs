@@ -223,6 +223,46 @@ done at step time 30
     }
 }
 
+/// The check of M4 slice 5 on the real place: a character a script puts together lands
+/// on the spawn location, walks off it at walk speed and jumps to jump height.
+/// Skipped when the place files are absent, because they are kept out of git.
+#[test]
+fn a_character_walks_and_jumps_on_the_baseplate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/character.luau");
+    let expected = "\
+state None to Freefall
+state Freefall to Landed
+state Landed to Running
+standing at 4 on Plastic
+walking 1, 0, 0 at 15.1 3
+facing 1 0
+state Running to Jumping
+state Jumping to Freefall
+state Freefall to Landed
+state Landed to Running
+jumped 7.2 and stands at 3
+state Running
+";
+    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+        let place: PathBuf = root.join("places/01-baseplate").join(file);
+        if !place.exists() {
+            eprintln!("skipped: {} is not present", place.display());
+            continue;
+        }
+        let output = run(&[
+            "run",
+            place.to_str().unwrap(),
+            "--script",
+            script.to_str().unwrap(),
+            "--steps",
+            "240",
+        ]);
+        assert!(output.status.success(), "{file}: {}", stderr(&output));
+        assert_eq!(stdout(&output).replace("\r\n", "\n"), expected, "{file}");
+    }
+}
+
 /// A script sets a view of a stored property and hears every linked property change.
 #[test]
 fn a_script_sets_linked_properties() {

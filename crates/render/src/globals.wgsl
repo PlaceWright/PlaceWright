@@ -1,0 +1,76 @@
+// What every shader of a frame is told. `wgpu_renderer.rs` fills it in this order.
+
+struct Globals {
+    view_projection: mat4x4<f32>,
+    // xyz: where the eye is. w: what the picture is multiplied by.
+    eye: vec4<f32>,
+    // The eye's right, up and look, the first two as long as the picture's half width
+    // and half height one stud ahead.
+    eye_right: vec4<f32>,
+    eye_up: vec4<f32>,
+    eye_look: vec4<f32>,
+    // xyz: towards the sun or moon, whichever lights the scene. w: the share of its
+    // light a shadow takes away, or 0 if it casts none.
+    towards_light: vec4<f32>,
+    // rgb: its light on a face square to it.
+    light: vec4<f32>,
+    // rgb: the light every face gets. w: 1 if the target does not encode sRGB itself.
+    ambient: vec4<f32>,
+    // The sky's light on a face turned to +X, +Y, +Z, -X, -Y, -Z, as the sky shows it.
+    sky_light: array<vec4<f32>, 6>,
+    // x: how much of that light a face takes. y: how much of it a face mirrors seen
+    // square on. z: how much more it mirrors seen at a glance. w: how rough a face
+    // is, which spreads the light's glint.
+    surface: vec4<f32>,
+    // rgb: what the sky's light is multiplied by to give the haze's colour. w: the
+    // share of light the haze takes in one stud.
+    haze: vec4<f32>,
+    // rgb: what shows where the sky has no image. w: how much of the day is in the
+    // sky: 1 by day, when its images show as they are, 0 at night.
+    clear: vec4<f32>,
+    // rgb: the colour of the sky at night.
+    night: vec4<f32>,
+    // xyz: towards the sun. w: how many image widths one unit off its middle is, or 0
+    // if it is not drawn.
+    sun: vec4<f32>,
+    // The same for the moon.
+    moon: vec4<f32>,
+    // x: how bright the sun's image is. y: the moon's. z: the share of sky cells that
+    // hold a star. w: how bright the stars are.
+    bodies: vec4<f32>,
+    // 1 for each sky image there is: +X, +Y, +Z in the first, -X, -Y, -Z in the second.
+    sky_faces_plus: vec4<f32>,
+    sky_faces_minus: vec4<f32>,
+    // World space to each shadow map.
+    shadow_maps: array<mat4x4<f32>, 3>,
+    // xyz: how far from the eye each map reaches. w: how many texels a shadow's edge
+    // is spread over.
+    shadow_reach: vec4<f32>,
+    // xyz: the studs one texel of each map covers. w: the maps' side in texels.
+    shadow_texel: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> globals: Globals;
+@group(0) @binding(1) var shadow_map: texture_depth_2d_array;
+@group(0) @binding(2) var shadow_sampler: sampler_comparison;
+
+fn encode_srgb(linear: vec3<f32>) -> vec3<f32> {
+    let low = linear * 12.92;
+    let high = 1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055;
+    return select(high, low, linear <= vec3<f32>(0.0031308));
+}
+
+fn decode_srgb(encoded: vec3<f32>) -> vec3<f32> {
+    let low = encoded / 12.92;
+    let high = pow((encoded + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(high, low, encoded <= vec3<f32>(0.04045));
+}
+
+// A linear colour as the target wants it.
+fn to_target(linear: vec3<f32>) -> vec3<f32> {
+    let held = clamp(linear, vec3<f32>(0.0), vec3<f32>(1.0));
+    if globals.ambient.w > 0.5 {
+        return encode_srgb(held);
+    }
+    return held;
+}

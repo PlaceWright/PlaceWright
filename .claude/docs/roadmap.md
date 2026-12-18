@@ -95,7 +95,7 @@ The largest milestone. Slices:
 10. **Feel pass.** Tune walk speed, jump height, camera distance and smoothing. **Check:** the exit test below, and the owner finds it pleasant to play.
 
 - **Exit test:** criteria 2, 3 and 4, in a Windows window.
-- **Progress:** slice 1 is built.
+- **Progress:** slices 1 to 6 are built, and of slice 8 the rig, its animations and their playback. The player does not yet spawn a character.
 - **Watch for:** this milestone uses one DataModel. Keep server-side logic (spawning, respawning) and client-side logic (input, camera, rendering, the player's own character movement) in separate modules now, so M5 is a split and not a rewrite.
 
 ### M5: All roles in-process (L)
@@ -180,7 +180,7 @@ All six criteria pass from packager output, not from development builds, on a cl
 | **Clean-room record** | A short note per subsystem of which public sources it was built from | Starts at M3 |
 | **Docs** | The overview kept current; a doc per settled interface | Continuous |
 
-The asset track is the one most likely to be forgotten and to block M4. The owner makes the rig and its animations.
+The asset track is the one most likely to be forgotten and to block M4. The rig and its animations are made in this repo.
 
 ## Gates
 

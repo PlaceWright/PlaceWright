@@ -1,6 +1,42 @@
 //! [`Renderer`] on `wgpu`: Vulkan, Direct3D or Metal natively, WebGPU in a browser.
 
-use crate::{Color, Frame, Presented, RenderError, Renderer};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use wgpu::util::DeviceExt;
+
+use crate::light::{self, Lit};
+use crate::math;
+use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
+use crate::shadow::{self, CASCADES};
+use crate::sky::{self, Small};
+use crate::{Frame, Image, Presented, RenderError, Renderer, Sky};
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// How many samples each pixel of the picture has, to smooth the edges of blocks.
+const SAMPLES: u32 = 4;
+/// The side of each of the sun's shadow maps, in texels.
+const SHADOW_SIZE: u32 = 2048;
+/// The sky images now bound: their names, the bind group and the sky's light.
+type BoundSky = (Vec<Option<Rc<str>>>, wgpu::BindGroup, [[f32; 3]; 6]);
+
+/// How many cells each sky image is cut into each way to place the stars.
+const STAR_CELLS: f32 = 64.0;
+
+/// An image on the device.
+struct Held {
+    /// Ready to bind for a block's surface.
+    group: wgpu::BindGroup,
+    view: wgpu::TextureView,
+    /// The image a few pixels each way, for working out the sky's light.
+    small: Small,
+}
+
+/// What a frame is drawn into before it is brought down to one sample a pixel.
+struct Targets {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+}
 
 /// The `wgpu` renderer, drawing to one window or canvas.
 pub struct WgpuRenderer {
@@ -9,6 +45,32 @@ pub struct WgpuRenderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     description: String,
+    targets: Targets,
+    /// Draws what hides the things behind it.
+    solid: wgpu::RenderPipeline,
+    /// Draws over what is there and hides nothing.
+    overlay: wgpu::RenderPipeline,
+    /// Draws the sky behind everything.
+    sky: wgpu::RenderPipeline,
+    /// Draws the depth of blocks into a shadow map.
+    shadow: wgpu::RenderPipeline,
+    globals: wgpu::Buffer,
+    globals_group: wgpu::BindGroup,
+    /// One layer of the shadow maps, and what tells the shadow pass where it lies.
+    shadow_maps: Vec<(wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup)>,
+    image_layout: wgpu::BindGroupLayout,
+    sky_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    sky_sampler: wgpu::Sampler,
+    white: Held,
+    images: HashMap<String, Held>,
+    /// The sky's images ready to bind, the names they were bound from, and the light
+    /// they give a face turned square to each of the six directions.
+    sky_group: Option<BoundSky>,
+    mesh: wgpu::Buffer,
+    instances: wgpu::Buffer,
+    /// How many instances the instance buffer has room for.
+    instance_room: usize,
 }
 
 impl WgpuRenderer {
@@ -48,32 +110,649 @@ impl WgpuRenderer {
             .ok_or_else(|| RenderError::Surface("the adapter cannot draw to it".to_owned()))?;
         surface.configure(&device, &config);
 
+        let targets = targets(&device, &config);
+
+        let globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("globals"),
+            size: GLOBALS_FLOATS as u64 * 4,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("globals"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: uniform,
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+
+        // The shadow maps: one texture, a layer for each.
+        let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shadow maps"),
+            size: wgpu::Extent3d {
+                width: SHADOW_SIZE,
+                height: SHADOW_SIZE,
+                depth_or_array_layers: CASCADES as u32,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow map"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: uniform,
+                count: None,
+            }],
+        });
+        let shadow_maps = (0..CASCADES as u32)
+            .map(|layer| {
+                let view = shadow_texture.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("shadow map"),
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: layer,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                });
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("shadow map"),
+                    size: 64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("shadow map"),
+                    layout: &shadow_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                });
+                (view, buffer, group)
+            })
+            .collect();
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow maps"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            // Lit where the point is no deeper than what the sun saw there.
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let globals_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("globals"),
+            layout: &globals_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: globals.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_texture.create_view(
+                        &wgpu::TextureViewDescriptor {
+                            label: Some("shadow maps"),
+                            dimension: Some(wgpu::TextureViewDimension::D2Array),
+                            ..Default::default()
+                        },
+                    )),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ],
+        });
+
+        let image_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
+        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("image"),
+            entries: &[image_entry(0), sampler_entry(1)],
+        });
+        // The six sky images, the sun and the moon, then their sampler.
+        let mut sky_entries: Vec<_> = (0..SKY_IMAGES as u32).map(image_entry).collect();
+        sky_entries.push(sampler_entry(SKY_IMAGES as u32));
+        let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sky"),
+            entries: &sky_entries,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("image"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            // The ground is seen at a shallow angle, where plain filtering blurs.
+            anisotropy_clamp: 16,
+            ..Default::default()
+        });
+        // A sky image stops at its edge, where the next one carries on.
+        let sky_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sky"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let white = hold(
+            &device,
+            &queue,
+            &image_layout,
+            &sampler,
+            &Image::from_fn(1, 1, |_, _| [255; 4]),
+        );
+
+        let module = |label: &str, source: String| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            })
+        };
+        let block_shader = module("block", block_source());
+        let sky_shader = module("sky", sky_source());
+        let shadow_shader = module("shadow", SHADOW_SOURCE.to_owned());
+
+        let block_buffers = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: VERTEX_FLOATS as u64 * 4,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: INSTANCE_FLOATS as u64 * 4,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![
+                    2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
+                    6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4
+                ],
+            }),
+        ];
+        let multisample = wgpu::MultisampleState {
+            count: SAMPLES,
+            ..Default::default()
+        };
+        let color_targets = [Some(wgpu::ColorTargetState {
+            format: config.format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("block"),
+            bind_group_layouts: &[
+                Some(&globals_layout),
+                Some(&image_layout),
+                Some(&sky_layout),
+            ],
+            immediate_size: 0,
+        });
+        let pipeline = |label: &str, writes_depth: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &block_shader,
+                    entry_point: Some("vertex"),
+                    compilation_options: Default::default(),
+                    buffers: &block_buffers,
+                },
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: Some(wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(writes_depth),
+                    // Depth runs from 1 near to 0 far. Equal passes, so a surface
+                    // draws over the face it lies on.
+                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample,
+                fragment: Some(wgpu::FragmentState {
+                    module: &block_shader,
+                    entry_point: Some("fragment"),
+                    compilation_options: Default::default(),
+                    targets: &color_targets,
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let solid = pipeline("solid", true);
+        let overlay = pipeline("overlay", false);
+
+        let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky"),
+            // The same layout as a block's, so the sky's images stay bound.
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &sky_shader,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            // Drawn first and behind everything: it neither reads depth nor writes it.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_shader,
+                entry_point: Some("fragment"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: config.format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow"),
+                bind_group_layouts: &[Some(&shadow_layout)],
+                immediate_size: 0,
+            });
+        let shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow"),
+            layout: Some(&shadow_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shadow_shader,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &block_buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                // Only the faces turned from the sun are drawn. A face the sun lights
+                // is then never level with what the map holds, so it cannot shade
+                // itself.
+                cull_mode: Some(wgpu::Face::Front),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let mesh = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("block mesh"),
+            contents: &bytes(&plan::block_mesh()),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let instance_room = 256;
+        let instances = instance_buffer(&device, instance_room);
+
         Ok(Self {
             surface,
             device,
             queue,
             config,
             description,
+            targets,
+            solid,
+            overlay,
+            sky,
+            shadow,
+            globals,
+            globals_group,
+            shadow_maps,
+            image_layout,
+            sky_layout,
+            sampler,
+            sky_sampler,
+            white,
+            images: HashMap::new(),
+            sky_group: None,
+            mesh,
+            instances,
+            instance_room,
         })
     }
 
-    /// The clear value for a colour given in sRGB. An sRGB surface wants linear values
-    /// and encodes them itself; any other surface takes the values as they are.
-    fn clear_value(&self, color: Color) -> wgpu::Color {
-        let channel = |value: f32| {
-            if is_srgb(self.config.format) {
-                f64::from(srgb_to_linear(value))
-            } else {
-                f64::from(value)
-            }
-        };
-        wgpu::Color {
-            r: channel(color.r),
-            g: channel(color.g),
-            b: channel(color.b),
-            a: 1.0,
+    /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
+    /// image the sky does not name, or one never given, is bound as plain white and
+    /// the shader is told to leave it out.
+    fn bind_sky(&mut self, names: &[Option<Rc<str>>]) {
+        if matches!(&self.sky_group, Some((bound, ..)) if bound == names) {
+            return;
         }
+        let mut entries: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(binding, name)| {
+                let held = name.as_ref().and_then(|name| self.images.get(&**name));
+                wgpu::BindGroupEntry {
+                    binding: binding as u32,
+                    resource: wgpu::BindingResource::TextureView(&held.unwrap_or(&self.white).view),
+                }
+            })
+            .collect();
+        entries.push(wgpu::BindGroupEntry {
+            binding: SKY_IMAGES as u32,
+            resource: wgpu::BindingResource::Sampler(&self.sky_sampler),
+        });
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sky"),
+            layout: &self.sky_layout,
+            entries: &entries,
+        });
+        let small = |face: usize| {
+            let name = names[face].as_ref()?;
+            Some(&self.images.get(&**name)?.small)
+        };
+        // Lit as if every image showed by day; the time of day dims it later.
+        let light = sky::sky_light(&[0, 1, 2, 3, 4, 5].map(small), [0.0; 3]);
+        self.sky_group = Some((names.to_vec(), group, light));
     }
+
+    /// Draws a frame to a target of the picture's size and format.
+    fn draw(&mut self, frame: &Frame, target: &wgpu::TextureView) {
+        let Plan {
+            instances,
+            draws,
+            casters,
+        } = plan::plan(frame, &|name| self.images.contains_key(name));
+
+        let lit = Lit::new(&frame.lighting);
+        let names = sky_names(frame.lighting.sky.as_ref());
+        self.bind_sky(&names);
+        let has: Vec<bool> = names
+            .iter()
+            .map(|name| matches!(name, Some(name) if self.images.contains_key(&**name)))
+            .collect();
+        let sky_light = self.sky_group.as_ref().map_or([[0.0; 3]; 6], |sky| sky.2);
+
+        let aspect = self.config.width as f32 / self.config.height as f32;
+        let maps = shadow::cascades(&frame.camera, aspect, lit.towards_light, SHADOW_SIZE);
+        let shadows = lit.shadow > 0.0 && !casters.is_empty() && lit.light.iter().any(|c| *c > 0.0);
+        let encodes = is_srgb(self.config.format);
+        let globals = globals(
+            frame, &lit, &maps, &has, &sky_light, aspect, shadows, encodes,
+        );
+        debug_assert_eq!(globals.len(), GLOBALS_FLOATS);
+        self.queue.write_buffer(&self.globals, 0, &bytes(&globals));
+
+        let count = instances.len() / INSTANCE_FLOATS;
+        if count > self.instance_room {
+            self.instance_room = count.next_power_of_two();
+            self.instances = instance_buffer(&self.device, self.instance_room);
+        }
+        self.queue
+            .write_buffer(&self.instances, 0, &bytes(&instances));
+
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        if shadows {
+            for (map, (view, buffer, group)) in maps.iter().zip(&self.shadow_maps) {
+                let matrix: Vec<f32> = map.matrix.iter().flatten().copied().collect();
+                self.queue.write_buffer(buffer, 0, &bytes(&matrix));
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("shadow map"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_pipeline(&self.shadow);
+                pass.set_bind_group(0, group, &[]);
+                pass.set_vertex_buffer(0, self.mesh.slice(..));
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                pass.draw(0..plan::MESH_VERTICES, casters.clone());
+            }
+        }
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.targets.color,
+                    depth_slice: None,
+                    resolve_target: Some(target),
+                    ops: wgpu::Operations {
+                        // The sky covers every pixel.
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Discard,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.targets.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.globals_group, &[]);
+            pass.set_bind_group(1, &self.white.group, &[]);
+            if let Some((_, sky, _)) = &self.sky_group {
+                pass.set_bind_group(2, sky, &[]);
+            }
+            pass.set_pipeline(&self.sky);
+            pass.draw(0..3, 0..1);
+            pass.set_vertex_buffer(0, self.mesh.slice(..));
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            for draw in draws {
+                pass.set_pipeline(if draw.writes_depth {
+                    &self.solid
+                } else {
+                    &self.overlay
+                });
+                let image = match &draw.image {
+                    Some(name) => self.images.get(&**name).unwrap_or(&self.white),
+                    None => &self.white,
+                };
+                pass.set_bind_group(1, &image.group, &[]);
+                pass.draw(draw.vertices, draw.instances);
+            }
+        }
+        self.queue.submit([encoder.finish()]);
+    }
+}
+
+/// What the shaders that draw to the picture share: the globals and the sky's images.
+const SHARED_SOURCE: [&str; 2] = [
+    include_str!("globals.wgsl"),
+    include_str!("sky_images.wgsl"),
+];
+
+/// The shader that draws blocks, with what it shares put first.
+fn block_source() -> String {
+    [SHARED_SOURCE[0], include_str!("block.wgsl")].join("\n")
+}
+
+/// The shader that draws the sky, with what it shares put first.
+fn sky_source() -> String {
+    [SHARED_SOURCE[0], SHARED_SOURCE[1], include_str!("sky.wgsl")].join("\n")
+}
+
+/// The shader that draws a shadow map.
+const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
+
+/// How many images the sky shader reads: six round the eye, the sun and the moon.
+const SKY_IMAGES: usize = 8;
+
+/// The names of the sky's images in the order the shader binds them: +X, +Y, +Z, -X,
+/// -Y, -Z, the sun, the moon.
+fn sky_names(sky: Option<&Sky>) -> Vec<Option<Rc<str>>> {
+    match sky {
+        Some(sky) => vec![
+            sky.right.clone(),
+            sky.up.clone(),
+            sky.back.clone(),
+            sky.left.clone(),
+            sky.down.clone(),
+            sky.front.clone(),
+            sky.sun.clone(),
+            sky.moon.clone(),
+        ],
+        None => vec![None; SKY_IMAGES],
+    }
+}
+
+/// The shaders' globals for a frame, in the order `globals.wgsl` declares them.
+/// `has` says which of the sky's images the renderer holds, in the order of
+/// [`sky_names`]; `sky_light` is the light those images give by day.
+#[allow(clippy::too_many_arguments)]
+fn globals(
+    frame: &Frame,
+    lit: &Lit,
+    maps: &[shadow::Cascade; CASCADES],
+    has: &[bool],
+    sky_light: &[[f32; 3]; 6],
+    aspect: f32,
+    shadows: bool,
+    encodes: bool,
+) -> Vec<f32> {
+    let flag = |on: bool| if on { 1.0 } else { 0.0 };
+    let mut out = Vec::with_capacity(GLOBALS_FLOATS);
+    out.extend(
+        math::view_projection(&frame.camera, aspect)
+            .iter()
+            .flatten(),
+    );
+    let mut four = |xyz: [f32; 3], w: f32| out.extend([xyz[0], xyz[1], xyz[2], w]);
+
+    let eye = &frame.camera.transform;
+    let half = math::half_height(frame.camera.field_of_view);
+    let clear = [frame.clear.r, frame.clear.g, frame.clear.b].map(plan::srgb_to_linear);
+    let sky = frame.lighting.sky.as_ref();
+    // How many image widths one unit off the middle of the sun or moon is, if the
+    // image is there to draw.
+    let body = |size: f32, image: usize| {
+        let shown = sky.is_some_and(|sky| sky.celestial_bodies_shown);
+        let half_width = (size.clamp(0.0, 170.0).to_radians() / 2.0).tan();
+        if shown && has[image] && half_width > 0.0 {
+            0.5 / half_width
+        } else {
+            0.0
+        }
+    };
+
+    four(eye.position, lit.exposure);
+    four(eye.axis(0).map(|c| c * half * aspect), 0.0);
+    four(eye.axis(1).map(|c| c * half), 0.0);
+    four(eye.look(), 0.0);
+    four(lit.towards_light, if shadows { lit.shadow } else { 0.0 });
+    four(lit.light, 0.0);
+    four(lit.ambient, flag(!encodes));
+    for (face, by_day) in sky_light.iter().enumerate() {
+        // A side with no image is lit by what shows there; one with an image by the
+        // image by day and the night sky by night.
+        let color = if has[face] {
+            [0, 1, 2].map(|c| by_day[c] * lit.day + lit.night_sky[c] * (1.0 - lit.day))
+        } else {
+            clear
+        };
+        four(color, 0.0);
+    }
+    four(
+        [lit.sky_light, lit.mirror, lit.mirror_at_a_glance],
+        lit.roughness,
+    );
+    four(lit.haze, lit.haze_per_stud);
+    four(clear, lit.day);
+    four(lit.night_sky, 0.0);
+    four(
+        light::unit(frame.lighting.sun_direction),
+        body(sky.map_or(0.0, |sky| sky.sun_angular_size), 6),
+    );
+    four(
+        light::unit(frame.lighting.moon_direction),
+        body(sky.map_or(0.0, |sky| sky.moon_angular_size), 7),
+    );
+    let stars = sky
+        .filter(|sky| sky.celestial_bodies_shown)
+        .map_or(0.0, |sky| sky.star_count as f32);
+    four(
+        [
+            1.0,
+            lit.moon,
+            (stars / (6.0 * STAR_CELLS * STAR_CELLS)).min(1.0),
+        ],
+        lit.stars,
+    );
+    four([0, 1, 2].map(|face| flag(has[face])), 0.0);
+    four([3, 4, 5].map(|face| flag(has[face])), 0.0);
+    for map in maps {
+        out.extend(map.matrix.iter().flatten());
+    }
+    let softness = frame.lighting.shadow_softness.clamp(0.0, 1.0);
+    out.extend(maps.map(|map| map.far));
+    // How many studs a shadow's edge is spread over.
+    out.push(0.03 + 0.7 * softness);
+    out.extend(maps.map(|map| map.texel));
+    out.push(SHADOW_SIZE as f32);
+    out
 }
 
 impl Renderer for WgpuRenderer {
@@ -84,6 +763,20 @@ impl Renderer for WgpuRenderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
+        self.targets = targets(&self.device, &self.config);
+    }
+
+    fn set_image(&mut self, name: &str, image: &Image) {
+        let held = hold(
+            &self.device,
+            &self.queue,
+            &self.image_layout,
+            &self.sampler,
+            image,
+        );
+        self.images.insert(name.to_owned(), held);
+        // The sky may have been bound without it.
+        self.sky_group = None;
     }
 
     fn render(&mut self, frame: &Frame) -> Presented {
@@ -96,25 +789,101 @@ impl Renderer for WgpuRenderer {
             }
         };
         let view = target.texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_value(frame.clear)),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-        }
-        self.queue.submit([encoder.finish()]);
+        self.draw(frame, &view);
         self.queue.present(target);
         Presented::Yes
+    }
+
+    fn capture(&mut self, frame: &Frame) -> Result<Image, RenderError> {
+        let format = self.config.format;
+        let blue_first = match format.remove_srgb_suffix() {
+            wgpu::TextureFormat::Rgba8Unorm => false,
+            wgpu::TextureFormat::Bgra8Unorm => true,
+            other => {
+                return Err(RenderError::Capture(format!(
+                    "the picture's format, {other:?}, is not one that can be read"
+                )))
+            }
+        };
+        let (width, height) = (self.config.width, self.config.height);
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        self.draw(frame, &texture.create_view(&Default::default()));
+
+        // Rows in the buffer are padded to the alignment a copy needs.
+        let row = width * 4;
+        let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("capture"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: None,
+                },
+            },
+            size,
+        );
+        self.queue.submit([encoder.finish()]);
+
+        let (report, mapped) = std::sync::mpsc::channel();
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+            // The receiver outlives this unless the capture has already failed.
+            let _ = report.send(result);
+        });
+        // Natively this waits for the pixels. A browser cannot wait, and the check
+        // below then reports that they did not come.
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| RenderError::Capture(error.to_string()))?;
+        match mapped.try_recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return Err(RenderError::Capture(error.to_string())),
+            Err(_) => {
+                return Err(RenderError::Capture(
+                    "the pixels were not ready, and this device cannot be waited on".to_owned(),
+                ))
+            }
+        }
+        let data = buffer
+            .get_mapped_range(..)
+            .map_err(|error| RenderError::Capture(error.to_string()))?;
+        let mut rgba = Vec::with_capacity(row as usize * height as usize);
+        for line in data.chunks(padded as usize) {
+            for pixel in line[..row as usize].chunks(4) {
+                let (first, third) = if blue_first {
+                    (pixel[2], pixel[0])
+                } else {
+                    (pixel[0], pixel[2])
+                };
+                // The picture is what a window would show, which has no alpha.
+                rgba.extend_from_slice(&[first, pixel[1], third, 255]);
+            }
+        }
+        Image::new(width, height, rgba)
+            .ok_or_else(|| RenderError::Capture("the pixels came back the wrong size".to_owned()))
     }
 
     fn description(&self) -> String {
@@ -122,28 +891,171 @@ impl Renderer for WgpuRenderer {
     }
 }
 
+/// Floats in the shaders' globals: four matrices and twenty-four groups of four.
+const GLOBALS_FLOATS: usize = 4 * 16 + 24 * 4;
+
+/// Floats as the bytes the device takes.
+fn bytes(floats: &[f32]) -> Vec<u8> {
+    floats
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
 /// Whether the surface encodes what is written to it as sRGB.
 fn is_srgb(format: wgpu::TextureFormat) -> bool {
     format.remove_srgb_suffix() != format
 }
 
-/// One sRGB channel as a linear value.
-fn srgb_to_linear(value: f32) -> f32 {
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
+fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Targets {
+    let texture = |label: &str, format: wgpu::TextureFormat| {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: config.width.max(1),
+                    height: config.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: SAMPLES,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default())
+    };
+    Targets {
+        color: texture("picture", config.format),
+        depth: texture("depth", DEPTH_FORMAT),
     }
+}
+
+fn instance_buffer(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("instances"),
+        size: (room * INSTANCE_FLOATS * 4) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Puts an image on the device, with each smaller copy of itself, ready to bind.
+fn hold(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    image: &Image,
+) -> Held {
+    let mut levels = vec![image.clone()];
+    while let Some(next) = levels.last().and_then(Image::halved) {
+        levels.push(next);
+    }
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("image"),
+        size: wgpu::Extent3d {
+            width: image.width(),
+            height: image.height(),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (level, pixels) in levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels.rgba(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(pixels.width() * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: pixels.width(),
+                height: pixels.height(),
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    // The largest copy that is no more than eight pixels each way.
+    let small = levels
+        .iter()
+        .find(|level| level.width() <= 8 && level.height() <= 8)
+        .unwrap_or(image);
+    let small = Small {
+        width: small.width(),
+        height: small.height(),
+        pixels: small
+            .rgba()
+            .chunks(4)
+            .map(|pixel| [0, 1, 2].map(|c| plan::srgb_to_linear(f32::from(pixel[c]) / 255.0)))
+            .collect(),
+    };
+    let view = texture.create_view(&Default::default());
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("image"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    });
+    Held { group, view, small }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::srgb_to_linear;
+    use super::*;
+    use wgpu::naga;
+
+    /// Reads a shader and checks it as the device would, without a device.
+    fn check(name: &str, source: &str) -> naga::Module {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|error| panic!("{name}: {}", error.emit_to_string(source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|error| panic!("{name}: {}", error.emit_to_string(source)));
+        module
+    }
 
     #[test]
-    fn srgb_ends_and_middle() {
-        assert_eq!(srgb_to_linear(0.0), 0.0);
-        assert!((srgb_to_linear(1.0) - 1.0).abs() < 1e-6);
-        assert!((srgb_to_linear(0.5) - 0.214).abs() < 1e-3);
+    fn every_shader_is_valid() {
+        check("block", &block_source());
+        check("sky", &sky_source());
+        check("shadow", SHADOW_SOURCE);
+    }
+
+    #[test]
+    fn the_globals_are_as_long_as_the_shaders_expect() {
+        let module = check("block", &block_source());
+        let (_, globals) = module
+            .global_variables
+            .iter()
+            .find(|(_, variable)| variable.name.as_deref() == Some("globals"))
+            .unwrap();
+        let size = module.types[globals.ty].inner.size(module.to_ctx());
+        assert_eq!(size as usize, GLOBALS_FLOATS * 4);
     }
 }

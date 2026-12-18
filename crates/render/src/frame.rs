@@ -1,0 +1,357 @@
+//! The data that describes one picture.
+
+use std::rc::Rc;
+
+/// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+}
+
+impl Color {
+    pub const WHITE: Color = Color::new(1.0, 1.0, 1.0);
+
+    pub const fn new(r: f32, g: f32, b: f32) -> Self {
+        Self { r, g, b }
+    }
+}
+
+/// A position and a rotation: where something is and which way it is turned.
+///
+/// The rotation is a row-major 3 by 3 matrix. Its columns are the directions of the
+/// thing's own X (right), Y (up) and Z (back) axes in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transform {
+    pub position: [f32; 3],
+    pub rotation: [[f32; 3]; 3],
+}
+
+impl Transform {
+    /// At the origin, not turned.
+    pub const IDENTITY: Transform = Transform {
+        position: [0.0; 3],
+        rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+    };
+
+    /// At `position`, not turned.
+    pub const fn at(position: [f32; 3]) -> Self {
+        Transform {
+            position,
+            rotation: Self::IDENTITY.rotation,
+        }
+    }
+
+    /// The world direction of the local axis `index`: 0 is X, 1 is Y, 2 is Z.
+    pub fn axis(&self, index: usize) -> [f32; 3] {
+        [
+            self.rotation[0][index],
+            self.rotation[1][index],
+            self.rotation[2][index],
+        ]
+    }
+
+    /// The world direction a camera with this transform looks along: its -Z.
+    pub fn look(&self) -> [f32; 3] {
+        let back = self.axis(2);
+        [-back[0], -back[1], -back[2]]
+    }
+
+    /// A local direction turned into the world.
+    pub fn direction_to_world(&self, local: [f32; 3]) -> [f32; 3] {
+        let row = |r: [f32; 3]| r[0] * local[0] + r[1] * local[1] + r[2] * local[2];
+        [
+            row(self.rotation[0]),
+            row(self.rotation[1]),
+            row(self.rotation[2]),
+        ]
+    }
+
+    /// A local point placed in the world.
+    pub fn point_to_world(&self, local: [f32; 3]) -> [f32; 3] {
+        let turned = self.direction_to_world(local);
+        [
+            turned[0] + self.position[0],
+            turned[1] + self.position[1],
+            turned[2] + self.position[2],
+        ]
+    }
+}
+
+/// The eye the picture is seen through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// Where the eye is. It looks along its -Z with its Y up.
+    pub transform: Transform,
+    /// The vertical field of view, in degrees.
+    pub field_of_view: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Camera {
+            transform: Transform::IDENTITY,
+            field_of_view: 70.0,
+        }
+    }
+}
+
+/// One of the six faces of a block, named for the local axis it faces along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Face {
+    /// +X.
+    Right,
+    /// +Y.
+    Top,
+    /// +Z.
+    Back,
+    /// -X.
+    Left,
+    /// -Y.
+    Bottom,
+    /// -Z.
+    Front,
+}
+
+impl Face {
+    /// Every face, in the order the block's mesh holds them.
+    pub const ALL: [Face; 6] = [
+        Face::Right,
+        Face::Top,
+        Face::Back,
+        Face::Left,
+        Face::Bottom,
+        Face::Front,
+    ];
+
+    /// The face's place in [`Face::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The local direction the face points along, out of the block.
+    pub fn normal(self) -> [f32; 3] {
+        match self {
+            Face::Right => [1.0, 0.0, 0.0],
+            Face::Top => [0.0, 1.0, 0.0],
+            Face::Back => [0.0, 0.0, 1.0],
+            Face::Left => [-1.0, 0.0, 0.0],
+            Face::Bottom => [0.0, -1.0, 0.0],
+            Face::Front => [0.0, 0.0, -1.0],
+        }
+    }
+
+    /// The local direction an image on the face runs from its left edge to its right.
+    ///
+    /// Seen from outside the block, a side face has the block's +Y at the image's top;
+    /// the top face has -Z there and the bottom face +Z.
+    pub fn u_axis(self) -> [f32; 3] {
+        match self {
+            Face::Right => [0.0, 0.0, -1.0],
+            Face::Left => [0.0, 0.0, 1.0],
+            Face::Top | Face::Bottom | Face::Back => [1.0, 0.0, 0.0],
+            Face::Front => [-1.0, 0.0, 0.0],
+        }
+    }
+
+    /// The local direction an image on the face runs from its top edge to its bottom.
+    pub fn v_axis(self) -> [f32; 3] {
+        match self {
+            Face::Top => [0.0, 0.0, 1.0],
+            Face::Bottom => [0.0, 0.0, -1.0],
+            Face::Right | Face::Left | Face::Back | Face::Front => [0.0, -1.0, 0.0],
+        }
+    }
+}
+
+/// How an image is laid over a face.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tiling {
+    /// Once, stretched over the whole face.
+    Stretch,
+    /// Repeated. One copy covers `studs_per_tile` studs across and down, whatever the
+    /// size of the face; the first copy starts at the face's top left corner, moved
+    /// left and up by `offset_studs`.
+    Repeat {
+        studs_per_tile: [f32; 2],
+        offset_studs: [f32; 2],
+    },
+}
+
+/// An image on one face of a block, drawn over the block's own colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Surface {
+    pub face: Face,
+    /// The name the image was given to the renderer under.
+    pub image: Rc<str>,
+    pub tiling: Tiling,
+    /// Multiplies the image's colour.
+    pub tint: Color,
+    /// 0 shows the image as it is, 1 hides it.
+    pub transparency: f32,
+}
+
+/// A box: the shape of a block part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// The centre and the turn.
+    pub transform: Transform,
+    /// The full length along the block's own X, Y and Z, in studs.
+    pub size: [f32; 3],
+    pub color: Color,
+    /// 0 is solid, 1 is invisible.
+    pub transparency: f32,
+    /// Whether it keeps the sun off what lies behind it. Only a solid block does.
+    pub cast_shadow: bool,
+    pub surfaces: Vec<Surface>,
+}
+
+/// The haze between the eye and what it sees, as an `Atmosphere` states it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Atmosphere {
+    /// How thick the air is, 0 to 1.
+    pub density: f32,
+    /// How far the haze takes on the sky behind it, 0 to 1.
+    pub offset: f32,
+    /// The colour of the haze.
+    pub color: Color,
+    /// The colour of the haze away from the sun, used with `glare` and `haze`.
+    pub decay: Color,
+    pub glare: f32,
+    pub haze: f32,
+}
+
+/// The sky, as a `Sky` states it: six images round the eye, the sun, the moon and
+/// the stars. An image is named as a surface names one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sky {
+    /// Seen looking along +Z.
+    pub back: Option<Rc<str>>,
+    /// Seen looking along -Y.
+    pub down: Option<Rc<str>>,
+    /// Seen looking along -Z.
+    pub front: Option<Rc<str>>,
+    /// Seen looking along -X.
+    pub left: Option<Rc<str>>,
+    /// Seen looking along +X.
+    pub right: Option<Rc<str>>,
+    /// Seen looking along +Y.
+    pub up: Option<Rc<str>>,
+    pub sun: Option<Rc<str>>,
+    pub moon: Option<Rc<str>>,
+    /// How wide the sun's image is, in degrees.
+    pub sun_angular_size: f32,
+    /// How wide the moon's image is, in degrees.
+    pub moon_angular_size: f32,
+    /// How many stars a night sky has.
+    pub star_count: u32,
+    /// Whether the sun, the moon and the stars are drawn.
+    pub celestial_bodies_shown: bool,
+}
+
+/// The light on the scene, as the `Lighting` service states it. Nothing here is
+/// worked out: the renderer decides what each number does to the picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lighting {
+    /// The direction from the scene towards the sun. It is below the horizon at night.
+    pub sun_direction: [f32; 3],
+    /// The direction from the scene towards the moon.
+    pub moon_direction: [f32; 3],
+    /// How strong the sun is.
+    pub brightness: f32,
+    /// The least light anything gets.
+    pub ambient: Color,
+    /// The least light anything under the open sky gets.
+    pub outdoor_ambient: Color,
+    /// A tint on what faces the sun.
+    pub color_shift_top: Color,
+    /// A tint on what faces away from it.
+    pub color_shift_bottom: Color,
+    /// Whether the sun casts shadows.
+    pub global_shadows: bool,
+    /// How blurred a shadow's edge is, 0 to 1.
+    pub shadow_softness: f32,
+    /// Stops of exposure: each whole number doubles the light.
+    pub exposure_compensation: f32,
+    /// How much of the sky's own light falls on the scene, 0 to 1.
+    pub environment_diffuse_scale: f32,
+    /// How much of the sky is mirrored in the scene, 0 to 1.
+    pub environment_specular_scale: f32,
+    pub atmosphere: Option<Atmosphere>,
+    pub sky: Option<Sky>,
+}
+
+impl Default for Lighting {
+    /// Plain daylight: the sun of 14:00 on the equator, no sky, no haze, no shadows.
+    fn default() -> Self {
+        Lighting {
+            sun_direction: [-0.458_53, 0.794_20, -0.398_75],
+            moon_direction: [0.458_53, -0.794_20, -0.398_75],
+            brightness: 1.0,
+            ambient: Color::new(0.5, 0.5, 0.5),
+            outdoor_ambient: Color::new(0.5, 0.5, 0.5),
+            color_shift_top: Color::new(0.0, 0.0, 0.0),
+            color_shift_bottom: Color::new(0.0, 0.0, 0.0),
+            global_shadows: false,
+            shadow_softness: 0.5,
+            exposure_compensation: 0.0,
+            environment_diffuse_scale: 0.0,
+            environment_specular_scale: 0.0,
+            atmosphere: None,
+            sky: None,
+        }
+    }
+}
+
+/// Everything the renderer needs to draw one frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    /// What shows where there is no sky image.
+    pub clear: Color,
+    pub camera: Camera,
+    pub lighting: Lighting,
+    pub blocks: Vec<Block>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Face, Transform};
+
+    fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    }
+
+    #[test]
+    fn an_image_is_not_mirrored_on_any_face() {
+        // Seen from outside, right crossed with up points at the viewer.
+        for face in Face::ALL {
+            let down = face.v_axis();
+            let up = [-down[0], -down[1], -down[2]];
+            assert_eq!(cross(face.u_axis(), up), face.normal(), "{face:?}");
+        }
+    }
+
+    #[test]
+    fn faces_are_numbered_in_order() {
+        for (index, face) in Face::ALL.into_iter().enumerate() {
+            assert_eq!(face.index(), index);
+        }
+    }
+
+    #[test]
+    fn a_quarter_turn_about_y_looks_along_minus_x() {
+        // Columns: right is -Z, up is Y, back is +X.
+        let turned = Transform {
+            position: [1.0, 2.0, 3.0],
+            rotation: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+        };
+        assert_eq!(turned.look(), [-1.0, 0.0, 0.0]);
+        assert_eq!(turned.axis(0), [0.0, 0.0, -1.0]);
+        assert_eq!(turned.point_to_world([0.0, 0.0, -2.0]), [-1.0, 2.0, 3.0]);
+    }
+}

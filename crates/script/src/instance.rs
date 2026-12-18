@@ -16,8 +16,38 @@ use crate::values::{from_lua, glue_meta, script_type_name};
 /// Seconds a `WaitForChild` without a timeout waits before it warns.
 const INFINITE_YIELD_SECONDS: f64 = 5.0;
 
-/// The per-step signals of `RunService`.
-const STEP_SIGNALS: [&str; 4] = ["PreSimulation", "PostSimulation", "Stepped", "Heartbeat"];
+/// The signals a service fires itself, by the service's class: the per-step and
+/// per-frame signals of `RunService`, and the input signals of `UserInputService`.
+/// A `Humanoid`'s are here too: whoever simulates it fires them.
+const SERVICE_SIGNALS: [(&str, &[&str]); 4] = [
+    (
+        "RunService",
+        &[
+            "PreSimulation",
+            "PostSimulation",
+            "Stepped",
+            "Heartbeat",
+            "PreRender",
+            "RenderStepped",
+        ],
+    ),
+    (
+        "UserInputService",
+        &[
+            "InputBegan",
+            "InputChanged",
+            "InputEnded",
+            "JumpRequest",
+            "WindowFocused",
+            "WindowFocusReleased",
+        ],
+    ),
+    (placewright_core::humanoid::CLASS, crate::humanoid::SIGNALS),
+    (
+        crate::animation::TRACK_CLASS,
+        crate::animation::TRACK_SIGNALS,
+    ),
+];
 
 /// A reference to one instance. The runtime hands out one userdata per instance.
 pub(crate) struct InstanceRef {
@@ -88,10 +118,15 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
         "DescendantRemoving" => Signal::DescendantRemoving,
         "AncestryChanged" => Signal::AncestryChanged,
         "Destroying" => Signal::Destroying,
-        _ if STEP_SIGNALS.contains(&name) && model.is_a(id, "RunService").unwrap_or(false) => {
+        _ => {
+            let fires = SERVICE_SIGNALS.iter().any(|(class, names)| {
+                names.contains(&name) && model.is_a(id, class).unwrap_or(false)
+            });
+            if !fires {
+                return None;
+            }
             Signal::named(name)
         }
-        _ => return None,
     })
 }
 
@@ -249,7 +284,11 @@ pub(crate) fn register(
                 drop(model);
                 return s.to_lua(lua, &value);
             }
-            if key != "GetService" || id == model.root() {
+            let has_method = match crate::input::method_class(&key) {
+                Some(class) => model.is_a(id, class).unwrap_or(false),
+                None => key != "GetService" || id == model.root(),
+            };
+            if has_method {
                 if let Some(methods) = s.methods.get() {
                     let method: LuaValue = methods.raw_get(key.as_str())?;
                     if !method.is_nil() {

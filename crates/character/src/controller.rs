@@ -1,0 +1,671 @@
+//! The movement of every character in the tree: walking, jumping, falling, staying
+//! upright, and the `Humanoid`'s states and signals.
+//!
+//! This is the client's half: it is the simulation of a player's own character. It
+//! makes no character and removes none.
+//!
+//! A character is a `Humanoid` whose parent, other than `Workspace` itself, holds a
+//! part named `HumanoidRootPart`. Its body in the physics world is one upright
+//! capsule about the root part. The capsule does not stand on the floor: it is held
+//! `HipHeight` above it, as the root part of a character is, so the legs are no part of
+//! what collides and a low step is walked up.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
+use placewright_core::value::CFrame;
+use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_physics::{BodyId, CapsuleDesc, GroundHit, Physics, PhysicsWorld, Surface};
+
+/// How far the capsule reaches above the root part, in studs: room for a head.
+pub const HEAD_ROOM: f32 = 1.0;
+
+/// How fast the horizontal velocity changes on the floor, in studs per second squared.
+pub const GROUND_ACCELERATION: f32 = 120.0;
+
+/// How fast the horizontal velocity changes in the air, in studs per second squared.
+pub const AIR_ACCELERATION: f32 = 60.0;
+
+/// How fast a character turns to face the way it walks, in radians per second.
+pub const TURN_RATE: f32 = 4.0 * std::f32::consts::PI;
+
+/// How fast an error in the standing height is taken out, per second: each second the
+/// error would shrink by this many times its size.
+pub const HEIGHT_GAIN: f32 = 20.0;
+
+/// How far above its standing height a character that was on the floor still counts
+/// as on it, in studs. Keeps it down over a step or the brow of a slope.
+pub const STICK_DISTANCE: f32 = 0.5;
+
+/// How far above its standing height a falling character lands, at least, in studs.
+const LAND_DISTANCE: f32 = 0.05;
+
+/// The upward speed above which a character in the air is rising and cannot land, in
+/// studs per second.
+const RISING_SPEED: f32 = 1.0;
+
+/// The steepest floor the height is steered along ahead of time, as the upward part
+/// of its normal. Steeper ones, such as the corner of a step, are left to the gain.
+const STEER_NORMAL: f32 = 0.5;
+
+/// The flattest floor, as the upward part of its normal, that must also lie under the
+/// middle of the character to hold it. A flatter one holds it wherever it touches. This
+/// is what tells a slope from the edge of a ledge, which the capsule touches the same
+/// way.
+const EDGE_NORMAL: f32 = 0.95;
+
+/// An error in the standing height too small to act on, in studs. Without it the
+/// arithmetic of the sweep keeps a standing character moving by hairs.
+const HEIGHT_SLACK: f32 = 0.001;
+
+/// A change of speed `Running` reports, in studs per second.
+const SPEED_STEP: f32 = 0.1;
+
+/// A speed that counts as standing still, in studs per second.
+const STILL_SPEED: f32 = 0.01;
+
+/// The class every part derives from.
+const PART_CLASS: &str = "BasePart";
+
+/// The capsule of a character, from its root part and its hip height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shape {
+    radius: f32,
+    height: f32,
+    /// How far the underside of the capsule is held above the floor.
+    float: f32,
+    /// The centre of the root part, measured up from the centre of the capsule.
+    root_offset: f32,
+}
+
+/// What the controller keeps of one character between steps.
+#[derive(Debug)]
+struct Body {
+    /// The `Model`, or whatever holds the `Humanoid`.
+    character: InstanceId,
+    root: InstanceId,
+    shape: Shape,
+    /// The turn about the vertical, in radians. Zero looks along -Z.
+    yaw: f32,
+    state: HumanoidState,
+    /// The `CFrame` last written to the root part. Any other value is a script's.
+    written: Option<CFrame>,
+    /// The speed `Running` last reported.
+    reported_speed: f32,
+    /// Whether the body's gravity is off, as it is while the height is held.
+    weightless: bool,
+}
+
+/// What is under a character.
+#[derive(Clone, Copy)]
+struct Floor {
+    /// How far the character is above its standing height. Negative if below.
+    above: f32,
+    normal: [f32; 3],
+    body: BodyId,
+}
+
+/// The controller of every character under `Workspace`.
+#[derive(Debug, Default)]
+pub struct Characters {
+    bodies: BTreeMap<InstanceId, Body>,
+}
+
+fn number(model: &DataModel, id: InstanceId, name: &str, default: f32) -> f32 {
+    match model.get(id, name) {
+        Ok(Value::Number(n)) if n.is_finite() => n as f32,
+        Ok(Value::Int(n)) => n as f32,
+        _ => default,
+    }
+}
+
+fn flag(model: &DataModel, id: InstanceId, name: &str, default: bool) -> bool {
+    match model.get(id, name) {
+        Ok(Value::Bool(flag)) => flag,
+        _ => default,
+    }
+}
+
+fn cframe_of(model: &DataModel, part: InstanceId) -> Option<CFrame> {
+    match model.get(part, "CFrame") {
+        Ok(Value::CFrame(cframe)) => Some(cframe),
+        _ => None,
+    }
+}
+
+/// The upright frame at `position` turned by `yaw`.
+fn upright(position: [f32; 3], yaw: f32) -> CFrame {
+    let (sin, cos) = yaw.sin_cos();
+    CFrame {
+        position,
+        rotation: [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]],
+    }
+}
+
+/// The turn that looks along a direction over the ground, if it has one.
+fn yaw_towards(x: f32, z: f32) -> Option<f32> {
+    ((x * x + z * z).sqrt() > 1e-4).then(|| (-x).atan2(-z))
+}
+
+/// `from` moved towards `to` by at most `step`, the short way round.
+fn turn_towards(from: f32, to: f32, step: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    let difference = (to - from + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI;
+    if difference.abs() <= step {
+        to
+    } else {
+        from + step.copysign(difference)
+    }
+}
+
+/// The capsule of a character with that root part and `Humanoid`.
+fn shape_of(model: &DataModel, character: InstanceId, hum: InstanceId, root: InstanceId) -> Shape {
+    let size = match model.get(root, "Size") {
+        Ok(Value::Vector3(size)) if size.iter().all(|n| n.is_finite()) => size,
+        _ => crate::build::ROOT_PART_SIZE,
+    };
+    let radius = (size[0] / 2.0).max(0.1);
+    let height = (size[1] + HEAD_ROOM).max(radius * 2.0);
+    let mut float = number(model, hum, "HipHeight", 0.0);
+    // An R6 character stands on its legs as well: its hip height is measured from
+    // their top.
+    if matches!(model.get(hum, "RigType"), Ok(Value::Enum(item)) if item.value == 0) {
+        if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
+            if let Ok(Value::Vector3(leg)) = model.get(leg, "Size") {
+                float += leg[1];
+            }
+        }
+    }
+    Shape {
+        radius,
+        height,
+        float: float.max(0.0),
+        // The undersides of the capsule and of the root part are level.
+        root_offset: (size[1] - height) / 2.0,
+    }
+}
+
+/// The characters under `Workspace`: each `Humanoid` with what holds it and its root
+/// part.
+fn find(model: &DataModel) -> Vec<(InstanceId, InstanceId, InstanceId)> {
+    let Some(workspace) = model.service("Workspace") else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    let mut roots = BTreeSet::new();
+    for id in model.descendants(workspace).unwrap_or_default() {
+        if !model.is_a(id, CLASS).unwrap_or(false) {
+            continue;
+        }
+        let Ok(Some(character)) = model.parent(id) else {
+            continue;
+        };
+        if character == workspace {
+            continue;
+        }
+        let Ok(Some(root)) = model.find_first_child(character, ROOT_PART_NAME) else {
+            continue;
+        };
+        // One body for a root part: a second `Humanoid` beside the first moves nothing.
+        if model.is_a(root, PART_CLASS).unwrap_or(false) && roots.insert(root) {
+            found.push((id, character, root));
+        }
+    }
+    found
+}
+
+impl Characters {
+    /// A controller of no characters yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many characters are being moved.
+    pub fn len(&self) -> usize {
+        self.bodies.len()
+    }
+
+    /// Whether no character is being moved.
+    pub fn is_empty(&self) -> bool {
+        self.bodies.is_empty()
+    }
+
+    /// Whether the `Humanoid` is one being moved.
+    pub fn controls(&self, humanoid: InstanceId) -> bool {
+        self.bodies.contains_key(&humanoid)
+    }
+
+    /// One scheduler step of the simulation, characters included. The host calls this
+    /// where it would call [`Physics::step`]:
+    ///
+    /// 1. [`drive`](Self::drive): what scripts asked of each `Humanoid` becomes the
+    ///    velocity of its body.
+    /// 2. [`Physics::step`]: the world moves.
+    /// 3. [`settle`](Self::settle): each root part is put where its body now is.
+    ///
+    /// Driving comes first so that a `Move` or a jump asked for in this step's
+    /// `Stepped` moves the character in this step, and settling last so that the root
+    /// part and every other part are where the same moment of the world has them.
+    pub fn step<W: PhysicsWorld>(
+        &mut self,
+        model: &mut DataModel,
+        physics: &mut Physics<W>,
+        dt: f64,
+    ) {
+        self.drive(model, physics, dt);
+        physics.step(model, dt);
+        self.settle(model, physics);
+    }
+
+    /// Before the world steps: finds the characters, gives each a body, and turns what
+    /// its `Humanoid` was asked into the body's velocity. Changes of state and the
+    /// signals that go with them are queued here.
+    pub fn drive<W: PhysicsWorld>(
+        &mut self,
+        model: &mut DataModel,
+        physics: &mut Physics<W>,
+        dt: f64,
+    ) {
+        let found = find(model);
+
+        // No part of a character is a box of its own: the capsule is its whole body.
+        let mut claimed = BTreeSet::new();
+        for (_, character, _) in &found {
+            for part in model.descendants(*character).unwrap_or_default() {
+                if model.is_a(part, PART_CLASS).unwrap_or(false) {
+                    claimed.insert(part);
+                }
+            }
+        }
+        physics.set_claimed(claimed);
+
+        let alive: BTreeSet<InstanceId> = found.iter().map(|(humanoid, _, _)| *humanoid).collect();
+        self.bodies.retain(|humanoid, body| {
+            let keep = alive.contains(humanoid);
+            if !keep {
+                physics.world_mut().remove(BodyId::Instance(body.root));
+            }
+            keep
+        });
+
+        let gravity = model.service("Workspace").map_or(196.2, |workspace| {
+            number(model, workspace, "Gravity", 196.2)
+        });
+        let dt = dt as f32;
+        for (humanoid, character, root) in found {
+            self.adopt(model, physics.world_mut(), humanoid, character, root);
+            if let Some(body) = self.bodies.get_mut(&humanoid) {
+                drive_one(model, physics.world_mut(), humanoid, body, gravity, dt);
+            }
+        }
+    }
+
+    /// Makes or mends the body of one character: a new character gets a capsule, one
+    /// whose root part was changed for another or whose size changed gets a new one
+    /// where it stands, and one whose root part a script moved is moved with it.
+    fn adopt<W: PhysicsWorld>(
+        &mut self,
+        model: &DataModel,
+        world: &mut W,
+        humanoid: InstanceId,
+        character: InstanceId,
+        root: InstanceId,
+    ) {
+        let Some(cframe) = cframe_of(model, root) else {
+            return;
+        };
+        let shape = shape_of(model, character, humanoid, root);
+        let look = cframe.look_vector();
+
+        if let Some(body) = self.bodies.get_mut(&humanoid) {
+            let id = BodyId::Instance(body.root);
+            let moved = body.written != Some(cframe);
+            if body.root == root && body.shape == shape && world.contains(id) {
+                if moved {
+                    let centre = [
+                        cframe.position[0],
+                        cframe.position[1] - shape.root_offset,
+                        cframe.position[2],
+                    ];
+                    world.set_transform(id, CFrame::from_position(centre));
+                    body.yaw = yaw_towards(look[0], look[2]).unwrap_or(body.yaw);
+                    body.written = Some(cframe);
+                }
+                return;
+            }
+            // Another root part or another size: a new capsule that keeps the speed.
+            let velocity = world.linear_velocity(id);
+            world.remove(id);
+            body.character = character;
+            body.root = root;
+            body.shape = shape;
+            body.weightless = false;
+            body.written = Some(cframe);
+            body.yaw = yaw_towards(look[0], look[2]).unwrap_or(body.yaw);
+            add_capsule(world, root, &shape, &cframe);
+            if let Some(velocity) = velocity {
+                world.set_linear_velocity(BodyId::Instance(root), velocity);
+            }
+            return;
+        }
+
+        add_capsule(world, root, &shape, &cframe);
+        self.bodies.insert(
+            humanoid,
+            Body {
+                character,
+                root,
+                shape,
+                yaw: yaw_towards(look[0], look[2]).unwrap_or(0.0),
+                state: humanoid::state(model, humanoid),
+                written: Some(cframe),
+                reported_speed: 0.0,
+                weightless: false,
+            },
+        );
+    }
+
+    /// After the world has stepped: writes where each body now is to its root part's
+    /// `CFrame`, upright and turned the way the character faces. No event is queued,
+    /// as for any part the simulation moves.
+    pub fn settle<W: PhysicsWorld>(&mut self, model: &mut DataModel, physics: &Physics<W>) {
+        for body in self.bodies.values_mut() {
+            let Some(now) = physics.world().transform(BodyId::Instance(body.root)) else {
+                continue;
+            };
+            let [x, y, z] = now.position;
+            if !(x.is_finite() && y.is_finite() && z.is_finite()) {
+                continue;
+            }
+            let cframe = upright([x, y + body.shape.root_offset, z], body.yaw);
+            if body.written != Some(cframe)
+                && model
+                    .set_quietly(body.root, "CFrame", Value::CFrame(cframe))
+                    .is_ok()
+            {
+                // What is kept is what the tree holds, so that only a script's own
+                // write reads as a move.
+                body.written = cframe_of(model, body.root);
+            }
+        }
+    }
+}
+
+/// The capsule of a character whose root part is at `cframe`. The capsule has no
+/// friction: the controller alone decides how it moves over the floor and along walls.
+fn add_capsule<W: PhysicsWorld>(world: &mut W, root: InstanceId, shape: &Shape, cframe: &CFrame) {
+    let [x, y, z] = cframe.position;
+    let mut desc = CapsuleDesc::new([x, y - shape.root_offset, z], shape.radius, shape.height);
+    desc.surface = Surface {
+        friction: 0.0,
+        elasticity: 0.0,
+        ..Surface::PLASTIC
+    };
+    world.set_capsule(BodyId::Instance(root), &desc);
+}
+
+/// The speed a jump starts with, in studs per second.
+fn jump_speed(model: &DataModel, humanoid: InstanceId, gravity: f32) -> f32 {
+    let speed = if flag(model, humanoid, "UseJumpPower", true) {
+        number(model, humanoid, "JumpPower", 50.0)
+    } else {
+        // The speed that rises `JumpHeight` against gravity.
+        (2.0 * gravity.max(0.0) * number(model, humanoid, "JumpHeight", 7.2).max(0.0)).sqrt()
+    };
+    if speed.is_finite() {
+        speed.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The floor a character can stand on, if one is within `reach` of its standing
+/// height. A floor steeper than `MaxSlopeAngle` is none.
+fn floor_under<W: PhysicsWorld>(
+    model: &DataModel,
+    world: &W,
+    humanoid: InstanceId,
+    body: &Body,
+    reach: f32,
+) -> Option<Floor> {
+    let hit: GroundHit = world.ground(BodyId::Instance(body.root), body.shape.float + reach)?;
+    let slope = number(model, humanoid, "MaxSlopeAngle", 89.0).clamp(0.0, 89.0);
+    // A hair of slack, so that a floor at exactly the angle is walked on.
+    if hit.normal[1] < slope.to_radians().cos() - 1e-4 {
+        return None;
+    }
+    if hit.normal[1] < EDGE_NORMAL {
+        let shape = &body.shape;
+        let centre = world.transform(BodyId::Instance(body.root))?.position;
+        let far = shape.height / 2.0 + shape.float + reach + 3.0 * shape.radius;
+        world.cast_ray(
+            centre,
+            [0.0, -1.0, 0.0],
+            far,
+            Some(BodyId::Instance(body.root)),
+        )?;
+    }
+    Some(Floor {
+        above: hit.distance - body.shape.float,
+        normal: hit.normal,
+        body: hit.body,
+    })
+}
+
+/// The `Material` of what a character stands on.
+fn material_of(model: &DataModel, floor: BodyId) -> Value {
+    let plastic = Value::enum_item("Material", 256);
+    match floor {
+        BodyId::Instance(part) => match model.get(part, "Material") {
+            Ok(material @ Value::Enum(_)) => material,
+            _ => plastic,
+        },
+        BodyId::Free(_) => plastic,
+    }
+}
+
+fn fire(model: &mut DataModel, humanoid: InstanceId, signal: &str, args: &[Value]) {
+    // Fails only for an instance that is gone, which has nobody listening.
+    let _ = model.fire(humanoid, &Signal::named(signal), args);
+}
+
+/// Moves a `Humanoid` to another state and queues what announces it: the signal of
+/// the state it leaves, `StateChanged`, then the signal of the state it enters.
+fn enter(model: &mut DataModel, humanoid: InstanceId, body: &mut Body, state: HumanoidState) {
+    let old = body.state;
+    if old == state {
+        return;
+    }
+    body.state = state;
+    humanoid::set_state(model, humanoid, state);
+    match old {
+        HumanoidState::Jumping => fire(model, humanoid, "Jumping", &[Value::Bool(false)]),
+        HumanoidState::Freefall => fire(model, humanoid, "FreeFalling", &[Value::Bool(false)]),
+        _ => {}
+    }
+    fire(
+        model,
+        humanoid,
+        "StateChanged",
+        &[old.value(), state.value()],
+    );
+    match state {
+        HumanoidState::Jumping => fire(model, humanoid, "Jumping", &[Value::Bool(true)]),
+        HumanoidState::Freefall => fire(model, humanoid, "FreeFalling", &[Value::Bool(true)]),
+        _ => {}
+    }
+}
+
+/// One step of one character, before the world moves.
+fn drive_one<W: PhysicsWorld>(
+    model: &mut DataModel,
+    world: &mut W,
+    humanoid: InstanceId,
+    body: &mut Body,
+    gravity: f32,
+    dt: f32,
+) {
+    let id = BodyId::Instance(body.root);
+    let Some(velocity) = world.linear_velocity(id) else {
+        return;
+    };
+    if dt <= 0.0 || !dt.is_finite() {
+        return;
+    }
+
+    // An anchored root part holds the character where it is.
+    if flag(model, body.root, "Anchored", false) {
+        world.set_gravity_scale(id, 0.0);
+        world.set_linear_velocity(id, [0.0; 3]);
+        body.weightless = true;
+        return;
+    }
+
+    // What the script asked for since the last step.
+    let before = body.state;
+    let asked = humanoid::state(model, humanoid);
+    let mut jump = false;
+    if asked != body.state {
+        // `ChangeState(Jumping)` jumps from anywhere, the air included.
+        jump = asked == HumanoidState::Jumping;
+        enter(model, humanoid, body, asked);
+    }
+    let was_jumping = body.state == HumanoidState::Jumping && !jump;
+
+    // The floor. A character on the floor stays on it over a small drop; one in the
+    // air lands when it would pass its standing height within this step, and not
+    // while it rises.
+    let on_floor = matches!(
+        body.state,
+        HumanoidState::Running | HumanoidState::Landed | HumanoidState::RunningNoPhysics
+    );
+    let in_air = matches!(body.state, HumanoidState::Jumping | HumanoidState::Freefall);
+    let reach = if on_floor {
+        STICK_DISTANCE
+    } else {
+        LAND_DISTANCE.max(-velocity[1] * dt)
+    };
+    let rising = in_air && velocity[1] > RISING_SPEED;
+    let floor = if rising || jump {
+        None
+    } else {
+        floor_under(model, world, humanoid, body, reach).filter(|floor| floor.above <= reach)
+    };
+
+    // A jump asked for through the `Jump` property starts from the floor only. The
+    // property is taken back either way.
+    if flag(model, humanoid, "Jump", false) {
+        jump = jump || floor.is_some();
+        let _ = model.set(humanoid, "Jump", Value::Bool(false));
+    }
+    let leap = jump_speed(model, humanoid, gravity);
+    if jump && leap <= 0.0 {
+        jump = false;
+    }
+
+    // The state.
+    if jump {
+        enter(model, humanoid, body, HumanoidState::Jumping);
+    } else if was_jumping {
+        enter(model, humanoid, body, HumanoidState::Freefall);
+    } else {
+        match (body.state, floor.is_some()) {
+            (HumanoidState::Freefall, true) => enter(model, humanoid, body, HumanoidState::Landed),
+            (HumanoidState::Freefall, false) => {}
+            (_, true) => enter(model, humanoid, body, HumanoidState::Running),
+            (_, false) => enter(model, humanoid, body, HumanoidState::Freefall),
+        }
+    }
+    let standing = floor.filter(|_| !jump);
+
+    // The way to walk: along the ground, and no longer than 1.
+    let [wx, _, wz] = humanoid::walk_direction(model, humanoid);
+    let length = (wx * wx + wz * wz).sqrt();
+    let direction = if length.is_finite() && length > 1e-4 {
+        let scale = 1.0 / length.max(1.0);
+        [wx * scale, 0.0, wz * scale]
+    } else {
+        [0.0; 3]
+    };
+    let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3(direction));
+    let material = match standing {
+        Some(floor) => material_of(model, floor.body),
+        None => Value::enum_item("Material", 1792),
+    };
+    let _ = model.set_unchecked(humanoid, "FloorMaterial", material);
+
+    // The horizontal velocity moves towards the walk at a steady rate.
+    let speed = number(model, humanoid, "WalkSpeed", 16.0).max(0.0);
+    let (tx, tz) = (direction[0] * speed, direction[2] * speed);
+    let rate = if standing.is_some() {
+        GROUND_ACCELERATION
+    } else {
+        AIR_ACCELERATION
+    };
+    let (ex, ez) = (tx - velocity[0], tz - velocity[2]);
+    let error = (ex * ex + ez * ez).sqrt();
+    let (vx, vz) = if error <= rate * dt {
+        (tx, tz)
+    } else {
+        let scale = rate * dt / error;
+        (velocity[0] + ex * scale, velocity[2] + ez * scale)
+    };
+
+    // The vertical velocity: a jump, the held standing height, or the fall.
+    let vy = if jump {
+        leap
+    } else if let Some(floor) = standing {
+        // Along the floor, where it is a floor and not the corner of a step...
+        let [nx, ny, nz] = floor.normal;
+        let along = if ny >= STEER_NORMAL {
+            -(nx * vx + nz * vz) / ny
+        } else {
+            0.0
+        };
+        // ...and towards the standing height: at once when it lands, which ends the
+        // fall there, and at the gain's rate from then on.
+        let landing = before == HumanoidState::Freefall;
+        let gain = if landing {
+            1.0 / dt
+        } else {
+            HEIGHT_GAIN.min(1.0 / dt)
+        };
+        let above = if floor.above.abs() < HEIGHT_SLACK {
+            0.0
+        } else {
+            floor.above
+        };
+        along - above * gain
+    } else {
+        velocity[1]
+    };
+    let weightless = standing.is_some();
+    if weightless != body.weightless {
+        world.set_gravity_scale(id, if weightless { 0.0 } else { 1.0 });
+        body.weightless = weightless;
+    }
+    world.set_linear_velocity(id, [vx, vy, vz]);
+
+    // Facing the way it walks.
+    if flag(model, humanoid, "AutoRotate", true) {
+        if let Some(target) = yaw_towards(direction[0], direction[2]) {
+            body.yaw = turn_towards(body.yaw, target, TURN_RATE * dt);
+        }
+    }
+
+    // `Running` tells the speed over the ground when it changes.
+    if body.state == HumanoidState::Running {
+        let measured = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
+        let now = if measured < STILL_SPEED {
+            0.0
+        } else {
+            measured
+        };
+        let entered = before != HumanoidState::Running;
+        let stopped = (now == 0.0) != (body.reported_speed == 0.0);
+        if entered || stopped || (now - body.reported_speed).abs() > SPEED_STEP {
+            body.reported_speed = now;
+            fire(model, humanoid, "Running", &[Value::Number(f64::from(now))]);
+        }
+    }
+}

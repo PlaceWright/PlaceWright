@@ -10,6 +10,7 @@
 //! How names are handled is described in [`names`].
 
 mod convert;
+mod extras;
 mod links;
 pub mod names;
 
@@ -62,7 +63,10 @@ fn property_tags(property: &PropertyDescriptor<'_>) -> PropertyTags {
 ///   (`Texture`, `SkyboxBk`) of the `Content` property files store in its place,
 ///   `Position`, `Orientation` and `Rotation` of `CFrame`, and `ClockTime` of
 ///   `TimeOfDay`. A view has no default of its own; it reads the stored property's.
-/// - Every enum, its items ordered by number.
+/// - Every enum, its items ordered by number, and the older names of items scripts
+///   still use (`Enum.KeyCode.Unknown`).
+/// - The defaults of a few properties files do not store, such as
+///   `UserInputService.MouseBehavior`; see `extras`.
 ///
 /// The result is the same on every call.
 pub fn class_db() -> ClassDb {
@@ -124,9 +128,17 @@ pub fn class_db() -> ClassDb {
             .map(|(name, value)| (*name, *value))
             .collect();
         items.sort_unstable_by_key(|(name, value)| (*value, *name));
+        // An older name comes after the current one, so the number reads back as that.
+        for (enum_name, older, value) in extras::OLDER_ITEM_NAMES {
+            let known = items.iter().any(|(name, _)| *name == older);
+            if enum_name == descriptor.name && !known {
+                items.push((older, value));
+            }
+        }
         builder.add_enum(descriptor.name, items);
     }
 
     links::add_links(&mut builder);
+    extras::add_defaults(&mut builder);
     builder.build()
 }

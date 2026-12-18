@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use placewright_core::value::CFrame;
 use placewright_core::{ClassDb, ClassTags, DataModel, InstanceId, PropertyInfo, Value, ValueType};
 use placewright_script::{Outcome, OutputLevel, Runtime};
 
@@ -98,7 +99,155 @@ pub fn class_db() -> Rc<ClassDb> {
             "Script",
             PropertyInfo::new("Enabled", ValueType::Bool).with_default(Value::Bool(true)),
         );
+    add_input_and_camera(&mut b);
     Rc::new(b.build())
+}
+
+/// The classes, enums and properties the input and camera API stands on.
+fn add_input_and_camera(b: &mut placewright_core::ClassDbBuilder) {
+    let none = ClassTags::default();
+    let service = ClassTags {
+        service: true,
+        not_creatable: true,
+        ..none
+    };
+    let not_creatable = ClassTags {
+        not_creatable: true,
+        ..none
+    };
+    let item = |name: &str, number: u32| Value::enum_item(name, number);
+    let of = |name: &str| ValueType::Enum(name.into());
+    b.add_class("UserInputService", Some("Instance"), service)
+        .add_class("InputObject", Some("Instance"), not_creatable)
+        .add_class("Camera", Some("Instance"), none)
+        .add_enum(
+            "KeyCode",
+            [
+                ("None", 0),
+                ("Unknown", 0),
+                ("Space", 32),
+                ("A", 97),
+                ("D", 100),
+                ("S", 115),
+                ("W", 119),
+                ("LeftShift", 304),
+            ],
+        )
+        .add_enum(
+            "UserInputType",
+            [
+                ("MouseButton1", 0),
+                ("MouseButton2", 1),
+                ("MouseButton3", 2),
+                ("MouseWheel", 3),
+                ("MouseMovement", 4),
+                ("Keyboard", 8),
+                ("None", 22),
+            ],
+        )
+        .add_enum(
+            "UserInputState",
+            [
+                ("Begin", 0),
+                ("Change", 1),
+                ("End", 2),
+                ("Cancel", 3),
+                ("None", 4),
+            ],
+        )
+        .add_enum(
+            "MouseBehavior",
+            [
+                ("Default", 0),
+                ("LockCenter", 1),
+                ("LockCurrentPosition", 2),
+            ],
+        )
+        .add_enum(
+            "CameraType",
+            [("Fixed", 0), ("Custom", 5), ("Scriptable", 6)],
+        )
+        .add_enum(
+            "RenderPriority",
+            [
+                ("First", 0),
+                ("Input", 100),
+                ("Camera", 200),
+                ("Character", 300),
+                ("Last", 2000),
+            ],
+        )
+        .add_property(
+            "UserInputService",
+            PropertyInfo::new("MouseBehavior", of("MouseBehavior"))
+                .with_default(item("MouseBehavior", 0)),
+        )
+        .add_property(
+            "UserInputService",
+            PropertyInfo::new("MouseIconEnabled", ValueType::Bool).with_default(Value::Bool(true)),
+        )
+        .add_property(
+            "InputObject",
+            PropertyInfo::new("KeyCode", of("KeyCode")).with_default(item("KeyCode", 0)),
+        )
+        .add_property(
+            "InputObject",
+            PropertyInfo::new("UserInputType", of("UserInputType"))
+                .with_default(item("UserInputType", 22)),
+        )
+        .add_property(
+            "InputObject",
+            PropertyInfo::new("UserInputState", of("UserInputState"))
+                .with_default(item("UserInputState", 4)),
+        )
+        .add_property(
+            "InputObject",
+            PropertyInfo::new("Position", ValueType::Vector3)
+                .with_default(Value::Vector3([0.0; 3])),
+        )
+        .add_property(
+            "InputObject",
+            PropertyInfo::new("Delta", ValueType::Vector3).with_default(Value::Vector3([0.0; 3])),
+        )
+        .add_property(
+            "Workspace",
+            PropertyInfo::new("CurrentCamera", ValueType::Instance)
+                .with_default(Value::Instance(None)),
+        )
+        .add_property(
+            "Camera",
+            PropertyInfo::new("CFrame", ValueType::CFrame)
+                .with_default(Value::CFrame(CFrame::from_position([0.0, 20.0, 20.0]))),
+        )
+        .add_property(
+            "Camera",
+            PropertyInfo::new("Focus", ValueType::CFrame)
+                .with_default(Value::CFrame(CFrame::from_position([0.0, 0.0, -5.0]))),
+        )
+        .add_property(
+            "Camera",
+            PropertyInfo::new("FieldOfView", ValueType::Number).with_default(Value::Number(70.0)),
+        )
+        .add_property(
+            "Camera",
+            PropertyInfo::new("CameraType", of("CameraType")).with_default(item("CameraType", 0)),
+        )
+        .add_property(
+            "Camera",
+            PropertyInfo::new("CameraSubject", ValueType::Instance)
+                .with_default(Value::Instance(None)),
+        )
+        .add_property(
+            "Camera",
+            PropertyInfo::new("ViewportSize", ValueType::Vector2)
+                .with_default(Value::Vector2([1.0, 1.0]))
+                .read_only(),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("CFrame", ValueType::CFrame)
+                .with_default(Value::CFrame(CFrame::IDENTITY)),
+        );
 }
 
 /// A tree, a runtime over it, and everything the runtime sent to its sink.

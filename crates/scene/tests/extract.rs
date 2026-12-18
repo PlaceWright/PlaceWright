@@ -1,0 +1,296 @@
+//! Blocks and the camera, read from small trees built by hand.
+
+use std::rc::Rc;
+
+use placewright_core::value::CFrame;
+use placewright_core::{DataModel, InstanceId, Value};
+use placewright_render::{Color, Face, Tiling, Transform};
+use placewright_scene::{blocks, camera, face_of, lighting, sun_direction};
+
+fn model() -> (DataModel, InstanceId) {
+    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let workspace = model.create_service("Workspace").unwrap();
+    (model, workspace)
+}
+
+fn child(model: &mut DataModel, class: &str, parent: InstanceId) -> InstanceId {
+    let id = model.create(class).unwrap();
+    model.set_parent(id, Some(parent)).unwrap();
+    id
+}
+
+fn face(model: &DataModel, name: &str) -> Value {
+    let item = model.class_db().enum_item("NormalId", name).unwrap();
+    Value::enum_item("NormalId", item.value)
+}
+
+#[test]
+fn faces_have_the_numbers_of_the_enum() {
+    let (model, _) = model();
+    let number = |name: &str| model.class_db().enum_item("NormalId", name).unwrap().value;
+    assert_eq!(face_of(number("Right")), Some(Face::Right));
+    assert_eq!(face_of(number("Top")), Some(Face::Top));
+    assert_eq!(face_of(number("Back")), Some(Face::Back));
+    assert_eq!(face_of(number("Left")), Some(Face::Left));
+    assert_eq!(face_of(number("Bottom")), Some(Face::Bottom));
+    assert_eq!(face_of(number("Front")), Some(Face::Front));
+    assert_eq!(face_of(6), None);
+}
+
+#[test]
+fn a_part_becomes_a_block() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    let turned = CFrame::from_orientation([0.0, 90.0, 0.0]).with_position([1.0, 2.0, 3.0]);
+    model.set(part, "CFrame", Value::CFrame(turned)).unwrap();
+    model
+        .set(part, "Size", Value::Vector3([4.0, 5.0, 6.0]))
+        .unwrap();
+    model
+        .set(part, "Color", Value::Color3([1.0, 0.5, 0.25]))
+        .unwrap();
+    model.set(part, "Transparency", Value::Number(0.5)).unwrap();
+
+    let blocks = blocks(&model);
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(
+        blocks[0].transform,
+        Transform {
+            position: [1.0, 2.0, 3.0],
+            rotation: turned.rotation
+        }
+    );
+    assert_eq!(blocks[0].size, [4.0, 5.0, 6.0]);
+    assert_eq!(blocks[0].color, Color::new(1.0, 0.5, 0.25));
+    assert_eq!(blocks[0].transparency, 0.5);
+    assert!(blocks[0].surfaces.is_empty());
+}
+
+#[test]
+fn a_part_left_alone_has_the_defaults_of_its_class() {
+    let (mut model, workspace) = model();
+    child(&mut model, "Part", workspace);
+    let blocks = blocks(&model);
+    assert_eq!(blocks[0].transform, Transform::IDENTITY);
+    let part = model.children(model.service("Workspace").unwrap()).unwrap()[0];
+    assert_eq!(
+        model.get(part, "Size").unwrap(),
+        Value::Vector3(blocks[0].size)
+    );
+    assert_eq!(blocks[0].transparency, 0.0);
+}
+
+#[test]
+fn a_position_set_through_a_view_moves_the_block() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    model
+        .set(part, "Position", Value::Vector3([0.0, 10.0, 0.0]))
+        .unwrap();
+    assert_eq!(blocks(&model)[0].transform.position, [0.0, 10.0, 0.0]);
+}
+
+#[test]
+fn every_kind_of_part_is_found_however_deep_and_nothing_else() {
+    let (mut model, workspace) = model();
+    let folder = child(&mut model, "Folder", workspace);
+    let group = child(&mut model, "Model", folder);
+    let spawn = child(&mut model, "SpawnLocation", group);
+    let nested = child(&mut model, "Part", spawn);
+    child(&mut model, "Camera", workspace);
+    // The terrain is a part by class, and is not a block. Scripts cannot create one.
+    let terrain = model.create_unchecked("Terrain").unwrap();
+    model.set_parent(terrain, Some(workspace)).unwrap();
+    // A part outside the workspace is not drawn.
+    let storage = model.create_service("ReplicatedStorage").unwrap();
+    child(&mut model, "Part", storage);
+
+    model
+        .set(spawn, "Size", Value::Vector3([12.0, 1.0, 12.0]))
+        .unwrap();
+    model
+        .set(nested, "Size", Value::Vector3([1.0, 1.0, 1.0]))
+        .unwrap();
+    let sizes: Vec<_> = blocks(&model).iter().map(|block| block.size).collect();
+    assert_eq!(sizes, vec![[12.0, 1.0, 12.0], [1.0, 1.0, 1.0]]);
+}
+
+#[test]
+fn a_decal_is_stretched_and_a_texture_repeats() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+
+    let decal = child(&mut model, "Decal", part);
+    model.set(decal, "Texture", Value::string("mark")).unwrap();
+    let top = face(&model, "Top");
+    model.set(decal, "Face", top).unwrap();
+
+    let texture = child(&mut model, "Texture", part);
+    model
+        .set(texture, "Texture", Value::string("grid"))
+        .unwrap();
+    let left = face(&model, "Left");
+    model.set(texture, "Face", left).unwrap();
+    model
+        .set(texture, "StudsPerTileU", Value::Number(8.0))
+        .unwrap();
+    model
+        .set(texture, "StudsPerTileV", Value::Number(4.0))
+        .unwrap();
+    model
+        .set(texture, "OffsetStudsU", Value::Number(1.5))
+        .unwrap();
+    model
+        .set(texture, "Color3", Value::Color3([0.0, 0.0, 0.0]))
+        .unwrap();
+    model
+        .set(texture, "Transparency", Value::Number(0.75))
+        .unwrap();
+
+    // A decal with no image, and a child that is no decal, add nothing.
+    child(&mut model, "Decal", part);
+    child(&mut model, "Folder", part);
+
+    let surfaces = &blocks(&model)[0].surfaces;
+    assert_eq!(surfaces.len(), 2);
+
+    assert_eq!(surfaces[0].face, Face::Top);
+    assert_eq!(&*surfaces[0].image, "mark");
+    assert_eq!(surfaces[0].tiling, Tiling::Stretch);
+    assert_eq!(surfaces[0].tint, Color::WHITE);
+    assert_eq!(surfaces[0].transparency, 0.0);
+
+    assert_eq!(surfaces[1].face, Face::Left);
+    assert_eq!(&*surfaces[1].image, "grid");
+    assert_eq!(
+        surfaces[1].tiling,
+        Tiling::Repeat {
+            studs_per_tile: [8.0, 4.0],
+            offset_studs: [1.5, 0.0]
+        }
+    );
+    assert_eq!(surfaces[1].tint, Color::new(0.0, 0.0, 0.0));
+    assert_eq!(surfaces[1].transparency, 0.75);
+}
+
+#[test]
+fn the_camera_is_the_one_the_workspace_names() {
+    let (mut model, workspace) = model();
+    assert_eq!(camera(&model), None);
+
+    let other = child(&mut model, "Camera", workspace);
+    model
+        .set(
+            other,
+            "CFrame",
+            Value::CFrame(CFrame::from_position([9.0; 3])),
+        )
+        .unwrap();
+    assert_eq!(camera(&model), None);
+
+    let current = child(&mut model, "Camera", workspace);
+    let placed = CFrame::from_orientation([-20.0, 30.0, 0.0]).with_position([0.0, 10.0, 20.0]);
+    model.set(current, "CFrame", Value::CFrame(placed)).unwrap();
+    model
+        .set(current, "FieldOfView", Value::Number(50.0))
+        .unwrap();
+    model
+        .set(workspace, "CurrentCamera", Value::Instance(Some(current)))
+        .unwrap();
+
+    let seen = camera(&model).unwrap();
+    assert_eq!(seen.transform.position, [0.0, 10.0, 20.0]);
+    assert_eq!(seen.transform.rotation, placed.rotation);
+    assert_eq!(seen.field_of_view, 50.0);
+}
+
+#[test]
+fn a_part_that_casts_no_shadow_says_so() {
+    let (mut model, workspace) = model();
+    let quiet = child(&mut model, "Part", workspace);
+    model.set(quiet, "CastShadow", Value::Bool(false)).unwrap();
+    child(&mut model, "Part", workspace);
+    let blocks = blocks(&model);
+    assert!(!blocks[0].cast_shadow);
+    assert!(blocks[1].cast_shadow);
+}
+
+#[test]
+fn a_place_with_no_lighting_gets_plain_daylight() {
+    let (model, _) = model();
+    assert_eq!(lighting(&model), placewright_render::Lighting::default());
+}
+
+#[test]
+fn lighting_is_read_from_the_service_and_its_children() {
+    let (mut model, _) = model();
+    let service = model.create_service("Lighting").unwrap();
+    model.set(service, "ClockTime", Value::Number(6.5)).unwrap();
+    model
+        .set(service, "GeographicLatitude", Value::Number(41.73))
+        .unwrap();
+    model
+        .set(service, "Brightness", Value::Number(2.5))
+        .unwrap();
+    model
+        .set(service, "Ambient", Value::Color3([0.1, 0.2, 0.3]))
+        .unwrap();
+    model
+        .set(service, "OutdoorAmbient", Value::Color3([0.4, 0.5, 0.6]))
+        .unwrap();
+    model
+        .set(service, "ColorShift_Top", Value::Color3([0.5, 0.0, 0.0]))
+        .unwrap();
+    model
+        .set(service, "GlobalShadows", Value::Bool(false))
+        .unwrap();
+    model
+        .set(service, "ExposureCompensation", Value::Number(-1.0))
+        .unwrap();
+
+    let air = child(&mut model, "Atmosphere", service);
+    model.set(air, "Density", Value::Number(0.3)).unwrap();
+    model
+        .set(air, "Color", Value::Color3([0.75, 0.5, 0.25]))
+        .unwrap();
+
+    let sky = child(&mut model, "Sky", service);
+    model
+        .set(sky, "SkyboxUpContent", Value::Content(Some("up".into())))
+        .unwrap();
+    model
+        .set(sky, "SunTextureContent", Value::Content(Some("sun".into())))
+        .unwrap();
+    model
+        .set(sky, "SunAngularSize", Value::Number(11.0))
+        .unwrap();
+    model
+        .set(sky, "SkyboxDownContent", Value::Content(None))
+        .unwrap();
+    model.set(sky, "StarCount", Value::Int(1234)).unwrap();
+    model
+        .set(sky, "CelestialBodiesShown", Value::Bool(false))
+        .unwrap();
+
+    let light = lighting(&model);
+    assert_eq!(light.sun_direction, sun_direction(6.5, 41.73f32 as f64));
+    assert_eq!(light.moon_direction[1], -light.sun_direction[1]);
+    assert_eq!(light.brightness, 2.5);
+    assert_eq!(light.ambient, Color::new(0.1, 0.2, 0.3));
+    assert_eq!(light.outdoor_ambient, Color::new(0.4, 0.5, 0.6));
+    assert_eq!(light.color_shift_top, Color::new(0.5, 0.0, 0.0));
+    assert!(!light.global_shadows);
+    assert_eq!(light.exposure_compensation, -1.0);
+
+    let air = light.atmosphere.unwrap();
+    assert_eq!(air.density, 0.3);
+    assert_eq!(air.color, Color::new(0.75, 0.5, 0.25));
+
+    let sky = light.sky.unwrap();
+    assert_eq!(sky.up.as_deref(), Some("up"));
+    assert_eq!(sky.sun.as_deref(), Some("sun"));
+    assert_eq!(sky.down, None);
+    assert_eq!(sky.sun_angular_size, 11.0);
+    assert_eq!(sky.star_count, 1234);
+    assert!(!sky.celestial_bodies_shown);
+}

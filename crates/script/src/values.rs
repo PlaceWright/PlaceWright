@@ -43,7 +43,9 @@ fn shared_of(lua: &Lua) -> Option<Rc<Shared>> {
 
 impl UserData for ValueData {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        let names = ["__index", "__add", "__sub", "__mul", "__div", "__unm"];
+        let names = [
+            "__index", "__add", "__sub", "__mul", "__div", "__idiv", "__unm",
+        ];
         glue_meta(fields, "value", "userdata", &names);
     }
 
@@ -203,10 +205,25 @@ fn field(shared: &Shared, lua: &Lua, value: &Value, key: &str) -> mlua::Result<O
             let size = length(v);
             return wrap(Value::Vector3(v.map(|n| n / size)));
         }
+        (Value::Vector2(v), "Unit") => {
+            let size = length(v);
+            return wrap(Value::Vector2(v.map(|n| n / size)));
+        }
         (Value::Color3(c), "R") => Some(number(c[0])),
         (Value::Color3(c), "G") => Some(number(c[1])),
         (Value::Color3(c), "B") => Some(number(c[2])),
         (Value::CFrame(frame), "Position") => return wrap(Value::Vector3(frame.position)),
+        (Value::CFrame(frame), "Rotation") => {
+            return wrap(Value::CFrame(frame.with_position([0.0; 3])))
+        }
+        (Value::CFrame(frame), "LookVector") => return wrap(Value::Vector3(frame.look_vector())),
+        (Value::CFrame(frame), "RightVector" | "XVector") => {
+            return wrap(Value::Vector3(frame.right_vector()))
+        }
+        (Value::CFrame(frame), "UpVector" | "YVector") => {
+            return wrap(Value::Vector3(frame.up_vector()))
+        }
+        (Value::CFrame(frame), "ZVector") => return wrap(Value::Vector3(frame.back_vector())),
         (Value::CFrame(frame), "X") => Some(number(frame.position[0])),
         (Value::CFrame(frame), "Y") => Some(number(frame.position[1])),
         (Value::CFrame(frame), "Z") => Some(number(frame.position[2])),
@@ -241,20 +258,22 @@ fn key_text(value: &LuaValue) -> String {
     }
 }
 
-enum Operand {
+pub(crate) enum Operand {
     Number(f32),
     Vector2([f32; 2]),
     Vector3([f32; 3]),
+    CFrame(CFrame),
     Other,
 }
 
-fn operand(value: &LuaValue) -> Operand {
+pub(crate) fn operand(value: &LuaValue) -> Operand {
     match value {
         LuaValue::Integer(n) => Operand::Number(*n as f32),
         LuaValue::Number(n) => Operand::Number(*n as f32),
         LuaValue::UserData(data) => match data.borrow::<ValueData>().as_deref() {
             Ok(ValueData(Value::Vector2(v))) => Operand::Vector2(*v),
             Ok(ValueData(Value::Vector3(v))) => Operand::Vector3(*v),
+            Ok(ValueData(Value::CFrame(frame))) => Operand::CFrame(*frame),
             _ => Operand::Other,
         },
         _ => Operand::Other,
@@ -269,18 +288,51 @@ fn zip<const N: usize>(a: [f32; N], b: [f32; N], op: fn(f32, f32) -> f32) -> [f3
     out
 }
 
-/// Arithmetic on vectors: `+` and `-` between two of a kind, `*` and `/` between two
-/// of a kind or with a number, and unary minus.
+/// Arithmetic on a frame: `*` with a frame or a vector, `+` and `-` with a vector.
+fn frame_arithmetic(name: &str, frame: &CFrame, args: &Args) -> mlua::Result<Value> {
+    let right = operand(args.get(2));
+    Ok(match (name, right) {
+        ("mul", Operand::CFrame(other)) => Value::CFrame(frame.times(&other)),
+        ("mul", Operand::Vector3(point)) => Value::Vector3(frame.point_to_world(point)),
+        ("add", Operand::Vector3(by)) => {
+            Value::CFrame(frame.with_position(zip(frame.position, by, |a, b| a + b)))
+        }
+        ("sub", Operand::Vector3(by)) => {
+            Value::CFrame(frame.with_position(zip(frame.position, by, |a, b| a - b)))
+        }
+        ("mul" | "add" | "sub", _) => {
+            return fail(format!(
+                "invalid argument #2 (Vector3 expected, got {})",
+                script_type_name(args.get(2))
+            ))
+        }
+        _ => return fail(format!("attempt to perform arithmetic ({name}) on CFrame")),
+    })
+}
+
+/// Arithmetic on vectors: `+` and `-` between two of a kind, `*`, `/` and `//` between
+/// two of a kind or with a number, and unary minus. A frame on the left goes its own
+/// way; see [`frame_arithmetic`].
 fn arithmetic(args: &Args) -> mlua::Result<Value> {
     let name = args.string(0)?;
     let op: fn(f32, f32) -> f32 = match name.as_str() {
         "add" => |a, b| a + b,
         "sub" | "unm" => |a, b| a - b,
         "mul" => |a, b| a * b,
+        "idiv" => |a, b| (a / b).floor(),
         _ => |a, b| a / b,
     };
-    let scales = matches!(name.as_str(), "mul" | "div");
+    let scales = matches!(name.as_str(), "mul" | "div" | "idiv");
     let (left, right) = (operand(args.get(1)), operand(args.get(2)));
+    if let Operand::CFrame(frame) = &left {
+        return frame_arithmetic(&name, frame, args);
+    }
+    if matches!(right, Operand::CFrame(_)) {
+        return fail(format!(
+            "invalid argument #1 (CFrame expected, got {})",
+            script_type_name(args.get(1))
+        ));
+    }
     Ok(match (left, right) {
         (Operand::Vector3(a), _) if name == "unm" => Value::Vector3(zip([0.0; 3], a, op)),
         (Operand::Vector2(a), _) if name == "unm" => Value::Vector2(zip([0.0; 2], a, op)),
@@ -306,11 +358,11 @@ fn arithmetic(args: &Args) -> mlua::Result<Value> {
     })
 }
 
-fn float(args: &Args, index: usize) -> mlua::Result<f32> {
+pub(crate) fn float(args: &Args, index: usize) -> mlua::Result<f32> {
     Ok(args.number_or(index, 0.0)? as f32)
 }
 
-fn library(lua: &Lua, entries: Vec<(&'static str, Function)>) -> mlua::Result<Table> {
+pub(crate) fn library(lua: &Lua, entries: Vec<(&'static str, Function)>) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     for (name, function) in entries {
         table.raw_set(name, function)?;
@@ -335,7 +387,9 @@ pub(crate) fn register(
             let value = data.borrow::<ValueData>()?.0.clone();
             let key = key_text(args.get(1));
             match field(&s, lua, &value, &key)? {
-                Some(found) => Ok(found),
+                Some(found) => Ok((found, false)),
+                // The glue makes the function for a method.
+                None if crate::value_methods::is_method(&value, &key) => Ok((LuaValue::Nil, true)),
                 None => fail(format!(
                     "{key} is not a valid member of {}",
                     value.type_name()
@@ -439,19 +493,7 @@ pub(crate) fn register(
             ),
         ],
     )?;
-    let cframe = library(
-        lua,
-        vec![(
-            "new",
-            value(shared, "new", |args| {
-                let position = match operand(args.get(0)) {
-                    Operand::Vector3(position) => position,
-                    _ => [float(args, 0)?, float(args, 1)?, float(args, 2)?],
-                };
-                Ok(Value::CFrame(CFrame::from_position(position)))
-            })?,
-        )],
-    )?;
+    let cframe = crate::value_methods::frame_library(lua, shared)?;
     fn udim(args: &Args, index: usize) -> mlua::Result<UDim> {
         Ok(UDim {
             scale: float(args, index)?,
@@ -487,23 +529,18 @@ pub(crate) fn register(
 
 /// Adds the constants of the value libraries, once the glue has made their tables.
 pub(crate) fn add_constants(lua: &Lua, globals: &Table) -> mlua::Result<()> {
-    let vector3: Table = globals.raw_get("Vector3")?;
-    vector3.raw_set(
-        "zero",
-        lua.create_userdata(ValueData(Value::Vector3([0.0; 3])))?,
-    )?;
-    vector3.raw_set(
-        "one",
-        lua.create_userdata(ValueData(Value::Vector3([1.0; 3])))?,
-    )?;
-    let vector2: Table = globals.raw_get("Vector2")?;
-    vector2.raw_set(
-        "zero",
-        lua.create_userdata(ValueData(Value::Vector2([0.0; 2])))?,
-    )?;
-    vector2.raw_set(
-        "one",
-        lua.create_userdata(ValueData(Value::Vector2([1.0; 2])))?,
-    )?;
-    Ok(())
+    let constant = |library: &str, name: &str, value: Value| {
+        let table: Table = globals.raw_get(library)?;
+        table.raw_set(name, lua.create_userdata(ValueData(value))?)
+    };
+    constant("Vector3", "zero", Value::Vector3([0.0; 3]))?;
+    constant("Vector3", "one", Value::Vector3([1.0; 3]))?;
+    constant("Vector3", "xAxis", Value::Vector3([1.0, 0.0, 0.0]))?;
+    constant("Vector3", "yAxis", Value::Vector3([0.0, 1.0, 0.0]))?;
+    constant("Vector3", "zAxis", Value::Vector3([0.0, 0.0, 1.0]))?;
+    constant("Vector2", "zero", Value::Vector2([0.0; 2]))?;
+    constant("Vector2", "one", Value::Vector2([1.0; 2]))?;
+    constant("Vector2", "xAxis", Value::Vector2([1.0, 0.0]))?;
+    constant("Vector2", "yAxis", Value::Vector2([0.0, 1.0]))?;
+    constant("CFrame", "identity", Value::CFrame(CFrame::IDENTITY))
 }

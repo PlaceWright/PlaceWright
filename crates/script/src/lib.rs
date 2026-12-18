@@ -9,15 +9,22 @@
 //!
 //! The design is in `.claude/docs/core-design.md`, "The Luau binding".
 
+mod animation;
 mod call;
+mod camera;
+mod humanoid;
+mod input;
 mod instance;
 mod require;
 mod runtime;
 mod sandbox;
 mod signal;
 mod task;
+mod value_methods;
 mod values;
 
+pub use camera::CameraView;
+pub use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
 pub use placewright_core::scheduler::StepReport;
 pub use runtime::{Error, Outcome, OutputLevel, OutputSink, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 
