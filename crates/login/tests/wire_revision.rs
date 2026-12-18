@@ -1,0 +1,240 @@
+//! Holds the wire's revision to what crosses: a sample of every message between a
+//! client, a game server and a coordinator, and a ticket, encoded and summed. A
+//! change to any of their layouts changes the sum, and this fails until
+//! `WIRE_REVISION` in `crates/roles/src/build.rs` is raised and the pair below is
+//! updated, so that a build of the new layout has another build id than one of the
+//! old and the two refuse each other with words for the player.
+
+use std::rc::Rc;
+
+use placewright_core::value::{CFrame, UDim, UDim2};
+use placewright_core::Value;
+use placewright_login::{FromCoordinator, GuestKey, ToCoordinator};
+use placewright_replication::{
+    Change, Movement, NetId, RemoteMovement, ToClient, ToServer, TrackReport, WireValue,
+};
+use placewright_roles::build::WIRE_REVISION;
+use placewright_roles::{
+    Challenge, GameId, JoinAnswer, PlaceId, Seat, ServerAddress, ServerId, Ticket, TicketIssuer,
+    UserId, UserRecord,
+};
+use placewright_ticket::TicketSigner;
+use placewright_transport::{encode, Control, Message};
+
+/// The revision and the sum of the samples at that revision.
+const RECORDED: (&str, u32) = ("1", 3_060_815_319);
+
+fn track() -> TrackReport {
+    TrackReport {
+        key: 3,
+        animation: "placewright://animations/idle".to_owned(),
+        playing: true,
+        looped: true,
+        priority: 2,
+        time: 1.5,
+        speed: 1.0,
+        weight: 0.75,
+        target: 1.0,
+        fade_rate: 10.0,
+    }
+}
+
+fn values() -> Vec<WireValue> {
+    let plain = [
+        Value::Nil,
+        Value::Bool(true),
+        Value::Int(-7),
+        Value::Number(2.5),
+        Value::string("text"),
+        Value::Bytes(Rc::from(&[1u8, 2, 3][..])),
+        Value::Vector2([1.0, 2.0]),
+        Value::Vector3([1.0, 2.0, 3.0]),
+        Value::CFrame(CFrame::from_position([4.0, 5.0, 6.0])),
+        Value::Color3([0.1, 0.2, 0.3]),
+        Value::enum_item("Material", 256),
+        Value::UDim(UDim {
+            scale: 0.5,
+            offset: -3,
+        }),
+        Value::UDim2(UDim2 {
+            x: UDim {
+                scale: 1.0,
+                offset: 2,
+            },
+            y: UDim {
+                scale: 0.0,
+                offset: -40,
+            },
+        }),
+        Value::Content(Some(Rc::from("rbxassetid://1"))),
+    ];
+    let mut values: Vec<WireValue> = plain
+        .iter()
+        .map(|value| WireValue::from_value(value, |_| None, None).unwrap())
+        .collect();
+    values.push(WireValue::Instance(Some(NetId(5))));
+    values.push(WireValue::Other {
+        type_name: Rc::from("Faces"),
+        bytes: Rc::from(&[9u8][..]),
+    });
+    values
+}
+
+fn frames() -> Vec<Vec<u8>> {
+    fn frame(message: &impl Message) -> Vec<u8> {
+        encode(message).unwrap()
+    }
+    let mut frames = Vec::new();
+    let cframe = CFrame::from_position([1.0, 2.0, 3.0]);
+    let mut changes = vec![
+        Change::Service {
+            id: NetId(1),
+            class: "Workspace".to_owned(),
+        },
+        Change::Create {
+            id: NetId(2),
+            class: "Part".to_owned(),
+        },
+        Change::Parent {
+            id: NetId(2),
+            parent: NetId(1),
+        },
+        Change::Remove { id: NetId(2) },
+    ];
+    for value in values() {
+        changes.push(Change::Set {
+            id: NetId(2),
+            property: "P".to_owned(),
+            value,
+        });
+    }
+    for message in [
+        ToClient::Changes {
+            changes,
+            last: true,
+        },
+        ToClient::LocalPlayer { player: NetId(7) },
+        ToClient::Correct {
+            correction: 3,
+            root: NetId(8),
+            cframe,
+        },
+        ToClient::Moved(RemoteMovement {
+            sequence: 11,
+            time: 12.25,
+            root: NetId(9),
+            cframe,
+            velocity: [16.0, 0.0, -2.0],
+            rest: true,
+        }),
+        ToClient::States {
+            humanoid: NetId(10),
+            states: vec![1, 2],
+        },
+        ToClient::Animation {
+            animator: NetId(11),
+            tracks: vec![track()],
+        },
+    ] {
+        frames.push(frame(&message));
+    }
+    for message in [
+        ToServer::Join {
+            build_id: "build".to_owned(),
+            ticket: vec![1, 2, 3],
+        },
+        ToServer::Moved(Movement {
+            sequence: 9,
+            correction: 2,
+            root: NetId(3),
+            cframe,
+            velocity: [0.5, -1.0, 16.0],
+            move_direction: [0.0, 0.0, -1.0],
+        }),
+        ToServer::Humanoid {
+            humanoid: NetId(4),
+            states: vec![3],
+            floor_material: 256,
+            jump: true,
+        },
+        ToServer::Animation {
+            animator: NetId(5),
+            tracks: vec![track()],
+        },
+    ] {
+        frames.push(frame(&message));
+    }
+    for message in [
+        Control::Hello {
+            build_id: "build".to_owned(),
+        },
+        Control::Ping { sequence: 1 },
+        Control::Pong { sequence: 1 },
+    ] {
+        frames.push(frame(&message));
+    }
+    let key = GuestKey::from_seed(&[1; 32]);
+    let challenge = Challenge([2; 32]);
+    for message in [
+        ToCoordinator::Challenge {
+            build: "build".to_owned(),
+            game: GameId(1),
+        },
+        ToCoordinator::Join {
+            build: "build".to_owned(),
+            game: GameId(1),
+            place: PlaceId(2),
+            proof: key.prove(GameId(1), &challenge),
+        },
+    ] {
+        frames.push(frame(&message));
+    }
+    for message in [
+        FromCoordinator::Challenge(challenge),
+        FromCoordinator::Joined {
+            answer: JoinAnswer {
+                server: ServerId(3),
+                address: ServerAddress("quic://127.0.0.1:1/sha256:00".to_owned()),
+                ticket: Ticket(vec![4, 5]),
+            },
+            user: UserRecord {
+                user: UserId(6),
+                name: "Guest6".to_owned(),
+                display_name: "Guest6".to_owned(),
+            },
+        },
+        FromCoordinator::Refused {
+            code: 1,
+            message: "no".to_owned(),
+        },
+    ] {
+        frames.push(frame(&message));
+    }
+    let mut signer = TicketSigner::from_seed([3; 32], Box::new(|| 1_000));
+    let ticket = signer.issue(&Seat {
+        game: GameId(1),
+        place: PlaceId(2),
+        server: ServerId(3),
+        user: UserId(4),
+        name: "Ada".to_owned(),
+        display_name: "Ada L".to_owned(),
+    });
+    frames.push(ticket.0);
+    frames
+}
+
+#[test]
+fn the_wire_revision_is_raised_when_the_wire_changes() {
+    let mut sum = crc32fast::Hasher::new();
+    for frame in frames() {
+        sum.update(&(frame.len() as u32).to_le_bytes());
+        sum.update(&frame);
+    }
+    let found = (WIRE_REVISION, sum.finalize());
+    assert_eq!(
+        found, RECORDED,
+        "what crosses between client, server and coordinator has changed. Raise \
+         WIRE_REVISION in crates/roles/src/build.rs by one and set RECORDED here to \
+         the revision and the sum found"
+    );
+}

@@ -1,8 +1,9 @@
-//! The data store in a SQLite file, through `sqlx`.
+//! The data store in a SQLite file, through `sqlx`; the identity role's user records
+//! in another; and a native client's guest key in a file.
 //!
-//! This crate is server-side only: it uses files and threads, and nothing the client
-//! links may depend on it. It touches the disk only at the database file it is given
-//! and the files SQLite keeps beside it.
+//! This crate is native only: it uses files and threads, and the browser client
+//! links none of it. It touches the disk only at the database files and the key file
+//! it is given and the files SQLite keeps beside them.
 //!
 //! Nothing a [`DataStore`] does may wait, and a query does, so each store has a
 //! thread of its own that owns a current-thread `tokio` runtime and the connection.
@@ -23,6 +24,12 @@ use placewright_roles::{
 };
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
+
+mod key;
+mod users;
+
+pub use key::{guest_key, GuestKeyFile, KEY_FILE_NAME};
+pub use users::{SqliteUserRecords, USERS_FILE_NAME};
 
 /// The file name of the data store in a save folder.
 pub const FILE_NAME: &str = "data.sqlite";
@@ -72,6 +79,17 @@ pub fn save_folder(name: impl AsRef<Path>) -> Option<PathBuf> {
     Some(base.join(name))
 }
 
+/// How every file of this crate is opened: made if missing, in WAL mode with full
+/// sync, waiting up to [`BUSY_TIMEOUT`] for another connection's write.
+fn connect_options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Full)
+        .busy_timeout(BUSY_TIMEOUT)
+}
+
 /// A data store kept in one SQLite file.
 ///
 /// It is `Send`, so a game server that runs on a thread of its own can be given
@@ -95,12 +113,7 @@ impl SqliteDataStore {
     /// file that cannot be used is an error here and not in every reply.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DataError> {
         let path = path.as_ref().to_owned();
-        let options = SqliteConnectOptions::new()
-            .filename(&path)
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Full)
-            .busy_timeout(BUSY_TIMEOUT);
+        let options = connect_options(&path);
         let (requests, for_thread) = mpsc::channel();
         let (from_thread, replies) = mpsc::channel();
         let (opened, was_opened) = mpsc::channel();

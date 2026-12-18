@@ -15,3 +15,6 @@ pub const TICKET_EXPIRED: u32 = 5;
 pub const TICKET_ELSEWHERE: u32 = 6;
 /// The ticket has already admitted a connection.
 pub const TICKET_USED: u32 = 7;
+/// The client is from another build than the server, or its join could not be read,
+/// which a client of the same build never sends. The reason says what to do.
+pub const BUILD_MISMATCH: u32 = 8;

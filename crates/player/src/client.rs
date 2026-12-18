@@ -13,11 +13,12 @@ use placewright_character::Follower;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
+use placewright_replication::close;
 use placewright_replication::{
     tracks_differ, Applied, Change, Interpolator, Mirror, Movement, NetId, ToClient, ToServer,
     TrackReport,
 };
-use placewright_roles::Ticket;
+use placewright_roles::{Ticket, BUILD_ID};
 use placewright_script::{OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -163,7 +164,13 @@ impl Client {
     /// arrives with a later [`receive`](Self::receive): the place, and then the local
     /// player; or, for a ticket the server refuses, the connection's close.
     pub fn join(&mut self, ticket: &Ticket) -> Result<(), String> {
+        self.join_as_build(BUILD_ID, ticket)
+    }
+
+    /// As [`join`](Self::join), saying the client is of the build `build_id`.
+    pub(crate) fn join_as_build(&mut self, build_id: &str, ticket: &Ticket) -> Result<(), String> {
         let message = ToServer::Join {
+            build_id: build_id.to_owned(),
             ticket: ticket.0.clone(),
         };
         self.connection
@@ -264,6 +271,10 @@ impl Client {
             self.runtime.deliver();
         }
         match self.connection.state() {
+            // Its reason says it all, in the same words the coordinator uses.
+            ConnectionState::Closed(info) if info.code == close::BUILD_MISMATCH => {
+                Err(info.reason.clone())
+            }
             ConnectionState::Closed(info) if info.code == 0 => {
                 Err("the game server closed the connection".to_owned())
             }
