@@ -114,7 +114,7 @@ PlaceWright's default control, camera and animation code is written as Luau scri
 3. PlaceWright compiles and packages: scripts to Luau bytecode, places to binary snapshots, assets to engine formats.
 4. PlaceWright emits one of the [output modes](#output-modes).
 
-The developer never needs a compiler. The runtime binaries are prebuilt per platform; packaging attaches the game pack to them. **Proposed.**
+The developer never needs a compiler. The runtime binaries are prebuilt per platform and are the same for every game. By default packaging writes a folder holding the runtime, renamed to the game's name, with the game pack beside it under the same name, and a zip of that folder; the runtime is not modified, so one signature on it serves every game. The project file can ask for the pack to be attached into a single exe instead, after which the packager runs the developer's own signing command if one is given, for a developer who wants their own name and icon on the file.
 
 ### What place files alone do not contain
 

@@ -150,7 +150,7 @@ Slices:
 2. **Baking.** Scripts to Luau bytecode, the place to a binary snapshot, assets to engine formats, in the M7 pack layout. **Check:** the runtime plays from the baked pack exactly as from the raw file.
 3. **Default asset replacement.** Each reference to a Roblox default is mapped to our original; anything unresolved is reported. **Check:** the pack holds no Roblox-owned content and the report is empty for the Baseplate.
 4. **Client and server packs.** **Check:** a test confirms the server pack holds no textures or sounds and the client pack holds no server scripts.
-5. **Single-player output.** Attach the pack to the prebuilt runtime. **Check:** one exe plays on a machine with nothing else installed.
+5. **Single-player output.** A folder with the prebuilt runtime under the game's name and the pack beside it, and a zip of it; or, where the project file asks, the pack attached into one exe, found through the exe's headers so that a signature added afterwards does not hide it. **Check:** each form plays on a machine with nothing else installed.
 6. **Client and server outputs.** The client exe with its pack; the server executables for Linux and Windows with the server pack and a config file; the browser client's files; the build id stamped on all of them. **Check:** the outputs connect to each other, and refuse those of another build.
 7. **Host and play output**, on the local network only. **Check:** a friend on the same network joins the single exe from another machine.
 8. **Clean machine run.** **Check:** the exit test below.
@@ -214,7 +214,6 @@ Neither blocks work on M1 to M10.
 
 | Decision | Currently | Needed before |
 |---|---|---|
-| Prebuilt runtimes with the pack attached | Proposed | M8 |
 | Spelling of the name; which lawyer | Open | Legal review |
 | The rungs of the place ladder | Proposed | Version 1 release |
 
