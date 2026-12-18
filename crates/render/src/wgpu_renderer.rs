@@ -17,6 +17,11 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SAMPLES: u32 = 4;
 /// How many studs wide a shadow's edge is at a `ShadowSoftness` of 1.
 const SHADOW_EDGE_PER_SOFTNESS: f32 = 3.75;
+
+/// How many studs towards the light a caster must stand before it shades a point
+/// fully. Nearer casters shade less, which is why a small part resting on a face
+/// hardly shades the face beside it. Fitted to Studio.
+const SHADOW_GAP: f32 = 2.5;
 /// The side of each of the sun's shadow maps, in texels.
 const SHADOW_SIZE: u32 = 2048;
 /// The sky images now bound: their names, the bind group and the sky's light.
@@ -487,10 +492,10 @@ impl WgpuRenderer {
                 buffers: &block_buffers,
             },
             primitive: wgpu::PrimitiveState {
-                // Only the faces turned from the sun are drawn. A face the sun lights
-                // is then never level with what the map holds, so it cannot shade
-                // itself.
-                cull_mode: Some(wgpu::Face::Front),
+                // Only the faces turned to the sun are drawn, so a shadow starts at
+                // the face that casts it. A lit face does not shade itself because
+                // shade fades in over `SHADOW_GAP` studs.
+                cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -717,7 +722,11 @@ const SHARED_SOURCE: [&str; 2] = [
 fn block_source() -> String {
     // How far towards the light a shadow map sees beyond the view, which the shader
     // needs to turn studs into a map's depths.
-    let behind = format!("const SHADOW_BEHIND: f32 = {:?};", shadow::BEHIND);
+    let behind = format!(
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};",
+        shadow::BEHIND,
+        SHADOW_GAP
+    );
     [
         SHARED_SOURCE[0],
         &behind,

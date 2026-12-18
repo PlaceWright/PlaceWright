@@ -165,7 +165,7 @@ The four tiers:
 | **Client** | Renders, takes input, runs client scripts |
 | **Game server** | Runs one instance of one place; authoritative for everything a client does not own (see [character ownership](#character-ownership)) |
 | **Coordinator** | Login, the registry of running servers, placement, routing of joins and teleports |
-| **Launcher** | Starts and stops game servers when the coordinator asks |
+| **Launcher** | Manages the game servers on its own machine: starts and stops them when the coordinator asks, keeps track of each one it runs, notices when one exits or stops answering, and reports that to the coordinator |
 | **Data store** | Everything that must outlive a game server |
 | **Identity** | Turns a login into a stable user id |
 

@@ -140,15 +140,21 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
 
     // What shades a point shades it fully only from `SHADOW_GAP` studs towards the
     // light, and less the nearer it is, as in Studio, where a small part resting on a
-    // face hardly shades the face beside it.
-    var shade = 0.0;
+    // face hardly shades the face beside it. So the taps ask in turn whether something
+    // stands a sixth, a half and five sixths of that gap in front.
+    var lit = 0.0;
     for (var tap = 0; tap < SHADOW_TAPS; tap++) {
         let off = disc_tap(tap, SHADOW_TAPS) * reach;
-        let cell = clamp(vec2<i32>(uv * side + off), vec2<i32>(0), vec2<i32>(i32(side) - 1));
-        let found = textureLoad(shadow_map, cell, index, 0);
-        shade += clamp((depth - found) * studs_deep / SHADOW_GAP, 0.0, 1.0);
+        let gap = SHADOW_GAP * (f32(tap % 3) + 0.5) / 3.0;
+        lit += textureSampleCompareLevel(
+            shadow_map,
+            shadow_sampler,
+            uv + off / side,
+            index,
+            depth - gap / studs_deep,
+        );
     }
-    let share = 1.0 - shade / f32(SHADOW_TAPS);
+    let share = lit / f32(SHADOW_TAPS);
     // Shadows fade out over the last tenth of their reach.
     let fade = clamp((ahead / globals.shadow_reach.z - 0.9) * 10.0, 0.0, 1.0);
     return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
@@ -161,9 +167,8 @@ const SHADE_KEEPS: vec3<f32> = vec3<f32>(1.13, 1.09, 1.05);
 const SHADE_MIRRORS: f32 = 0.5;
 
 // How far towards the light, in studs, what shades a point must be to shade it fully.
-const SHADOW_GAP: f32 = 0.7;
 // How many taps a shadow lookup takes.
-const SHADOW_TAPS: i32 = 32;
+const SHADOW_TAPS: i32 = 48;
 
 // How high plastic's grain stands at a point, in studs along the block's axes: small
 // bumps with smaller ones on them.
