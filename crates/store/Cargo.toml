@@ -13,6 +13,9 @@ sqlx.workspace = true
 tokio.workspace = true
 getrandom.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 placewright-login.workspace = true
 placewright-roles = { workspace = true, features = ["conformance"] }
