@@ -5,59 +5,43 @@
 //! it and its dates are not checked, and the handshake's signature still proves the
 //! server holds the certificate's key. Nothing is trusted without a hash.
 //!
-//! The certificate is an ECDSA P-256 key valid for [`CERTIFICATE_DAYS`] days, which is
-//! what a browser asks of a certificate it is given by hash, so the same one can serve
-//! WebTransport.
+//! The certificate is an ECDSA P-256 key valid for [`CERTIFICATE_LIFETIME`], which is
+//! what a browser asks of a certificate it is given by hash, so the same one serves
+//! WebTransport. A listener makes a new one every [`CERTIFICATE_RENEWAL`].
 
-use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
+
+pub use placewright_transport::address::CertificateHash;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 
-/// How long a certificate made at startup is valid. A browser accepts a certificate by
-/// hash only if it is valid for less than 14 days.
-pub const CERTIFICATE_DAYS: i64 = 10;
+/// How long a server's certificate is valid. A browser accepts a certificate by hash
+/// only if it is valid for at most 14 days.
+pub const CERTIFICATE_LIFETIME: Duration = Duration::from_secs(10 * 24 * 60 * 60);
 
-/// The SHA-256 hash of a certificate, as DER.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CertificateHash(pub [u8; 32]);
+/// How long a listener presents a certificate before it makes a new one: well inside
+/// [`CERTIFICATE_LIFETIME`], so the one presented is never near its end.
+pub const CERTIFICATE_RENEWAL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-impl CertificateHash {
-    /// The hash of a certificate's bytes.
-    pub fn of(der: &[u8]) -> CertificateHash {
-        let digest = ring::digest::digest(&ring::digest::SHA256, der);
-        let mut hash = [0; 32];
-        hash.copy_from_slice(digest.as_ref());
-        CertificateHash(hash)
-    }
+/// How far before now a certificate's validity starts, for clocks a little behind.
+const BACKDATED: Duration = Duration::from_secs(60 * 60);
 
-    /// Reads 64 hexadecimal digits, in either case.
-    pub fn from_hex(text: &str) -> Option<CertificateHash> {
-        if text.len() != 64 || !text.is_ascii() {
-            return None;
-        }
-        let mut hash = [0; 32];
-        for (byte, pair) in hash.iter_mut().zip(text.as_bytes().chunks(2)) {
-            let pair = std::str::from_utf8(pair).ok()?;
-            *byte = u8::from_str_radix(pair, 16).ok()?;
-        }
-        Some(CertificateHash(hash))
-    }
-}
+// A browser refuses a certificate valid for longer than 14 days in all.
+const _: () = assert!(
+    CERTIFICATE_LIFETIME.as_secs() + BACKDATED.as_secs() <= 14 * 24 * 60 * 60
+        && CERTIFICATE_RENEWAL.as_secs() < CERTIFICATE_LIFETIME.as_secs()
+);
 
-impl fmt::Display for CertificateHash {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
-    }
-}
-
-impl fmt::Debug for CertificateHash {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "CertificateHash({self})")
-    }
+/// The hash of a certificate's bytes.
+pub fn hash_of(der: &[u8]) -> CertificateHash {
+    let digest = ring::digest::digest(&ring::digest::SHA256, der);
+    let mut hash = [0; 32];
+    hash.copy_from_slice(digest.as_ref());
+    CertificateHash(hash)
 }
 
 /// A server's certificate and its private key.
@@ -68,13 +52,21 @@ pub struct ServerIdentity {
 
 impl ServerIdentity {
     /// Makes a self-signed certificate, valid from an hour ago (for clocks a little
-    /// behind) for [`CERTIFICATE_DAYS`] days.
+    /// behind) for [`CERTIFICATE_LIFETIME`].
     pub fn generate() -> Result<ServerIdentity, String> {
+        ServerIdentity::generate_for(CERTIFICATE_LIFETIME)
+    }
+
+    /// Makes a self-signed certificate valid from an hour ago until `lifetime` from
+    /// now. Tests make short ones.
+    pub fn generate_for(lifetime: Duration) -> Result<ServerIdentity, String> {
         let names = vec!["localhost".to_owned()];
         let mut params = rcgen::CertificateParams::new(names).map_err(|e| e.to_string())?;
         let now = time::OffsetDateTime::now_utc();
-        params.not_before = now - time::Duration::hours(1);
-        params.not_after = now + time::Duration::days(CERTIFICATE_DAYS);
+        let lifetime = time::Duration::try_from(lifetime).map_err(|e| e.to_string())?;
+        let backdated = time::Duration::try_from(BACKDATED).map_err(|e| e.to_string())?;
+        params.not_before = now - backdated;
+        params.not_after = now + lifetime;
         let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
             .map_err(|e| e.to_string())?;
         let certificate = params.self_signed(&key).map_err(|e| e.to_string())?;
@@ -86,7 +78,7 @@ impl ServerIdentity {
 
     /// The certificate's hash, which a client's address carries.
     pub fn hash(&self) -> CertificateHash {
-        CertificateHash::of(&self.certificate)
+        hash_of(&self.certificate)
     }
 
     pub(crate) fn certificate(&self) -> CertificateDer<'static> {
@@ -126,7 +118,7 @@ impl ServerCertVerifier for PinnedCertificate {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        if CertificateHash::of(end_entity) == self.hash {
+        if hash_of(end_entity) == self.hash {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::InvalidCertificate(

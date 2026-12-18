@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PlaceWright browser client check</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<!-- The browser client's own page, told to join through the coordinator that served it.
+     It takes its images from the pack beside it, its default. -->
+<iframe id="game" src="index.html?join" width="960" height="540"></iframe>
+<script type="module">
+  // Watches the page's `window.placewright` until the client has joined, has every
+  // image its picture names and has had time to show its character, then reads the
+  // canvas and has the client leave. Writes `CHECK` lines, the screenshot as
+  // `CHECK-SHOT <n> <base64>` lines, and a last `CHECK-DONE <json>`, which the test
+  // reads from Chrome's log.
+  const say = (text) => console.log(`CHECK ${text}`);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const frame = document.getElementById("game");
+  const result = { ok: false };
+  const waitFor = async (what, done, ms) => {
+    const began = performance.now();
+    for (;;) {
+      const status = frame.contentWindow?.placewright;
+      if (status?.error) throw new Error(`the client failed: ${status.error}`);
+      if (status && done(status)) return status;
+      if (performance.now() - began > ms) {
+        throw new Error(`gave up waiting for ${what}: ${JSON.stringify(status)}`);
+      }
+      await sleep(50);
+    }
+  };
+  try {
+    let status = await waitFor("the join", (s) => s.joined && s.replicated > 0, 45_000);
+    say(`joined with ${status.replicated} instances replicated, drawn with ${status.renderer}`);
+    const joinedAt = status.frames;
+    // The character is added and the camera script follows it; the images come.
+    status = await waitFor(
+      "the images",
+      (s) => s.frames >= joinedAt + 120 && s.images > 0 && s.imagesPending === 0,
+      30_000,
+    );
+    say(`${status.images} images came from the pack`);
+    result.replicated = status.replicated;
+    result.images = status.images;
+
+    status.snapshot = "wanted";
+    await waitFor("the snapshot", (s) => typeof s.snapshot === "string" && s.snapshot !== "wanted", 5_000);
+    const shot = status.snapshot;
+    const image = new Image();
+    image.src = shot;
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.width, image.height);
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    const colours = new Set();
+    for (let at = 0; at < pixels.length; at += 4 * 7) {
+      colours.add(((pixels[at] >> 4) << 8) | ((pixels[at + 1] >> 4) << 4) | (pixels[at + 2] >> 4));
+    }
+    const pixel = (x, y) => Array.from(pixels.subarray((y * image.width + x) * 4, (y * image.width + x) * 4 + 3));
+    const picture = {
+      width: image.width,
+      height: image.height,
+      colours: colours.size,
+      top: pixel(image.width >> 1, 4),
+      middle: pixel(image.width >> 1, image.height >> 1),
+      bottom: pixel(image.width >> 1, image.height - 4),
+    };
+    say(`the picture: ${JSON.stringify(picture)}`);
+    result.picture = picture;
+    const base64 = shot.slice(shot.indexOf(",") + 1);
+    for (let at = 0, n = 0; at < base64.length; at += 8192, n++) {
+      console.log(`CHECK-SHOT ${n} ${base64.slice(at, at + 8192)}`);
+    }
+    if (picture.colours < 50) throw new Error("the picture is nearly one colour");
+
+    status.leave();
+    // The page's frames go on after the leave, while the close reaches the server.
+    await sleep(1500);
+    if (status.error) throw new Error(`the client failed after leaving: ${status.error}`);
+    say("left");
+    result.ok = true;
+  } catch (error) {
+    say(`failed: ${error?.message ?? error}`);
+    result.error = String(error?.message ?? error);
+  }
+  console.log(`CHECK-DONE ${JSON.stringify(result)}`);
+</script>
+</body>
+</html>

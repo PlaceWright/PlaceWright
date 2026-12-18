@@ -52,6 +52,7 @@ pub struct Options {
     server_host: Option<String>,
     save: Option<String>,
     server_scripts: Vec<String>,
+    web_root: Option<String>,
 }
 
 /// Turns the `run` command's arguments into options.
@@ -71,6 +72,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut server_host = None;
     let mut save = None;
     let mut server_scripts = Vec::new();
+    let mut web_root = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |what: &str| {
@@ -98,6 +100,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--server-host" => server_host = Some(value("a host")?),
             "--save" => save = Some(value("a folder")?),
             "--server-script" => server_scripts.push(value("a file")?),
+            "--web-root" => web_root = Some(value("a folder")?),
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
             path if place.is_none() => place = Some(path.to_owned()),
             extra => return Err(format!("unexpected argument `{extra}`")),
@@ -132,6 +135,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         server_host,
         save,
         server_scripts,
+        web_root,
     })
 }
 
@@ -248,13 +252,18 @@ pub fn run(options: &Options) -> Result<(), String> {
     let records = SqliteUserRecords::open_in(&save_records)?;
     let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
 
+    let web_root = match &options.web_root {
+        Some(folder) if Path::new(folder).is_dir() => Some(PathBuf::from(folder)),
+        Some(folder) => return Err(format!("`--web-root` needs a folder, not `{folder}`")),
+        None => None,
+    };
     let listener = std::net::TcpListener::bind(listen)
         .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
     let bound = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
     let (ask, asks) = mpsc::channel();
-    let mut face = Face::start(listener, tls.clone(), ask)?;
+    let mut face = Face::start(listener, tls.clone(), ask, web_root.clone())?;
     let scheme = if tls.is_some() { "https" } else { "http" };
     let url = format!("{scheme}://{bound}");
     // The one line on standard output: where the coordinator is.
@@ -263,6 +272,12 @@ pub fn run(options: &Options) -> Result<(), String> {
         "placewright-server: coordinator at {url}, for `{}`",
         options.place
     );
+    if let Some(root) = &web_root {
+        eprintln!(
+            "placewright-server: the browser client's files are served from `{}`",
+            root.display()
+        );
+    }
 
     while !stop.asked() {
         match asks.recv_timeout(POLL_EVERY) {

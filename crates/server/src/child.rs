@@ -4,7 +4,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use placewright_roles::{RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
@@ -35,7 +35,9 @@ pub struct ChildSetup {
 /// A game server running as a child process.
 pub struct ChildServer {
     server: ServerId,
-    address: ServerAddress,
+    /// Where clients reach it now: the reader of its output changes it when the
+    /// server says it has moved.
+    address: Arc<Mutex<ServerAddress>>,
     child: Child,
     input: Option<ChildStdin>,
     /// How it ended, once it has been seen to.
@@ -105,26 +107,30 @@ pub fn start(
         .ok_or_else(|| Attempt::Failed("the server has no output to read".to_owned()))?;
     let (said_address, address) = mpsc::channel();
     let server = spec.server;
+    let current = Arc::new(Mutex::new(ServerAddress(String::new())));
+    let heard = Heard {
+        first: said_address,
+        current: current.clone(),
+        notices,
+        server,
+    };
     std::thread::Builder::new()
         .name(format!("game server {server} output"))
-        .spawn(move || read(output, said_address, notices, server))
+        .spawn(move || read(output, heard))
         .map_err(|error| {
             Attempt::Failed(format!("cannot start a thread to read the server: {error}"))
         })?;
 
     let mut running = ChildServer {
         server,
-        address: ServerAddress(String::new()),
+        address: current,
         child,
         input,
         ended: None,
     };
     let started = Instant::now();
     let taken = match address.recv_timeout(START_TIMEOUT) {
-        Ok(Ok(address)) => {
-            running.address = ServerAddress(address);
-            None
-        }
+        Ok(Ok(())) => None,
         Ok(Err(taken)) => Some(taken),
         Err(mpsc::RecvTimeoutError::Disconnected) => None,
         Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -135,7 +141,7 @@ pub fn start(
             )));
         }
     };
-    if running.address.0.is_empty() {
+    if running.address().0.is_empty() {
         // It could not listen, or its output ended: it has exited, or is about to.
         drop(running.input.take());
         let why = match running.child.wait() {
@@ -153,32 +159,53 @@ pub fn start(
     eprintln!(
         "placewright-server: started game server {server} (process {}) at `{}`",
         running.child.id(),
-        running.address
+        running.address()
     );
     Ok(running)
 }
 
-/// Reads what a server says until its output ends.
-fn read(
-    output: std::process::ChildStdout,
-    said_address: mpsc::Sender<Result<String, String>>,
+/// Locks a mutex, ignoring poisoning: each critical section is one assignment.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Where what a server says goes.
+struct Heard {
+    /// Told when it first says where it is, which `start` waits for, or that the
+    /// address it was given is taken.
+    first: mpsc::Sender<Result<(), String>>,
+    /// Its address now, changed by each later one.
+    current: Arc<Mutex<ServerAddress>>,
     notices: mpsc::Sender<ServerNotice>,
     server: ServerId,
-) {
+}
+
+/// Reads what a server says until its output ends.
+fn read(output: std::process::ChildStdout, heard: Heard) {
+    let server = heard.server;
+    let mut addressed = false;
     for line in BufReader::new(output).lines() {
         let Ok(line) = line else {
             return;
         };
         match control::parse(&line) {
+            Some(Said::Address(address)) if !addressed => {
+                addressed = true;
+                *lock(&heard.current) = ServerAddress(address);
+                let _ = heard.first.send(Ok(()));
+            }
             Some(Said::Address(address)) => {
-                let _ = said_address.send(Ok(address));
+                eprintln!("placewright-server: game server {server} is now at `{address}`");
+                *lock(&heard.current) = ServerAddress(address);
             }
             Some(Said::Taken(address)) => {
-                let _ = said_address.send(Err(address));
+                let _ = heard.first.send(Err(address));
             }
             Some(Said::Notice(notice)) => {
                 // A coordinator that is gone has nobody left to tell.
-                let _ = notices.send(notice);
+                let _ = heard.notices.send(notice);
             }
             None => eprintln!("warning: game server {server} said something unknown: {line:?}"),
         }
@@ -187,7 +214,7 @@ fn read(
 
 impl RunningServer for ChildServer {
     fn address(&self) -> ServerAddress {
-        self.address.clone()
+        lock(&self.address).clone()
     }
 
     fn stop(&mut self) {

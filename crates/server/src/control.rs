@@ -3,7 +3,8 @@
 //!
 //! The child writes, on standard output and nothing else there:
 //!
-//! - `address <address>` once, when it listens: where clients reach it.
+//! - `address <address>` when it listens: where clients reach it. It says it again
+//!   whenever that changes, as a QUIC server's does with each new certificate.
 //! - `taken <address>` in its place, when another program holds the address it was
 //!   told to listen on; it then exits, and its launcher may try another port.
 //! - `left <game> <server> <user>` when a user's connection has closed, the

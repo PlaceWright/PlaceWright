@@ -54,17 +54,23 @@ pub struct PackScene {
     complete: bool,
 }
 
+/// A loader of the client pack at `url`, a folder or a `.pwpack` file, over the page's
+/// `fetch`.
+pub fn loader(url: &str) -> Loader {
+    let location = if url.ends_with(".pwpack") {
+        Location::Bundle(url.to_owned())
+    } else {
+        Location::Folder(url.trim_end_matches('/').to_owned())
+    };
+    Loader::new(Box::new(PageFetch), location)
+        .expect_build(BUILD_ID)
+        .expect_side(Side::Client)
+}
+
 impl PackScene {
     /// Starts fetching from the client pack at `url`, a folder or a `.pwpack` file.
     pub fn open(url: &str) -> PackScene {
-        let location = if url.ends_with(".pwpack") {
-            Location::Bundle(url.to_owned())
-        } else {
-            Location::Folder(url.trim_end_matches('/').to_owned())
-        };
-        let mut loader = Loader::new(Box::new(PageFetch), location)
-            .expect_build(BUILD_ID)
-            .expect_side(Side::Client);
+        let mut loader = loader(url);
         loader.request(PLACE_VIEW);
         loader.request(bundled::DEFAULT_RIG);
         PackScene {

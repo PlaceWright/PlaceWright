@@ -22,6 +22,7 @@ fn quick() -> QuicConfig {
         keep_alive_interval: Duration::from_millis(150),
         connect_timeout: Duration::from_millis(800),
         close_linger: Duration::from_millis(300),
+        ..QuicConfig::default()
     }
 }
 

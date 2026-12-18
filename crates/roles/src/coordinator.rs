@@ -308,6 +308,17 @@ impl Coordinator for InProcessCoordinator {
                 Ok(reports) => reports.iter().for_each(|report| self.report(report)),
                 Err(Unreachable) => self.registry.retain(|entry| entry.launcher != index),
             }
+            // A server that has moved is given out where it is now.
+            let statuses = self.launchers[index].servers();
+            for entry in self.registry.iter_mut().filter(|e| e.launcher == index) {
+                let record = &mut entry.record;
+                let now = statuses
+                    .iter()
+                    .find(|status| status.game == record.game && status.server == record.server);
+                if let Some(status) = now {
+                    record.address.clone_from(&status.address);
+                }
+            }
         }
         self.hear();
     }
@@ -370,6 +381,17 @@ mod tests {
         assert_eq!(servers.len(), 2);
         assert_eq!(servers[0].players, [UserId(1), UserId(2)]);
         assert_eq!(servers[1].players, [UserId(3)]);
+    }
+
+    #[test]
+    fn a_server_that_moves_is_given_out_where_it_is_now() {
+        let (mut coordinator, started) = coordinator(2);
+        let first = join(&mut coordinator, 1);
+        started.move_to(first.server, "fake:moved");
+        let second = join(&mut coordinator, 2);
+        assert_eq!(second.server, first.server);
+        assert_eq!(second.address, ServerAddress("fake:moved".to_owned()));
+        assert_eq!(coordinator.servers(GAME)[0].address, second.address);
     }
 
     #[test]

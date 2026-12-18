@@ -40,13 +40,21 @@ A client checks that the coordinator's certificate holds exactly that key, whate
 | What | Protocol | Port |
 |---|---|---|
 | The coordinator's API | TCP, HTTPS (TLS 1.3) | The `--listen` port, fixed by the host |
-| Each game server | UDP, QUIC | One port of the `--server-ports` range; without the flag, one the system chooses |
+| Each game server | UDP, QUIC for native clients and WebTransport (HTTP/3) for browsers, on the same port | One port of the `--server-ports` range; without the flag, one the system chooses |
 
 A player's machine needs only to reach out; nothing comes in to it. The server machine must let in TCP to the coordinator's port and UDP to the whole `--server-ports` range. With `--listen 0.0.0.0:<coordinator port> --server-ports <first port>-<last port>`, open TCP `<coordinator port>` and UDP `<first port>` to `<last port>`, and forward the same on a router in front.
 
 **Sizing.** Each running game server holds one port of the range, and takes up to `--max-players` players, so the range holds as many game servers as may run at once: a range of 20 ports with 50 players to a server serves up to 1000 players. A new server is given the lowest free port; a server's port is free again the moment it exits. A join that needs a new server when every port is in use is refused with `the game is full for now: try again in a moment`, and the coordinator goes on; the next join after a server exits is answered. A port another program holds is skipped, with a warning in the log, and tried only after the others for a minute.
 
 QUIC needs a path that carries UDP packets of 1200 bytes, and a game datagram is at most 1100, so a path whose MTU is smaller than the usual 1500 still carries everything (a WSL2 network's 1360 does).
+
+## Browser players
+
+A browser player loads the browser client's page and joins through the same coordinator and the same game server ports as a native client; nothing else needs opening.
+
+- **The page.** `--web-root <folder>` makes the coordinator serve the browser client's files beside its API, so the page and the API share one origin: the folder `scripts/build-web.sh` writes, `<target>/web`. Players open `https://<host>:<coordinator port>/?join`. The client pack goes in that folder as `pack`, where the page looks for images by default; `?pack=<url>` names another. A browser loads it only from a secure origin: over HTTPS with a certificate from a public authority for the host name players use, given with `--certificate` and `--private-key`, since the game key's own certificate is trusted only by native clients; or, for development on one machine, over `--plain-http` at `http://localhost:<port>/` or `http://127.0.0.1:<port>/`.
+- **The game servers.** A browser reaches a game server at the same address a native client does, over WebTransport, and trusts it by the certificate hash in that address. Its certificate lives 10 days and is renewed every 7; the coordinator always hands out the current address, and players already in a game keep their connection.
+- **UDP.** WebTransport runs over UDP. A network that lets no UDP out leaves a browser player unable to join, as it does a native one.
 
 ## Running the server under WSL2
 

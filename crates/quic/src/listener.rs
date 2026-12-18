@@ -1,42 +1,56 @@
-//! A game server's end of QUIC.
+//! A game server's end of QUIC, which takes browsers over WebTransport on the same
+//! port.
 
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use placewright_transport::close::{HANDSHAKE_FAILED, PROTOCOL};
-use placewright_transport::{Connection, ConnectionState, ListenError, Listener};
+use placewright_transport::stream::PREAMBLE;
+use placewright_transport::{Connection, ConnectionState, ListenError, Listener, QuicAddress};
 use quinn::VarInt;
 use tokio::sync::{mpsc as async_mpsc, oneshot};
 use tokio::task::JoinSet;
 
-use crate::address::QuicAddress;
 use crate::certificate::{provider, CertificateHash, ServerIdentity};
-use crate::connection::{run, transport, Command, QuicConnection, Shared, SharedRef, PREAMBLE};
-use crate::driver::Driver;
-use crate::{QuicConfig, ALPN};
+use crate::connection::{run, transport, Command, Link, QuicConnection, RecvHalf, SendHalf};
+use crate::connection::{Shared, SharedRef};
+use crate::driver::{lock, Driver};
+use crate::{webtransport, QuicConfig, ALPN, WEBTRANSPORT_ALPN};
 
 /// A connection whose handshake is done and whose stream has arrived, waiting for
 /// [`QuicListener::accept_quic`].
-struct Accepted {
+pub(crate) struct Accepted {
     shared: SharedRef,
     commands: async_mpsc::UnboundedSender<Command>,
     remote: String,
 }
 
+/// The certificate a listener presents now, and who wants to hear of the next.
+struct Presented {
+    hash: CertificateHash,
+    watchers: Vec<Sender<CertificateHash>>,
+}
+
 /// A game server's end of QUIC: one `quinn` endpoint on one UDP port.
 ///
-/// The endpoint is ours, made from the socket, so the same port can later serve
-/// browsers over WebTransport: they offer the protocol name `h3` where a native client
-/// offers [`ALPN`].
+/// The endpoint is ours, made from the socket, and serves native clients and browsers
+/// alike: a browser offers the protocol name `h3` where a native client offers
+/// [`ALPN`], and its WebTransport session is handed out as a connection like any
+/// other.
+///
+/// The listener presents a new certificate every
+/// [`QuicConfig::certificate_renewal`]; connections already open keep theirs. Its
+/// address changes with it, and [`QuicListener::renewals`] says when.
 ///
 /// Dropping the listener stops it taking connections and closes those it has not
 /// accepted; connections it has accepted carry on, and the port is freed when the last
 /// of them is dropped.
 pub struct QuicListener {
+    /// The address as of the last [`QuicListener::accept_quic`].
     address: String,
     local: SocketAddr,
-    hash: CertificateHash,
+    presented: Arc<Mutex<Presented>>,
     arrived: Receiver<Accepted>,
     /// Dropped to say the listener is gone.
     _listening: oneshot::Sender<()>,
@@ -45,7 +59,8 @@ pub struct QuicListener {
 
 impl QuicListener {
     /// Listens on a local socket address, such as `127.0.0.1:0` for a port the system
-    /// chooses, with the given certificate. This waits for the endpoint to be ready.
+    /// chooses, with the given certificate first. This waits for the endpoint to be
+    /// ready.
     pub fn bind(
         local: &str,
         identity: &ServerIdentity,
@@ -63,13 +78,23 @@ impl QuicListener {
             .local_addr()
             .map_err(|error| ListenError::Failed(format!("cannot listen on {local}: {error}")))?;
         let server = server_config(identity, &config).map_err(ListenError::Failed)?;
+        let presented = Arc::new(Mutex::new(Presented {
+            hash: identity.hash(),
+            watchers: Vec::new(),
+        }));
 
         let (ready, is_ready) = mpsc::channel();
         let (arrive, arrived) = mpsc::channel();
         let (listening, listener_gone) = oneshot::channel();
         let failed = ready.clone();
+        let serving = Serving {
+            config,
+            ready,
+            arrive,
+            presented: presented.clone(),
+        };
         let driver = Driver::start(
-            move |gone| serve(socket, server, config, ready, arrive, listener_gone, gone),
+            move |gone| serve(socket, server, serving, listener_gone, gone),
             move |why| {
                 let _ = failed.send(Err(why));
             },
@@ -80,20 +105,16 @@ impl QuicListener {
             Err(_) => return Err(ListenError::Failed("the network thread stopped".to_owned())),
         }
 
-        let hash = identity.hash();
-        let address = QuicAddress {
-            host: local.ip().to_string(),
-            port: local.port(),
-            certificate: hash,
-        };
-        Ok(QuicListener {
-            address: address.to_string(),
+        let mut listener = QuicListener {
+            address: String::new(),
             local,
-            hash,
+            presented,
             arrived,
             _listening: listening,
             driver: Arc::new(driver),
-        })
+        };
+        listener.address = listener.address_for(&local.ip().to_string());
+        Ok(listener)
     }
 
     /// The socket address the listener is bound to, with the port the system chose.
@@ -101,24 +122,37 @@ impl QuicListener {
         self.local
     }
 
-    /// The hash of the certificate the listener presents.
+    /// The hash of the certificate the listener presents now.
     pub fn certificate_hash(&self) -> CertificateHash {
-        self.hash
+        lock(&self.presented).hash
     }
 
     /// The address a client elsewhere connects to, reaching this listener's port by
     /// `host`: a listener bound to every interface cannot name the one a client sees.
+    /// It carries the certificate presented now.
     pub fn address_for(&self, host: &str) -> String {
         QuicAddress {
             host: host.to_owned(),
             port: self.local.port(),
-            certificate: self.hash,
+            certificate: self.certificate_hash(),
         }
         .to_string()
     }
 
+    /// A channel that is told the hash of each certificate the listener presents from
+    /// now on, as it starts presenting it.
+    pub fn renewals(&self) -> Receiver<CertificateHash> {
+        let (tell, told) = mpsc::channel();
+        lock(&self.presented).watchers.push(tell);
+        told
+    }
+
     /// Takes the next connection, as the concrete type.
     pub fn accept_quic(&mut self) -> Option<QuicConnection> {
+        let address = self.address_for(&self.local.ip().to_string());
+        if address != self.address {
+            self.address = address;
+        }
         let accepted = self.arrived.try_recv().ok()?;
         Some(QuicConnection::new(
             accepted.shared,
@@ -130,7 +164,8 @@ impl QuicListener {
 }
 
 impl Listener for QuicListener {
-    /// The address of the bound socket and the certificate's hash.
+    /// The address of the bound socket and the certificate's hash, as of the last
+    /// accept.
     fn address(&self) -> &str {
         &self.address
     }
@@ -151,25 +186,41 @@ fn server_config(
         .with_no_client_auth()
         .with_single_cert(vec![identity.certificate()], identity.key())
         .map_err(|e| format!("the certificate cannot be used: {e}"))?;
-    tls.alpn_protocols = vec![ALPN.to_vec()];
+    tls.alpn_protocols = vec![ALPN.to_vec(), WEBTRANSPORT_ALPN.to_vec()];
     let crypto =
         quinn::crypto::rustls::QuicServerConfig::try_from(tls).map_err(|e| e.to_string())?;
     let mut server = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-    server.transport_config(transport(config, 1));
+    // Before the protocol is known, room for a browser's: its session's request
+    // stream and ours, and HTTP/3's control stream and the two of its header
+    // compression. A native client is given the same and uses one.
+    server.transport_config(transport(config, 2, 3));
     Ok(server)
 }
 
-/// The listener's thread: makes the endpoint, takes connections until the listener is
-/// dropped, and runs every connection until the last handle is dropped.
-async fn serve(
-    socket: UdpSocket,
-    server: quinn::ServerConfig,
+/// What the listener's thread is given.
+struct Serving {
     config: QuicConfig,
     ready: Sender<Result<(), String>>,
     arrive: Sender<Accepted>,
+    presented: Arc<Mutex<Presented>>,
+}
+
+/// The listener's thread: makes the endpoint, takes connections until the listener is
+/// dropped, renews the certificate while it does, and runs every connection until the
+/// last handle is dropped.
+async fn serve(
+    socket: UdpSocket,
+    server: quinn::ServerConfig,
+    serving: Serving,
     mut listener_gone: oneshot::Receiver<()>,
     mut gone: oneshot::Receiver<()>,
 ) {
+    let Serving {
+        config,
+        ready,
+        arrive,
+        presented,
+    } = serving;
     let endpoint = match quinn::Endpoint::new(
         quinn::EndpointConfig::default(),
         Some(server),
@@ -184,6 +235,8 @@ async fn serve(
     };
     let _ = ready.send(Ok(()));
 
+    let renewal = config.certificate_renewal;
+    let mut renew = tokio::time::interval_at(tokio::time::Instant::now() + renewal, renewal);
     let mut connections = JoinSet::new();
     let mut accepting = true;
     loop {
@@ -194,6 +247,7 @@ async fn serve(
                 }
                 None => accepting = false,
             },
+            _ = renew.tick(), if accepting => renew_certificate(&endpoint, &config, &presented),
             _ = &mut listener_gone, if accepting => {
                 accepting = false;
                 endpoint.set_server_config(None);
@@ -210,20 +264,60 @@ async fn serve(
     let _ = tokio::time::timeout(config.close_linger, endpoint.wait_idle()).await;
 }
 
-/// Completes one incoming connection, waits for its stream, hands it to the listener
-/// and runs it.
+/// Makes a new certificate and presents it to every connection from now on. One that
+/// cannot be made leaves the old in place, and says so.
+fn renew_certificate(
+    endpoint: &quinn::Endpoint,
+    config: &QuicConfig,
+    presented: &Mutex<Presented>,
+) {
+    let renewed = ServerIdentity::generate_for(config.certificate_lifetime).and_then(|identity| {
+        let server = server_config(&identity, config)?;
+        Ok((identity.hash(), server))
+    });
+    match renewed {
+        Ok((hash, server)) => {
+            endpoint.set_server_config(Some(server));
+            let mut presented = lock(presented);
+            presented.hash = hash;
+            presented
+                .watchers
+                .retain(|watcher| watcher.send(hash).is_ok());
+        }
+        Err(why) => eprintln!("warning: the game server's certificate was not renewed: {why}"),
+    }
+}
+
+/// Completes one incoming connection by the protocol it offers, waits for its stream,
+/// hands it to the listener and runs it.
 async fn handshake(incoming: quinn::Incoming, arrive: Sender<Accepted>, config: QuicConfig) {
-    let Ok(Ok(connection)) = tokio::time::timeout(config.connect_timeout, incoming).await else {
+    let Ok(mut connecting) = incoming.accept() else {
         return;
     };
-    let protocol = connection
-        .handshake_data()
+    let protocol = tokio::time::timeout(config.connect_timeout, connecting.handshake_data())
+        .await
+        .ok()
+        .and_then(Result::ok)
         .and_then(|data| data.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
         .and_then(|data| data.protocol);
-    if protocol.as_deref() != Some(ALPN) {
-        let why = b"this server speaks another protocol";
-        return connection.close(VarInt::from_u32(HANDSHAKE_FAILED), why);
+    match protocol.as_deref() {
+        Some(ALPN) => {}
+        Some(WEBTRANSPORT_ALPN) => {
+            return webtransport::accept(connecting, arrive, config).await;
+        }
+        _ => {
+            if let Ok(Ok(connection)) =
+                tokio::time::timeout(config.connect_timeout, connecting).await
+            {
+                let why = b"this server speaks another protocol";
+                connection.close(VarInt::from_u32(HANDSHAKE_FAILED), why);
+            }
+            return;
+        }
     }
+    let Ok(Ok(connection)) = tokio::time::timeout(config.connect_timeout, connecting).await else {
+        return;
+    };
 
     let stream = async {
         let (send, mut recv) = connection.accept_bi().await.ok()?;
@@ -235,16 +329,36 @@ async fn handshake(incoming: quinn::Incoming, arrive: Sender<Accepted>, config: 
         let why = b"the reliable stream did not open";
         return connection.close(VarInt::from_u32(PROTOCOL), why);
     };
+    let remote = connection.remote_address().to_string();
+    deliver(
+        Link::Quic(connection),
+        SendHalf::Quic(send),
+        RecvHalf::Quic(recv),
+        remote,
+        arrive,
+        config,
+    )
+    .await;
+}
 
+/// Hands an open connection to the listener and runs it.
+pub(crate) async fn deliver(
+    link: Link,
+    send: SendHalf,
+    recv: RecvHalf,
+    remote: String,
+    arrive: Sender<Accepted>,
+    config: QuicConfig,
+) {
     let shared = Shared::new(ConnectionState::Open);
     let (commands, to_run) = async_mpsc::unbounded_channel();
     let accepted = Accepted {
         shared: shared.clone(),
         commands,
-        remote: connection.remote_address().to_string(),
+        remote,
     };
     // If the listener is gone, the handle goes with the message and the connection
     // closes as a dropped one does.
     let _ = arrive.send(accepted);
-    run(connection, send, recv, shared, to_run, config.close_linger).await;
+    run(link, send, recv, shared, to_run, config.close_linger).await;
 }

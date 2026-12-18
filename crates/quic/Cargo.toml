@@ -1,6 +1,6 @@
 [package]
 name = "placewright-quic"
-description = "The transport over QUIC, through quinn: a listener, a connector and their connections."
+description = "The transport over QUIC, through quinn, and WebTransport for browsers on the same endpoint, through wtransport."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 placewright-transport.workspace = true
 quinn.workspace = true
+wtransport.workspace = true
 rustls.workspace = true
 rcgen.workspace = true
 ring.workspace = true

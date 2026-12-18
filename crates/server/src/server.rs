@@ -273,6 +273,7 @@ impl GameServer {
                     });
                 match joined {
                     Ok(player) => {
+                        eprintln!("game server: user {} joined", seat.user);
                         self.clients[index].view.set_player(player);
                         self.clients[index].user = Some(seat.user);
                         // Everything the client is told of the tree, the new player

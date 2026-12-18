@@ -1,6 +1,12 @@
 //! The transport over QUIC, through `quinn`: a [`QuicListener`] for a game server, a
 //! [`QuicConnector`] for a client, and the [`QuicConnection`] both give.
 //!
+//! The listener's one UDP port also takes browsers, over WebTransport through
+//! `wtransport`: a browser offers the protocol name `h3` where a native client offers
+//! [`ALPN`], and its session gives a [`QuicConnection`] like any other.
+//! [`WebTransportClient`] reaches a server that way from native code, as a browser
+//! does, for tests and tools.
+//!
 //! This crate is native only and not client-safe: it uses threads and sockets. The
 //! browser client reaches the same server through the browser's own WebTransport.
 //!
@@ -9,30 +15,37 @@
 //! endpoint. A send crosses to it on a channel; what arrives is put in queues that
 //! `recv` empties. The caller never touches `tokio`.
 //!
-//! - The reliable channel is one two-way stream, opened by the client, carrying each
-//!   message as a `u32` length (little-endian) and then its bytes.
-//! - The unreliable channel is QUIC datagrams, one message each.
-//! - The server's certificate is self-signed and made at startup; a client checks it
-//!   against the SHA-256 hash its address carries. See [`ServerIdentity`].
+//! - The reliable channel is one two-way stream, opened by the client, as
+//!   [`placewright_transport::stream`] lays it out.
+//! - The unreliable channel is QUIC datagrams, or WebTransport's, one message each.
+//! - The server's certificate is self-signed and made at startup, and a new one every
+//!   [`CERTIFICATE_RENEWAL`]; a client checks it against the SHA-256 hash its address
+//!   carries. See [`ServerIdentity`].
 //!
 //! The design is in `.claude/docs/core-design.md`, section "The transport".
 
-mod address;
 mod certificate;
 mod connection;
 mod driver;
 mod listener;
+mod webtransport;
 
 use std::time::Duration;
 
-pub use address::{QuicAddress, SCHEME};
-pub use certificate::{CertificateHash, ServerIdentity, CERTIFICATE_DAYS};
+pub use certificate::{
+    hash_of, CertificateHash, ServerIdentity, CERTIFICATE_LIFETIME, CERTIFICATE_RENEWAL,
+};
 pub use connection::{QuicConnection, QuicConnector};
 pub use listener::QuicListener;
+pub use placewright_transport::address::{QuicAddress, SCHEME};
+pub use webtransport::WebTransportClient;
 
-/// The protocol name agreed in the TLS handshake. A browser offers `h3` on the same
-/// endpoint; anything else is refused.
+/// The protocol name a native client offers in the TLS handshake.
 pub const ALPN: &[u8] = b"placewright/1";
+
+/// The protocol name a browser offers for WebTransport, HTTP/3's. Anything but this
+/// and [`ALPN`] is refused.
+pub const WEBTRANSPORT_ALPN: &[u8] = b"h3";
 
 /// The largest unreliable message, in bytes. It is fixed, so a message that fits once
 /// always fits, whatever the path allows later.
@@ -40,11 +53,8 @@ pub const ALPN: &[u8] = b"placewright/1";
 /// On a path of QUIC's smallest packet size, 1200 bytes, `quinn` with its 8-byte
 /// connection ids takes a datagram of 1162. The rest is margin: a peer may choose
 /// connection ids of up to 20 bytes, and a WebTransport datagram carries its session
-/// id in front.
-pub const QUIC_MAX_DATAGRAM: usize = 1100;
-
-// Code written against the loopback must not meet a larger limit here.
-const _: () = assert!(QUIC_MAX_DATAGRAM <= placewright_transport::LOOPBACK_MAX_DATAGRAM);
+/// id in front, one byte for the first session of a connection.
+pub const QUIC_MAX_DATAGRAM: usize = placewright_transport::NETWORK_MAX_DATAGRAM;
 
 /// A connection that has heard nothing for this long is closed with
 /// [`placewright_transport::close::TIMED_OUT`]. The smaller of the two ends' values
@@ -70,6 +80,10 @@ pub struct QuicConfig {
     pub keep_alive_interval: Duration,
     pub connect_timeout: Duration,
     pub close_linger: Duration,
+    /// How long a listener's certificates are valid.
+    pub certificate_lifetime: Duration,
+    /// How long a listener presents a certificate before it makes a new one.
+    pub certificate_renewal: Duration,
 }
 
 impl Default for QuicConfig {
@@ -79,6 +93,8 @@ impl Default for QuicConfig {
             keep_alive_interval: KEEP_ALIVE_INTERVAL,
             connect_timeout: CONNECT_TIMEOUT,
             close_linger: CLOSE_LINGER,
+            certificate_lifetime: CERTIFICATE_LIFETIME,
+            certificate_renewal: CERTIFICATE_RENEWAL,
         }
     }
 }
