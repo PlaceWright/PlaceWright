@@ -2203,6 +2203,31 @@ name = "placewright-core"
 version = "0.0.0"
 
 [[package]]
+name = "placewright-identity"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "placewright-login",
+ "placewright-roles",
+ "placewright-store",
+ "placewright-ticket",
+ "placewright-transport",
+]
+
+[[package]]
+name = "placewright-login"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "ed25519-dalek",
+ "placewright-core",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-ticket",
+ "placewright-transport",
+]
+
+[[package]]
 name = "placewright-physics"
 version = "0.0.0"
 dependencies = [
@@ -2363,6 +2388,8 @@ dependencies = [
 name = "placewright-store"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
+ "placewright-login",
  "placewright-roles",
  "sqlx",
  "tokio",

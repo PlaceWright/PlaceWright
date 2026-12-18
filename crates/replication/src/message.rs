@@ -130,10 +130,11 @@ pub struct TrackReport {
 /// From a client to its game server.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
-    /// The first message: the ticket the coordinator gave, as bytes the client does
-    /// not read. Empty if it has none. The server takes who is joining from the
-    /// ticket alone.
-    Join { ticket: Vec<u8> },
+    /// The first message: the client's build id, then the ticket the coordinator
+    /// gave, as bytes the client does not read (empty if it has none). The server
+    /// refuses another build, and takes who is joining from the ticket alone. The
+    /// build id comes first and stays first, so a server of any build can read it.
+    Join { build_id: String, ticket: Vec<u8> },
     /// Where the client's simulation has put its own character. Sent as a datagram
     /// while it moves, and once more on the reliable channel when it comes to rest.
     Moved(Movement),
@@ -428,7 +429,10 @@ impl Message for ToServer {
 
     fn encode_payload(&self, out: &mut Writer) {
         match self {
-            ToServer::Join { ticket } => out.bytes(ticket),
+            ToServer::Join { build_id, ticket } => {
+                out.str(build_id);
+                out.bytes(ticket);
+            }
             ToServer::Moved(movement) => {
                 out.u32(movement.sequence);
                 out.u32(movement.correction);
@@ -458,6 +462,7 @@ impl Message for ToServer {
     fn decode_payload(kind: u8, payload: &mut Reader<'_>) -> Result<Self, FrameError> {
         Ok(match kind {
             JOIN => ToServer::Join {
+                build_id: payload.str()?.to_owned(),
                 ticket: payload.bytes()?.to_vec(),
             },
             MOVED => ToServer::Moved(Movement {

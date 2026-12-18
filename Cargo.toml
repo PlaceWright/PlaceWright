@@ -26,6 +26,8 @@ placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }
+placewright-login = { path = "crates/login" }
+placewright-identity = { path = "crates/identity" }
 placewright-quic = { path = "crates/quic" }
 placewright-server = { path = "crates/server" }
 rbx_types = "3.2.0"
@@ -45,7 +47,8 @@ png = "0.18"
 # Server side only: nothing the client links may depend on these.
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 tokio = { version = "1.54", features = ["rt"] }
-# Signs and checks join tickets. Not linked by the client, which carries a ticket as bytes.
+# Signs and checks join tickets, and a guest's proof at login. The client links it only
+# through `placewright-login`, without `rand_core`; it carries a ticket as bytes.
 ed25519-dalek = "3.0.0"
 getrandom = "0.4.4"
 # The QUIC transport. Not linked by the browser client, which uses the browser's own

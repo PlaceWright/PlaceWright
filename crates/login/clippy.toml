@@ -1,0 +1,21 @@
+# Client-safe crate: no files, threads, sockets, processes, environment or wall clock.
+disallowed-types = [
+    { path = "std::fs::File", reason = "client-safe crates do not touch files" },
+    { path = "std::fs::OpenOptions", reason = "client-safe crates do not touch files" },
+    { path = "std::net::TcpStream", reason = "client-safe crates do not open sockets" },
+    { path = "std::net::TcpListener", reason = "client-safe crates do not open sockets" },
+    { path = "std::net::UdpSocket", reason = "client-safe crates do not open sockets" },
+    { path = "std::process::Command", reason = "client-safe crates do not start processes" },
+    { path = "std::thread::Thread", reason = "client-safe crates do not use threads" },
+    { path = "std::thread::JoinHandle", reason = "client-safe crates do not use threads" },
+    { path = "std::time::SystemTime", reason = "time comes from the scheduler" },
+    { path = "std::time::Instant", reason = "time comes from the scheduler" },
+]
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "client-safe crates do not use threads" },
+    { path = "std::thread::sleep", reason = "waiting goes through the scheduler" },
+    { path = "std::fs::read", reason = "client-safe crates do not touch files" },
+    { path = "std::fs::read_to_string", reason = "client-safe crates do not touch files" },
+    { path = "std::fs::write", reason = "client-safe crates do not touch files" },
+    { path = "std::env::var", reason = "client-safe crates do not read the environment" },
+]
