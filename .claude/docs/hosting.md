@@ -1,0 +1,49 @@
+# Hosting a server on another machine
+
+How to run `placewright-server run` on a Linux machine and join it from players on other machines. The commands are those of [the `run` command](core-design.md#the-run-command) and [the player](core-design.md#the-player); this page is how they fit together across a network.
+
+## Building on Linux
+
+`placewright-server` builds with the workspace's toolchain and a C compiler (`ring` and the bundled SQLite compile C): `cargo build --release -p placewright-server`. It links no renderer and needs no graphics libraries. On a machine with no network, run `cargo vendor` on one that has it, copy the vendored folder and the source across, point `[source.crates-io]` at the folder in `.cargo/config.toml`, and build with `--offline --locked`. Build on the machine's own disk, not a shared Windows folder, which is much slower.
+
+## Starting the server
+
+```sh
+placewright-server run <place.rbxl> \
+  --listen 0.0.0.0:<coordinator port> \
+  --server-bind 0.0.0.0 \
+  --server-host <host or address players reach the machine by> \
+  --save <folder>
+```
+
+- `--listen` is the coordinator's HTTPS address. The default, `127.0.0.1:0`, is reachable from this machine only; `0.0.0.0` takes every interface, and a fixed port lets the firewall and the players know it. The line `coordinator https://0.0.0.0:<port>` it writes names the bound address, not the one players use.
+- `--server-bind` is the address each game server's UDP socket is bound to, `127.0.0.1` by default; `0.0.0.0` takes every interface.
+- `--server-host` is the host put in each game server's `quic://` address, which the coordinator hands to clients with their ticket. It must be the name or address players reach the machine by. Without it the address carries the bound address, which a client elsewhere cannot use.
+- `--save` holds the game's SQLite file, the user records and the game key. Keep it between runs: the same folder keeps every guest the same user and the game key the same.
+
+The log, on standard error, has a line for each game server started and stopped, each ticket given (`user <id> given a ticket to game server <id>`) and each user who leaves. Ctrl+C or a line `stop` on standard input stops it cleanly.
+
+## Getting the game key to players
+
+The first `run` on a save folder makes the game key there: `game-key.pem`, the private half, and `game-key.pub`, the public half. Only `game-key.pub` goes to players; `game-key.pem` never leaves the server machine. Until the packager builds the key into the client, a player is given the file or its hex with `--game-key`:
+
+```sh
+placewright-player --join https://<host>:<coordinator port> --game-key <game-key.pub>
+```
+
+A client checks that the coordinator's certificate holds exactly that key, whatever host name or address it used, so no domain name and no bought certificate is needed. A client given another key is refused with `its certificate does not hold this game's key`, an `https://` address with no key is refused before anything is sent, and `http://` is refused for any host but this machine.
+
+## Ports and protocols
+
+| What | Protocol | Port |
+|---|---|---|
+| The coordinator's API | TCP, HTTPS (TLS 1.3) | The `--listen` port, fixed by the host |
+| Each game server | UDP, QUIC | Chosen by the system when the server starts, a different one each time |
+
+A player's machine needs only to reach out; nothing comes in to it. The server machine must let in TCP to the coordinator's port and UDP to its game servers' ports. A game server's port cannot be fixed or kept in a range yet, so a firewall in front of the server has to let in UDP on the system's whole range of temporary ports (32768 to 60999 on Linux by default), which is the [gap](core-design.md#known-gaps) to close before hosting behind a real firewall or a router's port forwarding.
+
+QUIC needs a path that carries UDP packets of 1200 bytes, and a game datagram is at most 1100, so a path whose MTU is smaller than the usual 1500 still carries everything (a WSL2 network's 1360 does).
+
+## Running the server under WSL2
+
+On Windows, the server can run in a WSL2 distribution. With WSL2's default network, the distribution has its own address, which `hostname -I` gives inside it; the Windows machine itself reaches the coordinator and the game servers at that address, so it serves as `--server-host`. Other machines cannot reach that address: they need WSL's mirrored networking, or the Windows machine forwarding the ports to it. A process the WSL command started is stopped when that command ends, so run `run` in the foreground of a session that stays open.

@@ -14,6 +14,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
 | [core-design.md](.claude/docs/core-design.md) | Working in any crate: values, class data, the instance tree, signals and their observed order, the scheduler, the Luau binding, place loading. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
+| [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |
 
 New docs go in `.claude/docs/`. Add a row here for each one.
