@@ -31,6 +31,8 @@ placewright-identity = { path = "crates/identity" }
 placewright-quic = { path = "crates/quic" }
 placewright-server = { path = "crates/server" }
 placewright-http = { path = "crates/http" }
+placewright-simulation = { path = "crates/simulation" }
+placewright-client = { path = "crates/client" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
 rbx_types = "3.2.0"
@@ -46,6 +48,10 @@ crc32fast = "1.5.6"
 wgpu = "31.0.1"
 winit = "0.30"
 pollster = "1"
+# The browser client's bindings to the page. The same versions `wgpu` uses there.
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = "0.3.107"
 png = "0.18"
 # Packs: the hash that names a piece, and the compression of a piece. Both pure Rust, so
 # the browser client links them.
@@ -90,3 +96,12 @@ all = { level = "warn", priority = -1 }
 # built once.
 [profile.dev.package."*"]
 opt-level = 2
+
+# The browser client's module: small, as it is downloaded. `scripts/build-web.sh` builds
+# with it.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

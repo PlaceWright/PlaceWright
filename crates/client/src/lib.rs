@@ -4,6 +4,9 @@
 //!
 //! It shares nothing with the game server. It is handed a connection, and from then
 //! on everything it knows of the game arrived on it as a message.
+//!
+//! It is client-safe: the native player and the browser client both run it, each
+//! handing it a connection, a clock and where its output goes.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -19,15 +22,20 @@ use placewright_replication::{
     TrackReport,
 };
 use placewright_roles::{Ticket, BUILD_ID};
-use placewright_script::{OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_script::{
+    OutputLevel, OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT,
+};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
 use placewright_transport::{Channel, Connection, ConnectionState, MessageConnection};
 
-use crate::simulation;
+use placewright_simulation as simulation;
+use placewright_simulation::pace::Pace;
 
 pub struct Client {
     pub runtime: Runtime,
+    /// Where the runtime's output goes, which the client's own warnings share.
+    sink: Rc<dyn OutputSink>,
     connection: Box<dyn Connection>,
     mirror: Mirror,
     /// The changes of a list that has not wholly arrived.
@@ -105,10 +113,6 @@ struct Said {
     tracks: Option<(NetId, Vec<TrackReport>)>,
 }
 
-fn warn(text: &str) {
-    eprintln!("warning: client: {text}");
-}
-
 /// Gives the tree the client's own camera, as `Workspace.CurrentCamera`. A server
 /// tells a client nothing of the place's camera.
 fn own_camera(model: &mut DataModel) -> Result<(), placewright_core::Error> {
@@ -121,7 +125,8 @@ fn own_camera(model: &mut DataModel) -> Result<(), placewright_core::Error> {
 impl Client {
     /// A client on a connection to a game server: a tree that holds only its own
     /// camera, with its own class data, its own runtime and its own physics. `clock` is the machine's clock in
-    /// seconds, for the script timeout.
+    /// seconds, for the script timeout. `sink` takes what scripts print and the
+    /// client's own warnings.
     pub fn new(
         connection: Box<dyn Connection>,
         sink: impl OutputSink + 'static,
@@ -129,7 +134,14 @@ impl Client {
     ) -> Result<Client, String> {
         let classes = Rc::new(placewright_classdata::class_db());
         let model = Rc::new(RefCell::new(DataModel::new(classes)));
-        let runtime = Runtime::new(model, sink).map_err(|error| error.to_string())?;
+        let sink: Rc<dyn OutputSink> = Rc::new(sink);
+        let runtime = {
+            let sink = Rc::clone(&sink);
+            Runtime::new(model, move |level: OutputLevel, text: &str| {
+                sink.output(level, text);
+            })
+        }
+        .map_err(|error| error.to_string())?;
         own_camera(&mut runtime.model().borrow_mut()).map_err(|error| error.to_string())?;
         let mut mirror = Mirror::new();
         mirror.set_other_coder(placewright_classdata::wire::decode_other);
@@ -145,6 +157,7 @@ impl Client {
         });
         Ok(Client {
             runtime,
+            sink,
             connection,
             mirror,
             waiting: Vec::new(),
@@ -167,8 +180,9 @@ impl Client {
         self.join_as_build(BUILD_ID, ticket)
     }
 
-    /// As [`join`](Self::join), saying the client is of the build `build_id`.
-    pub(crate) fn join_as_build(&mut self, build_id: &str, ticket: &Ticket) -> Result<(), String> {
+    /// As [`join`](Self::join), saying the client is of the build `build_id`. For
+    /// checks of a server that refuses another build.
+    pub fn join_as_build(&mut self, build_id: &str, ticket: &Ticket) -> Result<(), String> {
         let message = ToServer::Join {
             build_id: build_id.to_owned(),
             ticket: ticket.0.clone(),
@@ -184,9 +198,28 @@ impl Client {
     }
 
     /// How many instances the server has told of.
-    #[cfg(test)]
     pub fn replicated(&self) -> usize {
         self.mirror.len()
+    }
+
+    /// One frame of the client, the same in every host: takes what the server sent,
+    /// runs `steps` simulation steps, tells the server where they put the client's
+    /// own character, then runs the render step for `passed` seconds of real time.
+    /// The host draws after it, from the tree as the render step left it. Fails once
+    /// the connection has closed.
+    pub fn frame(&mut self, steps: u32, passed: f64) -> Result<(), String> {
+        let talked = self.receive();
+        for _ in 0..steps {
+            self.runtime.step(Pace::step_length());
+        }
+        talked.and_then(|()| self.send())?;
+        self.runtime.render_step(passed);
+        Ok(())
+    }
+
+    fn warn(&self, text: &str) {
+        self.sink
+            .output(OutputLevel::Warn, &format!("client: {text}"));
     }
 
     /// Takes everything the server has sent and applies it to the tree, then lets
@@ -263,7 +296,7 @@ impl Client {
                     }
                     applied = true;
                 }
-                Err(error) => warn(&format!("a message was dropped: {error}")),
+                Err(error) => self.warn(&format!("a message was dropped: {error}")),
             }
         }
         applied |= self.pose_remotes(now);
@@ -374,7 +407,9 @@ impl Client {
                     made.insert(id);
                 }
                 Ok(Applied::Removed(_)) => {}
-                Err(error) => warn(&error.to_string()),
+                Err(error) => self
+                    .sink
+                    .output(OutputLevel::Warn, &format!("client: {error}")),
             }
         }
         later

@@ -9,6 +9,9 @@
 
 pub mod hearing;
 pub mod host;
-pub mod pace;
 pub mod server;
-pub mod simulation;
+
+// What a game server and a client both step, from the crate they share, under the
+// names the server's own modules use.
+pub use placewright_simulation as simulation;
+pub use placewright_simulation::pace;

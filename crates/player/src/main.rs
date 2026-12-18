@@ -8,7 +8,6 @@
 //! out of the client's tree and draws them. When the window closes, the client's
 //! connection closes, and the run waits for the coordinator to hear that it left.
 
-mod client;
 mod fly_camera;
 mod input;
 mod pack;
@@ -19,7 +18,9 @@ mod tests;
 
 // The game server and what both sides share, from the crate the server executable
 // is built from, under the names the rest of the player uses.
-use placewright_server::{hearing, host, pace, server, simulation};
+use placewright_server::{hearing, host, pace, server};
+// The client, which the browser client runs too.
+use placewright_client as client;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -293,17 +294,11 @@ impl Player {
         // Before any of it what the server sent is taken; after the steps it is told
         // where the client's simulation put the character.
         let steps = self.pace.steps_due(now);
-        let mut talked = self.client.receive();
-        for _ in 0..steps {
-            self.client.runtime.step(Pace::step_length());
-        }
-        talked = talked.and_then(|()| self.client.send());
-        if let Err(error) = talked {
+        if let Err(error) = self.client.frame(steps, passed) {
             self.failure = Some(error);
             event_loop.exit();
             return;
         }
-        self.client.runtime.render_step(passed);
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode();
 

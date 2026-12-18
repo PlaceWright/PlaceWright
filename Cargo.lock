@@ -2359,6 +2359,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-browser"
+version = "0.0.0"
+dependencies = [
+ "placewright-client",
+ "placewright-render",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-simulation",
+ "placewright-transport",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "placewright-character"
 version = "0.0.0"
 dependencies = [
@@ -2393,6 +2409,22 @@ dependencies = [
  "placewright-place",
  "placewright-roles",
  "placewright-script",
+]
+
+[[package]]
+name = "placewright-client"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-players",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-script",
+ "placewright-simulation",
+ "placewright-starter",
+ "placewright-transport",
 ]
 
 [[package]]
@@ -2477,6 +2509,7 @@ dependencies = [
  "placewright-assets",
  "placewright-character",
  "placewright-classdata",
+ "placewright-client",
  "placewright-core",
  "placewright-http",
  "placewright-login",
@@ -2598,6 +2631,7 @@ dependencies = [
  "placewright-replication",
  "placewright-roles",
  "placewright-script",
+ "placewright-simulation",
  "placewright-starter",
  "placewright-store",
  "placewright-ticket",
@@ -2607,6 +2641,16 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "placewright-simulation"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-script",
 ]
 
 [[package]]

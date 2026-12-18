@@ -139,6 +139,7 @@ Slices:
 5. **Browser input.** Keyboard, mouse capture and resizing. **Check:** a browser player walks, jumps and turns the camera.
 6. **Mixed session.** **Check:** the exit test below.
 - **Exit test:** a browser player and a Windows player on the same server see each other move. Completes criterion 5.
+- **Progress:** slice 1 is built: the client the windowed player uses is its own crate, and `scripts/build-web.sh` builds it into a WebAssembly module with a page; `scripts/check-web.sh` starts it in headless Chrome, where it draws an empty scene on WebGPU and runs Luau with no errors.
 - **Note:** the pack format is fixed here, not in M8, because streaming is what constrains it.
 
 ### M8: Packager (M)

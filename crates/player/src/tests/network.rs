@@ -1,6 +1,7 @@
 //! Clients that join a `placewright-server run` process through its HTTPS API and
 //! play on the game server it starts as a process of its own, over QUIC. Everything
-//! is on 127.0.0.1, at ports the system chooses.
+//! is on 127.0.0.1, at ports the system chooses, or one drawn for a test of
+//! `--server-ports`.
 //!
 //! The server executable is the one built beside this test, as `cargo test
 //! --workspace` builds it.
@@ -557,4 +558,38 @@ fn a_server_process_that_is_killed_is_reported_and_replaced() {
     drop(ada);
     let bob = join(&run, "Bob");
     assert_eq!(bob.answer.server, ServerId(2), "a new server");
+}
+
+/// A UDP port on 127.0.0.1 that the system says is free now. It is drawn at random
+/// from below the ports the system hands out itself, so that neither another test's
+/// port nor one the system chooses lands on it.
+fn free_port() -> u16 {
+    use std::hash::{BuildHasher, Hasher};
+    for _ in 0..500 {
+        let random = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        let port = 20_000 + (random % 12_000) as u16;
+        if std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free UDP port");
+}
+
+#[test]
+fn a_port_from_the_range_is_bound_again_at_once_when_its_server_has_stopped() {
+    let port = free_port();
+    let run = Run::start("ports", &["--server-ports", &port.to_string()]);
+    let mut ada = join(&run, "Ada");
+    let at = format!("quic://127.0.0.1:{port}/");
+    assert!(ada.answer.address.0.starts_with(&at), "{:?}", ada.answer);
+    play(&mut [&mut ada], 0.2);
+
+    // Ada leaves; her server stops cleanly, and the next server has its port.
+    drop(ada);
+    run.wait_for("game server 1 exited");
+    let bob = join(&run, "Bob");
+    assert_eq!(bob.answer.server, ServerId(2), "a new server");
+    assert!(bob.answer.address.0.starts_with(&at), "{:?}", bob.answer);
 }
