@@ -12,9 +12,10 @@ A pack is what a game carries besides the engine: its images, rig, clips and pla
 4. [Kinds and sides](#kinds-and-sides)
 5. [The loader](#the-loader)
 6. [What reaches the client through it](#what-reaches-the-client-through-it)
-7. [Making a pack](#making-a-pack)
-8. [The browser client's part](#the-browser-clients-part)
-9. [Where M8 picks up](#where-m8-picks-up)
+7. [How a packaged game finds its pack](#how-a-packaged-game-finds-its-pack)
+8. [Making a pack](#making-a-pack)
+9. [The browser client's part](#the-browser-clients-part)
+10. [Where M8 picks up](#where-m8-picks-up)
 
 ## Layout
 
@@ -36,7 +37,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | The build id tied in | The index names its build; a loader told its own build refuses another |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
 | Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text is raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
-| Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it |
+| Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
 | Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
 
 Separate files were chosen over ranges into one file because a file per piece needs nothing of the host, caches by URL in browsers and CDNs, and maps directly to content addressing. Range requests are less reliably cached and some static hosts mishandle them. The loader still reads ranges, for the bundle; a host that ignores `Range` and sends the whole file still works, at the cost of the download.
@@ -72,7 +73,14 @@ Text matches the rig and clip formats: written by hand in a test, readable in a 
 trailer = "PWPACK" | version u16 | index offset u64 | index length u64 | pack length u64
 ```
 
-Little-endian, offsets from the bundle's first byte. A reader fetches the last 32 bytes, then the index, then each piece by its `at`. The trailer is last so that a bundle appended to an executable still works: `placewright_assets::FileFetch::attached(path)` reads the trailer at the end of the file and counts every span from `file length - pack length`. Attaching the pack to the exe is M8's; reading one attached is built and tested.
+Little-endian, offsets from the bundle's first byte. A reader fetches the last 32 bytes, then the index, then each piece by its `at`. The trailer is last so that a bundle appended to an executable still works: `placewright_assets::FileFetch::attached(path)` finds where the pack ends, reads the trailer there and counts every span from `end - pack length`; the loader's request for the last 32 bytes is answered with the pack's, not the file's.
+
+Where the pack ends, `placewright_pack::bundle::attached_end` reads from the file's first 4 KB:
+
+- **A Windows exe signed after the pack is attached.** Signing appends a certificate table after everything in the file, so the pack is no longer last. The PE optional header's fifth data directory, the security directory, holds the table's file offset and size; with a size above 0, the pack ends at that offset. Signing starts the table on an 8-byte boundary, so up to 7 zero bytes may sit between the trailer and the table: `bundle::find_trailer` looks for the trailer at each. A test builds an exe-shaped file with a pack, 0, 3 or 7 bytes of padding and a fake certificate table, and reads every asset back.
+- **Anything else**, an unsigned exe and a Linux (ELF) program among them: ELF has no signature table appended to the file, so the pack ends the file.
+
+The packager attaches the pack, and a developer who wants their own name on the file signs the exe after that. **Proposed:** the reader's 4 KB of headers and its 7 bytes of padding.
 
 ## Kinds and sides
 
@@ -166,7 +174,23 @@ What stays compiled in, and why:
 - **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression; once the packager attaches a pack to the exe (M8), the player can stop linking it.
 - **The pointer images**: the window system needs them before anything is loaded, and they are the engine's own interface, not a game's content.
 
-The player's `--pack <folder | file.pwpack | http://...>` reads a client pack; without it, it reads the engine's own, made in memory, which is what single player does until M8. At startup it waits, at most `START_WAIT` (10 s), for the default clips and for the images its first picture names, as a loading screen would; everything later streams in.
+The player's `--pack <folder | file.pwpack | http://...>` reads a pack; a packaged game finds its own, [as below](#how-a-packaged-game-finds-its-pack); without one, it reads the engine's own, made in memory. At startup it waits, at most `START_WAIT` (10 s), for the default clips and for the images its first picture names, as a loading screen would; everything later streams in.
+
+## How a packaged game finds its pack
+
+The single-player game is the prebuilt player renamed to the game's name. Started with no place file and no `--join`, it looks, in order, for:
+
+1. the pack `--pack` names;
+2. a pack attached to its own executable ([the bundle](#the-bundle));
+3. a pack beside its executable under its name: `MyGame.pwpack` beside `MyGame.exe`, `MyGame.pwpack` beside `MyGame` on Linux.
+
+With none it fails with words for the player, "The game's files are missing: `MyGame.pwpack` should be in the same folder as `MyGame.exe`. Unpack the whole game again, keeping its files together.", on standard error and, when it was started with no arguments at all, as one would from its icon, in a Windows message box. A place file given on the command line is played as before, and the pack is then only `--pack`. Joining, the player still looks, for its client content. `crates/player/src/pack.rs` holds the order, `pack::find`.
+
+From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go in a folder named for the game in the user's application data: `%APPDATA%\MyGame` on Windows.
+
+**Stand-in until the packager's baked place.** `pack::start_place` asks for the asset `placewright://places/0` (`pack::START_PLACE`), of kind `place`, and the game server reads its bytes with `placewright_place::load`, so it holds a place file as Studio saved it. The packager plugs in here: the start place's id, once the project file names it, and the baked place's reader in place of `placewright_place::load`, in `start_server` in `crates/player/src/roles.rs`, which takes the bytes as `PlaceFrom::Bytes`.
+
+**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; the words and the message box; the save folder named for the executable, until the project file names the game; `placewright://places/0` for the start place.
 
 ## Making a pack
 
@@ -209,6 +233,6 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 - Content from the project file and the place: each referenced asset, baked to an engine format, added under its id, and each Roblox default mapped by an `alias`, in place of the fixed list in `content::engine`.
 - The `place` kind: the server's baked place, and a server that reads its server pack.
-- Attaching the bundle to the prebuilt player, read with `FileFetch::attached`, and dropping the drawing code from the player.
+- Writing the bundle beside the prebuilt player or attached to it, which the player [finds](#how-a-packaged-game-finds-its-pack), the baked start place it reads, and dropping the drawing code from the player.
 - Stamping the build id the packs carry, as it stamps every output.
 - Running `Index::misplaced` on the client and server packs it writes.

@@ -135,7 +135,7 @@ All modes come from the same build. Host and play works on the local network; pl
 | Mode | Contents |
 |---|---|
 | **Single player** | One exe holding coordinator, server and client, all in-process |
-| **Host and play** | The same exe, also accepting connections from friends |
+| **Host and play** | The same exe, also accepting connections from friends on the local network, who join with the [code it shows](design/http-api.md#join-codes) |
 | **Client** | Client exe plus client pack, pointed at a coordinator address |
 | **Server** | One native executable per platform (Linux and Windows), the server pack, and a config file |
 

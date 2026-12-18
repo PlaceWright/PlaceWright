@@ -112,7 +112,7 @@ A client's own changes to its copy stay on the client, as on Roblox. What it say
 5. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
 6. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](client-scripts.md#starting-a-client).
 
-The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives.
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN`.
 
 | Close code | Name in `placewright_replication::close` | Why |
 |---|---|---|
@@ -125,6 +125,7 @@ The player reads its connection until `LocalPlayer` has arrived, and fails if it
 | 6 | `TICKET_ELSEWHERE` | It is for another game, place or server |
 | 7 | `TICKET_USED` | It has already admitted a connection |
 | 8 | `BUILD_MISMATCH` | The client is of another build, or its join could not be read |
+| 9 | `SHUT_DOWN` | The server stopped: a `GameServer` that is dropped closes every connection with it and `the game has ended: its server shut down, or the player hosting it left`. **Proposed:** the words |
 
 ## Leaving
 
