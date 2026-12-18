@@ -30,6 +30,15 @@ else
     echo "check: Python 3 missing, skipping the link check" >&2
 fi
 
+# --quick is the loop while working on native code: format, lint and tests, with no
+# browser builds. The whole check still runs before a slice is called done.
+if [[ "${1:-}" == --quick ]]; then
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo nextest run --workspace
+    exit 0
+fi
+
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
