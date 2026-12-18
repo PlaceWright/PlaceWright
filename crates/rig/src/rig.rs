@@ -246,6 +246,10 @@ impl Rig {
             let cframe = CFrame::from_position(part.position);
             model.set(id, "CFrame", Value::CFrame(cframe))?;
             model.set(id, "CanCollide", Value::Bool(false))?;
+            // A new part has studs on top and inlets beneath; a body has neither.
+            for face in ["TopSurface", "BottomSurface"] {
+                model.set(id, face, Value::enum_item("SurfaceType", 0))?;
+            }
             model.set(id, "Massless", Value::Bool(!is_root))?;
             parts.push(id);
         }

@@ -130,21 +130,25 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
     let origin = world + normal * texel * (1.0 + 2.0 * (1.0 - facing));
     let at = globals.shadow_maps[index] * vec4<f32>(origin, 1.0);
     let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
-    // What shades a point must stand this far towards the light from it, as in
-    // Studio, where a small part resting on a face hardly shades it. One unit of
-    // depth is the whole of what the map sees.
-    let depth = at.z - 0.00002 - SHADOW_GAP / (texel * side + SHADOW_BEHIND);
+    let depth = at.z - 0.00002;
+    // One unit of depth is the whole of what the map sees.
+    let studs_deep = texel * side + SHADOW_BEHIND;
 
     // The edge is the same width wherever the shadow falls, as Studio's is: the taps
     // reach half of it, and never less than enough to smooth the map's own steps.
     let reach = max(globals.shadow_reach.w * 0.5 / texel, 1.25);
 
-    var share = 0.0;
+    // What shades a point shades it fully only from `SHADOW_GAP` studs towards the
+    // light, and less the nearer it is, as in Studio, where a small part resting on a
+    // face hardly shades the face beside it.
+    var shade = 0.0;
     for (var tap = 0; tap < SHADOW_TAPS; tap++) {
         let off = disc_tap(tap, SHADOW_TAPS) * reach;
-        share += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + off / side, index, depth);
+        let cell = clamp(vec2<i32>(uv * side + off), vec2<i32>(0), vec2<i32>(i32(side) - 1));
+        let found = textureLoad(shadow_map, cell, index, 0);
+        shade += clamp((depth - found) * studs_deep / SHADOW_GAP, 0.0, 1.0);
     }
-    share /= f32(SHADOW_TAPS);
+    let share = 1.0 - shade / f32(SHADOW_TAPS);
     // Shadows fade out over the last tenth of their reach.
     let fade = clamp((ahead / globals.shadow_reach.z - 0.9) * 10.0, 0.0, 1.0);
     return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
@@ -156,8 +160,8 @@ const SHADE_KEEPS: vec3<f32> = vec3<f32>(1.13, 1.09, 1.05);
 // The share of the sky's mirrored light such a point keeps.
 const SHADE_MIRRORS: f32 = 0.5;
 
-// How far towards the light, in studs, what shades a point must be from it.
-const SHADOW_GAP: f32 = 0.35;
+// How far towards the light, in studs, what shades a point must be to shade it fully.
+const SHADOW_GAP: f32 = 0.7;
 // How many taps a shadow lookup takes.
 const SHADOW_TAPS: i32 = 32;
 
