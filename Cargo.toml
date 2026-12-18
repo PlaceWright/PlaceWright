@@ -31,6 +31,8 @@ placewright-identity = { path = "crates/identity" }
 placewright-quic = { path = "crates/quic" }
 placewright-server = { path = "crates/server" }
 placewright-http = { path = "crates/http" }
+placewright-simulation = { path = "crates/simulation" }
+placewright-client = { path = "crates/client" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -44,6 +46,11 @@ crc32fast = "1.5.6"
 wgpu = "31.0.1"
 winit = "0.30"
 pollster = "1"
+# The browser client's bindings to the page. The same versions `wgpu` uses there.
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+web-sys = "0.3.107"
+js-sys = "0.3.107"
 png = "0.18"
 # Server side only: nothing the client links may depend on these.
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
@@ -63,10 +70,6 @@ bytes = "1.12.2"
 # WebTransport for browsers on the game server's QUIC endpoint. Not linked by the
 # browser client, which uses the browser's own WebTransport.
 wtransport = { version = "0.7.2", default-features = false, features = ["quinn", "ring"] }
-# The browser's side of WebTransport, in `placewright-transport` for `wasm32` only.
-wasm-bindgen = "0.2.130"
-wasm-bindgen-futures = "0.4.80"
-js-sys = "0.3.107"
 # The coordinator's HTTP API. `axum` and `tokio-rustls` serve it and are linked by the
 # server executable alone; the client speaks it through `rustls` with no HTTP library.
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
@@ -91,3 +94,12 @@ all = { level = "warn", priority = -1 }
 # built once.
 [profile.dev.package."*"]
 opt-level = 2
+
+# The browser client's module: small, as it is downloaded. `scripts/build-web.sh` builds
+# with it.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

@@ -124,8 +124,10 @@ fn a_long_reason_reaches_the_other_end_cut_to_what_webtransport_carries() {
 #[test]
 fn a_certificate_is_renewed_and_open_connections_keep_theirs() {
     let config = QuicConfig {
-        certificate_lifetime: Duration::from_millis(2500),
-        certificate_renewal: Duration::from_secs(2),
+        // The next renewal comes well after the old certificate ends, so the
+        // checks below have seconds to spare between the two.
+        certificate_lifetime: Duration::from_millis(3200),
+        certificate_renewal: Duration::from_secs(3),
         ..QuicConfig::default()
     };
     let identity = ServerIdentity::generate_for(config.certificate_lifetime).unwrap();
@@ -142,7 +144,7 @@ fn a_certificate_is_renewed_and_open_connections_keep_theirs() {
     assert!(listener.accept().is_none());
     assert!(listener.address().contains(&renewed.to_string()));
     // Past the old certificate's end.
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(Duration::from_millis(500));
 
     for client in [&mut native, &mut web] {
         client.send(Channel::Reliable, b"still").unwrap();
@@ -160,8 +162,8 @@ fn a_certificate_is_renewed_and_open_connections_keep_theirs() {
     let new = listener.address().to_owned();
     let fresh = QuicConnector::new().connect_quic(&new).unwrap();
     let fresh_web = WebTransportClient::new().connect_web(&new).unwrap();
-    accept(&mut listener);
-    accept(&mut listener);
+    // Held, since a server end that is dropped closes its connection.
+    let _second = [accept(&mut listener), accept(&mut listener)];
     open(&fresh);
     open(&fresh_web);
 }

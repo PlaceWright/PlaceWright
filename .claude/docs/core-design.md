@@ -52,8 +52,11 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
 | `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
-| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, quic, http, login, `winit`, `png` | No |
+| `placewright-simulation` | core, script, physics, character | Yes |
+| `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation | Yes |
+| `placewright-browser` | client, render, scene, script, simulation, transport, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
+| `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -390,6 +393,34 @@ A file for `--input` is one event a line: the simulated second it is due at, the
 ```
 
 A key is named as its `KeyCode` item; a button is `Left`, `Right` or `Middle`. `move` is pixels to the right and down, `wheel` is notches away from the user. `screenshot` writes the frame drawn then to a PNG file and `close` ends the run. `#` starts a comment.
+
+### The browser client
+
+`placewright-browser` is the client in a WebAssembly module, built for `wasm32-unknown-unknown` with Luau interpreted, and the page that starts it, in `crates/browser/page`. It runs the same `Client` and `WgpuRenderer` the native player runs. What is the browser's own is chosen in `start`, its startup, and handed in:
+
+| | Native player | Browser client |
+|---|---|---|
+| Clock | The machine's, from the start of the run | The page's, `performance.now()` |
+| Output | `print` to standard output, warnings and errors to standard error | The console: `print` to its log, warnings to its warnings, errors to its errors |
+| Surface | The window | The page's canvas, through WebGPU |
+| Frames | The window's event loop | The page's `requestAnimationFrame`, which calls `BrowserClient::frame` with its time |
+| Connection | What the roles' connector gives | A loopback whose far end never speaks |
+
+Both hosts give each frame to `Client::frame`: what the server sent, the steps `Pace` says are due, what the client tells the server, and the render step. Then each draws the client's tree. The page sizes the canvas to its box in device pixels and hands the client a new size when it changes.
+
+Luau's C runtime is linked as the [spike](spikes.md#three-rules-for-the-client-crate) found. The `c_runtime` module makes Rust allocate through the C runtime and initialises the runtime once, from `start`; `unsafe` is allowed in that module alone. The page's `wasi-shim.js` supplies the eight WASI functions, with no file and no socket, and is given the module's memory before `start` is called.
+
+There is no game server to join: the client's tree holds only its own camera, so the page shows the empty scene, the background colour, and no client script starts. A script compiled in, `GREETING`, prints from Luau and prints again after a `task.wait`, which shows the frames step the scheduler. The page keeps `window.placewright`: whether the client started, the frames drawn, when the module was ready, the client started and the first frame was drawn, and any error.
+
+**Building.** `bash scripts/build-web.sh` builds the module with the `web` profile, which is release with `opt-level = "s"`, link-time optimisation, one code unit and symbols stripped; `--dev` builds the debug one. The `wasm-bindgen` tool, at the version `Cargo.lock` holds, makes the module's JavaScript; the script finds one or installs it into `<target>/tools`. There is no `wasm-opt` pass. The page, the shim and the module go to `<target>/web`, to be served over HTTP from a secure origin, which `localhost` and `127.0.0.1` are.
+
+**The browser check.** `bash scripts/check-web.sh` builds, serves `<target>/web` on 127.0.0.1 at a port the system chooses, and opens it in headless Chrome with `--headless=new --enable-unsafe-webgpu --ignore-gpu-blocklist` and a throwaway profile in `<target>/web-check`, which it drives over the DevTools protocol with Node's own WebSocket. It passes only if the client started, drew 120 frames and printed both greeting lines, nothing was written to the console as an error, and the middle of a screenshot is the background colour. The screenshot is `<target>/web-check/browser-check.png`. It needs the WASI SDK, Node 22 or later and Chrome, found in the usual places or named by `CHROME`. It is not part of `scripts/check.sh`, which must pass on a machine with no browser and no graphics card; `check.sh` lints and builds the browser crate for WebAssembly whenever the WASI SDK is there.
+
+On this machine (Chrome 159, Windows 11) the module is 4.8 MB, 1.5 MB with gzip and 1.1 MB with brotli, and the first frame is drawn about 1 to 1.2 s after the page starts loading from 127.0.0.1 with an empty cache: about 0.7 to 1 s until the module is compiled and 0.3 s to start the client.
+
+Not in the page yet: joining a server, assets, the guest key, input and the pointer. `Renderer::capture` fails in a browser, so the page takes no screenshot of its own.
+
+**Proposed:** the crate split (`placewright-simulation` for what both sides step, `placewright-client` for the client, `placewright-browser` for the module); the page holding the frame loop; the `web` profile without `wasm-opt`; and the browser check as a script of its own that CI may opt into.
 
 ## Physics
 
@@ -896,7 +927,7 @@ So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox;
 
 ### Starting a client
 
-The player's `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
+The `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
 
 1. `defaults::install` on its copy of the tree, with all three scripts, or the animation script alone under `--fly`.
 2. `starter::attach_defaults`.
@@ -1171,7 +1202,7 @@ trait Launcher {
 
 A server that still runs but has stopped answering is not told apart from a healthy one yet.
 
-`InProcessLauncher::new(start)` starts a server by calling `start` with the spec. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, which may change while it runs, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
+`InProcessLauncher::new(start)` starts a server by calling `start` with the spec; an error is a `LaunchError`, `Failed` with words or `Full` when the launcher has no room for another server, such as no free port. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, which may change while it runs, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
 
 ### Tickets
 
@@ -1397,11 +1428,12 @@ Either way the player then does the same: asks the link to join game 0, place 0,
 
 ### The `run` command
 
-`placewright-server run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--server-bind <ip>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
+`placewright-server run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
 
 - An `InProcessCoordinator` that knows the one place, with room for `--max-players` (50 by default) and `WhenEmpty::Keep` with `--keep-empty-servers`, signing tickets with a `TicketSigner` made at startup, wrapped in `Hearing` so it hears its servers' notices.
 - A `GuestIdentity` beside it, its records a `SqliteUserRecords` in the save folder, `users.sqlite`.
-- An `InProcessLauncher` whose `RunningServer` is a `child::ChildServer`: this same executable started as `place <place> --launched --listen <server-bind>:0 --ticket-key <hex> --game-id --place-id --server-id --save <folder>`, with `--host` from `--server-host` and the `--server-script` files. It reads the server's standard output on a thread of its own and waits up to 60 seconds for its address; the server's standard error is the coordinator's. `exited` is the child's exit status: success is `Ok`, anything else, a kill among them, `Err`, which the launcher reports as `Exit::Failed`. Dropping it asks the server to stop and waits up to 10 seconds, then kills it.
+- An `InProcessLauncher` whose `RunningServer` is a `child::ChildServer`: this same executable started as `place <place> --launched --listen <server-bind>:<port> --ticket-key <hex> --game-id --place-id --server-id --save <folder>`, with `--host` from `--server-host` and the `--server-script` files. It reads the server's standard output on a thread of its own and waits up to 60 seconds for its address; the server's standard error is the coordinator's. `exited` is the child's exit status: success is `Ok`, anything else, a kill among them, `Err`, which the launcher reports as `Exit::Failed`. Dropping it asks the server to stop and waits up to 10 seconds, then kills it.
+- The port is 0, for one the system chooses, unless `--server-ports` gives a range, which is how the machine's firewall can be opened for the game servers. Then `ports::PortPool`, plain data, holds which ports of the range are given to a live server and which were found held by another program. `ports::start_on_a_port` gives a new server the lowest free port: it first binds a UDP socket there and closes it (`probe`); a port that is in use or refused is set aside and the next tried, as is one a child reports `taken`. A port set aside is tried after every other for 60 seconds, and still tried when it is all that is left. The server is held as an `OnPort`, whose `Lease` gives the port back when the launcher drops it, once it has been seen to exit; a closed UDP port binds again at once, on Windows and Linux alike. With no free port, or every free port held by another program, `start` is `LaunchError::Full`, which the player is shown as `the game is full for now: try again in a moment`; nothing else changes, and the next join after a server exits is answered. Without the flag, the default for development, nothing is pooled.
 - The [API](#the-coordinators-api), served by `face::Face` on a thread of its own with a current-thread `tokio` runtime, and with `--web-root` the browser client's files beside it.
 
 The main thread holds the coordinator and the identity role. Each request reaches it as an `Asked` on a channel, with a `tokio` oneshot for the answer: a client's frame goes to `placewright_login::wire::serve`, which may wait on the user records' file, here and not on the runtime. Between requests it polls the coordinator every 20 milliseconds, which takes in the servers' notices and has the launcher look at its children. A join that starts a server holds the requests behind it until the server says where it listens.
@@ -1410,11 +1442,11 @@ It writes one line on standard output, `coordinator <url>`, once it listens, and
 
 **Stopping.** Ctrl+C or a line `stop` on standard input stops it: the API stops taking requests and lets those under way finish, then each server is asked to stop and waited for, and each finishes its queued store writes as it stops. Its children are started in a process group of their own, so a Ctrl+C at the console reaches the coordinator alone, which stops them in order.
 
-**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start and 10-second stop limits.
+**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start and 10-second stop limits; `--server-ports` written `<first>-<last>` or `N`, the lowest free port first, a port held elsewhere set aside for 60 seconds, and the words of a full game.
 
 #### The launcher's control lines
 
-A launcher and a server it started speak over the child's standard input and output, one line each. The child writes `address <address>` when it listens and again whenever that changes, with each new certificate, and `left <game> <server> <user>` for each `ServerNotice::Left`; nothing else goes on its standard output. The launcher waits for the first `address` and takes each later one as where the server is now. The launcher writes `stop`, and the child also stops when its input ends. A line the launcher does not know is warned of and skipped.
+A launcher and a server it started speak over the child's standard input and output, one line each. The child writes `address <address>` when it listens and again whenever that changes, with each new certificate, or `taken <address>` and exits when another program holds the address it was told to listen on; and `left <game> <server> <user>` for each `ServerNotice::Left`; nothing else goes on its standard output. The launcher waits for the first `address` and takes each later one as where the server is now. The launcher writes `stop`, and the child also stops when its input ends. A line the launcher does not know is warned of and skipped.
 
 The pipes belong to the two processes, so nothing else can speak on them and no key is needed. An HTTP call back to the coordinator would have needed a secret for each child and a port open to the machine, and would not end the children of a launcher that dies. Across machines (M10) an agent will need a channel to its coordinator of its own; that is not built.
 
@@ -1473,13 +1505,13 @@ The test reads every manifest, build script and file under a crate's `src` and f
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs`, `crates/server/src/run.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`, `http`) may name them, and names starting `Https` are role implementations too; `process-switch` allows `on_this_machine` in `crates/http/src/client.rs`, which asks whether a coordinator's address is a loopback one to decide whether plain HTTP may be spoken to it; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; for the [server executable](#the-server-executable), `crates/server/src/place.rs`, `crates/server/src/run.rs` and `main` in its `main.rs`; and for the [browser client](#the-browser-client), `start` in `crates/browser/src/lib.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`, `http`) may name them, and names starting `Https` are role implementations too; `process-switch` allows `on_this_machine` in `crates/http/src/client.rs`, which asks whether a coordinator's address is a loopback one to decide whether plain HTTP may be spoken to it; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
 ## Client and server
 
-A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the `server` module of `placewright-server` holds `GameServer`, and the player's `client` module holds `Client`. The simulation each side steps, `simulation`, and the step counter, `Pace`, are in `placewright-server` too, and the player uses them from there for its client. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the `server` module of `placewright-server` holds `GameServer`, and `placewright-client` holds `Client`, which the native player and the [browser client](#the-browser-client) both run. The simulation each side steps and the step counter, `Pace`, are in `placewright-simulation`, which both link; `placewright-server` re-exports them as its `simulation` and `pace` modules. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
 
 What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. The server does not search its tree for changes: it reads the tree's [journal](#the-instance-tree).
 
@@ -1842,4 +1874,3 @@ These are not built. Each is needed by the milestone named.
 48. **The clip text cannot be written, and has no markers,** so the packager cannot yet turn an animation from Studio into text for the browser client.
 49. **QUIC's limits.** A client that joins in the moment a certificate is renewed may hold the old address and be refused until it asks again, an address without a certificate hash is refused, a browser client has no WebTransport fallback where UDP is blocked, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.
 50. **The coordinator's API is the first cut.** A join that starts a server holds every request behind it until that server is up; a native client cannot check a public authority's certificate against the system's roots; a game server that hangs but does not exit is not told from a healthy one; the player always asks for game 0, place 0; and the windowed player cannot play alone and let others join in one run.
-51. **A game server's UDP port is the system's choice.** `run` binds each to port 0, so a firewall or a router in front of the server cannot be given a known port or range; it needs a flag for a range of ports the launcher gives out.

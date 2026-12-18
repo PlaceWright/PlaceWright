@@ -5,6 +5,8 @@
 //!
 //! - `address <address>` when it listens: where clients reach it. It says it again
 //!   whenever that changes, as a QUIC server's does with each new certificate.
+//! - `taken <address>` in its place, when another program holds the address it was
+//!   told to listen on; it then exits, and its launcher may try another port.
 //! - `left <game> <server> <user>` when a user's connection has closed, the
 //!   coordinator's [`ServerNotice::Left`].
 //!
@@ -17,6 +19,7 @@ use placewright_roles::{GameId, ServerId, ServerNotice, UserId};
 
 /// The words of each line.
 pub const ADDRESS: &str = "address";
+pub const TAKEN: &str = "taken";
 pub const LEFT: &str = "left";
 pub const STOP: &str = "stop";
 
@@ -24,6 +27,8 @@ pub const STOP: &str = "stop";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
     Address(String),
+    /// Another program holds the address it was told to listen on.
+    Taken(String),
     Notice(ServerNotice),
 }
 
@@ -42,6 +47,7 @@ pub fn parse(line: &str) -> Option<Said> {
     let (word, rest) = line.split_once(' ')?;
     match word {
         ADDRESS if !rest.is_empty() && !rest.contains(' ') => Some(Said::Address(rest.to_owned())),
+        TAKEN if !rest.is_empty() && !rest.contains(' ') => Some(Said::Taken(rest.to_owned())),
         LEFT => {
             let mut parts = rest.split(' ');
             let game = parts.next()?.parse().ok()?;
@@ -81,6 +87,11 @@ mod tests {
         assert_eq!(parse("left 1 2"), None);
         assert_eq!(parse("left 1 2 3 4"), None);
         assert_eq!(parse("address "), None);
+        assert_eq!(
+            parse("taken 127.0.0.1:5"),
+            Some(Said::Taken("127.0.0.1:5".to_owned()))
+        );
+        assert_eq!(parse("taken "), None);
         assert_eq!(parse("hello world"), None);
     }
 }

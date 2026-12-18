@@ -12,6 +12,7 @@ mod child;
 mod control;
 mod face;
 mod place;
+mod ports;
 mod run;
 mod stop;
 
@@ -29,8 +30,9 @@ commands:
   run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]]
         [--certificate <file.pem> --private-key <file.pem>] [--game-id N]
         [--place-id N] [--max-players N] [--keep-empty-servers]
-        [--server-bind <ip>] [--server-host <host>] [--save <folder>]
-        [--server-script <file.luau>]... [--web-root <folder>]
+        [--server-bind <ip>] [--server-ports <first>-<last>]
+        [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...
+        [--web-root <folder>]
                        a coordinator that clients join, starting a game server
                        process for them, until stopped (Ctrl+C, or a line `stop`
                        on its input)
@@ -75,6 +77,10 @@ run:
   --max-players N      the most players one server takes (default 50)
   --keep-empty-servers keep a server running when its last player leaves
   --server-bind <ip>   the address game servers listen on (default 127.0.0.1)
+  --server-ports <first>-<last>
+                       the UDP ports game servers listen on, one each, lowest
+                       free first (a single port is N). A join when every port
+                       is in use is refused. Without it the system chooses
   --server-host <host> the host clients reach game servers by, if not that
   --save <folder>      keep the game's key and saved data in this folder instead
                        of the user's own application data folder

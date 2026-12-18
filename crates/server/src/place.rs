@@ -19,7 +19,7 @@ use placewright_server::host::{self, Served};
 use placewright_server::server::{Door, GameServer};
 use placewright_store::SqliteDataStore;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
-use placewright_transport::{Listener, LoopbackNetwork};
+use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 
 use crate::control;
 use crate::stop::Stop;
@@ -151,8 +151,9 @@ struct Listening {
 /// loopback, which only this process can reach. An IP address and a port, such as
 /// `127.0.0.1:0` for a port the system chooses, is QUIC, which also takes browsers
 /// over WebTransport, with a certificate made now whose hash the address carries and
-/// a new one every few days; `host`, if given, is the host clients reach it by.
-fn listen(address: &str, host: Option<&str>) -> Result<Listening, String> {
+/// a new one every few days; `host`, if given, is the host clients reach it by. A
+/// launched server whose address another program holds says so to its launcher.
+fn listen(address: &str, host: Option<&str>, launched: bool) -> Result<Listening, String> {
     if address.starts_with("local:") {
         let listener = LoopbackNetwork::new()
             .listen(address)
@@ -170,8 +171,13 @@ fn listen(address: &str, host: Option<&str>) -> Result<Listening, String> {
         ));
     }
     let identity = ServerIdentity::generate()?;
-    let listener = QuicListener::bind(address, &identity, QuicConfig::default())
-        .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
+    let listener =
+        QuicListener::bind(address, &identity, QuicConfig::default()).map_err(|error| {
+            if launched && matches!(error, ListenError::AddressInUse(_)) {
+                println!("{} {address}", control::TAKEN);
+            }
+            format!("cannot listen at `{address}`: {error}")
+        })?;
     let host = host.map_or_else(|| listener.local_addr().ip().to_string(), str::to_owned);
     let reached = listener.address_for(&host);
     let renewals = listener.renewals();
@@ -251,7 +257,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         listener,
         address,
         mut moves,
-    } = listen(&address, options.host.as_deref())?;
+    } = listen(&address, options.host.as_deref(), launched)?;
     let stop = Stop::listen(launched)?;
 
     let failed = Rc::new(Cell::new(false));

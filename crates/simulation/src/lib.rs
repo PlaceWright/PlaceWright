@@ -1,5 +1,8 @@
 //! The simulation one side of a game runs inside each step: physics, and the
 //! characters that side moves. A game server and a client each have their own.
+//! [`pace`] turns real time into the steps they run.
+
+pub mod pace;
 
 use std::cell::RefCell;
 use std::rc::Rc;

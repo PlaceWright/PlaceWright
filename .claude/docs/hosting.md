@@ -12,12 +12,14 @@ How to run `placewright-server run` on a Linux machine and join it from players 
 placewright-server run <place.rbxl> \
   --listen 0.0.0.0:<coordinator port> \
   --server-bind 0.0.0.0 \
+  --server-ports <first port>-<last port> \
   --server-host <host or address players reach the machine by> \
   --save <folder>
 ```
 
 - `--listen` is the coordinator's HTTPS address. The default, `127.0.0.1:0`, is reachable from this machine only; `0.0.0.0` takes every interface, and a fixed port lets the firewall and the players know it. The line `coordinator https://0.0.0.0:<port>` it writes names the bound address, not the one players use.
 - `--server-bind` is the address each game server's UDP socket is bound to, `127.0.0.1` by default; `0.0.0.0` takes every interface.
+- `--server-ports` is the range of UDP ports game servers listen on, one port each; a single port is written `N`. Without it each server takes a port the system chooses, a different one each time, which is fine on one machine or a trusted network and is the default for development; behind a firewall or a router's port forwarding, give a range.
 - `--server-host` is the host put in each game server's `quic://` address, which the coordinator hands to clients with their ticket. It must be the name or address players reach the machine by. Without it the address carries the bound address, which a client elsewhere cannot use.
 - `--save` holds the game's SQLite file, the user records and the game key. Keep it between runs: the same folder keeps every guest the same user and the game key the same.
 
@@ -38,9 +40,11 @@ A client checks that the coordinator's certificate holds exactly that key, whate
 | What | Protocol | Port |
 |---|---|---|
 | The coordinator's API | TCP, HTTPS (TLS 1.3) | The `--listen` port, fixed by the host |
-| Each game server | UDP, QUIC for native clients and WebTransport (HTTP/3) for browsers, on the same port | Chosen by the system when the server starts, a different one each time |
+| Each game server | UDP, QUIC for native clients and WebTransport (HTTP/3) for browsers, on the same port | One port of the `--server-ports` range; without the flag, one the system chooses |
 
-A player's machine needs only to reach out; nothing comes in to it. The server machine must let in TCP to the coordinator's port and UDP to its game servers' ports. A game server's port cannot be fixed or kept in a range yet, so a firewall in front of the server has to let in UDP on the system's whole range of temporary ports (32768 to 60999 on Linux by default), which is the [gap](core-design.md#known-gaps) to close before hosting behind a real firewall or a router's port forwarding.
+A player's machine needs only to reach out; nothing comes in to it. The server machine must let in TCP to the coordinator's port and UDP to the whole `--server-ports` range. With `--listen 0.0.0.0:<coordinator port> --server-ports <first port>-<last port>`, open TCP `<coordinator port>` and UDP `<first port>` to `<last port>`, and forward the same on a router in front.
+
+**Sizing.** Each running game server holds one port of the range, and takes up to `--max-players` players, so the range holds as many game servers as may run at once: a range of 20 ports with 50 players to a server serves up to 1000 players. A new server is given the lowest free port; a server's port is free again the moment it exits. A join that needs a new server when every port is in use is refused with `the game is full for now: try again in a moment`, and the coordinator goes on; the next join after a server exits is answered. A port another program holds is skipped, with a warning in the log, and tried only after the others for a minute.
 
 QUIC needs a path that carries UDP packets of 1200 bytes, and a game datagram is at most 1100, so a path whose MTU is smaller than the usual 1500 still carries everything (a WSL2 network's 1360 does).
 

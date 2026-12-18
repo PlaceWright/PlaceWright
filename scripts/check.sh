@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Crates that must build for the browser.
-CLIENT_SAFE=(-p placewright-core -p placewright-classdata -p placewright-script -p placewright-render -p placewright-scene -p placewright-physics -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-login)
+CLIENT_SAFE=(-p placewright-core -p placewright-classdata -p placewright-script -p placewright-render -p placewright-scene -p placewright-physics -p placewright-character -p placewright-rig -p placewright-players -p placewright-starter -p placewright-transport -p placewright-replication -p placewright-roles -p placewright-login -p placewright-simulation -p placewright-client -p placewright-browser)
 
 # The script crate compiles Luau's C++, which needs the WASI SDK for the browser.
 # REQUIRE_WASI_SDK=1 (set in CI) makes a missing SDK an error instead of a skip.

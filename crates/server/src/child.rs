@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use placewright_roles::{RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
 
 use crate::control::{self, Said};
+use crate::ports::Attempt;
 
 /// How long a new server has to say where it listens: it loads its place first.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -24,7 +25,7 @@ pub struct ChildSetup {
     pub place: String,
     /// The game's save folder.
     pub save: PathBuf,
-    /// The address a server listens on, with port 0 for one the system chooses.
+    /// The IP address a server listens on, as written before a port.
     pub bind: String,
     /// The host clients reach the servers by, if not the address bound.
     pub host: Option<String>,
@@ -47,19 +48,23 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Starts a game server for `spec` and waits until it says where it listens. Its word
-/// for the coordinator is put on `notices`.
+/// Starts a game server for `spec` on `port` of the setup's address, 0 for one the
+/// system chooses, and waits until it says where it listens. Its word for the
+/// coordinator is put on `notices`. A server that finds the port held by another
+/// program is [`Attempt::Taken`].
 pub fn start(
     setup: &ChildSetup,
     spec: &ServerSpec,
+    port: u16,
     notices: mpsc::Sender<ServerNotice>,
-) -> Result<ChildServer, String> {
+) -> Result<ChildServer, Attempt> {
+    let listen = format!("{}:{port}", setup.bind);
     let mut command = Command::new(&setup.program);
     command
         .arg("place")
         .arg(&setup.place)
         .arg("--launched")
-        .args(["--listen", &setup.bind])
+        .args(["--listen", &listen])
         .args(["--ticket-key", &hex(&spec.ticket_key.0)])
         .args(["--game-id", &spec.game.to_string()])
         .args(["--place-id", &spec.place.to_string()])
@@ -89,14 +94,17 @@ pub fn start(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("cannot start `{}`: {error}", setup.program.display()))?;
+    let mut child = command.spawn().map_err(|error| {
+        Attempt::Failed(format!(
+            "cannot start `{}`: {error}",
+            setup.program.display()
+        ))
+    })?;
     let input = child.stdin.take();
     let output = child
         .stdout
         .take()
-        .ok_or("the server has no output to read")?;
+        .ok_or_else(|| Attempt::Failed("the server has no output to read".to_owned()))?;
     let (said_address, address) = mpsc::channel();
     let server = spec.server;
     let current = Arc::new(Mutex::new(ServerAddress(String::new())));
@@ -109,7 +117,9 @@ pub fn start(
     std::thread::Builder::new()
         .name(format!("game server {server} output"))
         .spawn(move || read(output, heard))
-        .map_err(|error| format!("cannot start a thread to read the server: {error}"))?;
+        .map_err(|error| {
+            Attempt::Failed(format!("cannot start a thread to read the server: {error}"))
+        })?;
 
     let mut running = ChildServer {
         server,
@@ -119,25 +129,32 @@ pub fn start(
         ended: None,
     };
     let started = Instant::now();
-    match address.recv_timeout(START_TIMEOUT) {
-        Ok(()) => {}
-        Err(mpsc::RecvTimeoutError::Disconnected) => {
-            // Its output ended: it has exited, or is about to.
-            drop(running.input.take());
-            let why = match running.child.wait() {
-                Ok(status) => format!("it exited with {status}"),
-                Err(error) => error.to_string(),
-            };
-            running.ended = Some(Err(why.clone()));
-            return Err(format!("game server {server} did not start: {why}"));
-        }
+    let taken = match address.recv_timeout(START_TIMEOUT) {
+        Ok(Ok(())) => None,
+        Ok(Err(taken)) => Some(taken),
+        Err(mpsc::RecvTimeoutError::Disconnected) => None,
         Err(mpsc::RecvTimeoutError::Timeout) => {
             // Dropping it stops it, or kills it.
             let waited = started.elapsed().as_secs();
-            return Err(format!(
+            return Err(Attempt::Failed(format!(
                 "game server {server} did not start: it said nothing in {waited} seconds"
-            ));
+            )));
         }
+    };
+    if running.address().0.is_empty() {
+        // It could not listen, or its output ended: it has exited, or is about to.
+        drop(running.input.take());
+        let why = match running.child.wait() {
+            Ok(status) => format!("it exited with {status}"),
+            Err(error) => error.to_string(),
+        };
+        running.ended = Some(Err(why.clone()));
+        return Err(match taken {
+            Some(address) => {
+                Attempt::Taken(format!("game server {server} found `{address}` taken"))
+            }
+            None => Attempt::Failed(format!("game server {server} did not start: {why}")),
+        });
     }
     eprintln!(
         "placewright-server: started game server {server} (process {}) at `{}`",
@@ -156,8 +173,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Where what a server says goes.
 struct Heard {
-    /// Told when it first says where it is, which `start` waits for.
-    first: mpsc::Sender<()>,
+    /// Told when it first says where it is, which `start` waits for, or that the
+    /// address it was given is taken.
+    first: mpsc::Sender<Result<(), String>>,
     /// Its address now, changed by each later one.
     current: Arc<Mutex<ServerAddress>>,
     notices: mpsc::Sender<ServerNotice>,
@@ -176,11 +194,14 @@ fn read(output: std::process::ChildStdout, heard: Heard) {
             Some(Said::Address(address)) if !addressed => {
                 addressed = true;
                 *lock(&heard.current) = ServerAddress(address);
-                let _ = heard.first.send(());
+                let _ = heard.first.send(Ok(()));
             }
             Some(Said::Address(address)) => {
                 eprintln!("placewright-server: game server {server} is now at `{address}`");
                 *lock(&heard.current) = ServerAddress(address);
+            }
+            Some(Said::Taken(address)) => {
+                let _ = heard.first.send(Err(address));
             }
             Some(Said::Notice(notice)) => {
                 // A coordinator that is gone has nobody left to tell.

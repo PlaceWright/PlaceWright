@@ -8,15 +8,18 @@
 //! hands each request over on a channel; between requests the main thread polls the
 //! coordinator, which hears its servers and has its launcher look at them.
 
-use std::net::SocketAddr;
+use std::cell::RefCell;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use placewright_http::{trust, GameKey};
 use placewright_identity::GuestIdentity;
 use placewright_roles::{
-    Coordinator, GameId, InProcessCoordinator, InProcessLauncher, PlaceId, RunningServer, WhenEmpty,
+    Coordinator, GameId, InProcessCoordinator, InProcessLauncher, LaunchError, PlaceId,
+    RunningServer, WhenEmpty,
 };
 use placewright_server::hearing::Hearing;
 use placewright_store::SqliteUserRecords;
@@ -24,6 +27,7 @@ use placewright_ticket::{Clock, TicketSigner};
 
 use crate::child::{self, ChildSetup};
 use crate::face::{Asked, Face};
+use crate::ports::{self, OnPort, PortPool, PortRange};
 use crate::stop::Stop;
 
 /// The most players one server takes unless `--max-players` says otherwise.
@@ -43,7 +47,8 @@ pub struct Options {
     place_id: PlaceId,
     max_players: usize,
     keep_empty: bool,
-    server_bind: String,
+    server_bind: IpAddr,
+    server_ports: Option<PortRange>,
     server_host: Option<String>,
     save: Option<String>,
     server_scripts: Vec<String>,
@@ -63,6 +68,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut max_players = MAX_PLAYERS;
     let mut keep_empty = false;
     let mut server_bind = "127.0.0.1".to_owned();
+    let mut server_ports = None;
     let mut server_host = None;
     let mut save = None;
     let mut server_scripts = Vec::new();
@@ -90,6 +96,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--keep-empty-servers" => keep_empty = true,
             "--server-bind" => server_bind = value("an address")?,
+            "--server-ports" => server_ports = Some(PortRange::parse(&value("ports")?)?),
             "--server-host" => server_host = Some(value("a host")?),
             "--save" => save = Some(value("a folder")?),
             "--server-script" => server_scripts.push(value("a file")?),
@@ -110,8 +117,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     if plain_http_on_network && !plain_http {
         return Err("`--allow-plain-http-on-network` goes with `--plain-http`".to_owned());
     }
-    server_bind
-        .parse::<std::net::IpAddr>()
+    let server_bind = server_bind
+        .parse::<IpAddr>()
         .map_err(|_| format!("`--server-bind` needs an IP address, not `{server_bind}`"))?;
     Ok(Options {
         place: place.ok_or("`run` needs a place file")?,
@@ -124,6 +131,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         max_players,
         keep_empty,
         server_bind,
+        server_ports,
         server_host,
         save,
         server_scripts,
@@ -208,14 +216,29 @@ pub fn run(options: &Options) -> Result<(), String> {
         program,
         place,
         save,
-        bind: format!("{}:0", bracketed(&options.server_bind)),
+        bind: bracketed(options.server_bind),
         host: options.server_host.clone(),
         server_scripts: options.server_scripts.clone(),
     };
     let (tell, notices) = mpsc::channel();
+    // With a range each server is given a port of it, and the port is taken back
+    // when the server exits; without one the system chooses.
+    let pool = options.server_ports.map(|range| {
+        eprintln!("placewright-server: game servers listen on UDP ports {range}");
+        Rc::new(RefCell::new(PortPool::new(range)))
+    });
+    let bind = options.server_bind;
     let launcher = InProcessLauncher::new(move |spec| {
-        let server = child::start(&setup, spec, tell.clone())?;
-        Ok(Box::new(server) as Box<dyn RunningServer>)
+        let Some(pool) = &pool else {
+            let server = child::start(&setup, spec, 0, tell.clone())
+                .map_err(|attempt| LaunchError::Failed(attempt.why()))?;
+            return Ok(Box::new(server) as Box<dyn RunningServer>);
+        };
+        let (server, lease) = ports::start_on_a_port(pool, Instant::now, |port| {
+            ports::probe(bind, port)?;
+            child::start(&setup, spec, port, tell.clone())
+        })?;
+        Ok(Box::new(OnPort::new(Box::new(server), lease)) as Box<dyn RunningServer>)
     });
     let signer = TicketSigner::generate(wall_clock())?;
     let mut coordinator = InProcessCoordinator::new(Box::new(signer));
@@ -282,11 +305,10 @@ pub fn run(options: &Options) -> Result<(), String> {
 }
 
 /// An IP address as it is written before a port.
-fn bracketed(ip: &str) -> String {
-    if ip.contains(':') {
-        format!("[{ip}]")
-    } else {
-        ip.to_owned()
+fn bracketed(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => format!("[{ip}]"),
     }
 }
 
@@ -307,5 +329,10 @@ mod tests {
         assert!(parse(&args("a.rbxl --max-players 0")).is_err());
         assert!(parse(&args("a.rbxl --server-bind somewhere")).is_err());
         assert!(parse(&args("--plain-http")).is_err());
+        assert!(parse(&args("a.rbxl --server-ports 50000-50009")).is_ok());
+        for wrong in ["x", "0", "0-5", "9-5", "5-", "70000"] {
+            let why = parse(&args(&format!("a.rbxl --server-ports {wrong}"))).err();
+            assert!(why.unwrap().contains("`--server-ports`"), "{wrong}");
+        }
     }
 }
