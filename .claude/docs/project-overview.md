@@ -149,7 +149,7 @@ place <id>     one game server; normally started by the launcher
 
 ## Architecture: one codebase, four tiers
 
-The same code runs in every setup. A tier is only a different wiring of the same roles. The role breakdown is **Proposed**.
+The same code runs in every setup. A tier is only a different wiring of the same roles.
 
 The four tiers:
 
@@ -203,7 +203,7 @@ A teleport is the same request made by a game server on the player's behalf. Gam
 
 ## Design rules
 
-These keep the four tiers one codebase. **Proposed.**
+These keep the four tiers one codebase.
 
 1. **Always go through the coordinator.** Even in single player the client asks an in-process coordinator to join and receives a ticket.
 2. **Game servers keep nothing.** All lasting state goes through the data store interface.
@@ -240,7 +240,7 @@ Each player's client simulates their own character and sends the result to the s
 
 ## Technology
 
-One row is **Proposed**: `tokio`, `axum` and `sqlx`. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
+`axum` is **Proposed** and is not needed before M6. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
 
 | Piece | Choice | Why |
 |---|---|---|
@@ -250,7 +250,7 @@ One row is **Proposed**: `tokio`, `axum` and `sqlx`. The WebTransport crate is `
 | Rendering | Own renderer on `wgpu`, behind our own interface | Roblox's scene model does not fit ready-made renderers; `wgpu` also targets WebGPU for the browser client; the interface leaves room for console backends |
 | Physics | Rapier, behind our own interface | Pure Rust, so it compiles to WebAssembly for the browser client; Jolt would need a C++ toolchain there. Revisit at the obstacle-course rung, where character and moving-platform feel start to matter |
 | Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
-| Services and data | `tokio`, `axum`, `sqlx` | Covers SQLite and Postgres with one query layer |
+| Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.
 
@@ -378,4 +378,4 @@ Answers will be folded into the sections above and removed from this list.
 
 1. Is the name spelled "PlaceWright" or "Placewright"?
 2. Which lawyer does the [legal review](#legal-review)?
-3. The remaining **Proposed** items: the role breakdown, the design rules, the server-side libraries (`tokio`, `axum`, `sqlx`) and the rungs of the place ladder.
+3. The remaining **Proposed** items: `axum` and the rungs of the place ladder.
