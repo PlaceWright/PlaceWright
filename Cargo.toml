@@ -21,6 +21,7 @@ placewright-character = { path = "crates/character" }
 placewright-rig = { path = "crates/rig" }
 placewright-players = { path = "crates/players" }
 placewright-starter = { path = "crates/starter" }
+placewright-transport = { path = "crates/transport" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -30,6 +31,7 @@ rbx_dom_weak = "4.3.0"
 rbx_binary = "3.1.0"
 rbx_xml = "3.1.0"
 mlua = { version = "0.12.3", features = ["luau"] }
+crc32fast = "1.5.6"
 wgpu = "31.0.1"
 winit = "0.30"
 pollster = "1"
