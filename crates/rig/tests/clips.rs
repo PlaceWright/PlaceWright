@@ -174,6 +174,7 @@ fn a_planted_foot_moves_back_at_the_walk_speed() {
     let walk = clip(bundled::WALK);
     let speed = walk.authored_speed.unwrap();
     let mut stage = Stage::new();
+    let resting = stage.rig.part("LeftFoot").unwrap().position[1];
     // Each foot is down for 0.15 of the cycle: the left from 0, the right from half.
     let stance = walk.length * 0.15;
     for (name, start) in [("LeftFoot", 0.0), ("RightFoot", walk.length / 2.0)] {
@@ -189,9 +190,9 @@ fn a_planted_foot_moves_back_at_the_walk_speed() {
                 (back - speed).abs() < speed * 0.05,
                 "{name} at {time}: {back}"
             );
-            // The foot's centre is 0.15 above its sole.
+            // The foot's centre is as far above its sole as when the rig stands.
             assert!(
-                (at[1] - 0.15).abs() < 0.02,
+                (at[1] - resting).abs() < 0.02,
                 "{name} at {time}: height {}",
                 at[1]
             );
@@ -207,16 +208,20 @@ fn a_planted_foot_moves_back_at_the_walk_speed() {
 fn the_walk_never_has_both_feet_down_and_lifts_each_clear() {
     let walk = clip(bundled::WALK);
     let mut stage = Stage::new();
+    let resting = stage.rig.part("LeftFoot").unwrap().position[1];
     let mut highest = 0f32;
     for step in 0..100 {
         let time = walk.length * f64::from(step) / 100.0;
         let left = foot(&mut stage, &walk, "LeftFoot", time).0[1];
         let right = foot(&mut stage, &walk, "RightFoot", time).0[1];
         assert!(
-            left.min(right) > 0.15 - 0.02,
+            left.min(right) > resting - 0.02,
             "a foot is under the ground at {time}"
         );
-        assert!(left.max(right) > 0.3, "both feet are down at {time}");
+        assert!(
+            left.max(right) > resting + 0.15,
+            "both feet are down at {time}"
+        );
         highest = highest.max(left);
     }
     assert!(highest > 0.45, "the swinging foot lifts only to {highest}");

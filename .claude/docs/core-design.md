@@ -270,11 +270,12 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 | `camera` | A `Transform` and the vertical field of view in degrees, as `Camera.CFrame` and `Camera.FieldOfView`. The camera looks along its own -Z. The field of view is held to 1 to 120 |
 | `lighting` | The directions towards the sun and the moon, and the `Lighting` properties as a script writes them: `Brightness`, `Ambient`, `OutdoorAmbient`, `ColorShift_Top`, `ColorShift_Bottom`, `GlobalShadows`, `ShadowSoftness`, `ExposureCompensation`, `EnvironmentDiffuseScale` and `EnvironmentSpecularScale`; an optional `Atmosphere` and an optional `Sky` |
 | The lighting's `sky` | The names of the six face images and of the sun and moon images, the angular sizes in degrees, `StarCount` and `CelestialBodiesShown` |
-| `blocks` | Each a `Transform` for the centre and turn, a size, a colour, a transparency, whether it casts a shadow, a `Material`, a `Finish` for each of its six faces, and its surfaces |
+| `blocks` | Each a `Transform` for the centre and turn, a size, a `Shape`, a bevel radius in studs, a colour, a transparency, whether it casts a shadow, a `Material`, a `Finish` for each of its six faces, and its surfaces |
 | A block's `surfaces` | Each a `Face`, the name of an image, a `Tiling`, a tint and a transparency |
 | `pointer` | The mouse pointer, if the picture holds one: the name of an image, where its top left is in pixels from the picture's top left, and its size in pixels. Drawn last, flat, unlit |
 
 - A `Transform` is a position and a row-major rotation, the same layout as the core's `CFrame`.
+- `Shape` is what is drawn inside the block's box: `Block`, the box itself; `Head`, an upright cylinder whose top and bottom rims are rounded off, as wide, tall and deep as the box; or `Bevelled`, the box with its edges and corners rounded by the block's bevel radius, which is never drawn as more than half its shortest side.
 - `Face` is Right, Top, Back, Left, Bottom, Front: the block's +X, +Y, +Z, -X, -Y, -Z, numbered as the `NormalId` enum.
 - `Material` is what a block is made of: one for each item of the `Material` enum that a part can have, under the same name, so every item but `Air` and `Water`. `Finish` is what is moulded into a face over the material: `Smooth`, `Studs`, `Inlets`, `Universal` or `Grooves`.
 - `Tiling` is `Stretch`, the image once over the whole face, or `Repeat`, one copy for each `studs_per_tile` across and down whatever the size of the face, moved by `offset_studs`.
@@ -283,8 +284,10 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 
 ### Drawing
 
-- Every draw is the same unit cube, once for each instance. A block is the whole cube under a white image; a surface is one face of it under its own image, placed by the same arithmetic so it lies at exactly the depth of its block. `plan` turns a frame into the instances and draws without touching the device.
-- Order: every solid block in one draw; the surfaces on solid blocks, one draw for each image and face; then each block with a transparency above 0, farthest first, followed by its own surfaces. Only solid blocks write depth.
+- Every draw is a mesh that fills the unit cube, once for each instance: the cube, the head or the bevelled block, all in one vertex buffer made in `mesh`. A block is its whole mesh under a white image; a surface is one face of that mesh under its own image, placed by the same arithmetic so it lies at exactly the depth of its block. `plan` turns a frame into the instances and draws without touching the device.
+- A corner of a mesh is a place in the unit cube and the way the surface points there. The shader stretches the place to the block's size, then moves it by the instance's bevel radius times that way less twice the place. On the bevelled mesh every corner is a corner of the cube, given once for each way a rounded edge points there, so this draws a true radius in studs on a block of any size; every other mesh is drawn with a radius of zero. A head stretched to its box has its surface tipped to match.
+- A face of a head, for an image, is every part of it turned towards that face at all, so an image on the front wraps half way round. A face of a bevelled block is the flat face and the nearer half of each edge round it. Either way the image is laid flat over the box's face, as on a block.
+- Order: every solid block, one draw for each shape; the surfaces on solid blocks, one draw for each image, shape and face; then each block with a transparency above 0, farthest first, followed by its own surfaces. Only solid blocks write depth.
 - A surface's colour is the image's times the tint, and its alpha the image's times one less the transparency. On a solid block the two colours are mixed as sRGB numbers and then lit as the block is, which is what Studio's ground measures as; on a see-through block the surface is blended over what is behind it. The Baseplate's grid is a white mask tinted black at transparency 0.8.
 - Depth is 32-bit float, 1 at the near plane (0.5 studs) and 0 at the far (100,000 studs). It is remade on `resize`.
 - The picture is drawn with four samples a pixel and resolved to the target.
@@ -311,9 +314,24 @@ Lighting is worked out in linear light and bent to the screen by a tone curve in
 
 ### The scene
 
-`placewright-scene` reads the tree into frame data. `blocks(&DataModel)` walks everything under `Workspace` and gives one block for each instance of a class derived from `BasePart`, except `Terrain`, from its `CFrame`, `Size`, `Color`, `Transparency` and `Material`. A `Material` the renderer has no look for is plastic. The six surface types (`TopSurface` and the rest) become the faces' finishes on a `Plastic` part alone, because Studio shows them on no other material: `Studs`, `Inlet` and `Universal` as themselves, `Glue` and `Weld` both as `Grooves`, and the rest smooth. A `LocalTransparencyModifier` on a part or a decal takes its share of what the `Transparency` lets through, so 1 hides it. Each `Decal` child with an image becomes a `Stretch` surface from its `Face`, `TextureContent`, `Color3` and `Transparency`; each `Texture` child a `Repeat` surface, with `StudsPerTileU`, `StudsPerTileV`, `OffsetStudsU` and `OffsetStudsV` as well. The image's name is the content reference as the place states it. `camera(&DataModel)` gives the camera `Workspace.CurrentCamera` names. `lighting(&DataModel)` reads the `Lighting` service and its first `Sky` and `Atmosphere` children; a place with no `Lighting` gets plain daylight. The host calls all three every frame; nothing is kept between frames.
+`placewright-scene` reads the tree into frame data. `blocks(&DataModel)` walks everything under `Workspace` and gives one block for each instance of a class derived from `BasePart`, except `Terrain`, from its `CFrame`, `Size`, `Color`, `Transparency` and `Material`. A part that holds a `SpecialMesh` is drawn as the shape its `MeshType` names: `Head` as a head and `Torso` as a bevelled block, with a radius of 0.08 studs and no more than a fifth of the part's shortest side; the shape is as large as the part times the mesh's `Scale` and moved by its `Offset`. A mesh of any other type changes nothing. **Proposed:** `Torso` as the bevelled block. The public documentation names the items of `MeshType` and describes none of them, and no documented property bevels a part. A `Material` the renderer has no look for is plastic. The six surface types (`TopSurface` and the rest) become the faces' finishes on a `Plastic` part alone, because Studio shows them on no other material: `Studs`, `Inlet` and `Universal` as themselves, `Glue` and `Weld` both as `Grooves`, and the rest smooth. A `LocalTransparencyModifier` on a part or a decal takes its share of what the `Transparency` lets through, so 1 hides it. Each `Decal` child with an image becomes a `Stretch` surface from its `Face`, `TextureContent`, `Color3` and `Transparency`; each `Texture` child a `Repeat` surface, with `StudsPerTileU`, `StudsPerTileV`, `OffsetStudsU` and `OffsetStudsV` as well. The image's name is the content reference as the place states it. `camera(&DataModel)` gives the camera `Workspace.CurrentCamera` names. `lighting(&DataModel)` reads the `Lighting` service and its first `Sky` and `Atmosphere` children; a place with no `Lighting` gets plain daylight. The host calls all three every frame; nothing is kept between frames.
 
 The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` measures in Studio: with a = 2π × `ClockTime` / 24 and b = `GeographicLatitude` − 23.5°, the direction towards it is (cos b · sin a, −cos b · cos a, sin b). The moon is at (−x, −y, z) of the sun. `sun_direction` and `moon_direction` are these.
+
+### The default character's images
+
+`placewright_scene::avatar` draws the images the default rig's decals name, in code, each 256 pixels square and clear where it draws nothing, so the part's colour shows through. The player gives them to the renderer under their content names.
+
+| Content name | On | Shows |
+|---|---|---|
+| `placewright://avatar/face` | The front of `Head` | Two round eyes with a glint, short brows, an open smile with teeth and a tongue, and a blush on each cheek |
+| `placewright://avatar/shirt-front` | The front of `UpperTorso` | A pale band across the chest with a thin line under it, and a round neckline showing skin inside a darker trim |
+| `placewright://avatar/shirt-back` | Its back | The band, and a shallow collar |
+| `placewright://avatar/shirt-side` | Its two sides | The band |
+| `placewright://avatar/sleeve` | The four sides of each upper arm | The band, level with the chest's when the arm hangs, and a darker cuff |
+| `placewright://avatar/belt-front` | The front of `LowerTorso` | A leather belt with a brass buckle |
+| `placewright://avatar/belt` | Its other three sides | The belt |
+| `placewright://avatar/shoe` | The four sides of each foot | A pale sole |
 
 ### Placeholder images
 
@@ -539,18 +557,22 @@ A rig is text: one line for each part and each joint. The first line is `placewr
 name DefaultRig
 root HumanoidRootPart
 hip-height 2
-part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>]
+part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>] [shape head | bevel]
 joint <Name> <parent part> <child part> at <x y z>
+image <Name> <part> <face> <content name>
 ```
 
 - Positions are studs in the rest pose: upright on Y = 0, centred on the origin, facing -Z. A part's `at` is its centre; a joint's `at` is where it turns. Colours are 0 to 255. No part is turned in the rest pose.
-- A joint's `C0` is its pivot seen from the parent part's centre, and its `C1` the pivot seen from the child's.
+- A joint's `C0` is its pivot seen from the parent part's centre, and its `C1` the pivot seen from the child's. Neither turns anything, so one pivot and the two centres state both exactly.
+- `shape head` draws a part as a head and `shape bevel` as a block with bevelled edges; see [the scene](#the-scene). An `image` is a decal on one face of a part: `Right`, `Top`, `Back`, `Left`, `Bottom` or `Front`.
 - The joints must make one tree from the root that reaches every part, each joint after the one that holds its parent. A file that does not is refused, with the line of a mistake where there is one.
-- It is our own format because a rig of boxes needs no mesh format: text is written by hand, shows in a diff, and needs no dependency.
+- It is our own format because a rig of simple shapes needs no mesh format: text is written by hand, shows in a diff, and needs no dependency.
 
 `Rig::parse(&str)` reads one. `Rig::build(&mut DataModel)` makes it in the tree and returns a `Model` with no parent:
 
-- a `Part` for each part, named as the file names it, at its rest place, with `CanCollide` false, smooth top and bottom faces and, for all but the root, `Massless` true;
+- a `Part` of `SmoothPlastic` for each part, named as the file names it, at its rest place, with `CanCollide` false, smooth top and bottom faces and, for all but the root, `Massless` true;
+- a `SpecialMesh` named `Mesh` inside each part with a shape, its `MeshType` `Head` or `Torso`;
+- a `Decal` for each image, inside its part, with `Face` and `TextureContent`;
 - a `Motor6D` for each joint, inside its child part, with `Part0`, `Part1`, `C0` and `C1`;
 - a `Humanoid` with the rig's `HipHeight` and `RigType` R15, holding an `Animator`;
 - the root part as the model's `PrimaryPart`.
@@ -559,7 +581,7 @@ That is a [character](#what-a-character-is) as the controller finds one. Whoever
 
 **Proposed:** the joints are `Motor6D`. New Roblox places build characters with AnimationConstraint joints; `Motor6D` is the long-documented joint with a one-line placement rule, and the rig format names no class, so the choice is the builder's alone.
 
-The default rig is `assets/rigs/default.rig`: the fifteen documented R15 parts and `HumanoidRootPart`, 5 studs tall, with a `HipHeight` of 2. Its sizes are in the [asset brief](asset-brief.md#the-rig-as-built).
+The default rig is `assets/rigs/default.rig`: the fifteen documented R15 parts and `HumanoidRootPart`, with the joints where a default R15 character has them, 5.456 studs tall, with a `HipHeight` of 2.191. The head is a head, every other part is bevelled, and the face and the clothes are [images](#the-default-characters-images). Its sizes are in the [asset brief](asset-brief.md#the-rig-as-built).
 
 ### Joints
 
@@ -711,7 +733,7 @@ The server's `health` module looks at every `Humanoid` under `Workspace` once a 
 - `Health` is held between 0 and `MaxHealth`. A change since the last step fires `HealthChanged(health)`.
 - A `Humanoid` dies when its `Health` is 0, when a script put it in the `Dead` state, or when its character had a root part and has none.
 - Dying sets `Health` to 0 and the state to `Dead`, stops the walk and fires `Died`. From then on `Health` is put back to 0 and the state to `Dead` every step.
-- With `BreakJointsOnDeath` true, every joint under the character is destroyed and every part but the root collides and is tipped 8 degrees, each another way, so that the rig does not stay standing as a stack of boxes. The parts are then the world's own: they fall and lie on the floor.
+- With `BreakJointsOnDeath` true, every joint under the character is destroyed and every part but the root collides and is tipped 20 degrees, each another way, so that the rig does not stay standing as a stack of boxes. The parts are then the world's own: they fall and lie on the floor.
 - A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
 - `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
 
@@ -1304,9 +1326,9 @@ These are not built. Each is needed by the milestone named.
 6. **No joints or assemblies.** Welds and other constraints are ignored, so unanchored parts that are joined fall apart. `Massless`, collision groups, `CanQuery`, `CanTouch`, `Touched` and the `AssemblyLinearVelocity` family are not built.
 7. **Only `CustomPhysicalProperties` sets a part's surface.** The per-material table, `MaterialVariant`s and the friction and elasticity weights are not read.
 8. **The sync walks every instance under `Workspace` each step.** It moves to change signals when place size makes that cost matter.
-9. **Every part is drawn as a box.** `Shape`, wedges, meshes and `Reflectance` are not read. Materials are our own patterns, not Studio's images, so each is like Studio's in kind and colour and not in detail. Glass does not bend or hide what is behind it, a force field has no moving pattern, neon has no glow round it, and metal mirrors only the sky's light, not the scene. `MaterialVariant`s and `MaterialService` overrides are not read. The pins Studio shows on `Hinge`, `Motor` and `SteppingMotor` faces are not drawn.
+9. **Every part is drawn as a box**, but for the two shapes a `SpecialMesh` gives: a head and a bevelled block. `Shape`, wedges, other meshes and `Reflectance` are not read. A material's pattern and a finish lie on a head or a bevel as on the nearest face of its box. Materials are our own patterns, not Studio's images, so each is like Studio's in kind and colour and not in detail. Glass does not bend or hide what is behind it, a force field has no moving pattern, neon has no glow round it, and metal mirrors only the sky's light, not the scene. `MaterialVariant`s and `MaterialService` overrides are not read. The pins Studio shows on `Hinge`, `Motor` and `SteppingMotor` faces are not drawn.
 10. **See-through blocks are sorted by their centres,** so two that cross, or a large one round a small one, can blend in the wrong order.
-11. **No image is loaded from anywhere.** The renderer draws only the [placeholders](#placeholder-images); a surface naming any other image is not drawn.
+11. **No image is loaded from anywhere.** The renderer draws only the [placeholders](#placeholder-images) and the [default character's images](#the-default-characters-images); a surface naming any other image is not drawn.
 12. **The whole scene is re-read every frame,** and nothing is culled. It moves to change signals when place size makes that cost matter.
 13. **`gameProcessedEvent` is always false,** and no input is kept from scripts: there is no interface, text box or menu to take it first.
 14. **Only the keyboard and the mouse.** No touch, gamepad or text input, no `ContextActionService` or input actions, no `Mouse` object, no `GetLastInputType`, and `InputObject:IsModifierKeyDown` is missing.
@@ -1324,7 +1346,7 @@ These are not built. Each is needed by the milestone named.
 27. **Clips come only from our own text format.** A `KeyframeSequence` or a curve animation in a place, and an `rbxassetid://` animation, are not read.
 28. **The default animation script knows four clips.** No climbing, swimming, sitting, tools or emotes, no blend between a walk and a run, and none of the values a place sets to change the default animations. `PlaceWrightDev.DefaultRig()` is temporary.
 29. **Joints are found by walking every instance under `Workspace` each step,** and each `Animator` walks its rig. Both move to change signals when place size makes that cost matter.
-30. **The default rig is boxes.** No face, no attachments, no accessories, and its look has been judged from still pictures only.
+30. **The default rig is simple shapes.** No hair, no attachments, no accessories, and its look has been judged from still pictures only. A dead character's head and bevelled parts collide as their boxes, and the head and hair of a tall character stand above the controller's capsule.
 31. **No post effects.** `BloomEffect`, `SunRaysEffect`, `DepthOfFieldEffect` and the other effects under `Lighting` are not drawn. The Baseplate has the first three; the sun has no glow or rays.
 32. **Part of `Lighting` is not read.** The older fog (`FogColor`, `FogStart`, `FogEnd`), `ColorShift_Bottom`, the two environment scales, `Sky.SkyboxOrientation`, and `Atmosphere`'s `Offset`, `Decay`, `Glare` and `Haze`. Haze does not tint the sky itself. `Clouds` are not drawn.
 33. **Shadows are simple.** See-through blocks cast none, nothing past 520 studs is shadowed, and there is no darkening in corners. One light only: no `PointLight`, `SpotLight` or `SurfaceLight`.

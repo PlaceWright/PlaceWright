@@ -6,6 +6,7 @@
 //!
 //! This crate is client-safe: no files, threads or clocks.
 
+pub mod avatar;
 pub mod cursors;
 mod lighting;
 pub mod placeholders;
@@ -14,14 +15,17 @@ pub use lighting::{lighting, moon_direction, sun_direction};
 
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{
-    Block, Camera, Color, Face, Finish, Material, Surface, Tiling, Transform,
+    Block, Camera, Color, Face, Finish, Material, Shape, Surface, Tiling, Transform,
 };
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///
 /// A part is any instance of a class derived from `BasePart`, however deep, except the
-/// terrain. Each is drawn as a block whatever its shape. Its `Decal` and `Texture`
-/// children that name an image become the block's surfaces.
+/// terrain. Each is drawn as a block whatever its shape, but for one that holds a
+/// `SpecialMesh` whose `MeshType` is `Head` or `Torso`: that is drawn as a head, or
+/// as a block with bevelled edges, as large as the part times the mesh's `Scale` and
+/// moved by its `Offset`. Its `Decal` and `Texture` children that name an image
+/// become the block's surfaces.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
     let Some(workspace) = model.service("Workspace") else {
         return Vec::new();
@@ -55,9 +59,28 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         return None;
     };
     let material = material(model, id);
+    let mut transform = transform(model, id)?;
+    let mut size = size;
+    let mut shape = Shape::Block;
+    let mut bevel = 0.0;
+    if let Some((mesh, shaped)) = shaping_mesh(model, id) {
+        shape = shaped;
+        if let Ok(Value::Vector3(scale)) = model.get(mesh, "Scale") {
+            size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
+        }
+        if let Ok(Value::Vector3(offset)) = model.get(mesh, "Offset") {
+            transform.position = transform.point_to_world(offset);
+        }
+        if shape == Shape::Bevelled {
+            let shortest = size.iter().fold(f32::INFINITY, |a, b| a.min(b.abs()));
+            bevel = BEVEL.min(shortest * BEVEL_SHARE);
+        }
+    }
     Some(Block {
-        transform: transform(model, id)?,
+        transform,
         size,
+        shape,
+        bevel,
         color: color(model, id, "Color").unwrap_or(Color::WHITE),
         transparency: transparency(model, id),
         cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
@@ -70,6 +93,27 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
             .filter_map(|child| surface(model, child))
             .collect(),
     })
+}
+
+/// The radius the edges of a bevelled part are rounded with, in studs, and the most
+/// that may be as a share of the part's shortest side.
+pub const BEVEL: f32 = 0.08;
+const BEVEL_SHARE: f32 = 0.2;
+
+/// The part's first `SpecialMesh` child and the shape it gives the part: a head for
+/// a `MeshType` of `Head`, a bevelled block for `Torso`. A mesh of any other type
+/// changes nothing.
+fn shaping_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Shape)> {
+    let mesh = model.find_first_child_of_class(id, "SpecialMesh").ok()??;
+    let Value::Enum(item) = model.get(mesh, "MeshType").ok()? else {
+        return None;
+    };
+    let item = model.class_db().enum_item("MeshType", item.value)?;
+    match &*item.name {
+        "Head" => Some((mesh, Shape::Head)),
+        "Torso" => Some((mesh, Shape::Bevelled)),
+        _ => None,
+    }
 }
 
 /// What a part is made of: the item of the `Material` enum its `Material` names. A

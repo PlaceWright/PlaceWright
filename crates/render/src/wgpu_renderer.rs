@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 
 use crate::light::{self, Lit};
 use crate::math;
+use crate::mesh::meshes;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
 use crate::shadow::{self, CASCADES};
 use crate::sky::{self, Small};
@@ -321,7 +322,8 @@ impl WgpuRenderer {
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &wgpu::vertex_attr_array![
                     2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
-                    6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4
+                    6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4,
+                    10 => Float32x4
                 ],
             }),
         ];
@@ -513,7 +515,7 @@ impl WgpuRenderer {
 
         let mesh = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("block mesh"),
-            contents: &bytes(&plan::block_mesh()),
+            contents: &bytes(&meshes().vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
         let instance_room = 256;
@@ -587,11 +589,13 @@ impl WgpuRenderer {
 
     /// Draws a frame to a target of the picture's size and format.
     fn draw(&mut self, frame: &Frame, target: &wgpu::TextureView) {
+        let planned = plan::plan(frame, &|name| self.images.contains_key(name));
+        let shadow_draws: Vec<_> = planned.shadow_draws().collect();
         let Plan {
             instances,
             draws,
             casters,
-        } = plan::plan(frame, &|name| self.images.contains_key(name));
+        } = planned;
 
         let lit = Lit::new(&frame.lighting);
         let names = sky_names(frame.lighting.sky.as_ref());
@@ -642,7 +646,9 @@ impl WgpuRenderer {
                 pass.set_bind_group(0, group, &[]);
                 pass.set_vertex_buffer(0, self.mesh.slice(..));
                 pass.set_vertex_buffer(1, self.instances.slice(..));
-                pass.draw(0..plan::MESH_VERTICES, casters.clone());
+                for (vertices, instances) in &shadow_draws {
+                    pass.draw(vertices.clone(), instances.clone());
+                }
             }
         }
         {

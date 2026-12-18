@@ -72,9 +72,11 @@ fn a_spawn_must_be_enabled_and_open_to_the_player() {
 fn a_place_with_no_spawn_spawns_at_the_origin() {
     let world = World::over(support::bare_place());
     world.join();
-    assert_eq!(world.position(), [0.0, 3.0, 0.0]);
+    // The hip height is 2.191 and the root part is 2 tall.
+    let [x, y, z] = world.position();
+    assert!(x == 0.0 && z == 0.0 && (y - 3.191).abs() < 1e-5, "{y}");
     world.steps(30);
-    assert!((world.position()[1] - 3.0).abs() < 0.01);
+    assert!((world.position()[1] - 3.191).abs() < 0.01);
 }
 
 #[test]
@@ -90,7 +92,8 @@ fn the_character_faces_the_way_the_spawn_faces_and_stands_on_its_top() {
     let world = World::over(place);
     world.join();
     let at = world.cframe(world.root());
-    assert_eq!(at.position, [40.0, 15.0, 0.0]);
+    let [x, y, z] = at.position;
+    assert!(x == 40.0 && z == 0.0 && (y - 15.191).abs() < 1e-5, "{y}");
     let (look, wanted) = (at.look_vector(), turned.look_vector());
     for axis in 0..3 {
         assert!(
@@ -99,7 +102,7 @@ fn the_character_faces_the_way_the_spawn_faces_and_stands_on_its_top() {
         );
     }
     world.steps(30);
-    assert!((world.position()[1] - 15.0).abs() < 0.01);
+    assert!((world.position()[1] - 15.191).abs() < 0.01);
 }
 
 #[test]
@@ -231,7 +234,8 @@ fn a_starter_humanoid_replaces_the_rigs_humanoid() {
     assert_eq!(world.get(humanoid, "WalkSpeed"), Value::Number(24.0));
     assert_eq!(world.get(humanoid, "Health"), Value::Number(250.0));
     // What belongs to the rig is kept.
-    assert_eq!(world.get(humanoid, "HipHeight"), Value::Number(2.0));
+    let hip_height = Value::Number(f64::from(2.191f32));
+    assert_eq!(world.get(humanoid, "HipHeight"), hip_height);
     assert!(world.child(humanoid, "Animator").is_some());
     let model = world.model.borrow();
     let humanoids = model.children(character).unwrap();
@@ -241,7 +245,7 @@ fn a_starter_humanoid_replaces_the_rigs_humanoid() {
     assert_eq!(count.count(), 1);
     drop(model);
     world.steps(30);
-    assert!((world.position()[1] - 4.0).abs() < 0.01);
+    assert!((world.position()[1] - 4.191).abs() < 0.01);
 }
 
 #[test]

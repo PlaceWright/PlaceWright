@@ -440,6 +440,9 @@ impl ApplicationHandler for Player {
                 for (reference, image) in placewright_scene::placeholders::all() {
                     renderer.set_image(reference, &image);
                 }
+                for (name, image) in placewright_scene::avatar::all() {
+                    renderer.set_image(name, &image);
+                }
                 let cursors = placewright_scene::cursors::all()
                     .into_iter()
                     .filter_map(|(name, image, hot)| {

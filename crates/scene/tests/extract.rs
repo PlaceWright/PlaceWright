@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Color, Face, Finish, Material, Tiling, Transform};
+use placewright_render::{Color, Face, Finish, Material, Shape, Tiling, Transform};
 use placewright_scene::{blocks, camera, face_of, finish_named, lighting, sun_direction};
 
 fn model() -> (DataModel, InstanceId) {
@@ -284,6 +284,69 @@ fn a_decal_is_stretched_and_a_texture_repeats() {
     );
     assert_eq!(surfaces[1].tint, Color::new(0.0, 0.0, 0.0));
     assert_eq!(surfaces[1].transparency, 0.75);
+}
+
+#[test]
+fn a_part_holding_a_head_or_torso_mesh_is_drawn_as_that_shape() {
+    let (mut model, workspace) = model();
+    let mesh_type = |model: &DataModel, name: &str| {
+        let item = model.class_db().enum_item("MeshType", name).unwrap();
+        Value::enum_item("MeshType", item.value)
+    };
+    let turned = CFrame::from_orientation([0.0, 90.0, 0.0]).with_position([1.0, 2.0, 3.0]);
+    let part = |model: &mut DataModel, mesh: Option<&str>| {
+        let part = child(model, "Part", workspace);
+        model.set(part, "CFrame", Value::CFrame(turned)).unwrap();
+        let size = Value::Vector3([2.0, 1.0, 1.0]);
+        model.set(part, "Size", size).unwrap();
+        mesh.map(|name| {
+            let mesh = child(model, "SpecialMesh", part);
+            let value = mesh_type(model, name);
+            model.set(mesh, "MeshType", value).unwrap();
+            mesh
+        })
+    };
+    part(&mut model, None);
+    part(&mut model, Some("Head"));
+    part(&mut model, Some("Sphere"));
+    let scaled = part(&mut model, Some("Head")).unwrap();
+    let scale = Value::Vector3([0.5, 1.25, 1.25]);
+    model.set(scaled, "Scale", scale).unwrap();
+    let offset = Value::Vector3([0.0, 0.5, 1.0]);
+    model.set(scaled, "Offset", offset).unwrap();
+
+    part(&mut model, Some("Torso"));
+    let thin = part(&mut model, Some("Torso")).unwrap();
+    let scale = Value::Vector3([1.0, 0.2, 1.0]);
+    model.set(thin, "Scale", scale).unwrap();
+
+    let blocks = blocks(&model);
+    let shapes: Vec<Shape> = blocks.iter().map(|block| block.shape).collect();
+    // Only a mesh of type `Head` or `Torso` changes how a part is drawn.
+    assert_eq!(
+        shapes,
+        [
+            Shape::Block,
+            Shape::Head,
+            Shape::Block,
+            Shape::Head,
+            Shape::Bevelled,
+            Shape::Bevelled
+        ]
+    );
+    // A bevel is 0.08 studs, and no more than a fifth of the shortest side.
+    let bevels: Vec<f32> = blocks.iter().map(|block| block.bevel).collect();
+    assert_eq!(bevels[..5], [0.0, 0.0, 0.0, 0.0, 0.08]);
+    assert!((bevels[5] - 0.04).abs() < 1e-6);
+    assert_eq!(blocks[1].size, [2.0, 1.0, 1.0]);
+    assert_eq!(blocks[1].transform.position, [1.0, 2.0, 3.0]);
+    // The mesh's `Scale` sizes the head and its `Offset` moves it, in the part's own
+    // space: this part's +Z is the world's +X.
+    assert_eq!(blocks[3].size, [1.0, 1.25, 1.25]);
+    let at = blocks[3].transform.position;
+    let wanted = [2.0, 2.5, 3.0];
+    assert!(at.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-5));
+    assert_eq!(blocks[3].transform.rotation, turned.rotation);
 }
 
 #[test]

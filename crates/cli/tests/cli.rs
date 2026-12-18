@@ -273,13 +273,13 @@ fn falling_off_the_baseplate_respawns_the_player() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/respawn.luau");
     let expected = "\
 player Player of 1 respawn time 3
-spawned Player at 0, 4, 0 in Workspace
-standing at 0, 4, 0 Running health 100
+spawned Player at 0, 4.2, 0 in Workspace
+standing at 0, 4.2, 0 Running health 100
 over the edge true Freefall
 died with health 0 root part nil
 respawned after 3 new true old parent nil
 kill height -500
-standing at 0, 4, 0 Running health 100
+standing at 0, 4.2, 0 Running health 100
 characters added 1 is current true
 ";
     for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {

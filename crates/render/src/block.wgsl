@@ -1,8 +1,9 @@
 // Blocks and the images on their faces.
 //
-// One mesh, a unit cube, drawn once for each instance. A block uses all of it under a
-// white image; a surface uses one face under its own image. Both place their corners
-// with the same arithmetic, so a surface lies at exactly the depth of its block.
+// A mesh that fills the unit cube, drawn once for each instance: the cube itself, or
+// another shape. A block uses all of it under a white image; a surface uses one face
+// under its own image. Both place their corners with the same arithmetic, so a surface
+// lies at exactly the depth of its block.
 //
 // `globals.wgsl` and `material.wgsl` are put before this file.
 
@@ -28,6 +29,8 @@ struct InstanceIn {
     @location(8) uv_v: vec4<f32>,
     // For an image on a solid block: the block's own linear colour, and 1.
     @location(9) under: vec4<f32>,
+    // x: the radius the block's edges are rounded with, in studs.
+    @location(10) round: vec4<f32>,
 }
 
 struct VertexOut {
@@ -63,14 +66,23 @@ fn sky_light(normal: vec3<f32>) -> vec3<f32> {
 
 @vertex
 fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
-    let local = in.corner * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
+    // A corner of a rounded block is pulled in by the radius and pushed back out the
+    // way its surface points, which leaves every other mesh as it is.
+    let local = in.corner * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w)
+        + instance.round.x * (in.normal - 2.0 * in.corner);
     let world = instance.position.xyz
         + instance.axis_x.xyz * local.x
         + instance.axis_y.xyz * local.y
         + instance.axis_z.xyz * local.z;
-    let normal = normalize(instance.axis_x.xyz * in.normal.x
-        + instance.axis_y.xyz * in.normal.y
-        + instance.axis_z.xyz * in.normal.z);
+    // Stretching a round shape tips its surface towards the axes it is shorter along.
+    // A rounded block is not stretched: its rounding is the same along every axis.
+    var tipped = in.normal / vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
+    if instance.round.x > 0.0 {
+        tipped = in.normal;
+    }
+    let normal = normalize(instance.axis_x.xyz * tipped.x
+        + instance.axis_y.xyz * tipped.y
+        + instance.axis_z.xyz * tipped.z);
 
     var out: VertexOut;
     out.clip = globals.view_projection * vec4<f32>(world, 1.0);
@@ -85,13 +97,18 @@ fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
     out.under = instance.under;
     let packed = u32(instance.position.w + 0.5);
     let kind = packed & 63u;
+    // The face is the one the surface is turned to most.
+    let turned = abs(in.normal);
     var face = 0u;
-    if abs(in.normal.y) > 0.5 {
+    var along = in.normal.x;
+    if turned.y >= turned.x && turned.y >= turned.z {
         face = 1u;
-    } else if abs(in.normal.z) > 0.5 {
+        along = in.normal.y;
+    } else if turned.z >= turned.x {
         face = 2u;
+        along = in.normal.z;
     }
-    if in.normal.x + in.normal.y + in.normal.z < 0.0 {
+    if along < 0.0 {
         face += 3u;
     }
     out.local = vec4<f32>(local, f32(kind == M_PLASTIC));

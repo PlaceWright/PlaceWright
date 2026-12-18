@@ -4,7 +4,7 @@ mod support;
 
 use placewright_core::value::CFrame;
 use placewright_core::Value;
-use placewright_rig::{bundled, joints, Rig};
+use placewright_rig::{bundled, joints, Rig, RigShape};
 use support::{close, Stage};
 
 /// The documented R15 joints: name, the part it hangs from, the part it moves and
@@ -31,11 +31,62 @@ const JOINTS: [(&str, &str, &str); 15] = [
 fn the_default_rig_has_the_documented_parts_and_joints() {
     let rig = bundled::default_rig().unwrap();
     assert_eq!(rig.root, "HumanoidRootPart");
-    assert_eq!(rig.parts.len(), 16);
     assert_eq!(rig.joints.len(), 15);
     for (name, parent, child) in JOINTS {
         let joint = rig.joint_of(child).unwrap_or_else(|| panic!("{child}"));
         assert_eq!((joint.name.as_str(), joint.parent.as_str()), (name, parent));
+    }
+    assert_eq!(rig.parts.len(), 16);
+    // The head is rounded, every other part of the body is bevelled, and the root is
+    // a plain box nobody sees.
+    for part in &rig.parts {
+        let wanted = match part.name.as_str() {
+            "HumanoidRootPart" => RigShape::Block,
+            "Head" => RigShape::Head,
+            _ => RigShape::Bevel,
+        };
+        assert_eq!(part.shape, wanted, "{}", part.name);
+    }
+    // Every image is one of ours, and the face is on the front of the head.
+    assert!(rig
+        .images
+        .iter()
+        .all(|image| image.content.starts_with("placewright://avatar/")));
+    let face = rig
+        .images
+        .iter()
+        .find(|image| image.name == "face")
+        .unwrap();
+    assert_eq!((face.part.as_str(), face.face.as_str()), ("Head", "Front"));
+}
+
+/// The joints of a default R15 character as measured in Studio: each joint's place
+/// seen from the middle of the part it hangs from, and from the part it moves.
+const MEASURED: [(&str, [f32; 3], [f32; 3]); 15] = [
+    ("Root", [0.0, -1.0, 0.0], [0.0, -0.2, 0.0]),
+    ("Waist", [0.0, 0.2, 0.0], [0.0, -0.849, 0.0]),
+    ("Neck", [0.0, 0.849, 0.0], [0.0, -0.576, 0.0]),
+    ("LeftShoulder", [-0.972, 0.598, 0.0], [0.501, 0.419, 0.0]),
+    ("LeftElbow", [0.0, -0.355, 0.0], [0.0, 0.275, 0.0]),
+    ("LeftWrist", [0.0, -0.532, 0.0], [0.0, 0.132, 0.0]),
+    ("RightShoulder", [0.972, 0.598, 0.0], [-0.501, 0.419, 0.0]),
+    ("RightElbow", [0.0, -0.355, 0.0], [0.0, 0.275, 0.0]),
+    ("RightWrist", [0.0, -0.532, 0.0], [0.0, 0.132, 0.0]),
+    ("LeftHip", [-0.498, -0.2, 0.0], [0.0, 0.471, 0.0]),
+    ("LeftKnee", [0.0, -0.449, 0.0], [0.0, 0.413, 0.0]),
+    ("LeftAnkle", [0.0, -0.596, 0.0], [0.0, 0.106, 0.0]),
+    ("RightHip", [0.498, -0.2, 0.0], [0.0, 0.471, 0.0]),
+    ("RightKnee", [0.0, -0.449, 0.0], [0.0, 0.413, 0.0]),
+    ("RightAnkle", [0.0, -0.596, 0.0], [0.0, 0.106, 0.0]),
+];
+
+#[test]
+fn the_default_rigs_joints_are_where_a_standard_r15_has_them() {
+    let rig = bundled::default_rig().unwrap();
+    for (name, c0, c1) in MEASURED {
+        let joint = rig.joints.iter().find(|joint| joint.name == name).unwrap();
+        assert!(close(rig.c0(joint).position, c0, 1e-4), "{name} C0");
+        assert!(close(rig.c1(joint).position, c1, 1e-4), "{name} C1");
     }
 }
 
@@ -45,12 +96,12 @@ fn the_default_rig_has_the_stated_size() {
     let root = rig.part("HumanoidRootPart").unwrap();
     assert_eq!(root.size, [2.0, 2.0, 1.0]);
     assert_eq!(root.transparency, 1.0);
-    // It stands on Y = 0 and is 5 studs tall.
+    // It stands on Y = 0 and is 5.456 studs tall.
     assert!(rig.lowest().abs() < 1e-6);
-    assert!((rig.highest() - 5.0).abs() < 1e-6);
+    assert!((rig.highest() - 5.456).abs() < 1e-5);
     // HipHeight is from the soles to the underside of the root part.
     let underside = root.position[1] - root.size[1] / 2.0;
-    assert_eq!(rig.hip_height, 2.0);
+    assert_eq!(rig.hip_height, 2.191);
     assert!((underside - rig.lowest() - rig.hip_height).abs() < 1e-6);
     // It is the same on both sides.
     for part in rig.parts.iter().filter(|p| p.name.starts_with("Left")) {
@@ -83,7 +134,7 @@ fn it_builds_into_a_model_scripts_can_find_their_way_in() {
     let humanoid = stage.part("Humanoid");
     assert_eq!(
         model.get(humanoid, "HipHeight").unwrap(),
-        Value::Number(2.0)
+        Value::Number(f64::from(2.191f32))
     );
     let r15 = model
         .class_db()
@@ -104,12 +155,55 @@ fn it_builds_into_a_model_scripts_can_find_their_way_in() {
         let part1 = Value::Instance(Some(inside));
         assert_eq!(model.get(joint, "Part1").unwrap(), part1, "{name}");
     }
-    // The rig's own parts are not the character's body in the physics world.
+    // The rig's own parts are not the character's body in the physics world, and
+    // all are smooth plastic.
+    let smooth = model.class_db().enum_item("Material", "SmoothPlastic");
+    let smooth = Value::enum_item("Material", smooth.unwrap().value);
     for part in parts {
         assert_eq!(model.get(*part, "CanCollide").unwrap(), Value::Bool(false));
         let massless = Value::Bool(*part != root);
         assert_eq!(model.get(*part, "Massless").unwrap(), massless);
+        assert_eq!(model.get(*part, "Material").unwrap(), smooth);
     }
+}
+
+#[test]
+fn the_head_is_rounded_and_wears_a_face() {
+    let stage = Stage::new();
+    let model = &stage.model;
+    let head = stage.part("Head");
+    // A `SpecialMesh` of type `Head` is what rounds a part.
+    let mesh = model.find_first_child_of_class(head, "SpecialMesh");
+    let mesh = mesh.unwrap().expect("the head holds a mesh");
+    let head_type = model.class_db().enum_item("MeshType", "Head").unwrap();
+    assert_eq!(
+        model.get(mesh, "MeshType").unwrap(),
+        Value::enum_item("MeshType", head_type.value)
+    );
+    // A `SpecialMesh` of type `Torso` is what bevels one.
+    let chest = stage.part("UpperTorso");
+    let mesh = model.find_first_child_of_class(chest, "SpecialMesh");
+    let torso_type = model.class_db().enum_item("MeshType", "Torso").unwrap();
+    assert_eq!(
+        model.get(mesh.unwrap().unwrap(), "MeshType").unwrap(),
+        Value::enum_item("MeshType", torso_type.value)
+    );
+    let root = stage.part("HumanoidRootPart");
+    let none = model.find_first_child_of_class(root, "SpecialMesh");
+    assert!(none.unwrap().is_none());
+
+    // The face is a `Decal` named `face` on the front.
+    let face = model.find_first_child(head, "face").unwrap().unwrap();
+    assert_eq!(&*model.class_name(face).unwrap(), "Decal");
+    let front = model.class_db().enum_item("NormalId", "Front").unwrap();
+    assert_eq!(
+        model.get(face, "Face").unwrap(),
+        Value::enum_item("NormalId", front.value)
+    );
+    assert_eq!(
+        model.get(face, "TextureContent").unwrap(),
+        Value::Content(Some("placewright://avatar/face".into()))
+    );
 }
 
 #[test]
@@ -130,8 +224,8 @@ fn at_rest_every_part_sits_where_the_rig_data_says() {
     }
     // The feet are HipHeight plus half the root's height below the root's centre.
     let root = stage.cframe("HumanoidRootPart").position[1];
-    let sole = stage.cframe("LeftFoot").position[1] - 0.15;
-    assert!((root - sole - (2.0 + 1.0)).abs() < 1e-5);
+    let sole = stage.cframe("LeftFoot").position[1] - 0.156;
+    assert!((root - sole - (2.191 + 1.0)).abs() < 1e-5);
     // Placing is quiet, and a second pass has nothing to do.
     assert!(!stage.model.has_pending());
     assert_eq!(joints::assemble(&mut stage.model), 0);
@@ -167,10 +261,11 @@ fn a_joints_transform_turns_its_part_about_the_pivot() {
         .unwrap();
     joints::assemble(&mut stage.model);
     let pivot = stage.rig.joint_of("LeftUpperArm").unwrap().pivot;
-    let hand_below = pivot[1] - stage.rig.part("LeftHand").unwrap().position[1];
+    let rest = stage.rig.part("LeftHand").unwrap().position;
+    let hand_below = pivot[1] - rest[1];
     let hand = stage.cframe("LeftHand").position;
     assert!(
-        close(hand, [pivot[0], pivot[1], -hand_below], 1e-5),
+        close(hand, [rest[0], pivot[1], -hand_below], 1e-5),
         "{hand:?}"
     );
 }
@@ -186,7 +281,7 @@ fn a_disabled_joint_holds_nothing() {
         .unwrap();
     stage.set_root(CFrame::from_position([0.0, 50.0, 0.0]));
     assert_eq!(joints::assemble(&mut stage.model), 14);
-    assert_eq!(stage.cframe("Head").position, [0.0, 4.45, 0.0]);
+    assert_eq!(stage.cframe("Head").position, [0.0, 4.865, 0.0]);
 }
 
 #[test]
@@ -201,4 +296,15 @@ fn a_rig_that_does_not_hold_together_is_refused() {
     let bad = read("part A size 1 2\n").unwrap_err();
     assert_eq!(bad.to_string(), "line 3: a size expected");
     assert!(Rig::parse("something else").is_err());
+
+    let shape = read("part A shape ball\n").unwrap_err();
+    assert_eq!(shape.to_string(), "line 3: unknown shape `ball`");
+    let face = read("part A\nimage I A Side placewright://x\n").unwrap_err();
+    assert_eq!(face.to_string(), "line 4: unknown face `Side`");
+    let nowhere = read("part A\nimage I B Front placewright://x\n").unwrap_err();
+    assert_eq!(nowhere.to_string(), "image `I` names no part `B`");
+
+    let held = read("part A shape head\nimage I A Top placewright://x\n").unwrap();
+    assert_eq!(held.parts[0].shape, RigShape::Head);
+    assert_eq!(held.images.len(), 1);
 }

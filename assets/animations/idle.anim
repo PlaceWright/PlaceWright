@@ -12,23 +12,23 @@ priority Idle
 at 0 cubic-in-out
   UpperTorso     rot 1 0 0       pos 0 0 0
   Head           rot -1 0 0
-  LeftUpperArm   rot 2 0 -5
-  LeftLowerArm   rot 8 0 0
-  RightUpperArm  rot 2 0 5
-  RightLowerArm  rot 8 0 0
+  LeftUpperArm   rot 1 0 -1
+  LeftLowerArm   rot 4 0 0
+  RightUpperArm  rot 1 0 1
+  RightLowerArm  rot 4 0 0
 
 at 1.5 cubic-in-out
   UpperTorso     rot -1.5 2 0    pos 0 0.03 0
   Head           rot 1.5 -3 0
-  LeftUpperArm   rot -1 0 -8
-  LeftLowerArm   rot 12 0 0
-  RightUpperArm  rot -1 0 8
-  RightLowerArm  rot 12 0 0
+  LeftUpperArm   rot -1 0 -3
+  LeftLowerArm   rot 7 0 0
+  RightUpperArm  rot -1 0 3
+  RightLowerArm  rot 7 0 0
 
 at 3
   UpperTorso     rot 1 0 0       pos 0 0 0
   Head           rot -1 0 0
-  LeftUpperArm   rot 2 0 -5
-  LeftLowerArm   rot 8 0 0
-  RightUpperArm  rot 2 0 5
-  RightLowerArm  rot 8 0 0
+  LeftUpperArm   rot 1 0 -1
+  LeftLowerArm   rot 4 0 0
+  RightUpperArm  rot 1 0 1
+  RightLowerArm  rot 4 0 0

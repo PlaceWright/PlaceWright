@@ -2,24 +2,23 @@
 //!
 //! Nothing here touches the device, so it is tested without one.
 //!
-//! Every draw uses the block's mesh. A block is the whole mesh under a white image; a
-//! surface is one face of the same mesh under its own image, placed by the very same
-//! arithmetic so the two lie at the same depth.
+//! Every draw uses the mesh of its block's shape. A block is the whole mesh under a
+//! white image; a surface is one face of the same mesh under its own image, placed by
+//! the very same arithmetic so the two lie at the same depth.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::{Block, Color, Face, Frame, Material, Surface, Tiling, Transform};
+use crate::mesh::meshes;
+use crate::{Block, Color, Face, Frame, Material, Shape, Surface, Tiling, Transform};
 
 /// Floats in one corner of the mesh: a position and a normal.
 pub(crate) const VERTEX_FLOATS: usize = 6;
 /// Corners in one face of the mesh: two triangles.
 pub(crate) const FACE_VERTICES: u32 = 6;
-/// Corners in the whole mesh.
-pub(crate) const MESH_VERTICES: u32 = 6 * FACE_VERTICES;
-/// Floats in one instance: eight groups of four.
-pub(crate) const INSTANCE_FLOATS: usize = 32;
+/// Floats in one instance: nine groups of four.
+pub(crate) const INSTANCE_FLOATS: usize = 36;
 
 /// The block's mesh: a cube one unit long each way about the origin, six corners a
 /// face, the faces in the order of [`Face::ALL`], wound anticlockwise seen from outside.
@@ -50,12 +49,6 @@ pub(crate) fn block_mesh() -> Vec<f32> {
         }
     }
     mesh
-}
-
-/// The corners of one face in the mesh.
-fn face_vertices(face: Face) -> Range<u32> {
-    let start = face.index() as u32 * FACE_VERTICES;
-    start..start + FACE_VERTICES
 }
 
 /// Where an image falls on a face of a block of the given size.
@@ -136,6 +129,20 @@ pub(crate) struct Plan {
 }
 
 impl Plan {
+    /// The draws that fill a shadow map: the corners and the instances of each.
+    pub fn shadow_draws(&self) -> impl Iterator<Item = (Range<u32>, Range<u32>)> + '_ {
+        self.draws
+            .iter()
+            .filter(|draw| draw.writes_depth)
+            .map(|draw| {
+                let end = draw.instances.end.min(self.casters.end);
+                (draw.vertices.clone(), draw.instances.start..end)
+            })
+            .filter(|(_, instances)| !instances.is_empty())
+    }
+}
+
+impl Plan {
     fn count(&self) -> u32 {
         (self.instances.len() / INSTANCE_FLOATS) as u32
     }
@@ -178,6 +185,13 @@ impl Plan {
             ],
             None => [0.0; 4],
         });
+        // The radius a bevelled block's edges are rounded with; no other shape has one.
+        let shortest = block.size.iter().fold(f32::INFINITY, |a, b| a.min(*b));
+        let round = match block.shape {
+            Shape::Bevelled => block.bevel.clamp(0.0, shortest / 2.0),
+            Shape::Block | Shape::Head => 0.0,
+        };
+        self.instances.extend_from_slice(&[round, 0.0, 0.0, 0.0]);
     }
 
     fn push_block(&mut self, block: &Block) {
@@ -215,9 +229,10 @@ fn drawable<'a>(
 /// The solid blocks that cast shadows come first among the instances, as
 /// [`Plan::casters`].
 ///
-/// The order is: every solid block in one draw; the surfaces on solid blocks, one draw
-/// for each image and face; then each block that can be seen through, farthest from
-/// the camera first, followed by its own surfaces.
+/// The order is: every solid block, in one draw for each shape among those that cast
+/// shadows and one for each among the rest; the surfaces on solid blocks, one draw for
+/// each image, shape and face; then each block that can be seen through, farthest
+/// from the camera first, followed by its own surfaces.
 pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
     let mut plan = Plan::default();
     let sized = |block: &&Block| {
@@ -231,40 +246,43 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
         .iter()
         .filter(sized)
         .partition(|block| block.transparency <= 0.0 && block.material != Material::ForceField);
-    // Those that cast shadows first, otherwise in the order given.
-    solid.sort_by_key(|block| !block.cast_shadow);
+    let meshes = meshes();
+    // Those that cast shadows first, and those of one shape together; otherwise in
+    // the order given.
+    solid.sort_by_key(|block| (!block.cast_shadow, block.shape));
 
-    for block in &solid {
-        plan.push_block(block);
-    }
-    plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
-    if !solid.is_empty() {
+    for same in solid.chunk_by(|a, b| a.shape == b.shape) {
+        let start = plan.count();
+        for block in same {
+            plan.push_block(block);
+        }
         plan.draws.push(Draw {
             image: None,
-            vertices: 0..Face::ALL.len() as u32 * FACE_VERTICES,
-            instances: 0..plan.count(),
+            vertices: meshes.whole(same[0].shape),
+            instances: start..plan.count(),
             writes_depth: true,
         });
     }
+    plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
 
     type Group<'a> = Vec<(&'a Block, &'a Surface, f32, [[f32; 4]; 2])>;
-    let mut groups: BTreeMap<(Rc<str>, Face), Group> = BTreeMap::new();
+    let mut groups: BTreeMap<(Rc<str>, Shape, Face), Group> = BTreeMap::new();
     for block in &solid {
         for (surface, alpha, uv) in drawable(block, has_image) {
             groups
-                .entry((surface.image.clone(), surface.face))
+                .entry((surface.image.clone(), block.shape, surface.face))
                 .or_default()
                 .push((block, surface, alpha, uv));
         }
     }
-    for ((image, face), group) in groups {
+    for ((image, shape, face), group) in groups {
         let start = plan.count();
         for (block, surface, alpha, uv) in group {
             plan.push(block, surface.tint, alpha, uv, Some(block.color));
         }
         plan.draws.push(Draw {
             image: Some(image),
-            vertices: face_vertices(face),
+            vertices: meshes.face(shape, face),
             instances: start..plan.count(),
             writes_depth: false,
         });
@@ -283,7 +301,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
             plan.push_block(block);
             plan.draws.push(Draw {
                 image: None,
-                vertices: 0..Face::ALL.len() as u32 * FACE_VERTICES,
+                vertices: meshes.whole(block.shape),
                 instances: start..plan.count(),
                 writes_depth: false,
             });
@@ -293,7 +311,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
             plan.push(block, surface.tint, alpha, uv, None);
             plan.draws.push(Draw {
                 image: Some(surface.image.clone()),
-                vertices: face_vertices(surface.face),
+                vertices: meshes.face(block.shape, surface.face),
                 instances: start..plan.count(),
                 writes_depth: false,
             });
@@ -311,6 +329,8 @@ mod tests {
         Block {
             transform: Transform::at([0.0, 0.0, z]),
             size: [4.0, 1.0, 2.0],
+            shape: Shape::Block,
+            bevel: 0.0,
             color: Color::new(1.0, 0.5, 0.0),
             transparency,
             cast_shadow: true,
@@ -552,6 +572,64 @@ mod tests {
         assert_eq!(plan.casters, 0..1);
         assert_eq!(plan.instances[14], 5.0);
         assert_eq!(plan.instances[INSTANCE_FLOATS + 14], 3.0);
+    }
+
+    #[test]
+    fn each_shape_has_its_own_draws_and_its_own_shadow() {
+        let head = |z: f32, cast_shadow: bool| Block {
+            shape: Shape::Head,
+            cast_shadow,
+            surfaces: vec![surface("face", Face::Front)],
+            ..block(z, 0.0, vec![])
+        };
+        let boxes = [block(1.0, 0.0, vec![]), block(2.0, 0.0, vec![])];
+        let [a, b] = boxes;
+        let plan = plan(
+            &frame(vec![head(3.0, true), a, head(4.0, false), b]),
+            &|_| true,
+        );
+        let meshes = meshes();
+        let (cube, round) = (meshes.whole(Shape::Block), meshes.whole(Shape::Head));
+        let solid: Vec<_> = plan.draws.iter().filter(|d| d.writes_depth).collect();
+        let seen: Vec<_> = solid
+            .iter()
+            .map(|d| (d.vertices.clone(), d.instances.clone()))
+            .collect();
+        assert_eq!(seen, vec![(cube.clone(), 0..2), (round.clone(), 2..4)]);
+        // Only the head that casts a shadow is drawn into the shadow maps.
+        assert_eq!(plan.casters, 0..3);
+        let shadows: Vec<_> = plan.shadow_draws().collect();
+        assert_eq!(shadows, vec![(cube, 0..2), (round, 2..3)]);
+        // An image on a head covers the part of it turned towards the face.
+        let image = plan.draws.iter().find(|d| d.image.is_some()).unwrap();
+        assert_eq!(image.vertices, meshes.face(Shape::Head, Face::Front));
+        assert_eq!(image.instances, 4..6);
+    }
+
+    #[test]
+    fn only_a_bevelled_block_is_rounded_and_by_no_more_than_fits() {
+        let shaped = |shape: Shape, bevel: f32| Block {
+            shape,
+            bevel,
+            ..block(0.0, 0.0, vec![])
+        };
+        let blocks = vec![
+            shaped(Shape::Block, 0.3),
+            shaped(Shape::Bevelled, 0.3),
+            shaped(Shape::Bevelled, 9.0),
+            shaped(Shape::Head, 0.3),
+        ];
+        let plan = plan(&frame(blocks), &|_| true);
+        let round = |instance: usize| plan.instances[instance * INSTANCE_FLOATS + 32];
+        // Sorted by shape: the block, the head, then the two bevelled. The shortest
+        // side is 1 stud.
+        assert_eq!(
+            [round(0), round(1), round(2), round(3)],
+            [0.0, 0.0, 0.3, 0.5]
+        );
+        let meshes = meshes();
+        assert_eq!(plan.draws[2].vertices, meshes.whole(Shape::Bevelled));
+        assert_eq!(plan.draws[2].instances, 2..4);
     }
 
     #[test]

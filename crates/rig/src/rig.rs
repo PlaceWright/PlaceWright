@@ -7,8 +7,9 @@
 //! name DefaultRig
 //! hip-height 2
 //! root HumanoidRootPart
-//! part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>]
+//! part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>] [shape head | bevel]
 //! joint <Name> <parent part> <child part> at <x y z>
+//! image <Name> <part> <face> <content name>
 //! ```
 //!
 //! Positions are in studs in the rest pose: the rig stands upright on Y = 0, centred on
@@ -16,6 +17,10 @@
 //! so a joint's `C0` is the pivot seen from the parent part's centre and its `C1` the
 //! pivot seen from the child's. Colours are 0 to 255. No part is turned in the rest
 //! pose.
+//!
+//! `shape head` draws a part as a head, rounded, instead of a box, and `shape bevel`
+//! as a box with bevelled edges. An `image` is a `Decal` on one face of a part:
+//! `Right`, `Top`, `Back`, `Left`, `Bottom` or `Front`.
 
 use std::collections::BTreeSet;
 
@@ -37,6 +42,44 @@ pub struct RigPart {
     pub color: [f32; 3],
     /// Its `Transparency`.
     pub transparency: f32,
+    /// What it is drawn as.
+    pub shape: RigShape,
+}
+
+/// What a part of a rig is drawn as. Any but a block is a `SpecialMesh` in the part.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RigShape {
+    /// A plain box.
+    #[default]
+    Block,
+    /// A head: a `SpecialMesh` whose `MeshType` is `Head`.
+    Head,
+    /// A box with bevelled edges: a `SpecialMesh` whose `MeshType` is `Torso`.
+    Bevel,
+}
+
+impl RigShape {
+    /// The item of the `MeshType` enum that draws the shape, if a mesh does.
+    pub fn mesh_type(self) -> Option<&'static str> {
+        match self {
+            RigShape::Block => None,
+            RigShape::Head => Some("Head"),
+            RigShape::Bevel => Some("Torso"),
+        }
+    }
+}
+
+/// One image of a rig. It becomes a `Decal` inside its part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RigImage {
+    /// The decal's `Name`.
+    pub name: String,
+    /// The name of the part it is on.
+    pub part: String,
+    /// The face it is on: the name of an item of the `NormalId` enum.
+    pub face: String,
+    /// The content name of the image.
+    pub content: String,
 }
 
 /// One joint of a rig. It becomes a `Motor6D` inside the child part.
@@ -66,7 +109,12 @@ pub struct Rig {
     pub parts: Vec<RigPart>,
     /// The joints, in file order. A parent's joint comes before its children's.
     pub joints: Vec<RigJoint>,
+    /// The images, in file order.
+    pub images: Vec<RigImage>,
 }
+
+/// The faces an image can be on, as the `NormalId` enum names them.
+const FACES: [&str; 6] = ["Right", "Top", "Back", "Left", "Bottom", "Front"];
 
 fn narrow(v: [f64; 3]) -> [f32; 3] {
     v.map(|n| n as f32)
@@ -87,6 +135,7 @@ impl Rig {
             root: String::new(),
             parts: Vec::new(),
             joints: Vec::new(),
+            images: Vec::new(),
         };
         for mut words in lines {
             let line = words.line;
@@ -105,6 +154,7 @@ impl Rig {
                         position: [0.0; 3],
                         color: [0.64; 3],
                         transparency: 0.0,
+                        shape: RigShape::Block,
                     };
                     while let Some(key) = words.peek() {
                         words.word("a key")?;
@@ -117,6 +167,12 @@ impl Rig {
                             "transparency" => {
                                 part.transparency = words.number("a transparency")? as f32;
                             }
+                            "shape" => match words.word("a shape")? {
+                                "head" => part.shape = RigShape::Head,
+                                "bevel" => part.shape = RigShape::Bevel,
+                                "block" => part.shape = RigShape::Block,
+                                other => return error(line, format!("unknown shape `{other}`")),
+                            },
                             other => return error(line, format!("unknown key `{other}`")),
                         }
                     }
@@ -137,6 +193,21 @@ impl Rig {
                         pivot: narrow(words.vector("a position")?),
                     });
                 }
+                "image" => {
+                    let name = words.word("an image name")?.to_owned();
+                    let part = words.word("a part name")?.to_owned();
+                    let face = words.word("a face")?.to_owned();
+                    if !FACES.contains(&face.as_str()) {
+                        return error(line, format!("unknown face `{face}`"));
+                    }
+                    let content = words.word("a content name")?.to_owned();
+                    rig.images.push(RigImage {
+                        name,
+                        part,
+                        face,
+                        content,
+                    });
+                }
                 other => return error(line, format!("unknown statement `{other}`")),
             }
             words.end()?;
@@ -145,7 +216,8 @@ impl Rig {
         Ok(rig)
     }
 
-    /// Checks that the joints make one tree that reaches every part from the root.
+    /// Checks that the joints make one tree that reaches every part from the root,
+    /// and that every image is on a part.
     fn check(&self) -> Result<(), ParseError> {
         if self.part(&self.root).is_none() {
             return error(0, format!("the root part `{}` is not a part", self.root));
@@ -167,6 +239,12 @@ impl Rig {
             }
             if !reached.insert(&joint.child) {
                 return error(0, format!("part `{}` is held twice", joint.child));
+            }
+        }
+        for image in &self.images {
+            if self.part(&image.part).is_none() {
+                let message = format!("image `{}` names no part `{}`", image.name, image.part);
+                return error(0, message);
             }
         }
         match self
@@ -217,11 +295,13 @@ impl Rig {
     /// Builds the rig into the tree as a `Model` with no parent, and returns it.
     ///
     /// The model holds a `Humanoid` with the rig's `HipHeight` and an `Animator`, and
-    /// one `Part` for each part, in the rest pose with the soles on Y = 0. Each joint
-    /// is a `Motor6D` inside its child part. The root part is the model's
-    /// `PrimaryPart`. No part collides and every part but the root is massless: the
-    /// character's body in the physics world is the character controller's, not the
-    /// rig's.
+    /// one `Part` of smooth plastic for each part, in the rest pose with the soles on
+    /// Y = 0. Each joint is a `Motor6D` inside its child part, and each image a `Decal`
+    /// inside its part. A part drawn as a head or with bevelled edges holds a
+    /// `SpecialMesh` whose `MeshType` is `Head` or `Torso`. The root part is the
+    /// model's `PrimaryPart`. No part collides and every part but the root is
+    /// massless: the character's body in the physics world is the character
+    /// controller's, not the rig's.
     pub fn build(&self, model: &mut DataModel) -> Result<InstanceId, Error> {
         let character = model.create("Model")?;
         model.set(character, "Name", Value::string(self.name.as_str()))?;
@@ -251,6 +331,17 @@ impl Rig {
                 model.set(id, face, Value::enum_item("SurfaceType", 0))?;
             }
             model.set(id, "Massless", Value::Bool(!is_root))?;
+            if let Some(smooth) = model.class_db().enum_item("Material", "SmoothPlastic") {
+                model.set(id, "Material", Value::enum_item("Material", smooth.value))?;
+            }
+            if let Some(mesh_type) = part.shape.mesh_type() {
+                let mesh = model.create("SpecialMesh")?;
+                model.set(mesh, "Name", Value::string("Mesh"))?;
+                if let Some(item) = model.class_db().enum_item("MeshType", mesh_type) {
+                    model.set(mesh, "MeshType", Value::enum_item("MeshType", item.value))?;
+                }
+                model.set_parent(mesh, Some(id))?;
+            }
             parts.push(id);
         }
         let named = |name: &str| {
@@ -268,6 +359,19 @@ impl Rig {
             model.set(id, "Part0", named(&joint.parent))?;
             model.set(id, "Part1", named(&joint.child))?;
             model.set_parent(id, Some(child))?;
+        }
+        for image in &self.images {
+            let Value::Instance(Some(part)) = named(&image.part) else {
+                continue;
+            };
+            let id = model.create("Decal")?;
+            model.set(id, "Name", Value::string(image.name.as_str()))?;
+            if let Some(face) = model.class_db().enum_item("NormalId", image.face.as_str()) {
+                model.set(id, "Face", Value::enum_item("NormalId", face.value))?;
+            }
+            let content = Value::Content(Some(image.content.as_str().into()));
+            model.set(id, "TextureContent", content)?;
+            model.set_parent(id, Some(part))?;
         }
         // The root first, then the rest in file order, then the Humanoid.
         for id in &parts {

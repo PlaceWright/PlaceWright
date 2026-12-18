@@ -11,10 +11,10 @@ priority Action
 at 0 cubic-in-out
   UpperTorso     rot -6 0 0
   Head           rot -6 0 0
-  LeftUpperArm   rot -15 0 -140
-  LeftLowerArm   rot 35 0 0
-  RightUpperArm  rot -15 0 128
-  RightLowerArm  rot 35 0 0
+  LeftUpperArm   rot -15 0 -115
+  LeftLowerArm   rot 20 0 0
+  RightUpperArm  rot -15 0 104
+  RightLowerArm  rot 20 0 0
   LeftUpperLeg   rot 30 0 -8
   LeftLowerLeg   rot -58 0 0
   LeftFoot       rot -20 0 0
@@ -25,10 +25,10 @@ at 0 cubic-in-out
 at 0.3 cubic-in-out
   UpperTorso     rot -4 0 0
   Head           rot -6 0 0
-  LeftUpperArm   rot -15 0 -128
-  LeftLowerArm   rot 35 0 0
-  RightUpperArm  rot -15 0 140
-  RightLowerArm  rot 35 0 0
+  LeftUpperArm   rot -15 0 -104
+  LeftLowerArm   rot 20 0 0
+  RightUpperArm  rot -15 0 115
+  RightLowerArm  rot 20 0 0
   LeftUpperLeg   rot 2 0 -8
   LeftLowerLeg   rot -26 0 0
   LeftFoot       rot -20 0 0
@@ -39,10 +39,10 @@ at 0.3 cubic-in-out
 at 0.6
   UpperTorso     rot -6 0 0
   Head           rot -6 0 0
-  LeftUpperArm   rot -15 0 -140
-  LeftLowerArm   rot 35 0 0
-  RightUpperArm  rot -15 0 128
-  RightLowerArm  rot 35 0 0
+  LeftUpperArm   rot -15 0 -115
+  LeftLowerArm   rot 20 0 0
+  RightUpperArm  rot -15 0 104
+  RightLowerArm  rot 20 0 0
   LeftUpperLeg   rot 30 0 -8
   LeftLowerLeg   rot -58 0 0
   LeftFoot       rot -20 0 0

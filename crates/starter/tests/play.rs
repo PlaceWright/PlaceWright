@@ -224,7 +224,7 @@ fn the_camera_follows_at_its_distance_and_looks_at_the_character() {
         let aim = dot(to_head, camera.look_vector());
         assert!(aim > aim_wanted, "frame {frame}: {aim}");
     }
-    assert!(length(sub(world.position(), [0.0, 3.0, 0.0])) > 40.0);
+    assert!(length(sub(world.position(), [0.0, 3.191, 0.0])) > 40.0);
 
     // Standing again, it closes on its distance exactly.
     world.key(Key::W, false);
@@ -481,7 +481,7 @@ fn a_place_can_take_the_controls_and_the_camera_away() {
     world.push(InputEvent::MouseWheel(3.0));
     let (speed, _) = travel(&world, 60);
     assert!(speed < 0.01, "{speed}");
-    assert!((world.position()[1] - 4.0).abs() < 0.01);
+    assert!((world.position()[1] - 4.191).abs() < 0.01);
     assert_eq!(world.camera().position, [0.0, 50.0, 0.0]);
     assert_eq!(world.runtime.mouse_behavior(), MouseBehavior::Default);
 
