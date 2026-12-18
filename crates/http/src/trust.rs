@@ -8,7 +8,7 @@ use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvi
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 
-use crate::GamePublicKey;
+use crate::{GamePublicKey, KeyPin};
 
 /// The protocol named in the handshake: HTTP/1.1, the one both ends speak.
 pub const HTTP1: &[u8] = b"http/1.1";
@@ -28,14 +28,20 @@ pub fn provider() -> Arc<CryptoProvider> {
 /// trusted.
 #[derive(Debug)]
 pub struct GameKeyVerifier {
-    key: GamePublicKey,
+    pin: KeyPin,
     provider: Arc<CryptoProvider>,
 }
 
 impl GameKeyVerifier {
     pub fn new(key: GamePublicKey) -> GameKeyVerifier {
+        GameKeyVerifier::pinned(KeyPin::Key(key))
+    }
+
+    /// Accepts a coordinator whose key is the one pinned: the whole key, or a key
+    /// with that fingerprint.
+    pub fn pinned(pin: KeyPin) -> GameKeyVerifier {
         GameKeyVerifier {
-            key,
+            pin,
             provider: provider(),
         }
     }
@@ -52,7 +58,10 @@ impl ServerCertVerifier for GameKeyVerifier {
     ) -> Result<ServerCertVerified, rustls::Error> {
         let certificate = webpki::EndEntityCert::try_from(end_entity)
             .map_err(|_| rustls::Error::InvalidCertificate(CertificateError::BadEncoding))?;
-        if certificate.subject_public_key_info().as_ref() == self.key.0.as_slice() {
+        if self
+            .pin
+            .holds(certificate.subject_public_key_info().as_ref())
+        {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::InvalidCertificate(CertificateError::Other(
@@ -105,11 +114,16 @@ impl std::error::Error for NotTheGameKey {}
 
 /// A client's TLS set-up that trusts the game key and nothing else.
 pub fn client_config(key: GamePublicKey) -> Result<Arc<rustls::ClientConfig>, String> {
+    pinned_client_config(KeyPin::Key(key))
+}
+
+/// A client's TLS set-up that trusts the key pinned and nothing else.
+pub fn pinned_client_config(pin: KeyPin) -> Result<Arc<rustls::ClientConfig>, String> {
     let mut config = rustls::ClientConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|error| error.to_string())?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(GameKeyVerifier::new(key)))
+        .with_custom_certificate_verifier(Arc::new(GameKeyVerifier::pinned(pin)))
         .with_no_client_auth();
     config.alpn_protocols = vec![HTTP1.to_vec()];
     Ok(Arc::new(config))

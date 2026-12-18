@@ -27,12 +27,17 @@ placewright-server.workspace = true
 placewright-client.workspace = true
 placewright-http.workspace = true
 placewright-login.workspace = true
+placewright-identity.workspace = true
+rustls.workspace = true
 placewright-quic.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
 winit.workspace = true
 pollster.workspace = true
 png.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [lints]
 workspace = true

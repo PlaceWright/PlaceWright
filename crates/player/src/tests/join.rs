@@ -297,7 +297,7 @@ fn a_join_through_the_roles_and_a_clean_leave() {
     let (place, save) = files("join-and-leave");
     let failed = Arc::new(AtomicBool::new(false));
     let setup = ServerSetup {
-        place,
+        place: crate::roles::PlaceFrom::File(place),
         scripts: vec![("hello".to_owned(), "print('hello')".to_owned())],
         failed: Arc::clone(&failed),
     };
