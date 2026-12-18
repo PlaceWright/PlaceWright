@@ -21,8 +21,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use placewright_http::{CoordinatorUrl, GamePublicKey, HttpsClient, HttpsCoordinator};
 use placewright_quic::QuicConnector;
 use placewright_roles::{
-    CoordinatorLink, GameId, Identity, InProcessCoordinator, InProcessLauncher, InProcessLink,
-    LocalIdentity, PlaceId, RunningServer, ServerAddress, ServerNotice, ServerSpec, UserRecord,
+    CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink, LocalIdentity,
+    Login, PlaceId, RunningServer, ServerAddress, ServerNotice, ServerSpec,
 };
 use placewright_script::{Outcome, OutputLevel};
 use placewright_store::SqliteDataStore;
@@ -52,8 +52,8 @@ pub struct ServerSetup {
 
 pub struct Roles {
     /// The client's way to the coordinator.
+    /// The client's way to the coordinator, logged in as the player.
     pub coordinator: Box<dyn CoordinatorLink>,
-    pub identity: Box<dyn Identity>,
     /// Reaches the address a join is answered with.
     pub connector: Box<dyn Connector>,
 }
@@ -99,24 +99,23 @@ impl Roles {
         coordinator.add_launcher(Box::new(launcher));
         coordinator.add_place(GAME, PLACE, 1);
         let coordinator = Hearing::new(Box::new(coordinator), notices);
+        // Alone, the player is the fixed local user.
+        let identity = Box::new(LocalIdentity::default());
+        let link = InProcessLink::new(Box::new(coordinator), identity, Login::Local);
         Ok(Roles {
-            coordinator: Box::new(InProcessLink::new(Box::new(coordinator))),
-            identity: Box::new(LocalIdentity::default()),
+            coordinator: Box::new(link),
             connector: Box::new(network.connector()),
         })
     }
 
     /// The roles of a client joining the coordinator at `url`, trusted if it holds
-    /// the game key `key`, as `user`. The client reaches game servers over QUIC.
-    pub fn joining(
-        url: &str,
-        key: Option<GamePublicKey>,
-        user: UserRecord,
-    ) -> Result<Roles, String> {
+    /// the game key `key`, as the guest whose key is kept in the `save` folder (made
+    /// there on the first run). The client reaches game servers over QUIC.
+    pub fn joining(url: &str, key: Option<GamePublicKey>, save: &Path) -> Result<Roles, String> {
         let client = HttpsClient::new(CoordinatorUrl::parse(url)?, key)?;
+        let guest = placewright_store::guest_key(save)?;
         Ok(Roles {
-            coordinator: Box::new(HttpsCoordinator::new(client)?),
-            identity: Box::new(LocalIdentity::new(user)),
+            coordinator: Box::new(HttpsCoordinator::new(client, guest)?),
             connector: Box::new(QuicConnector::new()),
         })
     }

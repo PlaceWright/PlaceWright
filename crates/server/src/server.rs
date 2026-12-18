@@ -10,7 +10,7 @@ use placewright_core::DataModel;
 use placewright_replication::{
     close, ClientView, MovementLimits, Replicator, ToClient, ToServer, TrackReport, Verdict,
 };
-use placewright_roles::{NoticeSink, ServerNotice, UserId};
+use placewright_roles::{build, NoticeSink, ServerNotice, UserId, BUILD_ID};
 use placewright_script::{
     Outcome, OutputSink, Priority, Runtime, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
 };
@@ -200,6 +200,17 @@ impl GameServer {
                 {
                     match message {
                         Ok(message) => self.handle(index, message),
+                        // Before it has joined, a client's first word is its join, which
+                        // a client of this build always sends readably: one that cannot
+                        // be read is from another build.
+                        Err(_)
+                            if channel == Channel::Reliable
+                                && self.clients[index].user.is_none() =>
+                        {
+                            let reason = build::unreadable_build(BUILD_ID);
+                            let connection = &mut self.clients[index].connection;
+                            connection.close(close::BUILD_MISMATCH, &reason);
+                        }
                         Err(error) => warn(&format!("a message was dropped: {error}")),
                     }
                 }
@@ -224,8 +235,14 @@ impl GameServer {
 
     fn handle(&mut self, index: usize, message: ToServer) {
         match message {
-            ToServer::Join { ticket } => {
+            ToServer::Join { build_id, ticket } => {
                 if self.clients[index].view.player().is_some() {
+                    return;
+                }
+                if build_id != BUILD_ID {
+                    let reason = build::wrong_build(&build_id, BUILD_ID);
+                    let connection = &mut self.clients[index].connection;
+                    connection.close(close::BUILD_MISMATCH, &reason);
                     return;
                 }
                 // Who is joining is what the ticket says, and nothing the client says.

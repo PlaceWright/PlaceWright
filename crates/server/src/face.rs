@@ -16,8 +16,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use placewright_http::api::{self, code, ErrorReply, Health, HealthServer, JoinBody, JoinReply};
-use placewright_roles::{JoinAnswer, JoinError, JoinRequest, ServerRecord};
+use placewright_http::api::{self, Health, HealthServer};
+use placewright_roles::ServerRecord;
 use tokio::sync::oneshot;
 
 /// How long a client has to finish its TLS handshake.
@@ -25,7 +25,9 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A request for the coordinator, with where its answer goes.
 pub enum Asked {
-    Join(JoinRequest, oneshot::Sender<Result<JoinAnswer, JoinError>>),
+    /// A frame of `placewright_login::wire` from a client, answered with the
+    /// coordinator's frame.
+    Client(Vec<u8>, oneshot::Sender<Vec<u8>>),
     Servers(oneshot::Sender<Vec<ServerRecord>>),
 }
 
@@ -112,47 +114,27 @@ impl Drop for Face {
     }
 }
 
-fn error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    let reply = ErrorReply {
-        error: code.to_owned(),
-        message: message.into(),
-    };
-    (status, Json(reply)).into_response()
-}
-
 fn stopping() -> Response {
-    error(
+    (
         StatusCode::SERVICE_UNAVAILABLE,
-        code::STOPPING,
-        "the coordinator is stopping",
+        "the coordinator is stopping\n",
     )
+        .into_response()
 }
 
+/// A client's frame goes to the coordinator as it is, and its answer comes back as it
+/// is: a refusal is in the frame, with status 200.
 async fn join(State(asks): State<mpsc::Sender<Asked>>, body: Bytes) -> Response {
-    let request = match serde_json::from_slice::<JoinBody>(&body)
-        .map_err(|error| error.to_string())
-        .and_then(|body| body.to_request())
-    {
-        Ok(request) => request,
-        Err(why) => {
-            return error(
-                StatusCode::BAD_REQUEST,
-                code::BAD_REQUEST,
-                format!("not a join: {why}"),
-            )
-        }
-    };
     let (answer, answered) = oneshot::channel();
-    if asks.send(Asked::Join(request, answer)).is_err() {
+    if asks.send(Asked::Client(body.to_vec(), answer)).is_err() {
         return stopping();
     }
     match answered.await {
-        Ok(Ok(answer)) => Json(JoinReply::from_answer(&answer)).into_response(),
-        Ok(Err(join_error)) => {
-            let (status, reply) = ErrorReply::from_join_error(&join_error);
-            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
-            (status, Json(reply)).into_response()
-        }
+        Ok(bytes) => (
+            [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+            bytes,
+        )
+            .into_response(),
         Err(_) => stopping(),
     }
 }
@@ -172,7 +154,7 @@ async fn health(State(asks): State<mpsc::Sender<Asked>>) -> Response {
 }
 
 async fn not_found() -> Response {
-    error(StatusCode::NOT_FOUND, code::BAD_REQUEST, "no such path")
+    (StatusCode::NOT_FOUND, "no such path\n").into_response()
 }
 
 /// A listener that hands `axum` connections whose TLS handshake is done. Each

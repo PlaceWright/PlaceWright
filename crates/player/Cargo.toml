@@ -25,6 +25,7 @@ placewright-starter.workspace = true
 placewright-scene.workspace = true
 placewright-server.workspace = true
 placewright-http.workspace = true
+placewright-login.workspace = true
 placewright-quic.workspace = true
 winit.workspace = true
 pollster.workspace = true

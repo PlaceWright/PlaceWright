@@ -4,12 +4,13 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use placewright_replication::close;
+use placewright_replication::{close, ToServer};
 use placewright_roles::{
-    Exit, InProcessLauncher, JoinRequest, Launcher, Login, ServerAddress, ServerNotice,
-    ServerReport, ServerSpec, TicketKey,
+    Exit, InProcessLauncher, Launcher, ServerAddress, ServerNotice, ServerReport, ServerSpec,
+    TicketKey,
 };
 use placewright_ticket::TICKET_LIFETIME_MS;
+use placewright_transport::MessageConnection;
 
 use super::*;
 use crate::host::{ServerThread, Turns};
@@ -301,14 +302,12 @@ fn a_join_through_the_roles_and_a_clean_leave() {
         failed: Arc::clone(&failed),
     };
     let mut roles = Roles::single_player(setup, &save).unwrap();
-    let user = roles.identity.login(&Login::Local).unwrap();
-    let request = JoinRequest {
-        game: roles::GAME,
-        place: roles::PLACE,
-        user: user.clone(),
-    };
-    roles.coordinator.ask_join(&request);
-    let answer = roles.coordinator.poll_join().unwrap().unwrap();
+    roles.coordinator.ask_join(roles::GAME, roles::PLACE);
+    let (answer, user) = roles.coordinator.poll_join().unwrap().unwrap();
+    assert_eq!(
+        user.name, "Player",
+        "alone, the player is the fixed local user"
+    );
     assert!(
         save.join("data.sqlite").exists(),
         "the server opened its store"
@@ -353,4 +352,106 @@ fn a_join_through_the_roles_and_a_clean_leave() {
     assert!(!failed.load(Ordering::Relaxed));
     drop(roles);
     let _ = std::fs::remove_dir_all(save.parent().unwrap());
+}
+
+/// A server, and a bare connection to it that sends what the test says.
+fn bare() -> (GameServer, LoopbackConnection) {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let server = GameServer::start(place(), Box::new(listener), door(), quiet, || 0.0).unwrap();
+    (server, network.connect("game").unwrap())
+}
+
+/// The code and reason the server closed the connection with, after a turn.
+fn closed_by(server: &mut GameServer, connection: &LoopbackConnection) -> (u32, String) {
+    server.pump_steps(0);
+    let ConnectionState::Closed(info) = connection.state() else {
+        panic!("the server did not close the connection");
+    };
+    let model = server.runtime().model().borrow();
+    let players = model.children(model.service("Players").unwrap()).unwrap();
+    assert!(players.is_empty(), "nobody was let in");
+    (info.code, info.reason)
+}
+
+#[test]
+fn a_client_of_another_build_is_refused_with_words_for_the_player() {
+    let (mut server, mut client, _) = connected();
+    client.join_as_build("old-build", &ticket(&user())).unwrap();
+    server.pump_steps(0);
+    let error = client.receive().unwrap_err();
+    assert!(client.local_player().is_none());
+    assert_eq!(
+        error,
+        placewright_roles::build::wrong_build("old-build", placewright_roles::BUILD_ID)
+    );
+    assert!(error.contains("Get the current version"), "{error}");
+
+    let (mut server, mut connection) = bare();
+    let join = ToServer::Join {
+        build_id: "old-build".to_owned(),
+        ticket: ticket(&user()).0,
+    };
+    connection.send_message(Channel::Reliable, &join).unwrap();
+    let (code, reason) = closed_by(&mut server, &connection);
+    assert_eq!(code, close::BUILD_MISMATCH);
+    assert_eq!(reason, error);
+}
+
+/// `Join` as it was before it carried a build id: the ticket alone.
+struct OldJoin(Vec<u8>);
+
+impl placewright_transport::Message for OldJoin {
+    fn kind(&self) -> u8 {
+        1
+    }
+    fn encode_payload(&self, out: &mut placewright_transport::Writer) {
+        out.bytes(&self.0);
+    }
+    fn decode_payload(
+        _: u8,
+        _: &mut placewright_transport::Reader<'_>,
+    ) -> Result<Self, placewright_transport::FrameError> {
+        unreachable!("only sent")
+    }
+}
+
+#[test]
+fn a_join_without_a_build_id_is_refused_and_not_misread() {
+    for ticket in [ticket(&user()).0, Vec::new(), b"old-build".to_vec()] {
+        let (mut server, mut connection) = bare();
+        connection
+            .send_message(Channel::Reliable, &OldJoin(ticket))
+            .unwrap();
+        let (code, reason) = closed_by(&mut server, &connection);
+        assert_eq!(code, close::BUILD_MISMATCH);
+        assert!(reason.contains("different version"), "{reason}");
+    }
+    // A frame of another protocol version is the same.
+    let (mut server, mut connection) = bare();
+    let mut frame = placewright_transport::encode(&ToServer::Join {
+        build_id: placewright_roles::BUILD_ID.to_owned(),
+        ticket: ticket(&user()).0,
+    })
+    .unwrap();
+    frame[0] = 2;
+    connection.send(Channel::Reliable, &frame).unwrap();
+    assert_eq!(closed_by(&mut server, &connection).0, close::BUILD_MISMATCH);
+}
+
+#[test]
+fn an_unreadable_message_after_joining_is_only_dropped() {
+    let (mut server, mut connection) = bare();
+    let join = ToServer::Join {
+        build_id: placewright_roles::BUILD_ID.to_owned(),
+        ticket: ticket(&user()).0,
+    };
+    connection.send_message(Channel::Reliable, &join).unwrap();
+    server.pump_steps(0);
+    connection.send(Channel::Reliable, &[1, 2, 3]).unwrap();
+    server.pump_steps(0);
+    assert!(
+        !connection.is_closed(),
+        "a joined client is not turned away"
+    );
 }

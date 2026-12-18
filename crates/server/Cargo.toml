@@ -23,6 +23,8 @@ placewright-ticket.workspace = true
 placewright-starter.workspace = true
 placewright-quic.workspace = true
 placewright-http.workspace = true
+placewright-identity.workspace = true
+placewright-login.workspace = true
 # The coordinator's HTTPS, served by the `run` command.
 axum.workspace = true
 tokio = { workspace = true, features = ["rt", "net", "sync", "time"] }

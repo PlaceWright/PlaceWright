@@ -14,7 +14,11 @@
 //!   them, keeps track of each one and reports the ones that have exited.
 //! - [`DataStore`] keeps what must outlive a game server, under keys that carry the
 //!   game id.
-//! - [`Identity`] turns a login into a stable user id.
+//! - [`Identity`] turns a login into a stable user id, keeping its [`UserRecords`].
+//! - [`admit`] takes a client's own [`ClientJoin`]: its build, then its login, then
+//!   the coordinator's join.
+//! - [`BUILD_ID`] is this build's id, which a client, its coordinator and its game
+//!   server must share.
 //! - [`CoordinatorLink`] is a client's way to its coordinator: asked, then polled.
 //! - [`TicketIssuer`] makes the tickets the coordinator answers a join with. A
 //!   client carries a [`Ticket`] as bytes; the game server checks it.
@@ -25,6 +29,8 @@
 //!
 //! The design is in `.claude/docs/core-design.md`, "The roles".
 
+pub mod build;
+mod client_join;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 mod coordinator;
@@ -35,6 +41,8 @@ mod launcher;
 mod link;
 mod ticket;
 
+pub use build::BUILD_ID;
+pub use client_join::{admit, AdmitError, ClientJoin};
 pub use coordinator::{
     Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, NoticeSink,
     ServerNotice, ServerRecord, WhenEmpty,
@@ -43,11 +51,14 @@ pub use data::{
     Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
     MemoryDataStore, RequestId, Update, Version,
 };
-pub use identity::{Identity, LocalIdentity, Login, LoginError, UserRecord};
+pub use identity::{
+    Challenge, Credential, GuestProof, GuestPublicKey, Identity, LocalIdentity, Login, LoginError,
+    LoginRefusal, MemoryUserRecords, UserRecord, UserRecords, CHALLENGE_LEN,
+};
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
 pub use launcher::{
     Exit, InProcessLauncher, LaunchError, Launcher, ReportSink, RunningServer, ServerReport,
     ServerSpec, ServerState, ServerStatus, Unreachable,
 };
-pub use link::{CoordinatorLink, InProcessLink};
+pub use link::{CoordinatorLink, InProcessLink, Joined};
 pub use ticket::{Seat, Ticket, TicketIssuer, TicketKey};

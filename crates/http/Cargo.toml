@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-roles.workspace = true
+placewright-login.workspace = true
 rustls.workspace = true
 rustls-webpki.workspace = true
 rcgen = { workspace = true, features = ["pem"] }

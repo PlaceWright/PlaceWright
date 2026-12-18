@@ -126,7 +126,7 @@ const RULES: &[Rule] = &[
             Allow {
                 path: "crates/store/",
                 item: None,
-                why: "defines the SQLite data store",
+                why: "defines the SQLite data store and user records",
             },
             Allow {
                 path: "crates/quic/",
@@ -137,6 +137,11 @@ const RULES: &[Rule] = &[
                 path: "crates/http/",
                 item: None,
                 why: "defines the client's link to a coordinator over HTTPS",
+            },
+            Allow {
+                path: "crates/identity/",
+                item: None,
+                why: "defines the identity role for guests",
             },
         ],
     },
@@ -224,6 +229,8 @@ const CONCRETE_ROLES: &[&str] = &[
     "MemoryDataStore",
     "SqliteDataStore",
     "LocalIdentity",
+    "GuestIdentity",
+    "MemoryUserRecords",
     "LoopbackNetwork",
     "LoopbackConnector",
     "LoopbackListener",

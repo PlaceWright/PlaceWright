@@ -32,9 +32,7 @@ use placewright_core::Value;
 use placewright_http::GamePublicKey;
 use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
 use placewright_rig::{bundled, Clip};
-use placewright_roles::{
-    CoordinatorLink, GameId, JoinRequest, Login, ServerId, UserId, UserRecord,
-};
+use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
@@ -81,16 +79,14 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--hidden] [--save <folder>]
                           [--animation <id>=<file.rbxm>]...
        placewright-player --join <coordinator> --game-key <file or hex>
-                          [--name <name>] [--user-id N] [and the options above
-                          but --server-script]
+                          [the options above but --server-script]
 
   <place>              a place file, .rbxl or .rbxlx, played alone
   --join <coordinator> join the game a coordinator serves, such as
                        https://127.0.0.1:50000, instead of opening a place file
   --game-key <key>     the game key's public half, as hex or a file holding it,
-                       which the coordinator must hold
-  --name <name>        the name to join as (default Player)
-  --user-id N          the user id to join as (default 1)
+                       which the coordinator must hold. Joining, the player logs
+                       in as a guest whose key is kept in the save folder
   --script <file>      run this script on the client once its scripts have started
   --server-script <file>
                        run this script on the game server once the place's own
@@ -122,8 +118,6 @@ struct Options {
     /// The coordinator to join.
     join: Option<String>,
     game_key: Option<String>,
-    name: Option<String>,
-    user_id: Option<i64>,
     scripts: Vec<String>,
     server_scripts: Vec<String>,
     /// Animation files the client plays, each with the id it answers to.
@@ -142,8 +136,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
     let mut join = None;
     let mut game_key = None;
-    let mut name = None;
-    let mut user_id = None;
     let mut frames = None;
     let mut scripts = Vec::new();
     let mut server_scripts = Vec::new();
@@ -177,14 +169,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--game-key" => {
                 game_key = Some(rest.next().ok_or("`--game-key` needs a key")?.clone());
             }
-            "--name" => name = Some(rest.next().ok_or("`--name` needs a name")?.clone()),
-            "--user-id" => {
-                let text = rest.next().ok_or("`--user-id` needs a number")?;
-                user_id = Some(
-                    text.parse()
-                        .map_err(|_| format!("`--user-id` needs a whole number, not `{text}`"))?,
-                );
-            }
             "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
@@ -209,8 +193,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
         (Some(_), Some(_)) => {
             return Err("give a place file to play alone or `--join`, not both".to_owned())
         }
-        (Some(_), None) if game_key.is_some() || name.is_some() || user_id.is_some() => {
-            return Err("`--game-key`, `--name` and `--user-id` go with `--join`".to_owned())
+        (Some(_), None) if game_key.is_some() => {
+            return Err("`--game-key` goes with `--join`".to_owned())
         }
         (None, Some(_)) if !server_scripts.is_empty() => {
             return Err(
@@ -223,8 +207,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
         place,
         join,
         game_key,
-        name,
-        user_id,
         scripts,
         server_scripts,
         animations,
@@ -767,29 +749,21 @@ fn run(options: &Options) -> Result<(), String> {
                 .as_deref()
                 .map(GamePublicKey::from_argument)
                 .transpose()?;
-            let name = options.name.clone().unwrap_or_else(|| "Player".to_owned());
-            let user = UserRecord {
-                user: UserId(options.user_id.unwrap_or(1)),
-                display_name: name.clone(),
-                name,
+            // The guest's key is kept in the save folder.
+            let save = match &options.save {
+                Some(folder) => PathBuf::from(folder),
+                None => joined_save_folder(coordinator)?,
             };
-            Roles::joining(coordinator, key, user)?
+            Roles::joining(coordinator, key, &save)?
         }
         (None, None) => return Err("a place file is needed, or `--join`".to_owned()),
     };
-    let user = roles
-        .identity
-        .login(&Login::Local)
-        .map_err(|error| error.to_string())?;
-    roles.coordinator.ask_join(&JoinRequest {
-        game: roles::GAME,
-        place: roles::PLACE,
-        user: user.clone(),
-    });
+    roles.coordinator.ask_join(roles::GAME, roles::PLACE);
     let asked = Instant::now();
-    let answer = loop {
+    // An error here is words for the player.
+    let (answer, user) = loop {
         if let Some(answer) = roles.coordinator.poll_join() {
-            break answer.map_err(|error| format!("cannot join: {error}"))?;
+            break answer?;
         }
         if asked.elapsed() > ANSWER_WAIT {
             return Err("the coordinator did not answer the join".to_owned());
@@ -909,6 +883,27 @@ fn leave(
         std::thread::sleep(LEAVE_TURN);
     }
     Err("the game server did not hear the player leave".to_owned())
+}
+
+/// Where a player joining a coordinator keeps its guest key when no folder is
+/// given: the user's own application data, in `PlaceWright`, in a folder named for
+/// the coordinator's host and port.
+fn joined_save_folder(coordinator: &str) -> Result<PathBuf, String> {
+    let name: String = coordinator
+        .split("://")
+        .last()
+        .unwrap_or_default()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    placewright_store::save_folder(Path::new("PlaceWright").join(name))
+        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }
 
 /// Where a place opened from a file saves when no folder is given: the user's own

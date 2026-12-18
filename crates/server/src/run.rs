@@ -14,10 +14,12 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use placewright_http::{trust, GameKey};
+use placewright_identity::GuestIdentity;
 use placewright_roles::{
     Coordinator, GameId, InProcessCoordinator, InProcessLauncher, PlaceId, RunningServer, WhenEmpty,
 };
 use placewright_server::hearing::Hearing;
+use placewright_store::SqliteUserRecords;
 use placewright_ticket::{Clock, TicketSigner};
 
 use crate::child::{self, ChildSetup};
@@ -197,6 +199,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let stop = Stop::listen(false)?;
     let program = std::env::current_exe()
         .map_err(|error| format!("cannot find this executable to start servers with: {error}"))?;
+    let save_records = save.clone();
     let setup = ChildSetup {
         program,
         place,
@@ -218,6 +221,9 @@ pub fn run(options: &Options) -> Result<(), String> {
         coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::Keep);
     }
     let mut coordinator = Hearing::new(Box::new(coordinator), notices);
+    // Guests log in beside the coordinator, their records in the save folder.
+    let records = SqliteUserRecords::open_in(&save_records)?;
+    let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
 
     let listener = std::net::TcpListener::bind(listen)
         .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
@@ -237,8 +243,10 @@ pub fn run(options: &Options) -> Result<(), String> {
 
     while !stop.asked() {
         match asks.recv_timeout(POLL_EVERY) {
-            Ok(Asked::Join(request, answer)) => {
-                let _ = answer.send(coordinator.join(&request));
+            Ok(Asked::Client(request, answer)) => {
+                let bytes =
+                    placewright_login::wire::serve(&mut identity, &mut coordinator, &request);
+                let _ = answer.send(bytes);
             }
             Ok(Asked::Servers(answer)) => {
                 coordinator.poll();

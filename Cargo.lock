@@ -2386,12 +2386,38 @@ version = "0.0.0"
 name = "placewright-http"
 version = "0.0.0"
 dependencies = [
+ "placewright-login",
  "placewright-roles",
  "rcgen",
  "rustls",
  "rustls-webpki",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "placewright-identity"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "placewright-login",
+ "placewright-roles",
+ "placewright-store",
+ "placewright-ticket",
+ "placewright-transport",
+]
+
+[[package]]
+name = "placewright-login"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "ed25519-dalek",
+ "placewright-core",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-ticket",
+ "placewright-transport",
 ]
 
 [[package]]
@@ -2426,6 +2452,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-http",
+ "placewright-login",
  "placewright-physics",
  "placewright-place",
  "placewright-players",
@@ -2534,6 +2561,8 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-http",
+ "placewright-identity",
+ "placewright-login",
  "placewright-physics",
  "placewright-place",
  "placewright-quic",
@@ -2567,6 +2596,8 @@ dependencies = [
 name = "placewright-store"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
+ "placewright-login",
  "placewright-roles",
  "sqlx",
  "tokio",

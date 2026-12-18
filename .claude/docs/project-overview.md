@@ -62,7 +62,7 @@ PlaceWright's pitch is ownership: the developer's own binary, own servers, own p
 | Name | "PlaceWright" is a working name, to be cleared before anything is public |
 | Visibility | The repo is public, ahead of the legal review |
 
-**Account model:** a user id is a record held by the coordinator. A guest key is one credential attached to that record. Saved data is keyed on the user id, never on the key, so Steam, email or a recovery code can be attached to the same id later without migrating data.
+**Account model:** a user id is a record held by the coordinator. A guest key is one credential attached to that record. Saved data is keyed on the user id, never on the key, so Steam, email or a recovery code can be attached to the same id later without migrating data. **Proposed:** user ids are positive, as Roblox's are, count up from 1 and are never given twice; a guest is named `Guest` and its id, with the same `DisplayName`; a native client keeps its key in the game's save folder, not encrypted; see [identity](core-design.md#identity).
 
 ### The version 1 target: the default Baseplate
 
@@ -137,7 +137,7 @@ All modes come from the same build. Host and play is **Proposed**.
 | **Client** | Client exe plus client pack, pointed at a coordinator address |
 | **Server** | One native executable per platform (Linux and Windows), the server pack, and a config file |
 
-The client pack contains no server scripts. The server pack contains no textures or sounds. Every output carries a build id, and a mismatched client and server refuse to connect.
+The client pack contains no server scripts. The server pack contains no textures or sounds. Every output carries a build id, and a mismatched client and server refuse to connect, with words that tell the player to get the current version. **Proposed:** until the packager stamps one, the build id is made from the version and the wire's revision; see [the build id](core-design.md#the-build-id).
 
 The server executable takes its role from a command:
 
@@ -148,7 +148,7 @@ agent          joins a coordinator and hosts game servers
 place <id>     one game server; normally started by the launcher
 ```
 
-The executable is `placewright-server`, built from the crate of the same name with no renderer and no window. It has `place` so far, and **Proposed:** until the server pack (M8) names places by id, `place` takes a place file. See [the server executable](core-design.md#the-server-executable).
+The executable is `placewright-server`, built from the crate of the same name with no renderer and no window. It has `place` and `run` so far, and **Proposed:** until the server pack (M8) names places by id, each takes a place file. `run` starts each game server as a `place` child process and hears it over the child's standard input and output. See [the server executable](core-design.md#the-server-executable) and [the `run` command](core-design.md#the-run-command).
 
 ## Architecture: one codebase, four tiers
 
@@ -243,7 +243,7 @@ Each player's client simulates their own character and sends the result to the s
 
 ## Technology
 
-The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. Each game has a game key, made once by the packager and kept with the project, and reused by every later build: the client carries the public half, the server files the private half, and the coordinator makes its HTTPS certificate from it at startup, so a native client trusts the coordinator with no domain name and no bought certificate. A certificate from a public authority can be given in the server config in its place, and browser players need one. If the key leaks, a new one is made and both sides are rebuilt. Until the packager exists, the `run` command makes the key in its save folder and the client is given the public half by a flag. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
+The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. Each game has a game key, made once by the packager and kept with the project, and reused by every later build: the client carries the public half, the server files the private half, and the coordinator makes its HTTPS certificate from it at startup, so a native client trusts the coordinator with no domain name and no bought certificate. A certificate from a public authority can be given in the server config in its place, and browser players need one. If the key leaks, a new one is made and both sides are rebuilt. Until the packager exists, the `run` command makes the key in its save folder and the client is given the public half by a flag. **Proposed:** the game key is the coordinator's own key, and the client pins it, accepting a certificate that holds that key whatever its name or dates; see [the game key](core-design.md#the-game-key). The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
 
 | Piece | Choice | Why |
 |---|---|---|
@@ -255,8 +255,9 @@ The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itse
 | Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
 | Developer wizard | `egui` | Draws through `wgpu`, which the runtime already uses; one small exe with nothing to install; no second language in the repo |
 | QUIC transport | `quinn` 0.11 (MIT or Apache-2.0) on `tokio`; TLS 1.3 through `rustls` 0.23 (Apache-2.0, ISC or MIT) with the `ring` 0.17 provider (Apache-2.0 and ISC); `rcgen` 0.14 (MIT or Apache-2.0) and `time` 0.3 (MIT or Apache-2.0) for the self-signed certificate; `bytes` 1 (MIT) for datagrams | What the spikes proved. `ring` builds with no extra tools; `rustls` marks it deprecated for lacking post-quantum key exchange, which would need `aws-lc-rs` and its C build. Not linked by the browser client |
-| Join tickets | `ed25519-dalek` 3.0 (BSD-3-Clause), with `getrandom` 0.4 (MIT or Apache-2.0) for the key and nonces | Pure Rust and maintained; an Ed25519 signature lets a server check a ticket without being able to make one. Not linked by the client |
+| Join tickets and guest keys | `ed25519-dalek` 3.0 (BSD-3-Clause), with `getrandom` 0.4 (MIT or Apache-2.0) for keys, nonces and challenges | Pure Rust and maintained; an Ed25519 signature lets a server check a ticket without being able to make one, and a guest prove its key without showing it. The client links `ed25519-dalek` only for its guest key, without `rand_core`, so it builds for the browser; it draws the key's seed through the platform |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in |
+| The coordinator's HTTPS | `axum` 0.8 (MIT) without default features, `tokio-rustls` 0.26 (MIT or Apache-2.0) on `ring`, `serde` 1 and `serde_json` 1 (MIT or Apache-2.0) for its health; `rustls-webpki` 0.103 (ISC) to read the key in a certificate; `ctrlc` 3 (MIT or Apache-2.0) to stop cleanly. **Proposed:** the client's end is our own small HTTP/1.1 over `rustls`, not a client library | `axum` and `tokio-rustls` are linked by the server executable alone. A client library would bring dozens of crates and a root store for one fixed exchange and hide the game key's check |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.
 
@@ -281,13 +282,16 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-replication` | What crosses between a game server's tree and a client's copy: the wire form of values, the messages, and both ends | Yes |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and the address that carries its hash | No |
-| `placewright-store` | The data store in a SQLite file, through `sqlx` | No |
+| `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
+| `placewright-login` | A client's guest key and its proof, and the messages of login and join between a client and its coordinator | Yes |
+| `placewright-identity` | The identity role for guests: challenges, the check of a guest's proof, and the user records | No |
+| `placewright-http` | The coordinator's HTTP API: its paths, the game key that secures it, and a client's end of it, the `HttpsCoordinator` link | No |
 | `placewright-cli` | The headless command, `placewright` | No |
 | `placewright-server` | The game server, the loop that gives it turns, the simulation both sides step, and the headless server executable, `placewright-server`. Links no renderer and no window | No |
-| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the client, the wiring that runs a game server on its own thread and joins it, and the free camera for development | No |
+| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the client, the wiring that runs a game server on its own thread and joins it or joins a coordinator elsewhere (`--join`), and the free camera for development | No |
 
-Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, and `placewright-store`, which touches only the database file it is given.
+Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, `placewright-store`, which touches only the database files and the guest key file it is given, and `placewright-http`, which touches only the game key's files.
 
 A game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
 

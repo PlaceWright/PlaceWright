@@ -46,11 +46,14 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-quic` | transport, `quinn`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |
 | `placewright-roles` | Nothing | Yes |
-| `placewright-store` | roles, `sqlx` with SQLite, `tokio` | No |
+| `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
+| `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
+| `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, `winit`, `png` | No |
+| `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
+| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, quic, http, login, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -984,7 +987,7 @@ Every message crosses as one frame. A connection carries one message type, usual
 
 The receiver checks, in order: the length (`Truncated`, `TrailingBytes`, `TooLarge`), the checksum (`Checksum`), the version (`Version`), then the kind and payload (`UnknownKind`, `Payload`, including bytes left over). Each is a `FrameError`; the frame is dropped and the connection carries on. `frame_len` reads a header's length, for cutting frames out of a stream.
 
-The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Pong { sequence }`, kinds 1 to 3.
+The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Pong { sequence }`, kinds 1 to 3. A game connection does not send `Hello`: its [build id](#the-build-id) goes in its `Join`.
 
 ### The loopback
 
@@ -1090,6 +1093,23 @@ trait Coordinator {
 - `poll` asks every launcher what has exited, in case one could not say so itself, and forgets the servers of a launcher that does not answer. `join` polls first, so a server that has exited is never given out.
 
 `InProcessCoordinator::new(issuer)` holds its launchers directly and signs tickets with the `TicketIssuer` it is given. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
+
+### The coordinator's link
+
+A client does not hold a `Coordinator`: it holds what it may ask of one, through a link that never waits.
+
+```rust
+trait CoordinatorLink {
+    fn ask_join(&mut self, game: GameId, place: PlaceId);
+    fn poll_join(&mut self) -> Option<Joined>; // Result<(JoinAnswer, UserRecord), String>
+    fn poll_left(&mut self, game: GameId, server: ServerId, user: UserId) -> bool;
+}
+```
+
+- `ask_join` hands over a join, with this build's id and the link's login, and returns at once; `poll_join` returns the answers in the order asked, once each has arrived: the server and its ticket and who the login proved, or words for the player.
+- `poll_left` is asked once the client's connection to its server has closed: whether the coordinator is done with the user's seat as far as the client can see. The game server tells the coordinator of the leave itself; this is only how long the client waits before it goes.
+- `InProcessLink::new(coordinator, identity, login)` holds a coordinator and an identity role in the client's own process. An ask is [`admit`](#identity)ted at once and its answer kept for the next poll; `poll_left` is true once the server has gone from the coordinator's list, or the user has left it and it is not closing.
+- `HttpsCoordinator::new(client, guest key)`, in `placewright-http`, asks a coordinator elsewhere through [its API](#the-coordinators-api) on a thread of its own, `placewright-coordinator`: a challenge, then the join with the guest's proof. Its `poll_left` is true at once.
 
 ### Launcher
 
@@ -1219,11 +1239,74 @@ Each game server holds its own `SqliteDataStore`, opened on the game's file in i
 
 ```rust
 trait Identity {
+    fn challenge(&mut self, game: GameId) -> Result<Challenge, LoginError>; // default: Unsupported
     fn login(&mut self, login: &Login) -> Result<UserRecord, LoginError>;
+}
+
+trait UserRecords {
+    fn user_for(&mut self, credential: &Credential) -> Result<UserRecord, String>;
 }
 ```
 
-A `Login` is what a user shows; the one kind is `Local`, whoever is at the machine. A `UserRecord` is the user id, `Name` and `DisplayName`. A user id is not within a game: it is the same user in every game. `LocalIdentity` answers every local login with one fixed user, by default `Player` with the id 1.
+A `Login` is what a user shows: `Local`, whoever is at the machine, or `Guest`, a `GuestProof`. A `UserRecord` is the user id, `Name` and `DisplayName`. A user id is not within a game: it is the same user in every game. The [account model](project-overview.md#version-1-scope) holds: a user id is a record the identity role keeps, and what a user proves themselves with is a `Credential` attached to it. The one kind is `GuestKey`, a 32-byte Ed25519 public key; other kinds join the enum later, and saved data never sees a credential.
+
+`LocalIdentity` answers every local login with one fixed user, by default `Player` with the id 1, and takes no other kind. Single player keeps it: the overview gives a fixed local user to that wiring, and a guest key would add a file and a step that prove nothing when nobody else can join.
+
+**The guest's key.** `placewright-login`, which is client-safe, holds the client's half. `GuestKey` is an Ed25519 key pair made from a 32-byte seed; the seed is all that is kept, in a `KeyStore`: `load` gives the seed kept or none, and `keep` keeps a seed unless one is kept already and returns the one kept, so two runs that start at once end with one key. A seed that is there but does not read is an error, never replaced, since it stands for a user. `GuestKey::load_or_make(store, random)` loads the key or makes one from `random`, the platform's secure randomness, which the crate does not draw itself, so it builds for the browser, where the store is the page's storage ([M7 slice 4](roadmap.md#m7-browser-client-l)). `MemoryKeyStore` is for tests.
+
+A native client keeps it in `guest.key` in the game's save folder: `placewright_store::guest_key(folder)` with `GuestKeyFile`. The file is the seed as 64 hexadecimal digits and a line end, made with `create_new` so it never overwrites another run's. Its protection is the folder's: the user's own application data, which on Windows only that user and the machine's administrators can read; on Unix the file is made with mode 600. It is not encrypted, so anything that reads the user's files, as that user or an administrator or from a backup, can copy it and log in as that guest.
+
+**The proof.** A login is a challenge and its answer:
+
+1. The client asks for a challenge for the game. The identity role gives 32 random bytes and remembers them with the game and the time they expire.
+2. The client signs `proof_message(LOGIN_PURPOSE, game, challenge)`: the purpose `placewright guest login 1` as a `u32` length and the UTF-8, the game id as a `u64`, then the 32 bytes, little-endian, with the transport's `Writer`. A `GuestProof` is the game, the public key, the challenge and the 64-byte signature. The purpose and the game in what is signed keep a signature made for one thing from being good for another.
+3. The identity role checks, in this order: a challenge it did not give out, or gave out and has had answered, is `UnknownChallenge`; a clock at or past its expiry is `ChallengeExpired`; a proof for another game than the challenge's is `WrongGame`; a public key that is no Ed25519 point, or a weak one, is `BadKey`; a signature that is not the key's (`verify_strict`) is `BadSignature`. A challenge is spent by any answer, good or not. Each is a `LoginRefusal` in `LoginError::Refused`.
+4. On success the user is the one the key is attached to, made the first time the key is seen.
+
+`GuestIdentity` in `placewright-identity`, which is not client-safe, is that role: `GuestIdentity::new(records, clock)` with a `Box<dyn UserRecords>` and a `Clock` in milliseconds, as the ticket crate's; challenges are drawn through `getrandom`. A local login is `Unsupported`: to a coordinator others reach, nobody is whoever is at the machine. It holds at most `MAX_WAITING`, 10,000, challenges waiting at once, forgetting the expired ones as it gives out the next, and refuses one more as `Busy`. A challenge is good for `CHALLENGE_LIFETIME_MS`, 30 seconds. It keeps the waiting challenges in its own memory, so two identity processes cannot share them yet.
+
+**The records.** `UserRecords::user_for` finds the user a credential is attached to, or makes one, in one step, so that two logins with the same new key at once give one user. It is asked only at login, never in a frame, so it answers at once and an implementation that crosses a thread waits behind it. User ids are positive and count up from 1, as Roblox's are, and are never given twice. A guest's `Name` is `Guest` and its id, as `Guest12`, and its `DisplayName` the same, as Roblox's is the user name until the user sets one. `MemoryUserRecords` keeps them in a map. `SqliteUserRecords` in `placewright-store` keeps them in a file of their own, `users.sqlite`, apart from the game's data, since they are the coordinator's and not a game server's; `open(file)` and `open_in(folder)`, as the data store's. It has a thread of its own with its connection, like the data store, and `user_for` waits for that thread's answer, so a caller in an async runtime calls it where blocking is allowed.
+
+| Table | Columns | Holds |
+|---|---|---|
+| `users` | `id` integer primary key `AUTOINCREMENT`, `name` text, `display_name` text | One row a user. `AUTOINCREMENT` never gives an id twice, even after the highest is removed |
+| `credentials` | `kind` text, `id` blob, `user` integer; the first two are the primary key | One row a credential: `guest-key` and the 32 bytes |
+
+A new user is made in one `BEGIN IMMEDIATE` transaction: the row in `users`, its names from its id, and the credential. The schema's version is `user_version` 1, and the file has the data store's settings: WAL, full sync, a 5-second busy wait.
+
+**Joining as a client.** A `JoinRequest` names its user and is trusted: in-process wiring and a game server asking on a player's behalf make it. A client makes a `ClientJoin` instead, which names nobody: its build id, the game, the place and its `Login`. `admit(identity, coordinator, &client_join)` takes it in this order, and returns the `JoinAnswer` and the user:
+
+1. Another build is refused, `AdmitError::WrongBuild`, before anything else, so no challenge is spent and no server started. See [the build id](#the-build-id).
+2. A guest's proof for another game than the join's is refused as `WrongGame`.
+3. The identity role logs the client in; a refusal is `AdmitError::Login`.
+4. The coordinator answers the join for that user; a failure is `AdmitError::Join`.
+
+`Display` of an `AdmitError` is words for the player.
+
+**Proposed:** that the join carries the proof itself, and the coordinator's process hands it to the identity role, rather than the identity role handing out a signed session token the coordinator checks. For: one key fewer to make and hand round; nothing long-lived that a thief could replay; a separate identity process later is the coordinator passing the proof on, and the challenge is spent there, so a proof still logs in once. Against: a challenge and its round trip for every join, and a call from the coordinator to the identity role for each once they are apart. A session token can be added when a login costs more, as a platform account's would. Also proposed: user ids counting up from 1, the 30-second challenge, the bound of 10,000 waiting, the purpose string, the `Guest<id>` names, the key file's form and that it is not encrypted, and the records' own file.
+
+**Over the wire.** `placewright_login::wire` holds the requests and answers between a client and its coordinator as [frames](#the-frame), so whatever carries them, an HTTPS body or a call in one process, carries bytes. **Proposed**, as the replication messages are.
+
+| Message | Kind | Holds |
+|---|---|---|
+| `ToCoordinator::Challenge` | 1 | The build id, the game |
+| `ToCoordinator::Join` | 2 | The build id, the game, the place, and the `GuestProof`: its game, key, challenge and signature |
+| `FromCoordinator::Challenge` | 1 | The 32 bytes |
+| `FromCoordinator::Joined` | 2 | The server id, its address, the ticket, and the user: id, `Name`, `DisplayName` |
+| `FromCoordinator::Refused` | 3 | A code and words for the player |
+
+Every request starts with the build id, a string, and keeps it there. A local login has no form on the wire, so only a guest's proof reaches a coordinator from outside.
+
+- `serve(identity, coordinator, request) -> answer` is the coordinator's side, one call from a request's bytes to the answer's. A request that does not read as a frame of this build, or of another build id, is refused as `WRONG_BUILD` (1); a refused login as `LOGIN` (2); a join that fails after the login as `JOIN` (3). The codes are in `placewright_login::wire::refusal`.
+- The client's side: `challenge_request(game)`, `join_request(key, game, place, challenge)`, and `read_challenge` and `read_joined`, which turn a refusal or an answer that does not read into an error of words for the player.
+
+### The build id
+
+Every client, game server and coordinator knows its build's id, `placewright_roles::BUILD_ID`, and refuses another: the coordinator before a login or a server, the game server before a ticket. **Proposed:** until the packager stamps one, the id is `dev-`, the workspace's version, `-wire` and `WIRE_REVISION`, as `dev-0.0.0-wire1`. `WIRE_REVISION` in `crates/roles/src/build.rs` is raised by one whenever anything that crosses changes: the frame, the replication messages, the ticket, the login messages. A test, `crates/login/tests/wire_revision.rs`, encodes a sample of each with a ticket and sums them, and fails until the revision is raised and the sum recorded. `PLACEWRIGHT_BUILD_ID` set when the roles crate is compiled replaces the id; that is how the packager will stamp one id on every output of a build ([M8](roadmap.md#m8-packager-m)). It is read by `option_env!` at compile time, which the [tier guard](#the-tier-check-guard)'s `env-read` rule does not cover: it is fixed in the binary, the same in every tier, and nothing at run time can switch it. No build script runs and nothing is fetched.
+
+So two builds with the same version and the same wire are the same build until the packager stamps them: they can talk, so letting them is harmless. Builds that cannot talk always differ.
+
+What a player is told, the same whichever end found it out: `This copy of the game is a different version from the server's (yours is build X, the server's is build Y). Get the current version of the game and try again.` A request or join that does not read at all, which a client of the same build never sends, gets: `This copy of the game cannot talk to the server, which is build Y: it is probably a different version. Get the current version of the game and try again.`
 
 ### The player's wiring
 
@@ -1239,23 +1322,88 @@ The launcher starts each game server on a thread of its own:
 
 `host::serve` is that loop, and the [server executable](#the-server-executable) runs it in its main thread.
 
-A server reaches the coordinator through the `NoticeSink` in its [`Door`](#joining-a-server): a `ServerNotice` such as `Left { game, server, user }`. Here the sink puts the notice on a channel to the main thread, and the coordinator the roles hand out wraps the `InProcessCoordinator` and hears the channel at the start of every call that can change anything, `poll` among them, as `leave`. Over a network the sink would be a message to the coordinator's address.
+A server reaches the coordinator through the `NoticeSink` in its [`Door`](#joining-a-server): a `ServerNotice` such as `Left { game, server, user }`. Here the sink puts the notice on a channel to the main thread, and `hearing::Hearing`, in `placewright-server`, wraps the `InProcessCoordinator` and hears the channel at the start of every call that can change anything, `poll` among them, as `leave`. The roles hand the client an `InProcessLink` over it, with the `LocalIdentity` and `Login::Local`. The [`run` command](#the-run-command) hears its child processes the same way.
+
+`Roles::joining(coordinator, game key, save folder)` is the wiring of a client that joins a coordinator elsewhere, chosen by `--join`: an `HttpsCoordinator` that trusts the [game key](#the-game-key) and logs in as the guest whose key `placewright_store::guest_key` keeps in the save folder, and a `QuicConnector`. No place file is read and no server runs in the process. The save folder is `--save`, or `PlaceWright/<host>_<port>` of the coordinator in the user's application data. **Proposed:** the flags `--join` and `--game-key`, and that default folder until the packager names the game.
+
+Either way the player then does the same: asks the link to join game 0, place 0, polls until the answer comes (at most 90 seconds, since a coordinator elsewhere may start a server first), connects, and when the window closes waits on `poll_left`. A refusal ends the run with its words for the player.
 
 ### The server executable
 
-`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](project-overview.md#output-modes) list them; `place` is the one built.
+`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](project-overview.md#output-modes) list them; `place` and `run` are built.
 
-`placewright-server place <place> [--listen <address>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--server-script <file.luau>]... [--steps N] [--seconds S]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
+`placewright-server place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
 
-- `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches, and any other address is refused until the [QUIC transport](roadmap.md#m6-split-client-and-server-l) is chosen there.
+- `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches; an IP address and a port, such as `127.0.0.1:0` for a port the system chooses, is a `QuicListener` with a [certificate made now](#certificates-and-addresses), and the address clients are given is `quic://` with its hash. `--host` names the host clients reach it by, for a server bound to every interface (`address_for`).
 - `--ticket-key` is the coordinator's public key for tickets, as 64 hex digits. With none the server checks against a key it makes and throws the private half of away, so it admits nobody.
 - `--game-id`, `--place-id` and `--server-id` are the ids the coordinator gave the server, 0 by default. A ticket for others is refused.
 - `--save` is the folder of the game's SQLite file; by default the player's, `PlaceWright/<place file name>` in the user's application data.
-- A server's word for the coordinator, `ServerNotice`, is written to standard error, since there is no coordinator to tell yet.
-- It runs until the process is stopped, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
-- Stopping it with Ctrl+C ends the process at once: writes the store has finished are in the file, and one still queued is lost.
+- A server's word for the coordinator, `ServerNotice`, is written to standard error when it was started by hand.
+- It runs until it is asked to stop, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
+- **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, and dropping the server closes its data store, which carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
+- **Launched.** With `--launched` it is a launcher's child and speaks the [control lines](#the-launchers-control-lines): it writes where it listens and each `ServerNotice` on standard output, sends what scripts print to standard error instead, and stops too when its standard input ends, so a launcher that dies takes its servers with it.
 
 **Proposed:** the flags, and that `place` takes a place file until the server pack names places by id.
+
+### The `run` command
+
+`placewright-server run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--server-bind <ip>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
+
+- An `InProcessCoordinator` that knows the one place, with room for `--max-players` (50 by default) and `WhenEmpty::Keep` with `--keep-empty-servers`, signing tickets with a `TicketSigner` made at startup, wrapped in `Hearing` so it hears its servers' notices.
+- A `GuestIdentity` beside it, its records a `SqliteUserRecords` in the save folder, `users.sqlite`.
+- An `InProcessLauncher` whose `RunningServer` is a `child::ChildServer`: this same executable started as `place <place> --launched --listen <server-bind>:0 --ticket-key <hex> --game-id --place-id --server-id --save <folder>`, with `--host` from `--server-host` and the `--server-script` files. It reads the server's standard output on a thread of its own and waits up to 60 seconds for its address; the server's standard error is the coordinator's. `exited` is the child's exit status: success is `Ok`, anything else, a kill among them, `Err`, which the launcher reports as `Exit::Failed`. Dropping it asks the server to stop and waits up to 10 seconds, then kills it.
+- The [API](#the-coordinators-api), served by `face::Face` on a thread of its own with a current-thread `tokio` runtime.
+
+The main thread holds the coordinator and the identity role. Each request reaches it as an `Asked` on a channel, with a `tokio` oneshot for the answer: a client's frame goes to `placewright_login::wire::serve`, which may wait on the user records' file, here and not on the runtime. Between requests it polls the coordinator every 20 milliseconds, which takes in the servers' notices and has the launcher look at its children. A join that starts a server holds the requests behind it until the server says where it listens.
+
+It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](#the-game-key).
+
+**Stopping.** Ctrl+C or a line `stop` on standard input stops it: the API stops taking requests and lets those under way finish, then each server is asked to stop and waited for, and each finishes its queued store writes as it stops. Its children are started in a process group of their own, so a Ctrl+C at the console reaches the coordinator alone, which stops them in order.
+
+**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start and 10-second stop limits.
+
+#### The launcher's control lines
+
+A launcher and a server it started speak over the child's standard input and output, one line each. The child writes `address <address>` once, when it listens, and `left <game> <server> <user>` for each `ServerNotice::Left`; nothing else goes on its standard output. The launcher writes `stop`, and the child also stops when its input ends. A line the launcher does not know is warned of and skipped.
+
+The pipes belong to the two processes, so nothing else can speak on them and no key is needed. An HTTP call back to the coordinator would have needed a secret for each child and a port open to the machine, and would not end the children of a launcher that dies. Across machines (M10) an agent will need a channel to its coordinator of its own; that is not built.
+
+**Proposed:** the lines, and pipes over a call back to the coordinator.
+
+### The coordinator's API
+
+The coordinator speaks HTTP/1.1, served through `axum` 0.8. It serves HTTPS itself through `tokio-rustls` with the `ring` provider, TLS 1.3 only, from the [game key](#the-game-key) or from a certificate chain and key given as PEM files (`--certificate` and `--private-key`), such as a public authority's. With `--plain-http` it speaks plain HTTP for a proxy on the same machine that holds the certificate, and refuses to start on an address that is not the machine's own (`127.0.0.1`, `::1`) unless `--allow-plain-http-on-network` is given. Each TLS handshake runs on a task of its own and has 10 seconds to finish.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /v1/join` | A request of [the login wire](#identity), `application/octet-stream`: a challenge request or a join with its proof | 200 and the coordinator's answer frame, a refusal among them |
+| `GET /v1/health` | | 200 `{"servers": [{"game": 0, "place": 0, "server": 1, "players": 1, "max_players": 50, "closing": false}]}` |
+
+- Every path starts with its version. A body over 64 KiB is refused with 413, a path that is not there with 404, and a request while stopping with 503, each with a line of text.
+- A refusal of the login or the join, another build's included, is in the answer frame, as words for the player.
+- There is no leave: the game server tells the coordinator itself, over the [control lines](#the-launchers-control-lines).
+- `health` tells how many users each server holds, not who; it is JSON, through `serde_json`, and a field one side does not know is ignored.
+
+The client's end, in `placewright-http`, is no HTTP library: `HttpsClient` speaks one request to a connection over `rustls`, with `Connection: close`, and reads an answer sized by `Content-Length`, sent in chunks, or ended by the close, with at most 16 KiB of head and 1 MiB of body. A connect waits 5 seconds and an answer 60. It reads a coordinator address as `https://<host>[:<port>]`, or `http://` only for a host on this machine (`localhost` or a loopback address). A general client (`ureq`, `reqwest`) would bring dozens of crates and a root store for one fixed exchange, and would hide the certificate check the game key needs.
+
+**Proposed:** the paths, the limits, the frames of the login wire as the join's body and JSON for health; a client of our own over a library.
+
+#### The game key
+
+Each game has a key pair, made once and kept. The client carries the public half and the server side the private half; at startup the coordinator makes a certificate from it, self-signed with the game key and holding it, and serves HTTPS with it.
+
+- **The key** is an ECDSA P-256 key made with `rcgen` from the system's randomness. Its private half is kept as PKCS#8 in PEM, `game-key.pem`; its public half is its `SubjectPublicKeyInfo` as hex, `game-key.pub`. `GameKey::load_or_make(folder)` reads the key in a folder or makes one there, written so that two starts at once cannot keep two keys; a key file that does not read is an error, never replaced. Until the packager exists, `run` keeps it in its save folder, and the player is given the public half by `--game-key`, as hex or the file.
+- **The check.** The client accepts a coordinator whose certificate holds exactly the game's public key, whatever name and dates the certificate carries, and checks the TLS 1.3 handshake's signature with that key, so only the holder of the private half can answer. There is no mode that trusts anything else: an `https://` address with no game key is refused before anything is sent.
+- A certificate given by files replaces the game key's, and a native client given that certificate's public key as its game key trusts it the same way. Checking a public authority's certificate against the system's roots is not built.
+
+The mechanism and its alternative:
+
+| Way | For | Against |
+|---|---|---|
+| The game key itself is the coordinator's key, pinned by the client (chosen) | Nothing to renew; works on any host name or address, with no name in the certificate; the same check as a game server's hash, with a key in place of a hash, so the certificate can be made anew at every start | The coordinator holds the game key itself; a leaked key needs a new one and both sides rebuilt, as decided |
+| The game key as a private authority that signs a certificate for each coordinator | The game key could stay off the coordinator's machine; one key for many coordinators | The coordinator must know the names clients use, so a certificate needs every host name and address; it adds a chain check to what the client trusts |
+
+**Proposed:** pinning the game key itself, ECDSA P-256, the file names, and the hex of the `SubjectPublicKeyInfo` as the public half's form.
 
 ### The tier check guard
 
@@ -1265,13 +1413,13 @@ The test reads every manifest, build script and file under a crate's `src` and f
 
 | Rule | Finds |
 |---|---|
-| `concrete-role` | A role implementation by name: `InProcessCoordinator`, `InProcessLauncher`, `MemoryDataStore`, `SqliteDataStore`, `LocalIdentity`, the `Loopback` types, and any name starting `InProcess`, `Loopback`, `Sqlite`, `Quic`, `WebTransport`, `Postgres` or `Redis` |
+| `concrete-role` | A role implementation by name: `InProcessCoordinator`, `InProcessLauncher`, `MemoryDataStore`, `SqliteDataStore`, `LocalIdentity`, `GuestIdentity`, `MemoryUserRecords`, the `Loopback` types, and any name starting `InProcess`, `Loopback`, `Sqlite`, `Quic`, `WebTransport`, `Postgres` or `Redis` |
 | `tier-name` | A name made of words that name a tier or a way of deploying, in any spelling: `tier`, `single player`, `multiplayer`, `dedicated`, `listen server`, `one machine`, `many machines`, `is platform`, `offline mode`, `host mode` and the like |
 | `process-switch` | A bare yes or no about the process: `is_server`, `is_client`, `is_local`, `is_online` and the like. A predicate named for what it tests, as `is_server_source`, is fine |
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs`, `crates/server/src/run.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`, `http`) may name them, and names starting `Https` are role implementations too; `process-switch` allows `on_this_machine` in `crates/http/src/client.rs`, which asks whether a coordinator's address is a loopback one to decide whether plain HTTP may be spoken to it; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
@@ -1310,7 +1458,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
 | `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
 | `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
-| `ToServer::Join` | 1 | Reliable | The [ticket](#tickets)'s bytes, empty for none. Who is joining is what the ticket says |
+| `ToServer::Join` | 1 | Reliable | The client's [build id](#the-build-id), then the [ticket](#tickets)'s bytes, empty for none. Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
 | `ToServer::Animation` | 4 | Reliable | The `Animator` and, for each track that plays or fades out (at most 64): a key, the `AnimationId`, whether it plays and loops, its priority, time, speed, weight, the weight it fades to and how fast |
@@ -1435,13 +1583,14 @@ A dead character leaves the stream, and its parts cross as changes again, as [lo
 
 ### Joining a server
 
-1. The client connects and sends `Join` with the ticket the coordinator answered its join with.
-2. The server's `Door` holds its `TicketGate`. A ticket it refuses closes the connection with the refusal's code and a reason the player can read. A good one gives the seat: the user id, `Name` and `DisplayName` the coordinator signed.
-3. The server [adds the player](#joining), which spawns its character, and [gives it](#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
-4. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
-5. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
+1. The client connects and sends `Join` with its build id and the ticket the coordinator answered its join with.
+2. A build id that is not the server's closes the connection with `BUILD_MISMATCH` and the [words for the player](#the-build-id). So does a first message the server cannot read, as a `Join` of an older layout, or a frame of another protocol version: a client of the same build never sends one. After a client has joined, a message that does not read is dropped, as before.
+3. The server's `Door` holds its `TicketGate`. A ticket it refuses closes the connection with the refusal's code and a reason the player can read. A good one gives the seat: the user id, `Name` and `DisplayName` the coordinator signed.
+4. The server [adds the player](#joining), which spawns its character, and [gives it](#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
+5. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
+6. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
 
-The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`.
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives.
 
 | Close code | Name in `placewright_replication::close` | Why |
 |---|---|---|
@@ -1453,6 +1602,7 @@ The player reads its connection until `LocalPlayer` has arrived, and fails if it
 | 5 | `TICKET_EXPIRED` | Its time is up |
 | 6 | `TICKET_ELSEWHERE` | It is for another game, place or server |
 | 7 | `TICKET_USED` | It has already admitted a connection |
+| 8 | `BUILD_MISMATCH` | The client is of another build, or its join could not be read |
 
 ### Leaving
 
@@ -1636,4 +1786,5 @@ These are not built. Each is needed by the milestone named.
 46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
 47. **Only keyframe animations are read.** A `CurveAnimation` is refused. `NumberPose`s, and so face animation, are left out. `GetMarkerReachedSignal` is missing, so a `KeyframeMarker` is reached but fires nothing. `KeyframeSequenceProvider` and the animation clip provider are missing, so a script cannot build or register an animation; clips come from the host.
 48. **The clip text cannot be written, and has no markers,** so the packager cannot yet turn an animation from Studio into text for the browser client.
-49. **The QUIC transport is not used yet.** The player still joins over the loopback; the server executable and the `run` command are what start listening over QUIC. A certificate is never renewed, an address without a certificate hash is refused, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.
+49. **QUIC's limits.** A game server's certificate is never renewed, an address without a certificate hash is refused, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.
+50. **The coordinator's API is the first cut.** A join that starts a server holds every request behind it until that server is up; a native client cannot check a public authority's certificate against the system's roots; a game server that hangs but does not exit is not told from a healthy one; the player always asks for game 0, place 0; and the windowed player cannot play alone and let others join in one run.

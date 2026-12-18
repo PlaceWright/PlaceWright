@@ -273,6 +273,7 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
     }
     let to_server = [
         ToServer::Join {
+            build_id: "build-7".to_owned(),
             ticket: vec![1, 2, 3, 250],
         },
         ToServer::Moved(Movement {

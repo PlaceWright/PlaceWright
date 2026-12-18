@@ -14,7 +14,7 @@ use std::time::Instant;
 use placewright_http::api::Health;
 use placewright_http::{CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, PUBLIC_FILE};
 use placewright_replication::close;
-use placewright_roles::{JoinAnswer, JoinError, JoinRequest, UserRecord};
+use placewright_roles::{JoinAnswer, UserRecord, BUILD_ID};
 
 use super::*;
 use crate::roles::{self, Roles};
@@ -91,6 +91,8 @@ fn folder(name: &str) -> (PathBuf, PathBuf) {
 
 /// A `run` process, and what it has written to standard error.
 struct Run {
+    /// The test's folder: the place, the coordinator's save folder and the guests'.
+    folder: PathBuf,
     child: Child,
     input: Option<ChildStdin>,
     url: String,
@@ -99,8 +101,15 @@ struct Run {
 }
 
 impl Run {
+    /// Starts one in a fresh folder for the test.
     fn start(name: &str, extra: &[&str]) -> Run {
-        let (folder, place) = folder(name);
+        let (folder, _) = folder(name);
+        Run::start_in(&folder, extra)
+    }
+
+    /// Starts one on what is in `folder`, as a restart does.
+    fn start_in(folder: &std::path::Path, extra: &[&str]) -> Run {
+        let place = folder.join("place.rbxlx");
         let save = folder.join("save");
         let mut child = Command::new(server_program())
             .arg("run")
@@ -137,6 +146,7 @@ impl Run {
             .and_then(|text| GamePublicKey::from_hex(&text));
         let input = child.stdin.take();
         Run {
+            folder: folder.to_owned(),
             child,
             input,
             url,
@@ -222,28 +232,22 @@ impl Drop for Run {
     }
 }
 
-/// A user, by name, with an id of its own.
-fn person(name: &str, id: i64) -> UserRecord {
-    UserRecord {
-        user: UserId(id),
-        name: name.to_owned(),
-        display_name: name.to_owned(),
+impl Run {
+    /// The save folder of a guest of this test, where the player keeps its guest key.
+    fn guest(&self, name: &str) -> PathBuf {
+        self.folder.join("guests").join(name)
     }
 }
 
-/// Asks the coordinator at `url` to join, as the player does, and waits for the
-/// answer.
+/// Asks the coordinator at `url` to join, as the player does with its save folder
+/// `save`, and waits for the answer.
 fn ask(
     url: &str,
     key: Option<GamePublicKey>,
-    user: &UserRecord,
-) -> (Roles, Result<JoinAnswer, JoinError>) {
-    let mut roles = Roles::joining(url, key, user.clone()).unwrap();
-    roles.coordinator.ask_join(&JoinRequest {
-        game: roles::GAME,
-        place: roles::PLACE,
-        user: user.clone(),
-    });
+    save: &std::path::Path,
+) -> (Roles, Result<(JoinAnswer, UserRecord), String>) {
+    let mut roles = Roles::joining(url, key, save).unwrap();
+    roles.coordinator.ask_join(roles::GAME, roles::PLACE);
     let started = Instant::now();
     loop {
         if let Some(answer) = roles.coordinator.poll_join() {
@@ -262,11 +266,14 @@ fn ask(
 struct Joined {
     client: Client,
     answer: JoinAnswer,
+    /// Who the login proved.
+    user: UserRecord,
 }
 
-fn join(run: &Run, user: &UserRecord) -> Joined {
-    let (mut roles, answer) = ask(&run.url, run.key.clone(), user);
-    let answer = answer.unwrap();
+/// Joins as the guest whose key is kept in `guest`, a save folder.
+fn join(run: &Run, guest: &str) -> Joined {
+    let (mut roles, answer) = ask(&run.url, run.key.clone(), &run.guest(guest));
+    let (answer, user) = answer.unwrap();
     assert!(
         answer.address.0.starts_with("quic://127.0.0.1:"),
         "{answer:?}"
@@ -285,7 +292,11 @@ fn join(run: &Run, user: &UserRecord) -> Joined {
         std::thread::sleep(Duration::from_millis(5));
     }
     client.start_scripts(Wanted::ALL).unwrap();
-    Joined { client, answer }
+    Joined {
+        client,
+        answer,
+        user,
+    }
 }
 
 /// Plays every client for this long, a frame each 16 milliseconds.
@@ -322,14 +333,14 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
     assert!(run.key.is_some(), "the game key's public half is kept");
     assert!(run.health().servers.is_empty(), "no server before a join");
 
-    let mut ada = join(&run, &person("Ada", 2));
+    let mut ada = join(&run, "Ada");
     // The coordinator started a server process for the join.
     run.wait_for("started game server 1 (process");
     assert_eq!(run.health().servers[0].players, 1);
     assert!(ada.client.replicated() > 3);
     assert!(find(&ada.client.runtime.model().borrow(), "Workspace.Floor").is_some());
 
-    let mut bob = join(&run, &person("Bob", 3));
+    let mut bob = join(&run, "Bob");
     assert_eq!(
         bob.answer.server, ada.answer.server,
         "both are on one server"
@@ -337,21 +348,25 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
     play(&mut [&mut ada, &mut bob], 1.5);
     let health = run.health();
     assert_eq!((health.servers.len(), health.servers[0].players), (1, 2));
-    let ada_seen_by_bob = seen(&bob, "Ada").expect("Bob sees Ada's character");
-    assert!(seen(&ada, "Bob").is_some(), "Ada sees Bob's character");
+    // Each logged in as a guest of their own.
+    assert_ne!(ada.user.user, bob.user.user);
+    assert_eq!(ada.user.name, format!("Guest{}", ada.user.user));
+    let (ada_name, bob_name) = (ada.user.name.clone(), bob.user.name.clone());
+    let ada_seen_by_bob = seen(&bob, &ada_name).expect("Bob sees Ada's character");
+    assert!(seen(&ada, &bob_name).is_some(), "Ada sees Bob's character");
 
     // Ada walks; she moves on her own side, and Bob sees her go.
-    let ada_before = seen(&ada, "Ada").unwrap();
+    let ada_before = seen(&ada, &ada_name).unwrap();
     ada.client.runtime.push_input(InputEvent::KeyDown(Key::W));
     play(&mut [&mut ada, &mut bob], 1.5);
     ada.client.runtime.push_input(InputEvent::KeyUp(Key::W));
     play(&mut [&mut ada, &mut bob], 1.0);
-    let ada_after = seen(&ada, "Ada").unwrap();
+    let ada_after = seen(&ada, &ada_name).unwrap();
     assert!(
         apart(ada_before, ada_after) > 5.0,
         "{ada_before:?} {ada_after:?}"
     );
-    let ada_later_seen_by_bob = seen(&bob, "Ada").unwrap();
+    let ada_later_seen_by_bob = seen(&bob, &ada_name).unwrap();
     assert!(
         apart(ada_seen_by_bob, ada_later_seen_by_bob) > 5.0,
         "Bob saw Ada walk: {ada_seen_by_bob:?} {ada_later_seen_by_bob:?}"
@@ -364,7 +379,7 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
     // Ada leaves: Bob sees her go, and the server plays on for him.
     drop(ada);
     let started = Instant::now();
-    while seen(&bob, "Ada").is_some() {
+    while seen(&bob, &ada_name).is_some() {
         play(&mut [&mut bob], 0.05);
         assert!(started.elapsed() < PATIENCE, "Bob still sees Ada");
     }
@@ -375,7 +390,7 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
     drop(bob);
     run.wait_for_servers(0);
     run.wait_for("game server 1 exited");
-    let cid = join(&run, &person("Cid", 4));
+    let cid = join(&run, "Cid");
     assert_ne!(cid.answer.server, ServerId(1), "a fresh server");
     run.wait_for("started game server 2 (process");
 
@@ -396,21 +411,86 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
 fn a_coordinator_without_the_game_key_is_not_trusted() {
     let run = Run::start("wrong-key", &[]);
     let other = GameKey::generate().unwrap().public().clone();
-    let (_, answer) = ask(&run.url, Some(other), &person("Ada", 2));
-    let Err(JoinError::Unreachable(why)) = answer else {
-        panic!("a coordinator without the game key was trusted: {answer:?}");
-    };
+    let (_, answer) = ask(&run.url, Some(other), &run.guest("Ada"));
+    let why = answer.expect_err("a coordinator without the game key was trusted");
     assert!(why.contains("certificate"), "{why}");
     assert!(run.health().servers.is_empty(), "no server was started");
     // No key at all for an https:// coordinator is not a way round it.
-    assert!(Roles::joining(&run.url, None, person("Ada", 2)).is_err());
+    assert!(Roles::joining(&run.url, None, &run.guest("Ada")).is_err());
+}
+
+/// Joins as the guest kept in `guest` and goes at once; returns who it was.
+fn who(run: &Run, guest: &str) -> UserRecord {
+    let (_, answer) = ask(&run.url, run.key.clone(), &run.guest(guest));
+    answer.unwrap().1
+}
+
+#[test]
+fn a_guest_is_the_same_user_after_a_restart_and_another_key_is_another_user() {
+    let run = Run::start("guests", &[]);
+    let folder = run.folder.clone();
+    let first = who(&run, "Ada");
+    let other = who(&run, "Bob");
+    assert_ne!(first.user, other.user, "another key is another user");
+    let (status, said) = run.stop();
+    assert!(status.success(), "{said:#?}");
+
+    // The coordinator starts again on the same folder; Ada's client keeps its key.
+    let run = Run::start_in(&folder, &[]);
+    let again = who(&run, "Ada");
+    assert_eq!(
+        again, first,
+        "the same key is the same user after a restart"
+    );
+    let new = who(&run, "Cid");
+    assert!(new.user != first.user && new.user != other.user, "{new:?}");
+}
+
+#[test]
+fn a_client_of_another_build_is_refused_in_words() {
+    let run = Run::start("build", &[]);
+    let client = run.client();
+    let other = placewright_transport::encode(&placewright_login::ToCoordinator::Challenge {
+        build: "another-build".to_owned(),
+        game: roles::GAME,
+    });
+    let answer = client.exchange(&other.unwrap()).unwrap();
+    let why = placewright_login::wire::read_answer(&answer).unwrap_err();
+    assert!(why.contains("different version"), "{why}");
+    assert!(
+        why.contains("another-build") && why.contains(BUILD_ID),
+        "{why}"
+    );
+    // Bytes that are no request at all are refused the same way.
+    let answer = client.exchange(b"hello").unwrap();
+    let why = placewright_login::wire::read_answer(&answer).unwrap_err();
+    assert!(why.contains(BUILD_ID), "{why}");
+
+    // The game server refuses another build too, before the ticket.
+    let (mut roles, answer) = ask(&run.url, run.key.clone(), &run.guest("Ada"));
+    let (answer, _) = answer.unwrap();
+    let connection = roles.connector.connect(&answer.address.0).unwrap();
+    let mut client = Client::new(connection, quiet, || 0.0).unwrap();
+    client
+        .join_as_build("another-build", &answer.ticket)
+        .unwrap();
+    let started = Instant::now();
+    let why = loop {
+        if let Err(why) = client.receive() {
+            break why;
+        }
+        assert!(started.elapsed() < PATIENCE, "the other build was let in");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(why.contains("different version"), "{why}");
+    assert!(why.contains("another-build"), "{why}");
 }
 
 /// Joins with the answer's ticket changed by `change`, and returns why the server
 /// refused it.
-fn refused(run: &Run, user: &UserRecord, change: impl FnOnce(&mut Ticket)) -> String {
-    let (mut roles, answer) = ask(&run.url, run.key.clone(), user);
-    let mut answer = answer.unwrap();
+fn refused(run: &Run, guest: &str, change: impl FnOnce(&mut Ticket)) -> String {
+    let (mut roles, answer) = ask(&run.url, run.key.clone(), &run.guest(guest));
+    let (mut answer, _) = answer.unwrap();
     change(&mut answer.ticket);
     let connection = roles.connector.connect(&answer.address.0).unwrap();
     let mut client = Client::new(connection, quiet, || 0.0).unwrap();
@@ -429,14 +509,12 @@ fn refused(run: &Run, user: &UserRecord, change: impl FnOnce(&mut Ticket)) -> St
 #[test]
 fn a_missing_or_altered_ticket_is_refused_by_the_server_process() {
     let run = Run::start("tickets", &[]);
-    let missing = refused(&run, &person("Ada", 2), |ticket| {
-        *ticket = Ticket::default()
-    });
+    let missing = refused(&run, "Ada", |ticket| *ticket = Ticket::default());
     assert!(
         missing.contains(&format!("(code {})", close::TICKET_MISSING)),
         "{missing}"
     );
-    let altered = refused(&run, &person("Bob", 3), |ticket| {
+    let altered = refused(&run, "Bob", |ticket| {
         let last = ticket.0.len() - 1;
         ticket.0[last] ^= 1;
     });
@@ -445,7 +523,7 @@ fn a_missing_or_altered_ticket_is_refused_by_the_server_process() {
         "{altered}"
     );
     // The good ticket still lets its holder in.
-    let mut cid = join(&run, &person("Cid", 4));
+    let mut cid = join(&run, "Cid");
     play(&mut [&mut cid], 0.2);
 }
 
@@ -454,7 +532,7 @@ fn a_server_process_that_is_killed_is_reported_and_replaced() {
     // Plain HTTP, which is served on this machine alone.
     let run = Run::start("killed", &["--plain-http"]);
     assert!(run.url.starts_with("http://127.0.0.1:"), "{}", run.url);
-    let mut ada = join(&run, &person("Ada", 2));
+    let mut ada = join(&run, "Ada");
     play(&mut [&mut ada], 0.2);
     let line = run.wait_for("started game server 1 (process ");
     let process: u32 = line
@@ -477,6 +555,6 @@ fn a_server_process_that_is_killed_is_reported_and_replaced() {
     run.wait_for("game server 1 failed");
     run.wait_for_servers(0);
     drop(ada);
-    let bob = join(&run, &person("Bob", 3));
+    let bob = join(&run, "Bob");
     assert_eq!(bob.answer.server, ServerId(2), "a new server");
 }

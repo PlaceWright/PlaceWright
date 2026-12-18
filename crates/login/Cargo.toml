@@ -1,0 +1,23 @@
+[package]
+name = "placewright-login"
+description = "A client's guest key and its proof, and the messages of login and join between a client and its coordinator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-roles.workspace = true
+placewright-transport.workspace = true
+# Pure Rust and without `rand_core`, so it builds for the browser: the key's seed
+# comes from whoever keeps it.
+ed25519-dalek.workspace = true
+
+[dev-dependencies]
+placewright-core.workspace = true
+placewright-replication.workspace = true
+placewright-ticket.workspace = true
+crc32fast.workspace = true
+
+[lints]
+workspace = true

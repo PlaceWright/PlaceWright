@@ -11,12 +11,11 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use placewright_roles::{
-    CoordinatorLink, GameId, JoinAnswer, JoinError, JoinRequest, ServerId, UserId,
-};
+use placewright_login::GuestKey;
+use placewright_roles::{CoordinatorLink, GameId, Joined, PlaceId, ServerId, UserId};
 use rustls::pki_types::ServerName;
 
-use crate::api::{self, ErrorReply, JoinBody, JoinReply};
+use crate::api;
 use crate::{trust, GamePublicKey};
 
 /// How long a connect to the coordinator waits.
@@ -187,35 +186,39 @@ impl HttpsClient {
         Err(last)
     }
 
-    /// Asks to join, and waits for the answer.
-    pub fn join(&self, request: &JoinRequest) -> Result<JoinAnswer, JoinError> {
-        let body = serde_json::to_vec(&JoinBody::from_request(request))
-            .map_err(|error| JoinError::Unreachable(error.to_string()))?;
-        let (status, answer) = self
-            .request("POST", api::JOIN, Some(&body))
-            .map_err(JoinError::Unreachable)?;
-        if status == 200 {
-            let reply: JoinReply = serde_json::from_slice(&answer).map_err(|error| {
-                JoinError::Unreachable(format!("the coordinator's answer cannot be read: {error}"))
-            })?;
-            return reply.to_answer().map_err(JoinError::Unreachable);
+    /// Sends a frame of `placewright_login::wire` to the coordinator, and returns
+    /// the frame it answers with.
+    pub fn exchange(&self, request: &[u8]) -> Result<Vec<u8>, String> {
+        match self.request("POST", api::JOIN, Some(request))? {
+            (200, answer) => Ok(answer),
+            (status, _) => Err(format!(
+                "the coordinator at {} answered with status {status}",
+                self.url
+            )),
         }
-        match serde_json::from_slice::<ErrorReply>(&answer) {
-            Ok(reply) => Err(reply.to_join_error()),
-            Err(_) => Err(JoinError::Unreachable(format!(
-                "the coordinator answered with status {status}"
-            ))),
-        }
+    }
+
+    /// Logs in as the guest `key` is and asks to join `place` of `game`: asks for a
+    /// challenge, then joins with the proof. Waits for both answers. An error is
+    /// words for the player.
+    pub fn join(&self, key: &GuestKey, game: GameId, place: PlaceId) -> Joined {
+        let unreachable = |why: String| format!("Cannot reach the game's server: {why}");
+        let answer = self
+            .exchange(&placewright_login::challenge_request(game))
+            .map_err(unreachable)?;
+        let challenge = placewright_login::read_challenge(&answer)?;
+        let request = placewright_login::join_request(key, game, place, &challenge);
+        let answer = self.exchange(&request).map_err(unreachable)?;
+        placewright_login::read_joined(&answer)
     }
 }
 
 fn request_head(method: &str, authority: &str, path: &str, body: Option<&[u8]>) -> String {
-    let mut head = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\nAccept: application/json\r\n"
-    );
+    let mut head =
+        format!("{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n");
     if let Some(body) = body {
         head.push_str(&format!(
-            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            "Content-Type: application/octet-stream\r\nContent-Length: {}\r\n",
             body.len()
         ));
     }
@@ -362,23 +365,24 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// The coordinator's API, asked on a thread of its own: an ask returns at once and
-/// its answer is polled for, so no frame waits on the network.
+/// its answer is polled for, so no frame waits on the network. It logs in as the
+/// guest its key is.
 pub struct HttpsCoordinator {
-    asks: mpsc::Sender<JoinRequest>,
-    answers: mpsc::Receiver<Result<JoinAnswer, JoinError>>,
+    asks: mpsc::Sender<(GameId, PlaceId)>,
+    answers: mpsc::Receiver<Joined>,
 }
 
 impl HttpsCoordinator {
-    /// Starts the thread that asks `client`'s coordinator.
-    pub fn new(client: HttpsClient) -> Result<HttpsCoordinator, String> {
-        let (asks, asked) = mpsc::channel::<JoinRequest>();
+    /// Starts the thread that asks `client`'s coordinator, as the guest `key` is.
+    pub fn new(client: HttpsClient, key: GuestKey) -> Result<HttpsCoordinator, String> {
+        let (asks, asked) = mpsc::channel::<(GameId, PlaceId)>();
         let (answer, answers) = mpsc::channel();
         std::thread::Builder::new()
             .name("placewright-coordinator".to_owned())
             .spawn(move || {
                 // Ends when the link is dropped, after the ask it is on.
-                for request in asked {
-                    if answer.send(client.join(&request)).is_err() {
+                for (game, place) in asked {
+                    if answer.send(client.join(&key, game, place)).is_err() {
                         return;
                     }
                 }
@@ -389,12 +393,12 @@ impl HttpsCoordinator {
 }
 
 impl CoordinatorLink for HttpsCoordinator {
-    fn ask_join(&mut self, request: &JoinRequest) {
+    fn ask_join(&mut self, game: GameId, place: PlaceId) {
         // The thread ends only when this is dropped.
-        let _ = self.asks.send(request.clone());
+        let _ = self.asks.send((game, place));
     }
 
-    fn poll_join(&mut self) -> Option<Result<JoinAnswer, JoinError>> {
+    fn poll_join(&mut self) -> Option<Joined> {
         self.answers.try_recv().ok()
     }
 
