@@ -135,10 +135,12 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32, pixel
             blockers += 1.0;
         }
     }
-    if blockers < 0.5 {
-        return 1.0;
+    // No tap finding one does not mean there is none: the taps are few and far apart,
+    // and a small shadow slips between them. Then the edge is at its sharpest.
+    var fallen = 0.0;
+    if blockers > 0.5 {
+        fallen = max(depth - blocked / blockers, 0.0) * studs_deep;
     }
-    let fallen = max(depth - blocked / blockers, 0.0) * studs_deep;
     // The edge's width in studs, and so the taps' reach in texels: never less than
     // enough to smooth the map's own steps.
     let width = min(fallen * globals.shadow_reach.w, SHADOW_WIDEST);
