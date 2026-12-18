@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The checks every data store must pass, for the tests of a crate that implements one.
+conformance = []
+
 [dependencies]
 
 [lints]

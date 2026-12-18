@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -14,9 +15,10 @@ use placewright_character::Characters;
 use placewright_physics::Physics;
 use placewright_roles::{
     Coordinator, DataStore, GameId, Identity, InProcessCoordinator, InProcessLauncher,
-    LocalIdentity, MemoryDataStore, PlaceId, RunningServer, ServerAddress, ServerSpec,
+    LocalIdentity, PlaceId, RunningServer, ServerAddress, ServerSpec,
 };
 use placewright_script::{OutputLevel, RaycastHit, Runtime, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_store::SqliteDataStore;
 
 /// The game a place opened from a file belongs to. A place that was never published
 /// has the game id and the place id 0.
@@ -41,9 +43,15 @@ pub struct Roles {
 
 impl Roles {
     /// The roles for one player and one place file, which a server reads when the
-    /// launcher starts it. `failed` is set when a script writes an error.
-    pub fn single_player(place: &str, failed: &Rc<Cell<bool>>) -> Roles {
-        let data: Rc<RefCell<dyn DataStore>> = Rc::new(RefCell::new(MemoryDataStore::new()));
+    /// launcher starts it; the data store is the SQLite file in the `save` folder.
+    /// `failed` is set when a script writes an error.
+    pub fn single_player(
+        place: &str,
+        save: &Path,
+        failed: &Rc<Cell<bool>>,
+    ) -> Result<Roles, String> {
+        let store = SqliteDataStore::open_in(save).map_err(|error| error.to_string())?;
+        let data: Rc<RefCell<dyn DataStore>> = Rc::new(RefCell::new(store));
         let started = Started::default();
         let launcher = {
             let (place, failed, started) = (place.to_owned(), Rc::clone(failed), started.clone());
@@ -61,11 +69,11 @@ impl Roles {
         let mut coordinator = InProcessCoordinator::new();
         coordinator.add_launcher(Box::new(launcher));
         coordinator.add_place(GAME, PLACE, 1);
-        Roles {
+        Ok(Roles {
             coordinator: Box::new(coordinator),
             identity: Box::new(LocalIdentity::default()),
             started,
-        }
+        })
     }
 
     /// Connects to the server at an address a join was answered with. Each server

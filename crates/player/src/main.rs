@@ -11,6 +11,7 @@ mod replay;
 mod roles;
 
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -46,7 +47,7 @@ const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
 const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
-                          [--hidden]
+                          [--hidden] [--save <folder>]
 
   <place>              a place file, .rbxl or .rbxlx
   --script <file>      run this script once the place's own scripts have started
@@ -58,6 +59,8 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        scripts and look through a free camera instead
   --hidden             do not show the window: for automated checks, which still
                        draw every frame and can take screenshots
+  --save <folder>      keep the game's saved data in this folder instead of the
+                       user's own application data folder
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
   mouse button and move the mouse to turn the camera; the wheel zooms.
@@ -74,6 +77,8 @@ struct Options {
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// Where the game's saved data goes, if not the user's own folder for it.
+    save: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -84,6 +89,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut input = None;
     let mut fly = false;
     let mut hidden = false;
+    let mut save = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -94,6 +100,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
             "--hidden" => hidden = true,
+            "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
                 frames = Some(
@@ -120,6 +127,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         input,
         fly,
         hidden,
+        save,
     })
 }
 
@@ -569,7 +577,11 @@ fn run(options: &Options) -> Result<(), String> {
     // The roles are wired here and nowhere else. The game starts the same way in
     // every wiring: log in, ask the coordinator to join, connect to the server.
     let failed = Rc::new(Cell::new(false));
-    let mut roles = Roles::single_player(&options.place, &failed);
+    let save = match &options.save {
+        Some(folder) => PathBuf::from(folder),
+        None => save_folder(&options.place)?,
+    };
+    let mut roles = Roles::single_player(&options.place, &save, &failed)?;
     let user = roles
         .identity
         .login(&Login::Local)
@@ -640,6 +652,14 @@ fn run(options: &Options) -> Result<(), String> {
         None if failed.get() => Err("a script raised an error".to_owned()),
         None => Ok(()),
     }
+}
+
+/// Where a place opened from a file saves when no folder is given: the user's own
+/// application data, in `PlaceWright`, in a folder named for the place file.
+fn save_folder(place: &str) -> Result<PathBuf, String> {
+    let name = Path::new(place).file_stem().unwrap_or_default();
+    placewright_store::save_folder(Path::new("PlaceWright").join(name))
+        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }
 
 fn main() -> ExitCode {

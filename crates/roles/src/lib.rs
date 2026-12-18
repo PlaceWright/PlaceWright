@@ -21,6 +21,8 @@
 //!
 //! The design is in `.claude/docs/core-design.md`, "The roles".
 
+#[cfg(any(test, feature = "conformance"))]
+pub mod conformance;
 mod coordinator;
 mod data;
 mod identity;

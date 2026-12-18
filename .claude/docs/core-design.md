@@ -43,8 +43,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-players` | core, rig | Yes |
 | `placewright-transport` | `crc32fast` only | Yes |
 | `placewright-roles` | Nothing | Yes |
+| `placewright-store` | roles, `sqlx` with SQLite, `tokio` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, roles, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, roles, store, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -932,7 +933,7 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 
 The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
 
-**Proposed:** the traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces free of an async runtime, which is not chosen.
+**Proposed:** the traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces, and the client, free of `tokio`.
 
 ### Ids
 
@@ -1007,6 +1008,26 @@ trait DataStore {
 
 `MemoryDataStore` keeps the entries in a map and is gone when it is dropped.
 
+`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too.
+
+#### The SQLite store
+
+`placewright-store` is not client-safe. `SqliteDataStore::open(file)` opens a store in one SQLite file, making the file and the schema if they are not there; `open_in(folder)` makes the folder and opens `data.sqlite` in it. It touches no other file but those SQLite keeps beside it.
+
+| Table | Columns | Holds |
+|---|---|---|
+| `entries` | `game` integer, `store` text, `scope` text, `key` text, `value` blob, `version` integer; the first four are the primary key | One row for each key that has a value |
+| `versions` | `id` 0, `last` integer | The last version given out, to any key |
+
+- A write takes the next number from `versions` in the same transaction, so a version is never given twice, to any key, even after a removal or a restart.
+- `set`, `remove` and `write_if` each run in one `BEGIN IMMEDIATE` transaction, which takes the file's write lock before reading, so another connection cannot write between the version check and the write. A conflict rolls back. `update` is the trait's own loop over `get` and `write_if`.
+- A game id is kept as the signed 64-bit number with the same bits, since SQLite's integers are signed.
+- The schema's version is SQLite's `user_version`, 1. Opening a file with a newer one fails.
+- The file is in WAL mode with full sync, and a write waits up to 5 seconds for another connection's.
+- Queries are `sqlx::query` with binds, not the macros that need a database at build time. `sqlx` has only `sqlite-bundled` and `runtime-tokio`: SQLite is compiled in, and no system library is needed.
+
+**Proposed:** the store owns a current-thread `tokio` runtime and blocks on it for each call; SQLite runs on the worker thread `sqlx` gives the connection. This keeps the trait synchronous. A caller already running inside a `tokio` runtime cannot call it, since blocking there panics: once a game server runs on `tokio`, the store must be called from a thread outside the runtime, or the trait must become async.
+
 ### Identity
 
 ```rust
@@ -1019,7 +1040,7 @@ A `Login` is what a user shows; the one kind is `Local`, whoever is at the machi
 
 ### The player's wiring
 
-The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `MemoryDataStore`, a `LocalIdentity`, an `InProcessLauncher` and an `InProcessCoordinator` that knows the one place, with room for one player.
+The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `SqliteDataStore` in the save folder, a `LocalIdentity`, an `InProcessLauncher` and an `InProcessCoordinator` that knows the one place, with room for one player.
 
 The launcher's game server is the place loaded into a runtime in the same thread: starting one reads the place file, sets the clock, the script timeout, the physics and the ray cast, and starts the scripts. The server is handed the data store, which nothing reads yet.
 
