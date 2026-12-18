@@ -150,6 +150,10 @@ pub struct ClientView {
     refused: bool,
     /// What it was told of the characters it does not own.
     pub(crate) streams: ViewStreams,
+    /// Whether this view is of the whole tree, as the server itself holds it: every
+    /// service, every instance and every property. No client is given one; the
+    /// packager writes a baked place with it.
+    whole: bool,
 }
 
 /// The changes of one list, in the groups they are sent in.
@@ -369,7 +373,7 @@ impl Replicator {
         } else {
             view.joined = true;
             for service in model.children(root).unwrap_or_default() {
-                if replicates(model, service) {
+                if view.whole || replicates(model, service) {
                     self.enter(model, view, service, &mut lists);
                 }
             }
@@ -492,7 +496,7 @@ impl Replicator {
                 }
                 continue;
             }
-            if self.hidden(model, view, id) {
+            if !view.whole && self.hidden(model, view, id) {
                 continue;
             }
             let net = self.name(id);
@@ -534,6 +538,13 @@ impl Replicator {
         value: &Value,
         fresh: bool,
     ) -> Option<WireValue> {
+        if view.whole {
+            return WireValue::from_value(
+                value,
+                |target| view.told.get(&target).map(|told| told.net),
+                self.encode_other,
+            );
+        }
         if is_server_source(model, id, property) {
             return None;
         }
@@ -589,6 +600,16 @@ impl ClientView {
     /// A client that has been told nothing.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A view of the whole tree, told nothing yet: given the tree, it is told every
+    /// service, instance and property, server scripts' sources among them. It is for
+    /// writing a place down whole, never for a client.
+    pub fn whole() -> Self {
+        ClientView {
+            whole: true,
+            ..Self::default()
+        }
     }
 
     /// Says which `Player` is this client's. The client owns that player's character:

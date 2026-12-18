@@ -141,3 +141,35 @@ fn the_runtime_can_be_dropped_while_the_tree_lives_on() {
     placewright_core::flush(&model).unwrap();
     assert!(output.borrow().is_empty());
 }
+
+#[test]
+fn a_script_baked_to_bytecode_runs_as_its_source_does() {
+    let w = World::new();
+    let workspace = w.service("Workspace");
+    let module = w.add("ModuleScript", "Shared", workspace);
+    let script = w.add("Script", "Baked", workspace);
+    let bake = |id, source: &str| {
+        let bytecode = placewright_script::compile(source).unwrap();
+        let mut model = w.model.borrow_mut();
+        model
+            .set_unchecked(id, "Source", Value::Bytes(bytecode.into()))
+            .unwrap();
+        model.take_pending();
+    };
+    bake(module, "return { greeting = 'hello' }");
+    bake(
+        script,
+        "print(require(workspace.Shared).greeting, script.Name)\nerror('stop')",
+    );
+    assert_eq!(w.runtime.start_scripts(), 1);
+    assert_eq!(w.of(OutputLevel::Print), ["hello Baked"]);
+    // Bytecode keeps the script's name and line for an error.
+    let errors = w.errors();
+    assert!(errors[0].contains("Workspace.Baked:2: stop"), "{errors:?}");
+}
+
+#[test]
+fn a_syntax_error_is_found_when_compiling() {
+    let error = placewright_script::compile("local = 1").unwrap_err();
+    assert!(error.contains("Expected identifier"), "{error}");
+}

@@ -2,11 +2,14 @@
 //! default rig and its clips, under content ids of our own, and the references a
 //! place uses for the defaults they stand for.
 
-use placewright_core::DataModel;
+use std::rc::Rc;
+
+use placewright_core::{ClassDb, DataModel};
 use placewright_pack::image::{self, Effort};
 use placewright_pack::{Kind, PackBuilder};
 use placewright_render::sky::SkyFace;
 use placewright_render::Image;
+use placewright_replication::Mirror;
 use placewright_rig::bundled;
 use placewright_scene::{avatar, placeholders};
 
@@ -25,31 +28,39 @@ pub const SUN: &str = "placewright://sky/sun";
 /// The moon.
 pub const MOON: &str = "placewright://sky/moon";
 
+/// The content id of a baked place: the whole place as its game server holds it.
+pub fn place_id(place: u64) -> String {
+    format!("placewright://places/{place}")
+}
+
 /// The content id of a place as a client is first told of it.
 pub fn place_view_id(place: u64) -> String {
     format!("placewright://places/{place}/view")
 }
 
-/// Each image the engine draws for a place's defaults: its own id, the reference
-/// the place uses, and the image.
-fn defaults() -> Vec<(&'static str, &'static str, Image)> {
-    vec![
-        (GRID, placeholders::GRID, placeholders::grid()),
-        (SPAWN, placeholders::SPAWN, placeholders::spawn_mark()),
-        (
-            SKY_SIDE,
-            placeholders::SKY_SIDE,
-            placeholders::sky(SkyFace::Front),
-        ),
-        (SKY_UP, placeholders::SKY_UP, placeholders::sky(SkyFace::Up)),
-        (
-            SKY_DOWN,
-            placeholders::SKY_DOWN,
-            placeholders::sky(SkyFace::Down),
-        ),
-        (SUN, placeholders::SUN, placeholders::sun()),
-        (MOON, placeholders::MOON, placeholders::moon()),
-    ]
+/// Each default a place may name that the engine has an original of: the reference
+/// the place uses, which is Roblox's, and the id of our own image that stands for it.
+pub const REPLACEMENTS: [(&str, &str); 7] = [
+    (placeholders::GRID, GRID),
+    (placeholders::SPAWN, SPAWN),
+    (placeholders::SKY_SIDE, SKY_SIDE),
+    (placeholders::SKY_UP, SKY_UP),
+    (placeholders::SKY_DOWN, SKY_DOWN),
+    (placeholders::SUN, SUN),
+    (placeholders::MOON, MOON),
+];
+
+/// Our own image for one of [`REPLACEMENTS`], drawn.
+fn draw(id: &str) -> Image {
+    match id {
+        GRID => placeholders::grid(),
+        SPAWN => placeholders::spawn_mark(),
+        SKY_SIDE => placeholders::sky(SkyFace::Front),
+        SKY_UP => placeholders::sky(SkyFace::Up),
+        SKY_DOWN => placeholders::sky(SkyFace::Down),
+        SUN => placeholders::sun(),
+        _ => placeholders::moon(),
+    }
 }
 
 /// The engine's own assets: the default images under our ids, each place reference
@@ -64,8 +75,8 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     let png =
         |image: &Image| image::encode_png_with(image.width(), image.height(), image.rgba(), effort);
     let mut pack = PackBuilder::new();
-    for (id, reference, image) in defaults() {
-        pack.add(id, Kind::Image, png(&image)?);
+    for (reference, id) in REPLACEMENTS {
+        pack.add(id, Kind::Image, png(&draw(id))?);
         pack.alias(reference, id);
     }
     for (id, image) in avatar::all() {
@@ -95,4 +106,30 @@ pub fn add_place_view(
     .map_err(|error| format!("cannot write the place for a client: {error}"))?;
     pack.add(&place_view_id(place), Kind::PlaceView, bytes);
     Ok(())
+}
+
+/// Adds a baked place, the whole tree as its game server holds it, under
+/// [`place_id`]. Its scripts are as the tree holds them: the packager compiles them
+/// to bytecode first.
+pub fn add_place(pack: &mut PackBuilder, place: u64, model: &mut DataModel) -> Result<(), String> {
+    let bytes = placewright_replication::snapshot::write_whole(
+        model,
+        Some(placewright_classdata::wire::encode_other),
+    )
+    .map_err(|error| format!("cannot write the place: {error}"))?;
+    pack.add(&place_id(place), Kind::Place, bytes);
+    Ok(())
+}
+
+/// Reads a baked place, or a place view, into a new tree, as
+/// `placewright_place::load` reads a place file. Nothing is connected to the tree
+/// yet, and no event is left queued.
+pub fn read_place(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, String> {
+    let mut model = DataModel::new(Rc::clone(classes));
+    let mut mirror = Mirror::new();
+    mirror.set_other_coder(placewright_classdata::wire::decode_other);
+    placewright_replication::snapshot::apply(bytes, &mut model, &mut mirror)
+        .map_err(|error| format!("cannot read the place: {error}"))?;
+    model.take_pending();
+    Ok(model)
 }

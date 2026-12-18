@@ -8,15 +8,16 @@
 use placewright_core::value::OtherValue;
 use placewright_core::Value;
 use rbx_types::{
-    Attributes, Axes, BinaryString, BrickColor, CFrame, Enum, Faces, MaterialColors, Matrix3, Ray,
-    Region3, Region3int16, SecurityCapabilities, SharedString, Tags, UniqueId, Variant,
-    Vector2int16, Vector3, Vector3int16,
+    AssetContentMap, Attributes, Axes, BinaryString, BrickColor, CFrame, Enum, Faces,
+    MaterialColors, Matrix3, Ray, Region3, Region3int16, SecurityCapabilities, SharedString, Tags,
+    UniqueId, Variant, Vector2int16, Vector3, Vector3int16,
 };
 
 use crate::convert::{opaque, other_variant};
 
 /// The type names [`encode_other`] writes and [`decode_other`] reads.
-pub const ENCODED: [&str; 23] = [
+pub const ENCODED: [&str; 24] = [
+    "AssetContentMap",
     "Attributes",
     "Axes",
     "BinaryString",
@@ -63,6 +64,22 @@ fn v3(v: Vector3) -> [f32; 3] {
 pub fn encode_other(value: &OtherValue) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     match other_variant(value)? {
+        Variant::AssetContentMap(map) => {
+            match map.bundle_asset_id() {
+                Some(id) => {
+                    out.push(1);
+                    out.extend(id.to_le_bytes());
+                }
+                None => out.push(0),
+            }
+            out.extend(u32::try_from(map.len()).ok()?.to_le_bytes());
+            for (key, bytes) in map.iter() {
+                for part in [key.as_bytes(), bytes.as_ref()] {
+                    out.extend(u32::try_from(part.len()).ok()?.to_le_bytes());
+                    out.extend_from_slice(part);
+                }
+            }
+        }
         Variant::Attributes(attributes) => attributes.to_writer(&mut out).ok()?,
         Variant::Axes(axes) => out.push(axes.bits()),
         Variant::BinaryString(bytes) => out.extend_from_slice(bytes.as_ref()),
@@ -127,6 +144,14 @@ impl Fields<'_> {
         Some(*head)
     }
 
+    /// Bytes with their length, a `u32`, before them.
+    fn bytes(&mut self) -> Option<&[u8]> {
+        let len = u32::from_le_bytes(self.take()?) as usize;
+        let (head, rest) = (self.0.get(..len)?, self.0.get(len..)?);
+        self.0 = rest;
+        Some(head)
+    }
+
     fn f32(&mut self) -> Option<f32> {
         self.take().map(f32::from_le_bytes)
     }
@@ -144,12 +169,29 @@ impl Fields<'_> {
     }
 }
 
+/// An asset content map as [`encode_other`] writes it: whether it has a bundle and
+/// its id, then a count of entries, each a key and its bytes, each with its length.
+fn asset_content_map(fields: &mut Fields<'_>) -> Option<AssetContentMap> {
+    let mut map = AssetContentMap::new();
+    if fields.take::<1>()?[0] != 0 {
+        map.set_bundle_asset_id(Some(i64::from_le_bytes(fields.take()?)));
+    }
+    let count = u32::from_le_bytes(fields.take()?);
+    for _ in 0..count {
+        let key = String::from_utf8(fields.bytes()?.to_vec()).ok()?;
+        let bytes = fields.bytes()?;
+        map.insert(key, BinaryString::from(bytes));
+    }
+    fields.0.is_empty().then_some(map)
+}
+
 /// The value of that type name from the bytes [`encode_other`] wrote: a
 /// `Value::Other` holding the same `rbx_types` value. `None` for a type not in
 /// [`ENCODED`] or for bytes that do not fit it.
 pub fn decode_other(type_name: &str, bytes: &[u8]) -> Option<Value> {
     let mut fields = Fields(bytes);
     let variant = match type_name {
+        "AssetContentMap" => Variant::AssetContentMap(asset_content_map(&mut fields)?),
         "Attributes" => Variant::Attributes(Attributes::from_reader(bytes).ok()?),
         "Axes" => Variant::Axes(Axes::from_bits(fields.take::<1>()?[0])?),
         "BinaryString" => Variant::BinaryString(BinaryString::from(bytes)),
@@ -192,4 +234,31 @@ pub fn decode_other(type_name: &str, bytes: &[u8]) -> Option<Value> {
         _ => return None,
     };
     Some(opaque(&variant))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_asset_content_map_crosses_whole() {
+        let mut map = AssetContentMap::new();
+        let empty = opaque(&Variant::AssetContentMap(map.clone()));
+        map.set_bundle_asset_id(Some(12));
+        map.insert("voxels".to_owned(), BinaryString::from(vec![1u8, 2, 3]));
+        map.insert("more".to_owned(), BinaryString::from(Vec::new()));
+        let full = opaque(&Variant::AssetContentMap(map));
+        for value in [empty, full] {
+            let Value::Other(other) = &value else {
+                unreachable!()
+            };
+            let bytes = encode_other(other).unwrap();
+            let back = decode_other("AssetContentMap", &bytes).unwrap();
+            let Value::Other(back) = back else {
+                unreachable!()
+            };
+            assert_eq!(other_variant(&back), other_variant(other));
+            assert!(decode_other("AssetContentMap", &bytes[..bytes.len() - 1]).is_none());
+        }
+    }
 }

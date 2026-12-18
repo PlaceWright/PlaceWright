@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use crate::runtime::Code;
 use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
 use placewright_core::{ClassDb, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
@@ -139,13 +140,15 @@ fn stored(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
     properties.find_map(|(key, value)| (key == name).then(|| value.clone()))
 }
 
-/// A script's source text.
-pub(crate) fn source_of(model: &DataModel, id: InstanceId) -> String {
+/// A script's code: its source text, or the bytecode the packager put in its place.
+/// A baked place holds a script's `Source` as bytes, which are always bytecode; a
+/// place file holds it as text.
+pub(crate) fn source_of(model: &DataModel, id: InstanceId) -> Code {
     let value = stored(model, id, "Source").or_else(|| model.get(id, "Source").ok());
     match value {
-        Some(Value::String(text)) => text.to_string(),
-        Some(Value::Bytes(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
-        _ => String::new(),
+        Some(Value::String(text)) => Code::Text(text.to_string()),
+        Some(Value::Bytes(bytes)) => Code::Bytecode(bytes),
+        _ => Code::Text(String::new()),
     }
 }
 

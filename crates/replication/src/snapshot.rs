@@ -18,11 +18,30 @@ pub fn write(
     model: &mut DataModel,
     encode_other: Option<EncodeOther>,
 ) -> Result<Vec<u8>, FrameError> {
+    write_view(model, encode_other, ClientView::new())
+}
+
+/// The whole tree as the server holds it, as the same frames: every service, every
+/// instance and every property, server scripts among them. This is a baked place;
+/// read it back with [`apply`] onto an empty tree. The tree is left as it was but for
+/// its journal of changes.
+pub fn write_whole(
+    model: &mut DataModel,
+    encode_other: Option<EncodeOther>,
+) -> Result<Vec<u8>, FrameError> {
+    write_view(model, encode_other, ClientView::whole())
+}
+
+fn write_view(
+    model: &mut DataModel,
+    encode_other: Option<EncodeOther>,
+    mut view: ClientView,
+) -> Result<Vec<u8>, FrameError> {
     let mut replicator = Replicator::attach(model);
     if let Some(encode_other) = encode_other {
         replicator.set_other_coder(encode_other);
     }
-    let changes = replicator.changes(model, &mut ClientView::new());
+    let changes = replicator.changes(model, &mut view);
     let _ = model.take_changes();
     let mut bytes = Vec::new();
     for message in ToClient::batches(changes) {
