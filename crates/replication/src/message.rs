@@ -2,7 +2,7 @@
 //! client tells its game server.
 
 use placewright_core::value::CFrame;
-use placewright_transport::{FrameError, Message, Reader, Writer};
+use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 
 use crate::wire::{
     floats, read_cframe, read_floats, read_value, write_cframe, write_value, NetId, WireValue,
@@ -55,6 +55,38 @@ pub enum ToClient {
         root: NetId,
         cframe: CFrame,
     },
+    /// Where another player's character is, as the server had it at one turn: a
+    /// datagram each turn it moved, and once more on the reliable channel, marked at
+    /// rest, when it stops.
+    Moved(RemoteMovement),
+    /// The states the `Humanoid` of another player's character entered since the
+    /// last, in order, as numbers of `HumanoidStateType` items.
+    States { humanoid: NetId, states: Vec<u32> },
+    /// The tracks that play or still fade out on the `Animator` of another player's
+    /// character: sent when one starts, stops or changes, and when the client is first
+    /// told of the `Animator`.
+    Animation {
+        animator: NetId,
+        tracks: Vec<TrackReport>,
+    },
+}
+
+/// Where the server has another player's character at one of its turns.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RemoteMovement {
+    /// Counts up by one for each movement of this character told to this client. The
+    /// copy sent at rest repeats the number of the movement it repeats.
+    pub sequence: u32,
+    /// The server's clock at the turn, in seconds.
+    pub time: f64,
+    /// The root part.
+    pub root: NetId,
+    pub cframe: CFrame,
+    /// The root part's velocity, studs per second.
+    pub velocity: [f32; 3],
+    /// Whether the character has stopped here: this is the last movement until it
+    /// moves again.
+    pub rest: bool,
 }
 
 /// Where the client's simulation has put its own character: sent every frame it
@@ -126,6 +158,9 @@ pub enum ToServer {
 const CHANGES: u8 = 1;
 const LOCAL_PLAYER: u8 = 2;
 const CORRECT: u8 = 3;
+const REMOTE_MOVED: u8 = 4;
+const STATES: u8 = 5;
+const REMOTE_ANIMATION: u8 = 6;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -204,6 +239,9 @@ impl Message for ToClient {
             ToClient::Changes { .. } => CHANGES,
             ToClient::LocalPlayer { .. } => LOCAL_PLAYER,
             ToClient::Correct { .. } => CORRECT,
+            ToClient::Moved(_) => REMOTE_MOVED,
+            ToClient::States { .. } => STATES,
+            ToClient::Animation { .. } => REMOTE_ANIMATION,
         }
     }
 
@@ -225,6 +263,22 @@ impl Message for ToClient {
                 out.u32(*correction);
                 out.u64(root.0);
                 write_cframe(out, cframe);
+            }
+            ToClient::Moved(movement) => {
+                out.u32(movement.sequence);
+                out.f64(movement.time);
+                out.u64(movement.root.0);
+                write_cframe(out, &movement.cframe);
+                floats(out, &movement.velocity);
+                out.u8(u8::from(movement.rest));
+            }
+            ToClient::States { humanoid, states } => {
+                out.u64(humanoid.0);
+                write_states(out, states);
+            }
+            ToClient::Animation { animator, tracks } => {
+                out.u64(animator.0);
+                write_tracks(out, tracks);
             }
         }
     }
@@ -251,6 +305,22 @@ impl Message for ToClient {
                 root: NetId(payload.u64()?),
                 cframe: read_cframe(payload)?,
             },
+            REMOTE_MOVED => ToClient::Moved(RemoteMovement {
+                sequence: payload.u32()?,
+                time: payload.f64()?,
+                root: NetId(payload.u64()?),
+                cframe: read_cframe(payload)?,
+                velocity: read_floats(payload)?,
+                rest: payload.u8()? != 0,
+            }),
+            STATES => ToClient::States {
+                humanoid: NetId(payload.u64()?),
+                states: read_states(payload)?,
+            },
+            REMOTE_ANIMATION => ToClient::Animation {
+                animator: NetId(payload.u64()?),
+                tracks: read_tracks(payload)?,
+            },
             other => return Err(FrameError::UnknownKind(other)),
         })
     }
@@ -269,6 +339,81 @@ impl ToClient {
             })
             .collect()
     }
+
+    /// The channel the message goes on: a movement that is not at rest as a datagram,
+    /// everything else reliably.
+    pub fn channel(&self) -> Channel {
+        match self {
+            ToClient::Moved(movement) if !movement.rest => Channel::Unreliable,
+            _ => Channel::Reliable,
+        }
+    }
+}
+
+/// How many items a list in a message holds, refused above `most`.
+fn count(payload: &mut Reader<'_>, most: usize, what: &str) -> Result<usize, FrameError> {
+    let count = payload.u32()? as usize;
+    if count > most {
+        return Err(FrameError::Payload(format!("{count} {what} in a message")));
+    }
+    Ok(count)
+}
+
+fn write_states(out: &mut Writer, states: &[u32]) {
+    out.u32(states.len() as u32);
+    for state in states {
+        out.u32(*state);
+    }
+}
+
+fn read_states(payload: &mut Reader<'_>) -> Result<Vec<u32>, FrameError> {
+    (0..count(payload, MAX_STATES, "states")?)
+        .map(|_| payload.u32())
+        .collect()
+}
+
+fn write_tracks(out: &mut Writer, tracks: &[TrackReport]) {
+    out.u32(tracks.len() as u32);
+    for track in tracks {
+        out.u32(track.key);
+        out.str(&track.animation);
+        out.u8(u8::from(track.playing) | u8::from(track.looped) << 1);
+        out.u8(track.priority);
+        floats(
+            out,
+            &[
+                track.time,
+                track.speed,
+                track.weight,
+                track.target,
+                track.fade_rate,
+            ],
+        );
+    }
+}
+
+fn read_tracks(payload: &mut Reader<'_>) -> Result<Vec<TrackReport>, FrameError> {
+    let mut tracks = Vec::new();
+    for _ in 0..count(payload, MAX_TRACKS, "tracks")? {
+        let key = payload.u32()?;
+        let animation = payload.str()?.to_owned();
+        let flags = payload.u8()?;
+        let priority = payload.u8()?;
+        let [time, speed, weight, target, fade_rate] = read_floats(payload)?;
+        tracks.push(TrackReport {
+            key,
+            animation,
+            playing: flags & 1 != 0,
+            looped: flags & 2 != 0,
+            priority,
+            time,
+            speed,
+            weight,
+            target,
+            fade_rate,
+        });
+    }
+    Ok(tracks)
 }
 
 impl Message for ToServer {
@@ -299,44 +444,18 @@ impl Message for ToServer {
                 jump,
             } => {
                 out.u64(humanoid.0);
-                out.u32(states.len() as u32);
-                for state in states {
-                    out.u32(*state);
-                }
+                write_states(out, states);
                 out.u32(*floor_material);
                 out.u8(u8::from(*jump));
             }
             ToServer::Animation { animator, tracks } => {
                 out.u64(animator.0);
-                out.u32(tracks.len() as u32);
-                for track in tracks {
-                    out.u32(track.key);
-                    out.str(&track.animation);
-                    out.u8(u8::from(track.playing) | u8::from(track.looped) << 1);
-                    out.u8(track.priority);
-                    floats(
-                        out,
-                        &[
-                            track.time,
-                            track.speed,
-                            track.weight,
-                            track.target,
-                            track.fade_rate,
-                        ],
-                    );
-                }
+                write_tracks(out, tracks);
             }
         }
     }
 
     fn decode_payload(kind: u8, payload: &mut Reader<'_>) -> Result<Self, FrameError> {
-        let count = |payload: &mut Reader<'_>, most: usize, what: &str| {
-            let count = payload.u32()? as usize;
-            if count > most {
-                return Err(FrameError::Payload(format!("{count} {what} in a message")));
-            }
-            Ok(count)
-        };
         Ok(match kind {
             JOIN => ToServer::Join {
                 ticket: payload.bytes()?.to_vec(),
@@ -349,42 +468,16 @@ impl Message for ToServer {
                 velocity: read_floats(payload)?,
                 move_direction: read_floats(payload)?,
             }),
-            HUMANOID => {
-                let humanoid = NetId(payload.u64()?);
-                let states = (0..count(payload, MAX_STATES, "states")?)
-                    .map(|_| payload.u32())
-                    .collect::<Result<_, _>>()?;
-                ToServer::Humanoid {
-                    humanoid,
-                    states,
-                    floor_material: payload.u32()?,
-                    jump: payload.u8()? != 0,
-                }
-            }
-            ANIMATION => {
-                let animator = NetId(payload.u64()?);
-                let mut tracks = Vec::new();
-                for _ in 0..count(payload, MAX_TRACKS, "tracks")? {
-                    let key = payload.u32()?;
-                    let animation = payload.str()?.to_owned();
-                    let flags = payload.u8()?;
-                    let priority = payload.u8()?;
-                    let [time, speed, weight, target, fade_rate] = read_floats(payload)?;
-                    tracks.push(TrackReport {
-                        key,
-                        animation,
-                        playing: flags & 1 != 0,
-                        looped: flags & 2 != 0,
-                        priority,
-                        time,
-                        speed,
-                        weight,
-                        target,
-                        fade_rate,
-                    });
-                }
-                ToServer::Animation { animator, tracks }
-            }
+            HUMANOID => ToServer::Humanoid {
+                humanoid: NetId(payload.u64()?),
+                states: read_states(payload)?,
+                floor_material: payload.u32()?,
+                jump: payload.u8()? != 0,
+            },
+            ANIMATION => ToServer::Animation {
+                animator: NetId(payload.u64()?),
+                tracks: read_tracks(payload)?,
+            },
             other => return Err(FrameError::UnknownKind(other)),
         })
     }

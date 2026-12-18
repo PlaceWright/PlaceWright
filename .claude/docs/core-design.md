@@ -730,6 +730,7 @@ The call does not yield: the character is there when it returns.
 - A spawn is open to a player if its `Neutral` is true, or if the player's `Neutral` is false and the two `TeamColor`s are equal.
 - The point is the middle of the spawn's top: its position raised by half its extent along the vertical, however it is turned.
 - With no candidate the point is the origin, facing -Z.
+- If the root part of a character already stands within `SPAWN_CLEARANCE` (3 studs) of the point, across the ground, the point moves to the first that is clear on rings round it, 3 studs apart, starting at the pad's right and going round, as long as it stays on the pad. With none clear it stays in the middle. **Proposed:** Roblox does not document where a second character goes on a spawn that is taken; ours must not be put inside another, which the physics would push apart.
 
 On the Baseplate the root part's centre is at (0, 4, 0): the pad's top is at 1, the hip height is 2 and the root part is 2 tall.
 
@@ -744,7 +745,7 @@ The server's `health` module looks at every `Humanoid` under `Workspace` once a 
 - A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
 - `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
 
-A runtime that [follows a server](#which-side-does-what) does all of this to its own copy but the fall: a character below the height keeps its parts there until the server, which is told where it is, takes them away. So `HealthChanged` and `Died` fire on a client too, and its copy of a character that died comes apart as the server's does.
+A runtime that [follows a server](#which-side-does-what) does all of this to its own copy but the fall and the breaking of joints: a character below the height keeps its parts there until the server, which is told where it is, takes them away, and a dead character's joints go, and its parts lie, where the server's changes say. So `HealthChanged` and `Died` fire on a client too, and its copy of a character that died comes apart as the server's does.
 
 The [controller](#the-character) lets go of a character whose state is `Dead`: `StateChanged` fires for it, `MoveDirection` is zero, its capsule leaves the world and only its root part is kept from physics, where it died.
 
@@ -1206,7 +1207,7 @@ What is told to clients and the order of a frame follow Roblox and are decided; 
 | Scripts | Every `Script` that [starts with the place](#setting-a-property-from-a-script) | [Client scripts](#client-scripts-and-the-defaults), the default control, camera and animation scripts among them |
 | Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
 | `Players.LocalPlayer` | Nil | The `Player` the server named |
-| Characters it moves | Those that are no player's. A player's it [follows](#the-character-across-the-wire), and may move by [correction](#the-character-across-the-wire) | Its own player's, and no other |
+| Characters it moves | Those that are no player's. A player's it [follows](#the-character-across-the-wire), and may move by [correction](#the-character-across-the-wire) | Its own player's, and no other. [Other players'](#other-players-characters) it draws where the server says they were |
 | Physics | Its own world, which moves every unanchored part | Its own world, in which every unanchored part is [held where the server puts it](#loose-parts) |
 | Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](#health-and-death) |
 | Animation | Plays on each player's character the tracks its client says play | Plays on its copy |
@@ -1216,13 +1217,16 @@ This is as on Roblox, from its public documentation: a `Script` runs on the serv
 
 ### The messages
 
-A connection carries `ToClient` one way and `ToServer` the other, each a [frame](#the-frame). Every message is on the reliable channel but `Moved`, which goes as a datagram while the character moves.
+A connection carries `ToClient` one way and `ToServer` the other, each a [frame](#the-frame). Every message is on the reliable channel but the two `Moved`, which go as datagrams while the character moves.
 
 | Message | Kind | Channel | Holds |
 |---|---|---|---|
 | `ToClient::Changes` | 1 | Reliable | Whether it is the last of its list, and up to 1024 changes |
 | `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own |
 | `ToClient::Correct` | 3 | Reliable | A correction number, the root part of the client's character and the `CFrame` to put it at |
+| `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
+| `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
+| `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
 | `ToServer::Join` | 1 | Reliable | The [ticket](#tickets)'s bytes, empty for none. Who is joining is what the ticket says |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
@@ -1260,6 +1264,7 @@ A change is one of:
 - **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](#the-default-scripts) crosses.
 - **Not told to its owner:** the `CFrame` and `AssemblyLinearVelocity` of a part under the character of the client's own player, once the part has been made, while its `Humanoid` is not dead. That client moves it; a move the server makes reaches it as a [correction](#the-character-across-the-wire). Once it is dead, the parts its broken joints let go are the server's and are told.
 - **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
+- **Not told as changes:** the `CFrame` and `AssemblyLinearVelocity` of any part of a player's living character once the part has been made, and its `Humanoid`'s `State`. Each other client is sent them as [a stream](#other-players-characters) instead.
 
 An instance that comes into what a client is told of is made there with all it holds, as at joining; one that leaves it is removed there. That covers a move to or from `ServerStorage`, into or out of another player's `Backpack`, and a destruction.
 
@@ -1281,7 +1286,7 @@ So when a client hears that its `Player.Character` changed, the new character is
 The signals of players are not part of the tree, so the client fires them as it applies changes, through `placewright_players::remote`:
 
 - A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player)`.
-- A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`.
+- A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`. For a `Player` that arrived in the same list these fire after the resumption point that runs the listeners of `PlayerAdded`, so a listener that connects to `CharacterAdded` there hears of the first character, as on Roblox.
 - `ToClient::LocalPlayer` sets `Players.LocalPlayer`.
 
 Every other signal is the tree's own: applying a change queues `ChildAdded`, `Changed` and the rest as any change does. Once everything that arrived is applied, `Runtime::deliver()` runs one resumption point.
@@ -1327,7 +1332,23 @@ A refused movement is not taken, and the client is corrected when the server nex
 
 #### Loose parts
 
-The server is the authority for every unanchored part that is no living character's, and the client follows. The client's physics world holds each as a fixed box where the tree puts it (`Physics::follow_unanchored`): it is moved when its `CFrame` arrives, never written back and never destroyed for falling. The server's world moves them, and their `CFrame`s cross as changes each turn they move. That costs about 70 bytes a moving part each server turn, on the reliable channel; the client sees a part where the server had it at its last turn; and a character cannot push a loose part on either side, since the client's part does not move for it and the server has no body for a player's character.
+The server is the authority for every unanchored part that is no living character's, and the client follows. The client's physics world holds each as a fixed box where the tree puts it (`Physics::follow_unanchored`): it is moved when its `CFrame` arrives, never written back and never destroyed for falling. The server's world moves them, and their `CFrame`s cross as changes each turn they move. That costs about 70 bytes a moving part each server turn, on the reliable channel; the client sees a part where the server had it at its last turn; and a character cannot push a loose part on either side, since the client's part does not move for it and the server holds a player's character as a fixed capsule.
+
+### Other players' characters
+
+Each client sees the other players' characters move as their own clients moved them: the server passes on what it took, and each client draws it a little in the past. A client never simulates another player's character. This follows Roblox, whose clients see other players' characters move from what their owners simulate, and whose animations reach every client through the `Animator`.
+
+**What the server sends.** After each turn's changes, `Replicator::remote` gives each client, for every living player's character but its own player's:
+
+- `Moved` with a sequence number one above the last it sent that client for that character, each turn the root part's `CFrame` or velocity changed, as a datagram. The server's time of the turn goes with it. The first a client hears of a character, and once it has not moved for `REST_AFTER` (0.25 seconds), the same movement goes on the reliable channel marked at rest, so the place it stopped cannot be lost. **Proposed:** `REST_AFTER`, our choice: a turn in which the owner's datagram was lost must not look like a stop.
+- `States` with each state the `Humanoid` entered, in order, as its owner said them, and with a state the server set itself. `Dead` is not sent: death crosses as the `Health` and the broken joints, as any change does.
+- `Animation` with the whole list of tracks, each time the owner's list changed and once when the client first sees the character.
+
+A dead character leaves the stream, and its parts cross as changes again, as [loose parts](#loose-parts) do. A respawned one joins it when it arrives. On the Baseplate in release, one client is sent 60 datagrams and 5,460 bytes a second for each other character that walks, and almost nothing reliable.
+
+**What the client does.** `placewright_replication::Interpolator` keeps each character's movements, at most `BUFFER_SECONDS` (1 second) of them, in the order of the server's time. A repeated one is dropped, a late one goes into its place, and a lost one leaves a longer gap to cross. Each frame the client draws the root part where the server had it `INTERPOLATION_DELAY` (0.1 seconds) before the newest it has heard, blending the two movements on either side: position in a straight line, turn by the shortest arc, velocity in a straight line. Past the newest it carries on at that velocity for at most `MOST_EXTRAPOLATION` (0.1 seconds), then holds still; at rest it is exactly where the server has it. The root part's `CFrame` and `AssemblyLinearVelocity` are written quietly, and the client's own placing of jointed parts puts the rest round it. The `States` are set and `Follower` fires the same signals the server fires for its own copy, `Running` included from the drawn velocity; the `Animation` is played by `Runtime::mirror_tracks` on the client's copy of the `Animator`. **Proposed:** the three times, our choice. Roblox does not publish how far behind it draws other players' characters.
+
+**Solid.** On each side the controller holds every living character it does not move as a fixed capsule of its own shape where the root part is, moved there each step. So a client's own character stands against another player's and walks round it, and is never pushed by it; the server does the same for every player's character. Two characters that walk into each other each stop against where the other was, a little in the past, as on Roblox. Nothing pushes a character another side moves.
 
 ### Joining a server
 
@@ -1352,7 +1373,7 @@ The player reads its connection until `LocalPlayer` has arrived, and fails if it
 
 ### Leaving
 
-When a client's connection closes, its server removes that player and, if a ticket had let it in, tells the coordinator through its `Door` that the user has left. The coordinator frees the seat and, as on Roblox, has the launcher stop a server that is now empty; the launcher's next look sees the thread end and reports it.
+When a client's connection closes, its server removes that player and, if a ticket had let it in, tells the coordinator through its `Door` that the user has left. A connection its transport reports closed because the peer stopped answering is the same. The other clients are told the `Player` and its character are gone, and fire `PlayerRemoving`; the server plays on for whoever remains. The coordinator frees the seat and, as on Roblox, has the launcher stop a server that is now empty; the launcher's next look sees the thread end and reports it.
 
 When the window closes, the player drops the client, which closes its connection, and polls the coordinator, 5 milliseconds apart and at most 600 times, until the coordinator has heard that the user left and the server it was alone in has stopped and been reported. Then it drops the roles. A coordinator that has not heard by then fails the run with `the game server did not hear the player leave`.
 
@@ -1373,7 +1394,7 @@ Nothing of the game is shared: the two sides are on different threads and have n
 
 What is left, for the next slices of [M5](roadmap.md#m5-all-roles-in-process-l) and after:
 
-1. **Other clients are told every part of a character as it moves.** The server poses each player's character from its tracks, and every part's `CFrame` reaches the other clients each turn, on the reliable channel. They should instead play the same tracks, with the root part interpolated (M6).
+1. **A respawned character on its own client starts about 5 studs high** and drops, after a death by `Health`. The others see it come down.
 2. **The server knows only the clips it was given.** The developer's own clips beside a place and from `--animation` are given to the client alone, so the server plays the bundled clip under the same id, or an empty track.
 3. **No prediction or ownership of loose parts near a player,** which Roblox gives the nearest client. A character cannot push a loose part on either side, and a part the server moves is seen a turn late.
 4. **`Humanoid:MoveTo` and `Sit` do nothing,** on either side; see the [gaps](#known-gaps).
@@ -1381,6 +1402,8 @@ What is left, for the next slices of [M5](roadmap.md#m5-all-roles-in-process-l) 
 6. **Only the movement is a datagram.** Changes, loose parts included, are all reliable.
 7. **No remote events or functions,** and no `Instance` a client makes reaches the server.
 8. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
+9. **A gap in the stream is crossed at once.** When no datagram arrives for longer than the delay and the extrapolation together, another player's character holds still and then catches up in a step or two: about a stud, with three in ten lost.
+10. **The server does not cull.** Every client is sent every other character, however far.
 
 ## To verify
 
