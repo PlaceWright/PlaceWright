@@ -25,6 +25,8 @@ use placewright_roles::{
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
 
+#[cfg(windows)]
+mod dpapi;
 mod key;
 mod users;
 

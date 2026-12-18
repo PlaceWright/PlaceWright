@@ -67,6 +67,9 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 rustls-webpki = { version = "0.103.17", default-features = false, features = ["alloc"] }
+# Windows only: wraps a native client's guest key with the system's data protection
+# (DPAPI) for the user, in one small module of `placewright-store`.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 # Stops the server executable cleanly on Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
 

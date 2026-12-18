@@ -2601,6 +2601,7 @@ dependencies = [
  "placewright-roles",
  "sqlx",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
