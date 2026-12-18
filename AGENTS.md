@@ -12,6 +12,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [roadmap.md](.claude/docs/roadmap.md) | Planning or sequencing work: milestones, exit tests, gates and the decisions each milestone needs. Proposed, not decided. |
 | [baseplate-contents.md](.claude/docs/baseplate-contents.md) | Working on loading, rendering, the character or assets: what the saved Baseplate contains, what it leaves out, and the version 1 requirement list. |
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
+| [packager.md](.claude/docs/packager.md) | Working on the packager or the project file: `placewright.toml`, `check` and `build`, baking, the defaults mapped to our originals, and what each side's pack holds. Proposed, not decided. |
 | [core-design.md](.claude/docs/core-design.md) and [design/](.claude/docs/design/) | Working in any crate. `core-design.md` is the index: the crate table, and one line for each topic file in `design/` saying when to read it. Read the index, then only the topic files the task needs. |
 | [packs.md](.claude/docs/packs.md) | Working on game content: the pack layout, the asset loader on disk and over HTTP, what reaches the client through it, and the `pack` command. Proposed, not decided. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |

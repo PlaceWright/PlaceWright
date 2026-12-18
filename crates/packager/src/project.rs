@@ -1,0 +1,675 @@
+//! The project file, `placewright.toml`: what a game's place files do not say.
+//!
+//! It is read twice from the same text: once with the positions of every key and
+//! value, to check it and to name the line of anything wrong, and once as a document
+//! that can be changed and written back with everything it holds kept, comments and
+//! fields this version does not know among them. The wizard changes a project that
+//! way.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
+
+/// The project file's name.
+pub const FILE_NAME: &str = "placewright.toml";
+
+/// The players a place's server takes when the project does not say.
+pub const DEFAULT_MAX_PLAYERS: u32 = 50;
+
+/// The most players a project may give a place's server.
+pub const MOST_PLAYERS: u32 = 700;
+
+/// Where the game key is kept when the project does not say, from the project
+/// file's folder.
+pub const DEFAULT_KEY_FOLDER: &str = "game-key";
+
+/// What an example project file holds, given in the error for a file with none of
+/// it.
+pub const EXAMPLE: &str = r#"[game]
+name = "My Game"
+
+[[places]]
+id = 1
+file = "My Game.rbxl"
+start = true
+
+[outputs]
+standalone = true"#;
+
+/// A project, read and checked.
+#[derive(Clone, Debug)]
+pub struct Project {
+    /// The project file.
+    pub path: PathBuf,
+    /// The game's name, which its outputs carry.
+    pub name: String,
+    /// The game's id, which its saved data and tickets are kept under.
+    pub game_id: u64,
+    /// The folder the game key is kept in, from the project file's folder.
+    pub key: PathBuf,
+    /// The places, in the order the file gives them.
+    pub places: Vec<PlaceEntry>,
+    /// Which outputs to build.
+    pub outputs: Outputs,
+    /// What the file says that is not acted on: fields kept for a later version,
+    /// and fields this version does not know, each with its line.
+    pub notes: Vec<Note>,
+    document: DocumentMut,
+}
+
+/// One place of the game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaceEntry {
+    /// The place's id, which teleports name it by.
+    pub id: u64,
+    /// The place file, from the project file's folder.
+    pub file: PathBuf,
+    /// Whether players start in this place.
+    pub start: bool,
+    /// How many players one server of this place takes.
+    pub max_players: u32,
+}
+
+/// Which outputs to build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outputs {
+    /// The single-player game for Windows: one exe holding every role.
+    pub standalone: bool,
+    /// The client for players of a hosted game.
+    pub client: bool,
+    /// The server executables and the server pack.
+    pub server: bool,
+    /// The browser client's files.
+    pub browser: bool,
+    /// Attach the pack into the single-player exe, rather than beside it.
+    pub attach: bool,
+}
+
+impl Default for Outputs {
+    fn default() -> Self {
+        Outputs {
+            standalone: true,
+            client: false,
+            server: false,
+            browser: false,
+            attach: false,
+        }
+    }
+}
+
+/// A field the file gives that this version does not act on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// The field, as a dotted path.
+    pub field: String,
+    /// Its line in the file.
+    pub line: usize,
+    /// Whether a later version reads it; otherwise it is not a field at all.
+    pub later: bool,
+}
+
+/// Why a project file cannot be used: the file, the line if one is to blame, what
+/// is wrong and what to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectError {
+    pub file: PathBuf,
+    pub line: Option<usize>,
+    pub message: String,
+}
+
+impl fmt::Display for ProjectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.line {
+            Some(line) => write!(f, "{}:{line}: {}", self.file.display(), self.message),
+            None => write!(f, "{}: {}", self.file.display(), self.message),
+        }
+    }
+}
+
+impl std::error::Error for ProjectError {}
+
+/// Every field, by table: whether this version reads it (`true`) or keeps it for a
+/// later one (`false`).
+const GAME_FIELDS: [(&str, bool); 5] = [
+    ("name", true),
+    ("id", true),
+    ("key", true),
+    ("icon", false),
+    ("saves", false),
+];
+const PLACE_FIELDS: [(&str, bool); 4] = [
+    ("id", true),
+    ("file", true),
+    ("start", true),
+    ("max-players", true),
+];
+const OUTPUT_FIELDS: [(&str, bool); 6] = [
+    ("standalone", true),
+    ("client", true),
+    ("server", true),
+    ("browser", true),
+    ("attach", true),
+    ("sign", false),
+];
+const TABLES: [(&str, bool); 5] = [
+    ("game", true),
+    ("places", true),
+    ("outputs", true),
+    ("assets", false),
+    ("avatar", false),
+];
+
+/// Reads and checks a project file. A place file it names must be there; whether it
+/// is a place is found when it is loaded.
+pub fn read(path: &Path) -> Result<Project, ProjectError> {
+    let text = std::fs::read_to_string(path).map_err(|error| ProjectError {
+        file: path.to_owned(),
+        line: None,
+        message: format!(
+            "cannot read the project file: {error}. Give the path of a {FILE_NAME} file"
+        ),
+    })?;
+    let project = parse(path, &text)?;
+    for (entry, line) in project.places.iter().zip(place_lines(&text)) {
+        let file = project.place_path(entry);
+        if !file.is_file() {
+            return Err(ProjectError {
+                file: path.to_owned(),
+                line,
+                message: format!(
+                    "the place file `{}` is not there (looked for {}). Give its path from \
+                     the folder the project file is in",
+                    entry.file.display(),
+                    file.display()
+                ),
+            });
+        }
+    }
+    Ok(project)
+}
+
+/// The line of each `[[places]]` entry, for the errors of [`read`].
+fn place_lines(text: &str) -> Vec<Option<usize>> {
+    let Ok(document) = toml_edit::Document::parse(text) else {
+        return Vec::new();
+    };
+    let places = document
+        .as_table()
+        .get("places")
+        .and_then(Item::as_array_of_tables);
+    places
+        .map(|places| {
+            places
+                .iter()
+                .map(|place| {
+                    let span = place.get("file").and_then(Item::span).or(place.span());
+                    span.map(|span| line_of(text, span.start))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Checks a project file's text. `path` is where it was read from: the errors name
+/// it, and the places' files are found from its folder.
+pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
+    let checker = Checker { path, text };
+    let spanned = toml_edit::Document::parse(text).map_err(|error| {
+        let line = error.span().map(|span| line_of(text, span.start));
+        ProjectError {
+            file: path.to_owned(),
+            line,
+            message: format!(
+                "this is not TOML: {}. See https://toml.io for how it is written",
+                error.message().trim_end_matches('\n')
+            ),
+        }
+    })?;
+    let document: DocumentMut = text
+        .parse()
+        .map_err(|_| checker.error(None, "cannot be read"))?;
+    let root = spanned.as_table();
+    if root.is_empty() {
+        return Err(checker.error(
+            None,
+            &format!("the project file is empty. A project file holds at least:\n\n{EXAMPLE}"),
+        ));
+    }
+    let mut notes = Vec::new();
+    checker.note_fields(root, "", &TABLES, &mut notes);
+
+    let game = checker.table(root, "game", true)?.expect("required");
+    checker.note_fields(game, "game.", &GAME_FIELDS, &mut notes);
+    let name = checker
+        .string(
+            game,
+            "game",
+            "name",
+            "the game's name, as name = \"My Game\"",
+        )?
+        .ok_or_else(|| {
+            checker.error(
+                checker.table_line(root, "game"),
+                "[game] has no name. Add one, as name = \"My Game\"",
+            )
+        })?;
+    if name.trim().is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+        return Err(checker.error(
+            checker.value_line(game, "name"),
+            "the game's name must not be empty or hold any of / \\ : * ? \" < > |, as it names \
+             the files built. Choose another",
+        ));
+    }
+    let game_id = checker
+        .integer(game, "game", "id", 0, u64::from(u32::MAX))?
+        .unwrap_or(0);
+    let key = checker
+        .string(game, "game", "key", "a folder, as key = \"game-key\"")?
+        .unwrap_or_else(|| DEFAULT_KEY_FOLDER.to_owned());
+
+    let places = checker.places(root, &mut notes)?;
+
+    let mut outputs = Outputs::default();
+    if let Some(table) = checker.table(root, "outputs", false)? {
+        checker.note_fields(table, "outputs.", &OUTPUT_FIELDS, &mut notes);
+        let flag = |field: &str, default: bool| {
+            checker
+                .boolean(table, "outputs", field)
+                .map(|value| value.unwrap_or(default))
+        };
+        outputs = Outputs {
+            standalone: flag("standalone", outputs.standalone)?,
+            client: flag("client", outputs.client)?,
+            server: flag("server", outputs.server)?,
+            browser: flag("browser", outputs.browser)?,
+            attach: flag("attach", outputs.attach)?,
+        };
+        if outputs.attach && !outputs.standalone {
+            return Err(checker.error(
+                checker.value_line(table, "attach"),
+                "attach = true attaches the pack to the single-player exe, but standalone \
+                 is false. Set standalone = true, or remove attach",
+            ));
+        }
+    }
+    if !(outputs.standalone || outputs.client || outputs.server || outputs.browser) {
+        return Err(checker.error(
+            checker.table_line(root, "outputs"),
+            "[outputs] asks for nothing to be built. Set at least one of standalone, \
+             client, server or browser to true",
+        ));
+    }
+    if outputs.browser && !outputs.server {
+        return Err(checker.error(
+            checker.table_line(root, "outputs"),
+            "the browser client joins a hosted server, so browser = true needs server = true \
+             as well",
+        ));
+    }
+
+    Ok(Project {
+        path: path.to_owned(),
+        name,
+        game_id,
+        key: PathBuf::from(key),
+        places,
+        outputs,
+        notes,
+        document,
+    })
+}
+
+impl Project {
+    /// The folder the project file is in, from which its paths are read.
+    pub fn folder(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new(""))
+    }
+
+    /// Where a place's file is.
+    pub fn place_path(&self, place: &PlaceEntry) -> PathBuf {
+        self.folder().join(&place.file)
+    }
+
+    /// Where the game key is kept.
+    pub fn key_folder(&self) -> PathBuf {
+        self.folder().join(&self.key)
+    }
+
+    /// The place players start in.
+    pub fn start_place(&self) -> &PlaceEntry {
+        self.places
+            .iter()
+            .find(|place| place.start)
+            .unwrap_or(&self.places[0])
+    }
+
+    /// The project as a project file: the text it was read from, with the fields
+    /// this version reads set from the project as it is now. Comments, layout and
+    /// every other field are kept as they were.
+    pub fn to_toml(&self) -> String {
+        let mut document = self.document.clone();
+        let root = document.as_table_mut();
+        let game = root.entry("game").or_insert_with(toml_edit::table);
+        if let Some(game) = game.as_table_like_mut() {
+            put(game, "name", false, self.name.as_str().into());
+            put(game, "id", self.game_id == 0, (self.game_id as i64).into());
+            let key = self.key.to_string_lossy().replace('\\', "/");
+            put(game, "key", key == DEFAULT_KEY_FOLDER, key.as_str().into());
+        }
+        let places = root
+            .entry("places")
+            .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
+        if let Some(places) = places.as_array_of_tables_mut() {
+            while places.len() > self.places.len() {
+                places.remove(places.len() - 1);
+            }
+            while places.len() < self.places.len() {
+                places.push(Table::new());
+            }
+            let one = self.places.len() == 1;
+            for (table, place) in places.iter_mut().zip(&self.places) {
+                put(table, "id", false, (place.id as i64).into());
+                let file = place.file.to_string_lossy().replace('\\', "/");
+                put(table, "file", false, file.as_str().into());
+                put(table, "start", !place.start || one, place.start.into());
+                let most = place.max_players;
+                put(
+                    table,
+                    "max-players",
+                    most == DEFAULT_MAX_PLAYERS,
+                    i64::from(most).into(),
+                );
+            }
+        }
+        let o = self.outputs;
+        let d = Outputs::default();
+        let flags = [
+            ("standalone", o.standalone, d.standalone),
+            ("client", o.client, d.client),
+            ("server", o.server, d.server),
+            ("browser", o.browser, d.browser),
+            ("attach", o.attach, d.attach),
+        ];
+        if root.contains_key("outputs") || o != d {
+            let outputs = root.entry("outputs").or_insert_with(toml_edit::table);
+            if let Some(outputs) = outputs.as_table_like_mut() {
+                for (field, on, default) in flags {
+                    put(outputs, field, on == default, on.into());
+                }
+            }
+        }
+        document.to_string()
+    }
+}
+
+/// Sets a field to a value, keeping the comment beside it. A field the file does not
+/// give is added only if its value is not the default, so that a default is not
+/// written out unasked; one it gives is kept, with the value it has now.
+fn put(table: &mut dyn TableLike, field: &str, default: bool, mut value: toml_edit::Value) {
+    match table.get_mut(field).and_then(Item::as_value_mut) {
+        Some(old) => {
+            let mut bare = old.clone();
+            bare.decor_mut().clear();
+            if bare.to_string() != value.to_string() {
+                *value.decor_mut() = old.decor().clone();
+                *old = value;
+            }
+        }
+        None if default => {}
+        None => {
+            table.insert(field, Item::Value(value));
+        }
+    }
+}
+
+/// The line, from 1, that a byte of the text is on.
+fn line_of(text: &str, offset: usize) -> usize {
+    text.as_bytes()[..offset.min(text.len())]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count()
+        + 1
+}
+
+/// Checks the fields of a parsed file, naming lines from its text.
+struct Checker<'a> {
+    path: &'a Path,
+    text: &'a str,
+}
+
+impl Checker<'_> {
+    fn error(&self, line: Option<usize>, message: &str) -> ProjectError {
+        ProjectError {
+            file: self.path.to_owned(),
+            line,
+            message: message.to_owned(),
+        }
+    }
+
+    fn line(&self, span: Option<Range<usize>>) -> Option<usize> {
+        span.map(|span| line_of(self.text, span.start))
+    }
+
+    /// The line of a field's value, or of its key.
+    fn value_line(&self, table: &dyn TableLike, field: &str) -> Option<usize> {
+        let (key, item) = table.get_key_value(field)?;
+        self.line(item.span().or_else(|| key.span()))
+    }
+
+    /// The line of a table's header.
+    fn table_line(&self, root: &dyn TableLike, field: &str) -> Option<usize> {
+        let (key, item) = root.get_key_value(field)?;
+        let span = match item {
+            Item::Table(table) => table.span(),
+            Item::ArrayOfTables(array) => array.span(),
+            _ => None,
+        };
+        self.line(span.or_else(|| key.span()))
+    }
+
+    /// Notes every field of a table that this version does not act on.
+    fn note_fields(
+        &self,
+        table: &dyn TableLike,
+        prefix: &str,
+        known: &[(&str, bool)],
+        notes: &mut Vec<Note>,
+    ) {
+        for (field, _) in table.iter() {
+            let read = known.iter().find(|(name, _)| *name == field);
+            if read.is_some_and(|(_, read)| *read) {
+                continue;
+            }
+            let line = table
+                .key(field)
+                .and_then(|key| self.line(key.span()))
+                .unwrap_or(1);
+            notes.push(Note {
+                field: format!("{prefix}{field}"),
+                line,
+                later: read.is_some(),
+            });
+        }
+    }
+
+    /// A table field: a `[name]` table or an inline one.
+    fn table<'t>(
+        &self,
+        root: &'t dyn TableLike,
+        name: &str,
+        required: bool,
+    ) -> Result<Option<&'t dyn TableLike>, ProjectError> {
+        match root.get(name) {
+            None if required => Err(self.error(
+                None,
+                &format!("there is no [{name}] table. A project file holds at least:\n\n{EXAMPLE}"),
+            )),
+            None => Ok(None),
+            Some(item) => item.as_table_like().map(Some).ok_or_else(|| {
+                self.error(
+                    self.value_line(root, name),
+                    &format!("`{name}` must be a table, written [{name}] on a line of its own"),
+                )
+            }),
+        }
+    }
+
+    fn string(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+        example: &str,
+    ) -> Result<Option<String>, ProjectError> {
+        match table.get(field) {
+            None => Ok(None),
+            Some(item) => item.as_str().map(|s| Some(s.to_owned())).ok_or_else(|| {
+                self.error(
+                    self.value_line(table, field),
+                    &format!(
+                        "{within}.{field} must be text in quotes, not {}: {example}",
+                        item.type_name()
+                    ),
+                )
+            }),
+        }
+    }
+
+    fn boolean(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+    ) -> Result<Option<bool>, ProjectError> {
+        match table.get(field) {
+            None => Ok(None),
+            Some(item) => item.as_bool().map(Some).ok_or_else(|| {
+                self.error(
+                    self.value_line(table, field),
+                    &format!(
+                        "{within}.{field} must be true or false, not {}",
+                        item.type_name()
+                    ),
+                )
+            }),
+        }
+    }
+
+    fn integer(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+        least: u64,
+        most: u64,
+    ) -> Result<Option<u64>, ProjectError> {
+        let Some(item) = table.get(field) else {
+            return Ok(None);
+        };
+        item.as_integer()
+            .and_then(|n| u64::try_from(n).ok())
+            .filter(|n| (least..=most).contains(n))
+            .map(Some)
+            .ok_or_else(|| {
+                self.error(
+                    self.value_line(table, field),
+                    &format!(
+                        "{within}.{field} must be a whole number from {least} to {most}, \
+                         written without quotes, as {field} = {least}"
+                    ),
+                )
+            })
+    }
+
+    /// The `[[places]]` entries, checked together.
+    fn places(
+        &self,
+        root: &dyn TableLike,
+        notes: &mut Vec<Note>,
+    ) -> Result<Vec<PlaceEntry>, ProjectError> {
+        let Some(item) = root.get("places") else {
+            return Err(self.error(
+                None,
+                "there is no [[places]] entry, so the game has no place. Add one for each place \
+                 file:\n\n[[places]]\nid = 1\nfile = \"My Game.rbxl\"",
+            ));
+        };
+        let Some(array) = item.as_array_of_tables() else {
+            return Err(self.error(
+                self.value_line(root, "places"),
+                "places must be a list of tables, each written [[places]] on a line of its own",
+            ));
+        };
+        let mut places = Vec::new();
+        let mut ids = BTreeSet::new();
+        let mut starts = Vec::new();
+        for table in array.iter() {
+            let header = self.line(table.span());
+            self.note_fields(table, "places.", &PLACE_FIELDS, notes);
+            let id = self
+                .integer(table, "places", "id", 0, u64::from(u32::MAX))?
+                .ok_or_else(|| {
+                    self.error(
+                        header,
+                        "this place has no id. Give each place the id teleports name it by, \
+                         as id = 1",
+                    )
+                })?;
+            if !ids.insert(id) {
+                return Err(self.error(
+                    self.value_line(table, "id"),
+                    &format!("two places have the id {id}. Give each place its own id"),
+                ));
+            }
+            let file = self
+                .string(table, "places", "file", "file = \"My Game.rbxl\"")?
+                .ok_or_else(|| {
+                    self.error(
+                        header,
+                        "this place has no file. Name its place file, as file = \"My Game.rbxl\"",
+                    )
+                })?;
+            let start = self.boolean(table, "places", "start")?.unwrap_or(false);
+            if start {
+                starts.push(self.value_line(table, "start"));
+            }
+            let max_players = self
+                .integer(table, "places", "max-players", 1, u64::from(MOST_PLAYERS))?
+                .map_or(DEFAULT_MAX_PLAYERS, |n| n as u32);
+            places.push(PlaceEntry {
+                id,
+                file: PathBuf::from(file),
+                start,
+                max_players,
+            });
+        }
+        if places.is_empty() {
+            return Err(self.error(
+                self.value_line(root, "places"),
+                "there is no [[places]] entry, so the game has no place. Add one for each place \
+                 file",
+            ));
+        }
+        match starts.len() {
+            0 if places.len() > 1 => Err(self.error(
+                self.table_line(root, "places"),
+                "the game has several places and none is the start place. Add start = true to \
+                 the place players start in",
+            )),
+            0 | 1 => {
+                if places.len() == 1 {
+                    places[0].start = true;
+                }
+                Ok(places)
+            }
+            _ => Err(self.error(
+                starts[1],
+                "more than one place has start = true. Players start in one place: keep it on \
+                 that one",
+            )),
+        }
+    }
+}

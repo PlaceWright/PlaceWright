@@ -35,6 +35,7 @@ placewright-simulation = { path = "crates/simulation" }
 placewright-client = { path = "crates/client" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
+placewright-packager = { path = "crates/packager" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -86,6 +87,9 @@ rustls-webpki = { version = "0.103.17", default-features = false, features = ["a
 # Windows only: wraps a native client's guest key with the system's data protection
 # (DPAPI) for the user, in one small module of `placewright-store`.
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+# The packager reads and writes the project file with it: it keeps every comment and
+# every field it does not know when it writes one back. MIT or Apache-2.0.
+toml_edit = "0.25.22"
 # Stops the server executable cleanly on Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
 

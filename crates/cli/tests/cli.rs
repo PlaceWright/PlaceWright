@@ -375,3 +375,56 @@ fn a_script_that_never_yields_is_stopped() {
     assert_eq!(output.status.code(), Some(2));
     assert!(stderr(&output).contains("`--timeout` needs a number of seconds, not `soon`"));
 }
+
+/// M8 slice 1: `check` lists what the Baseplate holds through a project file, and
+/// refuses a bad project file in words that name the line and what to do.
+#[test]
+fn check_lists_the_baseplate_and_refuses_a_bad_project() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check-project");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bad = dir.join("bad.toml");
+    std::fs::write(&bad, "[game]\nname = \"G\"\n\n[[places]]\nid = \"one\"\n").unwrap();
+    let output = run(&["check", bad.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains(
+            "bad.toml:5: places.id must be a whole number from 0 to 4294967295, written \
+             without quotes, as id = 0"
+        ),
+        "{}",
+        stderr(&output)
+    );
+
+    let place = std::env::var_os("PLACEWRIGHT_BASEPLATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl")
+        });
+    if !place.is_file() {
+        println!("SKIPPED: no Baseplate at {}", place.display());
+        return;
+    }
+    let project = dir.join("placewright.toml");
+    let file = place.to_str().unwrap().replace('\\', "/");
+    std::fs::write(
+        &project,
+        format!("[game]\nname = \"Baseplate\"\n\n[[places]]\nid = 1\nfile = \"{file}\"\n"),
+    )
+    .unwrap();
+    let output = run(&["check", project.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    for line in [
+        "the game `Baseplate`, id 0\n",
+        "place 1: ",
+        "(binary): 84 instances in 55 services\n",
+        "  Workspace: Camera (Camera), Baseplate (Part), Terrain (Terrain), SpawnLocation (SpawnLocation)\n",
+        "  Lighting: Sky (Sky), SunRays (SunRaysEffect), Atmosphere (Atmosphere), Bloom (BloomEffect), DepthOfField (DepthOfFieldEffect)\n",
+        "scripts: none\n",
+        "  rbxassetid://6372755229 -> placewright://textures/grid (used by Workspace.Baseplate.Texture.TextureContent)\n",
+        "unresolved: none\n",
+    ] {
+        assert!(text.contains(line), "`{line}` missing from:\n{text}");
+    }
+    assert!(!text.contains("not carried"), "{text}");
+}

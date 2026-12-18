@@ -1,0 +1,177 @@
+//! `placewright check <placewright.toml | place>`: reads a project file, or a place
+//! file alone, and says what it found.
+//!
+//! `placewright build <placewright.toml> [--out <folder>]`: bakes the project's packs.
+//!
+//! Both are faces on `placewright-packager`, which does the work.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use placewright_packager::{project, Project};
+use placewright_roles::BUILD_ID;
+
+use crate::CliError;
+
+/// Whether a path names a project file rather than a place.
+fn is_project(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+}
+
+/// Takes the one path a command needs, and `--out` where the command allows it.
+fn arguments(
+    command: &str,
+    args: &[String],
+    allow_out: bool,
+) -> Result<(PathBuf, Option<PathBuf>), CliError> {
+    let mut path = None;
+    let mut out = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--out" if allow_out => {
+                out = Some(PathBuf::from(rest.next().ok_or_else(|| {
+                    CliError::usage(format!("{command}: `--out` needs a folder"))
+                })?));
+            }
+            flag if flag.starts_with('-') => {
+                return Err(CliError::usage(format!(
+                    "{command}: unknown option `{flag}`"
+                )));
+            }
+            given if path.is_none() => path = Some(PathBuf::from(given)),
+            extra => {
+                return Err(CliError::usage(format!(
+                    "{command}: unexpected argument `{extra}`"
+                )))
+            }
+        }
+    }
+    let path =
+        path.ok_or_else(|| CliError::usage(format!("{command}: give a {}", project::FILE_NAME)))?;
+    Ok((path, out))
+}
+
+fn read_project(path: &Path) -> Result<Project, CliError> {
+    project::read(path).map_err(|error| CliError::failed(error.to_string()))
+}
+
+/// Runs `check`.
+pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
+    let (path, _) = arguments("check", args, false)?;
+    if !is_project(&path) {
+        let (_, report) = placewright_packager::inspect(&path).map_err(CliError::failed)?;
+        return crate::print(&report.to_string());
+    }
+    let project = read_project(&path)?;
+    let mut text = describe(&project);
+    for place in &project.places {
+        let (_, report) =
+            placewright_packager::inspect(&project.place_path(place)).map_err(CliError::failed)?;
+        let _ = write!(text, "\nplace {}: {report}", place.id);
+    }
+    crate::print(&text)
+}
+
+/// What a project file says, a line a field.
+fn describe(project: &Project) -> String {
+    let mut text = format!(
+        "{}: the game `{}`, id {}\n",
+        project.path.display(),
+        project.name,
+        project.game_id
+    );
+    let key = project.key_folder();
+    let made = key.join("game-key.pem").is_file();
+    let _ = writeln!(
+        text,
+        "game key: {} ({})",
+        key.display(),
+        if made {
+            "made"
+        } else {
+            "not made yet: the first build of a hosted output makes it"
+        }
+    );
+    for place in &project.places {
+        let _ = writeln!(
+            text,
+            "place {}: {}{}, at most {} players a server",
+            place.id,
+            place.file.display(),
+            if place.start { ", the start place" } else { "" },
+            place.max_players
+        );
+    }
+    let o = project.outputs;
+    let mut outputs = Vec::new();
+    if o.standalone {
+        outputs.push(if o.attach {
+            "single player (pack attached)"
+        } else {
+            "single player"
+        });
+    }
+    for (on, name) in [
+        (o.client, "client"),
+        (o.server, "server"),
+        (o.browser, "browser"),
+    ] {
+        if on {
+            outputs.push(name);
+        }
+    }
+    let _ = writeln!(text, "outputs: {}", outputs.join(", "));
+    for note in &project.notes {
+        let why = if note.later {
+            "kept for a later version, not acted on yet"
+        } else {
+            "not a field this version knows; kept as written. Check its spelling"
+        };
+        let _ = writeln!(text, "note: line {}: `{}` is {why}", note.line, note.field);
+    }
+    text
+}
+
+/// Runs `build`.
+pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
+    let (path, out) = arguments("build", args, true)?;
+    if !is_project(&path) {
+        return Err(CliError::usage(format!(
+            "build: `{}` is not a project file; give a {}",
+            path.display(),
+            project::FILE_NAME
+        )));
+    }
+    let project = read_project(&path)?;
+    let out = out.unwrap_or_else(|| project.folder().join("build"));
+    let built = placewright_packager::build(&project, BUILD_ID, &mut |progress| {
+        eprintln!("[{}/{}] {}", progress.step, progress.steps, progress.what);
+    })
+    .map_err(CliError::failed)?;
+    let written =
+        placewright_packager::build::write(&project, &built, &out).map_err(CliError::failed)?;
+    let mut text = String::new();
+    for place in &built.places {
+        for reference in place.unresolved() {
+            let _ = writeln!(
+                text,
+                "unresolved: {} (used by {}): nothing in the pack stands for it",
+                reference.reference,
+                reference.used_by.join(", ")
+            );
+        }
+    }
+    for (folder, pack) in written {
+        let stored: u64 = pack.index.pieces.values().map(|p| p.stored_size).sum();
+        let _ = writeln!(
+            text,
+            "{}: build {}, {} assets, {stored} bytes",
+            folder.display(),
+            pack.index.build,
+            pack.index.assets.len()
+        );
+    }
+    crate::print(&text)
+}

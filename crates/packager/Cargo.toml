@@ -1,0 +1,25 @@
+[package]
+name = "placewright-packager"
+description = "The packager: reads a project file and its places, and bakes the game's packs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-place.workspace = true
+placewright-script.workspace = true
+placewright-pack.workspace = true
+placewright-assets.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+placewright-replication.workspace = true
+placewright-physics.workspace = true
+placewright-character.workspace = true
+placewright-roles.workspace = true
+
+[lints]
+workspace = true
