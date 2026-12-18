@@ -43,6 +43,7 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
 | `placewright-transport` | `crc32fast` only | Yes |
+| `placewright-quic` | transport, `quinn`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-store` | roles, `sqlx` with SQLite, `tokio` | No |
@@ -963,6 +964,8 @@ Every call returns at once: a send queues bytes, and the frame loop drains what 
 - **Channels:** `Reliable` delivers every message once and in order (a stream). `Unreliable` may lose or reorder and takes at most `max_datagram_size()` bytes (datagrams).
 - **State:** `Connecting`, `Open`, or `Closed` with which side closed, a code (0 is normal) and a reason, as QUIC and WebTransport both carry. Once closed, sends fail; messages that arrived before the close can still be received. Dropping a connection closes it.
 - **Addresses** are strings the transport parses.
+- **Errors:** a connect fails at once only for an address that does not parse (`InvalidAddress`) or, on the loopback, a name nobody listens at (`Refused`); a network transport finds out later and closes the connection. A listen fails with `InvalidAddress`, `AddressInUse` or `Failed` with why.
+- **Close codes of the transport's own**, in `placewright_transport::close`, sit at the top of the `u32` range so they never meet an application's codes, which count up from 1: `UNREACHABLE` (nothing answered the connect in time, or it was refused), `HANDSHAKE_FAILED` (a certificate that does not match, or another protocol), `TIMED_OUT` (the other end stopped answering) and `PROTOCOL` (the other end broke the transport's rules). A close the transport makes itself counts as this end's (`Side::Local`), except one the other end's transport made.
 - The traits do not require `Send`, because the browser's objects cannot cross threads; the loopback is `Send`.
 
 ### The frame
@@ -984,6 +987,67 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 ### The loopback
 
 `LoopbackNetwork` is one in-process network of named listeners: `listen(name)`, `connector()`, `connect(name)`. Every message crosses as a copy of its encoded bytes, so the two ends share no Rust value and a replication bug shows in single player. A connection opens at once, loses nothing and keeps order on both channels, and refuses a datagram over 1200 bytes. Dropping a listener frees its name and closes the connections it has not accepted.
+
+### The checks every transport passes
+
+`placewright_transport::conformance` holds them; `transport_conformance!(fresh pair)` makes a test of each, where a `Pair` is a listener and both open ends of one connection it accepted. The transport crate runs them on the loopback; a crate with another transport turns on the `conformance` feature for its tests and runs them too. They wait for a message by polling with a short sleep, which only a test may do.
+
+Every transport: carries messages both ways on both channels as the exact bytes sent; keeps the channels apart; hands over a damaged or truncated frame for the frame layer to reject, and carries on; keeps the order of 1000 reliable messages; carries a 4 MiB reliable message whole and refuses one over the frame's limit; delivers a datagram of exactly `max_datagram_size()` bytes and refuses one byte more with `TooLarge`, where that size is at most the loopback's 1200; delivers everything sent before a close, then the close's code and reason, at the other end, after which sends fail; and closes the other end with code 0 when one end is dropped.
+
+### QUIC
+
+`placewright-quic` is the transport over QUIC, through `quinn`. It is native only: the browser client reaches the same server through the browser's own WebTransport. **Proposed:** the reliable stream's framing and its four bytes, the datagram limit, the close exchange, the timings, and keeping the `ring` provider; the certificate is marked on its own below.
+
+| Type | Is |
+|---|---|
+| `QuicListener` | A game server's end. `bind(local socket address, &ServerIdentity, QuicConfig)`, such as `127.0.0.1:0` for a port the system chooses; waits until the endpoint is ready. `address()` is what a client connects to; `address_for(host)` the same through another host name, for a listener bound to every interface. `accept_quic()` gives the concrete type |
+| `QuicConnector` | A client's end. `connect_quic(address)` returns a connection at once, in `Connecting` |
+| `QuicConnection` | One end of a connection. `Send`. `path_max_datagram()` is what the path took when it opened |
+| `ServerIdentity` | A certificate and its private key; `generate()`, `hash()` |
+| `QuicConfig` | The timings, below. Tests shorten them |
+
+**Threads.** Each endpoint has a thread of its own, `placewright-quic`, which owns a current-thread `tokio` runtime and the `quinn` endpoint: one for a listener and every connection it accepts, and one for each client connection. The caller's side never touches `tokio`, as with the [SQLite store](#the-sqlite-store). A connection's handle and its tasks share a mutex holding its state and two queues of what has arrived; `recv` pops a queue, `state` reads the state. A send is checked for size and then put on a channel to the connection's task, which writes it to the stream or sends the datagram. Sends made while connecting wait on that channel until the connection opens. A listener's `bind` is the one call that waits, as a store's `open` does: until the socket is bound and the endpoint made, so a port that cannot be used is an error of `bind`.
+
+**The reliable channel** is one two-way stream, opened by the client, which first writes four bytes, `PWR1`, so the server sees the stream before the client has anything to say. Each message is its length as a `u32`, little-endian, then its bytes. The stream carries messages, not frames, so that any bytes sent arrive as sent, a damaged frame included, as on the loopback. A length over the frame's limit closes the connection with `PROTOCOL`. The server takes no other stream and the client none at all.
+
+**The unreliable channel** is QUIC datagrams, one message each. `max_datagram_size()` is `QUIC_MAX_DATAGRAM`, 1100 bytes, fixed, so a message that fits once always fits. On a path of QUIC's smallest packet size, 1200 bytes, `quinn` with its 8-byte connection ids takes a datagram of 1162; the rest is margin for a peer's longer connection ids (up to 20 bytes) and for the session id a WebTransport datagram carries in front. A datagram that cannot be sent is lost, as a datagram may be.
+
+**Accepting.** The listener hands a connection out once the handshake is done, the protocol name is `placewright/1`, and the client's stream has arrived with its four bytes; a connection that does not get that far within the connect timeout is closed. The endpoint is made from our own socket and is ours, so the same port can serve browsers over WebTransport: a browser offers the protocol name `h3`, and that path goes to `wtransport`, as [the spike](spikes.md#webtransport-and-quic-on-one-endpoint) did. Dropping the listener stops it taking connections and closes those not yet accepted, with code 0; those accepted carry on, and the port is freed when the last is dropped.
+
+**Closing.** A close is a short exchange, so that nothing sent before it is lost: the closing end's state is `Closed` at once; its task finishes its stream after what is queued; the other end, having read everything, finishes its own; and the closing end, having read that, closes the connection with the code and the reason. It waits at most the linger for the other end. An end's state turns to `Closed` only after its stream has been read to the end, so whatever arrived before the close is in the queue first. Dropping a connection closes it with code 0. Dropping the last handle of an endpoint, the listener and its connections or a client's one connection, waits for its closes and the endpoint's last packets, so that a process that exits next has said goodbye: a round trip or two when the other end answers, at most three lingers when it does not. A reason too long for one packet is cut short.
+
+**Timings**, as named constants and the default `QuicConfig`:
+
+| Constant | Value | Is |
+|---|---|---|
+| `IDLE_TIMEOUT` | 10 s | A connection that hears nothing for this long closes with `TIMED_OUT`. The smaller of the two ends' values holds |
+| `KEEP_ALIVE_INTERVAL` | 2 s | How often a connection with nothing to send proves it is alive |
+| `CONNECT_TIMEOUT` | 5 s | How long a connect waits for an answer before it closes with `UNREACHABLE`. A server waits as long for a client's stream |
+| `CLOSE_LINGER` | 1 s | How long a closing end waits for the other to finish reading |
+
+**Connecting to nothing** cannot fail at once over UDP: `connect` returns a connection in `Connecting`, and when nothing answers within the connect timeout it closes with `UNREACHABLE` and a reason naming the address. A host name is looked up on the connection's thread, preferring an IPv4 address; one that cannot be found closes the same way.
+
+**Crypto.** TLS 1.3 through `rustls` with the `ring` provider, as the spikes used. `rustls` marks that provider deprecated because `ring` has no post-quantum key exchange; that needs `aws-lc-rs`, which brings a C build of its own.
+
+#### Certificates and addresses
+
+**Proposed:** a game server makes a self-signed certificate when it starts (`ServerIdentity::generate`), and its address carries the certificate's SHA-256 hash. A client accepts exactly the certificate with that hash, whatever name and dates it holds, and still checks the handshake's signature with that certificate's key, so only the holder of the key can answer. There is no mode that trusts any certificate. The certificate is an ECDSA P-256 key valid from an hour before it is made for `CERTIFICATE_DAYS`, 10 days, which is what a browser asks of a certificate it is given by hash (`serverCertificateHashes`), so the same certificate can serve WebTransport.
+
+A QUIC address is `quic://<host>:<port>/sha256:<hash>`: the host a name, an IPv4 address or an IPv6 address in brackets; the port not 0; the hash 64 hexadecimal digits, either case. For example `quic://127.0.0.1:50123/sha256:9f86d0…` (64 digits in full). An address without a hash does not parse. This is what a launcher puts in a `ServerAddress`, from `QuicListener::address` or `address_for`.
+
+The choice and its alternatives:
+
+| Way | For | Against |
+|---|---|---|
+| Self-signed, hash in the address (chosen) | Nothing to set up; works with no domain name; the coordinator already hands the client the address with the ticket, so the hash travels on a channel the client trusts; browsers accept the same certificate by hash | The address is long. A certificate lives as long as the server process, and a browser refuses one past 14 days |
+| A certificate from a public authority, checked against the system's roots | What browsers and clients trust everywhere; the address is a plain host and port | Needs a domain name and renewal; nothing for a developer hosting from home |
+| A private authority of the developer's, its certificate given to clients | One trust root for many servers | Clients must be given and keep it; browsers will not take it without installing it on the machine |
+| Trust on first use | No hash to carry | The first connection is unprotected; a changed certificate needs a rule for what to do |
+
+What later slices need:
+
+- **Across machines (M6 slice 7).** The listener binds every interface and the launcher writes the address with the host clients reach it by, through `address_for`. The hash way works unchanged across a network. A server with a domain name may want an authority's certificate: that is an address with no hash, checked against the system's roots, which is not built.
+- **Browsers (M7).** A browser needs the page's origin to be secure, and either an authority's certificate for the server's name or, as here, a hash with a certificate of at most 14 days. A server that runs longer than `CERTIFICATE_DAYS` must make a new certificate and tell the coordinator its new address, which is not built.
 ## The roles
 
 `placewright-roles` holds four of the [roles](project-overview.md#roles) as traits, the plain data they exchange, and an implementation of each that lives in the caller's process. The transport is its own crate. A tier is a wiring of the roles made once at startup; code after startup holds a `dyn` role and cannot tell which implementation it has.
@@ -1187,7 +1251,7 @@ The test reads every manifest, build script and file under a crate's `src` and f
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, and a server thread's panic in `ended` in the player's `host.rs`; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in the player's `host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
@@ -1530,3 +1594,4 @@ These are not built. Each is needed by the milestone named.
 46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
 47. **Only keyframe animations are read.** A `CurveAnimation` is refused. `NumberPose`s, and so face animation, are left out. `GetMarkerReachedSignal` is missing, so a `KeyframeMarker` is reached but fires nothing. `KeyframeSequenceProvider` and the animation clip provider are missing, so a script cannot build or register an animation; clips come from the host.
 48. **The clip text cannot be written, and has no markers,** so the packager cannot yet turn an animation from Studio into text for the browser client.
+49. **The QUIC transport is not used yet.** The player still joins over the loopback; the server executable and the `run` command are what start listening over QUIC. A certificate is never renewed, an address without a certificate hash is refused, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.

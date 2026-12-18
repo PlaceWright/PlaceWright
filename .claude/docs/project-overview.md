@@ -252,6 +252,7 @@ Each player's client simulates their own character and sends the result to the s
 | Physics | Rapier, behind our own interface | Pure Rust, so it compiles to WebAssembly for the browser client; Jolt would need a C++ toolchain there. Revisit at the obstacle-course rung, where character and moving-platform feel start to matter |
 | Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
 | Developer wizard | `egui` | Draws through `wgpu`, which the runtime already uses; one small exe with nothing to install; no second language in the repo |
+| QUIC transport | `quinn` 0.11 (MIT or Apache-2.0) on `tokio`; TLS 1.3 through `rustls` 0.23 (Apache-2.0, ISC or MIT) with the `ring` 0.17 provider (Apache-2.0 and ISC); `rcgen` 0.14 (MIT or Apache-2.0) and `time` 0.3 (MIT or Apache-2.0) for the self-signed certificate; `bytes` 1 (MIT) for datagrams | What the spikes proved. `ring` builds with no extra tools; `rustls` marks it deprecated for lacking post-quantum key exchange, which would need `aws-lc-rs` and its C build. Not linked by the browser client |
 | Join tickets | `ed25519-dalek` 3.0 (BSD-3-Clause), with `getrandom` 0.4 (MIT or Apache-2.0) for the key and nonces | Pure Rust and maintained; an Ed25519 signature lets a server check a ticket without being able to make one. Not linked by the client |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in |
 
@@ -277,6 +278,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-transport` | The transport interface, message framing and the in-memory loopback | Yes |
 | `placewright-replication` | What crosses between a game server's tree and a client's copy: the wire form of values, the messages, and both ends | Yes |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
+| `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and the address that carries its hash | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx` | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
 | `placewright-cli` | The headless command, `placewright` | No |

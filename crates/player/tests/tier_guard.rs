@@ -111,6 +111,11 @@ const RULES: &[Rule] = &[
                 item: None,
                 why: "defines the SQLite data store",
             },
+            Allow {
+                path: "crates/quic/",
+                item: None,
+                why: "defines the QUIC transport",
+            },
         ],
     },
     Rule {
@@ -158,6 +163,11 @@ const RULES: &[Rule] = &[
                 path: "crates/player/src/host.rs",
                 item: Some("fn ended"),
                 why: "reads the message of a game server thread's panic, not a role",
+            },
+            Allow {
+                path: "crates/quic/src/listener.rs",
+                item: Some("fn handshake"),
+                why: "reads the protocol name from quinn's handshake data, not a role",
             },
         ],
     },

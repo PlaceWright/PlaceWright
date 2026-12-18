@@ -72,6 +72,8 @@ pub enum ListenError {
     InvalidAddress(String),
     /// Something already listens there.
     AddressInUse(String),
+    /// The transport could not listen for another reason, given as text.
+    Failed(String),
 }
 
 impl fmt::Display for SendError {
@@ -99,6 +101,7 @@ impl fmt::Display for ListenError {
         match self {
             ListenError::InvalidAddress(a) => write!(f, "invalid address {a:?}"),
             ListenError::AddressInUse(a) => write!(f, "address {a:?} is already in use"),
+            ListenError::Failed(why) => write!(f, "cannot listen: {why}"),
         }
     }
 }

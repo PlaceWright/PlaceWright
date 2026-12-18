@@ -6,6 +6,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The checks every transport must pass, for the tests of a crate that implements one.
+conformance = []
+
 [dependencies]
 crc32fast.workspace = true
 
@@ -14,3 +18,4 @@ workspace = true
 
 [dev-dependencies]
 crc32fast.workspace = true
+placewright-transport = { path = ".", features = ["conformance"] }
