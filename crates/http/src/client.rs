@@ -237,8 +237,24 @@ fn exchange(
     stream
         .write_all(&request)
         .and_then(|()| stream.flush())
-        .map_err(|error| format!("cannot send the request: {error}"))?;
+        .map_err(|error| send_failed(&error))?;
     read_answer(&mut stream)
+}
+
+/// Words for a request that could not be sent. The TLS handshake runs on the first
+/// write, so a server refused by its certificate is found here.
+fn send_failed(error: &std::io::Error) -> String {
+    match error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<rustls::Error>())
+    {
+        // Our own reason reads as words, not as rustls's debug form.
+        Some(rustls::Error::InvalidCertificate(rustls::CertificateError::Other(why))) => {
+            format!("the server is refused: {}", why.0)
+        }
+        Some(tls) => format!("the secure connection failed: {tls}"),
+        None => format!("cannot send the request: {error}"),
+    }
 }
 
 /// Reads an answer: the status line, the headers and the body.

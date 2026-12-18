@@ -30,6 +30,10 @@ impl Hearing {
         while let Ok(notice) = self.notices.try_recv() {
             match notice {
                 ServerNotice::Left { game, server, user } => {
+                    eprintln!(
+                        "placewright-server: user {} left game server {server}",
+                        user.0
+                    );
                     self.coordinator.leave(game, server, user);
                 }
                 other => eprintln!("warning: the coordinator does not know {other:?}"),
@@ -41,7 +45,19 @@ impl Hearing {
 impl Coordinator for Hearing {
     fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError> {
         self.hear();
-        self.coordinator.join(request)
+        let answer = self.coordinator.join(request);
+        let user = &request.user;
+        match &answer {
+            Ok(given) => eprintln!(
+                "placewright-server: user {} given a ticket to game server {}",
+                user.user.0, given.server
+            ),
+            Err(why) => eprintln!(
+                "placewright-server: user {} cannot join: {why}",
+                user.user.0
+            ),
+        }
+        answer
     }
 
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId) {

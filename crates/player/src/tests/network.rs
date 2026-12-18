@@ -413,7 +413,7 @@ fn a_coordinator_without_the_game_key_is_not_trusted() {
     let other = GameKey::generate().unwrap().public().clone();
     let (_, answer) = ask(&run.url, Some(other), &run.guest("Ada"));
     let why = answer.expect_err("a coordinator without the game key was trusted");
-    assert!(why.contains("certificate"), "{why}");
+    assert!(why.contains("does not hold this game's key"), "{why}");
     assert!(run.health().servers.is_empty(), "no server was started");
     // No key at all for an https:// coordinator is not a way round it.
     assert!(Roles::joining(&run.url, None, &run.guest("Ada")).is_err());

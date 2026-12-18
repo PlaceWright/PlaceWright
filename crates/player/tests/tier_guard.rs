@@ -197,6 +197,11 @@ const RULES: &[Rule] = &[
                 why: "reads the message of a game server thread's panic, not a role",
             },
             Allow {
+                path: "crates/http/src/client.rs",
+                item: Some("fn send_failed"),
+                why: "reads the TLS error inside an I/O error, to say why a server was refused",
+            },
+            Allow {
                 path: "crates/quic/src/listener.rs",
                 item: Some("fn handshake"),
                 why: "reads the protocol name from quinn's handshake data, not a role",

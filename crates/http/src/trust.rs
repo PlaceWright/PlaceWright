@@ -55,9 +55,9 @@ impl ServerCertVerifier for GameKeyVerifier {
         if certificate.subject_public_key_info().as_ref() == self.key.0.as_slice() {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::InvalidCertificate(
-                CertificateError::ApplicationVerificationFailure,
-            ))
+            Err(rustls::Error::InvalidCertificate(CertificateError::Other(
+                rustls::OtherError(Arc::new(NotTheGameKey)),
+            )))
         }
     }
 
@@ -87,6 +87,21 @@ impl ServerCertVerifier for GameKeyVerifier {
             .supported_schemes()
     }
 }
+
+/// Why a coordinator is refused: its certificate holds another key than the game's.
+#[derive(Debug)]
+pub struct NotTheGameKey;
+
+impl std::fmt::Display for NotTheGameKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "its certificate does not hold this game's key: it is not this game's server, \
+             or the game key given is not the one this server keeps",
+        )
+    }
+}
+
+impl std::error::Error for NotTheGameKey {}
 
 /// A client's TLS set-up that trusts the game key and nothing else.
 pub fn client_config(key: GamePublicKey) -> Result<Arc<rustls::ClientConfig>, String> {
