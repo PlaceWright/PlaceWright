@@ -6,10 +6,12 @@
 //! game server can run in a thread of its own or in another process.
 
 use placewright_core::DataModel;
-use placewright_replication::{ClientView, Replicator, ToClient, ToServer};
+use placewright_replication::{close, ClientView, Replicator, ToClient, ToServer};
+use placewright_roles::{NoticeSink, ServerNotice, UserId};
 use placewright_script::{Outcome, OutputSink, Runtime, User, DEFAULT_SCRIPT_TIMEOUT};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
+use placewright_ticket::{Refusal, TicketGate};
 use placewright_transport::{Channel, Connection, Listener, MessageConnection};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -21,11 +23,34 @@ use crate::simulation;
 struct Remote {
     connection: Box<dyn Connection>,
     view: ClientView,
+    /// The user its ticket admitted, once it has joined.
+    user: Option<UserId>,
+}
+
+/// Who a game server lets in, and where it says who has left.
+pub struct Door {
+    /// Checks the ticket of each join.
+    pub gate: TicketGate,
+    /// The coordinator, as far as the server reaches it.
+    pub notices: NoticeSink,
+}
+
+/// The code a connection is closed with for each refusal of a ticket.
+fn close_code(refusal: Refusal) -> u32 {
+    match refusal {
+        Refusal::Missing => close::TICKET_MISSING,
+        Refusal::Malformed => close::TICKET_MALFORMED,
+        Refusal::Altered => close::TICKET_ALTERED,
+        Refusal::Expired => close::TICKET_EXPIRED,
+        Refusal::Elsewhere => close::TICKET_ELSEWHERE,
+        Refusal::Used => close::TICKET_USED,
+    }
 }
 
 pub struct GameServer {
     runtime: Runtime,
     listener: Box<dyn Listener>,
+    door: Door,
     clients: Vec<Remote>,
     replicator: Replicator,
     pace: Pace,
@@ -38,10 +63,12 @@ fn warn(text: &str) {
 impl GameServer {
     /// Starts a game server on a loaded place: its own runtime, its own physics,
     /// and the place's scripts. `clock` is the machine's clock in seconds, for the
-    /// script timeout. Clients are accepted from `listener` each time it is pumped.
+    /// script timeout. Clients are accepted from `listener` each time it is pumped,
+    /// and let in through `door`.
     pub fn start(
         mut model: DataModel,
         listener: Box<dyn Listener>,
+        door: Door,
         sink: impl OutputSink + 'static,
         clock: impl Fn() -> f64 + 'static,
     ) -> Result<GameServer, String> {
@@ -65,6 +92,7 @@ impl GameServer {
         Ok(GameServer {
             runtime,
             listener,
+            door,
             clients: Vec::new(),
             replicator,
             pace: Pace::default(),
@@ -90,6 +118,11 @@ impl GameServer {
         self.pump_steps(steps);
     }
 
+    /// How long, in seconds, until the next step is due.
+    pub fn until_next_step(&self) -> f64 {
+        self.pace.until_next()
+    }
+
     /// As [`pump`](Self::pump), with the number of steps given.
     pub fn pump_steps(&mut self, steps: u32) {
         self.receive();
@@ -105,6 +138,7 @@ impl GameServer {
             self.clients.push(Remote {
                 connection,
                 view: ClientView::new(),
+                user: None,
             });
         }
         let mut index = 0;
@@ -123,6 +157,13 @@ impl GameServer {
                 if let Some(player) = gone.view.player() {
                     self.runtime.remove_player(player);
                 }
+                if let Some(user) = gone.user {
+                    (self.door.notices)(&ServerNotice::Left {
+                        game: self.door.gate.game(),
+                        server: self.door.gate.server(),
+                        user,
+                    });
+                }
             } else {
                 index += 1;
             }
@@ -131,18 +172,24 @@ impl GameServer {
 
     fn handle(&mut self, index: usize, message: ToServer) {
         match message {
-            ToServer::Join {
-                name,
-                display_name,
-                user_id,
-            } => {
+            ToServer::Join { ticket } => {
                 if self.clients[index].view.player().is_some() {
                     return;
                 }
+                // Who is joining is what the ticket says, and nothing the client says.
+                let seat = match self.door.gate.admit(&ticket) {
+                    Ok(seat) => seat,
+                    Err(refusal) => {
+                        let reason = refusal.to_string();
+                        let connection = &mut self.clients[index].connection;
+                        connection.close(close_code(refusal), &reason);
+                        return;
+                    }
+                };
                 let user = User {
-                    name,
-                    display_name,
-                    user_id,
+                    name: seat.name,
+                    display_name: seat.display_name,
+                    user_id: seat.user.0,
                 };
                 let joined = self
                     .runtime
@@ -158,6 +205,7 @@ impl GameServer {
                 match joined {
                     Ok(player) => {
                         self.clients[index].view.set_player(player);
+                        self.clients[index].user = Some(seat.user);
                         // Everything the client is told of the tree, the new player
                         // and its character included, and then which player is the
                         // client's. The others hear of the new player now too.
@@ -167,7 +215,8 @@ impl GameServer {
                     }
                     Err(error) => {
                         warn(&format!("a player could not join: {error}"));
-                        self.clients[index].connection.close(1, "the join failed");
+                        let connection = &mut self.clients[index].connection;
+                        connection.close(close::JOIN_FAILED, "the join failed");
                     }
                 }
             }

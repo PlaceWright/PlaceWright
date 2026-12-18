@@ -42,12 +42,10 @@ pub enum ToClient {
 /// From a client to its game server.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
-    /// The first message: who is joining.
-    Join {
-        name: String,
-        display_name: String,
-        user_id: i64,
-    },
+    /// The first message: the ticket the coordinator gave, as bytes the client does
+    /// not read. Empty if it has none. The server takes who is joining from the
+    /// ticket alone.
+    Join { ticket: Vec<u8> },
     /// Where the client's simulation has put a part it owns.
     Moved { part: NetId, cframe: CFrame },
     /// The state the client's simulation has put a `Humanoid` it owns in, as the
@@ -197,15 +195,7 @@ impl Message for ToServer {
 
     fn encode_payload(&self, out: &mut Writer) {
         match self {
-            ToServer::Join {
-                name,
-                display_name,
-                user_id,
-            } => {
-                out.str(name);
-                out.str(display_name);
-                out.u64(*user_id as u64);
-            }
+            ToServer::Join { ticket } => out.bytes(ticket),
             ToServer::Moved { part, cframe } => {
                 out.u64(part.0);
                 write_cframe(out, cframe);
@@ -220,9 +210,7 @@ impl Message for ToServer {
     fn decode_payload(kind: u8, payload: &mut Reader<'_>) -> Result<Self, FrameError> {
         Ok(match kind {
             JOIN => ToServer::Join {
-                name: payload.str()?.to_owned(),
-                display_name: payload.str()?.to_owned(),
-                user_id: payload.u64()? as i64,
+                ticket: payload.bytes()?.to_vec(),
             },
             MOVED => ToServer::Moved {
                 part: NetId(payload.u64()?),

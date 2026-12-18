@@ -250,6 +250,7 @@ Each player's client simulates their own character and sends the result to the s
 | Rendering | Own renderer on `wgpu`, behind our own interface | Roblox's scene model does not fit ready-made renderers; `wgpu` also targets WebGPU for the browser client; the interface leaves room for console backends |
 | Physics | Rapier, behind our own interface | Pure Rust, so it compiles to WebAssembly for the browser client; Jolt would need a C++ toolchain there. Revisit at the obstacle-course rung, where character and moving-platform feel start to matter |
 | Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
+| Join tickets | `ed25519-dalek` 3.0 (BSD-3-Clause), with `getrandom` 0.4 (MIT or Apache-2.0) for the key and nonces | Pure Rust and maintained; an Ed25519 signature lets a server check a ticket without being able to make one. Not linked by the client |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.
@@ -275,8 +276,9 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-replication` | What crosses between a game server's tree and a client's copy: the wire form of values, the messages, and both ends | Yes |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
 | `placewright-store` | The data store in a SQLite file, through `sqlx` | No |
+| `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
 | `placewright-cli` | The headless command, `placewright` | No |
-| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the game server and the client it joins it with, and the free camera for development | No |
+| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the game server on its own thread and the client it joins it with, and the free camera for development | No |
 
 Only `placewright-cli` and `placewright-player` touch the disk, and `placewright-store`, which touches only the database file it is given.
 

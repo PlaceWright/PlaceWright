@@ -154,6 +154,11 @@ const RULES: &[Rule] = &[
                 item: None,
                 why: "reads the message of a caught panic, not a role",
             },
+            Allow {
+                path: "crates/player/src/host.rs",
+                item: Some("fn ended"),
+                why: "reads the message of a game server thread's panic, not a role",
+            },
         ],
     },
     Rule {

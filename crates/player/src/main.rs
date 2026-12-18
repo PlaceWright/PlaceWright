@@ -1,12 +1,14 @@
 //! `placewright-player <place>`: open a place in a window.
 //!
 //! Wires the roles, joins the place through them and connects a client to the game
-//! server the launcher started. Then each frame gives the server its turn, takes
-//! what it sent, runs the client's simulation steps that are due, reads the parts
-//! out of the client's tree and draws them.
+//! server the launcher started, on a thread of its own. Then each frame takes what
+//! the server sent, runs the client's simulation steps that are due, reads the parts
+//! out of the client's tree and draws them. When the window closes, the client's
+//! connection closes, and the run waits for the coordinator to hear that it left.
 
 mod client;
 mod fly_camera;
+mod host;
 mod input;
 mod pace;
 mod replay;
@@ -27,9 +29,9 @@ use std::time::Instant;
 use placewright_core::Value;
 use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
 use placewright_rig::{bundled, Clip};
-use placewright_roles::{JoinRequest, Login};
+use placewright_roles::{Coordinator, GameId, JoinRequest, Login, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
-use placewright_script::{InputEvent, MouseBehavior, Outcome, User};
+use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -45,7 +47,7 @@ use client::Client;
 use fly_camera::{Control, FlyCamera};
 use pace::Pace;
 use replay::{Action, Replay};
-use roles::{Hosted, Roles, ServerSetup};
+use roles::{Roles, ServerSetup};
 
 /// What the window shows until there is a sky to draw.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
@@ -58,6 +60,11 @@ const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 /// it waits between two.
 const JOIN_TURNS: u32 = 600;
 const JOIN_TURN: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// How many times the run asks the coordinator, once the client has gone, whether it
+/// has heard so, and how long it waits between two.
+const LEAVE_TURNS: u32 = 600;
+const LEAVE_TURN: std::time::Duration = std::time::Duration::from_millis(5);
 
 const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
@@ -193,8 +200,6 @@ struct Cursor {
 
 struct Player {
     client: Client,
-    /// The game servers that run in this thread, which get their turn each frame.
-    hosted: Hosted,
     started: Instant,
     pace: Pace,
     camera: FlyCamera,
@@ -232,9 +237,8 @@ impl Player {
         // camera a script places there trails a moving character by a frame's steps.
         // It is the same cycle as input, render step, picture, simulation: the
         // simulation only falls at the start of the next frame, not the end of this.
-        // Before any of it the server has its turn, and what it sent is taken; after
-        // the steps it is told where the client's simulation put the character.
-        self.hosted.pump(now);
+        // Before any of it what the server sent is taken; after the steps it is told
+        // where the client's simulation put the character.
         let steps = self.pace.steps_due(now);
         let mut talked = self.client.receive();
         for _ in 0..steps {
@@ -702,7 +706,7 @@ fn run(options: &Options) -> Result<(), String> {
         .join(&JoinRequest {
             game: roles::GAME,
             place: roles::PLACE,
-            user: user.user,
+            user: user.clone(),
         })
         .map_err(|error| error.to_string())?;
     let connection = roles
@@ -721,14 +725,10 @@ fn run(options: &Options) -> Result<(), String> {
             move || started.elapsed().as_secs_f64(),
         )?
     };
-    client.join(&User {
-        name: user.name,
-        display_name: user.display_name,
-        user_id: user.user.0,
-    })?;
-    // The server answers with the place and then with which player is the client's.
+    client.join(&answer.ticket)?;
+    // The server answers with the place and then with which player is the client's,
+    // or closes the connection if it refuses the ticket.
     for _ in 0..JOIN_TURNS {
-        roles.hosted.pump(started.elapsed().as_secs_f64());
         client.receive()?;
         if client.local_player().is_some() {
             break;
@@ -763,7 +763,6 @@ fn run(options: &Options) -> Result<(), String> {
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut player = Player {
         client,
-        hosted: roles.hosted.clone(),
         started,
         pace: Pace::default(),
         camera,
@@ -782,16 +781,52 @@ fn run(options: &Options) -> Result<(), String> {
         screenshot: options.screenshot.clone(),
         failure: None,
     };
-    event_loop
+    let ran = event_loop
         .run_app(&mut player)
-        .map_err(|error| format!("the window failed: {error}"))?;
-    match player.failure {
+        .map_err(|error| format!("the window failed: {error}"));
+    // Closing the window closes the client's connection.
+    let Player {
+        client, failure, ..
+    } = player;
+    drop(client);
+    let left = leave(
+        &mut *roles.coordinator,
+        roles::GAME,
+        answer.server,
+        user.user,
+    );
+    ran?;
+    match failure.or(left.err()) {
         Some(error) => Err(error),
         None if failed.get() || server_failed.load(Ordering::Relaxed) => {
-            Err("a script raised an error".to_owned())
+            Err("a script raised an error, or the game server failed".to_owned())
         }
         None => Ok(()),
     }
+}
+
+/// Waits, once the client's connection has closed, until the coordinator has heard
+/// from the server that the user left, and then until that server, if it was asked
+/// to stop for it, has stopped.
+fn leave(
+    coordinator: &mut dyn Coordinator,
+    game: GameId,
+    server: ServerId,
+    user: UserId,
+) -> Result<(), String> {
+    for _ in 0..LEAVE_TURNS {
+        coordinator.poll();
+        let record = coordinator
+            .servers(game)
+            .into_iter()
+            .find(|record| record.server == server);
+        match record {
+            None => return Ok(()),
+            Some(record) if !record.players.contains(&user) && !record.closing => return Ok(()),
+            Some(_) => std::thread::sleep(LEAVE_TURN),
+        }
+    }
+    Err("the game server did not hear the player leave".to_owned())
 }
 
 /// Where a place opened from a file saves when no folder is given: the user's own
