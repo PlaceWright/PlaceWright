@@ -85,20 +85,16 @@ fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
     return out;
 }
 
-// Where the taps of a shadow lookup lie: evenly over a disc of radius 1, turned by
-// `turn`.
-fn disc_tap(index: i32, count: i32, turn: f32) -> vec2<f32> {
+// Where the taps of a shadow lookup lie: evenly over a disc of radius 1.
+fn disc_tap(index: i32, count: i32) -> vec2<f32> {
     let radius = sqrt((f32(index) + 0.5) / f32(count));
-    let angle = f32(index) * 2.39996323 + turn;
+    let angle = f32(index) * 2.39996323;
     return vec2<f32>(cos(angle), sin(angle)) * radius;
 }
 
 // How much of the light reaches a point: 1 in the open, 0 in shadow. `ahead` is how
-// far the point is from the eye along its look, and `pixel` where it is in the picture.
-//
-// A shadow's edge is as wide as the light's own width makes it: sharp where the thing
-// that casts it touches the ground, and wider the farther the shadow has fallen.
-fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32, pixel: vec2<f32>) -> f32 {
+// far the point is from the eye along its look.
+fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f32 {
     if globals.towards_light.w <= 0.0 || ahead >= globals.shadow_reach.z {
         return 1.0;
     }
@@ -117,41 +113,17 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32, pixel
     let at = globals.shadow_maps[index] * vec4<f32>(origin, 1.0);
     let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
     let depth = at.z - 0.00002;
-    // Each pixel turns its taps its own way, which trades bands for a fine grain.
-    let turn = 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
 
-    // How far towards the light, on average, what shades the point is. One unit of
-    // depth is the whole of what the map sees.
-    let studs_deep = texel * side + SHADOW_BEHIND;
-    let search = min(SHADOW_WIDEST * 0.5 / texel, 48.0);
-    var blocked = 0.0;
-    var blockers = 0.0;
-    for (var tap = 0; tap < 12; tap++) {
-        let off = disc_tap(tap, 12, turn) * search;
-        let cell = clamp(vec2<i32>(uv * side + off), vec2<i32>(0), vec2<i32>(i32(side) - 1));
-        let found = textureLoad(shadow_map, cell, index, 0);
-        if found < depth {
-            blocked += found;
-            blockers += 1.0;
-        }
-    }
-    // No tap finding one does not mean there is none: the taps are few and far apart,
-    // and a small shadow slips between them. Then the edge is at its sharpest.
-    var fallen = 0.0;
-    if blockers > 0.5 {
-        fallen = max(depth - blocked / blockers, 0.0) * studs_deep;
-    }
-    // The edge's width in studs, and so the taps' reach in texels: never less than
-    // enough to smooth the map's own steps.
-    let width = min(fallen * globals.shadow_reach.w, SHADOW_WIDEST);
-    let reach = max(width * 0.5 / texel, 1.25);
+    // The edge is the same width wherever the shadow falls, as Studio's is: the taps
+    // reach half of it, and never less than enough to smooth the map's own steps.
+    let reach = max(globals.shadow_reach.w * 0.5 / texel, 1.25);
 
     var share = 0.0;
-    for (var tap = 0; tap < 16; tap++) {
-        let off = disc_tap(tap, 16, turn) * reach;
+    for (var tap = 0; tap < SHADOW_TAPS; tap++) {
+        let off = disc_tap(tap, SHADOW_TAPS) * reach;
         share += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + off / side, index, depth);
     }
-    share /= 16.0;
+    share /= f32(SHADOW_TAPS);
     // Shadows fade out over the last tenth of their reach.
     let fade = clamp((ahead / globals.shadow_reach.z - 0.9) * 10.0, 0.0, 1.0);
     return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
@@ -161,8 +133,8 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32, pixel
 // dark and how blue Studio's shadows are.
 const SHADE_KEEPS: vec3<f32> = vec3<f32>(0.70, 0.76, 0.88);
 
-// The widest a shadow's edge gets, in studs.
-const SHADOW_WIDEST: f32 = 3.0;
+// How many taps a shadow lookup takes.
+const SHADOW_TAPS: i32 = 32;
 
 // A number from 0 to 1 for each corner of a grid of unit cells, the same on every
 // device.
@@ -260,7 +232,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
             flat_normal,
             max(dot(flat_normal, towards_light), 0.0),
             ahead,
-            in.clip.xy,
         );
         open = mix(SHADE_KEEPS, vec3<f32>(1.0), share);
     }

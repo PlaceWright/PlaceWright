@@ -15,8 +15,8 @@ use crate::{Frame, Image, Pointer, Presented, RenderError, Renderer, Sky};
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How many samples each pixel of the picture has, to smooth the edges of blocks.
 const SAMPLES: u32 = 4;
-/// How wide a shadow's edge is for each stud it has fallen, at a `ShadowSoftness` of 1.
-const SHADOW_EDGE_PER_SOFTNESS: f32 = 0.6;
+/// How many studs wide a shadow's edge is at a `ShadowSoftness` of 1.
+const SHADOW_EDGE_PER_SOFTNESS: f32 = 3.75;
 /// The side of each of the sun's shadow maps, in texels.
 const SHADOW_SIZE: u32 = 2048;
 /// The sky images now bound: their names, the bind group and the sky's light.
@@ -715,10 +715,7 @@ const SHARED_SOURCE: [&str; 2] = [
 
 /// The shader that draws blocks, with what it shares put first.
 fn block_source() -> String {
-    // How far towards the light a shadow map sees beyond the view, which the shader
-    // needs to turn a map's depths into studs.
-    let behind = format!("const SHADOW_BEHIND: f32 = {:?};", shadow::BEHIND);
-    [SHARED_SOURCE[0], &behind, include_str!("block.wgsl")].join("\n")
+    [SHARED_SOURCE[0], include_str!("block.wgsl")].join("\n")
 }
 
 /// The shader that draws the sky, with what it shares put first.
@@ -863,7 +860,7 @@ fn globals(
     }
     let softness = frame.lighting.shadow_softness.clamp(0.0, 1.0);
     out.extend(maps.map(|map| map.far));
-    // How many studs wide a shadow's edge is for each stud the shadow has fallen.
+    // How many studs wide a shadow's edge is.
     out.push(SHADOW_EDGE_PER_SOFTNESS * softness);
     out.extend(maps.map(|map| map.texel));
     out.push(SHADOW_SIZE as f32);
