@@ -26,9 +26,9 @@ use placewright_store::SqliteUserRecords;
 use placewright_ticket::{Clock, TicketSigner};
 
 use crate::child::{self, ChildSetup};
-use crate::face::{Asked, Face};
 use crate::ports::{self, OnPort, PortPool, PortRange};
 use crate::stop::Stop;
+use placewright_server::face::{Asked, Face};
 
 /// The most players one server takes unless `--max-players` says otherwise.
 const MAX_PLAYERS: usize = 50;

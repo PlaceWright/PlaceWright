@@ -9,26 +9,38 @@
 //! which the coordinator hears whenever it is called.
 //!
 //! A player joining a coordinator elsewhere has only a client's roles: the
-//! coordinator's API over HTTPS, trusted by the game key, and QUIC to the game
-//! server it answers with.
+//! coordinator's API over HTTPS, trusted by the game key or a join code's
+//! fingerprint, and QUIC to the game server it answers with.
+//!
+//! A player taking in friends on the local network runs what the server
+//! executable's `run` command does, in its own process: a coordinator, its API over
+//! HTTPS and guest logins on a thread of their own, and each game server on a thread
+//! listening for QUIC on the network. It then joins that coordinator as any friend
+//! does.
 
-use std::path::Path;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use placewright_http::{CoordinatorUrl, GamePublicKey, HttpsClient, HttpsCoordinator};
-use placewright_quic::QuicConnector;
+use placewright_http::{
+    trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
+};
+use placewright_identity::GuestIdentity;
+use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
-    CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink, LocalIdentity,
-    Login, PlaceId, RunningServer, ServerAddress, ServerNotice, ServerSpec,
+    Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
+    LocalIdentity, Login, PlaceId, RunningServer, ServerAddress, ServerNotice, ServerSpec,
 };
 use placewright_script::{Outcome, OutputLevel};
-use placewright_store::SqliteDataStore;
+use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
-use placewright_transport::{Connector, LoopbackListener, LoopbackNetwork};
+use placewright_transport::{Connector, Listener, LoopbackNetwork};
 
+use crate::face::{Asked, Face};
 use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
 use crate::server::{Door, GameServer};
@@ -38,11 +50,27 @@ use crate::server::{Door, GameServer};
 pub const GAME: GameId = GameId(0);
 pub const PLACE: PlaceId = PlaceId(0);
 
+/// The most players one game server takes when friends join: a party on one
+/// network.
+pub const FRIENDS_TO_A_SERVER: usize = 8;
+
+/// How often the coordinator taking in friends looks at its servers when nobody
+/// asks anything.
+const POLL_EVERY: Duration = Duration::from_millis(20);
+
+/// Where a game server's place comes from.
+#[derive(Clone)]
+pub enum PlaceFrom {
+    /// A place file, read when the server starts.
+    File(String),
+    /// A baked place, read from the game's pack, and a name for it in messages.
+    Baked { name: String, bytes: Arc<Vec<u8>> },
+}
+
 /// What a game server is started with, besides its place.
 #[derive(Clone)]
 pub struct ServerSetup {
-    /// The place file.
-    pub place: String,
+    pub place: PlaceFrom,
     /// Scripts to run on the server once the place's own have started: each a name
     /// and its source.
     pub scripts: Vec<(String, String)>,
@@ -91,7 +119,7 @@ impl Roles {
                 Ok(Box::new(LocalServer {
                     thread: ServerThread::spawn(address, start)?,
                     failed: Arc::clone(&setup.failed),
-                }))
+                }) as Box<dyn RunningServer>)
             })
         };
         let signer = TicketSigner::generate(wall_clock())?;
@@ -112,13 +140,181 @@ impl Roles {
     /// the game key `key`, as the guest whose key is kept in the `save` folder (made
     /// there on the first run). The client reaches game servers over QUIC.
     pub fn joining(url: &str, key: Option<GamePublicKey>, save: &Path) -> Result<Roles, String> {
-        let client = HttpsClient::new(CoordinatorUrl::parse(url)?, key)?;
+        Roles::joining_pinned(CoordinatorUrl::parse(url)?, key.map(KeyPin::Key), save)
+    }
+
+    /// The roles of a client joining the coordinator a friend's join code names,
+    /// trusted only if its key has the code's fingerprint.
+    pub fn joining_code(code: &JoinCode, save: &Path) -> Result<Roles, String> {
+        Roles::joining_pinned(
+            code.url.clone(),
+            Some(KeyPin::Fingerprint(code.fingerprint)),
+            save,
+        )
+    }
+
+    fn joining_pinned(
+        url: CoordinatorUrl,
+        pin: Option<KeyPin>,
+        save: &Path,
+    ) -> Result<Roles, String> {
+        let client = HttpsClient::pinned(url, pin)?;
         let guest = placewright_store::guest_key(save)?;
         Ok(Roles {
             coordinator: Box::new(HttpsCoordinator::new(client, guest)?),
             connector: Box::new(QuicConnector::new()),
         })
     }
+
+    /// Takes in friends on the local network at `ip`, and the roles of this player
+    /// joining as one of them: a coordinator on a thread of its own, serving its API
+    /// over HTTPS on a port the system chooses, with a key kept in the `save` folder
+    /// (made there the first time), which friends trust by the join code's
+    /// fingerprint; guests' records in the save folder; and each game server on a
+    /// thread, listening for QUIC at `ip`. Everything stops when the [`Hosting`] is
+    /// dropped.
+    pub fn hosting(
+        setup: ServerSetup,
+        save: &Path,
+        ip: IpAddr,
+    ) -> Result<(Roles, Hosting), String> {
+        let (key, _) = GameKey::load_or_make(save)?;
+        let public = key.public().clone();
+        let (certificate, private) = key.certificate()?;
+        let tls = trust::server_config(vec![certificate], private)?;
+        let listener = TcpListener::bind(SocketAddr::new(ip, 0))
+            .map_err(|error| format!("cannot take in friends at {ip}: {error}"))?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| format!("cannot take in friends at {ip}: {error}"))?
+            .port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (ready, readied) = mpsc::channel();
+        let thread = {
+            let (save, stop) = (save.to_owned(), Arc::clone(&stop));
+            std::thread::Builder::new()
+                .name("coordinator".to_owned())
+                .spawn(move || {
+                    if let Err(error) = coordinate(setup, &save, ip, listener, tls, &stop, &ready) {
+                        // Before it was ready, the error is told there; after, here.
+                        if ready.send(Err(error.clone())).is_err() {
+                            eprintln!("error: the game for friends stopped: {error}");
+                        }
+                    }
+                })
+                .map_err(|error| format!("cannot start the coordinator's thread: {error}"))?
+        };
+        let hosting = Hosting {
+            code: JoinCode {
+                url: CoordinatorUrl {
+                    secure: true,
+                    host: ip.to_string(),
+                    port,
+                },
+                fingerprint: public.fingerprint(),
+            },
+            stop,
+            thread: Some(thread),
+        };
+        readied
+            .recv()
+            .map_err(|_| "the coordinator stopped as it started".to_owned())??;
+        let roles =
+            Roles::joining_pinned(hosting.code.url.clone(), Some(KeyPin::Key(public)), save)?;
+        Ok((roles, hosting))
+    }
+}
+
+/// The coordinator friends join, running on its own thread until it is dropped:
+/// then its servers stop, and every friend still in one is told the game has ended.
+pub struct Hosting {
+    /// What a friend joins with.
+    pub code: JoinCode,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Hosting {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The address of this machine on its local network: the one it would send from to
+/// reach beyond it. Nothing is sent. `None` if the machine is on no network.
+pub fn local_network_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)).ok()?;
+    // An address kept for documentation, never used: only the route to it is asked.
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+}
+
+/// The coordinator friends join, on the thread [`Roles::hosting`] starts: it says it
+/// is ready on `ready`, then answers the API's requests and looks at its servers
+/// until `stop` is set.
+fn coordinate(
+    setup: ServerSetup,
+    save: &Path,
+    ip: IpAddr,
+    listener: TcpListener,
+    tls: Arc<rustls::ServerConfig>,
+    stop: &AtomicBool,
+    ready: &mpsc::Sender<Result<(), String>>,
+) -> Result<(), String> {
+    let (tell, notices) = mpsc::channel();
+    let launcher = {
+        let save: PathBuf = save.to_owned();
+        InProcessLauncher::new(move |spec| {
+            let identity = ServerIdentity::generate()?;
+            let at = SocketAddr::new(ip, 0).to_string();
+            let listener = QuicListener::bind(&at, &identity, QuicConfig::default())
+                .map_err(|error| format!("cannot listen at {at}: {error}"))?;
+            let address = ServerAddress(listener.address_for(&ip.to_string()));
+            let start = {
+                let (spec, setup, save, tell) =
+                    (spec.clone(), setup.clone(), save.clone(), tell.clone());
+                move || start_server(&spec, &setup, listener, &save, tell)
+            };
+            Ok(Box::new(LocalServer {
+                thread: ServerThread::spawn(address, start)?,
+                failed: Arc::clone(&setup.failed),
+            }))
+        })
+    };
+    let signer = TicketSigner::generate(wall_clock())?;
+    let mut coordinator = InProcessCoordinator::new(Box::new(signer));
+    coordinator.add_launcher(Box::new(launcher));
+    coordinator.add_place(GAME, PLACE, FRIENDS_TO_A_SERVER);
+    let mut coordinator = Hearing::new(Box::new(coordinator), notices);
+    let records = SqliteUserRecords::open_in(save)?;
+    let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
+    let (ask, asks) = mpsc::channel();
+    let mut face = Face::start(listener, Some(tls), ask, None)?;
+    let _ = ready.send(Ok(()));
+    while !stop.load(Ordering::Relaxed) {
+        match asks.recv_timeout(POLL_EVERY) {
+            Ok(Asked::Client(request, answer)) => {
+                let bytes =
+                    placewright_login::wire::serve(&mut identity, &mut coordinator, &request);
+                let _ = answer.send(bytes);
+            }
+            Ok(Asked::Servers(answer)) => {
+                coordinator.poll();
+                let _ = answer.send(coordinator.servers(GAME));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        coordinator.poll();
+    }
+    // No more requests; then every server is stopped, telling its players why.
+    face.stop();
+    drop(coordinator);
+    Ok(())
 }
 
 /// What the launcher holds of a game server: its thread. A server that fails marks
@@ -165,7 +361,7 @@ pub fn output(failed: impl Fn() + 'static) -> impl Fn(OutputLevel, &str) + 'stat
 fn start_server(
     spec: &ServerSpec,
     setup: &ServerSetup,
-    listener: LoopbackListener,
+    listener: impl Listener + 'static,
     save: &Path,
     tell: mpsc::Sender<ServerNotice>,
 ) -> Result<Served, String> {
@@ -175,11 +371,19 @@ fn start_server(
             spec.place, spec.game
         ));
     }
-    let path = &setup.place;
-    let bytes = std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
     let classes = Rc::new(placewright_classdata::class_db());
-    let model = placewright_place::load(&bytes, &classes)
-        .map_err(|error| format!("cannot load `{path}`: {error}"))?;
+    let model = match &setup.place {
+        PlaceFrom::File(path) => {
+            let bytes =
+                std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
+            placewright_place::load(&bytes, &classes)
+                .map_err(|error| format!("cannot load `{path}`: {error}"))?
+        }
+        PlaceFrom::Baked { name, bytes } => {
+            placewright_assets::content::read_place(bytes, &classes)
+                .map_err(|error| format!("{name}: {error}"))?
+        }
+    };
     let data = SqliteDataStore::open_in(save).map_err(|error| error.to_string())?;
     let gate = TicketGate::new(
         &spec.ticket_key,

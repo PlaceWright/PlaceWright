@@ -1,10 +1,13 @@
-//! Where the client's content comes from: the game's client pack, read through the
-//! loader from disk, over HTTP, or, given none, the engine's own pack made in memory.
+//! Where the game's content comes from: the game's pack, read through the loader
+//! from disk, over HTTP, or, given none, the engine's own pack made in memory; and
+//! where a packaged game finds its pack.
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use placewright_assets::{FileFetch, BUNDLE_EXTENSION};
 use placewright_core::DataModel;
-use placewright_pack::{Loader, Side};
+use placewright_pack::{Fetch, Loader, Location, Side};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::BUILD_ID;
 use placewright_scene::images::ImageFeed;
@@ -16,16 +19,134 @@ pub const START_WAIT: Duration = Duration::from_secs(10);
 /// How long it waits between two polls meanwhile.
 const START_TURN: Duration = Duration::from_millis(2);
 
-/// A loader over the pack at an address (a folder, a `.pwpack` file or an `http://`
-/// URL), or over the engine's own pack if there is none.
-pub fn open(address: Option<&str>) -> Result<Loader, String> {
-    match address {
-        Some(address) => {
-            let (fetch, location) = placewright_assets::open(address)?;
-            Ok(Loader::new(fetch, location)
-                .expect_build(BUILD_ID)
-                .expect_side(Side::Client))
+/// How long the player waits for the game's start place from its pack.
+const PLACE_WAIT: Duration = Duration::from_secs(60);
+
+/// The reference of the place a packaged game starts in: the packager makes it
+/// stand for the start place's baked place.
+pub const START_PLACE: &str = placewright_assets::content::START_PLACE;
+
+/// The place a packaged game starts in, as its pack holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartPlace {
+    /// The baked place, which `placewright_assets::content::read_place` reads.
+    pub bytes: Vec<u8>,
+    /// The game's name, if the pack's index gives one.
+    pub game: Option<String>,
+}
+
+/// Where the game's pack is, in the order it is looked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// Named on the command line with `--pack`: a folder, a `.pwpack` file or an
+    /// `http://` URL of either.
+    Given(String),
+    /// Attached to this executable.
+    Attached(PathBuf),
+    /// Beside this executable, under its name: `MyGame.pwpack` for `MyGame.exe`.
+    Beside(PathBuf),
+}
+
+impl Found {
+    /// The game's name, which its saves are kept under: the executable's, or, for a
+    /// pack given by name, the pack's.
+    pub fn game_name(&self) -> String {
+        let path = match self {
+            Found::Given(address) => Path::new(address.trim_end_matches(['/', '\\'])),
+            Found::Attached(program) => program.as_path(),
+            Found::Beside(pack) => pack.as_path(),
+        };
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        if name.is_empty() {
+            "game".to_owned()
+        } else {
+            name.into_owned()
         }
+    }
+
+    /// The fetch and the location to read the pack through.
+    fn fetch(&self) -> Result<(Box<dyn Fetch>, Location), String> {
+        match self {
+            Found::Given(address) => placewright_assets::open(address),
+            Found::Attached(program) => Ok((
+                Box::new(FileFetch::attached(program)?),
+                Location::Bundle(program.display().to_string()),
+            )),
+            Found::Beside(pack) => Ok((
+                Box::new(FileFetch::new()),
+                Location::Bundle(pack.display().to_string()),
+            )),
+        }
+    }
+
+    /// A loader over the pack, for one side.
+    pub fn loader(&self, side: Side) -> Result<Loader, String> {
+        let (fetch, location) = self.fetch()?;
+        Ok(Loader::new(fetch, location)
+            .expect_build(BUILD_ID)
+            .expect_side(side))
+    }
+}
+
+/// Finds the game's pack: the one `given` names, else one attached to the executable
+/// `program`, else one beside it under its name. `None` if there is none.
+pub fn find(given: Option<&str>, program: &Path) -> Option<Found> {
+    if let Some(given) = given {
+        return Some(Found::Given(given.to_owned()));
+    }
+    if FileFetch::attached(program).is_ok() {
+        return Some(Found::Attached(program.to_owned()));
+    }
+    let beside = program.with_extension(BUNDLE_EXTENSION);
+    beside.is_file().then_some(Found::Beside(beside))
+}
+
+/// The words a player is shown when the game's pack is not there.
+pub fn missing(program: &Path) -> String {
+    let name = program
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let pack = program
+        .with_extension(BUNDLE_EXTENSION)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    format!(
+        "The game's files are missing: `{pack}` should be in the same folder as `{name}`. \
+         Unpack the whole game again, keeping its files together."
+    )
+}
+
+/// The place the game starts in, from its pack, with the game's name. Waits for it,
+/// at most [`PLACE_WAIT`].
+pub fn start_place(found: &Found) -> Result<StartPlace, String> {
+    let mut loader = found.loader(Side::Server)?;
+    loader.request(START_PLACE);
+    let started = Instant::now();
+    while started.elapsed() < PLACE_WAIT {
+        if let Some(loaded) = loader.poll(started.elapsed().as_secs_f64()).pop() {
+            let bytes = loaded
+                .result
+                .map_err(|error| format!("cannot read the game's start place: {error}"))?;
+            let game = loader.index().and_then(|index| index.game.clone());
+            return Ok(StartPlace { bytes, game });
+        }
+        if let Some(error) = loader.failure() {
+            return Err(format!("cannot read the game's files: {error}"));
+        }
+        std::thread::sleep(START_TURN);
+    }
+    Err("the game's start place did not load in time".to_owned())
+}
+
+/// A loader over the game's client content: the pack found, or, if there is none,
+/// the engine's own pack.
+pub fn open(found: Option<&Found>) -> Result<Loader, String> {
+    match found {
+        Some(found) => found.loader(Side::Client),
         None => placewright_assets::built_in(BUILD_ID, Side::Client),
     }
 }

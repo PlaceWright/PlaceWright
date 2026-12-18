@@ -33,6 +33,21 @@ pub fn place_id(place: u64) -> String {
     format!("placewright://places/{place}")
 }
 
+/// The reference a pack's start place is read under, whatever its id: an alias of
+/// [`place_id`] of the place players start in.
+pub const START_PLACE: &str = "placewright://places/start";
+
+/// The reference the start place's view is read under: an alias of its
+/// [`place_view_id`].
+pub const START_VIEW: &str = "placewright://places/start/view";
+
+/// Makes `place` the start place: [`START_PLACE`] and [`START_VIEW`] stand for its
+/// baked place and its view. Add both first.
+pub fn set_start(pack: &mut PackBuilder, place: u64) {
+    pack.alias(START_PLACE, &place_id(place));
+    pack.alias(START_VIEW, &place_view_id(place));
+}
+
 /// The content id of a place as a client is first told of it.
 pub fn place_view_id(place: u64) -> String {
     format!("placewright://places/{place}/view")

@@ -8,6 +8,8 @@
 //!   public half; the coordinator makes its HTTPS certificate from the private half
 //!   at startup. A client trusts the coordinator whose certificate holds the game's
 //!   public key and whose handshake that key signed ([`trust`]).
+//! - [`JoinCode`] is what a player hosting on the local network shows a friend: the
+//!   coordinator's address and its key's [fingerprint](KeyFingerprint).
 //! - [`api`] is the paths and what each carries: the login and join frames of
 //!   `placewright_login::wire`, and the coordinator's health as JSON.
 //! - [`HttpsCoordinator`] is a client's [`CoordinatorLink`](placewright_roles::CoordinatorLink)
@@ -18,7 +20,9 @@
 pub mod api;
 mod client;
 mod game_key;
+mod join_code;
 pub mod trust;
 
 pub use client::{CoordinatorUrl, HttpsClient, HttpsCoordinator, ANSWER_TIMEOUT, CONNECT_TIMEOUT};
 pub use game_key::{GameKey, GamePublicKey, PRIVATE_FILE, PUBLIC_FILE};
+pub use join_code::{JoinCode, KeyFingerprint, KeyPin, FINGERPRINT_LEN};

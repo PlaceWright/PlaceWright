@@ -70,6 +70,9 @@ pub fn build(
         places.push(report);
     }
 
+    content::set_start(&mut builder, project.start_place().id);
+    builder.set_game(&project.name);
+
     say("making the client's and the server's packs");
     let game = builder
         .build(build_id, Sides::BOTH)
@@ -144,9 +147,11 @@ pub fn compile_scripts(model: &mut DataModel) -> Result<usize, String> {
     Ok(compiled)
 }
 
-/// Writes the packs the project's outputs need under `out`, each as a folder:
-/// `pack` for single player, `client-pack` for the client and the browser, and
-/// `server-pack` for the server. Returns each folder written with its pack.
+/// Writes the packs the project's outputs need under `out`: for single player
+/// `<game name>.pwpack`, one file, which the runtime renamed to the game's name finds
+/// beside itself; for the client and the browser the folder `client-pack`, and for
+/// the server the folder `server-pack`, which a host serves piece by piece. Returns
+/// each file or folder written with its pack.
 pub fn write<'a>(
     project: &Project,
     built: &'a Built,
@@ -154,8 +159,16 @@ pub fn write<'a>(
 ) -> Result<Vec<(PathBuf, &'a Pack)>, String> {
     let outputs = project.outputs;
     let mut written = Vec::new();
+    if outputs.standalone {
+        let file = out.join(format!(
+            "{}.{}",
+            project.name,
+            placewright_assets::BUNDLE_EXTENSION
+        ));
+        placewright_assets::write_bundle(&built.game, &file)?;
+        written.push((file, &built.game));
+    }
     for (wanted, name, pack) in [
-        (outputs.standalone, "pack", &built.game),
         (
             outputs.client || outputs.browser,
             "client-pack",

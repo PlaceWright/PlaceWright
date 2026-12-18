@@ -12,9 +12,10 @@ A pack is what a game carries besides the engine: its images, rig, clips and pla
 4. [Kinds and sides](#kinds-and-sides)
 5. [The loader](#the-loader)
 6. [What reaches the client through it](#what-reaches-the-client-through-it)
-7. [Making a pack](#making-a-pack)
-8. [The browser client's part](#the-browser-clients-part)
-9. [Where M8 picks up](#where-m8-picks-up)
+7. [How a packaged game finds its pack](#how-a-packaged-game-finds-its-pack)
+8. [Making a pack](#making-a-pack)
+9. [The browser client's part](#the-browser-clients-part)
+10. [Where M8 picks up](#where-m8-picks-up)
 
 ## Layout
 
@@ -36,7 +37,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | The build id tied in | The index names its build; a loader told its own build refuses another |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
 | Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text is raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
-| Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it |
+| Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
 | Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
 
 Separate files were chosen over ranges into one file because a file per piece needs nothing of the host, caches by URL in browsers and CDNs, and maps directly to content addressing. Range requests are less reliably cached and some static hosts mishandle them. The loader still reads ranges, for the bundle; a host that ignores `Range` and sends the whole file still works, at the cost of the download.
@@ -51,12 +52,14 @@ Text, one record a line, written in a fixed order so that one pack always writes
 placewright-pack 1
 build dev-0.0.0-wire1
 sides client server
+game <name>
 piece <hash> <stored size> <encoding> <size> [at <offset>]
 asset <kind> <hash> <content id>
 alias <content id> <reference>
 end <hash>
 ```
 
+- `game`: the game's name, as its project file gives it. Only a pack the [packager](packager.md) made has one; a packaged game keeps its saves and titles its window by it. **Proposed.**
 - `piece`: a piece's hash, how many bytes are stored, `none` or `deflate`, and how many bytes it holds decoded. `at` is its offset in a bundle; a folder has none. Pieces are sorted by hash.
 - `asset`: a content id, such as `placewright://sky/side`, its [kind](#kinds-and-sides) and its piece. Two assets with the same bytes share one piece. Sorted by id.
 - `alias`: a reference a place uses that stands for an asset, such as `rbxassetid://6444884337` for `placewright://sky/side`. A loader asked for either gets the asset. Sorted by reference.
@@ -72,7 +75,14 @@ Text matches the rig and clip formats: written by hand in a test, readable in a 
 trailer = "PWPACK" | version u16 | index offset u64 | index length u64 | pack length u64
 ```
 
-Little-endian, offsets from the bundle's first byte. A reader fetches the last 32 bytes, then the index, then each piece by its `at`. The trailer is last so that a bundle appended to an executable still works: `placewright_assets::FileFetch::attached(path)` reads the trailer at the end of the file and counts every span from `file length - pack length`. Attaching the pack to the exe is M8's; reading one attached is built and tested.
+Little-endian, offsets from the bundle's first byte. A reader fetches the last 32 bytes, then the index, then each piece by its `at`. The trailer is last so that a bundle appended to an executable still works: `placewright_assets::FileFetch::attached(path)` finds where the pack ends, reads the trailer there and counts every span from `end - pack length`; the loader's request for the last 32 bytes is answered with the pack's, not the file's.
+
+Where the pack ends, `placewright_pack::bundle::attached_end` reads from the file's first 4 KB:
+
+- **A Windows exe signed after the pack is attached.** Signing appends a certificate table after everything in the file, so the pack is no longer last. The PE optional header's fifth data directory, the security directory, holds the table's file offset and size; with a size above 0, the pack ends at that offset. Signing starts the table on an 8-byte boundary, so up to 7 zero bytes may sit between the trailer and the table: `bundle::find_trailer` looks for the trailer at each. A test builds an exe-shaped file with a pack, 0, 3 or 7 bytes of padding and a fake certificate table, and reads every asset back.
+- **Anything else**, an unsigned exe and a Linux (ELF) program among them: ELF has no signature table appended to the file, so the pack ends the file.
+
+The packager attaches the pack, and a developer who wants their own name on the file signs the exe after that. **Proposed:** the reader's 4 KB of headers and its 7 bytes of padding.
 
 ## Kinds and sides
 
@@ -168,7 +178,23 @@ What stays compiled in, and why:
 - **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression; once the packager attaches a pack to the exe (M8), the player can stop linking it.
 - **The pointer images**: the window system needs them before anything is loaded, and they are the engine's own interface, not a game's content.
 
-The player's `--pack <folder | file.pwpack | http://...>` reads a client pack; without it, it reads the engine's own, made in memory, which is what single player does until M8. At startup it waits, at most `START_WAIT` (10 s), for the default clips and for the images its first picture names, as a loading screen would; everything later streams in.
+The player's `--pack <folder | file.pwpack | http://...>` reads a pack; a packaged game finds its own, [as below](#how-a-packaged-game-finds-its-pack); without one, it reads the engine's own, made in memory. At startup it waits, at most `START_WAIT` (10 s), for the default clips and for the images its first picture names, as a loading screen would; everything later streams in.
+
+## How a packaged game finds its pack
+
+The single-player game is the prebuilt player renamed to the game's name. Started with no place file and no `--join`, it looks, in order, for:
+
+1. the pack `--pack` names;
+2. a pack attached to its own executable ([the bundle](#the-bundle));
+3. a pack beside its executable under its name: `MyGame.pwpack` beside `MyGame.exe`, `MyGame.pwpack` beside `MyGame` on Linux.
+
+With none it fails with words for the player, "The game's files are missing: `MyGame.pwpack` should be in the same folder as `MyGame.exe`. Unpack the whole game again, keeping its files together.", on standard error and, when it was started with no arguments at all, as one would from its icon, in a Windows message box. A place file given on the command line is played as before, and the pack is then only `--pack`. Joining, the player still looks, for its client content. `crates/player/src/pack.rs` holds the order, `pack::find`.
+
+From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go in a folder named for the game in the user's application data, `%APPDATA%\MyGame` on Windows, and its window is titled with the name: the index's `game`, else the executable's name.
+
+**The start place.** `pack::start_place` asks for `placewright://places/start` (`content::START_PLACE`), which the packager makes stand for the start place's [baked place](packager.md#baking), and the game server reads it with `placewright_assets::content::read_place` in `start_server` in `crates/player/src/roles.rs`, given as `PlaceFrom::Baked`. A test has the packager build the Baseplate from a project file and checks that `placewright-player --pack <it>` plays it as the place file plays: the same tree on the server and the same scene told to the client.
+
+**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; the words and the message box; the save folder and title named for the game, else for the executable; `placewright://places/start` for the start place.
 
 ## Making a pack
 
@@ -209,9 +235,9 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 ## Where M8 picks up
 
-[The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, maps the defaults a place names by `alias`, and cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`. Still to come:
+[The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, and cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`. Still to come:
 
 - Content from the place beyond the defaults: each asset fetched and baked to an engine format, in place of the fixed list in `content::engine`.
-- A server that reads its server pack's `place`, and a player that reads a pack's place in single player.
-- Attaching the bundle to the prebuilt player, read with `FileFetch::attached`, and dropping the drawing code from the player.
+- A server executable that reads its server pack's `place`.
+- Writing the runtime beside the pack, or the pack attached to it, which the player [finds](#how-a-packaged-game-finds-its-pack), and dropping the drawing code from the player.
 - Stamping the build id the packs carry, as it stamps every output.

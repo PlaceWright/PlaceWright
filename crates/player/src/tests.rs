@@ -22,9 +22,11 @@ use crate::client::Client;
 use crate::pace::Pace;
 use crate::server::{Door, GameServer};
 
+mod friends;
 mod join;
 mod network;
 mod others;
+mod packaged;
 
 type Output = Rc<RefCell<Vec<(OutputLevel, String)>>>;
 

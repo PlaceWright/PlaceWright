@@ -14,6 +14,7 @@ use crate::{piece_path, INDEX_PATH};
 pub struct PackBuilder {
     assets: BTreeMap<String, (Kind, Vec<u8>)>,
     aliases: BTreeMap<String, String>,
+    game: Option<String>,
 }
 
 /// Why a pack cannot be made.
@@ -55,6 +56,11 @@ impl PackBuilder {
         self.assets.insert(id.to_owned(), (kind, bytes));
     }
 
+    /// Names the game the pack is for. The name must be one line.
+    pub fn set_game(&mut self, name: &str) {
+        self.game = Some(name.to_owned());
+    }
+
     /// Has `reference` stand for the asset `id`.
     pub fn alias(&mut self, reference: &str, id: &str) {
         self.aliases.insert(reference.to_owned(), id.to_owned());
@@ -66,6 +72,9 @@ impl PackBuilder {
         let mut pieces = BTreeMap::new();
         let mut stored = BTreeMap::new();
         let mut assets = BTreeMap::new();
+        if let Some(game) = self.game.as_ref().filter(|game| !writable(game)) {
+            return Err(WriteError::Id(game.clone()));
+        }
         for (id, (kind, bytes)) in &self.assets {
             if !writable(id) {
                 return Err(WriteError::Id(id.clone()));
@@ -117,6 +126,7 @@ impl PackBuilder {
             index: Index {
                 build: build.to_owned(),
                 sides,
+                game: self.game.clone(),
                 pieces,
                 assets,
                 aliases,

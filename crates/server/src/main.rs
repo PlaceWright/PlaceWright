@@ -10,7 +10,6 @@
 
 mod child;
 mod control;
-mod face;
 mod place;
 mod ports;
 mod run;

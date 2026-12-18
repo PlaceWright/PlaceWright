@@ -468,3 +468,18 @@ fn a_host_that_sends_the_whole_file_for_a_span_still_works() {
     assert!(loaded.iter().all(|loaded| loaded.result.is_ok()));
     assert_eq!(loaded.len(), pack.index.assets.len());
 }
+
+#[test]
+fn a_pack_made_for_a_game_names_it_in_its_index() {
+    assert_eq!(whole().index.game, None);
+    let mut named = builder();
+    named.set_game("Two Rooms");
+    let pack = named.build(BUILD, Sides::BOTH).unwrap();
+    let text = pack.index.write();
+    assert!(text.contains("\ngame Two Rooms\n"), "{text}");
+    let read = Index::parse(text.as_bytes()).unwrap();
+    assert_eq!(read.game.as_deref(), Some("Two Rooms"));
+    assert_eq!(read.subset(Side::Client).game.as_deref(), Some("Two Rooms"));
+    named.set_game("two\nlines");
+    assert!(named.build(BUILD, Sides::BOTH).is_err());
+}

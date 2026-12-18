@@ -54,7 +54,7 @@ Fields kept for a later version, accepted and not acted on: `game.icon`, `game.s
 | `Project::to_toml()` | The project as a project file; see above |
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
-| `build::write(project, built, out)` | Writes the packs the outputs need as folders under `out`: `pack` for single player, `client-pack` for the client and the browser, `server-pack` for the server |
+| `build::write(project, built, out)` | Writes the packs the outputs need under `out`: `<game name>.pwpack`, one [bundle](packs.md#the-bundle), for single player, which the runtime renamed to the game's name [finds beside it](packs.md#how-a-packaged-game-finds-its-pack); the folders `client-pack` for the client and the browser and `server-pack` for the server, which a host serves piece by piece |
 | `build::check(index)` | What is wrong with a pack: `Index::misplaced`, and any asset not under `placewright://`. Empty for every pack `build` makes |
 
 ## The commands
@@ -73,6 +73,8 @@ For each place, in the project's order:
 1. **Scripts to bytecode.** Each `Script`, `LocalScript` and `ModuleScript`'s source is compiled with `placewright_script::compile`, `mlua`'s Luau compiler at its defaults (the same options a script compiled at run time gets), and its `Source` is set to the bytecode as bytes. A script that does not compile stops the build, named by its full name with Luau's words. The runtime runs a `Source` held as bytes as bytecode and one held as text as source; tracebacks keep the script's name and lines.
 2. **The baked place:** the whole tree as its game server holds it, written by `placewright_replication::snapshot::write_whole` in the same frames as a [place view](packs.md#kinds-and-sides), but with every service, instance and property, server scripts and `ServerStorage` among them. `placewright_assets::content::read_place` reads it into a new tree as `placewright_place::load` reads a file. It is under `placewright://places/<id>`, kind `place`. The replication frames were chosen over the place file formats because `rbx_binary` reads a `Source` that is not UTF-8 as lossy text, which would break bytecode, and because the client already reads these frames.
 3. **The place view**, from the baked tree, so its client scripts are bytecode too: `placewright://places/<id>/view`, kind `place-view`.
+
+Then `placewright://places/start` and `placewright://places/start/view` are made to stand for the start place's two by `alias`, so a runtime reads the start place without knowing its id, and the index's `game` line is set to the game's name.
 
 A value the engine keeps undecoded crosses only if `placewright_classdata::wire` has a form for it; `AssetContentMap` (the Baseplate's `Terrain.VoxelGridAssetContentMap`) was added for the baked place. Any property that still cannot is listed in the report as not carried.
 
@@ -105,6 +107,7 @@ A test cuts both from a baked place and checks the server pack holds no `image` 
 ## Not built yet
 
 - **Slices 5 and 6, the outputs:** the folder with the runtime renamed and the pack beside it and its zip; the attached exe; the client, the server executables with their config file, and the browser's files; stamping the build id (until then the packs carry `BUILD_ID`); making the game key at the first build of a hosted output.
-- **The runtime reading a pack's place:** the server's `place` command and the player still take a place file. Each needs to read `placewright://places/<id>` from its pack with `read_place`, and to know the start place and player limits, which only the project file holds; the pack has no kind for them yet.
+- **The server executable reading a pack's place:** its `place` command still takes a place file; the windowed player plays a pack's start place. Player limits are in the project file alone; the pack does not carry them yet.
+- **The browser** reads `placewright://places/0/view`; it is to read `placewright://places/start/view`.
 - **Assets that are not defaults:** downloading with the developer's credentials, converting to engine formats, sounds, and the extras list.
 - **Slice 8**, the clean machine run.

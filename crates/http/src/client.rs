@@ -16,7 +16,7 @@ use placewright_roles::{CoordinatorLink, GameId, Joined, PlaceId, ServerId, User
 use rustls::pki_types::ServerName;
 
 use crate::api;
-use crate::{trust, GamePublicKey};
+use crate::{trust, GamePublicKey, KeyPin};
 
 /// How long a connect to the coordinator waits.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -101,7 +101,7 @@ impl CoordinatorUrl {
     }
 
     /// The `Host` header's value.
-    fn authority(&self) -> String {
+    pub(crate) fn authority(&self) -> String {
         if self.host.contains(':') {
             format!("[{}]:{}", self.host, self.port)
         } else {
@@ -131,8 +131,14 @@ impl HttpsClient {
     /// A client of the coordinator at `url`, which trusts the coordinator only if it
     /// holds the game key `key`. A plain `http://` address needs no key.
     pub fn new(url: CoordinatorUrl, key: Option<GamePublicKey>) -> Result<HttpsClient, String> {
-        let tls = match (url.secure, key) {
-            (true, Some(key)) => Some(trust::client_config(key)?),
+        HttpsClient::pinned(url, key.map(KeyPin::Key))
+    }
+
+    /// A client of the coordinator at `url`, which trusts the coordinator only if it
+    /// holds the key pinned: the game key, or the key a join code's fingerprint names.
+    pub fn pinned(url: CoordinatorUrl, pin: Option<KeyPin>) -> Result<HttpsClient, String> {
+        let tls = match (url.secure, pin) {
+            (true, Some(pin)) => Some(trust::pinned_client_config(pin)?),
             (true, None) => return Err("an https:// coordinator needs the game key".to_owned()),
             (false, _) => None,
         };

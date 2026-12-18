@@ -27,6 +27,19 @@ A joined client takes the images its picture names from a client [pack](../packs
 
 With neither, there is no game server: the client's tree holds only its own camera, so the page shows the empty scene, the background colour, and no client script starts. In every case a script compiled in, `GREETING`, prints from Luau and prints again after a `task.wait`, which shows the frames step the scheduler. The page keeps `window.placewright`: whether the client started, the frames drawn, when the module was ready, the client started and the first frame was drawn, `shown`, whether it has joined, the user it joined as, how many instances the server has told of, how many images have come and how many are awaited, any error, `leave()`, and for checks `characters()`, each player's name and where its character's root part is, and `camera()`, the camera's position, rotation and field of view. Setting its `snapshot` to `"wanted"` makes the next frame replace it with the canvas as a PNG data URL, since a WebGPU canvas can be read only in the task that drew it.
 
+## The loading screen
+
+The page covers the canvas with a loading screen until there is something to see, so a wait never looks like a fault. It shows the page's title, a bar and one line of words:
+
+| While | It says | The bar |
+|---|---|---|
+| The module is fetched | Downloading the game… | The share of the bytes that have come, where the host sends a length and no compression; otherwise only that work goes on |
+| The module is compiled and the client made | Starting… | Work goes on |
+| The coordinator is asked and the game server joined | Joining the game… | Work goes on |
+| The world and its images arrive | Loading the world… | The share of the images that have come |
+
+It fades away when the player is let in, instances have arrived and no image is awaited, or 15 seconds after the player is let in, so an image that never comes does not hold the game back. With only a pack named it goes when the static scene is whole, and with neither at the first frame. A fault turns the bar red and puts the fault's words in place of the line. `window.placewright.loaded` says it has gone. **Proposed:** the look and the words; the title is the page's until the packager gives a game its own name.
+
 ## The guest key
 
 `LocalKeyStore` (`crates/browser/src/storage.rs`) is the `KeyStore` over the origin's `localStorage`, in the item `placewright.guest-key`, which holds the native key file's `plain` form: `placewright guest key 1 plain`, a line end, the seed in 64 lower-case hexadecimal digits and a line end. `keep` writes only when no key is there, then reads back what is there, so a tab that kept one first wins. An item that is there but does not read is an error, left as it is, and the page says to clear the site's data to play as a new guest. A page with no storage it may use, such as one with storage turned off, plays as a guest who lasts as long as the page, and says so on the console.

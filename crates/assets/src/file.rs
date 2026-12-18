@@ -6,7 +6,7 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::mpsc::{channel, Sender};
 
-use placewright_pack::bundle::{Trailer, TRAILER_LEN};
+use placewright_pack::bundle::{self, TRAILER_LEN};
 use placewright_pack::{Answer, Fetch, FetchError, Reply, Span};
 
 /// A [`Fetch`] for files: a location is a path. Reads run in order on one thread,
@@ -21,22 +21,51 @@ impl FileFetch {
         FileFetch::with_base(0)
     }
 
-    /// Reads a pack attached to the end of a file, such as an executable: every span
-    /// is counted from where the pack starts. Fails if the file does not end with a
-    /// pack.
+    /// Reads a pack attached to a file, such as an executable: every span is counted
+    /// from where the pack starts, and the last bytes are the pack's own. The pack
+    /// ends the file, or, in a Windows program signed after it was attached, ends
+    /// where the program's headers say its signature starts. Fails if no pack is
+    /// there.
     pub fn attached(path: &Path) -> Result<FileFetch, String> {
+        let cannot = |error: String| format!("cannot read `{}`: {error}", path.display());
         let mut file = File::open(path)
             .map_err(|error| format!("cannot open `{}`: {error}", path.display()))?;
-        let len = file.metadata().map_err(|error| error.to_string())?.len();
-        let tail = read_span(&mut file, Span::Last { len: TRAILER_LEN })
-            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-        let trailer = Trailer::read(&tail)
-            .filter(|trailer| trailer.pack_len <= len)
+        let len = file
+            .metadata()
+            .map_err(|error| cannot(error.to_string()))?
+            .len();
+        let head = read_span(
+            &mut file,
+            Span::At {
+                start: 0,
+                len: bundle::HEAD_LEN.min(len),
+            },
+        )
+        .map_err(|error| cannot(error.to_string()))?;
+        let end = bundle::attached_end(&head, len);
+        let looked = (TRAILER_LEN + bundle::MOST_PADDING).min(end);
+        let tail = read_span(
+            &mut file,
+            Span::At {
+                start: end - looked,
+                len: looked,
+            },
+        )
+        .map_err(|error| cannot(error.to_string()))?;
+        let (trailer, padding) = bundle::find_trailer(&tail)
+            .filter(|(trailer, padding)| trailer.pack_len + padding <= end)
             .ok_or_else(|| format!("`{}` holds no pack", path.display()))?;
-        Ok(FileFetch::with_base(len - trailer.pack_len))
+        let end = end - padding;
+        Ok(FileFetch::window(end - trailer.pack_len, end))
     }
 
     fn with_base(base: u64) -> FileFetch {
+        FileFetch::window(base, u64::MAX)
+    }
+
+    /// Reads files with every span counted from `base`, and the last bytes taken as
+    /// those before `end`, or the file's own last bytes for `u64::MAX`.
+    fn window(base: u64, end: u64) -> FileFetch {
         let (asks, taken) = channel::<(String, Option<Span>, Reply)>();
         std::thread::Builder::new()
             .name("pack files".to_owned())
@@ -46,6 +75,10 @@ impl FileFetch {
                         Span::At { start, len } => Span::At {
                             start: start + base,
                             len,
+                        },
+                        Span::Last { len } if end != u64::MAX => Span::At {
+                            start: end.saturating_sub(len).max(base),
+                            len: len.min(end - base),
                         },
                         last => last,
                     });

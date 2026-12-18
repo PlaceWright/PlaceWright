@@ -154,6 +154,7 @@ Slices:
 6. **Client and server outputs.** The client exe with its pack; the server executables for Linux and Windows with the server pack and a config file; the browser client's files; the build id stamped on all of them. **Check:** the outputs connect to each other, and refuse those of another build.
 7. **Host and play output**, on the local network only. **Check:** a friend on the same network joins the single exe from another machine.
 8. **Clean machine run.** **Check:** the exit test below.
+- **Progress:** the runtime's half of slice 5 and slice 7 are built: the player started with no arguments plays the pack beside its exe or attached to it, found through the exe's headers when a signature follows it; and `--host` lets one player's exe take in friends on the local network, who join with a code that pins the host's key. A friend on a second machine has not been tried.
 - **Exit test:** criterion 1. From the saved Baseplate file and a project file, one command produces the single-player exe, the client output and the server output, with no compiler installed. The server pack holds no textures; the client pack holds no server scripts.
 
 ### M9: Developer wizard (M)

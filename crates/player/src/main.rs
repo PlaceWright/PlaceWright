@@ -1,5 +1,7 @@
 //! `placewright-player <place>`: open a place in a window.
 //! `placewright-player --join <coordinator>`: join a game served elsewhere.
+//! `placewright-player`: play the game whose pack is attached to it or beside it.
+//! `--host`: take in friends on the local network too.
 //!
 //! Wires the roles, joins the place through them and connects a client to the game
 //! server the coordinator answers with: one the launcher started on a thread of its
@@ -10,6 +12,7 @@
 
 mod fly_camera;
 mod input;
+mod notice;
 mod pack;
 mod replay;
 mod roles;
@@ -18,7 +21,7 @@ mod tests;
 
 // The game server and what both sides share, from the crate the server executable
 // is built from, under the names the rest of the player uses.
-use placewright_server::{hearing, host, pace, server};
+use placewright_server::{face, hearing, host, pace, server};
 // The client, which the browser client runs too.
 use placewright_client as client;
 
@@ -81,12 +84,25 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--save <folder>]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
+                          [--host [--host-address <ip>]]
        placewright-player --join <coordinator> --game-key <file or hex>
-                          [the options above but --server-script]
+                          [the options above but --server-script and --host]
+       placewright-player --join <join code> [the same options]
+       placewright-player [the options of a place, with no place]
 
-  <place>              a place file, .rbxl or .rbxlx, played alone
+  <place>              a place file, .rbxl or .rbxlx, played alone. Without one
+                       or --join, the game in this program's pack is played: the
+                       pack given with --pack, else the one attached to this
+                       program, else the one beside it under its name
+                       (MyGame.pwpack beside MyGame.exe)
+  --host               also take in friends on the local network: the game's
+                       join code is shown in the window's title and printed
+  --host-address <ip>  the address friends reach this machine at (default: its
+                       address on the local network)
   --join <coordinator> join the game a coordinator serves, such as
-                       https://127.0.0.1:50000, instead of opening a place file
+                       https://127.0.0.1:50000, or a friend's game by the join
+                       code the friend's game shows, such as
+                       192.168.1.20:51234/k3vq-9xme-2hdp-7wta
   --game-key <key>     the game key's public half, as hex or a file holding it,
                        which the coordinator must hold. Joining, the player logs
                        in as a guest whose key is kept in the save folder
@@ -108,9 +124,10 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        play this animation file, made in Studio, wherever the
                        client loads an animation with this id, such as
                        rbxassetid://1=walk.rbxm
-  --pack <pack>        read the game's images and animations from this client
-                       pack: a folder, a .pwpack file or an http:// URL of
-                       either. Without it the player makes the engine's own pack
+  --pack <pack>        read the game from this pack: a folder, a .pwpack file
+                       or an http:// URL of either. With a place file, only the
+                       images and animations are read from it; with neither,
+                       the player makes the engine's own pack
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
   mouse button and move the mouse to turn the camera; the wheel zooms.
@@ -119,8 +136,13 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   Shift to go faster. Hold the right mouse button and move the mouse to look round.";
 
 struct Options {
-    /// The place file played alone, or `None` when joining.
+    /// The place file played alone, or `None` when joining or playing the game in
+    /// the pack.
     place: Option<String>,
+    /// Whether friends on the local network are taken in too, and the address they
+    /// reach this machine at, if not the one found.
+    host: bool,
+    host_address: Option<std::net::IpAddr>,
     /// The coordinator to join.
     join: Option<String>,
     game_key: Option<String>,
@@ -142,6 +164,8 @@ struct Options {
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
+    let mut host = false;
+    let mut host_address = None;
     let mut join = None;
     let mut game_key = None;
     let mut frames = None;
@@ -174,6 +198,14 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 animations.push((id.to_owned(), file.to_owned()));
             }
             "--hidden" => hidden = true,
+            "--host" => host = true,
+            "--host-address" => {
+                let text = rest.next().ok_or("`--host-address` needs an IP address")?;
+                host_address =
+                    Some(text.parse().map_err(|_| {
+                        format!("`--host-address` needs an IP address, not `{text}`")
+                    })?);
+            }
             "--join" => join = Some(rest.next().ok_or("`--join` needs an address")?.clone()),
             "--game-key" => {
                 game_key = Some(rest.next().ok_or("`--game-key` needs a key")?.clone());
@@ -198,23 +230,28 @@ fn parse(args: &[String]) -> Result<Options, String> {
     if frames == Some(0) {
         return Err("`--frames` needs at least one frame".to_owned());
     }
+    if host_address.is_some() && !host {
+        return Err("`--host-address` goes with `--host`".to_owned());
+    }
     match (&place, &join) {
-        (None, None) => return Err("a place file is needed, or `--join`".to_owned()),
         (Some(_), Some(_)) => {
             return Err("give a place file to play alone or `--join`, not both".to_owned())
         }
-        (Some(_), None) if game_key.is_some() => {
-            return Err("`--game-key` goes with `--join`".to_owned())
-        }
+        (_, None) if game_key.is_some() => return Err("`--game-key` goes with `--join`".to_owned()),
         (None, Some(_)) if !server_scripts.is_empty() => {
             return Err(
                 "`--server-script` needs a place file: a server elsewhere runs its own".to_owned(),
             )
         }
+        (None, Some(_)) if host => {
+            return Err("`--host` plays this game and takes in friends, not `--join`".to_owned())
+        }
         _ => {}
     }
     Ok(Options {
         place,
+        host,
+        host_address,
         join,
         game_key,
         scripts,
@@ -279,6 +316,8 @@ struct Player {
     frames_left: Option<u64>,
     screenshot: Option<String>,
     failure: Option<String>,
+    /// The window's title.
+    title: String,
 }
 
 impl Player {
@@ -500,7 +539,7 @@ impl ApplicationHandler for Player {
             return;
         }
         let attributes = Window::default_attributes()
-            .with_title("PlaceWright")
+            .with_title(self.title.clone())
             .with_inner_size(LogicalSize::new(1280.0, 720.0))
             .with_visible(!self.hidden);
         let made = event_loop
@@ -700,6 +739,17 @@ fn run(options: &Options) -> Result<(), String> {
             .map_err(|error| format!("cannot read `{path}`: {error}"))?;
         sources.push((path, source));
     }
+    // A game with no place file and no coordinator to join is the one in this
+    // program's pack; one joining may still find its client pack there.
+    let program = std::env::current_exe()
+        .map_err(|error| format!("cannot find this program's own file: {error}"))?;
+    let found = match &options.place {
+        Some(_) => options.pack.clone().map(pack::Found::Given),
+        None => pack::find(options.pack.as_deref(), &program),
+    };
+    if options.place.is_none() && options.join.is_none() && found.is_none() {
+        return Err(pack::missing(&program));
+    }
     let mut clips = Vec::new();
     for (id, path) in &options.animations {
         let bytes =
@@ -737,35 +787,94 @@ fn run(options: &Options) -> Result<(), String> {
     // The roles are wired here and nowhere else. The game starts the same way in
     // every wiring: log in, ask the coordinator to join, connect to the server.
     let server_failed = Arc::new(AtomicBool::new(false));
-    let mut roles = match (&options.place, &options.join) {
-        (Some(place), _) => {
+    // A packaged game played here starts in its pack's start place, and keeps its
+    // saves under its own name: the one its pack gives, else the executable's.
+    let mut start = match (&options.place, &options.join, &found) {
+        (None, None, Some(found)) => Some(pack::start_place(found)?),
+        _ => None,
+    };
+    let game_name = match &options.place {
+        Some(_) => None,
+        None => start
+            .as_ref()
+            .and_then(|start| start.game.clone())
+            .or_else(|| found.as_ref().map(pack::Found::game_name)),
+    };
+    let mut title = game_name
+        .clone()
+        .unwrap_or_else(|| "PlaceWright".to_owned());
+    let mut hosting = None;
+    let mut roles = match &options.join {
+        None => {
+            let (place, save) = match (&options.place, &found) {
+                (Some(place), _) => (roles::PlaceFrom::File(place.clone()), save_folder(place)),
+                (None, Some(_)) => {
+                    let name = game_name.clone().unwrap_or_default();
+                    let bytes = start.take().map(|start| start.bytes).unwrap_or_default();
+                    (
+                        roles::PlaceFrom::Baked {
+                            name: name.clone(),
+                            bytes: Arc::new(bytes),
+                        },
+                        game_save_folder(&name),
+                    )
+                }
+                (None, None) => return Err(pack::missing(&program)),
+            };
             let save = match &options.save {
                 Some(folder) => PathBuf::from(folder),
-                None => save_folder(place)?,
+                None => save?,
             };
-            Roles::single_player(
-                ServerSetup {
-                    place: place.clone(),
-                    scripts: server_scripts,
-                    failed: Arc::clone(&server_failed),
-                },
-                &save,
-            )?
+            let setup = ServerSetup {
+                place,
+                scripts: server_scripts,
+                failed: Arc::clone(&server_failed),
+            };
+            if options.host {
+                let ip = options
+                    .host_address
+                    .or_else(roles::local_network_address)
+                    .ok_or(
+                        "this machine is on no local network, so friends cannot reach it: \
+                         connect it to one, or give `--host-address`",
+                    )?;
+                let (roles, host) = Roles::hosting(setup, &save, ip)?;
+                // The one line on standard output about it, and the title, show the
+                // code friends join with.
+                println!("join code {}", host.code);
+                eprintln!(
+                    "placewright-player: friends on this network join with the code {}",
+                    host.code
+                );
+                title = format!("{title} - friends join with {}", host.code);
+                hosting = Some(host);
+                roles
+            } else {
+                Roles::single_player(setup, &save)?
+            }
         }
-        (None, Some(coordinator)) => {
-            let key = options
-                .game_key
-                .as_deref()
-                .map(GamePublicKey::from_argument)
-                .transpose()?;
+        Some(coordinator) => {
             // The guest's key is kept in the save folder.
-            let save = match &options.save {
-                Some(folder) => PathBuf::from(folder),
-                None => joined_save_folder(coordinator)?,
+            let save = match (&options.save, &game_name) {
+                (Some(folder), _) => PathBuf::from(folder),
+                (None, Some(name)) => game_save_folder(name)?,
+                (None, None) => joined_save_folder(coordinator)?,
             };
-            Roles::joining(coordinator, key, &save)?
+            let code = (!coordinator.contains("://") && options.game_key.is_none())
+                .then(|| placewright_http::JoinCode::parse(coordinator))
+                .transpose()?;
+            match code {
+                Some(code) => Roles::joining_code(&code, &save)?,
+                None => {
+                    let key = options
+                        .game_key
+                        .as_deref()
+                        .map(GamePublicKey::from_argument)
+                        .transpose()?;
+                    Roles::joining(coordinator, key, &save)?
+                }
+            }
         }
-        (None, None) => return Err("a place file is needed, or `--join`".to_owned()),
     };
     roles.coordinator.ask_join(roles::GAME, roles::PLACE);
     let asked = Instant::now();
@@ -810,7 +919,7 @@ fn run(options: &Options) -> Result<(), String> {
     }
     // The game's content: the default clips before any script asks for one, and the
     // images the first picture names before it is drawn.
-    let mut loader = pack::open(options.pack.as_deref())?;
+    let mut loader = pack::open(found.as_ref())?;
     let pack_clips = pack::clips(&mut loader, started)?;
     let mut images = ImageFeed::new(loader);
     pack::first_images(&mut images, &client.runtime.model().borrow(), started);
@@ -858,6 +967,7 @@ fn run(options: &Options) -> Result<(), String> {
         frames_left: options.frames,
         screenshot: options.screenshot.clone(),
         failure: None,
+        title,
     };
     let ran = event_loop
         .run_app(&mut player)
@@ -873,6 +983,8 @@ fn run(options: &Options) -> Result<(), String> {
         answer.server,
         user.user,
     );
+    // Then the friends' game stops, and each friend still in it is told why.
+    drop(hosting);
     ran?;
     match failure.or(left.err()) {
         Some(error) => Err(error),
@@ -923,6 +1035,13 @@ fn joined_save_folder(coordinator: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }
 
+/// Where a packaged game saves when no folder is given: the user's own application
+/// data, in a folder named for the game.
+fn game_save_folder(name: &str) -> Result<PathBuf, String> {
+    placewright_store::save_folder(name)
+        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
+}
+
 /// Where a place opened from a file saves when no folder is given: the user's own
 /// application data, in `PlaceWright`, in a folder named for the place file.
 fn save_folder(place: &str) -> Result<PathBuf, String> {
@@ -948,6 +1067,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("placewright-player: {error}");
+            // A game started with no arguments was opened by a player, who may see no
+            // console: the words are shown in a box as well.
+            if args.is_empty() {
+                notice::show(&error);
+            }
             ExitCode::FAILURE
         }
     }

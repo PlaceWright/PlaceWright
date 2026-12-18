@@ -212,6 +212,67 @@ fn a_pack_attached_to_the_end_of_an_executable_is_found_and_read() {
     assert!(FileFetch::attached(&plain).is_err());
 }
 
+/// A 64-bit Windows program's headers, as far as an attached pack's reader looks,
+/// with its security directory pointing at a certificate table at `table` of `len`
+/// bytes.
+fn program_head(table: u32, len: u32) -> Vec<u8> {
+    let mut head = vec![0u8; 0x400];
+    head[..2].copy_from_slice(b"MZ");
+    head[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    head[0x80..0x84].copy_from_slice(b"PE\0\0");
+    let optional = 0x80 + 24;
+    head[optional..optional + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+    head[optional + 108..optional + 112].copy_from_slice(&16u32.to_le_bytes());
+    let security = optional + 112 + 4 * 8;
+    head[security..security + 4].copy_from_slice(&table.to_le_bytes());
+    head[security + 4..security + 8].copy_from_slice(&len.to_le_bytes());
+    head
+}
+
+#[test]
+fn a_pack_attached_to_a_program_signed_afterwards_is_found_through_its_headers() {
+    let pack = pack();
+    let folder = scratch("signed");
+    let ids = every_id(&pack);
+    // Each amount of padding signing may add before its table, 8-byte aligned.
+    for padding in [0usize, 3, 7] {
+        let mut body = b"pretend this is a program".repeat(40);
+        body.extend(pack.bundle());
+        body.extend(std::iter::repeat_n(0u8, padding));
+        let table = 0x400 + body.len();
+        let certificates = vec![0xabu8; 1000];
+        let mut bytes = program_head(table as u32, certificates.len() as u32);
+        bytes.extend(body);
+        bytes.extend(&certificates);
+        let program = folder.join(format!("signed-{padding}.exe"));
+        std::fs::write(&program, bytes).unwrap();
+        let fetch = FileFetch::attached(&program).unwrap();
+        let loaded = load(
+            Box::new(fetch),
+            Location::Bundle(program.to_string_lossy().into_owned()),
+            &ids,
+        );
+        assert_eq!(loaded.len(), ids.len());
+        assert!(
+            loaded.iter().all(|loaded| loaded.result.is_ok()),
+            "{padding}"
+        );
+    }
+    // Read back from the end, the signed program shows no pack: the table hides it.
+    let mut bytes = program_head(0, 0);
+    bytes.extend(pack.bundle());
+    bytes.extend(vec![0xabu8; 1000]);
+    let unsigned_headers = folder.join("unsigned-headers.exe");
+    std::fs::write(&unsigned_headers, bytes).unwrap();
+    assert!(FileFetch::attached(&unsigned_headers).is_err());
+    // A program with headers but nothing signed reads from its end, as before.
+    let mut bytes = program_head(0, 0);
+    bytes.extend(pack.bundle());
+    let unsigned = folder.join("unsigned.exe");
+    std::fs::write(&unsigned, bytes).unwrap();
+    assert!(FileFetch::attached(&unsigned).is_ok());
+}
+
 #[test]
 fn the_built_in_pack_holds_the_textures_the_sky_and_the_rig_for_a_client() {
     let mut loader = placewright_assets::built_in(BUILD, Side::Client).unwrap();
