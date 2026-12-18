@@ -11,6 +11,14 @@
 //!   draws what the server sent with the pack's images, and leaves;
 //!   `tests/browser/client-check.html` watches it and sends back a screenshot.
 //!
+//! - In the third, the mixed session, the browser client and a native client,
+//!   `placewright-player` as `PLACEWRIGHT_PLAYER` names it, join the same game server
+//!   on the Baseplate. `tests/browser/mixed.mjs` drives the page over Chrome's DevTools
+//!   protocol: it walks and jumps by key events and turns the camera by mouse events,
+//!   all through the page's own DOM events, screenshots the page with the native
+//!   player in view, and reloads it to see the same user. The native client walks by
+//!   recorded input and prints where it sees the browser player.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -352,4 +360,180 @@ fn console(line: &str) -> Option<String> {
     let start = line.find("] \"")? + 3;
     let end = line.rfind("\", source:")?;
     line.get(start..end).map(str::to_owned)
+}
+
+/// What the native client runs: it prints where it sees each other player's character,
+/// four times a second.
+const WATCH: &str = r#"
+local Players = game:GetService("Players")
+while true do
+    for _, player in Players:GetPlayers() do
+        local character = player.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if player ~= Players.LocalPlayer and root then
+            local at = root.Position
+            print(`SEEN {player.Name} {at.X} {at.Y} {at.Z}`)
+        end
+    end
+    task.wait(0.25)
+end
+"#;
+
+/// The native client's seconds of play: long enough for the page to join, watch it,
+/// walk, jump, turn and reload.
+const NATIVE_SECONDS: u32 = 45;
+
+/// The native client's recorded input: forwards and back again, over and over, and
+/// then it closes.
+fn native_walk() -> String {
+    let mut lines = String::new();
+    let mut at = 1;
+    while at + 4 < NATIVE_SECONDS {
+        lines.push_str(&format!(
+            "{at} key down W\n{at}.5 key up W\n{} key down S\n{}.5 key up S\n",
+            at + 2,
+            at + 2
+        ));
+        at += 4;
+    }
+    lines.push_str(&format!("{NATIVE_SECONDS} close\n"));
+    lines
+}
+
+/// A number field of the driver's JSON result, as `"name":<number>`.
+fn number(json: &str, name: &str) -> Option<f64> {
+    let start = json.find(&format!("\"{name}\":"))? + name.len() + 3;
+    let rest = &json[start..];
+    let end = rest.find([',', '}']).unwrap_or(rest.len());
+    rest[..end].parse().ok()
+}
+
+#[test]
+#[ignore = "opens headless Chrome and a native client: run scripts/browser-check.sh"]
+fn a_browser_player_and_a_windows_player_see_each_other_move() {
+    let given = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("{name} is not set: run scripts/browser-check.sh"))
+    };
+    let Some(baseplate) = std::env::var_os("PLACEWRIGHT_BASEPLATE").map(PathBuf::from) else {
+        eprintln!("the mixed session needs the Baseplate, which PLACEWRIGHT_BASEPLATE names");
+        return;
+    };
+    let dir = folder("mixed");
+    let web = dir.join("web");
+    copy_folder(&given("PLACEWRIGHT_WEB"), &web);
+    copy_folder(&given("PLACEWRIGHT_PACK"), &web.join("pack"));
+    let running = run(&dir, &web, Some(&baseplate));
+
+    let watch = dir.join("watch.luau");
+    std::fs::write(&watch, WATCH).unwrap();
+    let walk = dir.join("walk.txt");
+    std::fs::write(&walk, native_walk()).unwrap();
+    let mut native = Command::new(given("PLACEWRIGHT_PLAYER"))
+        .args(["--join", &running.url, "--hidden", "--save"])
+        .arg(dir.join("native"))
+        .arg("--script")
+        .arg(&watch)
+        .arg("--input")
+        .arg(&walk)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (native_said, _) = collect(native.stdout.take().unwrap());
+    let (native_errors, _) = collect(native.stderr.take().unwrap());
+    let mut native = Stopped(native);
+
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/mixed.mjs");
+    let mut node = Command::new("node")
+        .arg(&driver)
+        .arg(&running.url)
+        .arg(chrome())
+        .arg(dir.join("page"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("cannot start node");
+    let (_, lines) = collect(node.stdout.take().unwrap());
+    let _node = Stopped(node);
+    let mut done = None;
+    let started = Instant::now();
+    while done.is_none() && started.elapsed() < Duration::from_secs(150) {
+        let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) else {
+            continue;
+        };
+        eprintln!("page: {line}");
+        done = line.strip_prefix("MIXED-DONE ").map(str::to_owned);
+    }
+
+    // The native client closes by itself once its recorded input ends.
+    let waited = Instant::now();
+    while native.0.try_wait().unwrap().is_none() && waited.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let status = native.0.try_wait().unwrap();
+    for line in native_errors.lock().unwrap().iter() {
+        eprintln!("native: {line}");
+    }
+    let log = stop(running, 3);
+    assert!(
+        status.is_some_and(|status| status.success()),
+        "the native client did not finish cleanly: {status:?}"
+    );
+
+    let done = done.expect("the page did not finish");
+    assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
+    let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
+    let user = field("user");
+    assert_eq!(field("userAfterReload"), user, "a reload is another user");
+    assert!(
+        field("walked") > 3.0,
+        "the browser player did not walk: {done}"
+    );
+    assert!(
+        field("jumped") > 1.0,
+        "the browser player did not jump: {done}"
+    );
+    assert!(field("turned") > 10.0, "the camera did not turn: {done}");
+    assert!(
+        field("otherMoved") > 2.0,
+        "the page did not see the native player move: {done}"
+    );
+
+    // The native client saw the browser player move.
+    let name = format!("Guest{user}");
+    let seen: Vec<[f64; 3]> = native_said
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|line| {
+            let mut words = line.strip_prefix("SEEN ")?.split(' ');
+            (words.next()? == name).then_some(())?;
+            let mut at = [0.0; 3];
+            for value in &mut at {
+                *value = words.next()?.parse().ok()?;
+            }
+            Some(at)
+        })
+        .collect();
+    let moved = seen
+        .iter()
+        .map(|at| {
+            let d: f64 = (0..3).map(|i| (at[i] - seen[0][i]).powi(2)).sum();
+            d.sqrt()
+        })
+        .fold(0.0, f64::max);
+    eprintln!(
+        "the native client saw {name} {} times, moving {moved:.1} studs",
+        seen.len()
+    );
+    assert!(
+        moved > 3.0,
+        "the native client did not see the browser player move"
+    );
+    let has = |text: &str| log.iter().any(|line| line.contains(text));
+    assert!(has(&format!("user {user} joined")), "{log:#?}");
 }

@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # The browser checks of joining, in headless Chrome against a coordinator started with
 # `run`: plain JavaScript that joins over WebTransport, and the browser client itself
-# completing a ticketed join, drawing with images from a client pack and leaving.
+# completing a ticketed join, drawing with images from a client pack and leaving, and
+# the mixed session: the browser client and a native client on one game server, the
+# browser player walking, jumping and turning its camera by DevTools input events.
 # Opt-in, since they need Chrome and, for the client, the WASI SDK
 # (scripts/wasm-env.sh); PLACEWRIGHT_CHROME names Chrome if it is not in a usual place.
 # The game server runs the saved Baseplate when it is at places/01-baseplate, or where
-# BASEPLATE names it, and a small place of its own otherwise. The client's screenshot
-# is <target>/tmp/browser/client/browser-client.png.
+# BASEPLATE names it, and a small place of its own otherwise; the mixed session needs
+# the Baseplate and is skipped without it. It also needs Node 22 or later. The client's
+# screenshot is <target>/tmp/browser/client/browser-client.png, and the mixed session's
+# <target>/tmp/browser/mixed/page/mixed-session.png.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="${CARGO_TARGET_DIR:-target}"
@@ -19,14 +23,15 @@ native() {
 }
 
 bash scripts/build-web.sh
-cargo build -p placewright-server -p placewright-cli
+cargo build -p placewright-server -p placewright-cli -p placewright-player
 rm -rf "$target/browser-check/pack"
 mkdir -p "$target/browser-check"
 "$target/debug/placewright" pack "$target/browser-check/pack" --side client > /dev/null
 
 PLACEWRIGHT_WEB="$(native "$target/web")"
 PLACEWRIGHT_PACK="$(native "$target/browser-check/pack")"
-export PLACEWRIGHT_WEB PLACEWRIGHT_PACK
+PLACEWRIGHT_PLAYER="$(native "$target/debug/placewright-player")"
+export PLACEWRIGHT_WEB PLACEWRIGHT_PACK PLACEWRIGHT_PLAYER
 baseplate="${BASEPLATE:-places/01-baseplate/Baseplate.rbxl}"
 if [[ -f "$baseplate" ]]; then
     PLACEWRIGHT_BASEPLATE="$(native "$baseplate")"
