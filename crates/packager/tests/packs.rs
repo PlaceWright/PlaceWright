@@ -151,8 +151,9 @@ fn project_for(place: &Path, name: &str) -> project::Project {
     project::read(&file).unwrap()
 }
 
-fn test_place() -> PathBuf {
-    let path = folder("place").join("Test.rbxlx");
+/// The test place, in a folder of the test's own: tests run at once.
+fn test_place(test: &str) -> PathBuf {
+    let path = folder(&format!("place-{test}")).join("Test.rbxlx");
     std::fs::write(&path, PLACE).unwrap();
     path
 }
@@ -299,7 +300,7 @@ fn plays_the_same(place: &Path, name: &str) {
 
 #[test]
 fn a_baked_place_plays_as_its_place_file_does() {
-    plays_the_same(&test_place(), "plays");
+    plays_the_same(&test_place("plays"), "plays");
 }
 
 #[test]
@@ -356,7 +357,7 @@ fn the_baseplate_needs_nothing_of_roblox() {
 
 #[test]
 fn a_reference_nothing_stands_for_is_reported() {
-    let built = bake(&project_for(&test_place(), "unresolved"));
+    let built = bake(&project_for(&test_place("unresolved"), "unresolved"));
     let unresolved: Vec<_> = built.places[0].unresolved().collect();
     assert_eq!(unresolved.len(), 1);
     assert_eq!(unresolved[0].reference, "rbxassetid://123456");
@@ -374,7 +375,7 @@ fn a_reference_nothing_stands_for_is_reported() {
 
 #[test]
 fn the_server_pack_has_no_images_or_sounds_and_the_client_pack_no_server_scripts() {
-    let built = bake(&project_for(&test_place(), "sides"));
+    let built = bake(&project_for(&test_place("sides"), "sides"));
     let kinds =
         |pack: &Pack| -> Vec<Kind> { pack.index.assets.values().map(|asset| asset.kind).collect() };
     let server = kinds(&built.server);
