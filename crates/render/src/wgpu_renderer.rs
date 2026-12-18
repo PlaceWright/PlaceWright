@@ -713,7 +713,13 @@ const SHARED_SOURCE: [&str; 2] = [
 
 /// The shader that draws blocks, with what it shares put first.
 fn block_source() -> String {
-    [SHARED_SOURCE[0], include_str!("block.wgsl")].join("\n")
+    [
+        SHARED_SOURCE[0],
+        &crate::material::shader_constants(),
+        include_str!("material.wgsl"),
+        include_str!("block.wgsl"),
+    ]
+    .join("\n")
 }
 
 /// The shader that draws the sky, with what it shares put first.

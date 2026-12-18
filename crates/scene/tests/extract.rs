@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Color, Face, Tiling, Transform};
-use placewright_scene::{blocks, camera, face_of, lighting, sun_direction};
+use placewright_render::{Color, Face, Finish, Material, Tiling, Transform};
+use placewright_scene::{blocks, camera, face_of, finish_named, lighting, sun_direction};
 
 fn model() -> (DataModel, InstanceId) {
     let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
@@ -78,6 +78,96 @@ fn a_part_left_alone_has_the_defaults_of_its_class() {
         Value::Vector3(blocks[0].size)
     );
     assert_eq!(blocks[0].transparency, 0.0);
+}
+
+#[test]
+fn every_material_a_part_can_have_is_drawn_as_itself() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    let items: Vec<_> = model
+        .class_db()
+        .enum_info("Material")
+        .unwrap()
+        .items()
+        .iter()
+        .map(|item| (item.name.to_string(), item.value))
+        .collect();
+    assert_eq!(items.len(), Material::ALL.len() + 2);
+    for (name, value) in items {
+        model
+            .set(part, "Material", Value::enum_item("Material", value))
+            .unwrap();
+        let drawn = blocks(&model)[0].material;
+        if name == "Air" || name == "Water" {
+            assert_eq!(drawn, Material::Plastic, "{name}");
+        } else {
+            assert_eq!(drawn.name(), name);
+        }
+    }
+}
+
+#[test]
+fn a_material_the_enum_does_not_hold_is_plastic() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    model
+        .set_unchecked(part, "Material", Value::enum_item("Material", 9999))
+        .unwrap();
+    assert_eq!(blocks(&model)[0].material, Material::Plastic);
+}
+
+#[test]
+fn surface_types_become_finishes_on_plastic_alone() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    let surface = |model: &DataModel, name: &str| {
+        let item = model.class_db().enum_item("SurfaceType", name).unwrap();
+        Value::enum_item("SurfaceType", item.value)
+    };
+    for (property, name) in [
+        ("RightSurface", "Glue"),
+        ("TopSurface", "Studs"),
+        ("BackSurface", "Universal"),
+        ("LeftSurface", "Hinge"),
+        ("BottomSurface", "Inlet"),
+        ("FrontSurface", "Weld"),
+    ] {
+        let value = surface(&model, name);
+        model.set(part, property, value).unwrap();
+    }
+    let finish = blocks(&model)[0].finish;
+    assert_eq!(finish[Face::Right.index()], Finish::Grooves);
+    assert_eq!(finish[Face::Top.index()], Finish::Studs);
+    assert_eq!(finish[Face::Back.index()], Finish::Universal);
+    assert_eq!(finish[Face::Left.index()], Finish::Smooth);
+    assert_eq!(finish[Face::Bottom.index()], Finish::Inlets);
+    assert_eq!(finish[Face::Front.index()], Finish::Grooves);
+
+    let brick = model
+        .class_db()
+        .enum_item("Material", "Brick")
+        .unwrap()
+        .value;
+    model
+        .set(part, "Material", Value::enum_item("Material", brick))
+        .unwrap();
+    assert_eq!(blocks(&model)[0].finish, [Finish::Smooth; 6]);
+}
+
+#[test]
+fn every_surface_type_has_a_finish() {
+    let (model, _) = model();
+    for item in model.class_db().enum_info("SurfaceType").unwrap().items() {
+        let expected = match &*item.name {
+            "Studs" => Finish::Studs,
+            "Inlet" => Finish::Inlets,
+            "Universal" => Finish::Universal,
+            "Glue" | "Weld" => Finish::Grooves,
+            _ => Finish::Smooth,
+        };
+        assert_eq!(finish_named(&item.name), expected, "{}", item.name);
+    }
+    assert_eq!(finish_named("NoSuchSurface"), Finish::Smooth);
 }
 
 #[test]
