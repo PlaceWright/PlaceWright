@@ -1033,7 +1033,7 @@ Every transport: carries messages both ways on both channels as the exact bytes 
 
 #### Certificates and addresses
 
-**Proposed:** a game server makes a self-signed certificate when it starts (`ServerIdentity::generate`), and its address carries the certificate's SHA-256 hash. A client accepts exactly the certificate with that hash, whatever name and dates it holds, and still checks the handshake's signature with that certificate's key, so only the holder of the key can answer. There is no mode that trusts any certificate. The certificate is an ECDSA P-256 key valid from an hour before it is made for `CERTIFICATE_DAYS`, 10 days, which is what a browser asks of a certificate it is given by hash (`serverCertificateHashes`), so the same certificate can serve WebTransport.
+A game server makes a self-signed certificate when it starts (`ServerIdentity::generate`), and its address carries the certificate's SHA-256 hash. A client accepts exactly the certificate with that hash, whatever name and dates it holds, and still checks the handshake's signature with that certificate's key, so only the holder of the key can answer. There is no mode that trusts any certificate. The certificate is an ECDSA P-256 key valid from an hour before it is made for `CERTIFICATE_DAYS`, 10 days, which is what a browser asks of a certificate it is given by hash (`serverCertificateHashes`), so the same certificate can serve WebTransport.
 
 A QUIC address is `quic://<host>:<port>/sha256:<hash>`: the host a name, an IPv4 address or an IPv6 address in brackets; the port not 0; the hash 64 hexadecimal digits, either case. For example `quic://127.0.0.1:50123/sha256:9f86d0…` (64 digits in full). An address without a hash does not parse. This is what a launcher puts in a `ServerAddress`, from `QuicListener::address` or `address_for`.
 
@@ -1127,8 +1127,8 @@ trait TicketIssuer {
 
 `placewright-ticket` holds the one scheme, and it is not client-safe. A client carries a ticket as bytes it does not read and links none of it.
 
-- **Scheme.** Ed25519 through `ed25519-dalek`. `TicketSigner` holds the private key and implements `TicketIssuer`; `TicketSigner::generate` draws the key from the operating system's randomness through `getrandom`. `TicketGate` holds the public key and the game, place and server it guards. **Proposed:** a signature with a key pair, so that a server, on whatever machine it runs, can check tickets and cannot make one; a shared secret (HMAC) would be simpler but would let any server mint tickets for every other.
-- **Time.** Neither side reads the wall clock. Each is handed a `Clock`, milliseconds since the Unix epoch, at startup; the player's reads the machine's clock, and tests hand in one they move. **Proposed:** a ticket admits for `TICKET_LIFETIME_MS`, 30 seconds, from when it is issued.
+- **Scheme.** Ed25519 through `ed25519-dalek`. `TicketSigner` holds the private key and implements `TicketIssuer`; `TicketSigner::generate` draws the key from the operating system's randomness through `getrandom`. `TicketGate` holds the public key and the game, place and server it guards. It is a signature with a key pair, so that a server, on whatever machine it runs, can check tickets and cannot make one; a shared secret (HMAC) would be simpler but would let any server mint tickets for every other.
+- **Time.** Neither side reads the wall clock. Each is handed a `Clock`, milliseconds since the Unix epoch, at startup; the player's reads the machine's clock, and tests hand in one they move. A ticket admits for `TICKET_LIFETIME_MS`, 30 seconds, from when it is issued.
 - **Nonce.** 16 bytes: 8 drawn at random when the signer is made, then a count of the tickets it has issued. No two tickets share one.
 
 | Offset | Size | Field |
@@ -1213,7 +1213,7 @@ Each store has a thread of its own, `placewright-store`, which owns a current-th
 - **Dropping** the store carries out every request already made, then stops the thread and closes the file. The drop waits for that, so a write asked for just before it is in the file, even if its reply was never polled. At worst that is the busy wait of each queued write.
 - `SqliteDataStore` is `Send`. The trait does not require it.
 
-**Proposed:** each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it once a turn; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Nothing asks it for anything yet.
+Each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it once a turn; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Nothing asks it for anything yet.
 
 ### Identity
 
@@ -1343,7 +1343,7 @@ A change is one of:
 - **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services.
 - **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
 - **Not told:** a `Camera` that is a child of `Workspace`, anything under it, and `Workspace.CurrentCamera`. Each client has its own; Roblox's reference pages label the class and the property "Not Replicated". A `Camera` anywhere else, as in a `ViewportFrame`, is told.
-- **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so **Proposed:** it is kept from them as the other two are.
+- **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so it is kept from them as the other two are.
 - **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](#the-default-scripts) crosses.
 - **Not told to its owner:** the `CFrame` and `AssemblyLinearVelocity` of a part under the character of the client's own player, once the part has been made, while its `Humanoid` is not dead. That client moves it; a move the server makes reaches it as a [correction](#the-character-across-the-wire). Once it is dead, the parts its broken joints let go are the server's and are told.
 - **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
@@ -1395,13 +1395,13 @@ The client simulates its own character and tells the server the result; the serv
 - `Humanoid`, only for that character's `Humanoid` while it lives: `FloorMaterial` and `Jump` are set, firing `Changed`, then each state in turn. `Dead`, and anything once the server's `Humanoid` is dead, are skipped: death is the server's word. `placewright_character::Follower` fires for each change what the controller fires: `Jumping` or `FreeFalling` for the state left, `StateChanged`, then the signal of the state entered, and `Running(speed)` on entering `Running` and, from the velocity of each `Moved`, by the controller's rule. `Died` and `HealthChanged` are the server's own.
 - `Animation`, only for an `Animator` in that character. `Runtime::mirror_tracks` loads a track for each key not seen before, from the clip its `AnimationId` names, and puts every mirrored track in the state told: playing, time, speed, weight and fade, loop and priority. A track no longer told fades out. `Stopped` fires when a track stops; `Ended`, `DidLoop` and the pose follow from the server's own step, so its parts are posed as the client's are, a frame behind. `Runtime::animator_tracks` is the client's side of it.
 
-**Corrections.** After each turn's changes the server looks at the root part of each client's living character. If it is not where that client last put it, a server script moved it; if a movement was refused since the last look, the client is wrong. Either way the server sends `Correct` with the next correction number and the `CFrame` the server has. The client sets its root part there as a script would, so its controller moves the body and keeps its velocity, and names that number in every movement after. What it said before is stale, so a server-set `CFrame` teleports the character, as on Roblox. **Who wins in one turn:** the server takes what arrived first and runs its steps after, so a server script that sets the `CFrame` in the same turn wins. **Proposed:** a correction keeps the character's velocity, as a script's move does on the client.
+**Corrections.** After each turn's changes the server looks at the root part of each client's living character. If it is not where that client last put it, a server script moved it; if a movement was refused since the last look, the client is wrong. Either way the server sends `Correct` with the next correction number and the `CFrame` the server has. The client sets its root part there as a script would, so its controller moves the body and keeps its velocity, and names that number in every movement after. What it said before is stale, so a server-set `CFrame` teleports the character, as on Roblox. **Who wins in one turn:** the server takes what arrived first and runs its steps after, so a server script that sets the `CFrame` in the same turn wins. A correction keeps the character's velocity, as a script's move does on the client.
 
 Every other property a server script sets on a player's character, `WalkSpeed`, `JumpPower`, `Health` and the rest, crosses as any change does, and the client's controller reads it the next step.
 
 #### The limits of a movement
 
-`MovementLimits` is data; `MovementLimits::default()` gives these. **Proposed:** the numbers, chosen to catch the impossible, such as a teleport the server did not make, and never a real player. Anti-cheat beyond this is the developer's own server scripts, as on Roblox.
+`MovementLimits` is data; `MovementLimits::default()` gives these. The numbers are chosen to catch the impossible, such as a teleport the server did not make, and never a real player. Anti-cheat beyond this is the developer's own server scripts, as on Roblox.
 
 | Limit | Default | Means |
 |---|---|---|

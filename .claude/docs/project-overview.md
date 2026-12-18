@@ -243,7 +243,7 @@ Each player's client simulates their own character and sends the result to the s
 
 ## Technology
 
-`axum` is **Proposed** and is not needed before M6. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
+The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
 
 | Piece | Choice | Why |
 |---|---|---|
@@ -392,4 +392,4 @@ Answers will be folded into the sections above and removed from this list.
 
 1. Is the name spelled "PlaceWright" or "Placewright"?
 2. Which lawyer does the [legal review](#legal-review)?
-3. The remaining **Proposed** items: `axum` and the rungs of the place ladder.
+3. The remaining **Proposed** item: the rungs of the place ladder.
