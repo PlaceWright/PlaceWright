@@ -36,7 +36,7 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-script` | core, rig, players, `mlua` with the `luau` feature | Yes |
 | `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
-| `placewright-scene` | core, render | Yes |
+| `placewright-scene` | core, render, pack | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
@@ -45,15 +45,17 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-transport` | `crc32fast` only | Yes |
 | `placewright-quic` | transport, `quinn`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |
+| `placewright-pack` | `sha2`, `miniz_oxide`, `png` | Yes |
+| `placewright-assets` | core, classdata, render, scene, rig, replication, pack | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
-| `placewright-cli` | core, classdata, script, place, physics, character | No |
+| `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
 | `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
 | `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, quic, http, login, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, quic, http, login, pack, assets, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -328,7 +330,7 @@ The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` 
 
 ### The default character's images
 
-`placewright_scene::avatar` draws the images the default rig's decals name, in code, each 256 pixels square and clear where it draws nothing, so the part's colour shows through. The player gives them to the renderer under their content names.
+`placewright_scene::avatar` draws the images the default rig's decals name, in code, each 256 pixels square and clear where it draws nothing, so the part's colour shows through. They reach the renderer from the game's [pack](packs.md) under their content names.
 
 | Content name | On | Shows |
 |---|---|---|
@@ -343,7 +345,7 @@ The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` 
 
 ### Placeholder images
 
-The images the Baseplate names are not ours and are never fetched. `placewright_scene::placeholders` draws a stand-in for each in code, and the player gives them to the renderer under the reference the place uses. An original image replaces a stand-in by being given under the same reference.
+The images the Baseplate names are not ours and are never fetched. `placewright_scene::placeholders` draws a stand-in for each in code. The [pack](packs.md) holds each under an id of our own, such as `placewright://textures/grid`, with the reference the place uses as an alias, and the renderer is given it under that reference. An original image replaces a stand-in by taking its place in the pack.
 
 | Content reference | Used by | Stand-in |
 |---|---|---|
@@ -358,7 +360,7 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden] [--save <folder>] [--animation <id>=<file.rbxm>]...` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server on a thread of its own and answers with its address and a [ticket](#tickets), and connects a [client](#client-and-server) to that address. The client [joins](#joining-a-server) with the ticket, which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files. When the window closes, the client [leaves](#leaving) and the run waits for the server to stop.
+`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden] [--save <folder>] [--animation <id>=<file.rbxm>]... [--pack <pack>]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server on a thread of its own and answers with its address and a [ticket](#tickets), and connects a [client](#client-and-server) to that address. The client [joins](#joining-a-server) with the ticket, which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files. When the window closes, the client [leaves](#leaving) and the run waits for the server to stop.
 
 Each frame it reads the real clock and goes through [one frame of the client](#one-frame-of-both-sides): what the server sent, the scheduler steps that are due with the simulation inside each, the window's input and the render step. Then it reads the blocks from the client's tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
@@ -368,6 +370,7 @@ Each frame it reads the real clock and goes through [one frame of the client](#o
 - A folder named `animations` beside the place file replaces the default animations: `idle`, `walk`, `jump` and `fall`, each an [animation made in Studio](#animations-from-studio) saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip. The default animation script sets each track's priority itself (idle `Idle`, walk `Movement`, jump and fall `Action`), so a replacement layers as the bundled clip does whatever priority it was saved with. It is for running a place from a file during development; an exported game names its replacements in its project file.
 - `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
 - `--input` delivers [recorded input](#recorded-input).
+- `--pack` reads the game's images and default clips from a client [pack](packs.md): a folder, a `.pwpack` file, or an `http://` URL of either. Without it the player makes the engine's own pack in memory. The clips are loaded before the client's scripts start, and the images a picture names are asked for as it is first drawn; at startup the player waits, at most 10 seconds, for those of its first picture. A part whose image has not come is drawn plain.
 - `--hidden` keeps the window off the screen. Frames are still drawn and screenshots still taken, so an automated check uses it and disturbs nobody at the machine.
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
 - The command fails if anything was written as an error, on either side.
@@ -643,7 +646,7 @@ The default rig and four clips are compiled into the rig crate from `assets/`, a
 | `placewright://animations/jump` | `assets/animations/jump.anim` | 0.3 | No | Action |
 | `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
 
-An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and `http://www.roblox.com/asset/?id=123`, with `https` or without `www.`, are one name. Nothing reads the rig's content name yet.
+An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and `http://www.roblox.com/asset/?id=123`, with `https` or without `www.`, are one name. The [pack](packs.md) holds the rig and the four clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
 
 ### Animations from Studio
 

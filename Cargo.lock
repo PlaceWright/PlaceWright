@@ -2345,6 +2345,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "placewright-assets"
+version = "0.0.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-pack",
+ "placewright-place",
+ "placewright-render",
+ "placewright-replication",
+ "placewright-rig",
+ "placewright-scene",
+]
+
+[[package]]
 name = "placewright-character"
 version = "0.0.0"
 dependencies = [
@@ -2370,11 +2384,14 @@ dependencies = [
 name = "placewright-cli"
 version = "0.0.0"
 dependencies = [
+ "placewright-assets",
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
+ "placewright-roles",
  "placewright-script",
 ]
 
@@ -2421,6 +2438,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-pack"
+version = "0.0.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "png",
+ "sha2",
+]
+
+[[package]]
 name = "placewright-physics"
 version = "0.0.0"
 dependencies = [
@@ -2448,11 +2474,13 @@ dependencies = [
 name = "placewright-player"
 version = "0.0.0"
 dependencies = [
+ "placewright-assets",
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-http",
  "placewright-login",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
  "placewright-players",
@@ -2536,6 +2564,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-pack",
  "placewright-place",
  "placewright-render",
 ]

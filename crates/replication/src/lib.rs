@@ -13,6 +13,7 @@
 //!   from a stream of where its root part is.
 //! - [`Mirror`] is the client's end: the copy, built from changes alone.
 //! - [`close`] holds the codes a game server closes a connection with.
+//! - [`snapshot`] keeps what a client is first told of a tree as bytes, for a pack.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
@@ -25,6 +26,7 @@ pub mod interpolate;
 pub mod message;
 pub mod remote;
 pub mod server;
+pub mod snapshot;
 pub mod wire;
 
 pub use client::{Applied, ApplyError, Mirror};

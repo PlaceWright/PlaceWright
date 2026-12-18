@@ -1,9 +1,10 @@
-//! The headless command. The only crate that touches the disk.
+//! The headless command.
 //!
 //! Arguments are parsed by hand: a few commands with a flag or two do not earn a
 //! dependency. To add a command, write a module with a `command(&[String])` function
 //! and add one arm to the match in [`run`].
 
+mod pack;
 mod run;
 mod tree;
 
@@ -28,6 +29,13 @@ commands:
                                 without yielding is stopped (default 10, 0 for
                                 no limit). Each --animation makes an animation
                                 file loadable under an AnimationId
+  pack <out> [--place <place>] [--side client|server] [--bundle]
+                                write the engine's own images, rig and clips,
+                                and the place as a client is first shown it, as
+                                a pack: a folder, or one .pwpack file with
+                                --bundle. --side keeps what one side carries
+  serve <folder> [--port N]     serve a folder over HTTP on 127.0.0.1 until
+                                stopped, for reading a pack from it
   help                          print this text
 
 <place> is a binary (.rbxl) or XML (.rbxlx) place file.";
@@ -87,6 +95,8 @@ fn run(args: &[String]) -> Result<(), CliError> {
     match command.as_str() {
         "run" => run::command(rest),
         "tree" => tree::command(rest),
+        "pack" => pack::command(rest),
+        "serve" => pack::serve(rest),
         "help" | "--help" | "-h" => print(&format!("{USAGE}\n")),
         "--version" | "-V" => print(&format!("placewright {}\n", env!("CARGO_PKG_VERSION"))),
         other => Err(CliError::usage(format!("unknown command `{other}`"))),

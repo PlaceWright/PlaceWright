@@ -1,6 +1,6 @@
 [package]
 name = "placewright-cli"
-description = "The headless command: load a place, print it, run it."
+description = "The headless command: load a place, print it, run it, pack it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,9 @@ placewright-script.workspace = true
 placewright-place.workspace = true
 placewright-physics.workspace = true
 placewright-character.workspace = true
+placewright-roles.workspace = true
+placewright-pack.workspace = true
+placewright-assets.workspace = true
 
 [lints]
 workspace = true

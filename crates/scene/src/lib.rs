@@ -2,12 +2,14 @@
 //!
 //! The renderer knows nothing of instances and the core knows nothing of drawing; this
 //! crate is where the two meet. It also makes the [stand-in images](placeholders) drawn
-//! until the real ones exist.
+//! until the real ones exist, and [feeds](images::ImageFeed) a renderer the images a
+//! picture names from the game's pack.
 //!
 //! This crate is client-safe: no files, threads or clocks.
 
 pub mod avatar;
 pub mod cursors;
+pub mod images;
 mod lighting;
 pub mod placeholders;
 

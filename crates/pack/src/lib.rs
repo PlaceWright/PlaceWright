@@ -1,0 +1,42 @@
+//! The pack: what a game carries besides the engine, laid out so that each piece can
+//! be fetched on its own.
+//!
+//! A pack is an [index](Index) and pieces. The index maps content ids, such as
+//! `placewright://sky/side`, to pieces, and each piece is named by the SHA-256 of its
+//! bytes. A pack is written as a folder, the index at [`INDEX_PATH`] and each piece at
+//! [`piece_path`], or as one file, a [bundle](bundle), which can also be attached to
+//! the end of an executable.
+//!
+//! The [`Loader`] reads either form through a [`Fetch`], the one function a host
+//! supplies: a native one reads files or speaks HTTP on a thread, the browser's calls
+//! the page's `fetch`. Asking never waits: a host requests a content id and polls.
+//!
+//! The crate is client-safe: no files, threads, sockets or clock. The host passes the
+//! time in.
+
+pub mod bundle;
+mod encoding;
+mod fetch;
+mod hash;
+pub mod image;
+mod index;
+mod loader;
+mod memory;
+mod write;
+
+pub use fetch::{Answer, Fetch, FetchError, Reply, Span};
+pub use hash::Hash;
+pub use index::{Asset, Encoding, Index, IndexError, Kind, Piece, Side, Sides, VERSION};
+pub use loader::{
+    LoadError, Loaded, Loader, Location, ATTEMPT_TIMEOUT, MAX_ATTEMPTS, MAX_IN_FLIGHT, RETRY_DELAYS,
+};
+pub use memory::MemoryFetch;
+pub use write::{Pack, PackBuilder, WriteError};
+
+/// Where a pack laid out as a folder keeps its index, from the folder.
+pub const INDEX_PATH: &str = "index";
+
+/// Where a pack laid out as a folder keeps a piece, from the folder.
+pub fn piece_path(hash: &Hash) -> String {
+    format!("pieces/{hash}")
+}

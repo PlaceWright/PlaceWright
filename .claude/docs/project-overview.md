@@ -259,6 +259,7 @@ The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itse
 | QUIC transport | `quinn` 0.11 (MIT or Apache-2.0) on `tokio`; TLS 1.3 through `rustls` 0.23 (Apache-2.0, ISC or MIT) with the `ring` 0.17 provider (Apache-2.0 and ISC); `rcgen` 0.14 (MIT or Apache-2.0) and `time` 0.3 (MIT or Apache-2.0) for the self-signed certificate; `bytes` 1 (MIT) for datagrams | What the spikes proved. `ring` builds with no extra tools; `rustls` marks it deprecated for lacking post-quantum key exchange, which would need `aws-lc-rs` and its C build. Not linked by the browser client |
 | Join tickets and guest keys | `ed25519-dalek` 3.0 (BSD-3-Clause), with `getrandom` 0.4 (MIT or Apache-2.0) for keys, nonces and challenges | Pure Rust and maintained; an Ed25519 signature lets a server check a ticket without being able to make one, and a guest prove its key without showing it. The client links `ed25519-dalek` only for its guest key, without `rand_core`, so it builds for the browser; it draws the key's seed through the platform |
 | The guest key file on Windows | `windows-sys` 0.61 (MIT or Apache-2.0), with its `Win32_Foundation` and `Win32_Security_Cryptography` features, for `CryptProtectData` and `CryptUnprotectData` | Microsoft's own raw bindings, already in the build through other crates, so it adds no crate; its one dependency is `windows-link`. Linked on Windows alone. The calls are `unsafe`, allowed in one small module of `placewright-store`. The DPAPI wrapper crates were passed over: `windows-dpapi` is built on the retired `winapi` and pulls in `anyhow` and `log` |
+| Packs | `sha2` 0.11 (MIT or Apache-2.0) names each piece; `miniz_oxide` 0.8 (MIT, Zlib or Apache-2.0) compresses text pieces; `png` 0.18 (MIT or Apache-2.0) reads and writes images. **Proposed** | Pure Rust, so the browser client links them and decodes in the module with no browser API. `png` and `miniz_oxide` were already in the build through the player, `sha2` through other crates |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in |
 | The coordinator's HTTPS | `axum` 0.8 (MIT) without default features, `tokio-rustls` 0.26 (MIT or Apache-2.0) on `ring`, `serde` 1 and `serde_json` 1 (MIT or Apache-2.0) for its health; `rustls-webpki` 0.103 (ISC) to read the key in a certificate; `ctrlc` 3 (MIT or Apache-2.0) to stop cleanly. **Proposed:** the client's end is our own small HTTP/1.1 over `rustls`, not a client library | `axum` and `tokio-rustls` are linked by the server executable alone. A client library would bring dozens of crates and a root store for one fixed exchange and hide the game key's check |
 
@@ -282,7 +283,9 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-players` | The server's side of a player: joining, choosing a spawn location, building the character, health, death and respawning; and the signals a client fires for players that reach it by replication | Yes |
 | `placewright-starter` | The default control, camera and animation scripts, written in Luau, and how the scripts of the starter containers reach a player and its character | Yes |
 | `placewright-transport` | The transport interface, message framing and the in-memory loopback | Yes |
-| `placewright-replication` | What crosses between a game server's tree and a client's copy: the wire form of values, the messages, and both ends | Yes |
+| `placewright-replication` | What crosses between a game server's tree and a client's copy: the wire form of values, the messages, both ends, and a place as a client is first told of it | Yes |
+| `placewright-pack` | The [pack](packs.md): its layout and index, writing one, and the loader that reads one piece by piece through a host's fetch | Yes |
+| `placewright-assets` | The native side of packs: the engine's own assets as a pack, writing one to disk, reading one from disk or over plain HTTP, and a small static server for development | No |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and the address that carries its hash | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
@@ -290,11 +293,11 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-login` | A client's guest key and its proof, and the messages of login and join between a client and its coordinator | Yes |
 | `placewright-identity` | The identity role for guests: challenges, the check of a guest's proof, and the user records | No |
 | `placewright-http` | The coordinator's HTTP API: its paths, the game key that secures it, and a client's end of it, the `HttpsCoordinator` link | No |
-| `placewright-cli` | The headless command, `placewright` | No |
+| `placewright-cli` | The headless command, `placewright`, which also writes a pack and serves a folder | No |
 | `placewright-server` | The game server, the loop that gives it turns, the simulation both sides step, and the headless server executable, `placewright-server`. Links no renderer and no window | No |
 | `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the client, the wiring that runs a game server on its own thread and joins it or joins a coordinator elsewhere (`--join`), and the free camera for development | No |
 
-Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, `placewright-store`, which touches only the database files and the guest key file it is given, and `placewright-http`, which touches only the game key's files.
+Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, `placewright-store`, which touches only the database files and the guest key file it is given, `placewright-http`, which touches only the game key's files, and `placewright-assets`, which touches only the pack files and folders it is given.
 
 A game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
 
@@ -311,7 +314,7 @@ The browser client is in version 1, so these apply from the first line of client
 - **Client code compiles to WebAssembly.** Nothing the client links may assume threads, a file system or raw sockets. `tokio` and the database stay on the server side.
 - **Luau must run in WebAssembly.** It does, through `mlua`, in the same module as `wgpu`. The build needs the WASI SDK and the client crate must follow three rules; see [spikes.md](spikes.md#luau-in-webassembly).
 - **No native code generation in the browser.** Scripts run interpreted there.
-- **Assets stream over HTTP.** The browser client cannot bundle a multi-gigabyte pack, so the pack format must support fetching pieces on demand.
+- **Assets stream over HTTP.** The browser client cannot bundle a multi-gigabyte pack, so the pack format must support fetching pieces on demand; see [packs.md](packs.md).
 
 Consoles are possible later but are a porting project: unofficial Rust toolchains on PlayStation and Switch, no `wgpu` backend there, and no run-time code generation.
 
