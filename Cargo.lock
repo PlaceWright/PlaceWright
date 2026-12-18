@@ -1712,11 +1712,13 @@ dependencies = [
 name = "placewright-player"
 version = "0.0.0"
 dependencies = [
+ "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-physics",
  "placewright-place",
  "placewright-render",
+ "placewright-rig",
  "placewright-scene",
  "placewright-script",
  "png",

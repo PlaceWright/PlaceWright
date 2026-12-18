@@ -6,6 +6,7 @@
 mod fly_camera;
 mod input;
 mod pace;
+mod spawn;
 
 use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
@@ -13,6 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+use placewright_character::Characters;
 use placewright_core::Value;
 use placewright_physics::Physics;
 use placewright_render::{Color, Frame, Image, Renderer, WgpuRenderer};
@@ -408,7 +410,11 @@ fn run(options: &Options) -> Result<(), String> {
     runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
     // Physics runs inside each step, where the runtime says the simulation goes.
     let mut physics = Physics::new();
-    runtime.set_simulation(move |model, dt| physics.step(&mut model.borrow_mut(), dt));
+    let mut characters = Characters::new();
+    runtime.set_simulation(move |model, dt| {
+        characters.step(&mut model.borrow_mut(), &mut physics, dt);
+    });
+    spawn::spawn_character(&mut runtime.model().borrow_mut())?;
     runtime.start_scripts();
     for (path, source) in &sources {
         if runtime.run_source(path, source) == Outcome::Failed {
