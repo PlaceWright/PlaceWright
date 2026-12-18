@@ -9,10 +9,10 @@ use placewright_core::value::{
 };
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
-    Applied, Change, ClientView, EncodeOther, Mirror, NetId, Replicator, ToClient, ToServer,
-    WireValue, MAX_CHANGES,
+    Applied, Change, ClientView, EncodeOther, Mirror, Movement, MovementLimits, NetId, Replicator,
+    ToClient, ToServer, TrackReport, Verdict, WireValue, MAX_CHANGES,
 };
-use placewright_transport::{decode, encode, FrameError};
+use placewright_transport::{decode, encode, FrameError, LOOPBACK_MAX_DATAGRAM};
 
 fn model() -> DataModel {
     DataModel::new(Rc::new(placewright_classdata::class_db()))
@@ -232,6 +232,11 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             last: true,
         },
         ToClient::LocalPlayer { player: NetId(7) },
+        ToClient::Correct {
+            correction: 3,
+            root: NetId(8),
+            cframe: CFrame::from_position([4.0, 5.0, 6.0]),
+        },
     ];
     for message in &to_client {
         assert_eq!(
@@ -245,13 +250,37 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             display_name: "Ada L".to_owned(),
             user_id: -5,
         },
-        ToServer::Moved {
-            part: NetId(3),
+        ToServer::Moved(Movement {
+            sequence: 9,
+            correction: 2,
+            root: NetId(3),
             cframe: CFrame::from_position([1.0, 2.0, 3.0]),
-        },
-        ToServer::HumanoidState {
+            velocity: [0.5, -1.0, 16.0],
+            move_direction: [0.0, 0.0, -1.0],
+        }),
+        ToServer::Humanoid {
             humanoid: NetId(4),
-            state: HumanoidState::Jumping.number(),
+            states: vec![
+                HumanoidState::Jumping.number(),
+                HumanoidState::Freefall.number(),
+            ],
+            floor_material: 256,
+            jump: true,
+        },
+        ToServer::Animation {
+            animator: NetId(5),
+            tracks: vec![TrackReport {
+                key: 1,
+                animation: "placewright://animations/walk".to_owned(),
+                playing: true,
+                looped: true,
+                priority: 2,
+                time: 0.25,
+                speed: 1.5,
+                weight: 0.5,
+                target: 1.0,
+                fade_rate: 6.5,
+            }],
         },
     ];
     for message in &to_server {
@@ -261,7 +290,12 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
         );
     }
 
-    let mut bytes = encode(&to_server[1]).unwrap();
+    // The movement a client says every frame is a small datagram.
+    let movement = encode(&to_server[1]).unwrap();
+    assert_eq!(movement.len(), 98);
+    assert!(movement.len() <= LOOPBACK_MAX_DATAGRAM);
+
+    let mut bytes = movement;
     bytes[10] ^= 0x40;
     let damaged = decode::<ToServer>(&bytes);
     assert!(
@@ -784,29 +818,153 @@ fn with_character(server: &mut DataModel) -> (InstanceId, InstanceId, InstanceId
     (player, root, head, humanoid)
 }
 
+/// A movement of the root part to `at`, said as the client's `sequence`th, after
+/// `correction` corrections.
+fn movement(root: NetId, sequence: u32, correction: u32, at: [f32; 3]) -> Movement {
+    Movement {
+        sequence,
+        correction,
+        root,
+        cframe: CFrame::from_position(at),
+        velocity: [0.0, 0.0, -16.0],
+        move_direction: [0.0, 0.0, -1.0],
+    }
+}
+
 #[test]
 fn a_client_moves_only_the_root_of_its_own_character() {
     let mut server = model();
-    let (player, root, head, _) = with_character(&mut server);
+    let (player, root, head, humanoid) = with_character(&mut server);
     let workspace = server.service("Workspace").unwrap();
     let other = child(&mut server, "Part", "Other", workspace);
-    let to = CFrame::from_position([1.0, 2.0, 3.0]);
+    let limits = MovementLimits::default();
+    let to = [1.0, 2.0, 3.0];
+    let said = |sequence| movement(NetId(1), sequence, 0, to);
 
     let mut view = ClientView::new();
     // Before it has a player, nothing is the client's.
-    assert!(!view.accept_move(&mut server, root, to));
+    let verdict = view.accept_movement(&mut server, root, &said(1), &limits, 0.0);
+    assert_eq!(verdict, Verdict::NotOwned);
     view.set_player(player);
-    assert!(!view.accept_move(&mut server, other, to));
-    assert!(!view.accept_move(&mut server, head, to));
-    let nowhere = CFrame::from_position([f32::NAN, 0.0, 0.0]);
-    assert!(!view.accept_move(&mut server, root, nowhere));
-    assert!(view.accept_move(&mut server, root, to));
-    assert_eq!(server.get(root, "CFrame").unwrap(), Value::CFrame(to));
+    for part in [other, head] {
+        let verdict = view.accept_movement(&mut server, part, &said(1), &limits, 0.0);
+        assert_eq!(verdict, Verdict::NotOwned);
+    }
+    let mut nowhere = said(1);
+    nowhere.cframe.position[0] = f32::NAN;
+    let verdict = view.accept_movement(&mut server, root, &nowhere, &limits, 0.0);
+    assert_eq!(verdict, Verdict::Refused);
+    let mut spinning = said(2);
+    spinning.velocity[1] = f32::INFINITY;
+    let verdict = view.accept_movement(&mut server, root, &spinning, &limits, 0.0);
+    assert_eq!(verdict, Verdict::Refused);
+
+    let verdict = view.accept_movement(&mut server, root, &said(3), &limits, 0.0);
+    assert_eq!(verdict, Verdict::Taken(Some(humanoid)));
+    assert_eq!(
+        server.get(root, "CFrame").unwrap(),
+        Value::CFrame(CFrame::from_position(to))
+    );
+    assert_eq!(
+        server.get(root, humanoid::ROOT_VELOCITY).unwrap(),
+        Value::Vector3([0.0, 0.0, -16.0])
+    );
+    assert_eq!(
+        server.get(humanoid, "MoveDirection").unwrap(),
+        Value::Vector3([0.0, 0.0, -1.0])
+    );
     assert_eq!(
         server.get(other, "CFrame").unwrap(),
         Value::CFrame(CFrame::IDENTITY)
     );
+    // Nothing listens, so nothing is queued.
     assert!(!server.has_pending() || server.take_pending().is_empty());
+
+    // A late or repeated one is dropped, and so is one of a dead character.
+    for sequence in [3, 2] {
+        let late = movement(NetId(1), sequence, 0, [1.0, 2.0, 2.5]);
+        let verdict = view.accept_movement(&mut server, root, &late, &limits, 0.0);
+        assert_eq!(verdict, Verdict::Stale);
+    }
+    humanoid::set_state(&mut server, humanoid, HumanoidState::Dead);
+    let verdict = view.accept_movement(&mut server, root, &said(4), &limits, 0.0);
+    assert_eq!(verdict, Verdict::Stale);
+}
+
+#[test]
+fn a_movement_beyond_the_limits_is_refused_and_the_client_put_back() {
+    let mut server = model();
+    let (player, root, _, humanoid) = with_character(&mut server);
+    let start = CFrame::from_position([0.0, 3.0, 0.0]);
+    server.set(root, "CFrame", Value::CFrame(start)).unwrap();
+    server
+        .set(humanoid, "WalkSpeed", Value::Number(16.0))
+        .unwrap();
+    let mut replicator = Replicator::attach(&mut server);
+    let mut view = ClientView::new();
+    view.set_player(player);
+    replicator.changes(&server, &mut view);
+    // A character the client has just been told of is where it was told it is.
+    assert_eq!(view.correction(&server), None);
+
+    let limits = MovementLimits::default();
+    let name = replicator.name(root);
+    let mut sequence = 0;
+    let mut say = |view: &mut ClientView, server: &mut DataModel, at, time, correction| {
+        sequence += 1;
+        let said = movement(name, sequence, correction, at);
+        view.accept_movement(server, root, &said, &limits, time)
+    };
+    // The first is allowed a second at most, and the time slack: at walk speed 16
+    // that is (16 * 2 + 10) * 1.25 + 4 = 56.5 studs over the ground.
+    let taken = Verdict::Taken(Some(humanoid));
+    assert_eq!(
+        say(&mut view, &mut server, [0.0, 3.0, -56.0], 0.0, 0),
+        taken
+    );
+    // A sixtieth of a second later: (32 + 10) * (1/60 + 0.25) + 4 = 15.2 studs.
+    let at = 1.0 / 60.0;
+    assert_eq!(say(&mut view, &mut server, [0.0, 3.0, -71.0], at, 0), taken);
+    assert_eq!(view.correction(&server), None);
+    let far = say(&mut view, &mut server, [0.0, 3.0, -87.0], 2.0 * at, 0);
+    assert_eq!(far, Verdict::Refused);
+    // Up: a jump at 50 gives (50 * 1.5 + 10) * (1/60 + 0.25) + 4 = 26.7 studs; down:
+    // 196.2 * 3 * (1/60 + 0.25) + 4 = 161 studs.
+    let up = say(&mut view, &mut server, [0.0, 30.0, -71.0], 2.0 * at, 0);
+    assert_eq!(up, Verdict::Refused);
+    let down = say(&mut view, &mut server, [0.0, -150.0, -71.0], 2.0 * at, 0);
+    assert_eq!(down, taken);
+    let deeper = say(&mut view, &mut server, [0.0, -330.0, -71.0], 3.0 * at, 0);
+    assert_eq!(deeper, Verdict::Refused);
+
+    // A refusal puts the client back where the server has the character, and what
+    // the client says before it has taken that is stale.
+    let back = CFrame::from_position([0.0, -150.0, -71.0]);
+    assert_eq!(view.correction(&server), Some((root, back, 1)));
+    assert_eq!(view.correction(&server), None);
+    let stale = say(&mut view, &mut server, [0.0, -150.0, -71.5], 4.0 * at, 0);
+    assert_eq!(stale, Verdict::Stale);
+    let after = say(&mut view, &mut server, [0.0, -150.0, -71.5], 4.0 * at, 1);
+    assert_eq!(after, taken);
+
+    // The server moves it: the owner is put there, and is not told it as a change.
+    let teleport = CFrame::from_position([50.0, 20.0, 50.0]);
+    server.set(root, "CFrame", Value::CFrame(teleport)).unwrap();
+    let changes = told(&mut replicator, &mut view, &mut server);
+    assert!(changes.is_empty(), "{changes:?}");
+    assert_eq!(view.correction(&server), Some((root, teleport, 2)));
+    let old = say(&mut view, &mut server, [0.0, -150.0, -72.0], 5.0 * at, 1);
+    assert_eq!(old, Verdict::Stale);
+    let there = say(&mut view, &mut server, [50.0, 19.9, 50.0], 5.0 * at, 2);
+    assert_eq!(there, taken);
+    assert_eq!(view.correction(&server), None);
+
+    // A faster character is allowed farther.
+    server
+        .set(humanoid, "WalkSpeed", Value::Number(100.0))
+        .unwrap();
+    let fast = say(&mut view, &mut server, [50.0, 19.9, 100.0], 6.0 * at, 2);
+    assert_eq!(fast, taken);
 }
 
 #[test]
@@ -892,9 +1050,13 @@ fn death_is_the_servers_word_and_a_state_is_not_told_back() {
     replicator.changes(&server, &mut view);
     replicator.changes(&server, &mut watcher);
 
-    let number = |state: HumanoidState| state.number();
-    assert!(view.accept_state(&mut server, humanoid, number(HumanoidState::Running)));
-    assert_eq!(humanoid::state(&server, humanoid), HumanoidState::Running);
+    use HumanoidState::{Dead, Freefall, Jumping, Landed, Running};
+    let numbers = |states: &[HumanoidState]| -> Vec<u32> {
+        states.iter().map(|state| state.number()).collect()
+    };
+    let changes = view.accept_states(&mut server, humanoid, &numbers(&[Running]));
+    assert_eq!(changes, [(HumanoidState::None, Running)]);
+    assert_eq!(humanoid::state(&server, humanoid), Running);
     // The client that said so is not told back; another is told.
     replicator.gather(&mut server, [&mut view, &mut watcher]);
     assert!(replicator.changes(&server, &mut view).is_empty());
@@ -904,21 +1066,64 @@ fn death_is_the_servers_word_and_a_state_is_not_told_back() {
         "{heard:?}"
     );
 
-    assert!(!view.accept_state(&mut server, humanoid, number(HumanoidState::Dead)));
-    assert!(!view.accept_state(&mut server, humanoid, 9999));
-    assert_eq!(humanoid::state(&server, humanoid), HumanoidState::Running);
+    // Every state entered is taken, in order; death and what is no state are not.
+    let said = [Jumping.number(), Dead.number(), 9999, Freefall.number()];
+    let changes = view.accept_states(&mut server, humanoid, &said);
+    assert_eq!(changes, [(Running, Jumping), (Jumping, Freefall)]);
+    let changes = view.accept_states(&mut server, humanoid, &numbers(&[Landed, Running]));
+    assert_eq!(changes, [(Freefall, Landed), (Landed, Running)]);
+    assert!(view.accept_humanoid(&mut server, humanoid, 816, true));
+    assert_eq!(
+        server.get(humanoid, "FloorMaterial").unwrap(),
+        Value::enum_item("Material", 816)
+    );
+    assert_eq!(server.get(humanoid, "Jump").unwrap(), Value::Bool(true));
+    let told_view = told(&mut replicator, &mut view, &mut server);
+    assert!(told_view.is_empty(), "{told_view:?}");
 
     // The server kills it: the client is told, and has no more say.
-    humanoid::set_state(&mut server, humanoid, HumanoidState::Dead);
+    humanoid::set_state(&mut server, humanoid, Dead);
     let changes = told(&mut replicator, &mut view, &mut server);
     assert!(
         matches!(&changes[..], [Change::Set { property, .. }] if property == humanoid::STATE),
         "{changes:?}"
     );
-    assert!(!view.accept_state(&mut server, humanoid, number(HumanoidState::Jumping)));
-    assert_eq!(humanoid::state(&server, humanoid), HumanoidState::Dead);
+    assert!(view
+        .accept_states(&mut server, humanoid, &numbers(&[Jumping]))
+        .is_empty());
+    assert!(!view.accept_humanoid(&mut server, humanoid, 256, false));
+    assert_eq!(humanoid::state(&server, humanoid), Dead);
 
     // Another client's word about it is refused.
     let mut stranger = ClientView::new();
-    assert!(!stranger.accept_state(&mut server, humanoid, number(HumanoidState::Running)));
+    assert!(stranger
+        .accept_states(&mut server, humanoid, &numbers(&[Running]))
+        .is_empty());
+    assert!(!stranger.accept_humanoid(&mut server, humanoid, 256, false));
+}
+
+#[test]
+fn a_joints_pose_is_never_told() {
+    let mut server = model();
+    let (player, root, head, _) = with_character(&mut server);
+    let joint = child(&mut server, "Motor6D", "Neck", head);
+    let mut replicator = Replicator::attach(&mut server);
+    let mut view = ClientView::new();
+    view.set_player(player);
+    replicator.changes(&server, &mut view);
+    let pose = Value::CFrame(CFrame::from_position([0.0, 1.0, 0.0]));
+    server.set(joint, "Transform", pose).unwrap();
+    server
+        .set(joint, "C0", Value::CFrame(CFrame::IDENTITY))
+        .unwrap();
+    let _ = root;
+    let changes = told(&mut replicator, &mut view, &mut server);
+    let properties: Vec<&str> = changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Set { property, .. } => Some(property.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(!properties.contains(&"Transform"), "{properties:?}");
 }

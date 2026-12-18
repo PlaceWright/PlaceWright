@@ -17,6 +17,10 @@ pub const CLASS: &str = "Humanoid";
 /// The name of the part a `Humanoid` moves: the child of that name of its parent.
 pub const ROOT_PART_NAME: &str = "HumanoidRootPart";
 
+/// The property of a character's root part that holds its velocity, in studs per
+/// second: whoever simulates the character writes it.
+pub const ROOT_VELOCITY: &str = "AssemblyLinearVelocity";
+
 /// The hidden property that holds the direction `Humanoid:Move` asked for, in world
 /// space.
 pub const WALK_DIRECTION: &str = "WalkDirection";

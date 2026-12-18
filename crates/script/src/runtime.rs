@@ -783,6 +783,19 @@ impl Runtime {
         self.shared.animation.add_clip(name, clip);
     }
 
+    /// What each track of an `Animator` that plays or still fades out is doing: what
+    /// a client tells its server of the `Animator` of its own character.
+    pub fn animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
+        crate::animation::tracks_of(&self.shared, animator)
+    }
+
+    /// Makes an `Animator` play what the other side's copy of it plays, as told by
+    /// [`animator_tracks`](Self::animator_tracks) there: a server's copy of a
+    /// character follows the client that owns it. See `TrackMirror`.
+    pub fn mirror_tracks(&self, animator: InstanceId, tracks: &[crate::TrackMirror]) {
+        crate::animation::mirror(&self.shared, animator, tracks);
+    }
+
     /// Reports something that happened to the keyboard, the mouse or the window.
     /// Scripts are told at the start of the next [`render_step`](Self::render_step),
     /// in the order the events were pushed.

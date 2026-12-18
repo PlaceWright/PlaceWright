@@ -21,6 +21,8 @@ pub mod server;
 pub mod wire;
 
 pub use client::{Applied, ApplyError, Mirror};
-pub use message::{Change, ToClient, ToServer, MAX_CHANGES};
-pub use server::{ClientView, Replicator, Skip};
+pub use message::{
+    Change, Movement, ToClient, ToServer, TrackReport, MAX_CHANGES, MAX_STATES, MAX_TRACKS,
+};
+pub use server::{ClientView, MovementLimits, Replicator, Skip, Verdict};
 pub use wire::{DecodeOther, EncodeOther, NetId, WireValue};

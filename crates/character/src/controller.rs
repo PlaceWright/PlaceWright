@@ -94,6 +94,8 @@ struct Body {
     reported_speed: f32,
     /// Whether the body's gravity is off, as it is while the height is held.
     weightless: bool,
+    /// The states entered since [`Characters::take_entered`] was last called.
+    entered: Vec<HumanoidState>,
 }
 
 /// What is under a character.
@@ -260,6 +262,18 @@ impl Characters {
         self.bodies.contains_key(&humanoid)
     }
 
+    /// The states each `Humanoid` being moved has entered since the last call, in
+    /// the order entered. A client tells its server these, so that the server's copy
+    /// passes through every state, the one-step `Jumping` included, however many
+    /// steps a frame runs.
+    pub fn take_entered(&mut self) -> Vec<(InstanceId, HumanoidState)> {
+        let mut entered = Vec::new();
+        for (humanoid, body) in &mut self.bodies {
+            entered.extend(body.entered.drain(..).map(|state| (*humanoid, state)));
+        }
+        entered
+    }
+
     /// One scheduler step of the simulation, characters included. The host calls this
     /// where it would call [`Physics::step`]:
     ///
@@ -419,6 +433,7 @@ impl Characters {
                 written: Some(cframe),
                 reported_speed: 0.0,
                 weightless: false,
+                entered: Vec::new(),
             },
         );
     }
@@ -444,6 +459,14 @@ impl Characters {
                 // What is kept is what the tree holds, so that only a script's own
                 // write reads as a move.
                 body.written = cframe_of(model, body.root);
+            }
+            // The root part's velocity, for scripts to read and for the client to
+            // tell its server.
+            if let Some(velocity) = physics.world().linear_velocity(BodyId::Instance(body.root)) {
+                if velocity.iter().all(|n| n.is_finite()) {
+                    let value = Value::Vector3(velocity);
+                    let _ = model.set_quietly(body.root, humanoid::ROOT_VELOCITY, value);
+                }
             }
         }
     }
@@ -522,36 +545,23 @@ fn material_of(model: &DataModel, floor: BodyId) -> Value {
     }
 }
 
-fn fire(model: &mut DataModel, humanoid: InstanceId, signal: &str, args: &[Value]) {
+pub(crate) fn fire(model: &mut DataModel, humanoid: InstanceId, signal: &str, args: &[Value]) {
     // Fails only for an instance that is gone, which has nobody listening.
     let _ = model.fire(humanoid, &Signal::named(signal), args);
 }
 
 /// Moves a `Humanoid` to another state and queues what announces it: the signal of
-/// the state it leaves, `StateChanged`, then the signal of the state it enters.
+/// the state it leaves, `StateChanged`, then the signal of the state it enters. The
+/// state is noted for [`Characters::take_entered`].
 fn enter(model: &mut DataModel, humanoid: InstanceId, body: &mut Body, state: HumanoidState) {
     let old = body.state;
     if old == state {
         return;
     }
     body.state = state;
+    body.entered.push(state);
     humanoid::set_state(model, humanoid, state);
-    match old {
-        HumanoidState::Jumping => fire(model, humanoid, "Jumping", &[Value::Bool(false)]),
-        HumanoidState::Freefall => fire(model, humanoid, "FreeFalling", &[Value::Bool(false)]),
-        _ => {}
-    }
-    fire(
-        model,
-        humanoid,
-        "StateChanged",
-        &[old.value(), state.value()],
-    );
-    match state {
-        HumanoidState::Jumping => fire(model, humanoid, "Jumping", &[Value::Bool(true)]),
-        HumanoidState::Freefall => fire(model, humanoid, "FreeFalling", &[Value::Bool(true)]),
-        _ => {}
-    }
+    crate::follow::announce(model, humanoid, old, state);
 }
 
 /// One step of one character, before the world moves.
@@ -716,17 +726,24 @@ fn drive_one<W: PhysicsWorld>(
 
     // `Running` tells the speed over the ground when it changes.
     if body.state == HumanoidState::Running {
-        let measured = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
-        let now = if measured < STILL_SPEED {
-            0.0
-        } else {
-            measured
-        };
         let entered = before != HumanoidState::Running;
-        let stopped = (now == 0.0) != (body.reported_speed == 0.0);
-        if entered || stopped || (now - body.reported_speed).abs() > SPEED_STEP {
+        if let Some(now) = running_due(velocity, body.reported_speed, entered) {
             body.reported_speed = now;
             fire(model, humanoid, "Running", &[Value::Number(f64::from(now))]);
         }
     }
+}
+
+/// The speed `Running` is due to tell, if it is due: on entering `Running`, and
+/// while in it whenever the speed over the ground differs from the one last told by
+/// more than a tenth of a stud a second, or stops being zero, or becomes zero.
+pub(crate) fn running_due(velocity: [f32; 3], told: f32, entered: bool) -> Option<f32> {
+    let measured = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
+    let now = if measured < STILL_SPEED {
+        0.0
+    } else {
+        measured
+    };
+    let stopped = (now == 0.0) != (told == 0.0);
+    (entered || stopped || (now - told).abs() > SPEED_STEP).then_some(now)
 }

@@ -8,12 +8,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use placewright_core::humanoid::{self, CLASS as HUMANOID, ROOT_PART_NAME};
-use placewright_core::value::CFrame;
+use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
-use placewright_replication::{Applied, Change, Mirror, NetId, ToClient, ToServer};
-use placewright_script::{OutputSink, Runtime, User, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_replication::{
+    Applied, Change, Mirror, Movement, NetId, ToClient, ToServer, TrackReport,
+};
+use placewright_script::{
+    OutputSink, Priority, Runtime, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
 use placewright_transport::{Channel, Connection, MessageConnection};
@@ -27,10 +30,65 @@ pub struct Client {
     /// The changes of a list that has not wholly arrived.
     waiting: Vec<Change>,
     player: Option<InstanceId>,
-    /// Where the server was last told the character's root part is.
-    told_place: Option<(NetId, CFrame)>,
-    /// The state the server was last told the character's `Humanoid` is in.
-    told_state: Option<(NetId, u32)>,
+    /// The states the characters this client moves entered, since they were last
+    /// told.
+    entered: simulation::Entered,
+    /// The sequence number of the last movement told.
+    sequence: u32,
+    /// The last correction the server sent, which every movement names.
+    correction: u32,
+    /// The last movement told, and whether it has also gone on the reliable channel,
+    /// as it does once the character comes to rest.
+    told_movement: Option<(Movement, bool)>,
+    /// The `FloorMaterial` last told, with the `Humanoid` it is of.
+    told_floor: Option<(NetId, u32)>,
+    /// The tracks last told, with the `Animator` they play on.
+    told_tracks: Option<(NetId, Vec<TrackReport>)>,
+}
+
+/// The number of a priority on the wire: its place among them, lowest first.
+fn priority_number(priority: Priority) -> u8 {
+    Priority::ALL
+        .iter()
+        .position(|p| *p == priority)
+        .unwrap_or_default() as u8
+}
+
+/// What a track is doing, as the server is told it.
+fn report(track: &TrackMirror) -> TrackReport {
+    TrackReport {
+        key: track.key,
+        animation: track.animation.clone(),
+        playing: track.playing,
+        looped: track.looped,
+        priority: priority_number(track.priority),
+        time: track.time as f32,
+        speed: track.speed as f32,
+        weight: track.weight as f32,
+        target: track.target as f32,
+        fade_rate: track.fade_rate as f32,
+    }
+}
+
+/// Whether two lists of tracks differ in more than time passing: a track started,
+/// stopped, changed speed or began a fade. The time and the weight move every step
+/// and are told only with such a change.
+fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
+    told.len() != now.len()
+        || told.iter().zip(now).any(|(a, b)| {
+            (a.key, &a.animation, a.playing, a.looped, a.priority)
+                != (b.key, &b.animation, b.playing, b.looped, b.priority)
+                || a.speed != b.speed
+                || a.target != b.target
+                || a.fade_rate != b.fade_rate
+        })
+}
+
+/// What the client says of its own character in one frame.
+struct Said {
+    movement: Option<Movement>,
+    humanoid: Option<(NetId, u32)>,
+    tracks: Option<(NetId, Vec<TrackReport>)>,
 }
 
 fn warn(text: &str) {
@@ -65,8 +123,9 @@ impl Client {
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
-        // A client moves its own player's character and no other.
-        simulation::attach(&runtime, |model, character| {
+        // A client moves its own player's character and no other, and leaves loose
+        // parts to the server.
+        let entered = simulation::attach_client(&runtime, |model, character| {
             let owner = simulation::player_of(model, character);
             owner.is_some() && owner == simulation::local_player(model)
         });
@@ -76,8 +135,12 @@ impl Client {
             mirror,
             waiting: Vec::new(),
             player: None,
-            told_place: None,
-            told_state: None,
+            entered,
+            sequence: 0,
+            correction: 0,
+            told_movement: None,
+            told_floor: None,
+            told_tracks: None,
         })
     }
 
@@ -125,6 +188,22 @@ impl Client {
                     remote::set_local_player(&mut self.runtime.model().borrow_mut(), player)
                         .map_err(|error| error.to_string())?;
                     self.player = Some(player);
+                    applied = true;
+                }
+                Ok(ToClient::Correct {
+                    correction,
+                    root,
+                    cframe,
+                }) => {
+                    // The server moved the character, or would not have it where this
+                    // side said: it goes where the server has it, as if a script had
+                    // moved it, and what was said before is stale.
+                    self.correction = correction;
+                    self.told_movement = None;
+                    if let Some(root) = self.mirror.instance(root) {
+                        let mut model = self.runtime.model().borrow_mut();
+                        let _ = model.set(root, "CFrame", Value::CFrame(cframe));
+                    }
                     applied = true;
                 }
                 Err(error) => warn(&format!("a message was dropped: {error}")),
@@ -178,9 +257,105 @@ impl Client {
     }
 
     /// Tells the server what the client's simulation did to its own character since
-    /// it was last told: where the root part is, and the state of the `Humanoid`.
+    /// it was last told, once a frame after its steps:
+    ///
+    /// - where the root part is, how fast it moves and the `MoveDirection`, as a
+    ///   datagram each frame it changed, and once on the reliable channel when it has
+    ///   come to rest, so that the last word cannot be lost;
+    /// - the states the `Humanoid` entered, its `FloorMaterial` and whether it
+    ///   jumped, reliably, when there is something to say;
+    /// - the tracks playing on its `Animator`, reliably, when one starts, stops or
+    ///   changes.
     pub fn send(&mut self) -> Result<(), String> {
-        let (moved, state) = {
+        let entered = std::mem::take(&mut *self.entered.borrow_mut());
+        let said = self.read_own_character();
+        let failed = |error| format!("cannot reach the game server: {error}");
+
+        if let Some(now) = said.movement {
+            let unchanged = self.told_movement.is_some_and(|(told, _)| {
+                (told.root, told.cframe, told.velocity, told.move_direction)
+                    == (now.root, now.cframe, now.velocity, now.move_direction)
+            });
+            let correction = self.correction;
+            let message = |sequence| {
+                ToServer::Moved(Movement {
+                    sequence,
+                    correction,
+                    ..now
+                })
+            };
+            if !unchanged {
+                self.sequence = self.sequence.wrapping_add(1);
+                let message = message(self.sequence);
+                let fits = encode_len(&message) <= self.connection.max_datagram_size();
+                let channel = if fits {
+                    Channel::Unreliable
+                } else {
+                    Channel::Reliable
+                };
+                self.connection
+                    .send_message(channel, &message)
+                    .map_err(failed)?;
+                self.told_movement = Some((now, !fits));
+            } else if let Some((told, false)) = self.told_movement {
+                // At rest: the last word again, where it cannot be lost. A copy of a
+                // datagram that did arrive is dropped by its sequence number.
+                self.connection
+                    .send_message(Channel::Reliable, &message(self.sequence))
+                    .map_err(failed)?;
+                self.told_movement = Some((told, true));
+            }
+        }
+
+        if let Some((humanoid, floor)) = said.humanoid {
+            let own = self.mirror.instance(humanoid);
+            let states: Vec<u32> = entered
+                .iter()
+                .filter(|(of, state)| Some(*of) == own && *state != HumanoidState::Dead)
+                .map(|(_, state)| state.number())
+                .collect();
+            if !states.is_empty() || self.told_floor != Some((humanoid, floor)) {
+                let jump = states.contains(&HumanoidState::Jumping.number());
+                let message = ToServer::Humanoid {
+                    humanoid,
+                    states,
+                    floor_material: floor,
+                    jump,
+                };
+                self.connection
+                    .send_message(Channel::Reliable, &message)
+                    .map_err(failed)?;
+                self.told_floor = Some((humanoid, floor));
+            }
+        }
+
+        if let Some((animator, tracks)) = said.tracks {
+            let differ = match &self.told_tracks {
+                Some((told, before)) => *told != animator || tracks_differ(before, &tracks),
+                None => true,
+            };
+            if differ {
+                let message = ToServer::Animation {
+                    animator,
+                    tracks: tracks.clone(),
+                };
+                self.connection
+                    .send_message(Channel::Reliable, &message)
+                    .map_err(failed)?;
+                self.told_tracks = Some((animator, tracks));
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads what there is to say of the client's own living character.
+    fn read_own_character(&self) -> Said {
+        let mut said = Said {
+            movement: None,
+            humanoid: None,
+            tracks: None,
+        };
+        let animator = {
             let model = self.runtime.model().borrow();
             let character = self
                 .player
@@ -188,38 +363,55 @@ impl Client {
                     Ok(Value::Instance(character)) => character,
                     _ => None,
                 });
-            let named = |found: Option<InstanceId>| {
-                let found = found?;
-                Some((found, self.mirror.name(found)?))
+            let Some(character) = character else {
+                return said;
             };
-            let root = character.and_then(|c| model.find_first_child(c, ROOT_PART_NAME).ok()?);
-            let moved = named(root).and_then(|(root, name)| match model.get(root, "CFrame") {
-                Ok(Value::CFrame(cframe)) => Some((name, cframe)),
-                _ => None,
+            let found = model.find_first_child_of_class(character, HUMANOID);
+            let Some(humanoid) = found.ok().flatten() else {
+                return said;
+            };
+            if humanoid::state(&model, humanoid) == HumanoidState::Dead {
+                return said;
+            }
+            let vector = |id, name| match model.get(id, name) {
+                Ok(Value::Vector3(vector)) => vector,
+                _ => [0.0; 3],
+            };
+            let root = model
+                .find_first_child(character, ROOT_PART_NAME)
+                .ok()
+                .flatten();
+            said.movement = root.and_then(|root| {
+                let Ok(Value::CFrame(cframe)) = model.get(root, "CFrame") else {
+                    return None;
+                };
+                Some(Movement {
+                    sequence: 0,
+                    correction: 0,
+                    root: self.mirror.name(root)?,
+                    cframe,
+                    velocity: vector(root, humanoid::ROOT_VELOCITY),
+                    move_direction: vector(humanoid, "MoveDirection"),
+                })
             });
-            let humanoid =
-                character.and_then(|c| model.find_first_child_of_class(c, HUMANOID).ok()?);
-            let state = named(humanoid)
-                .map(|(humanoid, name)| (name, humanoid::state(&model, humanoid).number()));
-            (moved, state)
-        };
-        let failed = |error| format!("cannot reach the game server: {error}");
-        if let Some((part, cframe)) = moved.filter(|moved| self.told_place != Some(*moved)) {
-            self.connection
-                .send_message(Channel::Reliable, &ToServer::Moved { part, cframe })
-                .map_err(failed)?;
-            self.told_place = moved;
-        }
-        if let Some((humanoid, number)) = state.filter(|state| self.told_state != Some(*state)) {
-            let message = ToServer::HumanoidState {
-                humanoid,
-                state: number,
+            let floor = match model.get(humanoid, "FloorMaterial") {
+                Ok(Value::Enum(item)) => item.value,
+                _ => 0,
             };
-            self.connection
-                .send_message(Channel::Reliable, &message)
-                .map_err(failed)?;
-            self.told_state = state;
-        }
-        Ok(())
+            said.humanoid = self.mirror.name(humanoid).map(|name| (name, floor));
+            let animator = model.find_first_child_of_class(humanoid, "Animator");
+            animator.ok().flatten()
+        };
+        said.tracks = animator.and_then(|animator| {
+            let name = self.mirror.name(animator)?;
+            let tracks = self.runtime.animator_tracks(animator);
+            Some((name, tracks.iter().map(report).collect()))
+        });
+        said
     }
+}
+
+/// The bytes a message takes as a frame.
+fn encode_len(message: &ToServer) -> usize {
+    placewright_transport::encode(message).map_or(usize::MAX, |frame| frame.len())
 }

@@ -52,6 +52,8 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     tracked: BTreeMap<InstanceId, Tracked>,
     /// Parts something else simulates.
     claimed: BTreeSet<InstanceId>,
+    /// Whether unanchored parts are held where the tree puts them.
+    follows: bool,
     pass: u64,
     substeps: u32,
 }
@@ -82,6 +84,7 @@ impl<W: PhysicsWorld> Physics<W> {
             world,
             tracked: BTreeMap::new(),
             claimed: BTreeSet::new(),
+            follows: false,
             pass: 0,
             substeps: SUBSTEPS,
         }
@@ -125,6 +128,14 @@ impl<W: PhysicsWorld> Physics<W> {
             }
         }
         self.claimed = claimed;
+    }
+
+    /// Leaves every unanchored part to another simulation, as a client leaves them
+    /// to its game server: each is a fixed box where the tree puts it, moved only when
+    /// its `CFrame` changes, never written back and never destroyed for falling. A
+    /// character still stands on one and is blocked by it, but cannot push it.
+    pub fn follow_unanchored(&mut self) {
+        self.follows = true;
     }
 
     /// Whether something else simulates the part.
@@ -181,9 +192,12 @@ impl<W: PhysicsWorld> Physics<W> {
                 if self.claimed.contains(&id) || held.contains(&id) {
                     continue;
                 }
-                let Some(desc) = describe(model, id) else {
+                let Some(mut desc) = describe(model, id) else {
                     continue;
                 };
+                if self.follows {
+                    desc.motion = Motion::Fixed;
+                }
                 match self.tracked.get_mut(&id) {
                     Some(tracked) => {
                         tracked.seen = pass;
