@@ -7,8 +7,8 @@ use placewright_core::humanoid::HumanoidState;
 use placewright_core::Value;
 use support::{World, RESPAWN_STEPS};
 
-/// The pad's top is at 1, the hip height is 2 and the root part is 2 tall.
-const STANDING: f32 = 4.0;
+/// The pad's top is at 1, the hip height is 2.191 and the root part is 2 tall.
+const STANDING: f32 = 4.191;
 
 const WATCH: &str = r#"
     local player = game:GetService("Players").LocalPlayer
@@ -240,14 +240,15 @@ fn load_character_replaces_the_character_at_once() {
         old.HumanoidRootPart.CFrame = CFrame.new(50, 3, 50)
         player:LoadCharacter()
         print("replaced", player.Character ~= old, old.Parent, player.Character.Parent.Name)
-        print("at", player.Character.HumanoidRootPart.Position)
+        local at = player.Character.HumanoidRootPart.Position
+        print("at", at.X, string.format("%.3f", at.Y), at.Z)
         "#,
     );
     assert_eq!(
         world.printed(),
         [
             "replaced true nil Workspace",
-            "at 0, 4, 0",
+            "at 0 4.191 0",
             "removing Player",
             "added Player Workspace true"
         ]

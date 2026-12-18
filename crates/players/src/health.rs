@@ -169,7 +169,7 @@ impl Health {
 
 /// How far each part of a character is tipped when its joints break, in degrees. A
 /// rig at rest is a stack of boxes that would stay standing; tipped, it falls down.
-const TIP_DEGREES: f32 = 8.0;
+const TIP_DEGREES: f32 = 20.0;
 
 /// Takes a character apart: every joint under it is destroyed, and every part but the
 /// root collides from now on and is tipped a little, each another way, so the parts

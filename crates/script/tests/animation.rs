@@ -155,7 +155,7 @@ fn a_track_at_rest_leaves_the_rig_in_its_rest_pose() {
         local track = load("fall")
         track:Play(0)
         frame()
-        print(at("RightHand") ~= "1.200 1.925 0.000")
+        print(at("RightHand") ~= "1.473 2.325 0.000")
         track:Stop(0)
         frame()
         print(at("RightHand"))
@@ -166,9 +166,9 @@ fn a_track_at_rest_leaves_the_rig_in_its_rest_pose() {
     assert_eq!(
         world.prints(),
         [
-            "-0.450 0.150 -0.150 0.000 4.450 0.000 1.200 1.925 0.000",
+            "-0.498 0.156 0.000 0.000 4.865 0.000 1.473 2.325 0.000",
             "true",
-            "1.200 1.925 0.000"
+            "1.473 2.325 0.000"
         ]
     );
 }
@@ -291,7 +291,7 @@ fn a_higher_priority_track_hides_a_lower_one() {
         print(standing ~= falling, rig.LeftHand.Position.Y > 3)
         fall:Stop(0)
         frame()
-        print(rig.LeftHand.Position.Y < 2.1)
+        print(rig.LeftHand.Position.Y < 2.5)
     "#,
     );
     world.steps(6);

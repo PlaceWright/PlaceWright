@@ -331,13 +331,31 @@ impl Finish {
     }
 }
 
-/// A box: the shape of a block part.
+/// The solid a block is drawn as, inside its box.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Shape {
+    /// The box itself.
+    #[default]
+    Block,
+    /// An upright cylinder with its top and bottom rims rounded off: the head of a
+    /// blocky character. It fills the box, so it is as wide, tall and deep as the box.
+    Head,
+    /// The box with its edges and corners rounded off, by the block's `bevel`.
+    Bevelled,
+}
+
+/// One part: a box, or a shape that fills one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     /// The centre and the turn.
     pub transform: Transform,
     /// The full length along the block's own X, Y and Z, in studs.
     pub size: [f32; 3],
+    /// What is drawn inside that box.
+    pub shape: Shape,
+    /// For a [`Shape::Bevelled`] block, the radius its edges are rounded with, in
+    /// studs: never drawn as more than half its shortest side.
+    pub bevel: f32,
     pub color: Color,
     /// 0 is solid, 1 is invisible.
     pub transparency: f32,

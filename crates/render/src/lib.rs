@@ -14,13 +14,14 @@ mod image;
 mod light;
 mod material;
 pub mod math;
+mod mesh;
 mod plan;
 pub mod shadow;
 pub mod sky;
 mod wgpu_renderer;
 
 pub use frame::{
-    Atmosphere, Block, Camera, Color, Face, Finish, Frame, Lighting, Material, Pointer, Sky,
+    Atmosphere, Block, Camera, Color, Face, Finish, Frame, Lighting, Material, Pointer, Shape, Sky,
     Surface, Tiling, Transform,
 };
 pub use image::Image;

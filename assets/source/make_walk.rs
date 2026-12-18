@@ -135,12 +135,12 @@ fn main() {
             }
         };
         row("LowerTorso", [0.0; 3], Some(pelvis(phase)));
-        row("UpperTorso", [-12.0, 9.0 * stride, 0.0], None);
-        row("Head", [8.0, -7.0 * stride, 0.0], None);
-        row("LeftUpperArm", [10.0 - 42.0 * stride, 0.0, -6.0], None);
-        row("LeftLowerArm", [75.0 - 15.0 * stride, 0.0, 0.0], None);
-        row("RightUpperArm", [10.0 + 42.0 * stride, 0.0, 6.0], None);
-        row("RightLowerArm", [75.0 + 15.0 * stride, 0.0, 0.0], None);
+        row("UpperTorso", [-9.0, 8.0 * stride, 0.0], None);
+        row("Head", [6.0, -6.0 * stride, 0.0], None);
+        row("LeftUpperArm", [4.0 - 40.0 * stride, 0.0, -4.0], None);
+        row("LeftLowerArm", [32.0 - 14.0 * stride, 0.0, 0.0], None);
+        row("RightUpperArm", [4.0 + 40.0 * stride, 0.0, 4.0], None);
+        row("RightLowerArm", [32.0 + 14.0 * stride, 0.0, 0.0], None);
         row("LeftUpperLeg", [left[0], 0.0, 0.0], None);
         row("LeftLowerLeg", [left[1], 0.0, 0.0], None);
         row("LeftFoot", [left[2], 0.0, 0.0], None);

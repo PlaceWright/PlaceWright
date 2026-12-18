@@ -2,6 +2,10 @@
 //!
 //! A joint holds its `Part1` to its `Part0`:
 //! `Part1.CFrame = Part0.CFrame * C0 * Transform * C1:Inverse()`.
+//!
+//! A `Weld` holds two parts together the same way with no `Transform`, and either
+//! part can be the one that is placed: whichever the joints reach first holds the
+//! other.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,9 +50,24 @@ fn part(model: &DataModel, id: InstanceId, property: &str) -> Option<InstanceId>
     }
 }
 
+/// The class of the rigid joints this module places.
+pub const WELD_CLASS: &str = "Weld";
+
 /// The instance as a joint, if it is an enabled `Motor6D` between two parts.
 pub fn joint(model: &DataModel, id: InstanceId) -> Option<Joint> {
-    if !model.is_a(id, JOINT_CLASS).unwrap_or(false) {
+    joint_of_class(model, id, JOINT_CLASS)
+}
+
+/// The instance as a rigid joint, if it is an enabled `Weld` between two parts. Its
+/// `transform` is no move at all.
+pub fn weld(model: &DataModel, id: InstanceId) -> Option<Joint> {
+    let mut weld = joint_of_class(model, id, WELD_CLASS)?;
+    weld.transform = CFrame::IDENTITY;
+    Some(weld)
+}
+
+fn joint_of_class(model: &DataModel, id: InstanceId, class: &str) -> Option<Joint> {
+    if !model.is_a(id, class).unwrap_or(false) {
         return None;
     }
     if model.get(id, "Enabled") == Ok(Value::Bool(false)) {
@@ -78,20 +97,45 @@ pub fn joints_under(model: &DataModel, ancestor: InstanceId) -> Vec<Joint> {
 /// it stays where it is and every part joined to it, directly or through others, is
 /// placed from it. The moves queue no events, as a move by the simulation does not. A
 /// ring of joints with no root is left alone.
+///
+/// A `Weld` under `ancestor` carries the placing on from a placed part to the part at
+/// its other end. Welds alone make no assembly: parts that only welds join stay
+/// where they are.
 pub fn assemble_under(model: &mut DataModel, ancestor: InstanceId) -> usize {
-    let joints = joints_under(model, ancestor);
+    let all = model.descendants(ancestor).unwrap_or_default();
+    let joints: Vec<Joint> = all.iter().filter_map(|id| joint(model, *id)).collect();
     if joints.is_empty() {
         return 0;
     }
+    // Each weld both ways round, so it is followed from whichever end is placed.
+    let welds: Vec<Joint> = all
+        .iter()
+        .filter_map(|id| weld(model, *id))
+        .flat_map(|weld| {
+            let back = Joint {
+                part0: weld.part1,
+                part1: weld.part0,
+                c0: weld.c1,
+                c1: weld.c0,
+                ..weld
+            };
+            [weld, back]
+        })
+        .collect();
     let held: BTreeSet<InstanceId> = joints.iter().map(|joint| joint.part1).collect();
     let mut hanging: BTreeMap<InstanceId, Vec<&Joint>> = BTreeMap::new();
     for joint in &joints {
         hanging.entry(joint.part0).or_default().push(joint);
     }
+    // Only joints make a root: a part no joint holds that joints hang from.
     let roots = hanging.keys().filter(|part| !held.contains(part));
     let mut todo: Vec<(InstanceId, CFrame)> = roots
         .map(|root| (*root, cframe(model, *root, "CFrame")))
         .collect();
+    // A weld never places a part that a joint holds.
+    for weld in welds.iter().filter(|weld| !held.contains(&weld.part1)) {
+        hanging.entry(weld.part0).or_default().push(weld);
+    }
     let mut placed: BTreeSet<InstanceId> = todo.iter().map(|(root, _)| *root).collect();
     let mut moved = 0;
     while let Some((parent, at)) = todo.pop() {

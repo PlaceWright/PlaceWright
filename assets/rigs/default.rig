@@ -1,52 +1,102 @@
 placewright-rig 1
 
-# The default character: an original mannequin of fifteen boxes and a root part.
+# The default character: an original blocky figure of the standard R15 build, with a
+# rounded head, bevelled edges, a drawn face, hair of four pieces and drawn clothes.
 #
 # Studs, in the rest pose: upright on Y = 0, centred on the origin, facing -Z, so the
 # right side is +X. A part's `at` is its centre; a joint's `at` is where it turns.
 # Colours are 0 to 255. The format is described in crates/rig/src/rig.rs.
+#
+# The joints are where a default R15 character has them, so an animation made for one
+# poses this as intended. The parts' sizes are that character's too, but for the
+# forearms, shins and feet, which are a little narrower so that no two faces lie in
+# one plane.
 
 name DefaultRig
 root HumanoidRootPart
 
 # From the soles to the underside of the root part.
-hip-height 2
+hip-height 2.191
 
-part HumanoidRootPart  size 2 2 1          at 0 3 0             color 163 162 165  transparency 1
+part HumanoidRootPart  size 2 2 1              at 0 3.191 0        color 163 162 165  transparency 1
 
-part LowerTorso        size 1.5 0.5 0.9    at 0 2.2 0           color 52 62 84
-part UpperTorso        size 1.8 1.45 1     at 0 3.175 0         color 196 84 60
-part Head              size 1.15 1.1 1.1   at 0 4.45 0          color 196 160 116
+part LowerTorso        size 1.991 0.401 1.004  at 0 2.391 0        color 52 58 78  shape bevel
+part UpperTorso        size 1.943 1.698 1.004  at 0 3.44 0         color 38 140 150  shape bevel
+part Head              size 1.159 1.182 1.161  at 0 4.865 0        color 234 178 136  shape head
 
-part LeftUpperArm      size 0.5 0.9 0.5    at -1.2 3.4 0        color 176 140 98
-part LeftLowerArm      size 0.45 0.8 0.45  at -1.2 2.55 0       color 148 114 78
-part LeftHand          size 0.5 0.45 0.55  at -1.2 1.925 0      color 52 62 84
-part RightUpperArm     size 0.5 0.9 0.5    at 1.2 3.4 0         color 176 140 98
-part RightLowerArm     size 0.45 0.8 0.45  at 1.2 2.55 0        color 148 114 78
-part RightHand         size 0.5 0.45 0.55  at 1.2 1.925 0       color 52 62 84
+part LeftUpperArm      size 1.001 1.242 1.002  at -1.473 3.619 0   color 38 140 150  shape bevel
+part LeftLowerArm      size 0.993 1.118 0.994  at -1.473 2.989 0   color 234 178 136  shape bevel
+part LeftHand          size 0.984 0.316 1.028  at -1.473 2.325 0   color 234 178 136  shape bevel
+part RightUpperArm     size 1.001 1.242 1.002  at 1.473 3.619 0    color 38 140 150  shape bevel
+part RightLowerArm     size 0.993 1.118 0.994  at 1.473 2.989 0    color 234 178 136  shape bevel
+part RightHand         size 0.984 0.316 1.028  at 1.473 2.325 0    color 234 178 136  shape bevel
 
-part LeftUpperLeg      size 0.7 0.85 0.7   at -0.45 1.525 0     color 176 140 98
-part LeftLowerLeg      size 0.6 0.8 0.6    at -0.45 0.7 0       color 148 114 78
-part LeftFoot          size 0.65 0.3 1     at -0.45 0.15 -0.15  color 52 62 84
-part RightUpperLeg     size 0.7 0.85 0.7   at 0.45 1.525 0      color 176 140 98
-part RightLowerLeg     size 0.6 0.8 0.6    at 0.45 0.7 0        color 148 114 78
-part RightFoot         size 0.65 0.3 1     at 0.45 0.15 -0.15   color 52 62 84
+part LeftUpperLeg      size 0.993 1.363 0.973  at -0.498 1.72 0    color 52 58 78  shape bevel
+part LeftLowerLeg      size 0.985 1.301 0.965  at -0.498 0.858 0   color 52 58 78  shape bevel
+part LeftFoot          size 0.989 0.312 1.001  at -0.498 0.156 0   color 64 46 38  shape bevel
+part RightUpperLeg     size 0.993 1.363 0.973  at 0.498 1.72 0     color 52 58 78  shape bevel
+part RightLowerLeg     size 0.985 1.301 0.965  at 0.498 0.858 0    color 52 58 78  shape bevel
+part RightFoot         size 0.989 0.312 1.001  at 0.498 0.156 0    color 64 46 38  shape bevel
+
+# The hair: an accessory of four rounded pieces, welded to the head.
+part Handle            size 1.26 0.44 1.26     at 0 5.3 0.02       color 84 56 40  shape head  in Hair
+part HairTop           size 0.98 0.2 1         at 0 5.56 0.04      color 84 56 40  shape head  in Hair
+part HairBack          size 1.28 0.85 1        at 0 4.95 0.17      color 84 56 40  shape head  in Hair
+part HairFringe        size 0.75 0.24 0.5      at 0.22 5.1 -0.42   color 84 56 40  shape head  in Hair
 
 # joint <name> <parent part> <child part> at <pivot>. A parent's joint comes first.
-joint Root           HumanoidRootPart  LowerTorso     at 0 2.2 0
-joint Waist          LowerTorso        UpperTorso     at 0 2.45 0
-joint Neck           UpperTorso        Head           at 0 3.9 0
+joint Root           HumanoidRootPart  LowerTorso     at 0 2.191 0
+joint Waist          LowerTorso        UpperTorso     at 0 2.591 0
+joint Neck           UpperTorso        Head           at 0 4.289 0
 
-joint LeftShoulder   UpperTorso        LeftUpperArm   at -1.2 3.65 0
-joint LeftElbow      LeftUpperArm      LeftLowerArm   at -1.2 2.95 0
-joint LeftWrist      LeftLowerArm      LeftHand       at -1.2 2.15 0
-joint RightShoulder  UpperTorso        RightUpperArm  at 1.2 3.65 0
-joint RightElbow     RightUpperArm     RightLowerArm  at 1.2 2.95 0
-joint RightWrist     RightLowerArm     RightHand      at 1.2 2.15 0
+joint LeftShoulder   UpperTorso        LeftUpperArm   at -0.972 4.038 0
+joint LeftElbow      LeftUpperArm      LeftLowerArm   at -1.473 3.264 0
+joint LeftWrist      LeftLowerArm      LeftHand       at -1.473 2.457 0
+joint RightShoulder  UpperTorso        RightUpperArm  at 0.972 4.038 0
+joint RightElbow     RightUpperArm     RightLowerArm  at 1.473 3.264 0
+joint RightWrist     RightLowerArm     RightHand      at 1.473 2.457 0
 
-joint LeftHip        LowerTorso        LeftUpperLeg   at -0.45 1.9 0
-joint LeftKnee       LeftUpperLeg      LeftLowerLeg   at -0.45 1.1 0
-joint LeftAnkle      LeftLowerLeg      LeftFoot       at -0.45 0.3 0
-joint RightHip       LowerTorso        RightUpperLeg  at 0.45 1.9 0
-joint RightKnee      RightUpperLeg     RightLowerLeg  at 0.45 1.1 0
-joint RightAnkle     RightLowerLeg     RightFoot      at 0.45 0.3 0
+joint LeftHip        LowerTorso        LeftUpperLeg   at -0.498 2.191 0
+joint LeftKnee       LeftUpperLeg      LeftLowerLeg   at -0.498 1.271 0
+joint LeftAnkle      LeftLowerLeg      LeftFoot       at -0.498 0.262 0
+joint RightHip       LowerTorso        RightUpperLeg  at 0.498 2.191 0
+joint RightKnee      RightUpperLeg     RightLowerLeg  at 0.498 1.271 0
+joint RightAnkle     RightLowerLeg     RightFoot      at 0.498 0.262 0
+
+# weld <name> <parent part> <child part>: held rigidly where the rest pose has it.
+weld AccessoryWeld   Head    Handle
+weld HairTopWeld     Handle  HairTop
+weld HairBackWeld    Handle  HairBack
+weld HairFringeWeld  Handle  HairFringe
+
+# image <name> <part> <face> <content name>: a decal. The images are drawn in
+# crates/scene/src/avatar.rs.
+image face    Head           Front  placewright://avatar/face
+
+image Shirt   UpperTorso     Front  placewright://avatar/shirt-front
+image Shirt   UpperTorso     Back   placewright://avatar/shirt-back
+image Shirt   UpperTorso     Left   placewright://avatar/shirt-side
+image Shirt   UpperTorso     Right  placewright://avatar/shirt-side
+
+image Sleeve  LeftUpperArm   Front  placewright://avatar/sleeve
+image Sleeve  LeftUpperArm   Back   placewright://avatar/sleeve
+image Sleeve  LeftUpperArm   Left   placewright://avatar/sleeve
+image Sleeve  LeftUpperArm   Right  placewright://avatar/sleeve
+image Sleeve  RightUpperArm  Front  placewright://avatar/sleeve
+image Sleeve  RightUpperArm  Back   placewright://avatar/sleeve
+image Sleeve  RightUpperArm  Left   placewright://avatar/sleeve
+image Sleeve  RightUpperArm  Right  placewright://avatar/sleeve
+
+image Belt    LowerTorso     Front  placewright://avatar/belt-front
+image Belt    LowerTorso     Back   placewright://avatar/belt
+image Belt    LowerTorso     Left   placewright://avatar/belt
+image Belt    LowerTorso     Right  placewright://avatar/belt
+
+image Sole    LeftFoot       Front  placewright://avatar/shoe
+image Sole    LeftFoot       Back   placewright://avatar/shoe
+image Sole    LeftFoot       Left   placewright://avatar/shoe
+image Sole    LeftFoot       Right  placewright://avatar/shoe
+image Sole    RightFoot      Front  placewright://avatar/shoe
+image Sole    RightFoot      Back   placewright://avatar/shoe
+image Sole    RightFoot      Left   placewright://avatar/shoe
+image Sole    RightFoot      Right  placewright://avatar/shoe

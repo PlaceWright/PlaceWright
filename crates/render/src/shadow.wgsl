@@ -16,11 +16,16 @@ struct InstanceIn {
     @location(7) uv_u: vec4<f32>,
     @location(8) uv_v: vec4<f32>,
     @location(9) under: vec4<f32>,
+    // x: the radius the block's edges are rounded with, in studs.
+    @location(10) round: vec4<f32>,
 }
 
 @vertex
 fn vertex(in: VertexIn, instance: InstanceIn) -> @builtin(position) vec4<f32> {
-    let local = in.corner * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
+    // A corner of a rounded block is pulled in by the radius and pushed back out the
+    // way its surface points, which leaves every other mesh as it is.
+    let local = in.corner * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w)
+        + instance.round.x * (in.normal - 2.0 * in.corner);
     let world = instance.position.xyz
         + instance.axis_x.xyz * local.x
         + instance.axis_y.xyz * local.y

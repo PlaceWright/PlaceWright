@@ -30,9 +30,21 @@ impl Stage {
         }
     }
 
+    /// The character's child of that name, or failing that the part of that name
+    /// anywhere inside it, such as one of an accessory.
     pub fn part(&self, name: &str) -> InstanceId {
-        let found = self.model.find_first_child(self.character, name).unwrap();
-        found.unwrap_or_else(|| panic!("the rig has no {name}"))
+        let model = &self.model;
+        let child = model.find_first_child(self.character, name).unwrap();
+        let inside = || {
+            let all = model.descendants(self.character).unwrap();
+            let named = |id: &InstanceId| {
+                &*model.name(*id).unwrap() == name && model.is_a(*id, "BasePart").unwrap()
+            };
+            all.into_iter().find(named)
+        };
+        child
+            .or_else(inside)
+            .unwrap_or_else(|| panic!("the rig has no {name}"))
     }
 
     pub fn cframe(&self, name: &str) -> CFrame {
