@@ -10,8 +10,8 @@ The host tells the runtime what the keyboard, the mouse and the window did, and 
 
 | Type | Is |
 |---|---|
-| `Key` | A key, named after its `KeyCode` item (`Key::W`, `Key::LeftShift`). `Key::name()` gives that name; the number comes from the class data |
-| `MouseButton` | `Left`, `Right`, `Middle`: `UserInputType.MouseButton1`, `2` and `3` |
+| `Key` | A key, named after its `KeyCode` item (`Key::W`, `Key::LeftShift`). `Key::name()` gives that name; the number comes from the class data. `Key::from_code` takes the UI Events `code` name a page and the native window both use (`KeyW`, `ShiftLeft`) |
+| `MouseButton` | `Left`, `Right`, `Middle`: `UserInputType.MouseButton1`, `2` and `3`. `from_index` takes a page's `MouseEvent.button` |
 | `InputEvent` | `KeyDown(Key)`, `KeyUp(Key)`, `MouseButtonDown(MouseButton)`, `MouseButtonUp(MouseButton)`, `MouseMove { position, delta }`, `MouseWheel(f32)`, `FocusLost`, `FocusGained` |
 | `MouseBehavior` | `Default`, `LockCenter`, `LockCurrentPosition` |
 

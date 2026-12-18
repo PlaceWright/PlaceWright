@@ -138,6 +138,131 @@ keys!(
     KeypadEquals,
 );
 
+/// Each key by the name of its physical key in the UI Events `code` table, the name a
+/// page's `KeyboardEvent.code` gives and the native window's key codes are named after.
+/// The Windows and Command keys are `Meta` in a page and `Super` in the window.
+const CODES: &[(&str, Key)] = &[
+    ("KeyA", Key::A),
+    ("KeyB", Key::B),
+    ("KeyC", Key::C),
+    ("KeyD", Key::D),
+    ("KeyE", Key::E),
+    ("KeyF", Key::F),
+    ("KeyG", Key::G),
+    ("KeyH", Key::H),
+    ("KeyI", Key::I),
+    ("KeyJ", Key::J),
+    ("KeyK", Key::K),
+    ("KeyL", Key::L),
+    ("KeyM", Key::M),
+    ("KeyN", Key::N),
+    ("KeyO", Key::O),
+    ("KeyP", Key::P),
+    ("KeyQ", Key::Q),
+    ("KeyR", Key::R),
+    ("KeyS", Key::S),
+    ("KeyT", Key::T),
+    ("KeyU", Key::U),
+    ("KeyV", Key::V),
+    ("KeyW", Key::W),
+    ("KeyX", Key::X),
+    ("KeyY", Key::Y),
+    ("KeyZ", Key::Z),
+    ("Digit0", Key::Zero),
+    ("Digit1", Key::One),
+    ("Digit2", Key::Two),
+    ("Digit3", Key::Three),
+    ("Digit4", Key::Four),
+    ("Digit5", Key::Five),
+    ("Digit6", Key::Six),
+    ("Digit7", Key::Seven),
+    ("Digit8", Key::Eight),
+    ("Digit9", Key::Nine),
+    ("F1", Key::F1),
+    ("F2", Key::F2),
+    ("F3", Key::F3),
+    ("F4", Key::F4),
+    ("F5", Key::F5),
+    ("F6", Key::F6),
+    ("F7", Key::F7),
+    ("F8", Key::F8),
+    ("F9", Key::F9),
+    ("F10", Key::F10),
+    ("F11", Key::F11),
+    ("F12", Key::F12),
+    ("Space", Key::Space),
+    ("Enter", Key::Return),
+    ("Escape", Key::Escape),
+    ("Tab", Key::Tab),
+    ("Backspace", Key::Backspace),
+    ("Delete", Key::Delete),
+    ("Insert", Key::Insert),
+    ("Home", Key::Home),
+    ("End", Key::End),
+    ("PageUp", Key::PageUp),
+    ("PageDown", Key::PageDown),
+    ("ArrowUp", Key::Up),
+    ("ArrowDown", Key::Down),
+    ("ArrowLeft", Key::Left),
+    ("ArrowRight", Key::Right),
+    ("ShiftLeft", Key::LeftShift),
+    ("ShiftRight", Key::RightShift),
+    ("ControlLeft", Key::LeftControl),
+    ("ControlRight", Key::RightControl),
+    ("AltLeft", Key::LeftAlt),
+    ("AltRight", Key::RightAlt),
+    ("MetaLeft", Key::LeftSuper),
+    ("MetaRight", Key::RightSuper),
+    ("SuperLeft", Key::LeftSuper),
+    ("SuperRight", Key::RightSuper),
+    ("CapsLock", Key::CapsLock),
+    ("NumLock", Key::NumLock),
+    ("ScrollLock", Key::ScrollLock),
+    ("PrintScreen", Key::Print),
+    ("Pause", Key::Pause),
+    ("ContextMenu", Key::Menu),
+    ("Minus", Key::Minus),
+    ("Equal", Key::Equals),
+    ("BracketLeft", Key::LeftBracket),
+    ("BracketRight", Key::RightBracket),
+    ("Backslash", Key::BackSlash),
+    ("Semicolon", Key::Semicolon),
+    ("Quote", Key::Quote),
+    ("Comma", Key::Comma),
+    ("Period", Key::Period),
+    ("Slash", Key::Slash),
+    ("Backquote", Key::Backquote),
+    ("Numpad0", Key::KeypadZero),
+    ("Numpad1", Key::KeypadOne),
+    ("Numpad2", Key::KeypadTwo),
+    ("Numpad3", Key::KeypadThree),
+    ("Numpad4", Key::KeypadFour),
+    ("Numpad5", Key::KeypadFive),
+    ("Numpad6", Key::KeypadSix),
+    ("Numpad7", Key::KeypadSeven),
+    ("Numpad8", Key::KeypadEight),
+    ("Numpad9", Key::KeypadNine),
+    ("NumpadDecimal", Key::KeypadPeriod),
+    ("NumpadDivide", Key::KeypadDivide),
+    ("NumpadMultiply", Key::KeypadMultiply),
+    ("NumpadSubtract", Key::KeypadMinus),
+    ("NumpadAdd", Key::KeypadPlus),
+    ("NumpadEnter", Key::KeypadEnter),
+    ("NumpadEqual", Key::KeypadEquals),
+];
+
+impl Key {
+    /// The key for a physical key named as in the UI Events `code` table (`"KeyW"`,
+    /// `"ShiftLeft"`), if the engine has one. A page and the native window both name
+    /// their keys this way.
+    pub fn from_code(code: &str) -> Option<Key> {
+        CODES
+            .iter()
+            .find(|(name, _)| *name == code)
+            .map(|(_, key)| *key)
+    }
+}
+
 /// A button of the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum MouseButton {
@@ -160,6 +285,18 @@ impl MouseButton {
             MouseButton::Left => "MouseButton1",
             MouseButton::Right => "MouseButton2",
             MouseButton::Middle => "MouseButton3",
+        }
+    }
+
+    /// The button numbered as a page's `MouseEvent.button` numbers it: 0 the main
+    /// button, 1 the wheel's, 2 the secondary. Others, such as back and forward, have
+    /// none.
+    pub fn from_index(index: i16) -> Option<MouseButton> {
+        match index {
+            0 => Some(MouseButton::Left),
+            1 => Some(MouseButton::Middle),
+            2 => Some(MouseButton::Right),
+            _ => None,
         }
     }
 }
@@ -223,5 +360,29 @@ impl MouseBehavior {
         ]
         .into_iter()
         .find(|behavior| behavior.name() == name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_has_a_code_and_codes_name_one_key() {
+        for key in Key::ALL {
+            assert!(
+                CODES.iter().any(|(_, coded)| coded == key),
+                "{key:?} has no code"
+            );
+        }
+        for (i, (name, key)) in CODES.iter().enumerate() {
+            assert!(
+                CODES[..i].iter().all(|(other, _)| other != name),
+                "{name} twice"
+            );
+            assert_eq!(Key::from_code(name), Some(*key));
+        }
+        assert_eq!(Key::from_code("MetaLeft"), Some(Key::LeftSuper));
+        assert_eq!(Key::from_code("Lang1"), None);
     }
 }
