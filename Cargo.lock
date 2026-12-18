@@ -2345,6 +2345,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "placewright-browser"
+version = "0.0.0"
+dependencies = [
+ "placewright-client",
+ "placewright-render",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-simulation",
+ "placewright-transport",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "placewright-character"
 version = "0.0.0"
 dependencies = [
@@ -2376,6 +2392,22 @@ dependencies = [
  "placewright-physics",
  "placewright-place",
  "placewright-script",
+]
+
+[[package]]
+name = "placewright-client"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-players",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-script",
+ "placewright-simulation",
+ "placewright-starter",
+ "placewright-transport",
 ]
 
 [[package]]
@@ -2450,6 +2482,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-character",
  "placewright-classdata",
+ "placewright-client",
  "placewright-core",
  "placewright-http",
  "placewright-login",
@@ -2569,6 +2602,7 @@ dependencies = [
  "placewright-replication",
  "placewright-roles",
  "placewright-script",
+ "placewright-simulation",
  "placewright-starter",
  "placewright-store",
  "placewright-ticket",
@@ -2578,6 +2612,16 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "placewright-simulation"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-script",
 ]
 
 [[package]]

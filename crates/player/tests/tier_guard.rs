@@ -75,6 +75,11 @@ const STARTUP: &[Allow] = &[
         item: Some("fn main"),
         why: "startup: reads the server executable's command line and picks the command",
     },
+    Allow {
+        path: "crates/browser/src/lib.rs",
+        item: Some("fn start"),
+        why: "the browser client's startup: chooses what stands behind the client's connection",
+    },
 ];
 
 /// What a token is.
@@ -963,12 +968,15 @@ fn no_tier_checks_outside_startup() {
             .any(|(path, _)| path == "crates/player/src/roles.rs"),
         "the guard found no startup wiring to check against"
     );
-    // The game server and the server executable are scanned as the player is.
+    // The game server, the server executable, the client and the browser client are
+    // scanned as the player is.
     for path in [
         "crates/server/src/server.rs",
         "crates/server/src/host.rs",
-        "crates/server/src/simulation.rs",
-        "crates/server/src/pace.rs",
+        "crates/simulation/src/lib.rs",
+        "crates/simulation/src/pace.rs",
+        "crates/client/src/lib.rs",
+        "crates/browser/src/lib.rs",
         "crates/server/src/main.rs",
         "crates/server/src/place.rs",
         "crates/server/src/run.rs",
