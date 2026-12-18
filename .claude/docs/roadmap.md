@@ -1,0 +1,246 @@
+# PlaceWright: development roadmap
+
+Status: **Proposed.** Nothing here is settled until it is confirmed.
+
+This roadmap turns the [build order](project-overview.md#build-order) and the [place ladder](project-overview.md#after-version-1-the-place-ladder) into milestones with exit tests. The overview stays the source for what is decided; if the two disagree, the overview wins.
+
+There are no dates. Team size and hours are not known, so each milestone carries a rough relative size instead (S, M, L, XL). These sizes are estimates, not commitments.
+
+## Section map
+
+1. [At a glance](#at-a-glance)
+2. [Before any code](#before-any-code)
+3. [Version 1 milestones](#version-1-milestones)
+4. [Tracks that run alongside](#tracks-that-run-alongside)
+5. [Gates](#gates)
+6. [Owner decisions and when they are needed](#owner-decisions-and-when-they-are-needed)
+7. [Risks](#risks)
+8. [After version 1](#after-version-1)
+
+## At a glance
+
+| Milestone | Result | Size | Depends on |
+|---|---|---|---|
+| M1 Inspect the Baseplate | The version 1 requirement list | S | Owner saves the file |
+| M2 Spikes | Luau in WebAssembly and `wgpu` in window and browser, proven or ruled out | S | Nothing |
+| M3 Headless core | The Baseplate loads and a Luau script runs, no window | M | M1, M2 |
+| M4 Single-player window | Walk, jump, camera and respawn on Windows | XL | M3, original assets |
+| M5 All roles in-process | Coordinator, launcher, data store and ticketed join over loopback | L | M4 |
+| M6 Split client and server | Two Windows clients see each other on a remote server | L | M5 |
+| M7 Browser client | A browser player joins the same server | L | M2, M6 |
+| M8 Packager | One command produces every output mode | M | M7 |
+| M9 Many machines | A second machine hosts a second server | M | M6, M8 |
+
+M1 and M2 can run in parallel. M7 and M9 can overlap once M6 is done. Everything else is in sequence.
+
+## Before any code
+
+1. **The owner asks for code to start.** The repo rule is no scaffolding until then.
+2. **The owner confirms the build order**, or changes it. This roadmap assumes it as written.
+3. **Start the name checks** (crates.io, GitHub organisation, domains, trademark registers). They cost nothing and do not block private work.
+## Version 1 milestones
+
+Every milestone is proven on the default Baseplate and leaves something that runs. Each is cut into slices, done in order. A slice is finished when its **Check** passes, and the last slice of a milestone is its exit test. The numbered criteria are the six in [Version 1 is done when](project-overview.md#the-version-1-target-the-default-baseplate).
+
+### M1: Inspect the Baseplate (S)
+
+Slices:
+
+1. **Save the file.** The owner saves a new Baseplate place from Studio in both formats (`.rbxl` and `.rbxlx`) and records the Studio version and date. **Check:** both files exist and open in an existing reader.
+2. **List the instances.** Every instance, its class and every property that is not at its default. **Check:** the listing matches the Explorer tree in Studio.
+3. **Classify the asset references.** Each asset id or content path, what it is, and whether it is Roblox-owned and so needs an original replacement. **Check:** no reference is left unclassified.
+4. **List what the file does not contain.** From public documentation, what is injected at run time: character, controls, camera, animations, default sky. **Check:** each item names the PlaceWright replacement that will stand in for it.
+5. **Write the requirement doc.** The classes, properties and services the runtime must support, and the asset list for the asset track. **Check:** the owner signs it off as the version 1 scope.
+- **Exit test:** a checked-in doc that lists the contents and the replacements needed. This list becomes the scope for M3, M4 and the asset track.
+- **Note:** the saved file is committed only if the legal position on doing so is clear; otherwise commit the listing alone.
+
+### M2: Spikes (S)
+
+Slices 1, 2 and 4 are independent and can be done in any order.
+
+1. **Luau in WebAssembly.** Build Luau through `mlua` for the browser and run a script. **Check:** a page runs a Luau script that loops, yields and returns a value; the build steps and binary size are written down.
+2. **`wgpu` in a Windows window.** **Check:** a triangle draws and the window resizes.
+3. **The same code in a browser.** The triangle from slice 2, built for WebAssembly without a second code path. **Check:** it draws; the browsers tried and their results are written down.
+4. **WebTransport.** A browser connects to a `quinn`-based endpoint that also accepts a native QUIC client. This is the third unproven piece the browser client depends on. **Check:** both clients send a message and get it echoed; certificate handling for local development is written down.
+5. **Write-up.** For each spike: keep the choice, or the fallback and its cost. **Check:** the owner has what is needed to confirm `mlua`, `wgpu` and WebTransport.
+- **Exit test:** each spike either works, or has a written fallback. Spike code is thrown away.
+- **Decides:** whether `mlua`, `wgpu` and WebTransport stay as the choices.
+
+### M3: Headless core (M)
+
+Slices:
+
+1. **Workspace and CI.** The crate layout, with client-side crates kept free of threads, files and sockets from the first commit. **Check:** CI builds every crate natively and the client-side crates for WebAssembly, and runs an empty test suite.
+2. **Place loading.** Read the Baseplate with `rbx-dom`. **Check:** a command prints the instance tree, and it matches the M1 listing.
+3. **Instances and properties.** Our own DataModel: the classes on the M1 list, typed properties, parent and child links, the services the Baseplate uses. Class data comes from the public API dump. **Check:** the loaded Baseplate is held in our tree and every M1 property reads back correctly.
+4. **Signals.** Property change, child added and removed, and connect and disconnect. **Check:** tests in Rust change the tree and see the events in order.
+5. **Luau binding.** Scripts see instances, properties, methods and signals, and nothing of the host. **Check:** a script reads and sets a property and reacts to a signal; a script that tries to reach files or sockets finds no such API.
+6. **Task scheduler.** A fixed-step loop, with waiting, spawning, deferring and the per-step signal. **Check:** a script that waits and spawns resumes in the right order and at the right step.
+7. **Script running.** Scripts in the tree start on load; modules load through `require`. **Check:** the exit test below.
+- **Exit test:** a command loads the Baseplate, prints its instance tree, and runs a test script that reads and changes a property and waits on the scheduler. The same core builds for WebAssembly.
+- **Sets up:** the test harness and CI (see [tracks](#tracks-that-run-alongside)).
+
+### M4: Single-player window, Windows (XL)
+
+The largest milestone. Slices:
+
+1. **Window and renderer interface.** A window, the frame loop driving the M3 scheduler, and our renderer interface over `wgpu`. **Check:** the window opens, clears to a colour and closes cleanly.
+2. **Parts.** Draw the parts in the DataModel with size, position, colour and the baseplate texture, seen through a free camera. **Check:** the baseplate and spawn location appear; changing a part's property from a script changes the picture.
+3. **Sky and sun.** The original sky, one sun with shadows, and the lighting properties on the M1 list. **Check:** criterion 2: the scene is recognisably the Baseplate.
+4. **Physics.** Rapier behind our interface, stepped from the scheduler; parts as colliders; a capsule body. **Check:** a capsule dropped above the baseplate lands and rests, and one dropped past the edge keeps falling.
+5. **Character controller.** The Humanoid's movement in the engine: walk towards a direction, jump, stay upright. **Check:** a test script sets a move direction and a jump, and the capsule walks and jumps.
+6. **Input and camera API.** The script APIs for keyboard, mouse and the camera that the default scripts need. **Check:** a test script prints key and mouse events and moves the camera.
+7. **Default control and camera scripts.** Written in Luau against our own API. **Check:** the capsule is driven with the keyboard, and the mouse turns a follow camera.
+8. **Rig and animation.** The original default rig, joints, animation playback, and the default animation script choosing walk, jump or idle. **Check:** the rig replaces the capsule and animates to match its movement.
+9. **Spawn and respawn.** Spawn at the spawn location; falling below the kill height or dying respawns. **Check:** criterion 4.
+10. **Feel pass.** Tune walk speed, jump height, camera distance and smoothing. **Check:** the exit test below, and the owner finds it pleasant to play.
+
+- **Exit test:** criteria 2, 3 and 4, in a Windows window.
+- **Watch for:** this milestone uses one DataModel. Keep server-side logic (spawning, respawning) and client-side logic (input, camera, rendering, the player's own character movement) in separate modules now, so M5 is a split and not a rewrite.
+
+### M5: All roles in-process (L)
+
+Slices. The game must still play after each one.
+
+1. **Role interfaces.** Coordinator, launcher, data store, identity and transport as interfaces, each with a trivial in-process implementation, wired together only at startup. **Check:** M4 plays unchanged through them.
+2. **Loopback transport.** An in-memory connection that still encodes and decodes every message. **Check:** messages round-trip as bytes; a test corrupts one and the receiver rejects it.
+3. **Two DataModels.** A server and a client, each with its own Luau VM and DataModel, in one process. The server loads the place and handles spawning; the client renders, takes input and simulates its own character. **Check:** the two share no memory; the client starts with an empty tree.
+4. **Replication, first version.** Instance creation, removal and property changes sent from server to client. **Check:** the client draws the Baseplate from replicated data alone.
+5. **Character across the boundary.** The client simulates its own character and sends the result to the server (see [character ownership](project-overview.md#character-ownership)). The server spawns and respawns the character and hands its ownership to the client. **Check:** the game plays as in M4, and the server's copy of the character follows the client's through the transport.
+6. **Join with a ticket.** The client asks the coordinator to join; the coordinator has the launcher start a server thread and returns an address and a signed, short-lived ticket; the server verifies it. **Check:** a join with a missing, expired or altered ticket is refused.
+7. **Data store and identity.** SQLite behind the data store interface, a fixed local user behind the identity interface, and the game id in every key, registry entry and ticket. **Check:** a value written under one game id cannot be read under another, and survives a restart.
+8. **Tier check guard.** A test that fails the build if code outside startup asks which tier it is in. **Check:** the exit test below.
+- **Exit test:** the single-player exe plays exactly as in M4, but the client joined through the coordinator with a ticket, and everything the client shows arrived through serialised replication. A test fails if any code outside startup checks the tier.
+- **Needs first:** the owner's confirmation of the [role breakdown](project-overview.md#roles) and the [design rules](project-overview.md#design-rules).
+
+### M6: Split client and server (L)
+
+Slices:
+
+1. **Server executable.** A headless build with no renderer, for Linux and Windows, with the `place` command. **Check:** it loads the Baseplate and steps the simulation on both platforms with no client attached.
+2. **QUIC transport.** The same messages as loopback, over `quinn`. **Check:** a Windows client joins a `place` server in another process on the same machine and plays.
+3. **The `run` command.** Coordinator and launcher in one process, starting game servers as child processes. **Check:** the client is given only the coordinator's address, joins with a ticket, and a server process is started for it.
+4. **Guest login.** The client makes a key pair on first run and proves it holds the key; the coordinator keeps the user id record with the key attached as one credential. **Check:** the same client gets the same user id after a restart; a different key gets a different one.
+5. **Build id check.** **Check:** a client from a different build is refused with a clear message.
+6. **Other players.** Characters replicated to every client, joining and leaving, and interpolation of remote characters. **Check:** two clients on one machine see each other walk, jump and leave.
+7. **Across machines.** The server on Linux and the clients elsewhere, over a real network. **Check:** the exit test below.
+- **Exit test:** a server on a Linux machine; two Windows clients on other machines join and see each other walk and jump. The Windows half of criterion 5. A mismatched build is refused.
+
+### M7: Browser client (L)
+
+Slices:
+
+1. **Client builds for WebAssembly.** The whole client, with Luau interpreted, loads in a page. **Check:** the page starts the client and shows an empty scene with no errors.
+2. **Pack layout and HTTP fetching.** A pack laid out so pieces can be fetched on demand, and an asset loader that works the same from disk and from HTTP. **Check:** the browser client fetches the textures, sky and rig and draws a static Baseplate.
+3. **WebTransport on the server.** The game server and coordinator accept browsers on the same endpoint as native clients. **Check:** the browser client completes a ticketed join.
+4. **Guest key in the browser.** The key pair kept in browser storage. **Check:** reloading the page gives the same user id.
+5. **Browser input.** Keyboard, mouse capture and resizing. **Check:** a browser player walks, jumps and turns the camera.
+6. **Mixed session.** **Check:** the exit test below.
+- **Exit test:** a browser player and a Windows player on the same server see each other move. Completes criterion 5.
+- **Note:** the pack format is fixed here, not in M8, because streaming is what constrains it.
+
+### M8: Packager (M)
+
+Slices:
+
+1. **Command-line tool and project file.** Read the place file and a project file and report what was found. **Check:** it lists the Baseplate's contents, and rejects a bad project file with a clear message.
+2. **Baking.** Scripts to Luau bytecode, the place to a binary snapshot, assets to engine formats, in the M7 pack layout. **Check:** the runtime plays from the baked pack exactly as from the raw file.
+3. **Default asset replacement.** Each reference to a Roblox default is mapped to our original; anything unresolved is reported. **Check:** the pack holds no Roblox-owned content and the report is empty for the Baseplate.
+4. **Client and server packs.** **Check:** a test confirms the server pack holds no textures or sounds and the client pack holds no server scripts.
+5. **Single-player output.** Attach the pack to the prebuilt runtime. **Check:** one exe plays on a machine with nothing else installed.
+6. **Client and server outputs.** The client exe with its pack; the server executables for Linux and Windows with the server pack and a config file; the browser client's files; the build id stamped on all of them. **Check:** the outputs connect to each other, and refuse those of another build.
+7. **Host and play output**, if the owner confirms the mode. **Check:** a friend joins the single exe from another machine.
+8. **Clean machine run.** **Check:** the exit test below.
+- **Exit test:** criterion 1. From the saved Baseplate file and a project file, one command produces the single-player exe, the client output and the server output, with no compiler installed. The server pack holds no textures; the client pack holds no server scripts.
+- **Needs first:** the owner's decision on host and play mode and on the project file, both still proposed.
+
+### M9: Many machines (M)
+
+Slices. Slices 4 and 5 are independent of 1 to 3.
+
+1. **The `coordinator` command.** The coordinator alone, with no launcher of its own. **Check:** it starts, accepts logins and reports that no machine can host yet.
+2. **The `agent` command.** An agent joins a coordinator, proves it is allowed to, reports its capacity and starts game servers when asked. **Check:** a join starts a server on the agent's machine; an agent with the wrong secret is refused.
+3. **Placement.** The coordinator picks a server with room, or an agent with capacity, and drops the servers of an agent that stops responding. **Check:** with a player limit of one, a second player is placed on a second server.
+4. **Postgres.** Behind the data store interface. **Check:** the M5 data store tests pass unchanged against Postgres.
+5. **Redis.** Behind the memory store and messaging interfaces. **Check:** a message published on one game server arrives on another.
+6. **Two machines.** **Check:** the exit test below.
+- **Exit test:** criterion 6. A coordinator on one machine, agents on two; each hosts a Baseplate server, and players are placed on both.
+
+### Version 1 release
+
+All six criteria pass from packager output, not from development builds, on a clean machine. The Baseplate goes into the regression suite as rung 1.
+
+## Tracks that run alongside
+
+| Track | What | Needed by |
+|---|---|---|
+| **Original assets** | Baseplate texture, spawn decal, sky, the default rig, and walk, jump and idle animations. All original work, none derived from Roblox assets | Textures and sky by M4 slice 1; rig and animations by M4 slice 5 |
+| **Testing** | Headless tests from M3; the Baseplate as a permanent regression test; a loopback test that runs client and server in one process from M5; a browser test from M7 | Starts at M3 |
+| **Legal and name** | Name checks, choosing the lawyer, the review | See [gates](#gates) |
+| **Clean-room record** | A short note per subsystem of which public sources it was built from | Starts at M3 |
+| **Docs** | The overview kept current; a doc per settled interface | Continuous |
+
+The asset track is the one most likely to be forgotten and to block M4. The rig and its animations need an artist or a decision on who makes them.
+
+## Gates
+
+A gate blocks the listed work until it is passed. All three come from the [legal review](project-overview.md#legal-review) decision.
+
+| Gate | Blocks |
+|---|---|
+| Legal review complete, name cleared | Any public commit or public remote |
+| Legal review complete | Accepting outside contributions |
+| Legal review complete | Building asset download (ladder rung 6) |
+
+None of these blocks private work on M1 to M9.
+
+## Owner decisions and when they are needed
+
+| Decision | Currently | Needed before |
+|---|---|---|
+| The build order | Proposed | M1 |
+| Scripts stay Luau, through `mlua` | Proposed | M3 (M2 informs it) |
+| `rbx-dom` for place loading | Proposed | M3 |
+| `wgpu` for rendering | Proposed | M4 (M2 informs it) |
+| Who makes the rig and animations | Open | M4 |
+| The role breakdown and the design rules | Proposed | M5 |
+| `tokio`, `axum`, `sqlx` | Proposed | M5 |
+| QUIC with `quinn`, WebTransport | Proposed | M6 (M2 informs it) |
+| Host and play mode; the project file | Proposed | M8 |
+| Prebuilt runtimes with the pack attached | Proposed | M8 |
+| Spelling of the name; which lawyer | Open | Legal review |
+| The rungs of the place ladder | Proposed | Version 1 release |
+
+When a decision is made, update the overview in the same change, as the repo rules require, and remove the row here.
+
+## Risks
+
+| Risk | Effect | Response |
+|---|---|---|
+| The terms restrict authoring in Studio for another runtime | Fewer developers can lawfully use it, and the pitch and our terms must change. Not fatal: a place file can be produced without Studio | Covered by the full legal review; no early answer needed. If it applies, build the version 1 Baseplate file without Studio |
+| `mlua` does not build cleanly for WebAssembly | The browser client is blocked | M2 spike; fallback is binding Luau directly for that target |
+| WebGPU or WebTransport is missing in a target browser | The browser client works in fewer browsers | Decide the supported browsers at M2; write down the fallback or accept the limit |
+| M4 is built as one lump and M5 becomes a rewrite | Lost time | The module split noted in M4 |
+| Character movement feels wrong | The Baseplate is unpleasant to play even though it passes | A feel pass at the end of M4; Rapier is revisited at rung 3 |
+| Original rig and animations arrive late | M4 cannot finish | Start the asset track at M1 |
+| Scope grows beyond the Baseplate | Version 1 never ships | Anything not on the M1 list waits for the ladder |
+| The name does not clear | Renaming crates, docs and binaries | Run the name checks now; keep the name out of identifiers where cheap |
+
+## After version 1
+
+Each release is one rung of the [place ladder](project-overview.md#after-version-1-the-place-ladder). The rung's place joins the regression suite, and a release ships only when every earlier rung still runs.
+
+| Release | Rung | Main new work | Note |
+|---|---|---|---|
+| 1.1 | 2 Baseplate with scripts | Developer scripts, remotes, the first public slice of the script API | Small; do it straight after version 1 |
+| 1.2 | 3 Obstacle course | Many parts, moving platforms, touch events, tweens | The point to revisit Rapier |
+| 1.3 | 4 Place with a HUD | The GUI system | Large; no library to reuse |
+| 1.4 | 5 Saved progress | Datastores in real use, leaderboards | Account recovery becomes necessary here, because data is now worth losing |
+| 1.5 | 6 Developer's own assets | Asset download, meshes, sounds, custom animations | **Gated on the legal review** |
+| 1.6 | 7 Two places with a teleport | Place id map, teleports, reserved servers | |
+| 1.7 | 8 Outdoor place | Terrain, particles, atmosphere | |
+| 2.0 | 9 A real published game | An API usage audit drives the gaps | Needs a developer partner and their game |
+
+The release numbers are placeholders. Rungs 3 to 8 can be reordered to suit the first real game that wants to move; rung 6 cannot move ahead of the legal review.
+
+The platform tier (isolation, metering, accounts) stays off this roadmap until there is a game worth hosting, as the overview says.

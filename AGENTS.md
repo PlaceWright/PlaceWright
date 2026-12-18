@@ -1,0 +1,37 @@
+# PlaceWright
+
+PlaceWright turns a Roblox game into a standalone game the developer owns and hosts: place files and assets go in, a single-player exe or a client exe plus self-hosted server files come out.
+
+**Status: design phase.** There is no code yet. Do not scaffold code, crates or build tooling until the owner asks.
+
+## Read what the task needs
+
+| Doc | Read when |
+|---|---|
+| [project-overview.md](.claude/docs/project-overview.md) | Before any task. It opens with a section map; read by section. |
+| [roadmap.md](.claude/docs/roadmap.md) | Planning or sequencing work: milestones, exit tests, gates and the decisions each milestone needs. Proposed, not decided. |
+
+New docs go in `.claude/docs/`. Add a row here for each one.
+
+Do not read `.claude/history/` unless the task is about past decisions. It is a log, not guidance.
+
+## Rules for every task
+
+- **Clean room.** Work only from public documentation, the public Roblox API dump and observed behaviour. Never read, use or cite leaked, decompiled or reverse-engineered Roblox code.
+- **No Roblox-owned content.** Never copy Roblox's own scripts, avatars, default assets or marketplace items into this repo.
+- **No Roblox branding.** Do not use the Roblox name, logo or look in product text, and never imply affiliation.
+- **What a doc states is decided.** The only exception is an item marked **Proposed**. Do not treat a proposed item as settled, and do not change a decided one without the owner.
+- **Keep docs lean.** This file and everything in `.claude/docs/` state how things are now, and nothing else. Do not write dates, who decided something, "decided" labels, change notes or what a thing used to be. If a date or a record of a change is worth keeping, put it in `.claude/history/`.
+- **Follow Roblox by default.** When a design choice is open, recommend what Roblox does, from public documentation and observed behaviour, and say so. Recommend otherwise only with a stated reason. See [the rule](.claude/docs/project-overview.md#follow-roblox-by-default); it never overrides the rules above.
+- **One codebase for every tier.** Follow the [design rules](.claude/docs/project-overview.md#design-rules); in particular, no code may check which tier it is running in outside startup.
+- **Keep the overview current.** When a decision is made, update the overview in the same change, remove the **Proposed** mark or the matching open question, and add a line to the [decision log](.claude/history/decisions.md).
+
+## Git
+
+- Never commit or push unless the owner explicitly asks in the conversation.
+- The repo stays private until the [legal review](.claude/docs/project-overview.md#legal-review) is done. Never create a public remote or publish any part of it.
+
+## Answering
+
+- Short and simple: lead with the answer, no preamble. Detail goes in the docs.
+- Notes live in this repo under `.claude/`, never in a home directory.
