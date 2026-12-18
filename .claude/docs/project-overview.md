@@ -30,7 +30,7 @@ The developer gives it their place files. PlaceWright fetches the assets, bakes 
 It is two things:
 
 - **A runtime:** an engine that loads baked places and runs their Luau scripts unchanged against its own implementation of the Roblox API.
-- **A packager:** a command-line tool that turns place files and assets into a game pack and emits the chosen output.
+- **A packager:** a command-line tool that turns place files and assets into a game pack and emits the chosen output, and a wizard, a window that asks the developer for their places and the outputs they want and runs the same packager.
 
 It does not translate scripts into another language. The scripts stay Luau and run on the open-source Luau VM. **Proposed.**
 
@@ -82,6 +82,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 4. Falling off the edge respawns the player.
 5. Two players on one server see each other move, from a Windows client and from a browser.
 6. A second machine can be added as an agent and host a second Baseplate server.
+7. A developer gets the same outputs from the wizard, with no command typed and no file edited by hand.
 
 **Needed for the Baseplate:**
 
@@ -250,6 +251,7 @@ Each player's client simulates their own character and sends the result to the s
 | Rendering | Own renderer on `wgpu`, behind our own interface | Roblox's scene model does not fit ready-made renderers; `wgpu` also targets WebGPU for the browser client; the interface leaves room for console backends |
 | Physics | Rapier, behind our own interface | Pure Rust, so it compiles to WebAssembly for the browser client; Jolt would need a C++ toolchain there. Revisit at the obstacle-course rung, where character and moving-platform feel start to matter |
 | Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
+| Developer wizard | `egui` | Draws through `wgpu`, which the runtime already uses; one small exe with nothing to install; no second language in the repo |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.

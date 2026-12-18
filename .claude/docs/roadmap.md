@@ -29,9 +29,10 @@ There are no dates. Team size and hours are not known, so each milestone carries
 | M6 Split client and server | Two Windows clients see each other on a remote server | L | M5 |
 | M7 Browser client | A browser player joins the same server | L | M2, M6 |
 | M8 Packager | One command produces every output mode | M | M7 |
-| M9 Many machines | A second machine hosts a second server | M | M6, M8 |
+| M9 Developer wizard | A window that asks for the places and the outputs wanted, then builds | M | M8 |
+| M10 Many machines | A second machine hosts a second server | M | M6, M8 |
 
-M1 and M2 can run in parallel. M7 and M9 can overlap once M6 is done. Everything else is in sequence.
+M1 and M2 can run in parallel. M7 and M10 can overlap once M6 is done, and M9 and M10 can overlap once M8 is done. Everything else is in sequence.
 
 ## Before any code
 
@@ -154,7 +155,22 @@ Slices:
 - **Exit test:** criterion 1. From the saved Baseplate file and a project file, one command produces the single-player exe, the client output and the server output, with no compiler installed. The server pack holds no textures; the client pack holds no server scripts.
 - **Needs first:** the owner's decision on host and play mode and on the project file, both still proposed.
 
-### M9: Many machines (M)
+### M9: Developer wizard (M)
+
+A window for developers who would rather not write a project file by hand. It is a face on the packager, not a second packager: every answer it takes is a field of the project file, and Build runs the same code the command runs. The command stays for automated builds. It is drawn with `egui`.
+
+Slices:
+
+1. **Packager as a library.** The M8 command's work behind functions the wizard can call: read and check a project file, report what a place holds, build with progress reported step by step. **Check:** the command still passes M8's exit test through them.
+2. **The window and its steps.** An `egui` window with back and next, holding a project in memory. **Check:** it opens, and a project file saved from it reads back the same.
+3. **Places.** Pick the place files that make up the game, and choose the start place. **Check:** a file that is not a place is refused with the packager's own message.
+4. **Outputs and hosting.** Choose the outputs (single-player exe, client and server, browser client) and the server setup (one machine or many), with only the choices the packager can build. **Check:** every combination offered builds.
+5. **Game details.** Name, icon and where saves go. **Check:** the built exe carries the name and the icon.
+6. **Build.** Run the build with a progress log, show any report from the packager, and open the output folder. **Check:** the exit test below.
+7. **Open and edit.** Open a project file made by hand or by the wizard, change it and build again. **Check:** a field the wizard does not know is kept when it saves.
+- **Exit test:** criterion 7. On a clean machine, with no command typed and no file edited by hand, a developer picks the saved Baseplate, answers the questions and gets the same outputs M8's command produces.
+
+### M10: Many machines (M)
 
 Slices. Slices 4 and 5 are independent of 1 to 3.
 
@@ -168,7 +184,7 @@ Slices. Slices 4 and 5 are independent of 1 to 3.
 
 ### Version 1 release
 
-All six criteria pass from packager output, not from development builds, on a clean machine. The Baseplate goes into the regression suite as rung 1.
+All seven criteria pass from packager output, not from development builds, on a clean machine. The Baseplate goes into the regression suite as rung 1.
 
 ## Tracks that run alongside
 
@@ -191,7 +207,7 @@ A gate blocks the listed work until it is passed. Both come from the [legal revi
 | Legal review complete | Accepting outside contributions |
 | Legal review complete | Building asset download (ladder rung 6) |
 
-Neither blocks work on M1 to M9.
+Neither blocks work on M1 to M10.
 
 ## Owner decisions and when they are needed
 
