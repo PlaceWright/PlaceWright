@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # The checks CI runs. Run it before pushing: bash scripts/check.sh
+# Needs cargo-nextest: cargo install cargo-nextest --locked
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,7 +26,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
 cargo build --workspace
 wasm cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
-cargo test --workspace
+# nextest runs every test binary at once; it does not run doc tests.
+cargo nextest run --workspace
+cargo test --workspace --doc
 
 # The server executable links no renderer and no window.
 if cargo tree -p placewright-server -e normal,build --prefix none | grep -E '^(wgpu|winit|placewright-render|placewright-scene) '; then

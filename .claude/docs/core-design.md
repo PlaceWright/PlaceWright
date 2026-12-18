@@ -1418,7 +1418,7 @@ The mechanism and its alternative:
 
 ### The tier check guard
 
-`crates/player/tests/tier_guard.rs` holds [design rule 6](project-overview.md#design-rules) in `cargo test`. A role is what code is: a client, a game server. Code may know its role, since every tier has the same ones: a `GameServer` is the server, a client has `Players.LocalPlayer`, and `RunService:IsServer()` tells a script its side. A tier is which implementations stand behind the roles, and only startup may know it.
+`crates/player/tests/tier_guard.rs` holds [design rule 6](project-overview.md#design-rules) in the tests, which `scripts/check.sh` runs with `cargo nextest`. A role is what code is: a client, a game server. Code may know its role, since every tier has the same ones: a `GameServer` is the server, a client has `Players.LocalPlayer`, and `RunService:IsServer()` tells a script its side. A tier is which implementations stand behind the roles, and only startup may know it.
 
 The test reads every manifest, build script and file under a crate's `src` and fails on any of these outside startup, naming the file, the line, the rule and what to do instead:
 

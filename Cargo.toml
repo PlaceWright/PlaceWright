@@ -78,3 +78,9 @@ unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Debug builds optimise the dependencies and leave our own crates as they are: the
+# physics and the rest run many times faster in tests and in a debug player, and are
+# built once.
+[profile.dev.package."*"]
+opt-level = 2
