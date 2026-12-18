@@ -1,0 +1,96 @@
+-- The default animation script: plays idle, walk, jump or fall on the character it
+-- is in, from what its Humanoid is doing. Original work, written against the
+-- engine's own script API.
+
+local character = script.Parent
+local humanoid = character:WaitForChild("Humanoid")
+local animator = humanoid:WaitForChild("Animator")
+
+-- The speed, in studs a second, at which the walk clip's feet do not slide.
+local WALK_AUTHORED_SPEED = 16
+-- Below this speed the character stands.
+local MOVING_ABOVE = 0.5
+-- Seconds each change takes to fade.
+local WALK_FADE = 0.15
+local JUMP_FADE = 0.1
+local FALL_FADE = 0.3
+local LAND_FADE = 0.1
+local DEATH_FADE = 0.2
+
+local function load(name)
+	local animation = Instance.new("Animation")
+	animation.Name = name
+	animation.AnimationId = "placewright://animations/" .. name
+	return animator:LoadAnimation(animation)
+end
+
+-- Idle is the lowest priority and plays all the time; the others play over it.
+local idle = load("idle")
+local walk = load("walk")
+local jump = load("jump")
+local fall = load("fall")
+
+local speed = 0
+local walking = false
+local airborne = false
+local dead = false
+
+local function onGround()
+	if dead or airborne then
+		return
+	end
+	if speed > MOVING_ABOVE then
+		if not walking then
+			walking = true
+			walk:Play(WALK_FADE)
+		end
+		walk:AdjustSpeed(speed / WALK_AUTHORED_SPEED)
+	elseif walking then
+		walking = false
+		walk:Stop(WALK_FADE)
+	end
+end
+
+local function leaveGround()
+	airborne = true
+	if walking then
+		walking = false
+		walk:Stop(WALK_FADE)
+	end
+end
+
+local function onState(_, new)
+	if dead then
+		return
+	end
+	if new == Enum.HumanoidStateType.Jumping then
+		leaveGround()
+		jump:Play(JUMP_FADE)
+	elseif new == Enum.HumanoidStateType.Freefall then
+		leaveGround()
+		-- A jump plays to its end and stops itself; the fall fades in under it.
+		fall:Play(FALL_FADE)
+	else
+		if airborne then
+			airborne = false
+			jump:Stop(LAND_FADE)
+			fall:Stop(LAND_FADE)
+		end
+		onGround()
+	end
+end
+
+humanoid.Running:Connect(function(newSpeed)
+	speed = newSpeed
+	onGround()
+end)
+humanoid.StateChanged:Connect(onState)
+humanoid.Died:Connect(function()
+	dead = true
+	for _, track in { idle, walk, jump, fall } do
+		track:Stop(DEATH_FADE)
+	end
+end)
+
+idle:Play(0)
+onState(nil, humanoid:GetState())

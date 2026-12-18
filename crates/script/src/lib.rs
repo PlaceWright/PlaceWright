@@ -12,9 +12,12 @@
 mod animation;
 mod call;
 mod camera;
+mod client;
 mod humanoid;
 mod input;
 mod instance;
+mod players;
+mod raycast;
 mod require;
 mod runtime;
 mod sandbox;
@@ -26,6 +29,8 @@ mod values;
 pub use camera::CameraView;
 pub use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
 pub use placewright_core::scheduler::StepReport;
+pub use placewright_players::{Error as PlayerError, User};
+pub use raycast::{RaycastHit, RaycastQuery};
 pub use runtime::{Error, Outcome, OutputLevel, OutputSink, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 
 /// The registry name under which the glue's metamethods are kept.

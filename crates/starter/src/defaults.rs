@@ -1,0 +1,136 @@
+//! The default scripts, from `assets/scripts/` in the repo. All are original work,
+//! written from the documented behaviour of the default controls and camera.
+
+use placewright_core::{DataModel, Error, InstanceId, Value};
+
+/// A default script: the name its instance gets, and its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DefaultScript {
+    /// The name of the `LocalScript`.
+    pub name: &'static str,
+    /// The Luau source.
+    pub source: &'static str,
+}
+
+/// Turns the keyboard into `Humanoid:Move` and `Humanoid.Jump`.
+pub const CONTROL: DefaultScript = DefaultScript {
+    name: "DefaultControl",
+    source: include_str!("../../../assets/scripts/control.luau"),
+};
+
+/// The follow camera.
+pub const CAMERA: DefaultScript = DefaultScript {
+    name: "DefaultCamera",
+    source: include_str!("../../../assets/scripts/camera.luau"),
+};
+
+/// Plays idle, walk, jump or fall on a character.
+pub const ANIMATE: DefaultScript = DefaultScript {
+    name: "DefaultAnimate",
+    source: include_str!("../../../assets/scripts/animate.luau"),
+};
+
+/// The name of a place's own script that replaces the default control and camera.
+pub const PLACE_PLAYER_MODULE: &str = "PlayerModule";
+/// The name of a place's own script that replaces the default animation script.
+pub const PLACE_ANIMATE: &str = "Animate";
+
+/// Which default scripts the host wants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    /// The control script.
+    pub control: bool,
+    /// The camera script.
+    pub camera: bool,
+    /// The animation script.
+    pub animate: bool,
+}
+
+impl Wanted {
+    /// All three.
+    pub const ALL: Wanted = Wanted {
+        control: true,
+        camera: true,
+        animate: true,
+    };
+}
+
+/// What [`install`] put into the place.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Installed {
+    /// The names of the scripts added, in the order added.
+    pub scripts: Vec<&'static str>,
+}
+
+/// The child of `StarterPlayer` of this class, made if the place has none.
+fn container(
+    model: &mut DataModel,
+    starter_player: InstanceId,
+    class: &str,
+) -> Result<InstanceId, Error> {
+    // `StarterCharacterScripts` derives from `StarterPlayerScripts`, so the class
+    // must match exactly.
+    for child in model.children(starter_player)? {
+        if &*model.class_name(child)? == class {
+            return Ok(child);
+        }
+    }
+    let made = model.create_unchecked(class)?;
+    model.set(made, "Name", Value::string(class))?;
+    model.set_parent(made, Some(starter_player))?;
+    Ok(made)
+}
+
+fn has_child(model: &DataModel, parent: InstanceId, names: &[&str]) -> bool {
+    names
+        .iter()
+        .any(|name| matches!(model.find_first_child(parent, name), Ok(Some(_))))
+}
+
+fn add(
+    model: &mut DataModel,
+    parent: InstanceId,
+    script: DefaultScript,
+    installed: &mut Installed,
+) -> Result<(), Error> {
+    let instance = model.create_unchecked("LocalScript")?;
+    model.set(instance, "Name", Value::string(script.name))?;
+    model.set_unchecked(instance, "Source", Value::string(script.source))?;
+    model.set_parent(instance, Some(parent))?;
+    installed.scripts.push(script.name);
+    Ok(())
+}
+
+/// Puts the default scripts into the place's starter containers, as `LocalScript`s,
+/// unless the place brings its own:
+///
+/// - the control and camera scripts go into `StarterPlayerScripts`, unless it holds a
+///   child named `PlayerModule` or `StarterPlayer.CreateDefaultPlayerModule` is false.
+///   Either is left out on its own if a child already has its name;
+/// - the animation script goes into `StarterCharacterScripts`, unless it holds a
+///   child named `Animate` or one of the script's own name.
+///
+/// `StarterPlayer` and the two containers are made if the place lacks them. The host
+/// calls this once, before any player joins.
+pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error> {
+    let mut installed = Installed::default();
+    let starter_player = model.create_service("StarterPlayer")?;
+    let player_scripts = container(model, starter_player, "StarterPlayerScripts")?;
+    let character_scripts = container(model, starter_player, "StarterCharacterScripts")?;
+
+    let create_module = !matches!(
+        model.get(starter_player, "CreateDefaultPlayerModule"),
+        Ok(Value::Bool(false))
+    );
+    if create_module && !has_child(model, player_scripts, &[PLACE_PLAYER_MODULE]) {
+        for (script, wanted) in [(CONTROL, wanted.control), (CAMERA, wanted.camera)] {
+            if wanted && !has_child(model, player_scripts, &[script.name]) {
+                add(model, player_scripts, script, &mut installed)?;
+            }
+        }
+    }
+    if wanted.animate && !has_child(model, character_scripts, &[PLACE_ANIMATE, ANIMATE.name]) {
+        add(model, character_scripts, ANIMATE, &mut installed)?;
+    }
+    Ok(installed)
+}

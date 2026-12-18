@@ -15,6 +15,7 @@ placewright-render.workspace = true
 placewright-physics.workspace = true
 placewright-character.workspace = true
 placewright-rig.workspace = true
+placewright-starter.workspace = true
 placewright-scene.workspace = true
 winit.workspace = true
 pollster.workspace = true

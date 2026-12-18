@@ -3,10 +3,11 @@
 //! Loads the place, starts its scripts, then each frame runs the simulation steps that
 //! are due, reads the parts out of the tree and draws them.
 
+mod client;
 mod fly_camera;
 mod input;
 mod pace;
-mod spawn;
+mod replay;
 
 use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
@@ -19,8 +20,9 @@ use placewright_core::Value;
 use placewright_physics::Physics;
 use placewright_render::{Color, Frame, Image, Renderer, WgpuRenderer};
 use placewright_script::{
-    InputEvent, MouseBehavior, Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT,
+    InputEvent, MouseBehavior, Outcome, OutputLevel, RaycastHit, Runtime, DEFAULT_SCRIPT_TIMEOUT,
 };
+use placewright_starter::defaults::Wanted;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{
@@ -33,6 +35,7 @@ use winit::window::{Window, WindowId};
 
 use fly_camera::{Control, FlyCamera};
 use pace::Pace;
+use replay::{Action, Replay};
 
 /// What the window shows until there is a sky to draw.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
@@ -42,21 +45,30 @@ const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
 const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]... [--frames N]
-                          [--screenshot <file.png>]
+                          [--screenshot <file.png>] [--input <file>] [--fly]
 
   <place>              a place file, .rbxl or .rbxlx
   --script <file>      run this script once the place's own scripts have started
   --frames N           close by itself after N frames, for automated checks
-  --screenshot <file>  write the last frame to this PNG file; needs --frames
+  --screenshot <file>  write the last frame to this PNG file; needs --frames, or
+                       an --input file that closes the window
+  --input <file>       deliver the timed keyboard and mouse events in this file
+  --fly                for development: leave out the default control and camera
+                       scripts and look through a free camera instead
 
-  Fly the camera with W, A, S and D, Q for down and E for up. Hold Shift to go
-  faster. Hold the right mouse button and move the mouse to look round.";
+  Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
+  mouse button and move the mouse to turn the camera; the wheel zooms.
+
+  With --fly: fly the camera with W, A, S and D, Q for down and E for up. Hold
+  Shift to go faster. Hold the right mouse button and move the mouse to look round.";
 
 struct Options {
     place: String,
     scripts: Vec<String>,
     frames: Option<u64>,
     screenshot: Option<String>,
+    input: Option<String>,
+    fly: bool,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -64,6 +76,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut frames = None;
     let mut scripts = Vec::new();
     let mut screenshot = None;
+    let mut input = None;
+    let mut fly = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -71,6 +85,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--screenshot" => {
                 screenshot = Some(rest.next().ok_or("`--screenshot` needs a file")?.clone());
             }
+            "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
+            "--fly" => fly = true,
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
                 frames = Some(
@@ -83,8 +99,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
             extra => return Err(format!("unexpected argument `{extra}`")),
         }
     }
-    if screenshot.is_some() && frames.is_none() {
-        return Err("`--screenshot` needs `--frames`, to say which frame".to_owned());
+    if screenshot.is_some() && frames.is_none() && input.is_none() {
+        return Err("`--screenshot` needs `--frames` or `--input`, to say which frame".to_owned());
     }
     if frames == Some(0) {
         return Err("`--frames` needs at least one frame".to_owned());
@@ -94,6 +110,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
         scripts,
         frames,
         screenshot,
+        input,
+        fly,
     })
 }
 
@@ -126,6 +144,10 @@ struct Player {
     started: Instant,
     pace: Pace,
     camera: FlyCamera,
+    /// Whether the picture comes from the free camera: only with `--fly`.
+    fly: bool,
+    /// Recorded input still to deliver, if a file of it was given.
+    replay: Option<Replay>,
     /// The clock's reading at the last frame.
     last_frame: Option<f64>,
     /// Where the pointer was last seen, in pixels from the window's top left.
@@ -142,6 +164,7 @@ impl Player {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         let now = self.started.elapsed().as_secs_f64();
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
+        let (mut shots, mut close) = self.replay_due();
         // Input and the render step come first, then the simulation, then the picture.
         self.runtime.render_step(passed);
         let steps = self.pace.steps_due(now);
@@ -151,7 +174,7 @@ impl Player {
         self.camera.advance(passed as f32);
         self.apply_pointer_mode();
 
-        let camera = self.script_camera().unwrap_or_else(|| self.camera.camera());
+        let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -164,31 +187,67 @@ impl Player {
         view.renderer.render(&frame);
         if let Some(left) = self.frames_left.as_mut() {
             *left = left.saturating_sub(1);
-            if *left == 0 {
-                if let Some(path) = &self.screenshot {
-                    let saved = view
-                        .renderer
-                        .capture(&frame)
-                        .map_err(|error| error.to_string())
-                        .and_then(|picture| save_png(path, &picture));
-                    if let Err(error) = saved {
-                        self.failure = Some(format!("cannot save `{path}`: {error}"));
-                    }
-                }
-                event_loop.exit();
-                return;
+            close |= *left == 0;
+        }
+        if close {
+            shots.extend(self.screenshot.clone());
+        }
+        for path in &shots {
+            let saved = view
+                .renderer
+                .capture(&frame)
+                .map_err(|error| error.to_string())
+                .and_then(|picture| save_png(path, &picture));
+            if let Err(error) = saved {
+                self.failure = Some(format!("cannot save `{path}`: {error}"));
+                close = true;
             }
         }
+        if close {
+            event_loop.exit();
+            return;
+        }
         view.window.request_redraw();
+    }
+
+    /// Delivers the recorded input that is due. Returns the pictures to write of
+    /// this frame and whether the recording ends the run.
+    fn replay_due(&mut self) -> (Vec<String>, bool) {
+        let mut shots = Vec::new();
+        let mut close = false;
+        let time = self.runtime.time();
+        let due = self.replay.as_mut().map(|replay| replay.due(time));
+        for action in due.unwrap_or_default() {
+            match action {
+                Action::Input(InputEvent::MouseMove { delta, .. }) => {
+                    // A held pointer reports movement and stays where it is.
+                    if !self.locked() {
+                        self.pointer = [self.pointer[0] + delta[0], self.pointer[1] + delta[1]];
+                    }
+                    self.runtime.push_input(InputEvent::MouseMove {
+                        position: self.pointer,
+                        delta,
+                    });
+                }
+                Action::Input(event) => self.runtime.push_input(event),
+                Action::Screenshot(path) => shots.push(path),
+                Action::Close => close = true,
+            }
+        }
+        (shots, close)
     }
 }
 
 impl Player {
-    /// The place's camera, once a script has taken it over by making it `Scriptable`.
-    /// Until then the picture comes from the free camera.
-    fn script_camera(&self) -> Option<placewright_render::Camera> {
+    /// The place's camera, which the camera scripts move. With `--fly` it is used
+    /// only once a script has taken it over by making it `Scriptable`; until then
+    /// the picture comes from the free camera.
+    fn place_camera(&self) -> Option<placewright_render::Camera> {
         let view = self.runtime.camera()?;
         let model = self.runtime.model().borrow();
+        if !self.fly {
+            return placewright_scene::camera(&model);
+        }
         let scriptable = model
             .class_db()
             .enum_item("CameraType", "Scriptable")?
@@ -403,19 +462,57 @@ fn run(options: &Options) -> Result<(), String> {
         sources.push((path, source));
     }
 
+    let replay = match &options.input {
+        Some(path) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|error| format!("cannot read `{path}`: {error}"))?;
+            let replay = Replay::parse(&text).map_err(|error| format!("`{path}`, {error}"))?;
+            if options.screenshot.is_some() && options.frames.is_none() && !replay.closes() {
+                return Err(format!(
+                    "`--screenshot` needs `--frames`, or a `close` in `{path}`"
+                ));
+            }
+            Some(replay)
+        }
+        None => None,
+    };
+
     let failed = Rc::new(Cell::new(false));
     let runtime = load(&options.place, &failed)?;
     let started = Instant::now();
     runtime.set_clock(move || started.elapsed().as_secs_f64());
     runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
     // Physics runs inside each step, where the runtime says the simulation goes.
-    let mut physics = Physics::new();
+    let physics = Rc::new(RefCell::new(Physics::new()));
     let mut characters = Characters::new();
+    let world = Rc::clone(&physics);
     runtime.set_simulation(move |model, dt| {
-        characters.step(&mut model.borrow_mut(), &mut physics, dt);
+        characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
     });
-    spawn::spawn_character(&mut runtime.model().borrow_mut())?;
+    // A script's ray is cast through the same world.
+    runtime.set_raycast(move |query| {
+        let physics = physics.borrow();
+        let hit = physics.cast_ray(query.origin, query.direction, query.skip)?;
+        Some(RaycastHit {
+            instance: hit.part,
+            position: hit.point,
+            normal: hit.normal,
+            distance: hit.distance,
+        })
+    });
     runtime.start_scripts();
+    // The one player of the place joins once its own scripts have started.
+    let local_player = runtime
+        .add_local_player(&placewright_script::User::default())
+        .map_err(|error| format!("the player cannot join: {error}"))?;
+    // The window is a client: the player's own scripts run here. The free camera
+    // takes the place of the default control and camera scripts.
+    let wanted = Wanted {
+        control: !options.fly,
+        camera: !options.fly,
+        animate: true,
+    };
+    client::start(&runtime, local_player, wanted)?;
     for (path, source) in &sources {
         if runtime.run_source(path, source) == Outcome::Failed {
             failed.set(true);
@@ -434,6 +531,8 @@ fn run(options: &Options) -> Result<(), String> {
         started,
         pace: Pace::default(),
         camera,
+        fly: options.fly,
+        replay,
         last_frame: None,
         pointer: [0.0, 0.0],
         pointer_mode: (MouseBehavior::Default, true),

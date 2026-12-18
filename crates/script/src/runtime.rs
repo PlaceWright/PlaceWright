@@ -198,6 +198,12 @@ pub(crate) struct Shared {
     /// The host's simulation, run in each step between `Stepped` and
     /// `PostSimulation`.
     simulation: RefCell<Option<Simulation>>,
+    /// The server's side of the players: joining, spawning, health and respawning.
+    pub(crate) players: RefCell<placewright_players::Server>,
+    /// The host's ray cast, behind `Workspace:Raycast`.
+    pub(crate) raycast: crate::raycast::RaycastState,
+    /// The local player, if the host named one, and its client scripts.
+    pub(crate) client: crate::client::ClientState,
 }
 
 /// What the host runs to simulate one step: the tree and the step's length.
@@ -389,7 +395,7 @@ impl Shared {
         lua.create_thread(function)
     }
 
-    fn start(
+    pub(crate) fn start(
         &self,
         lua: &Lua,
         chunk_name: &str,
@@ -483,6 +489,9 @@ impl Runtime {
             input: InputState::default(),
             animation: crate::animation::AnimationState::new()?,
             simulation: RefCell::new(None),
+            players: RefCell::new(placewright_players::Server::new()),
+            raycast: crate::raycast::RaycastState::default(),
+            client: crate::client::ClientState::default(),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -503,7 +512,9 @@ impl Runtime {
         instance::register(&lua, &shared, &raw, &libraries)?;
         input::register(&lua, &shared, &raw)?;
         crate::humanoid::register(&lua, &shared, &raw)?;
+        crate::players::register(&lua, &shared, &raw)?;
         crate::animation::register(&lua, &shared, &raw, &libraries)?;
+        crate::raycast::register(&lua, &shared, &raw, &libraries)?;
         crate::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
@@ -584,7 +595,9 @@ impl Runtime {
     /// Starts every enabled `Script` under `Workspace` and `ServerScriptService`, each
     /// in its own thread with `script` set and its full name as chunk name. Returns
     /// how many were started. `LocalScript`s, and scripts whose `RunContext` is the
-    /// client or a plugin, do not run. A resumption point follows the last script.
+    /// client or a plugin, do not run here; client scripts start with
+    /// [`start_client_scripts`](Self::start_client_scripts). A resumption point
+    /// follows the last script.
     pub fn start_scripts(&self) -> usize {
         let scripts: Vec<(InstanceId, String, String)> = {
             let model = self.shared.model.borrow();
@@ -613,6 +626,65 @@ impl Runtime {
         }
         self.resumption_point();
         started
+    }
+
+    /// Makes `player` this runtime's local player and starts its client scripts: each
+    /// enabled `LocalScript`, and each `Script` whose `RunContext` is Client, in the
+    /// player's `PlayerScripts`, `PlayerGui` or `Backpack`, in its character, or in
+    /// `ReplicatedFirst`. From then on a client script that arrives in one of those
+    /// places starts when its arrival is delivered. Returns how many started now. A
+    /// resumption point follows.
+    ///
+    /// Whether a runtime has a local player is the host's decision at startup; a
+    /// runtime that is never given one never runs a client script.
+    pub fn start_client_scripts(&self, player: InstanceId) -> usize {
+        let started = crate::client::start(&self.shared, &self.lua, player);
+        self.resumption_point();
+        started
+    }
+
+    /// Gives the runtime the host's ray cast, which answers `Workspace:Raycast`.
+    /// Without one a ray hits nothing. It is called while the tree is borrowed for
+    /// reading, so it must not change the tree.
+    pub fn set_raycast(
+        &self,
+        cast: impl Fn(&crate::raycast::RaycastQuery) -> Option<crate::raycast::RaycastHit> + 'static,
+    ) {
+        self.shared.raycast.set(Box::new(cast));
+    }
+
+    /// The player this `DataModel` is played by joins: a `Player` under `Players`,
+    /// which becomes `Players.LocalPlayer`, with its `PlayerGui`, `PlayerScripts` and
+    /// `Backpack`. `PlayerAdded` fires and a resumption point follows; then the
+    /// character spawns, if `Players.CharacterAutoLoads` is true, and another
+    /// resumption point follows. So scripts that listen have run when this returns. From then on each [`step`](Self::step)
+    /// respawns the character after it dies.
+    ///
+    /// The host calls it once the place's own scripts have started and before any
+    /// client script runs. A runtime that is given no player has none.
+    pub fn add_local_player(
+        &self,
+        user: &placewright_players::User,
+    ) -> Result<InstanceId, placewright_players::Error> {
+        let player = {
+            let mut server = self.shared.players.borrow_mut();
+            server.add_player(&mut self.shared.model.borrow_mut(), user, true)
+        };
+        // The listeners of `PlayerAdded` run before the character is loaded.
+        self.resumption_point();
+        let player = player?;
+        let loaded = {
+            let mut server = self.shared.players.borrow_mut();
+            server.load_first_character(&mut self.shared.model.borrow_mut(), player)
+        };
+        self.resumption_point();
+        loaded.map(|_| player)
+    }
+
+    /// Gives the server of the players the host's random numbers, which choose among
+    /// several spawn locations. Without them the choices follow a fixed sequence.
+    pub fn set_spawn_random(&self, random: impl FnMut() -> u32 + 'static) {
+        self.shared.players.borrow_mut().set_random(random);
     }
 
     /// Runs deferred threads and deferred signals until none are left.
@@ -818,6 +890,9 @@ impl StepHost<Task> for StepDriver<'_> {
                 }
                 // Every part a joint holds follows the part it is held to.
                 placewright_rig::assemble(&mut self.shared.model.borrow_mut());
+                // The server's turn: health, death and respawning.
+                crate::players::step(self.shared, seconds);
+                signal::flush_if_immediate(self.shared);
             }
         }
     }

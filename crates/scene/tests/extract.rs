@@ -91,6 +91,29 @@ fn a_position_set_through_a_view_moves_the_block() {
 }
 
 #[test]
+fn a_local_transparency_modifier_hides_what_the_transparency_lets_through() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    let decal = child(&mut model, "Decal", part);
+    let content = Value::Content(Some("rbxasset://textures/SpawnLocation.png".into()));
+    model.set(decal, "TextureContent", content).unwrap();
+    let modifier = |model: &mut DataModel, id, value: f64| {
+        model
+            .set(id, "LocalTransparencyModifier", Value::Number(value))
+            .unwrap();
+    };
+    model.set(part, "Transparency", Value::Number(0.5)).unwrap();
+    modifier(&mut model, part, 0.5);
+    modifier(&mut model, decal, 1.0);
+    let block = &blocks(&model)[0];
+    assert_eq!(block.transparency, 0.75);
+    assert_eq!(block.surfaces[0].transparency, 1.0);
+
+    modifier(&mut model, part, 0.0);
+    assert_eq!(blocks(&model)[0].transparency, 0.5);
+}
+
+#[test]
 fn every_kind_of_part_is_found_however_deep_and_nothing_else() {
     let (mut model, workspace) = model();
     let folder = child(&mut model, "Folder", workspace);

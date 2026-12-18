@@ -1721,9 +1721,23 @@ dependencies = [
  "placewright-rig",
  "placewright-scene",
  "placewright-script",
+ "placewright-starter",
  "png",
  "pollster",
  "winit",
+]
+
+[[package]]
+name = "placewright-players"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-place",
+ "placewright-rig",
+ "placewright-script",
 ]
 
 [[package]]
@@ -1758,7 +1772,20 @@ dependencies = [
  "mlua",
  "placewright-classdata",
  "placewright-core",
+ "placewright-players",
  "placewright-rig",
+]
+
+[[package]]
+name = "placewright-starter"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-rig",
+ "placewright-script",
 ]
 
 [[package]]

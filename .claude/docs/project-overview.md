@@ -270,8 +270,9 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-character` | The smallest character a `Humanoid` can move, and the controller that walks, jumps and lands every character in the tree | Yes |
 | `placewright-rig` | The rig and animation formats, `Motor6D` joints, animation playback, and the bundled default rig and clips | Yes |
 | `placewright-players` | The server's side of a player: joining, choosing a spawn location, building the character, health, death and respawning | Yes |
+| `placewright-starter` | The default control, camera and animation scripts, written in Luau, and how the scripts of the starter containers reach a player and its character | Yes |
 | `placewright-cli` | The headless command, `placewright` | No |
-| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input and the free camera | No |
+| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, starting the client, and the free camera for development | No |
 
 Only `placewright-cli` and `placewright-player` touch the disk.
 

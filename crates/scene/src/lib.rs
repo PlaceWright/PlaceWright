@@ -55,7 +55,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         transform: transform(model, id)?,
         size,
         color: color(model, id, "Color").unwrap_or(Color::WHITE),
-        transparency: number(model, id, "Transparency").unwrap_or(0.0),
+        transparency: transparency(model, id),
         cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
         surfaces: model
             .children(id)
@@ -95,13 +95,25 @@ fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {
         image,
         tiling,
         tint: color(model, id, "Color3").unwrap_or(Color::WHITE),
-        transparency: number(model, id, "Transparency").unwrap_or(0.0),
+        transparency: transparency(model, id),
     })
 }
 
 /// The face an item of the `NormalId` enum names, by its number.
 pub fn face_of(normal_id: u32) -> Option<Face> {
     Face::ALL.get(normal_id as usize).copied()
+}
+
+/// How see-through a part or a decal is drawn: its `Transparency`, and over that its
+/// `LocalTransparencyModifier`, which hides it on this client alone. The modifier
+/// takes its share of what the transparency lets through.
+fn transparency(model: &DataModel, id: InstanceId) -> f32 {
+    let own = number(model, id, "Transparency").unwrap_or(0.0);
+    let local = number(model, id, "LocalTransparencyModifier").unwrap_or(0.0);
+    if local <= 0.0 {
+        return own;
+    }
+    1.0 - (1.0 - own.clamp(0.0, 1.0)) * (1.0 - local.clamp(0.0, 1.0))
 }
 
 fn transform(model: &DataModel, id: InstanceId) -> Option<Transform> {

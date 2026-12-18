@@ -20,6 +20,19 @@ const JOINT_CLASS: &str = "Motor6D";
 /// A part class that is not a box and is not simulated here.
 const TERRAIN_CLASS: &str = "Terrain";
 
+/// The part a ray hit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartHit {
+    /// The part: a box's own, or for a character's body its root part.
+    pub part: InstanceId,
+    /// How far along the ray, in studs.
+    pub distance: f32,
+    /// Where.
+    pub point: [f32; 3],
+    /// The surface's outward direction there, of length 1.
+    pub normal: [f32; 3],
+}
+
 /// What was last mirrored of one part.
 struct Tracked {
     desc: BoxDesc,
@@ -117,6 +130,35 @@ impl<W: PhysicsWorld> Physics<W> {
     /// Whether something else simulates the part.
     pub fn is_claimed(&self, id: InstanceId) -> bool {
         self.claimed.contains(&id)
+    }
+
+    /// Casts a ray among the bodies that belong to instances, as
+    /// `Workspace:Raycast` does: from `origin` along `direction`, whose length is how
+    /// far the ray reaches. `skip` says yes for a part the ray passes through. Bodies
+    /// are where the last step left them, and only bodies that collide are seen.
+    pub fn cast_ray(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        skip: &dyn Fn(InstanceId) -> bool,
+    ) -> Option<PartHit> {
+        let reach = direction.iter().map(|d| d * d).sum::<f32>().sqrt();
+        let skip_body = |body: BodyId| match body {
+            BodyId::Instance(part) => skip(part),
+            BodyId::Free(_) => true,
+        };
+        let hit = self
+            .world
+            .cast_ray_where(origin, direction, reach, &skip_body)?;
+        match hit.body {
+            BodyId::Instance(part) => Some(PartHit {
+                part,
+                distance: hit.distance,
+                point: hit.point,
+                normal: hit.normal,
+            }),
+            BodyId::Free(_) => None,
+        }
     }
 
     /// Brings the world up to date with the tree: gravity from `Workspace.Gravity`, a

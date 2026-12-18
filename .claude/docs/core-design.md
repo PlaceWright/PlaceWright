@@ -986,7 +986,7 @@ These are not built. Each is needed by the milestone named.
 20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity cannot be read or set by a script.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
 23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
-24. **The player does not move characters yet.** It steps physics alone; it has to call `Characters::step` in its place.
+24. **A hidden character casts no shadow,** because no see-through block does.
 25. **Only `Motor6D` joins parts.** `Weld`, `WeldConstraint`, `AnimationConstraint` and every other joint and constraint are ignored, and a joined part has no mass and no collision of its own.
 26. **The animation API is partial.** No `Humanoid:LoadAnimation`, no markers or keyframe signals (`GetMarkerReachedSignal`, `KeyframeReached`, `GetTimeOfKeyframe`), no `Animator.AnimationPlayed`, no `RunService.PreAnimation`. A track is kept for as long as its `Animator` lives.
 27. **Clips come only from our own text format.** A `KeyframeSequence` or a curve animation in a place, and an `rbxassetid://` animation, are not read.
@@ -1008,5 +1008,4 @@ These are not built. Each is needed by the milestone named.
 43. **The default camera is the classic one only.** `DevComputerCameraMode` is not read, and every `CameraType` but `Custom` leaves the camera where it is. `Invisicam` only turns the pulling in off. One thin ray finds what is in the way, so the edge of the view can still cut into a wall or the ground. A part added to a character while it is hidden is drawn.
 44. **The pointer is confined, not held.** While a script asks for `LockCenter` or `LockCurrentPosition` the player keeps the pointer inside the window, where it still moves and shows.
 45. **`Workspace:Raycast` is small.** `RaycastParams` and its result are plain tables, so `typeof` says `table`, and only `FilterDescendantsInstances` and `FilterType` are read. It sees what physics holds: parts that do not collide are passed through, `CanQuery` is not read, and a character is its capsule. No `Blockcast`, `Spherecast` or `Shapecast`.
-46. **A hidden character casts no shadow,** because no see-through block does.
-47. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
+46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.

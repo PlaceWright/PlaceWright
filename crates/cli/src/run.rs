@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use placewright_character::Characters;
 use placewright_physics::Physics;
-use placewright_script::{Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_script::{Outcome, OutputLevel, RaycastHit, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 
 use crate::{load_place, note_skipped, CliError};
 
@@ -95,13 +95,29 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     runtime.set_script_timeout(timeout);
     // The simulation runs inside each step, where the runtime says it goes: the
     // characters are driven, the world moves, and the characters settle.
-    let mut physics = Physics::new();
+    let physics = Rc::new(RefCell::new(Physics::new()));
     let mut characters = Characters::new();
+    let world = Rc::clone(&physics);
     runtime.set_simulation(move |model, dt| {
-        characters.step(&mut model.borrow_mut(), &mut physics, dt);
+        characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
+    });
+    // A script's ray is cast through the same world.
+    runtime.set_raycast(move |query| {
+        let physics = physics.borrow();
+        let hit = physics.cast_ray(query.origin, query.direction, query.skip)?;
+        Some(RaycastHit {
+            instance: hit.part,
+            position: hit.point,
+            normal: hit.normal,
+            distance: hit.distance,
+        })
     });
 
     runtime.start_scripts();
+    // The one player of the place joins once its own scripts have started.
+    runtime
+        .add_local_player(&placewright_script::User::default())
+        .map_err(|error| CliError::failed(format!("the player cannot join: {error}")))?;
     for (path, source) in &sources {
         if runtime.run_source(path, source) == Outcome::Failed {
             failed.set(true);

@@ -19,6 +19,8 @@ placewright-scene = { path = "crates/scene" }
 placewright-physics = { path = "crates/physics" }
 placewright-character = { path = "crates/character" }
 placewright-rig = { path = "crates/rig" }
+placewright-players = { path = "crates/players" }
+placewright-starter = { path = "crates/starter" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled

@@ -192,6 +192,16 @@ pub trait PhysicsWorld {
         ignore: Option<BodyId>,
     ) -> Option<RayHit>;
 
+    /// As [`cast_ray`](Self::cast_ray), but leaves out every body `skip` says yes to,
+    /// so the ray passes through them to what is behind.
+    fn cast_ray_where(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        skip: &dyn Fn(BodyId) -> bool,
+    ) -> Option<RayHit>;
+
     /// What a body would land on if it dropped straight down by up to `max_distance`
     /// studs: its own shape swept downwards. A body is grounded when this gives a hit
     /// at a small distance with a normal that points mostly up.

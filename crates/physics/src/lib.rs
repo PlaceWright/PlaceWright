@@ -16,5 +16,5 @@ mod sync;
 mod world;
 
 pub use rapier::RapierWorld;
-pub use sync::{Physics, SUBSTEPS};
+pub use sync::{PartHit, Physics, SUBSTEPS};
 pub use world::{BodyId, BoxDesc, CapsuleDesc, GroundHit, Motion, PhysicsWorld, RayHit, Surface};

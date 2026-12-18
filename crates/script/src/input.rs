@@ -37,6 +37,8 @@ pub(crate) fn method_class(method: &str) -> Option<&'static str> {
         .iter()
         .chain(crate::humanoid::METHODS.iter())
         .chain(crate::animation::METHODS.iter())
+        .chain(crate::players::METHODS.iter())
+        .chain(crate::raycast::METHODS.iter())
         .find(|(name, _)| *name == method)
         .map(|(_, class)| *class)
 }
