@@ -51,8 +51,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, `winit`, `png` | No |
+| `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
+| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, quic, http, login, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -1093,6 +1094,23 @@ trait Coordinator {
 
 `InProcessCoordinator::new(issuer)` holds its launchers directly and signs tickets with the `TicketIssuer` it is given. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
 
+### The coordinator's link
+
+A client does not hold a `Coordinator`: it holds what it may ask of one, through a link that never waits.
+
+```rust
+trait CoordinatorLink {
+    fn ask_join(&mut self, game: GameId, place: PlaceId);
+    fn poll_join(&mut self) -> Option<Joined>; // Result<(JoinAnswer, UserRecord), String>
+    fn poll_left(&mut self, game: GameId, server: ServerId, user: UserId) -> bool;
+}
+```
+
+- `ask_join` hands over a join, with this build's id and the link's login, and returns at once; `poll_join` returns the answers in the order asked, once each has arrived: the server and its ticket and who the login proved, or words for the player.
+- `poll_left` is asked once the client's connection to its server has closed: whether the coordinator is done with the user's seat as far as the client can see. The game server tells the coordinator of the leave itself; this is only how long the client waits before it goes.
+- `InProcessLink::new(coordinator, identity, login)` holds a coordinator and an identity role in the client's own process. An ask is [`admit`](#identity)ted at once and its answer kept for the next poll; `poll_left` is true once the server has gone from the coordinator's list, or the user has left it and it is not closing.
+- `HttpsCoordinator::new(client, guest key)`, in `placewright-http`, asks a coordinator elsewhere through [its API](#the-coordinators-api) on a thread of its own, `placewright-coordinator`: a challenge, then the join with the guest's proof. Its `poll_left` is true at once.
+
 ### Launcher
 
 ```rust
@@ -1304,23 +1322,88 @@ The launcher starts each game server on a thread of its own:
 
 `host::serve` is that loop, and the [server executable](#the-server-executable) runs it in its main thread.
 
-A server reaches the coordinator through the `NoticeSink` in its [`Door`](#joining-a-server): a `ServerNotice` such as `Left { game, server, user }`. Here the sink puts the notice on a channel to the main thread, and the coordinator the roles hand out wraps the `InProcessCoordinator` and hears the channel at the start of every call that can change anything, `poll` among them, as `leave`. Over a network the sink would be a message to the coordinator's address.
+A server reaches the coordinator through the `NoticeSink` in its [`Door`](#joining-a-server): a `ServerNotice` such as `Left { game, server, user }`. Here the sink puts the notice on a channel to the main thread, and `hearing::Hearing`, in `placewright-server`, wraps the `InProcessCoordinator` and hears the channel at the start of every call that can change anything, `poll` among them, as `leave`. The roles hand the client an `InProcessLink` over it, with the `LocalIdentity` and `Login::Local`. The [`run` command](#the-run-command) hears its child processes the same way.
+
+`Roles::joining(coordinator, game key, save folder)` is the wiring of a client that joins a coordinator elsewhere, chosen by `--join`: an `HttpsCoordinator` that trusts the [game key](#the-game-key) and logs in as the guest whose key `placewright_store::guest_key` keeps in the save folder, and a `QuicConnector`. No place file is read and no server runs in the process. The save folder is `--save`, or `PlaceWright/<host>_<port>` of the coordinator in the user's application data. **Proposed:** the flags `--join` and `--game-key`, and that default folder until the packager names the game.
+
+Either way the player then does the same: asks the link to join game 0, place 0, polls until the answer comes (at most 90 seconds, since a coordinator elsewhere may start a server first), connects, and when the window closes waits on `poll_left`. A refusal ends the run with its words for the player.
 
 ### The server executable
 
-`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](project-overview.md#output-modes) list them; `place` is the one built.
+`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](project-overview.md#output-modes) list them; `place` and `run` are built.
 
-`placewright-server place <place> [--listen <address>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--server-script <file.luau>]... [--steps N] [--seconds S]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
+`placewright-server place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
 
-- `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches, and any other address is refused until the [QUIC transport](roadmap.md#m6-split-client-and-server-l) is chosen there.
+- `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches; an IP address and a port, such as `127.0.0.1:0` for a port the system chooses, is a `QuicListener` with a [certificate made now](#certificates-and-addresses), and the address clients are given is `quic://` with its hash. `--host` names the host clients reach it by, for a server bound to every interface (`address_for`).
 - `--ticket-key` is the coordinator's public key for tickets, as 64 hex digits. With none the server checks against a key it makes and throws the private half of away, so it admits nobody.
 - `--game-id`, `--place-id` and `--server-id` are the ids the coordinator gave the server, 0 by default. A ticket for others is refused.
 - `--save` is the folder of the game's SQLite file; by default the player's, `PlaceWright/<place file name>` in the user's application data.
-- A server's word for the coordinator, `ServerNotice`, is written to standard error, since there is no coordinator to tell yet.
-- It runs until the process is stopped, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
-- Stopping it with Ctrl+C ends the process at once: writes the store has finished are in the file, and one still queued is lost.
+- A server's word for the coordinator, `ServerNotice`, is written to standard error when it was started by hand.
+- It runs until it is asked to stop, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
+- **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, and dropping the server closes its data store, which carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
+- **Launched.** With `--launched` it is a launcher's child and speaks the [control lines](#the-launchers-control-lines): it writes where it listens and each `ServerNotice` on standard output, sends what scripts print to standard error instead, and stops too when its standard input ends, so a launcher that dies takes its servers with it.
 
 **Proposed:** the flags, and that `place` takes a place file until the server pack names places by id.
+
+### The `run` command
+
+`placewright-server run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--server-bind <ip>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
+
+- An `InProcessCoordinator` that knows the one place, with room for `--max-players` (50 by default) and `WhenEmpty::Keep` with `--keep-empty-servers`, signing tickets with a `TicketSigner` made at startup, wrapped in `Hearing` so it hears its servers' notices.
+- A `GuestIdentity` beside it, its records a `SqliteUserRecords` in the save folder, `users.sqlite`.
+- An `InProcessLauncher` whose `RunningServer` is a `child::ChildServer`: this same executable started as `place <place> --launched --listen <server-bind>:0 --ticket-key <hex> --game-id --place-id --server-id --save <folder>`, with `--host` from `--server-host` and the `--server-script` files. It reads the server's standard output on a thread of its own and waits up to 60 seconds for its address; the server's standard error is the coordinator's. `exited` is the child's exit status: success is `Ok`, anything else, a kill among them, `Err`, which the launcher reports as `Exit::Failed`. Dropping it asks the server to stop and waits up to 10 seconds, then kills it.
+- The [API](#the-coordinators-api), served by `face::Face` on a thread of its own with a current-thread `tokio` runtime.
+
+The main thread holds the coordinator and the identity role. Each request reaches it as an `Asked` on a channel, with a `tokio` oneshot for the answer: a client's frame goes to `placewright_login::wire::serve`, which may wait on the user records' file, here and not on the runtime. Between requests it polls the coordinator every 20 milliseconds, which takes in the servers' notices and has the launcher look at its children. A join that starts a server holds the requests behind it until the server says where it listens.
+
+It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](#the-game-key).
+
+**Stopping.** Ctrl+C or a line `stop` on standard input stops it: the API stops taking requests and lets those under way finish, then each server is asked to stop and waited for, and each finishes its queued store writes as it stops. Its children are started in a process group of their own, so a Ctrl+C at the console reaches the coordinator alone, which stops them in order.
+
+**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start and 10-second stop limits.
+
+#### The launcher's control lines
+
+A launcher and a server it started speak over the child's standard input and output, one line each. The child writes `address <address>` once, when it listens, and `left <game> <server> <user>` for each `ServerNotice::Left`; nothing else goes on its standard output. The launcher writes `stop`, and the child also stops when its input ends. A line the launcher does not know is warned of and skipped.
+
+The pipes belong to the two processes, so nothing else can speak on them and no key is needed. An HTTP call back to the coordinator would have needed a secret for each child and a port open to the machine, and would not end the children of a launcher that dies. Across machines (M10) an agent will need a channel to its coordinator of its own; that is not built.
+
+**Proposed:** the lines, and pipes over a call back to the coordinator.
+
+### The coordinator's API
+
+The coordinator speaks HTTP/1.1, served through `axum` 0.8. It serves HTTPS itself through `tokio-rustls` with the `ring` provider, TLS 1.3 only, from the [game key](#the-game-key) or from a certificate chain and key given as PEM files (`--certificate` and `--private-key`), such as a public authority's. With `--plain-http` it speaks plain HTTP for a proxy on the same machine that holds the certificate, and refuses to start on an address that is not the machine's own (`127.0.0.1`, `::1`) unless `--allow-plain-http-on-network` is given. Each TLS handshake runs on a task of its own and has 10 seconds to finish.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /v1/join` | A request of [the login wire](#identity), `application/octet-stream`: a challenge request or a join with its proof | 200 and the coordinator's answer frame, a refusal among them |
+| `GET /v1/health` | | 200 `{"servers": [{"game": 0, "place": 0, "server": 1, "players": 1, "max_players": 50, "closing": false}]}` |
+
+- Every path starts with its version. A body over 64 KiB is refused with 413, a path that is not there with 404, and a request while stopping with 503, each with a line of text.
+- A refusal of the login or the join, another build's included, is in the answer frame, as words for the player.
+- There is no leave: the game server tells the coordinator itself, over the [control lines](#the-launchers-control-lines).
+- `health` tells how many users each server holds, not who; it is JSON, through `serde_json`, and a field one side does not know is ignored.
+
+The client's end, in `placewright-http`, is no HTTP library: `HttpsClient` speaks one request to a connection over `rustls`, with `Connection: close`, and reads an answer sized by `Content-Length`, sent in chunks, or ended by the close, with at most 16 KiB of head and 1 MiB of body. A connect waits 5 seconds and an answer 60. It reads a coordinator address as `https://<host>[:<port>]`, or `http://` only for a host on this machine (`localhost` or a loopback address). A general client (`ureq`, `reqwest`) would bring dozens of crates and a root store for one fixed exchange, and would hide the certificate check the game key needs.
+
+**Proposed:** the paths, the limits, the frames of the login wire as the join's body and JSON for health; a client of our own over a library.
+
+#### The game key
+
+Each game has a key pair, made once and kept. The client carries the public half and the server side the private half; at startup the coordinator makes a certificate from it, self-signed with the game key and holding it, and serves HTTPS with it.
+
+- **The key** is an ECDSA P-256 key made with `rcgen` from the system's randomness. Its private half is kept as PKCS#8 in PEM, `game-key.pem`; its public half is its `SubjectPublicKeyInfo` as hex, `game-key.pub`. `GameKey::load_or_make(folder)` reads the key in a folder or makes one there, written so that two starts at once cannot keep two keys; a key file that does not read is an error, never replaced. Until the packager exists, `run` keeps it in its save folder, and the player is given the public half by `--game-key`, as hex or the file.
+- **The check.** The client accepts a coordinator whose certificate holds exactly the game's public key, whatever name and dates the certificate carries, and checks the TLS 1.3 handshake's signature with that key, so only the holder of the private half can answer. There is no mode that trusts anything else: an `https://` address with no game key is refused before anything is sent.
+- A certificate given by files replaces the game key's, and a native client given that certificate's public key as its game key trusts it the same way. Checking a public authority's certificate against the system's roots is not built.
+
+The mechanism and its alternative:
+
+| Way | For | Against |
+|---|---|---|
+| The game key itself is the coordinator's key, pinned by the client (chosen) | Nothing to renew; works on any host name or address, with no name in the certificate; the same check as a game server's hash, with a key in place of a hash, so the certificate can be made anew at every start | The coordinator holds the game key itself; a leaked key needs a new one and both sides rebuilt, as decided |
+| The game key as a private authority that signs a certificate for each coordinator | The game key could stay off the coordinator's machine; one key for many coordinators | The coordinator must know the names clients use, so a certificate needs every host name and address; it adds a chain check to what the client trusts |
+
+**Proposed:** pinning the game key itself, ECDSA P-256, the file names, and the hex of the `SubjectPublicKeyInfo` as the public half's form.
 
 ### The tier check guard
 
@@ -1336,7 +1419,7 @@ The test reads every manifest, build script and file under a crate's `src` and f
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs`, `crates/server/src/run.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`, `http`) may name them, and names starting `Https` are role implementations too; `process-switch` allows `on_this_machine` in `crates/http/src/client.rs`, which asks whether a coordinator's address is a loopback one to decide whether plain HTTP may be spoken to it; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
@@ -1703,4 +1786,5 @@ These are not built. Each is needed by the milestone named.
 46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
 47. **Only keyframe animations are read.** A `CurveAnimation` is refused. `NumberPose`s, and so face animation, are left out. `GetMarkerReachedSignal` is missing, so a `KeyframeMarker` is reached but fires nothing. `KeyframeSequenceProvider` and the animation clip provider are missing, so a script cannot build or register an animation; clips come from the host.
 48. **The clip text cannot be written, and has no markers,** so the packager cannot yet turn an animation from Studio into text for the browser client.
-49. **The QUIC transport is not used yet.** The player still joins over the loopback; the server executable and the `run` command are what start listening over QUIC. A certificate is never renewed, an address without a certificate hash is refused, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.
+49. **QUIC's limits.** A game server's certificate is never renewed, an address without a certificate hash is refused, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.
+50. **The coordinator's API is the first cut.** A join that starts a server holds every request behind it until that server is up; a native client cannot check a public authority's certificate against the system's roots; a game server that hangs but does not exit is not told from a healthy one; the player always asks for game 0, place 0; and the windowed player cannot play alone and let others join in one run.

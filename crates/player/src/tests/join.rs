@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use placewright_replication::{close, ToServer};
 use placewright_roles::{
-    Exit, InProcessLauncher, JoinRequest, Launcher, Login, ServerAddress, ServerNotice,
-    ServerReport, ServerSpec, TicketKey,
+    Exit, InProcessLauncher, Launcher, ServerAddress, ServerNotice, ServerReport, ServerSpec,
+    TicketKey,
 };
 use placewright_ticket::TICKET_LIFETIME_MS;
 use placewright_transport::MessageConnection;
@@ -302,13 +302,12 @@ fn a_join_through_the_roles_and_a_clean_leave() {
         failed: Arc::clone(&failed),
     };
     let mut roles = Roles::single_player(setup, &save).unwrap();
-    let user = roles.identity.login(&Login::Local).unwrap();
-    let request = JoinRequest {
-        game: roles::GAME,
-        place: roles::PLACE,
-        user: user.clone(),
-    };
-    let answer = roles.coordinator.join(&request).unwrap();
+    roles.coordinator.ask_join(roles::GAME, roles::PLACE);
+    let (answer, user) = roles.coordinator.poll_join().unwrap().unwrap();
+    assert_eq!(
+        user.name, "Player",
+        "alone, the player is the fixed local user"
+    );
     assert!(
         save.join("data.sqlite").exists(),
         "the server opened its store"
@@ -348,11 +347,7 @@ fn a_join_through_the_roles_and_a_clean_leave() {
         answer.server,
         user.user,
     )
-    .unwrap();
-    assert!(
-        roles.coordinator.servers(roles::GAME).is_empty(),
-        "the server was stopped and its exit heard"
-    );
+    .expect("the server was stopped and its exit heard");
     assert!(left.elapsed().as_secs() < 2, "{:?}", left.elapsed());
     assert!(!failed.load(Ordering::Relaxed));
     drop(roles);

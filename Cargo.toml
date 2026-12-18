@@ -30,6 +30,7 @@ placewright-login = { path = "crates/login" }
 placewright-identity = { path = "crates/identity" }
 placewright-quic = { path = "crates/quic" }
 placewright-server = { path = "crates/server" }
+placewright-http = { path = "crates/http" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -59,6 +60,15 @@ rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 ring = "0.17.14"
 time = "0.3.55"
 bytes = "1.12.2"
+# The coordinator's HTTP API. `axum` and `tokio-rustls` serve it and are linked by the
+# server executable alone; the client speaks it through `rustls` with no HTTP library.
+axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+rustls-webpki = { version = "0.103.17", default-features = false, features = ["alloc"] }
+# Stops the server executable cleanly on Ctrl+C.
+ctrlc = { version = "3.5.4", features = ["termination"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -1,0 +1,296 @@
+//! The `run` command: a coordinator and a launcher in one process, starting each game
+//! server as a child process. This is its startup, the one place it chooses what
+//! stands behind each role: an in-process coordinator that hears its servers on a
+//! channel, an in-process launcher whose servers are child processes, tickets signed
+//! with a key made at startup, and the API served over HTTPS from the game key.
+//!
+//! The main thread holds the coordinator. The API runs on a thread of its own and
+//! hands each request over on a channel; between requests the main thread polls the
+//! coordinator, which hears its servers and has its launcher look at them.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use placewright_http::{trust, GameKey};
+use placewright_identity::GuestIdentity;
+use placewright_roles::{
+    Coordinator, GameId, InProcessCoordinator, InProcessLauncher, PlaceId, RunningServer, WhenEmpty,
+};
+use placewright_server::hearing::Hearing;
+use placewright_store::SqliteUserRecords;
+use placewright_ticket::{Clock, TicketSigner};
+
+use crate::child::{self, ChildSetup};
+use crate::face::{Asked, Face};
+use crate::stop::Stop;
+
+/// The most players one server takes unless `--max-players` says otherwise.
+const MAX_PLAYERS: usize = 50;
+
+/// How often the coordinator looks at its servers when nobody asks anything.
+const POLL_EVERY: Duration = Duration::from_millis(20);
+
+/// What the `run` command was asked for.
+pub struct Options {
+    place: String,
+    listen: String,
+    plain_http: bool,
+    plain_http_on_network: bool,
+    certificate: Option<(String, String)>,
+    game: GameId,
+    place_id: PlaceId,
+    max_players: usize,
+    keep_empty: bool,
+    server_bind: String,
+    server_host: Option<String>,
+    save: Option<String>,
+    server_scripts: Vec<String>,
+}
+
+/// Turns the `run` command's arguments into options.
+pub fn parse(args: &[String]) -> Result<Options, String> {
+    let mut place = None;
+    let mut listen = "127.0.0.1:0".to_owned();
+    let mut plain_http = false;
+    let mut plain_http_on_network = false;
+    let mut certificate = None;
+    let mut private_key = None;
+    let mut game = 0;
+    let mut place_id = 0;
+    let mut max_players = MAX_PLAYERS;
+    let mut keep_empty = false;
+    let mut server_bind = "127.0.0.1".to_owned();
+    let mut server_host = None;
+    let mut save = None;
+    let mut server_scripts = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = |what: &str| {
+            rest.next()
+                .cloned()
+                .ok_or_else(|| format!("`{arg}` needs {what}"))
+        };
+        match arg.as_str() {
+            "--listen" => listen = value("an address")?,
+            "--plain-http" => plain_http = true,
+            "--allow-plain-http-on-network" => plain_http_on_network = true,
+            "--certificate" => certificate = Some(value("a file")?),
+            "--private-key" => private_key = Some(value("a file")?),
+            "--game-id" => game = number(arg, &value("a number")?)?,
+            "--place-id" => place_id = number(arg, &value("a number")?)?,
+            "--max-players" => {
+                max_players = number(arg, &value("a number")?)?;
+                if max_players == 0 {
+                    return Err("`--max-players` needs at least one".to_owned());
+                }
+            }
+            "--keep-empty-servers" => keep_empty = true,
+            "--server-bind" => server_bind = value("an address")?,
+            "--server-host" => server_host = Some(value("a host")?),
+            "--save" => save = Some(value("a folder")?),
+            "--server-script" => server_scripts.push(value("a file")?),
+            flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
+            path if place.is_none() => place = Some(path.to_owned()),
+            extra => return Err(format!("unexpected argument `{extra}`")),
+        }
+    }
+    let certificate = match (certificate, private_key) {
+        (Some(certificate), Some(key)) => Some((certificate, key)),
+        (None, None) => None,
+        _ => return Err("`--certificate` and `--private-key` go together".to_owned()),
+    };
+    if plain_http && certificate.is_some() {
+        return Err("`--plain-http` serves no certificate".to_owned());
+    }
+    if plain_http_on_network && !plain_http {
+        return Err("`--allow-plain-http-on-network` goes with `--plain-http`".to_owned());
+    }
+    server_bind
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| format!("`--server-bind` needs an IP address, not `{server_bind}`"))?;
+    Ok(Options {
+        place: place.ok_or("`run` needs a place file")?,
+        listen,
+        plain_http,
+        plain_http_on_network,
+        certificate,
+        game: GameId(game),
+        place_id: PlaceId(place_id),
+        max_players,
+        keep_empty,
+        server_bind,
+        server_host,
+        save,
+        server_scripts,
+    })
+}
+
+fn number<T: std::str::FromStr>(flag: &str, text: &str) -> Result<T, String> {
+    text.parse()
+        .map_err(|_| format!("`{flag}` needs a whole number, not `{text}`"))
+}
+
+/// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
+fn wall_clock() -> Clock {
+    Box::new(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64)
+    })
+}
+
+/// Where the game's saved data and its key go when no folder is given, as the
+/// player keeps a place's.
+fn save_folder(place: &str) -> Result<PathBuf, String> {
+    let name = Path::new(place).file_stem().unwrap_or_default();
+    placewright_store::save_folder(Path::new("PlaceWright").join(name))
+        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
+}
+
+/// Runs the coordinator and its launcher until asked to stop.
+pub fn run(options: &Options) -> Result<(), String> {
+    let listen: SocketAddr = options.listen.parse().map_err(|_| {
+        format!(
+            "`--listen` needs an IP address and a port, not `{}`",
+            options.listen
+        )
+    })?;
+    // Plain HTTP is for a proxy on this machine, which holds the certificate.
+    if options.plain_http && !listen.ip().is_loopback() && !options.plain_http_on_network {
+        return Err(format!(
+            "plain HTTP is served only on this machine (such as 127.0.0.1), not on `{listen}`: \
+             serve HTTPS, or put a proxy on this machine in front, or give \
+             `--allow-plain-http-on-network` if the network itself is trusted"
+        ));
+    }
+    std::fs::metadata(&options.place)
+        .map_err(|error| format!("cannot read `{}`: {error}", options.place))?;
+    let save = match &options.save {
+        Some(folder) => PathBuf::from(folder),
+        None => save_folder(&options.place)?,
+    };
+    std::fs::create_dir_all(&save)
+        .map_err(|error| format!("cannot make `{}`: {error}", save.display()))?;
+    // The servers are given whole paths, whatever folder they start in.
+    let save = std::path::absolute(&save).unwrap_or(save);
+    let place = std::path::absolute(&options.place)
+        .map_or_else(|_| options.place.clone(), |path| path.display().to_string());
+
+    let tls = if options.plain_http {
+        None
+    } else if let Some((certificate, key)) = &options.certificate {
+        let (chain, key) = trust::read_certificate_files(certificate, key)?;
+        Some(trust::server_config(chain, key)?)
+    } else {
+        let (key, made) = GameKey::load_or_make(&save)?;
+        let public = save.join(placewright_http::PUBLIC_FILE);
+        let how = if made { "made" } else { "kept" };
+        eprintln!(
+            "placewright-server: the game key is {how} in `{}`; clients are given `{}`",
+            save.display(),
+            public.display()
+        );
+        let (certificate, private) = key.certificate()?;
+        Some(trust::server_config(vec![certificate], private)?)
+    };
+
+    let stop = Stop::listen(false)?;
+    let program = std::env::current_exe()
+        .map_err(|error| format!("cannot find this executable to start servers with: {error}"))?;
+    let save_records = save.clone();
+    let setup = ChildSetup {
+        program,
+        place,
+        save,
+        bind: format!("{}:0", bracketed(&options.server_bind)),
+        host: options.server_host.clone(),
+        server_scripts: options.server_scripts.clone(),
+    };
+    let (tell, notices) = mpsc::channel();
+    let launcher = InProcessLauncher::new(move |spec| {
+        let server = child::start(&setup, spec, tell.clone())?;
+        Ok(Box::new(server) as Box<dyn RunningServer>)
+    });
+    let signer = TicketSigner::generate(wall_clock())?;
+    let mut coordinator = InProcessCoordinator::new(Box::new(signer));
+    coordinator.add_launcher(Box::new(launcher));
+    coordinator.add_place(options.game, options.place_id, options.max_players);
+    if options.keep_empty {
+        coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::Keep);
+    }
+    let mut coordinator = Hearing::new(Box::new(coordinator), notices);
+    // Guests log in beside the coordinator, their records in the save folder.
+    let records = SqliteUserRecords::open_in(&save_records)?;
+    let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
+
+    let listener = std::net::TcpListener::bind(listen)
+        .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
+    let bound = listener
+        .local_addr()
+        .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
+    let (ask, asks) = mpsc::channel();
+    let mut face = Face::start(listener, tls.clone(), ask)?;
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    let url = format!("{scheme}://{bound}");
+    // The one line on standard output: where the coordinator is.
+    println!("coordinator {url}");
+    eprintln!(
+        "placewright-server: coordinator at {url}, for `{}`",
+        options.place
+    );
+
+    while !stop.asked() {
+        match asks.recv_timeout(POLL_EVERY) {
+            Ok(Asked::Client(request, answer)) => {
+                let bytes =
+                    placewright_login::wire::serve(&mut identity, &mut coordinator, &request);
+                let _ = answer.send(bytes);
+            }
+            Ok(Asked::Servers(answer)) => {
+                coordinator.poll();
+                let _ = answer.send(coordinator.servers(options.game));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        coordinator.poll();
+    }
+    eprintln!("placewright-server: stopping");
+    // No more requests; then every server is asked to stop and waited for.
+    face.stop();
+    drop(asks);
+    drop(coordinator);
+    eprintln!("placewright-server: stopped");
+    Ok(())
+}
+
+/// An IP address as it is written before a port.
+fn bracketed(ip: &str) -> String {
+    if ip.contains(':') {
+        format!("[{ip}]")
+    } else {
+        ip.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(text: &str) -> Vec<String> {
+        text.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn options_that_do_not_go_together_are_refused() {
+        assert!(parse(&args("a.rbxl")).is_ok());
+        assert!(parse(&args("a.rbxl --certificate c.pem")).is_err());
+        assert!(parse(&args("a.rbxl --plain-http --certificate c --private-key k")).is_err());
+        assert!(parse(&args("a.rbxl --allow-plain-http-on-network")).is_err());
+        assert!(parse(&args("a.rbxl --max-players 0")).is_err());
+        assert!(parse(&args("a.rbxl --server-bind somewhere")).is_err());
+        assert!(parse(&args("--plain-http")).is_err());
+    }
+}

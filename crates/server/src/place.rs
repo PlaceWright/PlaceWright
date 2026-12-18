@@ -2,12 +2,17 @@
 //! thread. This is the server executable's startup, the one place it chooses what
 //! stands behind each interface the server calls: the listener, the data store, the
 //! ticket check and where the server's word for the coordinator goes.
+//!
+//! Started by a launcher, with `--launched`, it speaks the [`control`] lines on its
+//! standard input and output: it says where it listens and what it has for the
+//! coordinator, and stops when asked or when its input ends.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use placewright_quic::{QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{GameId, PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey};
 use placewright_script::{Outcome, OutputLevel};
 use placewright_server::host::{self, Served};
@@ -16,10 +21,15 @@ use placewright_store::SqliteDataStore;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{Listener, LoopbackNetwork};
 
+use crate::control;
+use crate::stop::Stop;
+
 /// What the `place` command was asked for.
 pub struct Options {
     place: String,
     listen: Option<String>,
+    host: Option<String>,
+    launched: bool,
     ticket_key: Option<TicketKey>,
     game: GameId,
     place_id: PlaceId,
@@ -34,6 +44,8 @@ pub struct Options {
 pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
     let mut listen = None;
+    let mut host = None;
+    let mut launched = false;
     let mut ticket_key = None;
     let mut game = 0;
     let mut place_id = 0;
@@ -51,6 +63,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         };
         match arg.as_str() {
             "--listen" => listen = Some(value("an address")?),
+            "--host" => host = Some(value("a host")?),
+            "--launched" => launched = true,
             "--ticket-key" => ticket_key = Some(parse_key(&value("a key")?)?),
             "--game-id" => game = number(arg, &value("a number")?)?,
             "--place-id" => place_id = number(arg, &value("a number")?)?,
@@ -81,6 +95,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     Ok(Options {
         place: place.ok_or("`place` needs a place file")?,
         listen,
+        host,
+        launched,
         ticket_key,
         game: GameId(game),
         place_id: PlaceId(place_id),
@@ -120,20 +136,32 @@ fn wall_clock() -> Clock {
     })
 }
 
-/// Listens at `address`. This is where the transport is chosen. A `local:` address is
-/// the in-memory loopback, which only this process can reach. The QUIC listener
-/// (M6 slice 2) is chosen here for a network address; until then one is refused.
-fn listen(address: &str) -> Result<Box<dyn Listener>, String> {
+/// Listens at `address`, and returns the listener and the address clients connect
+/// to. This is where the transport is chosen. A `local:` address is the in-memory
+/// loopback, which only this process can reach. An IP address and a port, such as
+/// `127.0.0.1:0` for a port the system chooses, is QUIC, with a certificate made now
+/// whose hash the address carries; `host`, if given, is the host clients reach it by.
+fn listen(address: &str, host: Option<&str>) -> Result<(Box<dyn Listener>, String), String> {
     if address.starts_with("local:") {
         let listener = LoopbackNetwork::new()
             .listen(address)
             .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
-        return Ok(Box::new(listener));
+        return Ok((Box::new(listener), address.to_owned()));
     }
-    Err(format!(
-        "cannot listen at `{address}`: only `local:` addresses can be listened on until the \
-         network transport is built"
-    ))
+    if address.parse::<std::net::SocketAddr>().is_err() {
+        return Err(format!(
+            "cannot listen at `{address}`: give an IP address and a port, such as \
+             127.0.0.1:0, or a `local:` name"
+        ));
+    }
+    let identity = ServerIdentity::generate()?;
+    let listener = QuicListener::bind(address, &identity, QuicConfig::default())
+        .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
+    let reached = match host {
+        Some(host) => listener.address_for(host),
+        None => listener.address().to_owned(),
+    };
+    Ok((Box::new(listener), reached))
 }
 
 /// Where the game's saved data goes when no folder is given, as the player keeps it.
@@ -176,23 +204,31 @@ pub fn run(options: &Options) -> Result<(), String> {
         options.server,
         wall_clock(),
     )?;
-    // There is no coordinator to tell yet: its word is written out.
+    // A launched server tells its launcher; one run by hand writes the word out.
+    let launched = options.launched;
     let door = Door {
         gate,
-        notices: Box::new(|notice: &ServerNotice| {
-            eprintln!("placewright-server: for the coordinator: {notice:?}");
-        }),
+        notices: Box::new(
+            move |notice: &ServerNotice| match control::notice_line(notice) {
+                Some(line) if launched => println!("{line}"),
+                _ => eprintln!("placewright-server: for the coordinator: {notice:?}"),
+            },
+        ),
     };
     let address = options
         .listen
         .clone()
         .unwrap_or_else(|| format!("local:{}", options.server));
-    let listener = listen(&address)?;
+    let (listener, address) = listen(&address, options.host.as_deref())?;
+    let stop = Stop::listen(launched)?;
 
     let failed = Rc::new(Cell::new(false));
     let sink = {
         let failed = Rc::clone(&failed);
+        // A launched server's standard output is its launcher's to read, so what
+        // scripts print goes to standard error.
         move |level: OutputLevel, text: &str| match level {
+            OutputLevel::Print if launched => eprintln!("{text}"),
             OutputLevel::Print => println!("{text}"),
             OutputLevel::Warn => eprintln!("warning: {text}"),
             OutputLevel::Error => {
@@ -210,6 +246,9 @@ pub fn run(options: &Options) -> Result<(), String> {
         }
     }
     eprintln!("placewright-server: serving `{path}` at `{address}`");
+    if launched {
+        println!("{} {address}", control::ADDRESS);
+    }
 
     let mut served = Served {
         server,
@@ -219,7 +258,8 @@ pub fn run(options: &Options) -> Result<(), String> {
     let limit = options.seconds.map(Duration::from_secs_f64);
     host::serve(&mut served, |served| {
         let steps = served.server.runtime().step_count();
-        options.steps.is_some_and(|most| steps >= most)
+        stop.asked()
+            || options.steps.is_some_and(|most| steps >= most)
             || limit.is_some_and(|limit| served.started.elapsed() >= limit)
     });
     let steps = served.server.runtime().step_count();

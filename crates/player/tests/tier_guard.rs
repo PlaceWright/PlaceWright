@@ -65,6 +65,12 @@ const STARTUP: &[Allow] = &[
               and the ticket check one game server is started with",
     },
     Allow {
+        path: "crates/server/src/run.rs",
+        item: None,
+        why: "the server executable's `run` command: chooses the coordinator, the launcher \
+              whose servers are child processes, the ticket signer and how the API is served",
+    },
+    Allow {
         path: "crates/server/src/main.rs",
         item: Some("fn main"),
         why: "startup: reads the server executable's command line and picks the command",
@@ -128,6 +134,11 @@ const RULES: &[Rule] = &[
                 why: "defines the QUIC transport",
             },
             Allow {
+                path: "crates/http/",
+                item: None,
+                why: "defines the client's link to a coordinator over HTTPS",
+            },
+            Allow {
                 path: "crates/identity/",
                 item: None,
                 why: "defines the identity role for guests",
@@ -155,7 +166,12 @@ const RULES: &[Rule] = &[
         instead: "ask the object you hold (a `GameServer` is the server; a script runtime knows \
                   its own side, which is how `RunService:IsServer()` answers), and name a \
                   predicate after what it tests, as `is_server_source` and `is_client_script` do",
-        allow: &[],
+        allow: &[Allow {
+            path: "crates/http/src/client.rs",
+            item: Some("fn on_this_machine"),
+            why: "asks whether a coordinator's address is on this machine, which decides \
+                  whether plain HTTP may be spoken to it, not which tier this is",
+        }],
     },
     Rule {
         id: "downcast",
@@ -225,6 +241,7 @@ const CONCRETE_PREFIXES: &[&str] = &[
     "Loopback",
     "Sqlite",
     "Quic",
+    "Https",
     "WebTransport",
     "Postgres",
     "Redis",
@@ -949,6 +966,11 @@ fn no_tier_checks_outside_startup() {
         "crates/server/src/pace.rs",
         "crates/server/src/main.rs",
         "crates/server/src/place.rs",
+        "crates/server/src/run.rs",
+        "crates/server/src/child.rs",
+        "crates/server/src/face.rs",
+        "crates/server/src/hearing.rs",
+        "crates/http/src/client.rs",
     ] {
         assert!(
             files.iter().any(|(file, _)| file == path),

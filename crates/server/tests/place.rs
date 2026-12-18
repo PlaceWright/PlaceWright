@@ -1,7 +1,9 @@
 //! Runs the built server executable's `place` command, with no client attached.
 
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_placewright-server"))
@@ -144,7 +146,7 @@ fn a_time_limit_stops_it() {
 }
 
 #[test]
-fn it_listens_where_it_is_told_and_refuses_a_network_address_for_now() {
+fn it_listens_where_it_is_told() {
     let dir = folder("listen");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
@@ -164,18 +166,147 @@ fn it_listens_where_it_is_told_and_refuses_a_network_address_for_now() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(stderr(&output).contains("at `local:mine`"));
 
+    // An IP address and a port is QUIC, with the certificate's hash in the address.
     let output = run(&[
         "place",
         &place,
         "--save",
         save,
         "--listen",
-        "127.0.0.1:4000",
+        "127.0.0.1:0",
+        "--steps",
+        "1",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("at `quic://127.0.0.1:"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(stderr(&output).contains("/sha256:"));
+    // Reached by another name, the address says so.
+    let output = run(&[
+        "place",
+        &place,
+        "--save",
+        save,
+        "--listen",
+        "127.0.0.1:0",
+        "--host",
+        "localhost",
+        "--steps",
+        "1",
+    ]);
+    assert!(
+        stderr(&output).contains("at `quic://localhost:"),
+        "{}",
+        stderr(&output)
+    );
+
+    let output = run(&[
+        "place",
+        &place,
+        "--save",
+        save,
+        "--listen",
+        "somewhere",
         "--steps",
         "1",
     ]);
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("only `local:` addresses can be listened on"));
+    assert!(stderr(&output).contains("give an IP address and a port"));
+}
+
+/// Starts the `place` command with its input and output piped, and reads its
+/// standard error on a thread, line by line.
+fn start(args: &[&str]) -> (Child, std::sync::mpsc::Receiver<String>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the server should start");
+    let (said, lines) = std::sync::mpsc::channel();
+    let errors = child.stderr.take().unwrap();
+    std::thread::spawn(move || {
+        for line in BufReader::new(errors).lines().map_while(Result::ok) {
+            let _ = said.send(line);
+        }
+    });
+    (child, lines)
+}
+
+/// The lines up to and including the first holding `text`.
+fn until(lines: &std::sync::mpsc::Receiver<String>, text: &str) -> Vec<String> {
+    let mut seen = Vec::new();
+    loop {
+        let line = lines
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("no `{text}` in {seen:#?}"));
+        let found = line.contains(text);
+        seen.push(line);
+        if found {
+            return seen;
+        }
+    }
+}
+
+#[test]
+fn a_stop_on_its_input_ends_it_cleanly() {
+    let dir = folder("stop");
+    let place = write(&dir, "small.rbxlx", SMALL_PLACE);
+    let save = dir.join("save");
+    let (mut child, lines) = start(&[
+        "place",
+        &place,
+        "--save",
+        save.to_str().unwrap(),
+        "--listen",
+        "127.0.0.1:0",
+    ]);
+    until(&lines, "serving `");
+    // Its input ending asks nothing of a server run by hand.
+    let mut input = child.stdin.take().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(child.try_wait().unwrap().is_none());
+    writeln!(input, "stop").unwrap();
+    input.flush().unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0));
+    until(&lines, "stopped after ");
+}
+
+#[test]
+fn a_launched_server_says_where_it_listens_and_stops_when_its_input_ends() {
+    let dir = folder("launched");
+    let place = write(&dir, "small.rbxlx", SMALL_PLACE);
+    let script = write(&dir, "hello.luau", "print('hello')");
+    let save = dir.join("save");
+    let (mut child, lines) = start(&[
+        "place",
+        &place,
+        "--launched",
+        "--save",
+        save.to_str().unwrap(),
+        "--listen",
+        "127.0.0.1:0",
+        "--server-script",
+        &script,
+    ]);
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    output.read_line(&mut line).unwrap();
+    assert!(line.starts_with("address quic://127.0.0.1:"), "{line:?}");
+    assert!(line.contains("/sha256:"), "{line:?}");
+    // What a script prints goes to standard error, out of the launcher's way.
+    until(&lines, "hello");
+    drop(child.stdin.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    until(&lines, "stopped after ");
+    let mut rest = String::new();
+    output.read_to_string(&mut rest).unwrap();
+    assert_eq!(rest, "", "nothing else on standard output");
 }
 
 #[test]
