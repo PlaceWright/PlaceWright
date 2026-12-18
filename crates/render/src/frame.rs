@@ -204,6 +204,9 @@ pub struct Block {
     pub transparency: f32,
     /// Whether it keeps the sun off what lies behind it. Only a solid block does.
     pub cast_shadow: bool,
+    /// How much of the fine grain of plastic its faces have: 1 as plastic has it, 0
+    /// for a face that is perfectly smooth.
+    pub grain: f32,
     pub surfaces: Vec<Surface>,
 }
 

@@ -19,6 +19,7 @@ struct InstanceIn {
     @location(2) axis_x: vec4<f32>,
     @location(3) axis_y: vec4<f32>,
     @location(4) axis_z: vec4<f32>,
+    // w: how much of plastic's grain its faces have.
     @location(5) position: vec4<f32>,
     // Linear colour, and how visible.
     @location(6) color: vec4<f32>,
@@ -38,6 +39,12 @@ struct VertexOut {
     // The sky's light on this face.
     @location(4) sky: vec3<f32>,
     @location(5) under: vec4<f32>,
+    // xyz: the point in studs along the block's own axes. w: how much grain.
+    @location(6) local: vec4<f32>,
+    // The block's axes in the world.
+    @location(7) @interpolate(flat) axis_x: vec3<f32>,
+    @location(8) @interpolate(flat) axis_y: vec3<f32>,
+    @location(9) @interpolate(flat) axis_z: vec3<f32>,
 }
 
 // The sky's light on a face with this normal: the light on a face square to each of
@@ -71,6 +78,10 @@ fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
     out.normal = normal;
     out.sky = sky_light(normal);
     out.under = instance.under;
+    out.local = vec4<f32>(local, instance.position.w);
+    out.axis_x = instance.axis_x.xyz;
+    out.axis_y = instance.axis_y.xyz;
+    out.axis_z = instance.axis_z.xyz;
     return out;
 }
 
@@ -114,6 +125,63 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
     return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
 }
 
+// A number from 0 to 1 for each corner of a grid of unit cells, the same on every
+// device.
+fn cell_value(cell: vec3<i32>) -> f32 {
+    var n = bitcast<u32>(cell.x) * 0x8da6b343u
+        ^ bitcast<u32>(cell.y) * 0xd8163841u
+        ^ bitcast<u32>(cell.z) * 0xcb1ab31fu;
+    n = (n ^ (n >> 15u)) * 0x2c1b3c6du;
+    n = (n ^ (n >> 12u)) * 0x297a2d39u;
+    n = n ^ (n >> 15u);
+    return f32(n >> 8u) / 16777216.0;
+}
+
+// Those numbers joined smoothly through space.
+fn smooth_value(at: vec3<f32>) -> f32 {
+    let cell = vec3<i32>(floor(at));
+    let f = fract(at);
+    let w = f * f * (3.0 - 2.0 * f);
+    let x00 = mix(cell_value(cell), cell_value(cell + vec3<i32>(1, 0, 0)), w.x);
+    let x10 = mix(cell_value(cell + vec3<i32>(0, 1, 0)), cell_value(cell + vec3<i32>(1, 1, 0)), w.x);
+    let x01 = mix(cell_value(cell + vec3<i32>(0, 0, 1)), cell_value(cell + vec3<i32>(1, 0, 1)), w.x);
+    let x11 = mix(cell_value(cell + vec3<i32>(0, 1, 1)), cell_value(cell + vec3<i32>(1, 1, 1)), w.x);
+    return mix(mix(x00, x10, w.y), mix(x01, x11, w.y), w.z);
+}
+
+// How high plastic's grain stands at a point, in studs along the block's axes: small
+// bumps with smaller ones on them.
+fn grain_height(at: vec3<f32>) -> f32 {
+    return smooth_value(at * GRAIN_PER_STUD)
+        + 0.5 * smooth_value(at * (GRAIN_PER_STUD * 2.3) + vec3<f32>(17.0, 5.0, 11.0));
+}
+
+// How many bumps of grain there are to a stud.
+const GRAIN_PER_STUD: f32 = 26.0;
+// How far the grain tips a face.
+const GRAIN_TILT: f32 = 0.05;
+
+// The way a face points once plastic's grain has tipped it. `local` is the point
+// along the block's own axes, with how much grain the block has in w. The grain
+// fades out where a pixel covers more than a bump of it.
+fn grained(normal: vec3<f32>, local: vec4<f32>, axis_x: vec3<f32>, axis_y: vec3<f32>, axis_z: vec3<f32>) -> vec3<f32> {
+    let pixel = max(length(dpdx(local.xyz)), length(dpdy(local.xyz))) * GRAIN_PER_STUD;
+    let shown = local.w * (1.0 - smoothstep(0.35, 1.2, pixel));
+    if shown <= 0.0 {
+        return normal;
+    }
+    let step = 0.25 / GRAIN_PER_STUD;
+    let here = grain_height(local.xyz);
+    let slope = vec3<f32>(
+        grain_height(local.xyz + vec3<f32>(step, 0.0, 0.0)) - here,
+        grain_height(local.xyz + vec3<f32>(0.0, step, 0.0)) - here,
+        grain_height(local.xyz + vec3<f32>(0.0, 0.0, step)) - here,
+    ) / 0.25;
+    let uphill = axis_x * slope.x + axis_y * slope.y + axis_z * slope.z;
+    let along = uphill - normal * dot(uphill, normal);
+    return normalize(normal - along * (GRAIN_TILT * shown));
+}
+
 // Light of any strength brought into what a screen can show: the dim made a little
 // dimmer, and the bright eased towards white.
 fn tonemap(color: vec3<f32>) -> vec3<f32> {
@@ -135,7 +203,9 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
         alpha = step(0.001, alpha);
     }
 
-    let normal = normalize(in.normal);
+    // The face as it lies, for shadows, and as its grain tips it, for light.
+    let flat_normal = normalize(in.normal);
+    let normal = grained(flat_normal, in.local, in.axis_x, in.axis_y, in.axis_z);
     let to_eye = globals.eye.xyz - in.world;
     let distance = length(to_eye);
     let ahead = dot(-to_eye, globals.eye_look.xyz);
@@ -143,7 +213,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     let facing = max(dot(normal, towards_light), 0.0);
     var share = 0.0;
     if facing > 0.0 {
-        share = lit_share(in.world, normal, facing, ahead);
+        share = lit_share(in.world, flat_normal, max(dot(flat_normal, towards_light), 0.0), ahead);
     }
     let direct = globals.light.rgb * (facing * share);
 

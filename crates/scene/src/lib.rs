@@ -58,6 +58,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         color: color(model, id, "Color").unwrap_or(Color::WHITE),
         transparency: transparency(model, id),
         cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
+        grain: grain(model, id),
         surfaces: model
             .children(id)
             .unwrap_or_default()
@@ -65,6 +66,20 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
             .filter_map(|child| surface(model, child))
             .collect(),
     })
+}
+
+/// How much of plastic's grain a part's faces have: all of it for `Plastic`, which is
+/// also what a part with no `Material` is, and none for any other material, each of
+/// which is drawn as smooth plastic.
+fn grain(model: &DataModel, id: InstanceId) -> f32 {
+    let plastic = model
+        .class_db()
+        .enum_item("Material", "Plastic")
+        .map(|item| item.value);
+    match model.get(id, "Material") {
+        Ok(Value::Enum(item)) if Some(item.value) != plastic => 0.0,
+        _ => 1.0,
+    }
 }
 
 fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {

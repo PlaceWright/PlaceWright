@@ -42,6 +42,10 @@ const GRID_SIZE: u32 = 512;
 const GRID_HEAVY: u8 = 190;
 const GRID_FINE: u8 = 180;
 const GRID_SHADE: u8 = 94;
+/// Half the width of each line in pixels of the image, 64 to a stud: as Studio shows
+/// them, the heavy line is about 0.18 studs wide and the fine one about 0.065.
+const GRID_HEAVY_HALF_WIDTH: f32 = 5.75;
+const GRID_FINE_HALF_WIDTH: f32 = 2.0;
 
 /// A stud grid as a mask: white throughout, with the marks in the alpha channel, so a
 /// tint gives them their colour. One tile covers 8 studs each way, the tiling the
@@ -62,16 +66,21 @@ pub fn grid() -> Image {
         let heavy = from_line(x, SQUARE).min(from_line(y, SQUARE));
         let fine = from_line(x, STUD).min(from_line(y, STUD));
         let shaded = (x / SQUARE + y / SQUARE).is_multiple_of(2);
-        let alpha = if heavy < 2.0 {
-            GRID_HEAVY
-        } else if fine < 1.5 {
-            GRID_FINE
-        } else if shaded {
-            GRID_SHADE
-        } else {
-            0
-        };
-        [255, 255, 255, alpha]
+        // How much of the pixel a line of this half width covers, its edge a pixel soft.
+        let cover = |from: f32, half_width: f32| (half_width - from + 0.5).clamp(0.0, 1.0);
+        let mix = |from: f32, to: f32, share: f32| from + (to - from) * share;
+        let ground = if shaded { f32::from(GRID_SHADE) } else { 0.0 };
+        let lined = mix(
+            ground,
+            f32::from(GRID_FINE),
+            cover(fine, GRID_FINE_HALF_WIDTH),
+        );
+        let alpha = mix(
+            lined,
+            f32::from(GRID_HEAVY),
+            cover(heavy, GRID_HEAVY_HALF_WIDTH),
+        );
+        [255, 255, 255, alpha.round() as u8]
     })
 }
 

@@ -149,7 +149,7 @@ impl Plan {
             ]);
         }
         self.instances.extend_from_slice(&position);
-        self.instances.push(1.0);
+        self.instances.push(block.grain);
         self.instances.extend_from_slice(&[
             srgb_to_linear(color.r),
             srgb_to_linear(color.g),
@@ -303,6 +303,7 @@ mod tests {
             color: Color::new(1.0, 0.5, 0.0),
             transparency,
             cast_shadow: true,
+            grain: 1.0,
             surfaces,
         }
     }

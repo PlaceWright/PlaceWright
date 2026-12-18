@@ -56,7 +56,7 @@ Geometric images (the grid, the spawn mark, the sun and moon discs) are drawn in
 - It must tile on all four edges. A line on a tile edge is drawn half on each side.
 - Lines sit on whole-stud positions, so parts placed on the grid line up with it.
 - It is seen mostly at a shallow angle and far away. Thin lines vanish in mipmaps; keep lines at least 4 pixels wide.
-- Recognisable needs the same layout as the original, as seen in Studio: a fine line each stud, a heavier line every 4 studs, and alternate 4-stud squares a little darker, like a chequerboard. The drawing is our own; line weights and shading strength are our choice.
+- Recognisable needs the same layout as the original, as seen in Studio: a fine line each stud, a heavier line every 4 studs, and alternate 4-stud squares a little darker, like a chequerboard. The drawing is our own; line widths and shading strength are measured from how Studio shows the ground.
 
 ### Spawn decal
 
