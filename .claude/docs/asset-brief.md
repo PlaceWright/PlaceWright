@@ -113,7 +113,7 @@ The [overview](project-overview.md#version-1-scope) asks for "PlaceWright's own 
 | Kind | What | Rule |
 |---|---|---|
 | Functional interface | Part names, joint names, the hierarchy, the root part's name | Match the public documentation exactly. Developers' animations and scripts find parts and joints by these names |
-| Art | Shape, proportions, silhouette, face, colours, surface detail | Entirely original. It must not resemble Roblox's avatars, blocky or otherwise |
+| Art | Shape, proportions, silhouette, face, hair, clothes, colours | A blocky figure of the standard R15 build: part sizes and joint places as measured on a default R15 character in Studio, so that developers' animations pose it as they intend. A rounded head. The face, hair and clothes are our own drawings: no Roblox face, hair, clothing or logo is copied or traced |
 
 Whether using the standard names is acceptable is a question for the [legal review](project-overview.md#legal-review), under "How far can API compatibility go?". This brief takes no view on it.
 
