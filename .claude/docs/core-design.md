@@ -979,7 +979,7 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 
 The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
 
-The traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces, and the client, free of `tokio`.
+The traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. An answer that takes time is asked for in one call and collected by a later one, as the data store's is. This keeps the interfaces, and the client, free of `tokio`.
 
 ### Ids
 
@@ -1042,24 +1042,42 @@ A server that still runs but has stopped answering is not told apart from a heal
 
 ```rust
 trait DataStore {
-    fn get(&self, key: &DataKey) -> Result<Option<Entry>, DataError>;
-    fn set(&mut self, key: &DataKey, value: Vec<u8>) -> Result<Version, DataError>;
-    fn remove(&mut self, key: &DataKey) -> Result<Option<Entry>, DataError>;
-    fn write_if(&mut self, key: &DataKey, expected: Option<Version>, value: Option<Vec<u8>>)
-        -> Result<Option<Version>, DataError>;
-    fn update(&mut self, key: &DataKey, change: &mut Change<'_>) -> Result<Option<Entry>, DataError>;
+    fn request(&mut self, request: DataRequest) -> RequestId;
+    fn poll(&mut self) -> Vec<(RequestId, DataResult)>;
 }
+
+enum DataRequest {
+    Get(DataKey),
+    Set(DataKey, Vec<u8>),
+    Remove(DataKey),
+    WriteIf { key: DataKey, expected: Option<Version>, value: Option<Vec<u8>> },
+}
+
+enum DataReply {
+    Got(Option<Entry>),
+    Stored(Version),
+    Removed(Option<Entry>),
+    Written(Option<Version>),
+}
+
+type DataResult = Result<DataReply, DataError>;
 ```
+
+The store is asked and polled, as a connection is sent on and received from: `request` hands a request over and returns its id at once, before anything is done, and `poll` returns the replies that have arrived since the last call. Neither waits, so a slow store never holds up a frame.
 
 - A `DataKey` is the game id, the store's name, its scope and the key: the last three are the arguments of `GetDataStore` and `GetAsync`.
 - A value is bytes the store does not read. An `Entry` is a value and its `Version`.
 - Every write gives a key a version it has never had, even after the key was removed, so a stale version never matches.
-- `write_if` writes, or removes when the value is `None`, only if the key is still at the `expected` version; `None` expects it absent. The check and the write are one step. Otherwise it fails with `Conflict`, holding what is there.
-- `update` is what `UpdateAsync` needs, and is written once over `get` and `write_if`: read, have `change` make the new value, write if nobody wrote in between, and start again if somebody did. `change` returning `None` writes nothing.
+- `WriteIf` writes, or removes when the value is `None`, only if the key is still at the `expected` version; `None` expects it absent. The check and the write are one step. Otherwise it fails with `DataError::Conflict`, holding what is there.
+- A request that could not be carried out is answered with `DataError::Failed`. Every request gets exactly one reply.
+- **Order:** one store carries out its requests in the order they were made, whatever their keys, and `poll` returns the replies in that order. A read made after a write sees it. Two stores on the same data are not ordered with each other; a version check is what keeps them apart.
+- A `RequestId` is a number one store gives once. Replies go to whoever polls the store, so a store has one owner, who routes each reply by its id. A script call that yields keeps its id and is resumed when the reply is polled.
 
-`MemoryDataStore` keeps the entries in a map and is gone when it is dropped.
+`Update` is what `UpdateAsync` needs, as a state machine over those requests. `Update::start(store, key)` asks for the read. The owner hands the reply to the request `waiting()` names to `step(store, reply, change)`, which returns `None` if it made another request, or the outcome: what the key holds afterwards, or the error. `change` makes the new value from the old; returning `None` writes nothing. A write that loses makes the value again from the entry its conflict holds, with no second read, so `change` runs once for the read and once more for each write lost.
 
-`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too.
+`MemoryDataStore` keeps the entries in a map and is gone when it is dropped. It carries a request out at the next `poll`, never inside `request`, so code written against it cannot come to need an answer at once.
+
+`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too. `conformance::Blocking` wraps a store and waits for a reply by polling with a short sleep. It is for tests and tools only: nothing in a game waits for a store.
 
 #### The SQLite store
 
@@ -1071,13 +1089,20 @@ trait DataStore {
 | `versions` | `id` 0, `last` integer | The last version given out, to any key |
 
 - A write takes the next number from `versions` in the same transaction, so a version is never given twice, to any key, even after a removal or a restart.
-- `set`, `remove` and `write_if` each run in one `BEGIN IMMEDIATE` transaction, which takes the file's write lock before reading, so another connection cannot write between the version check and the write. A conflict rolls back. `update` is the trait's own loop over `get` and `write_if`.
+- `Set`, `Remove` and `WriteIf` each run in one `BEGIN IMMEDIATE` transaction, which takes the file's write lock before reading, so another connection cannot write between the version check and the write. A conflict rolls back.
 - A game id is kept as the signed 64-bit number with the same bits, since SQLite's integers are signed.
 - The schema's version is SQLite's `user_version`, 1. Opening a file with a newer one fails.
 - The file is in WAL mode with full sync, and a write waits up to 5 seconds for another connection's.
 - Queries are `sqlx::query` with binds, not the macros that need a database at build time. `sqlx` has only `sqlite-bundled` and `runtime-tokio`: SQLite is compiled in, and no system library is needed.
 
-**Proposed:** the store owns a current-thread `tokio` runtime and blocks on it for each call; SQLite runs on the worker thread `sqlx` gives the connection. This keeps the trait synchronous. A caller already running inside a `tokio` runtime cannot call it, since blocking there panics: once a game server runs on `tokio`, the store must be called from a thread outside the runtime, or the trait must become async.
+Each store has a thread of its own, `placewright-store`, which owns a current-thread `tokio` runtime and the one connection. `request` puts the request on a channel to it; the thread carries the requests out one at a time and puts each reply on a channel back, which `poll` empties. The store's own side never touches `tokio`, so it works inside a runtime as well as outside one.
+
+- **Opening** is the one call that waits: `open` returns once the thread has opened the file and made the schema, so a file that cannot be used is an error of `open`.
+- **A failed query** is a `Failed` reply to that request, and the thread carries on with the next. If the thread itself is gone, every request not yet answered is answered `Failed`.
+- **Dropping** the store carries out every request already made, then stops the thread and closes the file. The drop waits for that, so a write asked for just before it is in the file, even if its reply was never polled. At worst that is the busy wait of each queued write.
+- `SqliteDataStore` is `Send`. The trait does not require it.
+
+**Proposed:** a game server that runs on a thread of its own holds its own `SqliteDataStore`, opened on the game's file, and polls it once a frame; servers of one game are kept apart by the file's write lock and the version check, as two processes would be.
 
 ### Identity
 

@@ -1,13 +1,17 @@
 //! The SQLite store against the checks every data store must pass, and what only a
 //! store kept in a file can show: a value outlives the store, and two stores on one
-//! file see each other's writes.
+//! file see each other's writes; and what only a store with a thread of its own can show: a
+//! slow query holds nobody up, and a store that is dropped finishes its writes.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
-use placewright_roles::conformance::key;
-use placewright_roles::{DataError, DataStore, GameId};
+use placewright_roles::conformance::{key, Blocking};
+use placewright_roles::{DataError, DataReply, DataRequest, DataStore, GameId};
 use placewright_store::SqliteDataStore;
+use sqlx::{ConnectOptions, Executor, SqliteConnection};
+use tokio::runtime::Runtime;
 
 /// A new, empty folder under `target/`, for one test.
 fn fresh_folder() -> PathBuf {
@@ -26,17 +30,47 @@ fn fresh_store() -> SqliteDataStore {
     SqliteDataStore::open_in(fresh_folder()).unwrap()
 }
 
+/// A store on a folder's file, with its replies waited for.
+fn open(folder: &Path) -> Blocking<SqliteDataStore> {
+    Blocking::new(SqliteDataStore::open_in(folder).unwrap())
+}
+
+/// Another program's connection to a folder's file, which runs plain SQL.
+struct Other {
+    runtime: Runtime,
+    connection: SqliteConnection,
+}
+
+impl Other {
+    fn open(folder: &Path) -> Other {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(folder.join(placewright_store::FILE_NAME));
+        let connection = runtime.block_on(options.connect()).unwrap();
+        Other {
+            runtime,
+            connection,
+        }
+    }
+
+    fn run(&mut self, sql: &'static str) {
+        self.runtime.block_on(self.connection.execute(sql)).unwrap();
+    }
+}
+
 placewright_roles::data_store_conformance!(fresh_store());
 
 #[test]
 fn a_value_survives_closing_and_opening_the_file() {
     let folder = fresh_folder();
-    let mut store = SqliteDataStore::open_in(&folder).unwrap();
+    let mut store = open(&folder);
     let version = store.set(&key(1), b"kept".to_vec()).unwrap();
     store.set(&key(2), b"other game".to_vec()).unwrap();
     drop(store);
 
-    let mut store = SqliteDataStore::open_in(&folder).unwrap();
+    let mut store = open(&folder);
     let entry = store.get(&key(1)).unwrap().unwrap();
     assert_eq!(
         (entry.value.as_slice(), entry.version),
@@ -45,7 +79,7 @@ fn a_value_survives_closing_and_opening_the_file() {
     // A version given before the restart is not given again after it.
     store.remove(&key(1)).unwrap();
     drop(store);
-    let mut store = SqliteDataStore::open_in(&folder).unwrap();
+    let mut store = open(&folder);
     let new = store.set(&key(1), b"new".to_vec()).unwrap();
     assert!(new > version);
 }
@@ -53,11 +87,11 @@ fn a_value_survives_closing_and_opening_the_file() {
 #[test]
 fn a_value_of_one_game_is_not_read_under_another_after_a_restart() {
     let folder = fresh_folder();
-    let mut store = SqliteDataStore::open_in(&folder).unwrap();
+    let mut store = open(&folder);
     store.set(&key(7), b"seven".to_vec()).unwrap();
     drop(store);
 
-    let store = SqliteDataStore::open_in(&folder).unwrap();
+    let mut store = open(&folder);
     assert_eq!(store.get(&key(8)).unwrap(), None);
     assert_eq!(store.get(&key(0)).unwrap(), None);
     assert_eq!(store.get(&key(7)).unwrap().unwrap().value, b"seven");
@@ -67,8 +101,8 @@ fn a_value_of_one_game_is_not_read_under_another_after_a_restart() {
 #[test]
 fn a_write_by_another_store_on_the_file_is_a_conflict() {
     let folder = fresh_folder();
-    let mut ours = SqliteDataStore::open_in(&folder).unwrap();
-    let mut theirs = SqliteDataStore::open_in(&folder).unwrap();
+    let mut ours = open(&folder);
+    let mut theirs = open(&folder);
     ours.set(&key(1), vec![1]).unwrap();
 
     // Both read the same version; they write after the other has.
@@ -86,11 +120,11 @@ fn a_write_by_another_store_on_the_file_is_a_conflict() {
 #[test]
 fn update_retries_until_its_write_lands() {
     let folder = fresh_folder();
-    let mut ours = SqliteDataStore::open_in(&folder).unwrap();
-    let mut theirs = SqliteDataStore::open_in(&folder).unwrap();
+    let mut ours = open(&folder);
+    let mut theirs = open(&folder);
     ours.set(&key(1), vec![0]).unwrap();
 
-    // Another store adds ten the first two times ours reads.
+    // Another store adds ten the first two times ours makes its value.
     let mut runs = 0;
     let entry = ours
         .update(&key(1), &mut |old| {
@@ -112,25 +146,125 @@ fn update_retries_until_its_write_lands() {
 fn a_file_from_a_newer_schema_is_refused() {
     let folder = fresh_folder();
     drop(SqliteDataStore::open_in(&folder).unwrap());
-    let path = folder.join(placewright_store::FILE_NAME);
     // Raise the schema version the way a newer program would.
+    Other::open(&folder).run("PRAGMA user_version = 99");
+    assert!(matches!(
+        SqliteDataStore::open(folder.join(placewright_store::FILE_NAME)),
+        Err(DataError::Failed(why)) if why.contains("newer")
+    ));
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_is_an_error_of_open() {
+    let missing = fresh_folder().join("no such folder").join("data.sqlite");
+    assert!(matches!(
+        SqliteDataStore::open(&missing),
+        Err(DataError::Failed(why)) if why.contains("cannot open")
+    ));
+}
+
+#[test]
+fn a_write_asked_for_just_before_the_drop_is_in_the_file() {
+    let folder = fresh_folder();
+    let mut store = SqliteDataStore::open_in(&folder).unwrap();
+    // Asked for and never polled: the drop must still carry every one out.
+    for i in 0..50u8 {
+        store.request(DataRequest::Set(key(u64::from(i)), vec![i]));
+    }
+    drop(store);
+
+    let mut store = open(&folder);
+    for i in 0..50u8 {
+        assert_eq!(store.get(&key(u64::from(i))).unwrap().unwrap().value, [i]);
+    }
+}
+
+/// How long a call that must not wait may take. The query it must not wait for is
+/// held up for many times this.
+const AT_ONCE: Duration = Duration::from_millis(100);
+
+#[test]
+fn a_slow_query_holds_up_neither_request_nor_poll() {
+    let folder = fresh_folder();
+    let mut store = open(&folder);
+    store.set(&key(1), vec![1]).unwrap();
+    // Another program takes the file's write lock, so a write of ours must wait.
+    let mut other = Other::open(&folder);
+    other.run("BEGIN IMMEDIATE");
+
+    let held = Instant::now();
+    let started = Instant::now();
+    let write = store.store.request(DataRequest::Set(key(1), vec![2]));
+    let read = store.store.request(DataRequest::Get(key(1)));
+    assert!(started.elapsed() < AT_ONCE, "a request waited");
+    while held.elapsed() < AT_ONCE * 5 {
+        let started = Instant::now();
+        let arrived = store.store.poll();
+        assert!(started.elapsed() < AT_ONCE, "a poll waited");
+        assert_eq!(arrived, [], "the write did not wait for the lock");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    // Once the lock is let go the write lands, and the read behind it sees it.
+    other.run("COMMIT");
+    let DataReply::Stored(version) = store.wait(write).unwrap() else {
+        panic!("a write was not answered as one");
+    };
+    let DataReply::Got(Some(entry)) = store.wait(read).unwrap() else {
+        panic!("a read was not answered as one");
+    };
+    assert_eq!((entry.value.as_slice(), entry.version), (&[2][..], version));
+}
+
+#[test]
+fn a_query_that_fails_is_an_error_reply_and_the_store_carries_on() {
+    let folder = fresh_folder();
+    let mut store = open(&folder);
+    store.set(&key(1), vec![1]).unwrap();
+    // Another program breaks the file under the store.
+    let mut other = Other::open(&folder);
+    other.run("ALTER TABLE entries RENAME TO gone");
+
+    let asked = [
+        store.store.request(DataRequest::Get(key(1))),
+        store.store.request(DataRequest::Set(key(1), vec![2])),
+        store.store.request(DataRequest::Remove(key(1))),
+        store.store.request(DataRequest::WriteIf {
+            key: key(1),
+            expected: None,
+            value: Some(vec![3]),
+        }),
+    ];
+    for id in asked {
+        assert!(matches!(store.wait(id), Err(DataError::Failed(_))));
+    }
+
+    // Mended, the same store answers again, and no failed write left a mark.
+    other.run("ALTER TABLE gone RENAME TO entries");
+    assert_eq!(store.get(&key(1)).unwrap().unwrap().value, [1]);
+    store.set(&key(1), vec![4]).unwrap();
+    assert_eq!(store.get(&key(1)).unwrap().unwrap().value, [4]);
+}
+
+#[test]
+fn the_store_is_used_from_inside_a_runtime() {
+    let folder = fresh_folder();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
     runtime.block_on(async {
-        use sqlx::{ConnectOptions, Executor};
-        let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
-            .filename(&path)
-            .connect()
-            .await
-            .unwrap();
-        connection
-            .execute("PRAGMA user_version = 99")
-            .await
-            .unwrap();
+        let mut store = open(&folder);
+        store.set(&key(1), vec![1]).unwrap();
+        assert_eq!(store.get(&key(1)).unwrap().unwrap().value, [1]);
     });
-    assert!(matches!(
-        SqliteDataStore::open(&path),
-        Err(DataError::Failed(why)) if why.contains("newer")
-    ));
+}
+
+#[test]
+fn the_store_can_be_handed_to_another_thread() {
+    let mut store = fresh_store();
+    let asked = store.request(DataRequest::Set(key(1), vec![1]));
+    let reply = std::thread::spawn(move || Blocking::new(store).wait(asked))
+        .join()
+        .unwrap();
+    assert!(matches!(reply, Ok(DataReply::Stored(_))));
 }
