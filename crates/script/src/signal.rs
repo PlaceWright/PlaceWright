@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use mlua::{AnyUserData, Lua, Table, UserData, UserDataFields, UserDataMethods};
+use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
 use placewright_core::{ConnectionId, EnumKey, InstanceId, Listener, Signal, Value};
 
@@ -40,12 +40,17 @@ impl UserData for SignalRef {
             })
         });
         methods.add_meta_method("__tostring", |_, this, ()| {
-            Ok(match &this.signal {
-                Signal::PropertyChanged(name) => format!("Signal {name}Changed"),
-                Signal::Named(name) => format!("Signal {name}"),
-                other => format!("Signal {other:?}"),
-            })
+            Ok(format!("Signal {}", signal_name(&this.signal)))
         });
+    }
+}
+
+/// The name of a signal as scripts see it.
+fn signal_name(signal: &Signal) -> String {
+    match signal {
+        Signal::PropertyChanged(name) => format!("{name}Changed"),
+        Signal::Named(name) => name.to_string(),
+        other => format!("{other:?}"),
     }
 }
 
@@ -89,6 +94,47 @@ pub(crate) fn flush_round(shared: &Shared) -> bool {
     ran
 }
 
+/// Drops everything queued, because listeners kept firing more events up to the
+/// re-entrancy limit. Each dropped call of a script function is reported; a thread
+/// that waits for an event is still resumed. Returns whether anything was queued.
+pub(crate) fn refuse_pending(shared: &Shared) -> bool {
+    let calls = shared.model.borrow_mut().take_pending();
+    let before = shared.refusing.replace(true);
+    let mut any = false;
+    for call in &calls {
+        any |= call.invoke();
+    }
+    shared.refusing.set(before);
+    any
+}
+
+/// Reports one call dropped at the re-entrancy limit. `event` is `Class.Signal`.
+fn report_refused(shared: &Shared, event: &str, function: &Function) {
+    let info = function.info();
+    let function = match info.name.filter(|name| !name.is_empty()) {
+        Some(name) => name,
+        None => format!(
+            "anonymous function on line {}",
+            info.line_defined.unwrap_or(0)
+        ),
+    };
+    let script = info.short_src.unwrap_or_default();
+    shared.emit(
+        OutputLevel::Error,
+        &format!(
+            "Maximum event re-entrancy depth exceeded for {event} when calling {function} in {script}"
+        ),
+    );
+}
+
+/// `Class.Signal` for the signal a script is connecting to.
+fn event_name(shared: &Shared, args: &Args) -> mlua::Result<String> {
+    let (id, signal) = signal_of(args)?;
+    let class = shared.model.borrow().class_name(id);
+    let class = class.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    Ok(format!("{class}.{}", signal_name(&signal)))
+}
+
 /// In immediate mode, delivers queued events until none are left. A host function
 /// calls this after it changed the tree, so listeners run before the script goes on.
 pub(crate) fn flush_if_immediate(shared: &Shared) {
@@ -101,16 +147,7 @@ pub(crate) fn flush_if_immediate(shared: &Shared) {
     while shared.model.borrow().has_pending() {
         rounds += 1;
         if depth >= NESTING_LIMIT || rounds > ROUND_LIMIT {
-            let limit = if depth >= NESTING_LIMIT {
-                NESTING_LIMIT
-            } else {
-                ROUND_LIMIT
-            };
-            shared.model.borrow_mut().take_pending();
-            shared.emit(
-                OutputLevel::Error,
-                &format!("Maximum event re-entrancy depth ({limit}) exceeded"),
-            );
+            refuse_pending(shared);
             break;
         }
         flush_round(shared);
@@ -143,9 +180,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "connect",
         guard(lua, "Connect", move |lua, args| {
             let function = args.function(1)?;
+            let event = event_name(&s, &args)?;
             let weak = Rc::downgrade(&s);
             let listener: Listener = Rc::new(move |values: &[Value]| {
                 let Some(shared) = weak.upgrade() else { return };
+                if shared.refusing.get() {
+                    return report_refused(&shared, &event, &function);
+                }
                 if let Some(lua) = shared.lua.try_upgrade() {
                     shared.call_in_thread(&lua, &function, values);
                 }
@@ -159,6 +200,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "once",
         guard(lua, "Once", move |lua, args| {
             let function = args.function(1)?;
+            let event = event_name(&s, &args)?;
             let weak = Rc::downgrade(&s);
             let own = Rc::new(Cell::new(None));
             let slot = own.clone();
@@ -167,6 +209,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     return;
                 };
                 shared.model.borrow_mut().disconnect(connection);
+                if shared.refusing.get() {
+                    return report_refused(&shared, &event, &function);
+                }
                 if let Some(lua) = shared.lua.try_upgrade() {
                     shared.call_in_thread(&lua, &function, values);
                 }

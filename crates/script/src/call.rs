@@ -1,5 +1,7 @@
 //! How host functions are exposed to the glue: arguments, and failure as a value.
 
+use std::cell::Cell;
+
 use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Thread, Value as LuaValue};
 use placewright_core::InstanceId;
 
@@ -26,6 +28,8 @@ pub(crate) fn error_message(error: &mlua::Error) -> String {
 pub(crate) struct Args {
     values: Vec<LuaValue>,
     name: &'static str,
+    /// Set once the call is known to be a method call on an instance.
+    method: Cell<bool>,
 }
 
 impl Args {
@@ -46,8 +50,15 @@ impl Args {
 
     fn bad<T>(&self, index: usize, expected: &str) -> mlua::Result<T> {
         let value = self.get(index);
-        if value.is_nil() {
-            fail(format!("Argument {} missing or nil", index + 1))
+        if self.method.get() && value.is_nil() {
+            // A method's arguments are counted without the instance.
+            fail(format!("Argument {index} missing or nil"))
+        } else if index >= self.values.len() {
+            fail(format!(
+                "missing argument #{} to '{}' ({expected} expected)",
+                index + 1,
+                self.name
+            ))
         } else {
             fail(format!(
                 "invalid argument #{} to '{}' ({expected} expected, got {})",
@@ -61,7 +72,10 @@ impl Args {
     /// The instance a method was called on.
     pub(crate) fn this(&self) -> mlua::Result<InstanceId> {
         match instance_of(self.get(0)) {
-            Some(id) => Ok(id),
+            Some(id) => {
+                self.method.set(true);
+                Ok(id)
+            }
             None => fail(format!(
                 "Expected ':' not '.' calling member function {}",
                 self.name
@@ -152,6 +166,7 @@ where
         let args = Args {
             values: values.into_vec(),
             name,
+            method: Cell::new(false),
         };
         match f(lua, args).and_then(|results| results.into_lua_multi(lua)) {
             Ok(mut results) => {

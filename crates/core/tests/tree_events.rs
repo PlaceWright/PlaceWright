@@ -235,3 +235,60 @@ fn a_common_ancestor_sees_neither_removing_nor_added() {
         ]
     );
 }
+
+#[test]
+fn a_move_between_two_trees_fires_in_the_observed_order() {
+    let dm = model();
+    let old_top = named(&dm, "Folder", "OldTop");
+    let old = named(&dm, "Folder", "Old");
+    let new_top = named(&dm, "Folder", "NewTop");
+    let new = named(&dm, "Folder", "New");
+    let x = named(&dm, "Folder", "X");
+    let inner = named(&dm, "Folder", "Inner");
+    let deep = named(&dm, "Folder", "Deep");
+    {
+        let mut dm = dm.borrow_mut();
+        dm.set_parent(old, Some(old_top)).unwrap();
+        dm.set_parent(new, Some(new_top)).unwrap();
+        dm.set_parent(x, Some(old)).unwrap();
+        dm.set_parent(inner, Some(x)).unwrap();
+        dm.set_parent(deep, Some(inner)).unwrap();
+    }
+    let log = record_all(
+        &dm,
+        &[
+            (old_top, "OldTop"),
+            (old, "Old"),
+            (new_top, "NewTop"),
+            (new, "New"),
+            (x, "X"),
+            (inner, "Inner"),
+            (deep, "Deep"),
+        ],
+    );
+    dm.borrow_mut().set_parent(x, Some(new)).unwrap();
+    assert_eq!(
+        drain(&dm, &log),
+        [
+            "Old.DescendantRemoving(X)",
+            "OldTop.DescendantRemoving(X)",
+            "Old.DescendantRemoving(Inner)",
+            "OldTop.DescendantRemoving(Inner)",
+            "Old.DescendantRemoving(Deep)",
+            "OldTop.DescendantRemoving(Deep)",
+            "Old.ChildRemoved(X)",
+            "New.DescendantAdded(X)",
+            "NewTop.DescendantAdded(X)",
+            "New.DescendantAdded(Inner)",
+            "NewTop.DescendantAdded(Inner)",
+            "New.DescendantAdded(Deep)",
+            "NewTop.DescendantAdded(Deep)",
+            "New.ChildAdded(X)",
+            "Deep.AncestryChanged(X,New)",
+            "Inner.AncestryChanged(X,New)",
+            "X.AncestryChanged(X,New)",
+            "X.Changed(Parent)",
+            "X.PropSignal(Parent)",
+        ]
+    );
+}

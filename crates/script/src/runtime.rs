@@ -8,7 +8,7 @@ use std::rc::Rc;
 use mlua::chunk::ChunkMode;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, Lua, MultiValue, Table, Thread, Value as LuaValue};
-use mlua::{Variadic, WeakLua};
+use mlua::{Variadic, VmState, WeakLua};
 use placewright_core::scheduler::{run_resumption_point, run_step, Deferred, Due, DueKind};
 use placewright_core::scheduler::{Scheduler, StepHost, StepReport, TaskHandle};
 use placewright_core::{DataModel, InstanceId, Signal, Value};
@@ -29,12 +29,92 @@ const GLUE_NAME: &str = "[placewright]";
 /// kept well under what a 1 MB stack holds.
 const NATIVE_DEPTH_LIMIT: u32 = 24;
 
+/// Seconds script code may run without yielding, unless the host sets another limit.
+pub const DEFAULT_SCRIPT_TIMEOUT: f64 = 10.0;
+
+/// What a thread that ran past the limit is stopped with.
+const TIMEOUT_MESSAGE: &str = "Script timeout: exhausted allowed execution time";
+
+/// How many interrupts pass between two readings of the host's clock.
+const CLOCK_INTERVAL: u32 = 64;
+
 /// Holds one level of native nesting; see [`Shared::enter`].
-pub(crate) struct Nested<'a>(&'a Cell<u32>);
+pub(crate) struct Nested<'a>(&'a Shared);
 
 impl Drop for Nested<'_> {
     fn drop(&mut self) {
-        self.0.set(self.0.get().saturating_sub(1));
+        let depth = self.0.native_depth.get().saturating_sub(1);
+        self.0.native_depth.set(depth);
+        if depth == 0 {
+            self.0.watchdog.end();
+        }
+    }
+}
+
+/// Times one continuous run of script code: from the host resuming a thread until
+/// control is back with the host. The clock is the host's; this crate has none.
+struct Watchdog {
+    clock: RefCell<Option<Rc<dyn Fn() -> f64>>>,
+    limit: Cell<f64>,
+    /// The clock's reading when the current run began, if one is being timed.
+    started: Cell<Option<f64>>,
+    /// Set once the current run is over the limit. From then on every check fails,
+    /// so a script that catches the error is stopped again at once.
+    expired: Cell<bool>,
+    interrupts: Cell<u32>,
+    /// The message and traceback of the latest stop, until it is reported.
+    trace: RefCell<Option<String>>,
+}
+
+impl Watchdog {
+    fn new() -> Self {
+        Watchdog {
+            clock: RefCell::new(None),
+            limit: Cell::new(DEFAULT_SCRIPT_TIMEOUT),
+            started: Cell::new(None),
+            expired: Cell::new(false),
+            interrupts: Cell::new(0),
+            trace: RefCell::new(None),
+        }
+    }
+
+    fn now(&self) -> Option<f64> {
+        let clock = self.clock.borrow().clone()?;
+        Some(clock())
+    }
+
+    fn begin(&self) {
+        self.trace.take();
+        self.expired.set(false);
+        self.interrupts.set(0);
+        let limited = self.limit.get() > 0.0;
+        self.started.set(if limited { self.now() } else { None });
+    }
+
+    fn end(&self) {
+        self.started.set(None);
+        self.expired.set(false);
+    }
+
+    /// Whether the current run is over the limit. Luau calls this very often, so
+    /// the clock is read only now and then.
+    fn is_over(&self) -> bool {
+        let Some(started) = self.started.get() else {
+            return false;
+        };
+        if self.expired.get() {
+            return true;
+        }
+        let count = self.interrupts.get().wrapping_add(1);
+        self.interrupts.set(count);
+        if !count.is_multiple_of(CLOCK_INTERVAL) {
+            return false;
+        }
+        let over = self
+            .now()
+            .is_some_and(|now| now - started >= self.limit.get());
+        self.expired.set(over);
+        over
     }
 }
 
@@ -104,6 +184,10 @@ pub(crate) struct Shared {
     scheduled: RefCell<HashMap<usize, TaskHandle>>,
     pub(crate) flush_depth: Cell<u32>,
     native_depth: Cell<u32>,
+    /// Set while events are dropped at the re-entrancy limit: a listener that is a
+    /// script function then reports the drop instead of running.
+    pub(crate) refusing: Cell<bool>,
+    watchdog: Watchdog,
 }
 
 impl Shared {
@@ -114,7 +198,13 @@ impl Shared {
 
     /// Reports an uncaught error with its traceback.
     pub(crate) fn report(&self, error: &mlua::Error) {
-        self.emit(OutputLevel::Error, &clean_traceback(&error_message(error)));
+        let mut message = error_message(error);
+        if message == TIMEOUT_MESSAGE {
+            if let Some(trace) = self.watchdog.trace.take() {
+                message = trace;
+            }
+        }
+        self.emit(OutputLevel::Error, &clean_traceback(&message));
     }
 
     /// The userdata for an instance. One instance always gives the same userdata, so
@@ -146,8 +236,11 @@ impl Shared {
         if depth >= NATIVE_DEPTH_LIMIT {
             return None;
         }
+        if depth == 0 {
+            self.watchdog.begin();
+        }
         self.native_depth.set(depth + 1);
-        Some(Nested(&self.native_depth))
+        Some(Nested(self))
     }
 
     /// Resumes a thread if it can be resumed, and reports an error it raises. A
@@ -166,7 +259,11 @@ impl Shared {
             self.schedule(task, |scheduler, task| scheduler.defer(task));
             return Outcome::Suspended;
         };
-        match thread.resume::<MultiValue>(MultiValue::from_vec(args)) {
+        // Only the listeners themselves are refused, not what a resumed thread does.
+        let refusing = self.refusing.replace(false);
+        let result = thread.resume::<MultiValue>(MultiValue::from_vec(args));
+        self.refusing.set(refusing);
+        match result {
             Ok(_) if thread.status() == ThreadStatus::Resumable => Outcome::Suspended,
             Ok(_) => Outcome::Finished,
             Err(error) => {
@@ -368,8 +465,21 @@ impl Runtime {
             scheduled: RefCell::new(HashMap::new()),
             flush_depth: Cell::new(0),
             native_depth: Cell::new(0),
+            refusing: Cell::new(false),
+            watchdog: Watchdog::new(),
         });
         lua.set_app_data(shared.clone());
+        let s = shared.clone();
+        lua.set_interrupt(move |lua| {
+            if s.watchdog.is_over() {
+                // The error itself is the bare message; the report adds where it hit.
+                let trace = lua.traceback(Some(TIMEOUT_MESSAGE), 0);
+                *s.watchdog.trace.borrow_mut() = trace.ok().map(|t| t.to_string_lossy());
+                Err(mlua::Error::RuntimeError(TIMEOUT_MESSAGE.to_owned()))
+            } else {
+                Ok(VmState::Continue)
+            }
+        });
 
         // The host functions, for the glue to wrap.
         let raw = lua.create_table()?;
@@ -418,6 +528,23 @@ impl Runtime {
 
         sandbox::seal(&lua)?;
         Ok(Runtime { lua, shared })
+    }
+
+    /// Gives the runtime a clock, in seconds from any fixed moment, and so turns on
+    /// the script timeout: script code that runs for longer than the limit without
+    /// yielding is stopped with an error. Without a clock there is no limit. The
+    /// limit is [`DEFAULT_SCRIPT_TIMEOUT`] until
+    /// [`set_script_timeout`](Self::set_script_timeout) changes it.
+    pub fn set_clock(&self, clock: impl Fn() -> f64 + 'static) {
+        *self.shared.watchdog.clock.borrow_mut() = Some(Rc::new(clock));
+    }
+
+    /// Sets how many seconds script code may run without yielding. Zero, a negative
+    /// number or NaN means no limit. The time is counted from the moment the host
+    /// resumes a thread until control is back with the host, so a thread that
+    /// another thread starts or resumes shares that thread's time.
+    pub fn set_script_timeout(&self, seconds: f64) {
+        self.shared.watchdog.limit.set(seconds);
     }
 
     /// The tree this runtime is bound to.
@@ -479,10 +606,15 @@ impl Runtime {
     }
 
     fn report_limit(&self, report: &StepReport) {
-        if let Some(limit) = report.limit_exceeded {
+        // Signals dropped at the limit were reported one by one as they were
+        // dropped, and leave nothing queued.
+        if let Some(limit) = report.limit_exceeded.filter(|limit| limit.remaining > 0) {
             self.shared.emit(
                 OutputLevel::Error,
-                &format!("Maximum re-entrancy depth ({}) exceeded", limit.limit),
+                &format!(
+                    "Maximum re-entrancy depth ({}) exceeded calling task.defer",
+                    limit.limit
+                ),
             );
         }
     }
@@ -539,6 +671,10 @@ impl StepHost<Task> for StepDriver<'_> {
 
     fn flush_signals(&mut self) -> bool {
         signal::flush_round(self.shared)
+    }
+
+    fn drop_signals(&mut self) -> bool {
+        signal::refuse_pending(self.shared)
     }
 
     fn fire_step_signals(&mut self, dt: f64) {

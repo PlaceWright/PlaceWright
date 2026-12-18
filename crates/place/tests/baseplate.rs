@@ -655,17 +655,64 @@ fn bookkeeping_is_dropped() {
     }
 }
 
-/// `ClockTime` is not in the file, which stores `TimeOfDay`, and the database gives no
-/// rule or default tying the two together. This states the gap; it is not a wish.
+/// The file stores `CFrame` and `TimeOfDay`; `Position` and `ClockTime` are views of them.
 #[test]
-fn clock_time_is_not_derived() {
-    let Some((model, _)) = loaded("Baseplate.rbxl") else {
-        return;
-    };
-    let lighting = at(&model, "Lighting");
-    assert_eq!(model.get(lighting, "ClockTime").unwrap(), Value::Nil);
-    assert_eq!(
-        model.get(lighting, "TimeOfDay").unwrap(),
-        Value::string("14:30:00")
-    );
+fn views_read_from_what_the_file_stores() {
+    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+        let Some((model, _)) = loaded(file) else {
+            continue;
+        };
+        let spawn = at(&model, "Workspace.SpawnLocation");
+        assert_eq!(
+            model.get(spawn, "Position").unwrap(),
+            Value::Vector3([0.0, 0.5, 0.0]),
+            "{file}"
+        );
+        assert_eq!(
+            model.get(spawn, "Orientation").unwrap(),
+            Value::Vector3([0.0; 3])
+        );
+        let baseplate = at(&model, "Workspace.Baseplate");
+        assert_eq!(
+            model.get(baseplate, "Position").unwrap(),
+            Value::Vector3([0.0, -8.0, 0.0])
+        );
+
+        let lighting = at(&model, "Lighting");
+        assert_eq!(
+            model.get(lighting, "ClockTime").unwrap(),
+            Value::Number(14.5),
+            "{file}"
+        );
+        assert_eq!(
+            model.get(lighting, "TimeOfDay").unwrap(),
+            Value::string("14:30:00")
+        );
+
+        // Only the stored one of each is held.
+        for (id, stored, views) in [
+            (
+                spawn,
+                "CFrame",
+                &["Position", "Orientation", "Rotation"][..],
+            ),
+            (lighting, "TimeOfDay", &["ClockTime"][..]),
+            (
+                at(&model, "Lighting.Sky"),
+                "SkyboxBackContent",
+                &["SkyboxBk"][..],
+            ),
+            (
+                at(&model, "Workspace.Baseplate.Texture"),
+                "TextureContent",
+                &["Texture"][..],
+            ),
+        ] {
+            let held: Vec<&str> = model.properties(id).unwrap().map(|(n, _)| n).collect();
+            assert!(held.contains(&stored), "{file}: {stored} is not held");
+            for view in views {
+                assert!(!held.contains(view), "{file}: {view} is held");
+            }
+        }
+    }
 }

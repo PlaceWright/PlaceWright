@@ -9,7 +9,7 @@ use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
-use placewright_classdata::{convert, mirrored, names, opaque, script_name};
+use placewright_classdata::{convert, names, opaque, script_name};
 use placewright_core::{ClassDb, DataModel, InstanceId, Value};
 use rbx_dom_weak::{Instance, WeakDom};
 use rbx_types::{Ref, Variant};
@@ -128,8 +128,9 @@ pub fn load(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Error> {
 /// - Properties are stored under the names scripts use. A property the reflection
 ///   database does not know is kept under its stored name as `Value::Other`, whatever
 ///   its type, in both formats.
-/// - An older content-id property that files no longer store (`Texture`, `SkyboxBk`) is
-///   set from the `Content` property stored in its place.
+/// - A property that is a view of another (`Texture` of `TextureContent`, `Position` of
+///   `CFrame`) sets the one it is a view of. Where a file states both, the stored one
+///   wins.
 /// - `UniqueId`, `HistoryId`, `SourceAssetId`, `Capabilities`, `DefinesCapabilities`,
 ///   `SerializedOverrides`, and empty `Tags` and `Attributes` are dropped.
 /// - A reference becomes the `InstanceId` of the instance it names, or none if that
@@ -359,7 +360,14 @@ fn set_properties(
         .iter()
         .map(|(key, variant)| (key.as_str(), script_name(class, key.as_str()), variant))
         .collect();
-    stored.sort_unstable_by_key(|(key, _, _)| *key);
+    // Views go first, so that the stored property wins where the file states both.
+    let is_view = |name: Option<&str>| {
+        name.is_some_and(|name| {
+            let link = classes.link(class, name);
+            link.is_some_and(|link| link.view(name).is_some())
+        })
+    };
+    stored.sort_unstable_by_key(|(key, name, _)| (!is_view(*name), *key));
 
     for (key, name, variant) in &stored {
         let Some(name) = *name else {
@@ -371,14 +379,6 @@ fn set_properties(
         }
         let value = convert(variant, expected(name).as_ref(), &resolve);
         model.set_unchecked(id, name, value)?;
-        for (older, older_variant) in mirrored(class, name, variant) {
-            // A value the file states for the older property itself wins.
-            if stored.iter().any(|(_, other, _)| *other == Some(older)) {
-                continue;
-            }
-            let value = convert(&older_variant, expected(older).as_ref(), &resolve);
-            model.set_unchecked(id, older, value)?;
-        }
     }
     Ok(())
 }

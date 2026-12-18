@@ -176,7 +176,9 @@ fn the_tree_of_the_baseplate() {
         let with = stdout(&run(&["tree", path, "--properties"]));
         assert_eq!(with, stdout(&run(&["tree", path, "--properties"])));
         assert!(with.contains("\n    Size = (2048, 16, 2048)\n"));
-        assert!(with.contains("\n      Texture = \"rbxassetid://6372755229\"\n"));
+        // A view is not listed; the property that holds its value is.
+        assert!(with.contains("\n      TextureContent = Content(\"rbxassetid://6372755229\")\n"));
+        assert!(!with.contains("\n      Texture = "));
         assert!(with.contains("\n  CurrentCamera = -> Workspace.Camera\n"));
         assert!(with.contains("\n  RespawnTime = 3\n"));
     }
@@ -198,6 +200,7 @@ changed to 0.5
 waited about half a second: true
 marker Workspace.Marker true
 lighting 3 11
+spawn at 0, 0.5, 0 clock 14.5
 no host access true true true
 done at step time 30
 ";
@@ -220,6 +223,49 @@ done at step time 30
     }
 }
 
+/// A script sets a view of a stored property and hears every linked property change.
+#[test]
+fn a_script_sets_linked_properties() {
+    let place = temp_file("run_linked.rbxlx", SMALL_PLACE.as_bytes());
+    let script = temp_file(
+        "run_linked.luau",
+        br#"
+local floor = workspace.Floor
+floor.Changed:Connect(function(name) print("floor", name) end)
+floor.Position = Vector3.new(1, 2, 3)
+task.wait()
+print("cframe", floor.CFrame.Position, "position", floor.Position)
+floor.Position = Vector3.new(1, 2, 3)
+task.wait()
+
+local lighting = game:GetService("Lighting")
+lighting.Changed:Connect(function(name) print("lighting", name) end)
+lighting.ClockTime = 6.5
+task.wait()
+print("time", lighting.TimeOfDay, lighting.ClockTime)
+lighting.TimeOfDay = "18:15:30"
+task.wait()
+print("time", lighting.TimeOfDay, math.floor(lighting.ClockTime * 1000 + 0.5))
+"#,
+    );
+    let output = run(&["run", &place, "--script", &script, "--steps", "10"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let expected = "\
+floor CFrame
+floor Position
+floor Orientation
+floor Rotation
+cframe 1, 2, 3 position 1, 2, 3
+lighting TimeOfDay
+lighting ClockTime
+time 06:30:00 6.5
+lighting TimeOfDay
+lighting ClockTime
+time 18:15:30 18258
+";
+    assert_eq!(stdout(&output).replace("\r\n", "\n"), expected);
+}
+
 #[test]
 fn run_fails_when_a_script_errors() {
     let place = temp_file("run_error.rbxlx", SMALL_PLACE.as_bytes());
@@ -228,4 +274,26 @@ fn run_fails_when_a_script_errors() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output).replace("\r\n", "\n"), "before\n");
     assert!(stderr(&output).contains("boom"), "{}", stderr(&output));
+}
+
+/// A script that never yields is stopped at the timeout, and the command fails.
+#[test]
+fn a_script_that_never_yields_is_stopped() {
+    let place = temp_file("run_timeout.rbxlx", SMALL_PLACE.as_bytes());
+    let script = temp_file(
+        "run_timeout.luau",
+        b"print('before')\nwhile true do end\nprint('never')\n",
+    );
+    let output = run(&["run", &place, "--script", &script, "--timeout", "0.2"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output).replace("\r\n", "\n"), "before\n");
+    assert!(
+        stderr(&output).contains("error: Script timeout: exhausted allowed execution time"),
+        "{}",
+        stderr(&output)
+    );
+
+    let output = run(&["run", &place, "--timeout", "soon"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("`--timeout` needs a number of seconds, not `soon`"));
 }

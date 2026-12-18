@@ -1,0 +1,364 @@
+//! The linked properties of the bundled class data: views of a stored property, and
+//! the order their change signals fire in, as measured in Studio.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use placewright_classdata::class_db;
+use placewright_core::value::CFrame;
+use placewright_core::{ClassDb, DataModel, InstanceId, Signal, Value};
+
+thread_local! {
+    static CLASSES: Rc<ClassDb> = Rc::new(class_db());
+}
+
+fn model() -> DataModel {
+    DataModel::new(CLASSES.with(Rc::clone))
+}
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+/// Records `Changed` and the `PropertyChanged` of each named property.
+fn record(model: &mut DataModel, id: InstanceId, properties: &[&str]) -> Log {
+    let log: Log = Rc::default();
+    let changed = log.clone();
+    let listener = Rc::new(move |args: &[Value]| match args {
+        [Value::String(name)] => changed.borrow_mut().push(format!("Changed({name})")),
+        other => panic!("unexpected arguments {other:?}"),
+    });
+    model.connect(id, Signal::Changed, listener).unwrap();
+    for property in properties {
+        let (log, text) = (log.clone(), format!("PropSignal({property})"));
+        let listener = Rc::new(move |_: &[Value]| log.borrow_mut().push(text.clone()));
+        let signal = Signal::property_changed(*property);
+        model.connect(id, signal, listener).unwrap();
+    }
+    log
+}
+
+/// Runs the queued calls and returns what was recorded since the last time.
+fn fired(model: &mut DataModel, log: &Log) -> Vec<String> {
+    for call in model.take_pending() {
+        call.invoke();
+    }
+    std::mem::take(&mut *log.borrow_mut())
+}
+
+/// `Changed` then the property's own signal, for each name in order.
+fn each(names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .flat_map(|name| [format!("Changed({name})"), format!("PropSignal({name})")])
+        .collect()
+}
+
+fn vector(model: &DataModel, id: InstanceId, property: &str) -> [f32; 3] {
+    match model.get(id, property).unwrap() {
+        Value::Vector3(vector) => vector,
+        other => panic!("{property} is {other:?}"),
+    }
+}
+
+fn assert_near(actual: [f32; 3], expected: [f32; 3]) {
+    for (a, e) in actual.iter().zip(expected) {
+        assert!((a - e).abs() < 1e-3, "{actual:?} is not {expected:?}");
+    }
+}
+
+const PLACEMENT: [&str; 4] = ["CFrame", "Position", "Orientation", "Rotation"];
+
+#[test]
+fn a_new_part_reads_its_placement() {
+    let mut model = model();
+    for class in ["Part", "SpawnLocation", "MeshPart"] {
+        let part = model.create(class).unwrap();
+        assert_eq!(vector(&model, part, "Position"), [0.0; 3], "{class}");
+        assert_eq!(vector(&model, part, "Orientation"), [0.0; 3], "{class}");
+        assert_eq!(vector(&model, part, "Rotation"), [0.0; 3], "{class}");
+    }
+}
+
+#[test]
+fn position_and_orientation_are_views_of_the_cframe() {
+    let mut model = model();
+    for class in ["Part", "SpawnLocation", "MeshPart"] {
+        let part = model.create(class).unwrap();
+        let log = record(&mut model, part, &PLACEMENT);
+
+        model
+            .set(part, "Position", Value::Vector3([1.0, 2.0, 3.0]))
+            .unwrap();
+        assert_eq!(fired(&mut model, &log), each(&PLACEMENT), "{class}");
+        assert_eq!(
+            model.get(part, "CFrame").unwrap(),
+            Value::CFrame(CFrame::from_position([1.0, 2.0, 3.0]))
+        );
+
+        // Setting the orientation keeps the position.
+        model
+            .set(part, "Orientation", Value::Vector3([10.0, 20.0, 30.0]))
+            .unwrap();
+        assert_eq!(fired(&mut model, &log), each(&PLACEMENT), "{class}");
+        assert_eq!(vector(&model, part, "Position"), [1.0, 2.0, 3.0]);
+        assert_near(vector(&model, part, "Orientation"), [10.0, 20.0, 30.0]);
+        assert_near(vector(&model, part, "Rotation"), [10.628, 19.683, 26.384]);
+
+        // Setting the position keeps the rotation.
+        model
+            .set(part, "Position", Value::Vector3([-4.0, 0.5, 9.0]))
+            .unwrap();
+        assert_eq!(fired(&mut model, &log), each(&PLACEMENT), "{class}");
+        assert_near(vector(&model, part, "Orientation"), [10.0, 20.0, 30.0]);
+
+        // Setting the stored property fires the same four.
+        let frame = CFrame::from_position([7.0, 8.0, 9.0]);
+        model.set(part, "CFrame", Value::CFrame(frame)).unwrap();
+        assert_eq!(fired(&mut model, &log), each(&PLACEMENT), "{class}");
+        assert_eq!(vector(&model, part, "Position"), [7.0, 8.0, 9.0]);
+        assert_eq!(vector(&model, part, "Orientation"), [0.0; 3]);
+
+        model
+            .set(part, "Rotation", Value::Vector3([10.628, 19.683, 26.384]))
+            .unwrap();
+        assert_eq!(fired(&mut model, &log), each(&PLACEMENT), "{class}");
+        assert_near(vector(&model, part, "Orientation"), [10.0, 20.0, 30.0]);
+        assert_eq!(vector(&model, part, "Position"), [7.0, 8.0, 9.0]);
+    }
+}
+
+#[test]
+fn the_same_placement_fires_nothing() {
+    let mut model = model();
+    let part = model.create("Part").unwrap();
+    model
+        .set(part, "Position", Value::Vector3([1.0, 2.0, 3.0]))
+        .unwrap();
+    model
+        .set(part, "Orientation", Value::Vector3([10.0, 20.0, 30.0]))
+        .unwrap();
+    let frame = model.get(part, "CFrame").unwrap();
+    let log = record(&mut model, part, &PLACEMENT);
+
+    model
+        .set(part, "Position", Value::Vector3([1.0, 2.0, 3.0]))
+        .unwrap();
+    model
+        .set(part, "Orientation", Value::Vector3([10.0, 20.0, 30.0]))
+        .unwrap();
+    let read_back = model.get(part, "Orientation").unwrap();
+    model.set(part, "Orientation", read_back).unwrap();
+    let read_back = model.get(part, "Rotation").unwrap();
+    model.set(part, "Rotation", read_back).unwrap();
+    model.set(part, "CFrame", frame.clone()).unwrap();
+    assert_eq!(fired(&mut model, &log), Vec::<String>::new());
+    assert_eq!(model.get(part, "CFrame").unwrap(), frame);
+
+    // Size is its own property and fires alone.
+    model
+        .set(part, "Size", Value::Vector3([2.0, 2.0, 2.0]))
+        .unwrap();
+    assert_eq!(fired(&mut model, &log), ["Changed(Size)"]);
+}
+
+#[test]
+fn a_view_is_not_stored() {
+    let mut model = model();
+    let part = model.create("Part").unwrap();
+    model
+        .set(part, "Position", Value::Vector3([1.0, 2.0, 3.0]))
+        .unwrap();
+    let stored: Vec<&str> = model.properties(part).unwrap().map(|(n, _)| n).collect();
+    assert_eq!(stored, ["CFrame"]);
+
+    // The loader's path goes through the link too.
+    model
+        .set_unchecked(part, "Position", Value::Vector3([4.0, 5.0, 6.0]))
+        .unwrap();
+    let stored: Vec<&str> = model.properties(part).unwrap().map(|(n, _)| n).collect();
+    assert_eq!(stored, ["CFrame"]);
+    assert_eq!(vector(&model, part, "Position"), [4.0, 5.0, 6.0]);
+}
+
+#[test]
+fn a_view_still_checks_the_type() {
+    let mut model = model();
+    let part = model.create("Part").unwrap();
+    let error = model.set(part, "Position", Value::Number(1.0)).unwrap_err();
+    assert!(
+        matches!(error, placewright_core::Error::WrongType { .. }),
+        "{error:?}"
+    );
+}
+
+const TIME: [&str; 2] = ["TimeOfDay", "ClockTime"];
+
+fn clock(model: &DataModel, lighting: InstanceId) -> (f64, String) {
+    let hours = match model.get(lighting, "ClockTime").unwrap() {
+        Value::Number(hours) => hours,
+        other => panic!("ClockTime is {other:?}"),
+    };
+    let text = match model.get(lighting, "TimeOfDay").unwrap() {
+        Value::String(text) => text.to_string(),
+        other => panic!("TimeOfDay is {other:?}"),
+    };
+    (hours, text)
+}
+
+#[test]
+fn clock_time_and_time_of_day_are_one_value() {
+    let mut model = model();
+    let lighting = model.create_service("Lighting").unwrap();
+    assert_eq!(clock(&model, lighting), (14.0, "14:00:00".to_owned()));
+    let log = record(&mut model, lighting, &TIME);
+
+    model
+        .set(lighting, "ClockTime", Value::Number(6.5))
+        .unwrap();
+    assert_eq!(fired(&mut model, &log), each(&TIME));
+    assert_eq!(clock(&model, lighting), (6.5, "06:30:00".to_owned()));
+
+    model
+        .set(lighting, "TimeOfDay", Value::string("18:15:30"))
+        .unwrap();
+    assert_eq!(fired(&mut model, &log), each(&TIME));
+    let (hours, text) = clock(&model, lighting);
+    assert_eq!(text, "18:15:30");
+    // A 32-bit float.
+    assert_eq!(hours, f64::from(18.258_333_f32));
+
+    // Past the end of the day is midnight, not wrapped round.
+    model
+        .set(lighting, "ClockTime", Value::Number(25.5))
+        .unwrap();
+    assert_eq!(fired(&mut model, &log), each(&TIME));
+    assert_eq!(clock(&model, lighting), (0.0, "00:00:00".to_owned()));
+
+    // Text past the end of the day does wrap round.
+    model
+        .set(lighting, "TimeOfDay", Value::string("30:00:00"))
+        .unwrap();
+    assert_eq!(fired(&mut model, &log), each(&TIME));
+    assert_eq!(clock(&model, lighting), (6.0, "06:00:00".to_owned()));
+
+    // An integer is accepted where a number is wanted, as for any property.
+    model.set(lighting, "ClockTime", Value::Int(12)).unwrap();
+    assert_eq!(fired(&mut model, &log), each(&TIME));
+    assert_eq!(clock(&model, lighting), (12.0, "12:00:00".to_owned()));
+
+    let stored: Vec<&str> = model
+        .properties(lighting)
+        .unwrap()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(stored, ["TimeOfDay"]);
+}
+
+#[test]
+fn the_same_time_fires_nothing() {
+    let mut model = model();
+    let lighting = model.create_service("Lighting").unwrap();
+    model
+        .set(lighting, "ClockTime", Value::Number(6.5))
+        .unwrap();
+    let log = record(&mut model, lighting, &TIME);
+
+    model
+        .set(lighting, "ClockTime", Value::Number(6.5))
+        .unwrap();
+    model
+        .set(lighting, "TimeOfDay", Value::string("06:30:00"))
+        .unwrap();
+    // The same time written another way.
+    model
+        .set(lighting, "TimeOfDay", Value::string("6:30"))
+        .unwrap();
+    assert_eq!(fired(&mut model, &log), Vec::<String>::new());
+    assert_eq!(clock(&model, lighting), (6.5, "06:30:00".to_owned()));
+}
+
+#[test]
+fn a_content_id_is_a_view_of_its_content() {
+    let mut model = model();
+    let uri = "rbxassetid://1";
+    let pairs = [
+        ("Decal", "Texture", "TextureContent"),
+        ("Texture", "Texture", "TextureContent"),
+        ("Sky", "SkyboxBk", "SkyboxBackContent"),
+        ("Sky", "SkyboxDn", "SkyboxDownContent"),
+        ("Sky", "SkyboxFt", "SkyboxFrontContent"),
+        ("Sky", "SkyboxLf", "SkyboxLeftContent"),
+        ("Sky", "SkyboxRt", "SkyboxRightContent"),
+        ("Sky", "SkyboxUp", "SkyboxUpContent"),
+        ("Sky", "SunTextureId", "SunTextureContent"),
+        ("Sky", "MoonTextureId", "MoonTextureContent"),
+        ("MeshPart", "TextureID", "TextureContent"),
+    ];
+    for (class, id, content) in pairs {
+        let what = format!("{class}.{id}");
+        let instance = model.create(class).unwrap();
+        let log = record(&mut model, instance, &[id, content]);
+        let order = each(&[content, id]);
+
+        model.set(instance, id, Value::string(uri)).unwrap();
+        assert_eq!(fired(&mut model, &log), order, "{what}");
+        assert_eq!(
+            model.get(instance, content).unwrap(),
+            Value::Content(Some(uri.into())),
+            "{what}"
+        );
+        assert_eq!(model.get(instance, id).unwrap(), Value::string(uri));
+
+        // The same value, through either name, fires nothing.
+        model.set(instance, id, Value::string(uri)).unwrap();
+        model
+            .set(instance, content, Value::Content(Some(uri.into())))
+            .unwrap();
+        assert_eq!(fired(&mut model, &log), Vec::<String>::new(), "{what}");
+
+        model.set(instance, content, Value::Content(None)).unwrap();
+        assert_eq!(fired(&mut model, &log), order, "{what}");
+        assert_eq!(model.get(instance, id).unwrap(), Value::string(""));
+
+        let stored: Vec<&str> = model
+            .properties(instance)
+            .unwrap()
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(stored, [content], "{what}");
+    }
+}
+
+#[test]
+fn a_content_id_reads_the_default_of_its_content() {
+    let mut model = model();
+    let sky = model.create("Sky").unwrap();
+    assert_eq!(
+        model.get(sky, "SunTextureId").unwrap(),
+        Value::string("rbxasset://sky/sun.jpg")
+    );
+    assert_eq!(
+        model.get(sky, "SkyboxBk").unwrap(),
+        Value::string("rbxasset://textures/sky/sky512_bk.tex")
+    );
+    let decal = model.create("Decal").unwrap();
+    assert_eq!(model.get(decal, "Texture").unwrap(), Value::string(""));
+}
+
+#[test]
+fn only_what_the_class_data_links_is_linked() {
+    let db = CLASSES.with(Rc::clone);
+    // A decal's colour map is its own value, not another name for its texture.
+    let texture = db.link("Decal", "Texture").unwrap();
+    assert_eq!(&*texture.stored, "TextureContent");
+    let fires: Vec<&str> = texture.fires.iter().map(|name| &**name).collect();
+    assert_eq!(fires, ["TextureContent", "Texture"]);
+    assert_eq!(
+        &*db.link("Decal", "ColorMap").unwrap().stored,
+        "ColorMapContent"
+    );
+    // A migration that cannot be run backwards is not a link.
+    assert!(db.link("Part", "Color").is_none());
+    assert!(db.link("Part", "BrickColor").is_none());
+    assert!(db.link("Part", "Size").is_none());
+    assert!(db.link("TextLabel", "FontFace").is_none());
+}

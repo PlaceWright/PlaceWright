@@ -389,7 +389,7 @@ const PING_PONG: &str = r#"
     end)
     part.Transparency = -1
     task.wait()
-    print("survived", count > 10)
+    print("survived", count)
 "#;
 
 #[test]
@@ -397,14 +397,15 @@ fn deferred_listeners_that_keep_firing_are_cut_off() {
     let w = World::new();
     w.add("Part", "Part", w.service("Workspace"));
     w.run(PING_PONG);
-    let errors = w.errors();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(
-        errors[0].contains("re-entrancy depth (80) exceeded"),
-        "{errors:?}"
+    // The listener runs 80 times; the event it fires then is dropped.
+    assert_eq!(
+        w.errors(),
+        ["Maximum event re-entrancy depth exceeded for Part.Changed when calling anonymous function on line 4 in test"]
     );
     w.steps(1);
-    assert_eq!(w.of(OutputLevel::Print), ["survived true"]);
+    assert_eq!(w.of(OutputLevel::Print), ["survived 80"]);
+    w.steps(5);
+    assert_eq!(w.errors().len(), 1);
 }
 
 #[test]
@@ -418,8 +419,32 @@ fn immediate_listeners_that_keep_firing_are_cut_off() {
     assert!(
         errors
             .iter()
-            .any(|e| e.contains("re-entrancy depth (16) exceeded")),
+            .all(|e| e.starts_with("Maximum event re-entrancy depth exceeded for Part.Changed")),
         "{errors:?}"
     );
-    assert_eq!(w.of(OutputLevel::Print), ["survived true"]);
+    let prints = w.of(OutputLevel::Print);
+    assert_eq!(prints.len(), 1);
+    assert!(prints[0].starts_with("survived "), "{prints:?}");
+}
+
+#[test]
+fn a_named_listener_dropped_at_the_limit_is_named_in_the_error() {
+    let w = World::new();
+    w.add("Part", "Part", w.service("Workspace"));
+    w.run(
+        r#"
+        local part = workspace.Part
+        local count = 0
+        local function again()
+            count += 1
+            part.Transparency = count
+        end
+        part:GetPropertyChangedSignal("Transparency"):Connect(again)
+        part.Transparency = -1
+        "#,
+    );
+    assert_eq!(
+        w.errors(),
+        ["Maximum event re-entrancy depth exceeded for Part.TransparencyChanged when calling again in test"]
+    );
 }

@@ -29,6 +29,93 @@ impl CFrame {
             ..Self::IDENTITY
         }
     }
+
+    /// The same rotation at another position.
+    pub fn with_position(self, position: [f32; 3]) -> Self {
+        CFrame { position, ..self }
+    }
+
+    /// The same position with the rotation of `other`.
+    pub fn with_rotation_of(self, other: CFrame) -> Self {
+        CFrame {
+            rotation: other.rotation,
+            ..self
+        }
+    }
+
+    /// A rotation from angles in degrees, turned about Z first, then X, then Y: the
+    /// angles an `Orientation` property holds. No translation.
+    pub fn from_orientation(degrees: [f32; 3]) -> Self {
+        let [(sx, cx), (sy, cy), (sz, cz)] = sin_cos(degrees);
+        Self::from_rotation([
+            [cy * cz + sy * sx * sz, sy * sx * cz - cy * sz, sy * cx],
+            [cx * sz, cx * cz, -sx],
+            [cy * sx * sz - sy * cz, sy * sz + cy * sx * cz, cy * cx],
+        ])
+    }
+
+    /// The angles in degrees that [`from_orientation`](Self::from_orientation) takes
+    /// to give this rotation. When X is a quarter turn, Y and Z turn about the same
+    /// axis; the whole turn is then given to Y.
+    pub fn to_orientation(&self) -> [f32; 3] {
+        let m = self.rotation_f64();
+        let x = (-m[1][2]).clamp(-1.0, 1.0).asin();
+        let (y, z) = if m[1][2].abs() < GIMBAL_LOCK {
+            (m[0][2].atan2(m[2][2]), m[1][0].atan2(m[1][1]))
+        } else {
+            ((-m[2][0]).atan2(m[0][0]), 0.0)
+        };
+        degrees([x, y, z])
+    }
+
+    /// A rotation from angles in degrees, turned about Z first, then Y, then X: the
+    /// angles a `Rotation` property holds. No translation.
+    pub fn from_euler_xyz(degrees: [f32; 3]) -> Self {
+        let [(sx, cx), (sy, cy), (sz, cz)] = sin_cos(degrees);
+        Self::from_rotation([
+            [cy * cz, -cy * sz, sy],
+            [cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy],
+            [sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy],
+        ])
+    }
+
+    /// The angles in degrees that [`from_euler_xyz`](Self::from_euler_xyz) takes to
+    /// give this rotation. When Y is a quarter turn, X and Z turn about the same axis;
+    /// the whole turn is then given to X.
+    pub fn to_euler_xyz(&self) -> [f32; 3] {
+        let m = self.rotation_f64();
+        let y = m[0][2].clamp(-1.0, 1.0).asin();
+        let (x, z) = if m[0][2].abs() < GIMBAL_LOCK {
+            ((-m[1][2]).atan2(m[2][2]), (-m[0][1]).atan2(m[0][0]))
+        } else {
+            (m[2][1].atan2(m[1][1]), 0.0)
+        };
+        degrees([x, y, z])
+    }
+
+    fn from_rotation(rotation: [[f64; 3]; 3]) -> Self {
+        CFrame {
+            position: [0.0; 3],
+            rotation: rotation.map(|row| row.map(|n| n as f32)),
+        }
+    }
+
+    fn rotation_f64(&self) -> [[f64; 3]; 3] {
+        self.rotation.map(|row| row.map(f64::from))
+    }
+}
+
+/// Past this sine, an angle counts as a quarter turn and the other two share an axis.
+const GIMBAL_LOCK: f64 = 0.999_999;
+
+/// The sine and cosine of each angle, given in degrees.
+fn sin_cos(degrees: [f32; 3]) -> [(f64, f64); 3] {
+    degrees.map(|angle| f64::from(angle).to_radians().sin_cos())
+}
+
+/// Angles in radians as degrees.
+fn degrees(radians: [f64; 3]) -> [f32; 3] {
+    radians.map(|angle| angle.to_degrees() as f32)
 }
 
 /// An item of a named enum, held by number.

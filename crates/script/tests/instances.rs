@@ -43,7 +43,7 @@ fn instance_new_takes_a_parent_and_destroy_locks_it() {
                 "false Unable to create an Instance of type \"Nope\"",
                 "false Unable to create an Instance of type \"BasePart\"",
                 "false Unable to create an Instance of type \"Workspace\"",
-                "false Argument 1 missing or nil",
+                "false missing argument #1 to 'new' (string expected)",
                 "false invalid argument #2 to 'new' (Instance expected, got number)",
                 "false test:18: The Parent property of Game is locked, current parent: NULL, new parent NULL",
             ]
@@ -118,6 +118,8 @@ fn methods_answer_about_the_tree() {
         print(pcall(function() return stuff:GetService("Workspace") end))
         print(pcall(function() return stuff.Destroy() end))
         print(pcall(function() return stuff:FindFirstChild() end))
+        print(game:GetService("Part"))
+        print(pcall(function() return stuff.FindFirstChild("x") end))
         "#,
     );
     w.assert_no_errors();
@@ -137,7 +139,9 @@ fn methods_answer_about_the_tree() {
             "false test:17: 'Nope' is not a valid Service name",
             "false test:18: GetService is not a valid member of Folder \"Workspace.Stuff\"",
             "false test:19: Expected ':' not '.' calling member function Destroy",
-            "false test:20: Argument 2 missing or nil",
+            "false test:20: Argument 1 missing or nil",
+            "nil",
+            "false test:22: Expected ':' not '.' calling member function FindFirstChild",
         ]
     );
 }
@@ -249,7 +253,7 @@ fn wait_for_child_without_a_timeout_warns_and_keeps_waiting() {
 }
 
 #[test]
-fn a_destroyed_instance_can_still_be_read() {
+fn a_destroyed_instance_can_still_be_read_and_set() {
     let w = World::new();
     w.add("Part", "Part", w.service("Workspace"));
     w.run(
@@ -258,6 +262,9 @@ fn a_destroyed_instance_can_still_be_read() {
         part:Destroy()
         print(part.Name, part.Parent, part.Transparency, #part:GetChildren())
         print(pcall(function() return workspace.Part end))
+        part.Transparency = 0.5
+        part.Name = "Gone"
+        print(part.Transparency, part.Name, tostring(part))
         "#,
     );
     w.assert_no_errors();
@@ -266,6 +273,7 @@ fn a_destroyed_instance_can_still_be_read() {
         [
             "Part nil 0 0",
             "false test:5: Part is not a valid member of Workspace \"Workspace\"",
+            "0.5 Gone Gone",
         ]
     );
 }

@@ -162,7 +162,7 @@ fn pcall_gives_errors_as_strings() {
     let w = World::new();
     w.run(
         r#"
-        local ok, message = pcall(function() workspace.Gravity = "heavy" end)
+        local ok, message = pcall(function() workspace.Gravity = {} end)
         print(ok, type(message), "got: " .. message)
         local ok2, message2 = pcall(function() local t = setmetatable({}, { __tostring = function() error("no") end }) print(t) end)
         print(ok2, type(message2))
@@ -174,7 +174,7 @@ fn pcall_gives_errors_as_strings() {
     assert_eq!(
         w.of(OutputLevel::Print),
         [
-            "false string got: test:2: Unable to assign property Gravity. number expected, got string",
+            "false string got: test:2: Unable to assign property Gravity. number expected, got table",
             "false string",
             "false nil",
         ]

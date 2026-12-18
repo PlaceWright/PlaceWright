@@ -10,6 +10,7 @@
 //! How names are handled is described in [`names`].
 
 mod convert;
+mod links;
 pub mod names;
 
 use std::collections::BTreeMap;
@@ -20,7 +21,7 @@ use rbx_reflection::{
 };
 
 pub use convert::{convert, opaque, other_variant, value_type, variant_type};
-pub use names::{mirrored, mirrors, script_name};
+pub use names::script_name;
 
 /// The core's tags for a database property.
 ///
@@ -57,8 +58,10 @@ fn property_tags(property: &PropertyDescriptor<'_>) -> PropertyTags {
 ///   default. Aliases (`size`, `Color3uint8`) are not properties here; see
 ///   [`script_name`].
 /// - Defaults are per class: a class may give its own default to an inherited property.
-///   An older content-id property (`Texture`, `SkyboxBk`) takes its default from the
-///   `Content` property files store in its place, where the database gives it none.
+/// - Links for the properties that are views of another: an older content-id property
+///   (`Texture`, `SkyboxBk`) of the `Content` property files store in its place,
+///   `Position`, `Orientation` and `Rotation` of `CFrame`, and `ClockTime` of
+///   `TimeOfDay`. A view has no default of its own; it reads the stored property's.
 /// - Every enum, its items ordered by number.
 ///
 /// The result is the same on every call.
@@ -81,8 +84,7 @@ pub fn class_db() -> ClassDb {
             },
         );
 
-        // This class's defaults by script name: first the ones the database states,
-        // then the ones that follow from them, which never replace a stated one.
+        // This class's defaults by script name.
         let mut stated: Vec<_> = class.default_properties.iter().collect();
         stated.sort_unstable_by_key(|(name, _)| **name);
         let mut defaults: BTreeMap<&str, Value> = BTreeMap::new();
@@ -94,12 +96,6 @@ pub fn class_db() -> ClassDb {
         };
         for (stored, variant) in &stated {
             convert_default(script_name(class.name, stored).unwrap_or(stored), variant);
-        }
-        for (stored, variant) in &stated {
-            let name = script_name(class.name, stored).unwrap_or(stored);
-            for (older, value) in mirrored(class.name, name, variant) {
-                convert_default(older, &value);
-            }
         }
 
         for property in class.properties.values() {
@@ -131,5 +127,6 @@ pub fn class_db() -> ClassDb {
         builder.add_enum(descriptor.name, items);
     }
 
+    links::add_links(&mut builder);
     builder.build()
 }

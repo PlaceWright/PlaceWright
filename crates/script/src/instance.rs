@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
-use placewright_core::{DataModel, EnumKey, Error as TreeError, InstanceId};
+use placewright_core::{ClassDb, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
 use crate::call::{fail, guard, instance_of, Args};
@@ -125,10 +125,24 @@ pub(crate) fn runs_on_start(model: &DataModel, id: InstanceId) -> bool {
     !matches!(read("RunContext"), Some(Value::Enum(item)) if item.value >= 2)
 }
 
-/// Converts a script value for a property of type `expected`. An enum property also
-/// takes the item's name or number.
+/// A number as Luau's own `tostring` writes it.
+fn number_text(lua: &Lua, value: &LuaValue) -> mlua::Result<String> {
+    let text = lua.coerce_string(value.clone())?;
+    Ok(text.map(|text| text.to_string_lossy()).unwrap_or_default())
+}
+
+/// Converts a script value for a property of type `expected`, the way a property set
+/// by a script does:
+///
+/// - a boolean property takes any value, by its truthiness;
+/// - a number property takes a string that reads as a number. Any other string, a
+///   boolean or nil sets zero and writes an error to the output, without raising;
+/// - a string property takes a number, written as `tostring` writes it;
+/// - an enum property takes an item, an item's name or an item's number.
 fn property_value(
-    model: &DataModel,
+    lua: &Lua,
+    shared: &Shared,
+    classes: &ClassDb,
     property: &str,
     expected: &ValueType,
     value: &LuaValue,
@@ -140,28 +154,59 @@ fn property_value(
             script_type_name(value)
         ))
     };
-    let Ok(converted) = from_lua(value) else {
-        return wrong();
-    };
-    if let ValueType::Enum(enum_name) = expected {
-        let key = match &converted {
-            Value::String(name) => Some(EnumKey::Name(name)),
-            Value::Number(n) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
-                Some(EnumKey::Number(*n as u32))
-            }
-            Value::Enum(_) => None,
-            _ => return wrong(),
-        };
-        if let Some(key) = key {
-            return match model.class_db().enum_item(enum_name, key) {
+    let is_number = matches!(value, LuaValue::Number(_) | LuaValue::Integer(_));
+    match (expected, value) {
+        (ValueType::Bool, _) => {
+            return Ok(Value::Bool(!matches!(
+                value,
+                LuaValue::Nil | LuaValue::Boolean(false)
+            )))
+        }
+        (
+            ValueType::Number | ValueType::Int,
+            LuaValue::String(_) | LuaValue::Boolean(_) | LuaValue::Nil,
+        ) => {
+            let number = lua.coerce_number(value.clone())?.unwrap_or_else(|| {
+                shared.emit(
+                    OutputLevel::Error,
+                    &format!(
+                        "value of type {} cannot be converted to a number",
+                        value.type_name()
+                    ),
+                );
+                0.0
+            });
+            return Ok(Value::Number(number));
+        }
+        (ValueType::String, _) if is_number => {
+            return Ok(Value::string(number_text(lua, value)?));
+        }
+        (ValueType::Enum(enum_name), _) if is_number || value.is_string() => {
+            let (item, shown) = match from_lua(value) {
+                Ok(Value::String(name)) => (
+                    classes.enum_item(enum_name, EnumKey::Name(&name)),
+                    format!("\"{name}\""),
+                ),
+                Ok(Value::Number(n)) => {
+                    let whole = n.fract() == 0.0 && n >= 0.0 && n <= f64::from(u32::MAX);
+                    let key = whole.then_some(EnumKey::Number(n as u32));
+                    (
+                        key.and_then(|key| classes.enum_item(enum_name, key)),
+                        number_text(lua, value)?,
+                    )
+                }
+                _ => return wrong(),
+            };
+            return match item {
                 Some(item) => Ok(Value::enum_item(enum_name.clone(), item.value)),
                 None => fail(format!(
-                    "Unable to assign property {property}. Invalid value for enum {enum_name}"
+                    "Unable to assign property {property}. Invalid value {shown} for enum {enum_name}"
                 )),
             };
         }
+        _ => {}
     }
-    Ok(converted)
+    from_lua(value).or_else(|_| wrong())
 }
 
 fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
@@ -229,22 +274,31 @@ pub(crate) fn register(
     let s = shared.clone();
     raw.raw_set(
         "newindex",
-        guard(lua, "newindex", move |_, args| {
+        guard(lua, "newindex", move |lua, args| {
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = key_text(args.get(1));
-            {
-                let mut model = s.model.borrow_mut();
+            let (expected, classes) = {
+                let model = s.model.borrow();
                 if !model.contains(id) {
                     return tree(Err(TreeError::StaleInstance));
                 }
                 let Some(expected) = scriptable(&model, id, &key) else {
                     return Err(not_a_member(&model, id, &key));
                 };
-                let value = property_value(&model, &key, &expected, args.get(2))?;
-                tree(model.set(id, &key, value))?;
+                (expected, model.class_db().clone())
+            };
+            let given = args.get(2);
+            if key == "Parent" && !given.is_nil() && instance_of(given).is_none() {
+                return fail(format!(
+                    "invalid argument #3 (Instance expected, got {})",
+                    script_type_name(given)
+                ));
             }
+            // The tree is not borrowed here: a conversion may write to the output.
+            let value = property_value(lua, &s, &classes, &key, &expected, given)?;
+            tree(s.model.borrow_mut().set(id, &key, value))?;
             flush_if_immediate(&s);
             Ok(())
         })?,
@@ -322,6 +376,11 @@ pub(crate) fn register(
             let mut model = s.model.borrow_mut();
             if id != model.root() {
                 return Err(not_a_member(&model, id, "GetService"));
+            }
+            // A class that exists and is not a service gives nil, not an error.
+            let classes = model.class_db().clone();
+            if classes.class(&class).is_some_and(|c| !c.tags().service) {
+                return Ok(LuaValue::Nil);
             }
             tree(model.create_service(&class))?
         };

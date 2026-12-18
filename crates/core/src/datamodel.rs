@@ -16,7 +16,7 @@ use crate::value::{Value, ValueType};
 pub const ROOT_CLASS: &str = "DataModel";
 
 /// How many rounds [`flush`] runs before it gives up.
-pub const FLUSH_DEPTH_LIMIT: usize = 10;
+pub const FLUSH_DEPTH_LIMIT: usize = 80;
 
 /// Marks a connection that is still connected; see `Connection::cutoff`.
 const CONNECTED: u64 = u64::MAX;
@@ -143,7 +143,12 @@ pub enum Error {
         /// The name of the parent that was asked for, if any.
         new_parent: Option<String>,
     },
-    /// The new parent is the instance itself or one of its descendants.
+    /// The new parent is the instance itself.
+    OwnParent {
+        /// The instance's full name.
+        name: String,
+    },
+    /// The new parent is one of the instance's descendants.
     CircularParent {
         /// The instance's name.
         name: String,
@@ -200,6 +205,7 @@ impl fmt::Display for Error {
                 "The Parent property of {name} is locked, current parent: NULL, new parent {}",
                 new_parent.as_deref().unwrap_or("NULL")
             ),
+            Error::OwnParent { name } => write!(f, "Attempt to set {name} as its own parent"),
             Error::CircularParent { name, target } => write!(
                 f,
                 "Attempt to set parent of {name} to {target} would result in circular reference"
@@ -554,8 +560,18 @@ impl DataModel {
         Ok(self.current(instance, property))
     }
 
-    /// The stored value, else the class default, else nil.
+    /// The property's value: for a view, read from the property it is a view of.
     fn current(&self, instance: &Instance, property: &str) -> Value {
+        if let Some(link) = self.classes.link(&instance.class, property) {
+            if let Some(view) = link.view(property) {
+                return (view.get)(&self.stored(instance, &link.stored));
+            }
+        }
+        self.stored(instance, property)
+    }
+
+    /// The stored value, else the class default, else nil.
+    fn stored(&self, instance: &Instance, property: &str) -> Value {
         instance
             .properties
             .get(property)
@@ -565,7 +581,8 @@ impl DataModel {
     }
 
     /// The properties that were explicitly set, sorted by name. This includes ones the
-    /// class data does not know, and excludes `Name` and `Parent`.
+    /// class data does not know, and excludes `Name` and `Parent`. A view holds no
+    /// value, so it is not listed; the property it is a view of is.
     pub fn properties(
         &self,
         id: InstanceId,
@@ -581,6 +598,10 @@ impl DataModel {
     /// value changes nothing and queues nothing. Fails for a property the class does
     /// not have, a read-only one, or a value of the wrong type; see
     /// [`ValueType::coerce`] for the conversions accepted.
+    ///
+    /// A property the class data links to others (see [`PropertyLink`](crate::classdb::PropertyLink)) changes the
+    /// one stored value, whichever of them is set, and queues the two signals for each
+    /// property the link names, in its order.
     pub fn set(&mut self, id: InstanceId, property: &str, value: Value) -> Result<(), Error> {
         let instance = self.inst(id)?;
         match property {
@@ -616,14 +637,16 @@ impl DataModel {
                 if let Value::Instance(Some(target)) = value {
                     self.inst(target)?;
                 }
-                self.store(id, name, value)
+                self.assign(id, name, value, false)
             }
         }
     }
 
     /// As [`set`](Self::set), but without the checks: the property need not be known to
     /// the class data, may be read-only, and takes any value. For the place loader.
-    /// `Name`, `Parent` and `ClassName` still go through `set`.
+    /// `Name`, `Parent` and `ClassName` still go through `set`. A view still sets the
+    /// property it is a view of; only a value the view cannot take is stored under the
+    /// view's own name.
     pub fn set_unchecked(
         &mut self,
         id: InstanceId,
@@ -632,21 +655,63 @@ impl DataModel {
     ) -> Result<(), Error> {
         match property {
             "Name" | "Parent" | "ClassName" => self.set(id, property, value),
-            _ => self.store(id, property.into(), value),
+            _ => self.assign(id, property.into(), value, true),
         }
     }
 
-    fn store(&mut self, id: InstanceId, property: Rc<str>, value: Value) -> Result<(), Error> {
+    /// Stores a value that has passed the checks, through the property's link if it
+    /// has one. `lenient` keeps a value the link turns down, as it was given.
+    fn assign(
+        &mut self,
+        id: InstanceId,
+        property: Rc<str>,
+        value: Value,
+        lenient: bool,
+    ) -> Result<(), Error> {
+        let classes = self.classes.clone();
+        let instance = self.inst(id)?;
+        let Some(link) = classes.link(&instance.class, &property) else {
+            return self.store(id, property.clone(), value, &[property]);
+        };
+        let converted = match link.view(&property) {
+            Some(view) => {
+                let now = self.stored(instance, &link.stored);
+                if (view.get)(&now) == value {
+                    return Ok(());
+                }
+                (view.set)(&now, value.clone())
+            }
+            None => match link.normalize {
+                Some(normalize) => normalize(value.clone()),
+                None => Some(value.clone()),
+            },
+        };
+        match converted {
+            Some(converted) => self.store(id, link.stored.clone(), converted, &link.fires),
+            None if lenient => self.store(id, property.clone(), value, &[property]),
+            None => Ok(()),
+        }
+    }
+
+    /// Stores the value under exactly that name and, if that changed it, queues the
+    /// change signals of each property in `fires`.
+    fn store(
+        &mut self,
+        id: InstanceId,
+        property: Rc<str>,
+        value: Value,
+        fires: &[Rc<str>],
+    ) -> Result<(), Error> {
         let instance = self.inst(id)?;
         let unchanged = match instance.properties.get(&property) {
             Some(stored) => *stored == value,
             None => self.classes.default(&instance.class, &property) == Some(&value),
         };
         if !unchanged {
-            self.inst_mut(id)?
-                .properties
-                .insert(property.clone(), value);
-            self.queue_changed(id, &property);
+            self.inst_mut(id)?.properties.insert(property, value);
+            for name in fires {
+                self.queue_changed(id, name);
+            }
         }
         Ok(())
     }
@@ -678,6 +743,11 @@ impl DataModel {
             });
         }
         if let Some((parent, _)) = new_parent {
+            if parent == id {
+                return Err(Error::OwnParent {
+                    name: self.full_name(id)?,
+                });
+            }
             if self.chain_from(Some(parent)).any(|a| a == id) {
                 return Err(Error::CircularParent {
                     name: instance.name.to_string(),

@@ -2,7 +2,7 @@
 
 mod support;
 
-use placewright_script::Outcome;
+use placewright_script::{Outcome, OutputLevel};
 use support::{World, STEP};
 
 fn number_after(line: &str, prefix: &str) -> f64 {
@@ -371,18 +371,27 @@ fn deferred_threads_that_keep_deferring_are_cut_off() {
     let w = World::new();
     w.run(
         r#"
-        count = 0
+        _G.count = 0
         local function again()
-            count += 1
+            _G.count += 1
             task.defer(again)
         end
         task.defer(again)
-        task.delay(0, function() print("still running", count > 80) end)
+        task.delay(0, function() print("still running", _G.count > 80) end)
+        print("at first", _G.count)
+        task.defer(function() print("in the chain", _G.count) end)
         "#,
     );
-    let errors = w.errors();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(errors[0].contains("depth (80) exceeded"), "{errors:?}");
+    assert_eq!(
+        w.errors(),
+        ["Maximum re-entrancy depth (80) exceeded calling task.defer"]
+    );
+    w.run(r#"print("ran", _G.count)"#);
+    assert_eq!(
+        w.of(OutputLevel::Print),
+        ["at first 0", "in the chain 1", "ran 80"]
+    );
+    w.clear();
     w.steps(1);
     assert_eq!(
         w.lines()
@@ -390,5 +399,26 @@ fn deferred_threads_that_keep_deferring_are_cut_off() {
             .filter(|l| *l == "still running true")
             .count(),
         1
+    );
+}
+
+#[test]
+fn spawn_defer_delay_and_wait_run_in_the_observed_order() {
+    let w = World::new();
+    w.run(
+        r##"
+        task.defer(function() print("defer1") end)
+        task.spawn(function() print("spawn") end)
+        task.delay(0, function() print("delay0") end)
+        task.defer(function() print("defer2") end)
+        print("main")
+        print("afterwait", select("#", task.wait()))
+        "##,
+    );
+    w.steps(1);
+    w.assert_no_errors();
+    assert_eq!(
+        w.lines(),
+        ["spawn", "main", "defer1", "defer2", "delay0", "afterwait 1"]
     );
 }

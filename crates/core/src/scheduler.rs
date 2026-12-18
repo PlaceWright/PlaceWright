@@ -291,14 +291,14 @@ impl<T> Scheduler<T> {
     }
 
     /// The next deferred task, or `Ok(None)` when the queue is empty. A task
-    /// deferred while the returned one runs is one level deeper; when the next task
-    /// is deeper than the limit this returns an error and leaves the queue as it is
-    /// for the next resumption point.
+    /// deferred while the returned one runs is one level deeper, so a chain runs as
+    /// many tasks as the limit; when the next task is at the limit this returns an
+    /// error and leaves the queue as it is for the next resumption point.
     pub fn next_deferred(&mut self) -> Result<Option<Deferred<T>>, DeferLimitExceeded> {
         let Some(front) = self.deferred.front() else {
             return Ok(None);
         };
-        if front.depth > self.defer_limit {
+        if front.depth >= self.defer_limit {
             return Err(DeferLimitExceeded {
                 limit: self.defer_limit,
                 remaining: self.deferred.len(),
@@ -335,6 +335,9 @@ pub trait StepHost<T> {
     fn resume_deferred(&mut self, deferred: Deferred<T>);
     /// Flushes deferred signals. Returns true if any listener ran.
     fn flush_signals(&mut self) -> bool;
+    /// Drops the signals still queued, because listeners kept firing more for as
+    /// many rounds as the limit. Returns true if any were queued.
+    fn drop_signals(&mut self) -> bool;
     /// Fires the per-step signals with the step's `dt`.
     fn fire_step_signals(&mut self, dt: f64);
 }
@@ -377,7 +380,8 @@ pub fn run_step<T, H: StepHost<T>>(
 }
 
 /// Runs one resumption point: drains the deferred queue and flushes the host's
-/// signals until both are empty, or until the deferral limit stops it. [`run_step`]
+/// signals until both are empty, or until the deferral limit stops it. Signals are
+/// flushed for at most as many rounds as the limit; what is queued then is dropped. [`run_step`]
 /// calls this twice; a host may also call it after starting scripts.
 pub fn run_resumption_point<T, H: StepHost<T>>(
     scheduler: &RefCell<Scheduler<T>>,
@@ -403,19 +407,21 @@ pub fn run_resumption_point<T, H: StepHost<T>>(
                 }
             }
         }
-        let flushed = host.flush_signals();
-        let remaining = scheduler.borrow().deferred_len();
-        if !flushed && remaining == 0 {
-            break;
-        }
         // Signals that keep firing without deferring a task are bounded here.
-        rounds = rounds.saturating_add(1);
-        if rounds > limit {
-            report
-                .limit_exceeded
-                .get_or_insert(DeferLimitExceeded { limit, remaining });
+        if rounds >= limit {
+            if host.drop_signals() {
+                report.limit_exceeded.get_or_insert(DeferLimitExceeded {
+                    limit,
+                    remaining: 0,
+                });
+            }
             break;
         }
+        let flushed = host.flush_signals();
+        if !flushed && scheduler.borrow().deferred_len() == 0 {
+            break;
+        }
+        rounds = rounds.saturating_add(1);
     }
     scheduler.borrow_mut().end_resumption_point();
 }

@@ -2,8 +2,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Instant;
 
-use placewright_script::{Outcome, OutputLevel, Runtime};
+use placewright_script::{Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 
 use crate::{load_place, note_skipped, CliError};
 
@@ -20,6 +21,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let mut place = None;
     let mut scripts = Vec::new();
     let mut steps = DEFAULT_STEPS;
+    let mut timeout = DEFAULT_SCRIPT_TIMEOUT;
 
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -37,6 +39,20 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
                 steps = text.parse().map_err(|_| {
                     CliError::usage(format!("`--steps` needs a whole number, not `{text}`"))
                 })?;
+            }
+            "--timeout" => {
+                let text = rest
+                    .next()
+                    .ok_or_else(|| CliError::usage("`--timeout` needs a number of seconds"))?;
+                timeout = text
+                    .parse()
+                    .ok()
+                    .filter(|seconds: &f64| *seconds >= 0.0)
+                    .ok_or_else(|| {
+                        CliError::usage(format!(
+                            "`--timeout` needs a number of seconds, not `{text}`"
+                        ))
+                    })?;
             }
             flag if flag.starts_with('-') => {
                 return Err(CliError::usage(format!("unknown option `{flag}`")));
@@ -72,6 +88,9 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     };
     let runtime = Runtime::new(Rc::new(RefCell::new(model)), sink)
         .map_err(|error| CliError::failed(error.to_string()))?;
+    let started = Instant::now();
+    runtime.set_clock(move || started.elapsed().as_secs_f64());
+    runtime.set_script_timeout(timeout);
 
     runtime.start_scripts();
     for (path, source) in &sources {
@@ -82,11 +101,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
 
     let dt = 1.0 / STEP_RATE;
     for _ in 0..steps {
-        let report = runtime.step(dt);
-        if let Some(limit) = report.limit_exceeded {
-            failed.set(true);
-            eprintln!("error: {limit}");
-        }
+        runtime.step(dt);
     }
 
     if failed.get() {

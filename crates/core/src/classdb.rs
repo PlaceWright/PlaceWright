@@ -77,6 +77,84 @@ impl PropertyInfo {
     }
 }
 
+/// Reads a view from the value of the stored property it is a view of. Nil if that
+/// value is not one the view understands.
+pub type ViewGet = fn(&Value) -> Value;
+
+/// Gives the new value of the stored property when a view is set: from the stored
+/// value now and the value assigned to the view, already converted to the view's type.
+/// `None` leaves the stored value as it is.
+pub type ViewSet = fn(&Value, Value) -> Option<Value>;
+
+/// Brings a value assigned to a stored property into the form it is kept in. `None`
+/// leaves the stored value as it is.
+pub type Normalize = fn(Value) -> Option<Value>;
+
+/// A property that is a view of a stored one: it holds no value of its own.
+#[derive(Clone, Debug)]
+pub struct PropertyView {
+    /// The view's name. The class must also have it as a property.
+    pub name: Rc<str>,
+    /// Reads the view.
+    pub get: ViewGet,
+    /// Sets the view.
+    pub set: ViewSet,
+}
+
+/// A stored property and the properties that are views of it. A change to any of them
+/// is one change of the stored value, and fires the same signals whichever was set.
+#[derive(Clone, Debug)]
+pub struct PropertyLink {
+    /// The property that holds the value.
+    pub stored: Rc<str>,
+    /// The properties whose change signals fire when the value changes, in order.
+    pub fires: Vec<Rc<str>>,
+    /// The views of the stored property.
+    pub views: Vec<PropertyView>,
+    /// Applied to a value assigned to the stored property itself, if given.
+    pub normalize: Option<Normalize>,
+}
+
+impl PropertyLink {
+    /// A link with no views yet, that fires only the stored property's signals.
+    pub fn new(stored: impl Into<Rc<str>>) -> Self {
+        let stored = stored.into();
+        PropertyLink {
+            fires: vec![stored.clone()],
+            stored,
+            views: Vec::new(),
+            normalize: None,
+        }
+    }
+
+    /// Adds a view.
+    pub fn with_view(mut self, name: impl Into<Rc<str>>, get: ViewGet, set: ViewSet) -> Self {
+        self.views.push(PropertyView {
+            name: name.into(),
+            get,
+            set,
+        });
+        self
+    }
+
+    /// Sets the properties whose change signals fire, in order.
+    pub fn with_fires<N: Into<Rc<str>>>(mut self, names: impl IntoIterator<Item = N>) -> Self {
+        self.fires = names.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Sets the function applied to a value assigned to the stored property.
+    pub fn with_normalize(mut self, normalize: Normalize) -> Self {
+        self.normalize = Some(normalize);
+        self
+    }
+
+    /// The view of that name.
+    pub fn view(&self, name: &str) -> Option<&PropertyView> {
+        self.views.iter().find(|view| &*view.name == name)
+    }
+}
+
 /// One class.
 #[derive(Clone, Debug)]
 pub struct ClassInfo {
@@ -86,6 +164,9 @@ pub struct ClassInfo {
     properties: HashMap<Rc<str>, PropertyInfo>,
     /// Defaults this class gives to properties it inherits.
     default_overrides: HashMap<Rc<str>, Value>,
+    /// The links this class declares, and which one each linked name belongs to.
+    links: Vec<PropertyLink>,
+    linked: HashMap<Rc<str>, usize>,
 }
 
 impl ClassInfo {
@@ -96,6 +177,8 @@ impl ClassInfo {
             tags: ClassTags::default(),
             properties: HashMap::new(),
             default_overrides: HashMap::new(),
+            links: Vec::new(),
+            linked: HashMap::new(),
         }
     }
 
@@ -248,6 +331,13 @@ impl ClassDb {
         None
     }
 
+    /// The link the property `name` of `class` takes part in, as the stored property or
+    /// as a view: the one declared by the nearest class in the chain.
+    pub fn link(&self, class: &str, name: &str) -> Option<&PropertyLink> {
+        self.chain(class)
+            .find_map(|info| info.links.get(*info.linked.get(name)?))
+    }
+
     /// The item of `enum_name` with that name or number.
     pub fn enum_item<'a>(&self, enum_name: &str, key: impl Into<EnumKey<'a>>) -> Option<&EnumItem> {
         let info = self.enums.get(enum_name)?;
@@ -305,6 +395,20 @@ impl ClassDbBuilder {
         self.class_mut(class.into())
             .default_overrides
             .insert(property.into(), value);
+        self
+    }
+
+    /// Adds a link to a class. Its stored property and its views are then linked for
+    /// that class and every class under it; a name already linked on the class moves
+    /// to this link.
+    pub fn add_link(&mut self, class: impl Into<Rc<str>>, link: PropertyLink) -> &mut Self {
+        let class = self.class_mut(class.into());
+        let index = class.links.len();
+        class.linked.insert(link.stored.clone(), index);
+        for view in &link.views {
+            class.linked.insert(view.name.clone(), index);
+        }
+        class.links.push(link);
         self
     }
 

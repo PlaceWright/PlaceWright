@@ -67,12 +67,18 @@ fn a_bad_set_is_an_error_and_changes_nothing() {
         r#"
         local part = workspace.Part
         print(select(2, pcall(function() part.Mass = 1 end)))
-        print(select(2, pcall(function() part.Transparency = "x" end)))
+        print(select(2, pcall(function() part.Transparency = Vector3.zero end)))
         print(select(2, pcall(function() part.Transparency = {} end)))
         print(select(2, pcall(function() part.Size = 3 end)))
         print(select(2, pcall(function() part.ClassName = "Folder" end)))
         print(select(2, pcall(function() part.Parent = part end)))
-        print(select(2, pcall(function() part.Material = "Stone" end)))
+        print(select(2, pcall(function() part.Material = "Nope" end)))
+        print(select(2, pcall(function() part.Material = 99999 end)))
+        print(select(2, pcall(function() part.Name = {} end)))
+        print(select(2, pcall(function() part.Name = nil end)))
+        print(select(2, pcall(function() part.Parent = "x" end)))
+        local folder = Instance.new("Folder", part)
+        print(select(2, pcall(function() part.Parent = folder end)))
         "#,
     );
     w.assert_no_errors();
@@ -80,12 +86,17 @@ fn a_bad_set_is_an_error_and_changes_nothing() {
         w.lines(),
         [
             "test:3: Unable to assign property Mass. Property is read only",
-            "test:4: Unable to assign property Transparency. number expected, got string",
+            "test:4: Unable to assign property Transparency. number expected, got Vector3",
             "test:5: Unable to assign property Transparency. number expected, got table",
             "test:6: Unable to assign property Size. Vector3 expected, got number",
             "test:7: Unable to assign property ClassName. Property is read only",
-            "test:8: Attempt to set parent of Part to Workspace.Part would result in circular reference",
-            "test:9: Unable to assign property Material. Invalid value for enum Material",
+            "test:8: Attempt to set Workspace.Part as its own parent",
+            "test:9: Unable to assign property Material. Invalid value \"Nope\" for enum Material",
+            "test:10: Unable to assign property Material. Invalid value 99999 for enum Material",
+            "test:11: Unable to assign property Name. string expected, got table",
+            "test:12: Unable to assign property Name. string expected, got nil",
+            "test:13: invalid argument #3 (Instance expected, got string)",
+            "test:15: Attempt to set parent of Part to Workspace.Part.Folder would result in circular reference",
         ]
     );
     assert_eq!(
@@ -198,5 +209,114 @@ fn enums_come_from_the_class_data() {
     assert_eq!(
         w.model.borrow().get(part, "Material"),
         Ok(Value::enum_item("Material", 256))
+    );
+}
+
+#[test]
+fn a_set_converts_the_value_as_the_property_needs() {
+    let w = World::new();
+    let part = w.add("Part", "Part", w.service("Workspace"));
+    w.run(
+        r#"
+        local part = workspace.Part
+        part.Transparency = "0.25"
+        print(part.Transparency)
+        for _, value in { 5, 0, "x", {} } do
+            part.Anchored = false
+            part.Anchored = value
+            print(part.Anchored)
+        end
+        part.Anchored = nil
+        print(part.Anchored)
+        for _, value in { 0.1 + 0.2, 1 / 3, 5, 1e20, 1e21 } do
+            part.Name = value
+            print(part.Name)
+        end
+        "#,
+    );
+    w.assert_no_errors();
+    assert_eq!(
+        w.lines(),
+        [
+            "0.25",
+            "true",
+            "true",
+            "true",
+            "true",
+            "false",
+            "0.30000000000000004",
+            "0.3333333333333333",
+            "5",
+            "100000000000000000000",
+            "1e+21",
+        ]
+    );
+    assert_eq!(&*w.model.borrow().name(part).unwrap(), "1e+21");
+}
+
+#[test]
+fn a_value_that_is_not_a_number_sets_zero_and_writes_an_error() {
+    let w = World::new();
+    let part = w.add("Part", "Part", w.service("Workspace"));
+    w.run(
+        r#"
+        local part = workspace.Part
+        part.Transparency = 0.5
+        part.Transparency = "x"
+        print("after a string", part.Transparency)
+        part.Transparency = 0.5
+        part.Transparency = true
+        print("after a boolean", part.Transparency)
+        part.Transparency = 0.5
+        part.Transparency = nil
+        print("after nil", part.Transparency)
+        "#,
+    );
+    assert_eq!(
+        w.lines(),
+        [
+            "value of type string cannot be converted to a number",
+            "after a string 0",
+            "value of type boolean cannot be converted to a number",
+            "after a boolean 0",
+            "value of type nil cannot be converted to a number",
+            "after nil 0",
+        ]
+    );
+    assert_eq!(w.errors().len(), 3);
+    assert_eq!(
+        w.model.borrow().get(part, "Transparency"),
+        Ok(Value::Number(0.0))
+    );
+}
+
+#[test]
+fn values_and_signals_have_the_observed_text() {
+    let w = World::new();
+    w.add("Part", "Part", w.service("Workspace"));
+    w.run(
+        r#"
+        local part = workspace.Part
+        print(tostring(part), tostring(part.Changed), typeof(part.Changed))
+        print(typeof(part.Changed:Connect(function() end)))
+        print(tostring(Vector3.new(1, 2.5, 3)))
+        print(tostring(Color3.new(1, 0.5, 0)))
+        print(tostring(UDim2.new(1, 2, 3, 4)))
+        print(tostring(CFrame.new(1, 2, 3)))
+        print(tostring(Enum.Material.Plastic))
+        "#,
+    );
+    w.assert_no_errors();
+    assert_eq!(
+        w.lines(),
+        [
+            "Part Signal Changed RBXScriptSignal",
+            "RBXScriptConnection",
+            "1, 2.5, 3",
+            "1, 0.5, 0",
+            "{1, 2}, {3, 4}",
+            "1, 2, 3, 1, 0, 0, 0, 1, 0, 0, 0, 1",
+            "Enum.Material.Plastic",
+        ]
     );
 }

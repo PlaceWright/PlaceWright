@@ -19,7 +19,7 @@ mod task;
 mod values;
 
 pub use placewright_core::scheduler::StepReport;
-pub use runtime::{Error, Outcome, OutputLevel, OutputSink, Runtime};
+pub use runtime::{Error, Outcome, OutputLevel, OutputSink, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 
 /// The registry name under which the glue's metamethods are kept.
 const META_KEY: &str = "placewright.meta";

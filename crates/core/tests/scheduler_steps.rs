@@ -84,6 +84,12 @@ impl StepHost<u32> for Host {
         true
     }
 
+    fn drop_signals(&mut self) -> bool {
+        let any = !self.signal_flushes.is_empty();
+        self.signal_flushes.clear();
+        any
+    }
+
     fn fire_step_signals(&mut self, dt: f64) {
         self.log.push(format!("signals {dt}"));
         if let Some(mut action) = self.on_step_signals.take() {
@@ -319,15 +325,15 @@ fn a_task_that_defers_itself_for_ever_stops_at_the_limit() {
     assert_eq!(error.limit, 5);
     assert_eq!(error.remaining, 1);
     assert!(error.to_string().contains("limit of 5"));
-    // Depths 0 to 5 run in each of the two resumption points; phase 4 still ran.
+    // Five run in each of the two resumption points; phase 4 still ran.
     let log = host.take_log();
-    assert_eq!(log.iter().filter(|l| *l == "defer 1").count(), 12);
-    assert_eq!(log[6], "signals 0.1");
-    assert_eq!(report.deferred_resumed, 12);
+    assert_eq!(log.iter().filter(|l| *l == "defer 1").count(), 10);
+    assert_eq!(log[5], "signals 0.1");
+    assert_eq!(report.deferred_resumed, 10);
     // The task is still queued, and the next step carries on.
     assert_eq!(s.borrow().deferred_len(), 1);
     let report = host.step(0.1);
-    assert_eq!(report.deferred_resumed, 12);
+    assert_eq!(report.deferred_resumed, 10);
 }
 
 #[test]
@@ -345,7 +351,7 @@ fn many_tasks_deferred_side_by_side_do_not_hit_the_limit() {
 
 #[test]
 fn signals_that_flush_for_ever_stop_at_the_limit() {
-    struct Endless(Sched, usize);
+    struct Endless(Sched, usize, usize);
     impl StepHost<u32> for Endless {
         fn resume_due(&mut self, _: Due<u32>) {}
         fn resume_deferred(&mut self, _: Deferred<u32>) {}
@@ -353,14 +359,19 @@ fn signals_that_flush_for_ever_stop_at_the_limit() {
             self.1 += 1;
             true
         }
+        fn drop_signals(&mut self) -> bool {
+            self.2 += 1;
+            true
+        }
         fn fire_step_signals(&mut self, _: f64) {}
     }
     let sched: Sched = Rc::new(RefCell::new(Scheduler::new()));
     sched.borrow_mut().set_defer_limit(3);
-    let mut host = Endless(sched.clone(), 0);
+    let mut host = Endless(sched.clone(), 0, 0);
     let report = run_step(&host.0.clone(), &mut host, 0.1);
     assert!(report.limit_exceeded.is_some());
-    assert_eq!(host.1, 8, "four flushes in each resumption point");
+    assert_eq!(host.1, 6, "three flushes in each resumption point");
+    assert_eq!(host.2, 2, "and then what is queued is dropped");
 }
 
 #[test]

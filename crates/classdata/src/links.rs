@@ -1,0 +1,190 @@
+//! The properties that are views of another property, registered as the core's links.
+//!
+//! - **Content ids.** An older content-id property (`Texture`, `SkyboxBk`) is a view of
+//!   the `Content` property files store in its place. These come from the database's
+//!   migrations.
+//! - **Part placement.** `Position`, `Orientation` and `Rotation` are views of `CFrame`.
+//! - **Time of day.** `ClockTime` is a view of `TimeOfDay`, the one files store.
+//!
+//! The database does not describe the last two, nor the order change signals fire in.
+//! Both are listed here from observed behaviour.
+
+use std::collections::BTreeSet;
+
+use placewright_core::value::CFrame;
+use placewright_core::{ClassDbBuilder, PropertyLink, Value};
+use rbx_reflection::{PropertyKind, PropertySerialization};
+
+use crate::names;
+
+/// Adds every link to the class data being built.
+pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
+    add_content_links(builder);
+    builder.add_link(
+        "BasePart",
+        PropertyLink::new("CFrame")
+            .with_view("Position", position, set_position)
+            .with_view("Orientation", orientation, set_orientation)
+            .with_view("Rotation", rotation, set_rotation)
+            .with_fires(["CFrame", "Position", "Orientation", "Rotation"]),
+    );
+    builder.add_link(
+        "Lighting",
+        PropertyLink::new("TimeOfDay")
+            .with_view("ClockTime", clock_time, set_clock_time)
+            .with_fires(["TimeOfDay", "ClockTime"])
+            .with_normalize(normalize_time_of_day),
+    );
+}
+
+/// Links each `Content` property to the older content-id properties it replaced. The
+/// `Content` property fires first, then the older ones by name.
+fn add_content_links(builder: &mut ClassDbBuilder) {
+    let db = names::database();
+    let mut classes: Vec<_> = db.classes.values().collect();
+    classes.sort_unstable_by_key(|class| class.name);
+    for class in classes {
+        // The `Content` properties that an older property of this class migrates to.
+        let newer: BTreeSet<&str> = class
+            .properties
+            .values()
+            .filter_map(|property| match &property.kind {
+                PropertyKind::Canonical {
+                    serialization: PropertySerialization::Migrate(migration),
+                } => Some(migration.new_property_names()),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect();
+        for stored in newer {
+            let older = names::content_ids(class.name, stored);
+            if older.is_empty() {
+                continue;
+            }
+            let mut link = PropertyLink::new(stored);
+            link.fires.extend(older.iter().map(|name| (*name).into()));
+            for name in older {
+                link = link.with_view(name, content_id, set_content_id);
+            }
+            builder.add_link(class.name, link);
+        }
+    }
+}
+
+// ----- Content ids -----
+
+/// The content's URI as a string; empty for no content or for content that is an object.
+fn content_id(content: &Value) -> Value {
+    match content {
+        Value::Content(Some(uri)) => Value::String(uri.clone()),
+        _ => Value::string(""),
+    }
+}
+
+fn set_content_id(_: &Value, id: Value) -> Option<Value> {
+    match id {
+        Value::String(uri) if uri.is_empty() => Some(Value::Content(None)),
+        Value::String(uri) => Some(Value::Content(Some(uri))),
+        _ => None,
+    }
+}
+
+// ----- Part placement -----
+
+/// The frame a value holds. A part whose class data gives no frame is at the origin.
+fn frame(value: &Value) -> CFrame {
+    match value {
+        Value::CFrame(frame) => *frame,
+        _ => CFrame::IDENTITY,
+    }
+}
+
+fn position(cframe: &Value) -> Value {
+    Value::Vector3(frame(cframe).position)
+}
+
+fn set_position(cframe: &Value, position: Value) -> Option<Value> {
+    let Value::Vector3(position) = position else {
+        return None;
+    };
+    Some(Value::CFrame(frame(cframe).with_position(position)))
+}
+
+fn orientation(cframe: &Value) -> Value {
+    Value::Vector3(frame(cframe).to_orientation())
+}
+
+fn set_orientation(cframe: &Value, degrees: Value) -> Option<Value> {
+    let Value::Vector3(degrees) = degrees else {
+        return None;
+    };
+    let turned = CFrame::from_orientation(degrees);
+    Some(Value::CFrame(frame(cframe).with_rotation_of(turned)))
+}
+
+fn rotation(cframe: &Value) -> Value {
+    Value::Vector3(frame(cframe).to_euler_xyz())
+}
+
+fn set_rotation(cframe: &Value, degrees: Value) -> Option<Value> {
+    let Value::Vector3(degrees) = degrees else {
+        return None;
+    };
+    let turned = CFrame::from_euler_xyz(degrees);
+    Some(Value::CFrame(frame(cframe).with_rotation_of(turned)))
+}
+
+// ----- Time of day -----
+
+const SECONDS_IN_DAY: u32 = 24 * 60 * 60;
+
+/// The seconds after midnight that `HH:MM:SS` names. The seconds, or the minutes and
+/// the seconds, may be left out. Hours past the day wrap round: `30:00:00` is `06:00:00`.
+fn parse_time(text: &str) -> Option<u32> {
+    let mut parts = text.split(':').map(|part| part.trim().parse::<u32>().ok());
+    let hours = parts.next()??;
+    let minutes = parts.next().unwrap_or(Some(0))?;
+    let seconds = parts.next().unwrap_or(Some(0))?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let total = hours
+        .checked_mul(3600)?
+        .checked_add(minutes.checked_mul(60)?)?
+        .checked_add(seconds)?;
+    Some(total % SECONDS_IN_DAY)
+}
+
+fn time_text(seconds: u32) -> Value {
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    Value::string(format!("{hours:02}:{minutes:02}:{seconds:02}"))
+}
+
+/// The hours after midnight, as the 32-bit float the property is.
+fn clock_time(time_of_day: &Value) -> Value {
+    let seconds = match time_of_day {
+        Value::String(text) => parse_time(text).unwrap_or(0),
+        _ => 0,
+    };
+    Value::Number(f64::from((f64::from(seconds) / 3600.0) as f32))
+}
+
+/// Hours to the nearest second. Hours outside the day are midnight, not wrapped.
+fn set_clock_time(_: &Value, hours: Value) -> Option<Value> {
+    let Value::Number(hours) = hours else {
+        return None;
+    };
+    let seconds = (hours * 3600.0).round();
+    let in_day = seconds >= 0.0 && seconds < f64::from(SECONDS_IN_DAY);
+    Some(time_text(if in_day { seconds as u32 } else { 0 }))
+}
+
+/// A time a script assigns, in the form it is kept in. Text that is not a time changes
+/// nothing.
+fn normalize_time_of_day(time: Value) -> Option<Value> {
+    match time {
+        Value::String(text) => parse_time(&text).map(time_text),
+        _ => None,
+    }
+}

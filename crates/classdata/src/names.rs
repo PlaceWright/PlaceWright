@@ -10,16 +10,16 @@
 //! 3. **Migrations.** An older property is replaced in files by a newer one: `Texture`
 //!    (a content id) by `TextureContent` (a `Content`), `SkyboxBk` by
 //!    `SkyboxBackContent`. Scripts can read both, and both are properties in the core.
-//!    A current file stores only the newer one, so [`mirrored`] gives the older
-//!    property's value from the newer one's. Only the content-id migration can be run
-//!    backwards without loss; the others (brick colour to colour, font enum to font
-//!    face, and the rest) are not mirrored.
+//!    A current file stores only the newer one, and the older content-id property is a
+//!    view of it, registered as a link by this crate. Only the content-id migration
+//!    can be run backwards without loss; the others (brick colour to colour, font enum
+//!    to font face, and the rest) are not linked.
 
 use rbx_reflection::{
-    ClassDescriptor, PropertyDescriptor, PropertyKind, PropertyMigration, PropertySerialization,
-    ReflectionDatabase,
+    ClassDescriptor, DataType, PropertyDescriptor, PropertyKind, PropertyMigration,
+    PropertySerialization, ReflectionDatabase,
 };
-use rbx_types::{ContentId, ContentType, Variant};
+use rbx_types::{ContentId, Variant, VariantType};
 
 /// The database bundled in the build. Never the one a machine may override it with.
 pub fn database() -> &'static ReflectionDatabase<'static> {
@@ -82,9 +82,15 @@ fn is_content_id_migration(migration: &PropertyMigration<'_>) -> bool {
 
 /// The older content-id properties of `class` that files now store as the `Content`
 /// property `name`, sorted. `Texture` for `TextureContent` on a `Decal`, for example.
-pub fn mirrors(class: &str, name: &str) -> Vec<&'static str> {
+pub(crate) fn content_ids(class: &str, name: &str) -> Vec<&'static str> {
+    let is_content = descriptor(class, name)
+        .is_some_and(|p| matches!(p.data_type, DataType::Value(VariantType::Content)));
+    if !is_content {
+        return Vec::new();
+    }
     let mut found: Vec<&'static str> = chain(class)
         .flat_map(|c| c.properties.values())
+        .filter(|p| matches!(p.data_type, DataType::Value(VariantType::ContentId)))
         .filter(|p| match &p.kind {
             PropertyKind::Canonical {
                 serialization: PropertySerialization::Migrate(migration),
@@ -98,22 +104,4 @@ pub fn mirrors(class: &str, name: &str) -> Vec<&'static str> {
     found.sort_unstable();
     found.dedup();
     found
-}
-
-/// The values the older properties of `class` take when the property `name` holds
-/// `value`: each name from [`mirrors`] with the content's URI as a content id (empty
-/// for no content). Nothing if `value` is not a `Content`, or is one that is an object.
-pub fn mirrored(class: &str, name: &str, value: &Variant) -> Vec<(&'static str, Variant)> {
-    let Variant::Content(content) = value else {
-        return Vec::new();
-    };
-    let uri = match content.value() {
-        ContentType::None => "",
-        ContentType::Uri(uri) => uri.as_str(),
-        _ => return Vec::new(),
-    };
-    mirrors(class, name)
-        .into_iter()
-        .map(|older| (older, Variant::ContentId(ContentId::from(uri.to_owned()))))
-        .collect()
 }

@@ -2,11 +2,9 @@
 
 use std::fmt::Write;
 
-use placewright_classdata::{
-    class_db, convert, mirrored, mirrors, other_variant, script_name, variant_type,
-};
+use placewright_classdata::{class_db, convert, other_variant, script_name, variant_type};
 use placewright_core::{ClassDb, Value, ValueType};
-use rbx_types::{Color3uint8, Content, Enum, Ref, Variant, VariantType};
+use rbx_types::{Color3uint8, Enum, Ref, Variant, VariantType};
 
 fn number(value: f32) -> Value {
     Value::Number(f64::from(value))
@@ -132,32 +130,6 @@ fn stored_names_map_to_script_names() {
 }
 
 #[test]
-fn content_properties_mirror_to_the_older_names() {
-    assert_eq!(mirrors("Texture", "TextureContent"), ["Texture"]);
-    assert_eq!(mirrors("Sky", "SkyboxBackContent"), ["SkyboxBk"]);
-    assert_eq!(mirrors("Sky", "SunTextureContent"), ["SunTextureId"]);
-    assert_eq!(mirrors("Sky", "MoonTextureContent"), ["MoonTextureId"]);
-    // A migration that cannot be run backwards is not mirrored.
-    assert!(mirrors("Part", "Color").is_empty());
-    assert!(mirrors("Part", "Size").is_empty());
-
-    let uri = "rbxassetid://1";
-    let older = mirrored("Decal", "TextureContent", &Content::from_uri(uri).into());
-    assert_eq!(older.len(), 1);
-    assert_eq!(older[0].0, "Texture");
-    assert_eq!(
-        convert(&older[0].1, None, &|_| None),
-        Value::String(uri.into())
-    );
-    let none = mirrored("Decal", "TextureContent", &Content::none().into());
-    assert_eq!(
-        convert(&none[0].1, None, &|_| None),
-        Value::String("".into())
-    );
-    assert!(mirrored("Decal", "TextureContent", &Variant::Bool(true)).is_empty());
-}
-
-#[test]
 fn defaults() {
     let db = class_db();
     let default = |class: &str, name: &str| db.default(class, name).cloned();
@@ -195,24 +167,14 @@ fn defaults() {
         default("Lighting", "TimeOfDay"),
         Some(Value::String("14:00:00".into()))
     );
-    // The database gives ClockTime no default.
-    assert_eq!(default("Lighting", "ClockTime"), None);
-    // Older content-id names take the default of the property stored in their place.
     assert_eq!(
         default("Decal", "TextureContent"),
         Some(Value::Content(None))
     );
-    assert_eq!(default("Decal", "Texture"), Some(Value::String("".into())));
-    assert_eq!(
-        default("Sky", "SunTextureId"),
-        Some(Value::String("rbxasset://sky/sun.jpg".into()))
-    );
-    assert_eq!(
-        default("Sky", "SkyboxBk"),
-        Some(Value::String(
-            "rbxasset://textures/sky/sky512_bk.tex".into()
-        ))
-    );
+    // A view has no default of its own: it reads the stored property's.
+    assert_eq!(default("Lighting", "ClockTime"), None);
+    assert_eq!(default("Decal", "Texture"), None);
+    assert_eq!(default("Sky", "SkyboxBk"), None);
 }
 
 #[test]

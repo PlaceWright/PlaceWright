@@ -148,9 +148,13 @@ fn cycle_and_locked_parent_errors() {
         dm.set_parent(a, Some(b)).unwrap_err().to_string(),
         "Attempt to set parent of A to A.B would result in circular reference"
     );
+    assert_eq!(
+        dm.set_parent(b, Some(b)).unwrap_err().to_string(),
+        "Attempt to set A.B as its own parent"
+    );
     assert!(matches!(
         dm.set_parent(a, Some(a)),
-        Err(Error::CircularParent { .. })
+        Err(Error::OwnParent { .. })
     ));
     assert_eq!(dm.parent(a).unwrap(), None);
 
