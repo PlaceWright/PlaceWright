@@ -1097,6 +1097,24 @@ The launcher's game server is a [`GameServer`](#client-and-server): starting one
 
 **Proposed:** the server runs in the player's thread until [slice 6](roadmap.md#m5-all-roles-in-process-l) gives it one. A server has no time of its own there, so the roles also hand out `Hosted`, the servers that run in this thread, and the frame loop calls `Hosted::pump(now)` once a frame. With no server hosted it does nothing; the loop does not know which it is.
 
+### The tier check guard
+
+`crates/player/tests/tier_guard.rs` holds [design rule 6](project-overview.md#design-rules) in `cargo test`. A role is what code is: a client, a game server. Code may know its role, since every tier has the same ones: a `GameServer` is the server, a client has `Players.LocalPlayer`, and `RunService:IsServer()` tells a script its side. A tier is which implementations stand behind the roles, and only startup may know it.
+
+The test reads every manifest, build script and file under a crate's `src` and fails on any of these outside startup, naming the file, the line, the rule and what to do instead:
+
+| Rule | Finds |
+|---|---|
+| `concrete-role` | A role implementation by name: `InProcessCoordinator`, `InProcessLauncher`, `MemoryDataStore`, `SqliteDataStore`, `LocalIdentity`, the `Loopback` types, and any name starting `InProcess`, `Loopback`, `Sqlite`, `Quic`, `WebTransport`, `Postgres` or `Redis` |
+| `tier-name` | A name made of words that name a tier or a way of deploying, in any spelling: `tier`, `single player`, `multiplayer`, `dedicated`, `listen server`, `one machine`, `many machines`, `is platform`, `offline mode`, `host mode` and the like |
+| `process-switch` | A bare yes or no about the process: `is_server`, `is_client`, `is_local`, `is_online` and the like. A predicate named for what it tests, as `is_server_source`, is fine |
+| `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
+| `env-read` | Reading an environment variable through `std::env` |
+
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs` and a caught panic in `place/src/lib.rs`; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+
+It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
+
 ## Client and server
 
 A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree and a `Listener`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. A test makes and runs the server in a thread of its own with only the `LoopbackNetwork` crossing into it, which compiles only while the two share no tree and no runtime.
