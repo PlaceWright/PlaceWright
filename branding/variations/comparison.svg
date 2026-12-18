@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" width="900" height="640">
+  <rect width="900" height="640" fill="white"/>
+  <g transform="translate(40 22) scale(2.2)">
+    <path fill="#00efd0" d="M23 24 62 5 80 15 40 34Z"/>
+    <path fill="#0a109f" d="M19 28 40 40V92L32 97 19 89Z"/>
+    <path fill="#0032ef" d="M46 44 53 35 83 20V56L46 75V62L71 49V37L46 50Z"/>
+    <text x="50" y="119" fill="#101345" font-family="Arial,sans-serif" font-weight="bold" font-size="12" text-anchor="middle">1</text>
+  </g>
+  <g transform="translate(340 22) scale(2.2)">
+    <path fill="#00efd0" d="M21 26 81 5 37 35Z"/>
+    <path fill="#0a109f" d="M17 31 37 42V84Q37 88 33 90L24 95Q17 98 17 91Z"/>
+    <path fill="#0032ef" d="M67 24C88 23 91 49 72 57L42 70V54L62 45Q76 38 67 24Z"/>
+    <text x="50" y="119" fill="#101345" font-family="Arial,sans-serif" font-weight="bold" font-size="12" text-anchor="middle">2</text>
+  </g>
+  <g transform="translate(640 22) scale(2.2)">
+    <path fill="#00efd0" d="M20 24 52 6 79 21 43 39Z"/>
+    <path fill="#0a109f" d="M17 30 40 43V96L17 83Z"/>
+    <path fill="#0032ef" d="M46 55 83 31V52L46 71Z"/>
+    <text x="50" y="119" fill="#101345" font-family="Arial,sans-serif" font-weight="bold" font-size="12" text-anchor="middle">3</text>
+  </g>
+  <g transform="translate(40 342) scale(2.2)">
+    <path fill="#00efd0" d="M22 24 61 5 82 16 41 35Z"/>
+    <path fill="#0a109f" d="M18 29 38 41V80L18 96Z"/>
+    <path fill="#0032ef" d="M44 51 69 42 79 29H85V44L73 56 44 67Z"/>
+    <text x="50" y="119" fill="#101345" font-family="Arial,sans-serif" font-weight="bold" font-size="12" text-anchor="middle">4</text>
+  </g>
+  <g transform="translate(340 342) scale(2.2)">
+    <path fill="#00efd0" d="M19 24 83 7 36 34Z"/>
+    <path fill="#0a109f" d="M15 29 35 41V66L15 95Z"/>
+    <path fill="#0032ef" d="M41 51 65 43 86 22 79 49 41 70Z"/>
+    <text x="50" y="119" fill="#101345" font-family="Arial,sans-serif" font-weight="bold" font-size="12" text-anchor="middle">5</text>
+  </g>
+  <g transform="translate(640 342) scale(2.2)">
+    <path fill="#00efd0" d="M22 28 81 5V18L36 36Z"/>
+    <path fill="#0a109f" d="M16 31 32 40V95L16 86Z"/>
+    <path fill="#0032ef" d="M38 50 69 38V29L81 24V47L38 64Z"/>
+    <text x="50" y="119" fill="#101345" font-family="Arial,sans-serif" font-weight="bold" font-size="12" text-anchor="middle">6</text>
+  </g>
+</svg>
