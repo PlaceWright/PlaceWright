@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::{Block, Color, Face, Frame, Surface, Tiling, Transform};
+use crate::{Block, Color, Face, Frame, Material, Surface, Tiling, Transform};
 
 /// Floats in one corner of the mesh: a position and a normal.
 pub(crate) const VERTEX_FLOATS: usize = 6;
@@ -103,6 +103,17 @@ pub(crate) fn srgb_to_linear(value: f32) -> f32 {
     }
 }
 
+/// A block's material and the finish of its six faces as one whole number, small
+/// enough for a 32-bit float to hold exactly: the material in the low six bits, then
+/// three bits for each face in the order of [`Face::ALL`].
+pub(crate) fn look(block: &Block) -> u32 {
+    let mut packed = block.material.number();
+    for (face, finish) in block.finish.iter().enumerate() {
+        packed |= finish.number() << (6 + 3 * face as u32);
+    }
+    packed
+}
+
 /// One call to the device: some corners of the mesh, for a run of instances, under
 /// one image.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,7 +160,7 @@ impl Plan {
             ]);
         }
         self.instances.extend_from_slice(&position);
-        self.instances.push(block.grain);
+        self.instances.push(look(block) as f32);
         self.instances.extend_from_slice(&[
             srgb_to_linear(color.r),
             srgb_to_linear(color.g),
@@ -219,7 +230,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
         .blocks
         .iter()
         .filter(sized)
-        .partition(|block| block.transparency <= 0.0);
+        .partition(|block| block.transparency <= 0.0 && block.material != Material::ForceField);
     // Those that cast shadows first, otherwise in the order given.
     solid.sort_by_key(|block| !block.cast_shadow);
 
@@ -294,7 +305,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Camera;
+    use crate::{Camera, Finish, Material};
 
     fn block(z: f32, transparency: f32, surfaces: Vec<Surface>) -> Block {
         Block {
@@ -303,7 +314,8 @@ mod tests {
             color: Color::new(1.0, 0.5, 0.0),
             transparency,
             cast_shadow: true,
-            grain: 1.0,
+            material: Material::Plastic,
+            finish: [Finish::Smooth; 6],
             surfaces,
         }
     }
@@ -455,11 +467,49 @@ mod tests {
         assert_eq!(&i[0..4], &[1.0, 0.0, 0.0, 4.0]);
         assert_eq!(&i[4..8], &[0.0, 1.0, 0.0, 1.0]);
         assert_eq!(&i[8..12], &[0.0, 0.0, 1.0, 2.0]);
-        assert_eq!(&i[12..16], &[0.0, 0.0, 7.0, 1.0]);
+        assert_eq!(&i[12..16], &[0.0, 0.0, 7.0, 0.0]);
         assert_eq!(i[16], 1.0);
         assert!((i[17] - 0.214).abs() < 1e-3);
         assert_eq!(i[19], 0.75);
         assert_eq!(&i[28..32], &[0.0; 4]);
+        assert!(!plan.draws[0].writes_depth);
+    }
+
+    #[test]
+    fn an_instance_holds_the_material_and_the_finish_of_each_face() {
+        let mut studded = block(0.0, 0.0, vec![]);
+        studded.material = Material::Brick;
+        studded.finish[Face::Top.index()] = Finish::Studs;
+        studded.finish[Face::Front.index()] = Finish::Grooves;
+        let packed = look(&studded);
+        assert_eq!(packed & 63, Material::Brick.number());
+        let finish = |face: Face| (packed >> (6 + 3 * face.index())) & 7;
+        assert_eq!(finish(Face::Top), Finish::Studs.number());
+        assert_eq!(finish(Face::Front), Finish::Grooves.number());
+        assert_eq!(finish(Face::Right), Finish::Smooth.number());
+        let plan = plan(&frame(vec![studded]), &|_| true);
+        assert_eq!(plan.instances[15], packed as f32);
+    }
+
+    #[test]
+    fn the_most_an_instance_packs_is_exact_in_a_float() {
+        let mut most = block(0.0, 0.0, vec![]);
+        most.material = Material::ALL[Material::ALL.len() - 1];
+        most.finish = [Finish::Grooves; 6];
+        let packed = look(&most);
+        assert!(Material::ALL.len() <= 64);
+        assert!(Finish::Grooves.number() < 8);
+        assert!(packed < 1 << 24);
+        assert_eq!(packed as f32 as u32, packed);
+    }
+
+    #[test]
+    fn a_force_field_is_drawn_as_see_through() {
+        let mut field = block(0.0, 0.0, vec![]);
+        field.material = Material::ForceField;
+        let plan = plan(&frame(vec![field]), &|_| true);
+        assert_eq!(plan.casters, 0..0);
+        assert_eq!(plan.draws.len(), 1);
         assert!(!plan.draws[0].writes_depth);
     }
 

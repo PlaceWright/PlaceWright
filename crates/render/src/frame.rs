@@ -192,6 +192,145 @@ pub struct Surface {
     pub transparency: f32,
 }
 
+/// What a block is made of, which sets the pattern, the relief and the shine of its
+/// faces. The names are those of the `Material` enum's items that a part can have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Material {
+    #[default]
+    Plastic,
+    SmoothPlastic,
+    Neon,
+    Wood,
+    WoodPlanks,
+    Marble,
+    Basalt,
+    Slate,
+    CrackedLava,
+    Concrete,
+    Limestone,
+    Granite,
+    Pavement,
+    Brick,
+    Pebble,
+    Cobblestone,
+    Rock,
+    Sandstone,
+    CorrodedMetal,
+    DiamondPlate,
+    Foil,
+    Metal,
+    Grass,
+    LeafyGrass,
+    Sand,
+    Fabric,
+    Snow,
+    Mud,
+    Ground,
+    Asphalt,
+    Salt,
+    Ice,
+    Glacier,
+    Glass,
+    ForceField,
+    Cardboard,
+    Carpet,
+    CeramicTiles,
+    ClayRoofTiles,
+    RoofShingles,
+    Leather,
+    Plaster,
+    Rubber,
+}
+
+impl Material {
+    /// Every material, in the order of their numbers in the shader.
+    pub const ALL: [Material; 43] = [
+        Material::Plastic,
+        Material::SmoothPlastic,
+        Material::Neon,
+        Material::Wood,
+        Material::WoodPlanks,
+        Material::Marble,
+        Material::Basalt,
+        Material::Slate,
+        Material::CrackedLava,
+        Material::Concrete,
+        Material::Limestone,
+        Material::Granite,
+        Material::Pavement,
+        Material::Brick,
+        Material::Pebble,
+        Material::Cobblestone,
+        Material::Rock,
+        Material::Sandstone,
+        Material::CorrodedMetal,
+        Material::DiamondPlate,
+        Material::Foil,
+        Material::Metal,
+        Material::Grass,
+        Material::LeafyGrass,
+        Material::Sand,
+        Material::Fabric,
+        Material::Snow,
+        Material::Mud,
+        Material::Ground,
+        Material::Asphalt,
+        Material::Salt,
+        Material::Ice,
+        Material::Glacier,
+        Material::Glass,
+        Material::ForceField,
+        Material::Cardboard,
+        Material::Carpet,
+        Material::CeramicTiles,
+        Material::ClayRoofTiles,
+        Material::RoofShingles,
+        Material::Leather,
+        Material::Plaster,
+        Material::Rubber,
+    ];
+
+    /// The material's name, as the `Material` enum spells it.
+    pub fn name(self) -> String {
+        format!("{self:?}")
+    }
+
+    /// The material with this name, if there is one.
+    pub fn named(name: &str) -> Option<Material> {
+        Material::ALL
+            .into_iter()
+            .find(|material| material.name() == name)
+    }
+
+    /// The material's number in the shader.
+    pub fn number(self) -> u32 {
+        self as u32
+    }
+}
+
+/// What is moulded into one face of a block, over its material.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Finish {
+    /// Nothing.
+    #[default]
+    Smooth,
+    /// A raised boss in every stud.
+    Studs,
+    /// A hollow in every stud.
+    Inlets,
+    /// Bosses and hollows in turn, as a chequerboard.
+    Universal,
+    /// Crossed grooves.
+    Grooves,
+}
+
+impl Finish {
+    /// The finish's number in the shader, which fits in three bits.
+    pub fn number(self) -> u32 {
+        self as u32
+    }
+}
+
 /// A box: the shape of a block part.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
@@ -204,9 +343,9 @@ pub struct Block {
     pub transparency: f32,
     /// Whether it keeps the sun off what lies behind it. Only a solid block does.
     pub cast_shadow: bool,
-    /// How much of the fine grain of plastic its faces have: 1 as plastic has it, 0
-    /// for a face that is perfectly smooth.
-    pub grain: f32,
+    pub material: Material,
+    /// What is moulded into each face, in the order of [`Face::ALL`].
+    pub finish: [Finish; 6],
     pub surfaces: Vec<Surface>,
 }
 
@@ -332,7 +471,19 @@ pub struct Pointer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Face, Transform};
+    use super::{Face, Finish, Material, Transform};
+
+    #[test]
+    fn materials_are_numbered_in_order_and_found_by_name() {
+        for (index, material) in Material::ALL.into_iter().enumerate() {
+            assert_eq!(material.number() as usize, index);
+            assert_eq!(Material::named(&material.name()), Some(material));
+        }
+        assert_eq!(Material::default(), Material::Plastic);
+        assert_eq!(Material::Plastic.number(), 0);
+        assert_eq!(Material::named("Water"), None);
+        assert_eq!(Finish::default().number(), 0);
+    }
 
     fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
         [

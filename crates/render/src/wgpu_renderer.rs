@@ -718,7 +718,14 @@ fn block_source() -> String {
     // How far towards the light a shadow map sees beyond the view, which the shader
     // needs to turn studs into a map's depths.
     let behind = format!("const SHADOW_BEHIND: f32 = {:?};", shadow::BEHIND);
-    [SHARED_SOURCE[0], &behind, include_str!("block.wgsl")].join("\n")
+    [
+        SHARED_SOURCE[0],
+        &behind,
+        &crate::material::shader_constants(),
+        include_str!("material.wgsl"),
+        include_str!("block.wgsl"),
+    ]
+    .join("\n")
 }
 
 /// The shader that draws the sky, with what it shares put first.

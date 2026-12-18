@@ -4,7 +4,7 @@
 // white image; a surface uses one face under its own image. Both place their corners
 // with the same arithmetic, so a surface lies at exactly the depth of its block.
 //
-// `globals.wgsl` is put before this file.
+// `globals.wgsl` and `material.wgsl` are put before this file.
 
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var image_sampler: sampler;
@@ -19,7 +19,7 @@ struct InstanceIn {
     @location(2) axis_x: vec4<f32>,
     @location(3) axis_y: vec4<f32>,
     @location(4) axis_z: vec4<f32>,
-    // w: how much of plastic's grain its faces have.
+    // w: the block's material and the finish of each face, as `plan::look` packs them.
     @location(5) position: vec4<f32>,
     // Linear colour, and how visible.
     @location(6) color: vec4<f32>,
@@ -39,12 +39,17 @@ struct VertexOut {
     // The sky's light on this face.
     @location(4) sky: vec3<f32>,
     @location(5) under: vec4<f32>,
-    // xyz: the point in studs along the block's own axes. w: how much grain.
+    // xyz: the point in studs along the block's own axes. w: 1 if the block is
+    // plastic, which has a grain.
     @location(6) local: vec4<f32>,
     // The block's axes in the world.
     @location(7) @interpolate(flat) axis_x: vec3<f32>,
     @location(8) @interpolate(flat) axis_y: vec3<f32>,
     @location(9) @interpolate(flat) axis_z: vec3<f32>,
+    // x: the block's material. y: the finish of this face. z: which face it is.
+    @location(10) @interpolate(flat) look: vec3<u32>,
+    // Half the block's length along each of its axes, in studs.
+    @location(11) @interpolate(flat) half_size: vec3<f32>,
 }
 
 // The sky's light on a face with this normal: the light on a face square to each of
@@ -78,7 +83,20 @@ fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
     out.normal = normal;
     out.sky = sky_light(normal);
     out.under = instance.under;
-    out.local = vec4<f32>(local, instance.position.w);
+    let packed = u32(instance.position.w + 0.5);
+    let kind = packed & 63u;
+    var face = 0u;
+    if abs(in.normal.y) > 0.5 {
+        face = 1u;
+    } else if abs(in.normal.z) > 0.5 {
+        face = 2u;
+    }
+    if in.normal.x + in.normal.y + in.normal.z < 0.0 {
+        face += 3u;
+    }
+    out.local = vec4<f32>(local, f32(kind == M_PLASTIC));
+    out.look = vec3<u32>(kind, (packed >> (6u + 3u * face)) & 7u, face);
+    out.half_size = 0.5 * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
     out.axis_x = instance.axis_x.xyz;
     out.axis_y = instance.axis_y.xyz;
     out.axis_z = instance.axis_z.xyz;
@@ -143,30 +161,6 @@ const SHADOW_GAP: f32 = 0.35;
 // How many taps a shadow lookup takes.
 const SHADOW_TAPS: i32 = 32;
 
-// A number from 0 to 1 for each corner of a grid of unit cells, the same on every
-// device.
-fn cell_value(cell: vec3<i32>) -> f32 {
-    var n = bitcast<u32>(cell.x) * 0x8da6b343u
-        ^ bitcast<u32>(cell.y) * 0xd8163841u
-        ^ bitcast<u32>(cell.z) * 0xcb1ab31fu;
-    n = (n ^ (n >> 15u)) * 0x2c1b3c6du;
-    n = (n ^ (n >> 12u)) * 0x297a2d39u;
-    n = n ^ (n >> 15u);
-    return f32(n >> 8u) / 16777216.0;
-}
-
-// Those numbers joined smoothly through space.
-fn smooth_value(at: vec3<f32>) -> f32 {
-    let cell = vec3<i32>(floor(at));
-    let f = fract(at);
-    let w = f * f * (3.0 - 2.0 * f);
-    let x00 = mix(cell_value(cell), cell_value(cell + vec3<i32>(1, 0, 0)), w.x);
-    let x10 = mix(cell_value(cell + vec3<i32>(0, 1, 0)), cell_value(cell + vec3<i32>(1, 1, 0)), w.x);
-    let x01 = mix(cell_value(cell + vec3<i32>(0, 0, 1)), cell_value(cell + vec3<i32>(1, 0, 1)), w.x);
-    let x11 = mix(cell_value(cell + vec3<i32>(0, 1, 1)), cell_value(cell + vec3<i32>(1, 1, 1)), w.x);
-    return mix(mix(x00, x10, w.y), mix(x01, x11, w.y), w.z);
-}
-
 // How high plastic's grain stands at a point, in studs along the block's axes: small
 // bumps with smaller ones on them.
 fn grain_height(at: vec3<f32>) -> f32 {
@@ -200,6 +194,14 @@ fn grained(normal: vec3<f32>, local: vec4<f32>, axis_x: vec3<f32>, axis_y: vec3<
     return normalize(normal - along * (GRAIN_TILT * shown));
 }
 
+// How bright neon is, against a face in full light.
+const NEON_LIGHT: f32 = 9.0;
+// How much of the sky metal mirrors, how far its colour is deepened, and how bright
+// the ground it mirrors is against the sky.
+const METAL_MIRROR: f32 = 1.6;
+const METAL_DEPTH: f32 = 1.2;
+const METAL_GROUND: f32 = 1.0;
+
 // Light of any strength brought into what a screen can show: the dim made a little
 // dimmer, and the bright eased towards white.
 fn tonemap(color: vec3<f32>) -> vec3<f32> {
@@ -209,23 +211,125 @@ fn tonemap(color: vec3<f32>) -> vec3<f32> {
     return held / pow(1.0 + pow(held, vec3<f32>(bend)), vec3<f32>(1.0 / bend));
 }
 
+// What a face is like at one point, once its material and its finish are worked out.
+struct Made {
+    // The way the face points, tipped by its relief.
+    normal: vec3<f32>,
+    // What the block's colour is multiplied by.
+    tint: vec3<f32>,
+    // How much light of the block's own colour the face gives off.
+    glow: f32,
+}
+
+// A face's pattern and relief. The pattern is worked out at three points a little
+// apart, which gives the slope its relief tips the face by. It fades out where a
+// pixel covers more than a few of its finest marks.
+fn made(in: VertexOut, flat_normal: vec3<f32>, fine: f32) -> Made {
+    let kind = in.look.x;
+    let finish = in.look.y;
+    let face = in.look.z;
+    var out = Made(flat_normal, vec3<f32>(1.0), 0.0);
+    if kind == M_PLASTIC {
+        out.normal = grained(flat_normal, in.local, in.axis_x, in.axis_y, in.axis_z);
+    }
+    if fine <= 0.0 && finish == F_SMOOTH {
+        return out;
+    }
+
+    let across = face_across(face);
+    let up = face_up(face);
+    let at = vec2<f32>(dot(in.local.xyz, across), dot(in.local.xyz, up));
+    let pixel = max(length(dpdx(in.local.xyz)), length(dpdy(in.local.xyz)));
+    var slope = vec2<f32>(0.0);
+
+    if fine > 0.0 {
+        let shown = 1.0 - smoothstep(0.5, 2.5, pixel * fine);
+        if shown > 0.0 {
+            let salt = i32(face) * 31;
+            let step = 0.3 / fine;
+            let here = pattern(kind, at, salt);
+            slope = vec2<f32>(
+                pattern(kind, at + vec2<f32>(step, 0.0), salt).height - here.height,
+                pattern(kind, at + vec2<f32>(0.0, step), salt).height - here.height,
+            ) * (shown / step);
+            out.tint = mix(vec3<f32>(1.0), here.tint, shown);
+            out.glow = here.glow * shown;
+        }
+    }
+
+    if finish != F_SMOOTH {
+        let shown = 1.0 - smoothstep(0.08, 0.4, pixel);
+        if shown > 0.0 {
+            // Studs are counted from a corner of the face: the left as it is seen from
+            // outside, but the right on the top face; and the bottom.
+            let half_size = vec2<f32>(dot(in.half_size, abs(across)), dot(in.half_size, abs(up)));
+            var from_corner = at + half_size;
+            if face == 1u {
+                from_corner.x = half_size.x - at.x;
+            }
+            let step = 0.01;
+            let here = moulded(finish, from_corner);
+            var tip = vec2<f32>(
+                moulded(finish, from_corner + vec2<f32>(step, 0.0)).x - here.x,
+                moulded(finish, from_corner + vec2<f32>(0.0, step)).x - here.x,
+            ) * (shown / step);
+            if face == 1u {
+                tip.x = -tip.x;
+            }
+            slope += tip;
+            out.tint *= mix(1.0, here.y, shown);
+        }
+    }
+
+    let world_across = in.axis_x * across.x + in.axis_y * across.y + in.axis_z * across.z;
+    let world_up = in.axis_x * up.x + in.axis_y * up.y + in.axis_z * up.z;
+    out.normal = normalize(out.normal - world_across * slope.x - world_up * slope.y);
+    return out;
+}
+
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
+    let kind = in.look.x;
+    let shine = shine(kind);
+    // The face as it lies, for shadows, and as its relief tips it, for light.
+    let flat_normal = normalize(in.normal);
+    let made = made(in, flat_normal, shine.fine);
+    let normal = made.normal;
+    let tint = made.tint * shine.tint;
+
     let texel = textureSample(image, image_sampler, in.uv);
     var albedo = texel.rgb * in.color.rgb;
     var alpha = texel.a * in.color.a;
     if in.under.a > 0.5 {
         // An image on a solid block is mixed into the block's colour as a painter
         // would mix them, by the numbers a script writes, and the mix is then lit.
-        albedo = decode_srgb(mix(encode_srgb(in.under.rgb), encode_srgb(albedo), alpha));
+        albedo = decode_srgb(mix(encode_srgb(in.under.rgb * tint), encode_srgb(albedo), alpha));
         alpha = step(0.001, alpha);
+    } else {
+        albedo *= tint;
     }
 
-    // The face as it lies, for shadows, and as its grain tips it, for light.
-    let flat_normal = normalize(in.normal);
-    let normal = grained(flat_normal, in.local, in.axis_x, in.axis_y, in.axis_z);
     let to_eye = globals.eye.xyz - in.world;
     let distance = length(to_eye);
+    let to_eye_unit = to_eye / distance;
+    let seen = max(dot(normal, to_eye_unit), 0.0001);
+    // Haze takes a share of the light for every stud and gives back its own: the
+    // sky's light from the way one looks, tinted.
+    let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
+    let clear = exp(-distance * globals.haze.w);
+    let haze = sky_light(level) * globals.haze.rgb;
+
+    if kind == M_NEON || kind == M_FORCEFIELD {
+        // Both shine by themselves and take no light. A force field shows mostly at
+        // its edges, where it is seen at a glance.
+        var color = albedo * NEON_LIGHT;
+        if kind == M_FORCEFIELD {
+            alpha *= clamp(0.05 + 0.7 * pow(1.0 - seen, 3.0), 0.0, 1.0);
+        }
+        color = tonemap(mix(haze, color, clear) * globals.eye.w);
+        return vec4<f32>(to_target(color), alpha);
+    }
+
     let ahead = dot(-to_eye, globals.eye_look.xyz);
     let towards_light = globals.towards_light.xyz;
     let facing = max(dot(normal, towards_light), 0.0);
@@ -247,39 +351,45 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     let direct = globals.light.rgb * (facing * share);
 
     // The light's glint off a rough face: broad, and drawn out into a streak where
-    // the light and the eye are both low.
-    let to_eye_unit = to_eye / distance;
-    let seen = max(dot(normal, to_eye_unit), 0.0001);
+    // the light and the eye are both low. Metal glints in its own colour.
     let half_way = normalize(towards_light + to_eye_unit);
-    let rough = globals.surface.w * globals.surface.w;
+    let roughness = select(shine.rough, globals.surface.w, shine.rough < 0.0);
+    let rough = roughness * roughness;
     let spread = max(dot(normal, half_way), 0.0);
     let lobe = spread * spread * (rough - 1.0) + 1.0;
     let glance_light = pow(1.0 - max(dot(to_eye_unit, half_way), 0.0), 5.0);
     let hidden = facing * sqrt(seen * seen * (1.0 - rough) + rough)
         + seen * sqrt(facing * facing * (1.0 - rough) + rough);
-    let glint = globals.light.rgb * (facing * share
+    let glint = globals.light.rgb
+        * mix(vec3<f32>(0.06 + 0.3 * glance_light), albedo, shine.metal)
+        * (facing * share
         * rough / (3.14159265 * lobe * lobe)
-        * (0.06 + 0.3 * glance_light)
         * 0.5 / max(hidden, 0.0001));
 
     // The sky mirrored in the face, blurred by its roughness: faint seen square on
-    // and stronger at a glance.
+    // and stronger at a glance. Metal mirrors it in its own colour from any side.
     // What lies under the horizon is mostly the ground, darker than the sky's image.
     let towards = reflect(-to_eye_unit, normal);
-    let mirror = (globals.surface.y + globals.surface.z * pow(1.0 - seen, 5.0))
-        * mix(0.5, 1.0, smoothstep(-0.4, 0.1, towards.y));
-    let mirrored = sky_light(towards) * mirror;
+    let glance = pow(1.0 - seen, 5.0);
+    let above = smoothstep(-0.4, 0.1, towards.y);
+    let sky = sky_light(towards);
+    let plain = sky * ((globals.surface.y + globals.surface.z * glance) * shine.mirror)
+        * mix(0.5, 1.0, above);
+    // Metal mirrors sharply, which the sky's light, being a blur, cannot show: so
+    // the sky's colour is deepened, and under the horizon it mirrors grey ground.
+    let bright = dot(sky, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let deep = sky * pow(sky / max(bright, 0.0001), vec3<f32>(METAL_DEPTH));
+    let metal = mix(vec3<f32>(bright * METAL_GROUND), deep, above)
+        * mix(albedo, vec3<f32>(1.0), glance) * METAL_MIRROR;
+    let mirrored = mix(plain, metal, shine.metal);
 
-    var color = albedo * (direct + (globals.ambient.rgb + in.sky * globals.surface.x) * open)
+    var color = albedo * (1.0 - shine.metal)
+        * (direct + (globals.ambient.rgb + in.sky * globals.surface.x) * open)
         + glint
-        + mirrored * mix(SHADE_MIRRORS, 1.0, shade_share);
+        + mirrored * mix(SHADE_MIRRORS, 1.0, shade_share)
+        + in.color.rgb * (made.glow * NEON_LIGHT);
 
-    // Haze takes a share of the light for every stud and gives back its own: the
-    // sky's light from the way one looks, tinted.
-    let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
-    let clear = exp(-distance * globals.haze.w);
-    color = mix(sky_light(level) * globals.haze.rgb, color, clear);
-
+    color = mix(haze, color, clear);
     color = tonemap(color * globals.eye.w);
     return vec4<f32>(to_target(color), alpha);
 }

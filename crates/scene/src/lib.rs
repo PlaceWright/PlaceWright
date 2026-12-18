@@ -13,7 +13,9 @@ pub mod placeholders;
 pub use lighting::{lighting, moon_direction, sun_direction};
 
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Block, Camera, Color, Face, Surface, Tiling, Transform};
+use placewright_render::{
+    Block, Camera, Color, Face, Finish, Material, Surface, Tiling, Transform,
+};
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///
@@ -52,13 +54,15 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
     let Value::Vector3(size) = model.get(id, "Size").ok()? else {
         return None;
     };
+    let material = material(model, id);
     Some(Block {
         transform: transform(model, id)?,
         size,
         color: color(model, id, "Color").unwrap_or(Color::WHITE),
         transparency: transparency(model, id),
         cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
-        grain: grain(model, id),
+        material,
+        finish: finish(model, id, material),
         surfaces: model
             .children(id)
             .unwrap_or_default()
@@ -68,17 +72,54 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
     })
 }
 
-/// How much of plastic's grain a part's faces have: all of it for `Plastic`, which is
-/// also what a part with no `Material` is, and none for any other material, each of
-/// which is drawn as smooth plastic.
-fn grain(model: &DataModel, id: InstanceId) -> f32 {
-    let plastic = model
+/// What a part is made of: the item of the `Material` enum its `Material` names. A
+/// part with no `Material`, or one the renderer has no look for, is plastic.
+fn material(model: &DataModel, id: InstanceId) -> Material {
+    let Ok(Value::Enum(item)) = model.get(id, "Material") else {
+        return Material::Plastic;
+    };
+    model
         .class_db()
-        .enum_item("Material", "Plastic")
-        .map(|item| item.value);
-    match model.get(id, "Material") {
-        Ok(Value::Enum(item)) if Some(item.value) != plastic => 0.0,
-        _ => 1.0,
+        .enum_item("Material", item.value)
+        .and_then(|item| Material::named(&item.name))
+        .unwrap_or_default()
+}
+
+/// The properties that hold a part's surface types, in the order of [`Face::ALL`].
+const SURFACE_PROPERTIES: [&str; 6] = [
+    "RightSurface",
+    "TopSurface",
+    "BackSurface",
+    "LeftSurface",
+    "BottomSurface",
+    "FrontSurface",
+];
+
+/// What is moulded into each face of a part. Only plastic shows its surface types, as
+/// in Studio; on every other material the faces are smooth.
+fn finish(model: &DataModel, id: InstanceId, material: Material) -> [Finish; 6] {
+    let mut finish = [Finish::Smooth; 6];
+    if material != Material::Plastic {
+        return finish;
+    }
+    for (face, property) in SURFACE_PROPERTIES.into_iter().enumerate() {
+        if let Ok(Value::Enum(item)) = model.get(id, property) {
+            let name = model.class_db().enum_item("SurfaceType", item.value);
+            finish[face] = finish_named(name.map_or("", |item| &item.name));
+        }
+    }
+    finish
+}
+
+/// The finish an item of the `SurfaceType` enum draws as. Glue and weld look alike.
+/// The hinge and the two motors show a pin, which is not drawn.
+pub fn finish_named(surface_type: &str) -> Finish {
+    match surface_type {
+        "Studs" => Finish::Studs,
+        "Inlet" => Finish::Inlets,
+        "Universal" => Finish::Universal,
+        "Glue" | "Weld" => Finish::Grooves,
+        _ => Finish::Smooth,
     }
 }
 
