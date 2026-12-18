@@ -139,7 +139,7 @@ Slices:
 5. **Browser input.** Keyboard, mouse capture and resizing. **Check:** a browser player walks, jumps and turns the camera.
 6. **Mixed session.** **Check:** the exit test below.
 - **Exit test:** a browser player and a Windows player on the same server see each other move. Completes criterion 5.
-- **Progress:** slice 1 is built: the client the windowed player uses is its own crate, and `scripts/build-web.sh` builds it into a WebAssembly module with a page; `scripts/check-web.sh` starts it in headless Chrome, where it draws an empty scene on WebGPU and runs Luau with no errors. Slice 2 is built: a [pack](packs.md) is an index and pieces named by their hashes, read the same from a folder, one file or HTTP; the windowed player gets its images and clips through the loader, and the page fetches a pack and draws a static Baseplate with its textures, sky and rig. Slice 3 is built: a game server accepts browsers over WebTransport on the same port as native clients, `run --web-root` serves the page and its pack beside the coordinator's API, and `scripts/browser-check.sh` has the page join a real server with a ticket and draw the Baseplate and its own character.
+- **Progress:** slice 1 is built: the client the windowed player uses is its own crate, and `scripts/build-web.sh` builds it into a WebAssembly module with a page; `scripts/check-web.sh` starts it in headless Chrome, where it draws an empty scene on WebGPU and runs Luau with no errors. Slice 2 is built: a [pack](packs.md) is an index and pieces named by their hashes, read the same from a folder, one file or HTTP; the windowed player gets its images and clips through the loader, and the page fetches a pack and draws a static Baseplate with its textures, sky and rig. Slice 3 is built: a game server accepts browsers over WebTransport on the same port as native clients, `run --web-root` serves the page and its pack beside the coordinator's API, and `scripts/browser-check.sh` has the page join a real server with a ticket and draw the Baseplate and its own character. Slices 4 to 6 are built: the page keeps its guest key in browser storage and is the same user after a reload, takes keyboard and mouse input with pointer lock, and in `scripts/browser-check.sh` a browser player and a Windows player on one server see each other walk and jump. All six slices are built and the exit test passes on one machine.
 - **Note:** the pack format is fixed here, not in M8, because streaming is what constrains it.
 
 ### M8: Packager (M)
@@ -152,10 +152,9 @@ Slices:
 4. **Client and server packs.** **Check:** a test confirms the server pack holds no textures or sounds and the client pack holds no server scripts.
 5. **Single-player output.** Attach the pack to the prebuilt runtime. **Check:** one exe plays on a machine with nothing else installed.
 6. **Client and server outputs.** The client exe with its pack; the server executables for Linux and Windows with the server pack and a config file; the browser client's files; the build id stamped on all of them. **Check:** the outputs connect to each other, and refuse those of another build.
-7. **Host and play output**, if the owner confirms the mode. **Check:** a friend joins the single exe from another machine.
+7. **Host and play output**, on the local network only. **Check:** a friend on the same network joins the single exe from another machine.
 8. **Clean machine run.** **Check:** the exit test below.
 - **Exit test:** criterion 1. From the saved Baseplate file and a project file, one command produces the single-player exe, the client output and the server output, with no compiler installed. The server pack holds no textures; the client pack holds no server scripts.
-- **Needs first:** the owner's decision on host and play mode and on the project file, both still proposed.
 
 ### M9: Developer wizard (M)
 
@@ -215,7 +214,6 @@ Neither blocks work on M1 to M10.
 
 | Decision | Currently | Needed before |
 |---|---|---|
-| Host and play mode; the project file | Proposed | M8 |
 | Prebuilt runtimes with the pack attached | Proposed | M8 |
 | Spelling of the name; which lawyer | Open | Legal review |
 | The rungs of the place ladder | Proposed | Version 1 release |

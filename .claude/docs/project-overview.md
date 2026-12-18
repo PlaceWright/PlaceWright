@@ -109,7 +109,7 @@ PlaceWright's default control, camera and animation code is written as Luau scri
 
 ## How a developer uses it
 
-1. Select the place files that make up the game, plus a small project file. The project file is **Proposed**.
+1. Select the place files that make up the game, plus a small project file, `placewright.toml`, written in TOML.
 2. PlaceWright downloads every referenced asset.
 3. PlaceWright compiles and packages: scripts to Luau bytecode, places to binary snapshots, assets to engine formats.
 4. PlaceWright emits one of the [output modes](#output-modes).
@@ -130,7 +130,7 @@ The project file and extra tooling exist to cover these:
 
 ## Output modes
 
-All modes come from the same build. Host and play is **Proposed**.
+All modes come from the same build. Host and play works on the local network; play across the internet through one player's exe is not planned for version 1.
 
 | Mode | Contents |
 |---|---|
