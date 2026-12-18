@@ -126,6 +126,7 @@ Slices:
 6. **Other players.** Characters replicated to every client, joining and leaving, and interpolation of remote characters. **Check:** two clients on one machine see each other walk, jump and leave.
 7. **Across machines.** The server on Linux and the clients elsewhere, over a real network. **Check:** the exit test below.
 - **Exit test:** a server on a Linux machine; two Windows clients on other machines join and see each other walk and jump. The Windows half of criterion 5. A mismatched build is refused.
+- **Progress:** slice 1 is built: the game server is its own crate with no renderer, and `placewright-server place` loads the Baseplate and steps it with no client on Windows and on Linux. The transport half of slice 2 is built: the transport interface over `quinn`, passing the same checks as loopback, and proven between two processes; the client and the server executable do not use it yet.
 
 ### M7: Browser client (L)
 
