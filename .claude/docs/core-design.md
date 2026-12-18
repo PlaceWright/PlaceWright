@@ -357,6 +357,7 @@ Each frame it reads the real clock and goes through [one frame of both sides](#o
 - `--script` runs a file on the client once its scripts have started.
 - `--server-script` runs a file on the game server once the place's own scripts have started, before the player joins. **Proposed.**
 - `--animation` reads an [animation made in Studio](#animations-from-studio) and has the client play it wherever an animation with that id is loaded, as the command's flag of the same name does.
+- A folder named `animations` beside the place file replaces the default animations: `idle`, `walk`, `jump` and `fall`, each an [animation made in Studio](#animations-from-studio) saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip. The default animation script sets each track's priority itself (idle `Idle`, walk `Movement`, jump and fall `Action`), so a replacement layers as the bundled clip does whatever priority it was saved with. **Proposed.**
 - `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
 - `--input` delivers [recorded input](#recorded-input).
 - `--hidden` keeps the window off the screen. Frames are still drawn and screenshots still taken, so an automated check uses it and disturbs nobody at the machine.

@@ -17,18 +17,22 @@ local FALL_FADE = 0.3
 local LAND_FADE = 0.1
 local DEATH_FADE = 0.2
 
-local function load(name)
+-- The priority is set here, not left to the clip, so that a developer's own clip
+-- put in place of one of these layers as the original does.
+local function load(name, priority)
 	local animation = Instance.new("Animation")
 	animation.Name = name
 	animation.AnimationId = "placewright://animations/" .. name
-	return animator:LoadAnimation(animation)
+	local track = animator:LoadAnimation(animation)
+	track.Priority = priority
+	return track
 end
 
 -- Idle is the lowest priority and plays all the time; the others play over it.
-local idle = load("idle")
-local walk = load("walk")
-local jump = load("jump")
-local fall = load("fall")
+local idle = load("idle", Enum.AnimationPriority.Idle)
+local walk = load("walk", Enum.AnimationPriority.Movement)
+local jump = load("jump", Enum.AnimationPriority.Action)
+local fall = load("fall", Enum.AnimationPriority.Action)
 
 local speed = 0
 local walking = false

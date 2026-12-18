@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use placewright_core::Value;
 use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
+use placewright_rig::{bundled, Clip};
 use placewright_roles::{JoinRequest, Login};
 use placewright_scene::cursors::ARROW;
 use placewright_script::{InputEvent, MouseBehavior, Outcome, User};
@@ -609,6 +610,34 @@ impl ApplicationHandler for Player {
     }
 }
 
+/// The default animations a developer has put beside the place to play in place of
+/// the bundled ones: `animations/idle.rbxm`, `walk`, `jump` and `fall`, each made in
+/// Studio and saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip.
+fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String> {
+    let folder = Path::new(place).with_file_name("animations");
+    let mut clips = Vec::new();
+    for (name, id) in [
+        ("idle", bundled::IDLE),
+        ("walk", bundled::WALK),
+        ("jump", bundled::JUMP),
+        ("fall", bundled::FALL),
+    ] {
+        for extension in ["rbxm", "rbxmx"] {
+            let file = folder.join(name).with_extension(extension);
+            let Ok(bytes) = std::fs::read(&file) else {
+                continue;
+            };
+            let clip = placewright_place::read_animation(&bytes).map_err(|error| {
+                format!("cannot read the animation `{}`: {error}", file.display())
+            })?;
+            println!("playing `{}` as the default {name}", file.display());
+            clips.push((id.to_owned(), clip));
+            break;
+        }
+    }
+    Ok(clips)
+}
+
 fn run(options: &Options) -> Result<(), String> {
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
@@ -623,8 +652,9 @@ fn run(options: &Options) -> Result<(), String> {
             std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
         let clip = placewright_place::read_animation(&bytes)
             .map_err(|error| format!("cannot read the animation `{path}`: {error}"))?;
-        clips.push((id, clip));
+        clips.push((id.clone(), clip));
     }
+    clips.extend(own_default_animations(&options.place)?);
 
     let replay = match &options.input {
         Some(path) => {
@@ -717,7 +747,7 @@ fn run(options: &Options) -> Result<(), String> {
     })?;
     let runtime = &client.runtime;
     for (id, clip) in clips {
-        runtime.add_animation(id, clip);
+        runtime.add_animation(&id, clip);
     }
     for (path, source) in &sources {
         if runtime.run_source(path, source) == Outcome::Failed {
