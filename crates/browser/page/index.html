@@ -16,7 +16,13 @@
 <script type="module">
   // `window.placewright` says how the client is doing, for whoever watches the page:
   // a person in the console, or the automated browser check.
-  const status = (window.placewright = { started: false, frames: 0, firstFrameMs: null, error: null });
+  const status = (window.placewright = {
+    started: false, frames: 0, firstFrameMs: null, error: null, joined: false, replicated: 0,
+  });
+  // `?join` joins the game through the coordinator that served the page; `?join=<url>`
+  // through the one at that address. Without it the client starts with nothing to join.
+  const params = new URLSearchParams(location.search);
+  const coordinator = params.has("join") ? params.get("join") : undefined;
   const fail = (error) => {
     status.error = String(error?.message ?? error);
     console.error("placewright-browser:", error);
@@ -38,7 +44,8 @@
     const wasm = await init();
     bind(wasm.memory);
     status.moduleMs = performance.now();
-    const client = await start(canvas);
+    const client = await start(canvas, coordinator);
+    status.leave = () => client.leave();
     status.started = true;
     status.startedMs = performance.now();
     status.renderer = client.renderer();
@@ -47,6 +54,8 @@
         if (fit()) client.resize(canvas.width, canvas.height);
         client.frame(now);
         status.frames = client.frames();
+        status.joined = client.joined();
+        status.replicated = client.replicated();
         if (status.firstFrameMs === null) {
           status.firstFrameMs = performance.now();
           console.log(`placewright-browser: first frame at ${status.firstFrameMs.toFixed(0)} ms`);

@@ -2393,11 +2393,16 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 name = "placewright-browser"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.4.4",
+ "js-sys",
  "placewright-client",
+ "placewright-login",
  "placewright-render",
+ "placewright-roles",
  "placewright-scene",
  "placewright-script",
  "placewright-simulation",
+ "placewright-starter",
  "placewright-transport",
  "wasm-bindgen",
  "wasm-bindgen-futures",

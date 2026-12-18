@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PlaceWright browser client check</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<!-- The browser client's own page, told to join through the coordinator that served it. -->
+<iframe id="game" src="index.html?join" width="640" height="360"></iframe>
+<script type="module">
+  // Watches the page's `window.placewright` until the client has joined and drawn with
+  // what the server sent, then has it leave. Writes `CHECK` lines and a last
+  // `CHECK-DONE <json>`, which the test reads from Chrome's log.
+  const say = (text) => console.log(`CHECK ${text}`);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const frame = document.getElementById("game");
+  const result = { ok: false };
+  try {
+    const began = performance.now();
+    let status;
+    for (;;) {
+      status = frame.contentWindow?.placewright;
+      if (status?.error) throw new Error(`the client failed: ${status.error}`);
+      if (status?.joined && status.replicated > 0 && status.frames >= 30) break;
+      if (performance.now() - began > 45_000) {
+        throw new Error(`the client did not join: ${JSON.stringify(status)}`);
+      }
+      await sleep(50);
+    }
+    say(`joined with ${status.replicated} instances replicated after ${status.frames} frames, drawn with ${status.renderer}`);
+    result.replicated = status.replicated;
+    status.leave();
+    // The page's frames go on after the leave, while the close reaches the server.
+    await sleep(1500);
+    if (status.error) throw new Error(`the client failed after leaving: ${status.error}`);
+    say("left");
+    result.ok = true;
+  } catch (error) {
+    say(`failed: ${error?.message ?? error}`);
+    result.error = String(error?.message ?? error);
+  }
+  console.log(`CHECK-DONE ${JSON.stringify(result)}`);
+</script>
+</body>
+</html>

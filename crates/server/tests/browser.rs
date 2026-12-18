@@ -1,12 +1,17 @@
-//! The browser check: a coordinator started with `run` serves a test page, and headless
-//! Chrome runs it. The page, in plain JavaScript (`tests/browser/check.js`), logs two
-//! guests in, joins the game server over WebTransport with their tickets, has one's
-//! movement reach the other as datagrams, and sees a join with no ticket and a wrong
-//! certificate hash refused. The server's log must show both users joining and
-//! leaving.
+//! The browser checks: a coordinator started with `run` serves a page, and headless
+//! Chrome runs it.
 //!
-//! It needs Chrome, so it is ignored by default: `bash scripts/browser-check.sh` runs
-//! it. `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
+//! - In the first, the page, in plain JavaScript (`tests/browser/check.js`), logs two
+//!   guests in, joins the game server over WebTransport with their tickets, has one's
+//!   movement reach the other as datagrams, and sees a join with no ticket and a wrong
+//!   certificate hash refused.
+//! - In the second, the browser client itself, built by `scripts/build-web.sh` into the
+//!   folder `PLACEWRIGHT_WEB` names, joins with a ticket, draws what the server sent and
+//!   leaves; `tests/browser/client-check.html` watches it.
+//!
+//! The server's log must show each user given a ticket, joining and leaving. They need
+//! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
+//! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -71,6 +76,20 @@ fn collect(
     (log, told)
 }
 
+/// A copy of a folder and everything in it.
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_dir() {
+            copy_folder(&path, &to.join(entry.file_name()));
+        } else {
+            std::fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
 /// Stops a process when the test ends, however it ends.
 struct Stopped(Child);
 
@@ -81,24 +100,24 @@ impl Drop for Stopped {
     }
 }
 
-#[test]
-#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
-fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
-    let chrome = chrome();
-    let dir = folder("join");
+/// A coordinator serving `web`, started with `run` in `dir`: its address, its log and
+/// its standard input.
+struct Running {
+    url: String,
+    log: Arc<Mutex<Vec<String>>>,
+    input: std::process::ChildStdin,
+    process: Stopped,
+}
+
+fn run(dir: &Path, web: &Path) -> Running {
     let place = dir.join("place.rbxlx");
     std::fs::write(&place, PLACE).unwrap();
-    let web = dir.join("web");
-    std::fs::create_dir_all(&web).unwrap();
-    std::fs::write(web.join("index.html"), include_str!("browser/index.html")).unwrap();
-    std::fs::write(web.join("check.js"), include_str!("browser/check.js")).unwrap();
-
     // Plain HTTP on this machine: a browser counts http://127.0.0.1 as a secure origin.
     let mut server = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
         .arg("run")
         .arg(&place)
         .args(["--plain-http", "--listen", "127.0.0.1:0", "--web-root"])
-        .arg(&web)
+        .arg(web)
         .arg("--save")
         .arg(dir.join("save"))
         .stdin(Stdio::piped())
@@ -111,86 +130,154 @@ fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
         .read_line(&mut line)
         .unwrap();
     let url = line.trim().strip_prefix("coordinator ").unwrap().to_owned();
-    let (server_log, _) = collect(server.stderr.take().unwrap());
-    let mut input = server.stdin.take().unwrap();
-    let server = Stopped(server);
+    let (log, _) = collect(server.stderr.take().unwrap());
+    let input = server.stdin.take().unwrap();
+    Running {
+        url,
+        log,
+        input,
+        process: Stopped(server),
+    }
+}
 
-    let page = format!("{url}/?build={}", placewright_roles::BUILD_ID);
-    let mut browser = Command::new(&chrome)
-        .args([
-            "--headless",
-            "--disable-gpu",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-extensions",
-            "--enable-logging=stderr",
-            "--v=0",
-        ])
+/// Opens `page` in headless Chrome with a profile of its own in `dir`, and returns the
+/// page's `CHECK` lines and what its `CHECK-DONE` line carried, if it finished.
+fn open(dir: &Path, page: &str, gpu: bool) -> (Vec<String>, Option<String>) {
+    let mut command = Command::new(chrome());
+    command.args([
+        "--headless=new",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--enable-logging=stderr",
+        "--v=0",
+    ]);
+    if gpu {
+        // WebGPU in headless Chrome: allowed, and on whatever adapter the machine has.
+        command.args(["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"]);
+    } else {
+        command.arg("--disable-gpu");
+    }
+    let mut browser = command
         .arg(format!("--user-data-dir={}", dir.join("chrome").display()))
-        .arg(&page)
+        .arg(page)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let (_, chrome_lines) = collect(browser.stderr.take().unwrap());
-    let browser = Stopped(browser);
+    let (_, lines) = collect(browser.stderr.take().unwrap());
+    let _browser = Stopped(browser);
 
     let mut checks = Vec::new();
-    let mut done = None;
     let started = Instant::now();
-    while done.is_none() && started.elapsed() < PAGE_TIMEOUT {
-        let Ok(line) = chrome_lines.recv_timeout(Duration::from_millis(200)) else {
+    while started.elapsed() < PAGE_TIMEOUT {
+        let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) else {
             continue;
         };
         let Some(said) = console(&line) else { continue };
         eprintln!("page: {said}");
-        match said.strip_prefix("CHECK-DONE ") {
-            Some(result) => done = Some(result.to_owned()),
-            None => checks.push(said),
+        if let Some(result) = said.strip_prefix("CHECK-DONE ") {
+            return (checks, Some(result.to_owned()));
+        }
+        if said.starts_with("CHECK") {
+            checks.push(said);
         }
     }
-    drop(browser);
+    (checks, None)
+}
 
-    // The server hears both leave.
+/// Waits for the server to hear `users` leave, then stops it, and returns its log.
+fn stop(mut running: Running, users: usize) -> Vec<String> {
     let left = |log: &[String]| {
         log.iter()
             .filter(|line| line.contains("left game server"))
             .count()
     };
     let waited = Instant::now();
-    while left(&server_log.lock().unwrap()) < 2 && waited.elapsed() < Duration::from_secs(15) {
+    while left(&running.log.lock().unwrap()) < users && waited.elapsed() < Duration::from_secs(15) {
         std::thread::sleep(Duration::from_millis(50));
     }
-    writeln!(input, "stop").unwrap();
-    let mut server = server;
-    let status = server.0.wait().unwrap();
-    let log = server_log.lock().unwrap().clone();
+    writeln!(running.input, "stop").unwrap();
+    let status = running.process.0.wait().unwrap();
+    let log = running.log.lock().unwrap().clone();
     for line in &log {
         eprintln!("server: {line}");
     }
+    assert!(status.success(), "the coordinator did not stop cleanly");
+    log
+}
+
+/// Checks that the log shows each of `users` given a ticket to the first game server,
+/// let in, and leaving it.
+fn assert_joined_and_left(log: &[String], users: &[u64]) {
+    let has = |text: &str| log.iter().any(|line| line.contains(text));
+    for user in users {
+        assert!(
+            has(&format!("user {user} given a ticket to game server 1")),
+            "{log:#?}"
+        );
+        assert!(has(&format!("user {user} joined")), "{log:#?}");
+        assert!(has(&format!("user {user} left game server 1")), "{log:#?}");
+    }
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
+    let dir = folder("join");
+    let web = dir.join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(web.join("index.html"), include_str!("browser/index.html")).unwrap();
+    std::fs::write(web.join("check.js"), include_str!("browser/check.js")).unwrap();
+    let running = run(&dir, &web);
+
+    let page = format!("{}/?build={}", running.url, placewright_roles::BUILD_ID);
+    let (checks, done) = open(&dir, &page, false);
+    let log = stop(running, 2);
 
     let done = done.expect("the page did not finish");
     assert!(
         done.contains(r#""ok":true"#),
         "the page failed: {checks:#?}"
     );
-    assert!(status.success(), "the coordinator did not stop cleanly");
-    let has = |text: &str| log.iter().any(|line| line.contains(text));
-    for user in [1, 2] {
-        assert!(
-            has(&format!("user {user} given a ticket to game server 1")),
-            "{log:#?}"
-        );
-        assert!(has(&format!("user {user} left game server 1")), "{log:#?}");
-    }
+    assert_joined_and_left(&log, &[1, 2]);
     assert!(
-        has("a message was dropped"),
+        log.iter()
+            .any(|line| line.contains("a message was dropped")),
         "the full-sized datagram arrived: {log:#?}"
     );
 }
 
-/// What the page wrote to its console, from a line of Chrome's log such as
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn the_browser_client_completes_a_ticketed_join() {
+    let built = std::env::var_os("PLACEWRIGHT_WEB")
+        .map(PathBuf::from)
+        .expect("PLACEWRIGHT_WEB names no folder: run scripts/browser-check.sh");
+    let dir = folder("client");
+    let web = dir.join("web");
+    copy_folder(&built, &web);
+    std::fs::write(
+        web.join("client-check.html"),
+        include_str!("browser/client-check.html"),
+    )
+    .unwrap();
+    let running = run(&dir, &web);
+
+    let page = format!("{}/client-check.html", running.url);
+    let (checks, done) = open(&dir, &page, true);
+    let log = stop(running, 1);
+
+    let done = done.expect("the page did not finish");
+    assert!(
+        done.contains(r#""ok":true"#),
+        "the client failed: {checks:#?}"
+    );
+    assert_joined_and_left(&log, &[1]);
+}
+
+/// What a page wrote to its console, from a line of Chrome's log such as
 /// `[...:INFO:CONSOLE:12] "CHECK ...", source: http://... (12)`.
 fn console(line: &str) -> Option<String> {
     if !line.contains(":CONSOLE") {
@@ -198,6 +285,5 @@ fn console(line: &str) -> Option<String> {
     }
     let start = line.find("] \"")? + 3;
     let end = line.rfind("\", source:")?;
-    let said = line.get(start..end)?;
-    said.starts_with("CHECK").then(|| said.to_owned())
+    line.get(start..end).map(str::to_owned)
 }

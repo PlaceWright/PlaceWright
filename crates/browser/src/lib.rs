@@ -7,20 +7,36 @@
 //! renderer; what is the browser's own is where time, output and the surface come
 //! from, and the frame loop, which the page holds.
 //!
-//! The client has no game server to join yet: it is connected to a loopback whose far
-//! end never speaks, so its tree holds only its own camera and the picture is the empty
-//! scene. Its Luau state runs [`GREETING`].
+//! Given a coordinator, the client logs in as a guest through the page's `fetch`,
+//! asks to join, and connects to the game server it is given over WebTransport with
+//! its ticket. Given none, it is connected to a loopback whose far end never speaks, so
+//! its tree holds only its own camera and the picture is the empty scene. Either way
+//! its Luau state runs [`GREETING`].
 #![cfg(target_arch = "wasm32")]
 
 mod c_runtime;
+mod coordinator;
 
+use coordinator::FetchCoordinator;
 use placewright_client::Client;
+use placewright_login::GuestKey;
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
+use placewright_roles::{CoordinatorLink, GameId, PlaceId};
 use placewright_script::{Outcome, OutputLevel};
 use placewright_simulation::pace::Pace;
+use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
+
+/// The game and place a join asks for: a place that was never published has the game
+/// id and the place id 0, as the native player's does.
+const GAME: GameId = GameId(0);
+const PLACE: PlaceId = PlaceId(0);
+
+/// How long a join waits for the coordinator's answer, and how often it looks.
+const ANSWER_WAIT_MS: i32 = 60_000;
+const ANSWER_LOOK_MS: i32 = 20;
 
 /// What the canvas shows where there is no sky, as in the native player.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
@@ -37,17 +53,25 @@ task.wait(0.25)
 print("placewright-browser: the scheduler resumed a script after a quarter of a second")
 "#;
 
+/// A loopback's listener and the connection it accepted.
+type FarEnd = (Box<dyn Listener>, Option<Box<dyn Connection>>);
+
 /// The client in a page, and what draws its picture to the canvas.
 #[wasm_bindgen]
 pub struct BrowserClient {
-    client: Client,
+    /// `None` once the player has left.
+    client: Option<Client>,
+    /// Whether the player's own scripts have been started, once the server said
+    /// which player is the client's.
+    scripts_started: bool,
     renderer: WgpuRenderer,
     pace: Pace,
     /// The page's clock at the last frame, in seconds.
     last_frame: Option<f64>,
     frames: u32,
-    /// The far end of the client's connection, held so that it stays open.
-    _far_end: (Box<dyn Listener>, Option<Box<dyn Connection>>),
+    /// With no coordinator, the far end of the client's connection, held so that it
+    /// stays open.
+    _far_end: Option<FarEnd>,
 }
 
 /// The page's clock, in seconds: `performance.now()`, the clock `requestAnimationFrame`
@@ -69,23 +93,72 @@ fn console(level: OutputLevel, text: &str) {
     }
 }
 
+/// A new guest key for this page. It lives as long as the page: a guest who loads the
+/// page again is a new user.
+fn guest_key() -> Result<GuestKey, JsError> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed)
+        .map_err(|error| JsError::new(&format!("the page has no randomness: {error}")))?;
+    Ok(GuestKey::from_seed(&seed))
+}
+
 /// Startup: makes the client and the renderer for `canvas`, and runs [`GREETING`].
-/// The one place the browser client chooses what stands behind the client's
-/// connection.
+/// With `coordinator`, `https://host:port` or the empty string for the one that served
+/// the page, it first joins the game through it. The one place the browser client
+/// chooses what stands behind the client's connection and its coordinator.
 #[wasm_bindgen]
-pub async fn start(canvas: HtmlCanvasElement) -> Result<BrowserClient, JsError> {
+pub async fn start(
+    canvas: HtmlCanvasElement,
+    coordinator: Option<String>,
+) -> Result<BrowserClient, JsError> {
     c_runtime::initialise();
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&JsValue::from_str(&format!("placewright-browser: {info}")));
     }));
 
-    // No game server yet: a loopback whose far end is held and never speaks.
-    let network = placewright_transport::LoopbackNetwork::new();
-    let mut listener = network.listen("local:browser")?;
-    let connection = network.connector().connect("local:browser")?;
-    let far = listener.accept();
-    let client =
+    let (connection, ticket, far_end) = match coordinator {
+        Some(coordinator) => {
+            let mut link = FetchCoordinator::new(&coordinator, guest_key()?);
+            link.ask_join(GAME, PLACE);
+            let mut waited = 0;
+            let (answer, user) = loop {
+                if let Some(joined) = link.poll_join() {
+                    break joined.map_err(|error| JsError::new(&error))?;
+                }
+                if waited > ANSWER_WAIT_MS {
+                    return Err(JsError::new("the coordinator did not answer the join"));
+                }
+                coordinator::sleep(ANSWER_LOOK_MS).await;
+                waited += ANSWER_LOOK_MS;
+            };
+            web_sys::console::log_1(&JsValue::from_str(&format!(
+                "placewright-browser: user {} given a ticket to game server {} at {}",
+                user.user, answer.server, answer.address.0
+            )));
+            let connection = placewright_transport::web::WebTransportConnector::new()
+                .connect(&answer.address.0)
+                .map_err(|error| {
+                    JsError::new(&format!("cannot connect to the game server: {error}"))
+                })?;
+            (connection, Some(answer.ticket), None)
+        }
+        None => {
+            // No game server: a loopback whose far end is held and never speaks.
+            let network = placewright_transport::LoopbackNetwork::new();
+            let mut listener = network.listen("local:browser")?;
+            let connection = network.connector().connect("local:browser")?;
+            let far = listener.accept();
+            let far_end: Box<dyn Listener> = Box::new(listener);
+            (connection, None, Some((far_end, far)))
+        }
+    };
+    let mut client =
         Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
+    if let Some(ticket) = &ticket {
+        // The server answers with the place and then with which player is the
+        // client's, or closes the connection if it refuses the ticket.
+        client.join(ticket).map_err(|error| JsError::new(&error))?;
+    }
 
     let (width, height) = (canvas.width().max(1), canvas.height().max(1));
     let renderer = WgpuRenderer::new(wgpu::SurfaceTarget::Canvas(canvas), width, height).await?;
@@ -100,12 +173,13 @@ pub async fn start(canvas: HtmlCanvasElement) -> Result<BrowserClient, JsError> 
         return Err(JsError::new("the greeting script failed"));
     }
     Ok(BrowserClient {
-        client,
+        client: Some(client),
+        scripts_started: false,
         renderer,
         pace: Pace::default(),
         last_frame: None,
         frames: 0,
-        _far_end: (Box::new(listener), far),
+        _far_end: far_end,
     })
 }
 
@@ -117,11 +191,30 @@ impl BrowserClient {
         let now = now / 1000.0;
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
         let steps = self.pace.steps_due(now);
-        self.client
+        let Some(client) = &mut self.client else {
+            return Ok(());
+        };
+        client
             .frame(steps, passed)
             .map_err(|error| JsError::new(&error))?;
+        if !self.scripts_started && client.local_player().is_some() {
+            self.scripts_started = true;
+            web_sys::console::log_1(&JsValue::from_str(&format!(
+                "placewright-browser: joined the game server, {} instances replicated",
+                client.replicated()
+            )));
+            // The player's own scripts run once the server has said which player is
+            // the client's, as in the native player.
+            client
+                .start_scripts(Wanted {
+                    control: true,
+                    camera: true,
+                    animate: true,
+                })
+                .map_err(|error| JsError::new(&error))?;
+        }
         let frame = {
-            let model = self.client.runtime.model().borrow();
+            let model = client.runtime.model().borrow();
             Frame {
                 clear: BACKGROUND,
                 camera: placewright_scene::camera(&model).unwrap_or_default(),
@@ -141,9 +234,30 @@ impl BrowserClient {
             return;
         }
         self.renderer.resize(width, height);
+        if let Some(client) = &self.client {
+            client
+                .runtime
+                .set_viewport_size([width as f32, height as f32]);
+        }
+    }
+
+    /// Whether the game server has let the player in: it has said which player is the
+    /// client's.
+    pub fn joined(&self) -> bool {
         self.client
-            .runtime
-            .set_viewport_size([width as f32, height as f32]);
+            .as_ref()
+            .is_some_and(|client| client.local_player().is_some())
+    }
+
+    /// How many instances the game server has told of.
+    pub fn replicated(&self) -> usize {
+        self.client.as_ref().map_or(0, Client::replicated)
+    }
+
+    /// Leaves the game: closes the connection to the game server, which tells the
+    /// coordinator. Frames after it draw nothing new.
+    pub fn leave(&mut self) {
+        self.client = None;
     }
 
     /// How many frames have been drawn.
