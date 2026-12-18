@@ -24,9 +24,14 @@ placewright-ticket.workspace = true
 placewright-starter.workspace = true
 placewright-scene.workspace = true
 placewright-server.workspace = true
+placewright-http.workspace = true
+placewright-quic.workspace = true
 winit.workspace = true
 pollster.workspace = true
 png.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

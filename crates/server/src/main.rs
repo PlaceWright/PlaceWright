@@ -2,30 +2,48 @@
 //!
 //! It takes its role from a command. `place` runs one game server for one place
 //! file, with no window and no renderer, until it is stopped or a limit given for
-//! checks is reached. The other commands of the server executable come with later
-//! slices.
+//! checks is reached. `run` is a coordinator and a launcher in one process, which
+//! starts each game server as a child process running `place`. The other commands
+//! of the server executable come with later slices.
 //!
 //! Arguments are parsed by hand, as the other executables' are.
 
+mod child;
+mod control;
+mod face;
 mod place;
+mod run;
+mod stop;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: placewright-server <command> [arguments]
 
 commands:
-  place <place> [--listen <address>] [--ticket-key <hex>] [--game-id N]
-        [--place-id N] [--server-id N] [--save <folder>]
-        [--server-script <file.luau>]... [--steps N] [--seconds S]
+  place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>]
+        [--game-id N] [--place-id N] [--server-id N] [--save <folder>]
+        [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]
                        run one game server for a place file, with no client
-                       needed, until stopped (Ctrl+C) or a limit is reached
+                       needed, until stopped (Ctrl+C, or a line `stop` on its
+                       input) or a limit is reached
+  run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]]
+        [--certificate <file.pem> --private-key <file.pem>] [--game-id N]
+        [--place-id N] [--max-players N] [--keep-empty-servers]
+        [--server-bind <ip>] [--server-host <host>] [--save <folder>]
+        [--server-script <file.luau>]...
+                       a coordinator that clients join, starting a game server
+                       process for them, until stopped (Ctrl+C, or a line `stop`
+                       on its input)
   help                 print this text
 
 place:
   <place>              a place file, .rbxl or .rbxlx
-  --listen <address>   where clients connect (default local:<server id>). Only
-                       local: addresses, reachable from this process alone, can
-                       be listened on until the network transport is built
+  --listen <address>   where clients connect: an IP address and a port for QUIC,
+                       such as 127.0.0.1:0 for a port the system chooses, or a
+                       local: name reachable from this process alone (default
+                       local:<server id>)
+  --host <host>        the host clients reach this server by, if not the address
+                       it listens on
   --ticket-key <hex>   the coordinator's public key for join tickets, 64 hex
                        digits. Without one no ticket is admitted
   --game-id N, --place-id N, --server-id N
@@ -36,7 +54,32 @@ place:
                        run this script on the server once the place's own
                        scripts have started
   --steps N            stop after N simulation steps, 60 to a second
-  --seconds S          stop after S seconds on the machine's clock";
+  --seconds S          stop after S seconds on the machine's clock
+  --launched           started by a launcher: say where it listens and what it
+                       has for the coordinator on standard output, print to
+                       standard error, and stop when its input ends
+
+run:
+  <place>              a place file, .rbxl or .rbxlx
+  --listen <ip:port>   where the coordinator serves (default 127.0.0.1:0, a port
+                       the system chooses). Its address is the one line written
+                       on standard output
+  --plain-http         serve plain HTTP, for a proxy on this machine that holds
+                       the certificate. Refused on an address other than this
+                       machine's unless --allow-plain-http-on-network is given
+  --certificate <file>, --private-key <file>
+                       serve HTTPS with this certificate chain and key, in PEM,
+                       instead of the game key's
+  --game-id N, --place-id N
+                       the ids of the game and of the place (default 0, 0)
+  --max-players N      the most players one server takes (default 50)
+  --keep-empty-servers keep a server running when its last player leaves
+  --server-bind <ip>   the address game servers listen on (default 127.0.0.1)
+  --server-host <host> the host clients reach game servers by, if not that
+  --save <folder>      keep the game's key and saved data in this folder instead
+                       of the user's own application data folder
+  --server-script <file>
+                       run this script on every game server";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -47,6 +90,13 @@ fn main() -> ExitCode {
     let result = match command.as_str() {
         "place" => match place::parse(rest) {
             Ok(options) => place::run(&options),
+            Err(error) => {
+                eprintln!("placewright-server: {error}\n\n{USAGE}");
+                return ExitCode::from(2);
+            }
+        },
+        "run" => match run::parse(rest) {
+            Ok(options) => run::run(&options),
             Err(error) => {
                 eprintln!("placewright-server: {error}\n\n{USAGE}");
                 return ExitCode::from(2);

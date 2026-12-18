@@ -80,6 +80,9 @@ pub enum JoinError {
     NoLauncher,
     /// A launcher could not start a server.
     Launch(LaunchError),
+    /// The coordinator could not be reached, or could not be trusted, or answered
+    /// with something that is not an answer. Says why.
+    Unreachable(String),
 }
 
 impl fmt::Display for JoinError {
@@ -88,6 +91,7 @@ impl fmt::Display for JoinError {
             JoinError::UnknownPlace => f.write_str("there is no such place"),
             JoinError::NoLauncher => f.write_str("there is no launcher to start a server"),
             JoinError::Launch(error) => error.fmt(f),
+            JoinError::Unreachable(why) => write!(f, "cannot reach the coordinator: {why}"),
         }
     }
 }

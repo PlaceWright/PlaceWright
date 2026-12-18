@@ -21,6 +21,18 @@ placewright-transport.workspace = true
 placewright-store.workspace = true
 placewright-ticket.workspace = true
 placewright-starter.workspace = true
+placewright-quic.workspace = true
+placewright-http.workspace = true
+# The coordinator's HTTPS, served by the `run` command.
+axum.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "sync", "time"] }
+tokio-rustls.workspace = true
+rustls.workspace = true
+serde_json.workspace = true
+ctrlc.workspace = true
+
+[dev-dependencies]
+rcgen = { workspace = true, features = ["pem"] }
 
 [lints]
 workspace = true

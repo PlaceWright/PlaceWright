@@ -1,0 +1,18 @@
+[package]
+name = "placewright-http"
+description = "The coordinator's HTTP API: its messages, the game key that secures it, and a client's end."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-roles.workspace = true
+rustls.workspace = true
+rustls-webpki.workspace = true
+rcgen = { workspace = true, features = ["pem"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

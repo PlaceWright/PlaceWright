@@ -307,7 +307,8 @@ fn a_join_through_the_roles_and_a_clean_leave() {
         place: roles::PLACE,
         user: user.clone(),
     };
-    let answer = roles.coordinator.join(&request).unwrap();
+    roles.coordinator.ask_join(&request);
+    let answer = roles.coordinator.poll_join().unwrap().unwrap();
     assert!(
         save.join("data.sqlite").exists(),
         "the server opened its store"
@@ -347,11 +348,7 @@ fn a_join_through_the_roles_and_a_clean_leave() {
         answer.server,
         user.user,
     )
-    .unwrap();
-    assert!(
-        roles.coordinator.servers(roles::GAME).is_empty(),
-        "the server was stopped and its exit heard"
-    );
+    .expect("the server was stopped and its exit heard");
     assert!(left.elapsed().as_secs() < 2, "{:?}", left.elapsed());
     assert!(!failed.load(Ordering::Relaxed));
     drop(roles);

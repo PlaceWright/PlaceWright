@@ -15,6 +15,7 @@
 //! - [`DataStore`] keeps what must outlive a game server, under keys that carry the
 //!   game id.
 //! - [`Identity`] turns a login into a stable user id.
+//! - [`CoordinatorLink`] is a client's way to its coordinator: asked, then polled.
 //! - [`TicketIssuer`] makes the tickets the coordinator answers a join with. A
 //!   client carries a [`Ticket`] as bytes; the game server checks it.
 //!
@@ -31,6 +32,7 @@ mod data;
 mod identity;
 mod ids;
 mod launcher;
+mod link;
 mod ticket;
 
 pub use coordinator::{
@@ -47,4 +49,5 @@ pub use launcher::{
     Exit, InProcessLauncher, LaunchError, Launcher, ReportSink, RunningServer, ServerReport,
     ServerSpec, ServerState, ServerStatus, Unreachable,
 };
+pub use link::{CoordinatorLink, InProcessLink};
 pub use ticket::{Seat, Ticket, TicketIssuer, TicketKey};

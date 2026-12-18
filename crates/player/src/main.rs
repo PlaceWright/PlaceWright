@@ -1,7 +1,9 @@
 //! `placewright-player <place>`: open a place in a window.
+//! `placewright-player --join <coordinator>`: join a game served elsewhere.
 //!
 //! Wires the roles, joins the place through them and connects a client to the game
-//! server the launcher started, on a thread of its own. Then each frame takes what
+//! server the coordinator answers with: one the launcher started on a thread of its
+//! own, or, joining, one a coordinator elsewhere started. Then each frame takes what
 //! the server sent, runs the client's simulation steps that are due, reads the parts
 //! out of the client's tree and draws them. When the window closes, the client's
 //! connection closes, and the run waits for the coordinator to hear that it left.
@@ -16,7 +18,7 @@ mod tests;
 
 // The game server and what both sides share, from the crate the server executable
 // is built from, under the names the rest of the player uses.
-use placewright_server::{host, pace, server, simulation};
+use placewright_server::{hearing, host, pace, server, simulation};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -27,9 +29,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use placewright_core::Value;
+use placewright_http::GamePublicKey;
 use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
 use placewright_rig::{bundled, Clip};
-use placewright_roles::{Coordinator, GameId, JoinRequest, Login, ServerId, UserId};
+use placewright_roles::{
+    CoordinatorLink, GameId, JoinRequest, Login, ServerId, UserId, UserRecord,
+};
 use placewright_scene::cursors::ARROW;
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
@@ -56,6 +61,10 @@ const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 /// middle and looking at it.
 const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
+/// How long the player waits for the coordinator to answer its join: one elsewhere
+/// may start a server for it first.
+const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+
 /// How many times the client asks for the server's answer to its join, and how long
 /// it waits between two.
 const JOIN_TURNS: u32 = 600;
@@ -71,8 +80,17 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--save <folder>]
                           [--animation <id>=<file.rbxm>]...
+       placewright-player --join <coordinator> --game-key <file or hex>
+                          [--name <name>] [--user-id N] [and the options above
+                          but --server-script]
 
-  <place>              a place file, .rbxl or .rbxlx
+  <place>              a place file, .rbxl or .rbxlx, played alone
+  --join <coordinator> join the game a coordinator serves, such as
+                       https://127.0.0.1:50000, instead of opening a place file
+  --game-key <key>     the game key's public half, as hex or a file holding it,
+                       which the coordinator must hold
+  --name <name>        the name to join as (default Player)
+  --user-id N          the user id to join as (default 1)
   --script <file>      run this script on the client once its scripts have started
   --server-script <file>
                        run this script on the game server once the place's own
@@ -99,7 +117,13 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   Shift to go faster. Hold the right mouse button and move the mouse to look round.";
 
 struct Options {
-    place: String,
+    /// The place file played alone, or `None` when joining.
+    place: Option<String>,
+    /// The coordinator to join.
+    join: Option<String>,
+    game_key: Option<String>,
+    name: Option<String>,
+    user_id: Option<i64>,
     scripts: Vec<String>,
     server_scripts: Vec<String>,
     /// Animation files the client plays, each with the id it answers to.
@@ -116,6 +140,10 @@ struct Options {
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
+    let mut join = None;
+    let mut game_key = None;
+    let mut name = None;
+    let mut user_id = None;
     let mut frames = None;
     let mut scripts = Vec::new();
     let mut server_scripts = Vec::new();
@@ -145,6 +173,18 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 animations.push((id.to_owned(), file.to_owned()));
             }
             "--hidden" => hidden = true,
+            "--join" => join = Some(rest.next().ok_or("`--join` needs an address")?.clone()),
+            "--game-key" => {
+                game_key = Some(rest.next().ok_or("`--game-key` needs a key")?.clone());
+            }
+            "--name" => name = Some(rest.next().ok_or("`--name` needs a name")?.clone()),
+            "--user-id" => {
+                let text = rest.next().ok_or("`--user-id` needs a number")?;
+                user_id = Some(
+                    text.parse()
+                        .map_err(|_| format!("`--user-id` needs a whole number, not `{text}`"))?,
+                );
+            }
             "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
@@ -164,8 +204,27 @@ fn parse(args: &[String]) -> Result<Options, String> {
     if frames == Some(0) {
         return Err("`--frames` needs at least one frame".to_owned());
     }
+    match (&place, &join) {
+        (None, None) => return Err("a place file is needed, or `--join`".to_owned()),
+        (Some(_), Some(_)) => {
+            return Err("give a place file to play alone or `--join`, not both".to_owned())
+        }
+        (Some(_), None) if game_key.is_some() || name.is_some() || user_id.is_some() => {
+            return Err("`--game-key`, `--name` and `--user-id` go with `--join`".to_owned())
+        }
+        (None, Some(_)) if !server_scripts.is_empty() => {
+            return Err(
+                "`--server-script` needs a place file: a server elsewhere runs its own".to_owned(),
+            )
+        }
+        _ => {}
+    }
     Ok(Options {
-        place: place.ok_or("a place file is needed")?,
+        place,
+        join,
+        game_key,
+        name,
+        user_id,
         scripts,
         server_scripts,
         animations,
@@ -658,7 +717,9 @@ fn run(options: &Options) -> Result<(), String> {
             .map_err(|error| format!("cannot read the animation `{path}`: {error}"))?;
         clips.push((id.clone(), clip));
     }
-    clips.extend(own_default_animations(&options.place)?);
+    if let Some(place) = &options.place {
+        clips.extend(own_default_animations(place)?);
+    }
 
     let replay = match &options.input {
         Some(path) => {
@@ -685,30 +746,56 @@ fn run(options: &Options) -> Result<(), String> {
     // The roles are wired here and nowhere else. The game starts the same way in
     // every wiring: log in, ask the coordinator to join, connect to the server.
     let server_failed = Arc::new(AtomicBool::new(false));
-    let save = match &options.save {
-        Some(folder) => PathBuf::from(folder),
-        None => save_folder(&options.place)?,
+    let mut roles = match (&options.place, &options.join) {
+        (Some(place), _) => {
+            let save = match &options.save {
+                Some(folder) => PathBuf::from(folder),
+                None => save_folder(place)?,
+            };
+            Roles::single_player(
+                ServerSetup {
+                    place: place.clone(),
+                    scripts: server_scripts,
+                    failed: Arc::clone(&server_failed),
+                },
+                &save,
+            )?
+        }
+        (None, Some(coordinator)) => {
+            let key = options
+                .game_key
+                .as_deref()
+                .map(GamePublicKey::from_argument)
+                .transpose()?;
+            let name = options.name.clone().unwrap_or_else(|| "Player".to_owned());
+            let user = UserRecord {
+                user: UserId(options.user_id.unwrap_or(1)),
+                display_name: name.clone(),
+                name,
+            };
+            Roles::joining(coordinator, key, user)?
+        }
+        (None, None) => return Err("a place file is needed, or `--join`".to_owned()),
     };
-    let mut roles = Roles::single_player(
-        ServerSetup {
-            place: options.place.clone(),
-            scripts: server_scripts,
-            failed: Arc::clone(&server_failed),
-        },
-        &save,
-    )?;
     let user = roles
         .identity
         .login(&Login::Local)
         .map_err(|error| error.to_string())?;
-    let answer = roles
-        .coordinator
-        .join(&JoinRequest {
-            game: roles::GAME,
-            place: roles::PLACE,
-            user: user.clone(),
-        })
-        .map_err(|error| error.to_string())?;
+    roles.coordinator.ask_join(&JoinRequest {
+        game: roles::GAME,
+        place: roles::PLACE,
+        user: user.clone(),
+    });
+    let asked = Instant::now();
+    let answer = loop {
+        if let Some(answer) = roles.coordinator.poll_join() {
+            break answer.map_err(|error| format!("cannot join: {error}"))?;
+        }
+        if asked.elapsed() > ANSWER_WAIT {
+            return Err("the coordinator did not answer the join".to_owned());
+        }
+        std::thread::sleep(JOIN_TURN);
+    };
     let connection = roles
         .connector
         .connect(&answer.address.0)
@@ -805,26 +892,21 @@ fn run(options: &Options) -> Result<(), String> {
     }
 }
 
-/// Waits, once the client's connection has closed, until the coordinator has heard
-/// from the server that the user left, and then until that server, if it was asked
-/// to stop for it, has stopped.
+/// Waits, once the client's connection has closed, until the coordinator is done
+/// with the user's seat, as far as the player can see: with a coordinator in this
+/// process, until it has heard from the server that the user left, and then until
+/// that server, if it was asked to stop for it, has stopped.
 fn leave(
-    coordinator: &mut dyn Coordinator,
+    coordinator: &mut dyn CoordinatorLink,
     game: GameId,
     server: ServerId,
     user: UserId,
 ) -> Result<(), String> {
     for _ in 0..LEAVE_TURNS {
-        coordinator.poll();
-        let record = coordinator
-            .servers(game)
-            .into_iter()
-            .find(|record| record.server == server);
-        match record {
-            None => return Ok(()),
-            Some(record) if !record.players.contains(&user) && !record.closing => return Ok(()),
-            Some(_) => std::thread::sleep(LEAVE_TURN),
+        if coordinator.poll_left(game, server, user) {
+            return Ok(());
         }
+        std::thread::sleep(LEAVE_TURN);
     }
     Err("the game server did not hear the player leave".to_owned())
 }

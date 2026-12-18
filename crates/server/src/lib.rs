@@ -7,6 +7,7 @@
 //! a tree, a [`Listener`](placewright_transport::Listener) and a
 //! [`Door`](server::Door), and from then on it calls only interfaces.
 
+pub mod hearing;
 pub mod host;
 pub mod pace;
 pub mod server;

@@ -1,11 +1,16 @@
-//! The roles of a game played alone, all in this process. This is the one place the
-//! player decides how the roles are wired; everything after it calls the interfaces.
+//! The roles of the player. This is the one place the player decides how the roles
+//! are wired; everything after it calls the interfaces.
 //!
-//! The coordinator signs tickets with a key made at startup. The launcher starts
-//! each game server on a thread of its own, listening on an in-memory network, with
-//! its own handle on the SQLite file in the save folder; a client reaches it through
-//! that network's connector. A server's word that a user has left comes back to the
-//! coordinator on a channel, which the coordinator hears whenever it is called.
+//! A game played alone has every role in this process. The coordinator signs tickets
+//! with a key made at startup. The launcher starts each game server on a thread of
+//! its own, listening on an in-memory network, with its own handle on the SQLite file
+//! in the save folder; a client reaches it through that network's connector. A
+//! server's word that a user has left comes back to the coordinator on a channel,
+//! which the coordinator hears whenever it is called.
+//!
+//! A player joining a coordinator elsewhere has only a client's roles: the
+//! coordinator's API over HTTPS, trusted by the game key, and QUIC to the game
+//! server it answers with.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -13,16 +18,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use placewright_http::{CoordinatorUrl, GamePublicKey, HttpsClient, HttpsCoordinator};
+use placewright_quic::QuicConnector;
 use placewright_roles::{
-    Coordinator, GameId, Identity, InProcessCoordinator, InProcessLauncher, JoinAnswer, JoinError,
-    JoinRequest, LocalIdentity, PlaceId, RunningServer, ServerAddress, ServerId, ServerNotice,
-    ServerRecord, ServerReport, ServerSpec, UserId,
+    CoordinatorLink, GameId, Identity, InProcessCoordinator, InProcessLauncher, InProcessLink,
+    LocalIdentity, PlaceId, RunningServer, ServerAddress, ServerNotice, ServerSpec, UserRecord,
 };
 use placewright_script::{Outcome, OutputLevel};
 use placewright_store::SqliteDataStore;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, LoopbackListener, LoopbackNetwork};
 
+use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
 use crate::server::{Door, GameServer};
 
@@ -44,7 +51,8 @@ pub struct ServerSetup {
 }
 
 pub struct Roles {
-    pub coordinator: Box<dyn Coordinator>,
+    /// The client's way to the coordinator.
+    pub coordinator: Box<dyn CoordinatorLink>,
     pub identity: Box<dyn Identity>,
     /// Reaches the address a join is answered with.
     pub connector: Box<dyn Connector>,
@@ -90,60 +98,27 @@ impl Roles {
         let mut coordinator = InProcessCoordinator::new(Box::new(signer));
         coordinator.add_launcher(Box::new(launcher));
         coordinator.add_place(GAME, PLACE, 1);
+        let coordinator = Hearing::new(Box::new(coordinator), notices);
         Ok(Roles {
-            coordinator: Box::new(Hearing {
-                coordinator,
-                notices,
-            }),
+            coordinator: Box::new(InProcessLink::new(Box::new(coordinator))),
             identity: Box::new(LocalIdentity::default()),
             connector: Box::new(network.connector()),
         })
     }
-}
 
-/// The coordinator, and the channel its servers' word arrives on. It hears that word
-/// at the start of every call that can change anything.
-struct Hearing {
-    coordinator: InProcessCoordinator,
-    notices: mpsc::Receiver<ServerNotice>,
-}
-
-impl Hearing {
-    fn hear(&mut self) {
-        while let Ok(notice) = self.notices.try_recv() {
-            match notice {
-                ServerNotice::Left { game, server, user } => {
-                    self.coordinator.leave(game, server, user);
-                }
-                other => eprintln!("warning: the coordinator does not know {other:?}"),
-            }
-        }
-    }
-}
-
-impl Coordinator for Hearing {
-    fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError> {
-        self.hear();
-        self.coordinator.join(request)
-    }
-
-    fn leave(&mut self, game: GameId, server: ServerId, user: UserId) {
-        self.hear();
-        self.coordinator.leave(game, server, user);
-    }
-
-    fn servers(&self, game: GameId) -> Vec<ServerRecord> {
-        self.coordinator.servers(game)
-    }
-
-    fn report(&mut self, report: &ServerReport) {
-        self.hear();
-        self.coordinator.report(report);
-    }
-
-    fn poll(&mut self) {
-        self.hear();
-        self.coordinator.poll();
+    /// The roles of a client joining the coordinator at `url`, trusted if it holds
+    /// the game key `key`, as `user`. The client reaches game servers over QUIC.
+    pub fn joining(
+        url: &str,
+        key: Option<GamePublicKey>,
+        user: UserRecord,
+    ) -> Result<Roles, String> {
+        let client = HttpsClient::new(CoordinatorUrl::parse(url)?, key)?;
+        Ok(Roles {
+            coordinator: Box::new(HttpsCoordinator::new(client)?),
+            identity: Box::new(LocalIdentity::new(user)),
+            connector: Box::new(QuicConnector::new()),
+        })
     }
 }
 

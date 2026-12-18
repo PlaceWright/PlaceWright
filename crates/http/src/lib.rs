@@ -1,0 +1,23 @@
+//! The coordinator's HTTP API: the messages it carries, the game key that secures it,
+//! and a client's end of it.
+//!
+//! This crate is native only and not client-safe: it uses threads, sockets and
+//! files. The coordinator's side of the API is served by the server executable.
+//!
+//! - [`GameKey`] is the game's key pair, made once and kept. The client carries the
+//!   public half; the coordinator makes its HTTPS certificate from the private half
+//!   at startup. A client trusts the coordinator whose certificate holds the game's
+//!   public key and whose handshake that key signed ([`trust`]).
+//! - [`api`] is the paths and the JSON of each.
+//! - [`HttpsCoordinator`] is a client's [`CoordinatorLink`](placewright_roles::CoordinatorLink)
+//!   over the API, asking on a thread of its own so that no frame waits.
+//!
+//! The design is in `.claude/docs/core-design.md`, section "The coordinator's API".
+
+pub mod api;
+mod client;
+mod game_key;
+pub mod trust;
+
+pub use client::{CoordinatorUrl, HttpsClient, HttpsCoordinator, ANSWER_TIMEOUT, CONNECT_TIMEOUT};
+pub use game_key::{GameKey, GamePublicKey, PRIVATE_FILE, PUBLIC_FILE};
