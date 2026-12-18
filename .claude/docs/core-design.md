@@ -52,8 +52,11 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
 | `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
-| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, quic, http, login, `winit`, `png` | No |
+| `placewright-simulation` | core, script, physics, character | Yes |
+| `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation | Yes |
+| `placewright-browser` | client, render, scene, script, simulation, transport, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
+| `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -390,6 +393,34 @@ A file for `--input` is one event a line: the simulated second it is due at, the
 ```
 
 A key is named as its `KeyCode` item; a button is `Left`, `Right` or `Middle`. `move` is pixels to the right and down, `wheel` is notches away from the user. `screenshot` writes the frame drawn then to a PNG file and `close` ends the run. `#` starts a comment.
+
+### The browser client
+
+`placewright-browser` is the client in a WebAssembly module, built for `wasm32-unknown-unknown` with Luau interpreted, and the page that starts it, in `crates/browser/page`. It runs the same `Client` and `WgpuRenderer` the native player runs. What is the browser's own is chosen in `start`, its startup, and handed in:
+
+| | Native player | Browser client |
+|---|---|---|
+| Clock | The machine's, from the start of the run | The page's, `performance.now()` |
+| Output | `print` to standard output, warnings and errors to standard error | The console: `print` to its log, warnings to its warnings, errors to its errors |
+| Surface | The window | The page's canvas, through WebGPU |
+| Frames | The window's event loop | The page's `requestAnimationFrame`, which calls `BrowserClient::frame` with its time |
+| Connection | What the roles' connector gives | A loopback whose far end never speaks |
+
+Both hosts give each frame to `Client::frame`: what the server sent, the steps `Pace` says are due, what the client tells the server, and the render step. Then each draws the client's tree. The page sizes the canvas to its box in device pixels and hands the client a new size when it changes.
+
+Luau's C runtime is linked as the [spike](spikes.md#three-rules-for-the-client-crate) found. The `c_runtime` module makes Rust allocate through the C runtime and initialises the runtime once, from `start`; `unsafe` is allowed in that module alone. The page's `wasi-shim.js` supplies the eight WASI functions, with no file and no socket, and is given the module's memory before `start` is called.
+
+There is no game server to join: the client's tree holds only its own camera, so the page shows the empty scene, the background colour, and no client script starts. A script compiled in, `GREETING`, prints from Luau and prints again after a `task.wait`, which shows the frames step the scheduler. The page keeps `window.placewright`: whether the client started, the frames drawn, when the module was ready, the client started and the first frame was drawn, and any error.
+
+**Building.** `bash scripts/build-web.sh` builds the module with the `web` profile, which is release with `opt-level = "s"`, link-time optimisation, one code unit and symbols stripped; `--dev` builds the debug one. The `wasm-bindgen` tool, at the version `Cargo.lock` holds, makes the module's JavaScript; the script finds one or installs it into `<target>/tools`. There is no `wasm-opt` pass. The page, the shim and the module go to `<target>/web`, to be served over HTTP from a secure origin, which `localhost` and `127.0.0.1` are.
+
+**The browser check.** `bash scripts/check-web.sh` builds, serves `<target>/web` on 127.0.0.1 at a port the system chooses, and opens it in headless Chrome with `--headless=new --enable-unsafe-webgpu --ignore-gpu-blocklist` and a throwaway profile in `<target>/web-check`, which it drives over the DevTools protocol with Node's own WebSocket. It passes only if the client started, drew 120 frames and printed both greeting lines, nothing was written to the console as an error, and the middle of a screenshot is the background colour. The screenshot is `<target>/web-check/browser-check.png`. It needs the WASI SDK, Node 22 or later and Chrome, found in the usual places or named by `CHROME`. It is not part of `scripts/check.sh`, which must pass on a machine with no browser and no graphics card; `check.sh` lints and builds the browser crate for WebAssembly whenever the WASI SDK is there.
+
+On this machine (Chrome 159, Windows 11) the module is 4.8 MB, 1.5 MB with gzip and 1.1 MB with brotli, and the first frame is drawn about 1 to 1.2 s after the page starts loading from 127.0.0.1 with an empty cache: about 0.7 to 1 s until the module is compiled and 0.3 s to start the client.
+
+Not in the page yet: joining a server, assets, the guest key, input and the pointer. `Renderer::capture` fails in a browser, so the page takes no screenshot of its own.
+
+**Proposed:** the crate split (`placewright-simulation` for what both sides step, `placewright-client` for the client, `placewright-browser` for the module); the page holding the frame loop; the `web` profile without `wasm-opt`; and the browser check as a script of its own that CI may opt into.
 
 ## Physics
 
@@ -896,7 +927,7 @@ So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox;
 
 ### Starting a client
 
-The player's `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
+The `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
 
 1. `defaults::install` on its copy of the tree, with all three scripts, or the animation script alone under `--fly`.
 2. `starter::attach_defaults`.
@@ -1431,13 +1462,13 @@ The test reads every manifest, build script and file under a crate's `src` and f
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs`, `crates/server/src/run.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`, `http`) may name them, and names starting `Https` are role implementations too; `process-switch` allows `on_this_machine` in `crates/http/src/client.rs`, which asks whether a coordinator's address is a loopback one to decide whether plain HTTP may be spoken to it; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; for the [server executable](#the-server-executable), `crates/server/src/place.rs`, `crates/server/src/run.rs` and `main` in its `main.rs`; and for the [browser client](#the-browser-client), `start` in `crates/browser/src/lib.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`, `quic`, `identity`, `http`) may name them, and names starting `Https` are role implementations too; `process-switch` allows `on_this_machine` in `crates/http/src/client.rs`, which asks whether a coordinator's address is a loopback one to decide whether plain HTTP may be spoken to it; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, a server thread's panic in `ended` in `crates/server/src/host.rs`, and `quinn`'s handshake data in `handshake` in the QUIC listener; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
 ## Client and server
 
-A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the `server` module of `placewright-server` holds `GameServer`, and the player's `client` module holds `Client`. The simulation each side steps, `simulation`, and the step counter, `Pace`, are in `placewright-server` too, and the player uses them from there for its client. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the `server` module of `placewright-server` holds `GameServer`, and `placewright-client` holds `Client`, which the native player and the [browser client](#the-browser-client) both run. The simulation each side steps and the step counter, `Pace`, are in `placewright-simulation`, which both link; `placewright-server` re-exports them as its `simulation` and `pace` modules. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
 
 What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. The server does not search its tree for changes: it reads the tree's [journal](#the-instance-tree).
 

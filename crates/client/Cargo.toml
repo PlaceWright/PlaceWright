@@ -1,0 +1,22 @@
+[package]
+name = "placewright-client"
+description = "A client: its own runtime over a tree the game server fills, on a connection to it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-script.workspace = true
+placewright-character.workspace = true
+placewright-players.workspace = true
+placewright-replication.workspace = true
+placewright-roles.workspace = true
+placewright-starter.workspace = true
+placewright-transport.workspace = true
+placewright-simulation.workspace = true
+
+[lints]
+workspace = true
