@@ -1,0 +1,19 @@
+[package]
+name = "placewright-player"
+description = "The windowed player: a place in a window, drawn and stepped."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-script.workspace = true
+placewright-place.workspace = true
+placewright-render.workspace = true
+winit.workspace = true
+pollster.workspace = true
+
+[lints]
+workspace = true

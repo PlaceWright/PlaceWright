@@ -1,0 +1,13 @@
+[package]
+name = "placewright-render"
+description = "The renderer interface and its wgpu implementation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wgpu.workspace = true
+
+[lints]
+workspace = true

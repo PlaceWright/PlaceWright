@@ -77,7 +77,7 @@ Slices:
 7. **Script running.** Scripts in the tree start on load; modules load through `require`. **Check:** the exit test below.
 - **Exit test:** a command loads the Baseplate, prints its instance tree, and runs a test script that reads and changes a property and waits on the scheduler. The same core builds for WebAssembly.
 - **Sets up:** the test harness and CI (see [tracks](#tracks-that-run-alongside)).
-- **Result:** the exit test passes on both Baseplate files, and every client-safe crate builds for WebAssembly. The design, its unverified points and its known gaps are in [core-design.md](core-design.md). CI has not yet run on GitHub.
+- **Result:** the exit test passes on both Baseplate files, and every client-safe crate builds for WebAssembly. The design, its unverified points and its known gaps are in [core-design.md](core-design.md).
 
 ### M4: Single-player window, Windows (XL)
 
@@ -95,6 +95,7 @@ The largest milestone. Slices:
 10. **Feel pass.** Tune walk speed, jump height, camera distance and smoothing. **Check:** the exit test below, and the owner finds it pleasant to play.
 
 - **Exit test:** criteria 2, 3 and 4, in a Windows window.
+- **Progress:** slice 1 is built.
 - **Watch for:** this milestone uses one DataModel. Keep server-side logic (spawning, respawning) and client-side logic (input, camera, rendering, the player's own character movement) in separate modules now, so M5 is a split and not a rewrite.
 
 ### M5: All roles in-process (L)

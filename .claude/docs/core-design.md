@@ -14,8 +14,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 8. [The Luau binding](#the-luau-binding)
 9. [Place loading](#place-loading)
 10. [The command](#the-command)
-11. [To verify](#to-verify)
-12. [Known gaps](#known-gaps)
+11. [Rendering and the player](#rendering-and-the-player)
+12. [To verify](#to-verify)
+13. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -25,7 +26,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
 | `placewright-script` | core, `mlua` with the `luau` feature | Yes |
 | `placewright-place` | core, classdata, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
-| `placewright-cli` | All of the above | No |
+| `placewright-render` | `wgpu` | Yes |
+| `placewright-cli` | core, classdata, script, place | No |
+| `placewright-player` | core, classdata, script, place, render, `winit` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -224,6 +227,12 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 `placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
 `placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts and the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
+
+## Rendering and the player
+
+`placewright-render` holds the `Renderer` trait: `resize`, `render(&Frame)` and `description`. A `Frame` is plain data describing one picture; today it holds only the clear colour. Colours cross the interface in sRGB, as a script writes them. `WgpuRenderer` is the one implementation. It takes a surface target and a size, never a window type, so the same code serves a native window and a browser canvas, and it is made asynchronously because a browser cannot block.
+
+`placewright-player <place> [--frames N]` opens the place in a window. Each frame it reads the real clock, runs the scheduler steps that are due and draws. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up. `--frames` closes the window after N frames, for checks.
 
 ## To verify
 
