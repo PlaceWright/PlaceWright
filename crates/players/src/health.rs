@@ -33,6 +33,9 @@ struct Known {
 #[derive(Debug, Default)]
 pub(crate) struct Health {
     known: BTreeMap<InstanceId, Known>,
+    /// Set for a copy of a game server's tree: a character that fell off the world
+    /// keeps its parts here, because losing them is the server's to decide.
+    pub(crate) follows: bool,
 }
 
 fn number(model: &DataModel, id: InstanceId, name: &str) -> Option<f64> {
@@ -98,7 +101,8 @@ impl Health {
 
             // A character that fell off the world loses its parts, all at once: they
             // are one assembly.
-            if let (Some((character, part)), Some(kill_height)) = (root, kill_height) {
+            let fallen = (!self.follows).then_some(kill_height).flatten();
+            if let (Some((character, part)), Some(kill_height)) = (root, fallen) {
                 let anchored = model.get(part, "Anchored") == Ok(Value::Bool(true));
                 let below = matches!(
                     model.get(part, "CFrame"),

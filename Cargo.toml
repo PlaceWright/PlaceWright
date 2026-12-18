@@ -22,7 +22,9 @@ placewright-rig = { path = "crates/rig" }
 placewright-players = { path = "crates/players" }
 placewright-starter = { path = "crates/starter" }
 placewright-transport = { path = "crates/transport" }
+placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
+placewright-store = { path = "crates/store" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -37,6 +39,9 @@ wgpu = "31.0.1"
 winit = "0.30"
 pollster = "1"
 png = "0.18"
+# Server side only: nothing the client links may depend on these.
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
+tokio = { version = "1.54", features = ["rt"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

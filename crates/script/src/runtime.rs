@@ -666,9 +666,27 @@ impl Runtime {
         &self,
         user: &placewright_players::User,
     ) -> Result<InstanceId, placewright_players::Error> {
+        self.join(user, true)
+    }
+
+    /// A player joins a game server: as [`add_local_player`](Self::add_local_player),
+    /// but `Players.LocalPlayer` is left alone, because a server has none. The
+    /// player's own client is told which `Player` is its own.
+    pub fn add_player(
+        &self,
+        user: &placewright_players::User,
+    ) -> Result<InstanceId, placewright_players::Error> {
+        self.join(user, false)
+    }
+
+    fn join(
+        &self,
+        user: &placewright_players::User,
+        local: bool,
+    ) -> Result<InstanceId, placewright_players::Error> {
         let player = {
             let mut server = self.shared.players.borrow_mut();
-            server.add_player(&mut self.shared.model.borrow_mut(), user, true)
+            server.add_player(&mut self.shared.model.borrow_mut(), user, local)
         };
         // The listeners of `PlayerAdded` run before the character is loaded.
         self.resumption_point();
@@ -679,6 +697,32 @@ impl Runtime {
         };
         self.resumption_point();
         loaded.map(|_| player)
+    }
+
+    /// A player leaves: `PlayerRemoving` fires, its character and its `Player` are
+    /// destroyed, and a resumption point follows.
+    pub fn remove_player(&self, player: InstanceId) {
+        {
+            let mut server = self.shared.players.borrow_mut();
+            server.remove_player(&mut self.shared.model.borrow_mut(), player);
+        }
+        self.resumption_point();
+    }
+
+    /// Says this runtime's tree is a copy of a game server's, as a client holds it.
+    /// The server decides who joins, when a character is loaded and when one that
+    /// fell off the world loses its parts; here `Player:LoadCharacter` raises an
+    /// error, and health is only watched, so `HealthChanged` and `Died` still fire.
+    /// The host says so at startup, before the first step.
+    pub fn follow_server(&self) {
+        self.shared.players.borrow_mut().follow();
+    }
+
+    /// Runs a resumption point: the deferred threads and the signals queued so far.
+    /// A host calls it after it has changed the tree itself, as a client does when
+    /// it has applied what its server sent.
+    pub fn deliver(&self) {
+        self.resumption_point();
     }
 
     /// Gives the server of the players the host's random numbers, which choose among
@@ -733,6 +777,8 @@ impl Runtime {
     /// Makes a clip loadable by scripts under a content name: an `Animation` whose
     /// `AnimationId` is that name gives it to `Animator:LoadAnimation`. The bundled
     /// clips are known from the start, under the names in `placewright_rig::bundled`.
+    /// The documented ways of writing one asset id name one clip: a clip added as
+    /// `rbxassetid://123` loads for `http://www.roblox.com/asset/?id=123` too.
     pub fn add_animation(&self, name: &str, clip: placewright_rig::Clip) {
         self.shared.animation.add_clip(name, clip);
     }

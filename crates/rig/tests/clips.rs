@@ -226,3 +226,30 @@ fn the_walk_never_has_both_feet_down_and_lifts_each_clear() {
     }
     assert!(highest > 0.45, "the swinging foot lifts only to {highest}");
 }
+
+#[test]
+fn every_easing_starts_at_the_start_and_ends_at_the_end() {
+    use placewright_rig::Easing;
+    let source = "placewright-animation 1\nlength 1\nat 0 elastic-out\n  Head pos 0 0 0\nat 1 bounce-in-out\n  Head pos 0 0 1\n";
+    let clip = placewright_rig::Clip::parse(source).unwrap();
+    let keys = clip.keys("Head").unwrap();
+    assert_eq!(keys[0].easing, Easing::ElasticOut);
+    assert_eq!(keys[1].easing, Easing::BounceInOut);
+    for easing in [
+        Easing::Linear,
+        Easing::CubicIn,
+        Easing::CubicOut,
+        Easing::CubicInOut,
+        Easing::ElasticIn,
+        Easing::ElasticOut,
+        Easing::ElasticInOut,
+        Easing::BounceIn,
+        Easing::BounceOut,
+        Easing::BounceInOut,
+    ] {
+        assert!(easing.apply(0.0).abs() < 1e-9, "{easing:?}");
+        assert!((easing.apply(1.0) - 1.0).abs() < 1e-9, "{easing:?}");
+    }
+    // An elastic out passes its end before it settles.
+    assert!((0..100).any(|i| Easing::ElasticOut.apply(f64::from(i) / 100.0) > 1.0));
+}

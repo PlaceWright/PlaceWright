@@ -76,6 +76,22 @@ impl fmt::Display for LaunchError {
 
 impl std::error::Error for LaunchError {}
 
+/// A launcher did not answer: its machine or its process is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unreachable;
+
+impl fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the launcher does not answer")
+    }
+}
+
+impl std::error::Error for Unreachable {}
+
+/// Where a launcher sends word of an exit the moment it sees one: the
+/// coordinator's [`report`](crate::Coordinator::report), however it is reached.
+pub type ReportSink = Box<dyn FnMut(&ServerReport)>;
+
 /// Manages the game servers on its own machine.
 pub trait Launcher {
     /// Starts a server and keeps track of it. Returns where clients reach it.
@@ -88,9 +104,19 @@ pub trait Launcher {
     /// Every server this launcher runs, in the order they were started.
     fn servers(&self) -> Vec<ServerStatus>;
 
-    /// Looks at every server it runs, forgets the ones that have exited and returns
-    /// a report of each for the coordinator. Each exit is reported once.
-    fn poll(&mut self) -> Vec<ServerReport>;
+    /// Says where word of an exit goes. Without one, exits are only told to
+    /// [`poll`](Launcher::poll).
+    fn report_to(&mut self, sink: ReportSink);
+
+    /// The launcher's own look at its servers, made as often as it likes: the ones
+    /// that have exited are forgotten and each is told to the sink at once.
+    fn watch(&mut self);
+
+    /// The coordinator's question, asked in case a launcher has died and can say
+    /// nothing: looks as [`watch`](Launcher::watch) does and returns every report
+    /// not yet returned here. An exit may so be told twice, once to the sink and
+    /// once here, and the coordinator takes the second as it took the first.
+    fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable>;
 }
 
 /// A game server as the in-process launcher holds it. Whoever wires the roles
@@ -120,6 +146,9 @@ type Start = dyn FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, String>;
 pub struct InProcessLauncher {
     start: Box<Start>,
     servers: Vec<Tracked>,
+    sink: Option<ReportSink>,
+    /// The exits seen and not yet returned from `poll`.
+    unpolled: Vec<ServerReport>,
 }
 
 impl InProcessLauncher {
@@ -129,6 +158,8 @@ impl InProcessLauncher {
         InProcessLauncher {
             start: Box::new(start),
             servers: Vec::new(),
+            sink: None,
+            unpolled: Vec::new(),
         }
     }
 
@@ -175,7 +206,11 @@ impl Launcher for InProcessLauncher {
             .collect()
     }
 
-    fn poll(&mut self) -> Vec<ServerReport> {
+    fn report_to(&mut self, sink: ReportSink) {
+        self.sink = Some(sink);
+    }
+
+    fn watch(&mut self) {
         let mut reports = Vec::new();
         self.servers.retain_mut(|tracked| {
             let Some(end) = tracked.server.exited() else {
@@ -193,7 +228,15 @@ impl Launcher for InProcessLauncher {
             });
             false
         });
-        reports
+        if let Some(sink) = &mut self.sink {
+            reports.iter().for_each(sink);
+        }
+        self.unpolled.append(&mut reports);
+    }
+
+    fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable> {
+        self.watch();
+        Ok(std::mem::take(&mut self.unpolled))
     }
 }
 
@@ -298,7 +341,7 @@ mod tests {
                 state: ServerState::Running,
             }
         );
-        assert!(launcher.poll().is_empty());
+        assert!(launcher.poll().unwrap().is_empty());
         assert_eq!(launcher.start(&spec(1)), Err(LaunchError::AlreadyRunning));
     }
 
@@ -316,13 +359,13 @@ mod tests {
             exit,
         };
         assert_eq!(
-            launcher.poll(),
+            launcher.poll().unwrap(),
             [
                 report(1, Exit::Finished),
                 report(3, Exit::Failed("it fell over".to_owned()))
             ]
         );
-        assert!(launcher.poll().is_empty());
+        assert!(launcher.poll().unwrap().is_empty());
         let left: Vec<_> = launcher.servers().iter().map(|s| s.server).collect();
         assert_eq!(left, [ServerId(2)]);
     }
@@ -334,7 +377,7 @@ mod tests {
         launcher.stop(GAME, ServerId(1)).unwrap();
         assert_eq!(launcher.servers()[0].state, ServerState::Stopping);
         assert_eq!(
-            launcher.poll(),
+            launcher.poll().unwrap(),
             [ServerReport {
                 game: GAME,
                 server: ServerId(1),
@@ -357,6 +400,36 @@ mod tests {
             Err(LaunchError::UnknownServer)
         );
         assert_eq!(launcher.servers()[0].state, ServerState::Running);
+    }
+
+    #[test]
+    fn an_exit_is_told_to_the_sink_at_once_and_to_the_next_poll() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let (mut launcher, started) = fake::launcher();
+        let told = Rc::new(RefCell::new(Vec::new()));
+        let hears = Rc::clone(&told);
+        launcher.report_to(Box::new(move |report| {
+            hears.borrow_mut().push(report.clone())
+        }));
+        launcher.start(&spec(1)).unwrap();
+        started.end(ServerId(1), Err("it fell over".to_owned()));
+
+        launcher.watch();
+        let report = ServerReport {
+            game: GAME,
+            server: ServerId(1),
+            exit: Exit::Failed("it fell over".to_owned()),
+        };
+        assert_eq!(*told.borrow(), std::slice::from_ref(&report));
+        assert!(launcher.servers().is_empty());
+
+        // The coordinator's own question is answered with it once more, and then
+        // never again.
+        assert_eq!(launcher.poll().unwrap(), [report]);
+        assert!(launcher.poll().unwrap().is_empty());
+        assert_eq!(told.borrow().len(), 1);
     }
 
     #[test]

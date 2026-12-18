@@ -23,8 +23,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 17. [Client scripts and the defaults](#client-scripts-and-the-defaults)
 18. [The transport](#the-transport)
 19. [The roles](#the-roles)
-20. [To verify](#to-verify)
-21. [Known gaps](#known-gaps)
+20. [Client and server](#client-and-server)
+21. [To verify](#to-verify)
+22. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -33,7 +34,7 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
 | `placewright-script` | core, rig, players, `mlua` with the `luau` feature | Yes |
-| `placewright-place` | core, classdata, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
+| `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
 | `placewright-scene` | core, render | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
@@ -42,13 +43,15 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
 | `placewright-transport` | `crc32fast` only | Yes |
+| `placewright-replication` | core, transport | Yes |
 | `placewright-roles` | Nothing | Yes |
+| `placewright-store` | roles, `sqlx` with SQLite, `tokio` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, roles, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
-Everything is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`.
+Everything is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`. A game server and a client share none of it; see [client and server](#client-and-server).
 
 ## Values
 
@@ -245,11 +248,13 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 - References are resolved to `InstanceId`s after every instance exists.
 - The result is deterministic: children keep file order.
 
+The same crate reads animations saved from Studio; see [animations from Studio](#animations-from-studio).
+
 ## The command
 
 `placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
-`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts, has [the player join](#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
+`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>] [--animation <id>=<file>]...` loads the place, starts its scripts, has [the player join](#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit. Each `--animation` reads an [animation from Studio](#animations-from-studio) and makes it loadable under the id, as `--animation rbxassetid://123=walk.rbxm`.
 
 ## Rendering and the player
 
@@ -327,16 +332,17 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server, and connects to that server. Then it has [the player join](#joining) and [starts the client](#starting-a-client), and runs the `--script` files.
+`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server, and connects a [client](#client-and-server) to that server's address. The client [joins](#joining-a-server), which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files.
 
-Each frame it reads the real clock, runs the scheduler steps that are due with the simulation inside each, delivers the window's input and runs the render step, reads the blocks from the tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+Each frame it reads the real clock and goes through [one frame of both sides](#one-frame-of-both-sides): the server's turn, then the client's scheduler steps that are due with the simulation inside each, the window's input and the render step. Then it reads the blocks from the client's tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
-- `--script` runs a file once the place's own scripts and the client's have started.
+- `--script` runs a file on the client once its scripts have started.
+- `--server-script` runs a file on the game server once the place's own scripts have started, before the player joins. **Proposed.**
 - `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
 - `--input` delivers [recorded input](#recorded-input).
 - `--hidden` keeps the window off the screen. Frames are still drawn and screenshots still taken, so an automated check uses it and disturbs nobody at the machine.
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
-- The command fails if anything was written as an error.
+- The command fails if anything was written as an error, on either side.
 
 The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts where `Workspace.CurrentCamera` was saved, levelled, or above the origin if the place has none. Scripts neither see it nor move it.
 
@@ -425,7 +431,7 @@ It runs once per scheduler step, between `Stepped` and `PostSimulation`. The hos
 `placewright-character` has two modules, kept apart because they end up on different sides of the wire:
 
 - `build` makes a character in the tree. When and where one is made is the server's business.
-- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership).
+- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them.
 
 ### What a character is
 
@@ -578,18 +584,18 @@ length 0.5
 looped true
 priority Movement
 authored-speed 16
-at <seconds> [linear | constant | cubic-in | cubic-out | cubic-in-out]
+at <seconds> [<easing>]
   <Part> [rot <x y z>] [pos <x y z>]
 ```
 
 - Each `at` starts a keyframe; the lines after it pose joints at that time. A joint is named by the part it moves, its `Part1`, as Roblox matches a joint to an animation.
 - `rot` is degrees, turned as `CFrame.Angles(x, y, z)`; `pos` is studs. Together they are the joint's `Transform`.
-- A keyframe's easing shapes the way from it to the joint's next keyframe; it is linear if not given. `constant` holds, then jumps.
+- A keyframe's easing shapes the way from it to the joint's next keyframe; it is linear if not given. It is `linear`, `constant`, or `cubic`, `elastic` or `bounce` with `-in`, `-out` or `-in-out`, named as `TweenService` names its curves. `constant` holds, then jumps.
 - A joint a keyframe leaves out is not keyed there. Before its first keyframe and after its last, a joint holds that pose. A joint the clip never names is not moved by it.
 - `priority` is an item of `AnimationPriority`. `authored-speed` is the speed in studs per second at which the clip's feet do not slide.
 - Between two keyframes the move is a straight line and the turn the shortest one, at a steady rate before easing.
 
-`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose.
+`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose. A clip also holds markers, each a time, a name and, for a marker that is not a named keyframe, a value. Only [animations from Studio](#animations-from-studio) have them: the text has no way to write one.
 
 ### Bundled content
 
@@ -603,7 +609,22 @@ The default rig and four clips are compiled into the rig crate from `assets/`, a
 | `placewright://animations/jump` | `assets/animations/jump.anim` | 0.3 | No | Action |
 | `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
 
-An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. Nothing reads the rig's content name yet.
+An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and `http://www.roblox.com/asset/?id=123`, with `https` or without `www.`, are one name. Nothing reads the rig's content name yet.
+
+### Animations from Studio
+
+A developer's animations are made in Studio's Animation Editor for an R15 character and saved as a `KeyframeSequence`. `placewright_place::read_animation(bytes)` reads a model file holding one, binary or XML, into a `Clip`; `read_animation_with_report` also lists what it left out. It takes bytes, not paths.
+
+- The first `KeyframeSequence` in the file is the animation. Its `Name`, `Loop` and `Priority` become the clip's; its length is the time of its last `Keyframe`, as the [`KeyframeSequence` reference](https://create.roblox.com/docs/reference/engine/classes/KeyframeSequence) states. Keyframes are sorted by `Time`.
+- Every `Pose` under a keyframe, however deep, keys the joint whose `Part1` has the pose's name, at the keyframe's time, with its `CFrame` as the joint's `Transform` ([`Pose`](https://create.roblox.com/docs/reference/engine/classes/Pose)). The nesting follows the rig's joints and adds nothing. A pose with a `Weight` of 0 keys nothing: Studio saves one for the root part and for a joint that is not keyed at that time, to hold the poses under it. A joint posed twice in one keyframe keeps the first.
+- A pose's `EasingStyle` and `EasingDirection` shape the way to the joint's next key. `PoseEasingDirection` names `In` and `Out` the other way round from `TweenService` ([`PoseEasingDirection`](https://create.roblox.com/docs/reference/engine/enums/PoseEasingDirection)), so a pose's `Out` is a clip's `-in` curve. `Cubic` and `CubicV2` are both cubic. `Constant` holds whatever the direction.
+- A keyframe not named `Keyframe` becomes a marker with its name, and a `KeyframeMarker` a marker with its name and `Value`.
+- Left out: `NumberPose`s, which drive the face's controls, and the `Folder`s that hold them; `AnimationRigData`; and any other class. Poses that name no part of the rig, such as the bones and attachments of a skinned body, are kept in the clip and move nothing.
+- A file with no `KeyframeSequence` but a `CurveAnimation` is refused as not supported yet.
+
+The default R15 animations of Roblox's avatar play on the default rig: the 15 joints are matched by name and the bodies agree on a `HipHeight` of 2. A test reads each from `places/animations/roblox-default/` when it is there, plays it for its length, and checks that every joint stays attached, no value is lost, looped ones loop and the others stop. The files are kept for that test only; [the decision log](../history/decisions.md) has the rule.
+
+**Proposed:** the reader lives in `placewright-place`, which is not client-safe, so the browser client cannot read a model file. The packager is to turn each animation into our [clip format](#the-clip-format) when it packs a game, and ship that text under the asset's id; the client reads only text. That needs a writer for the clip format, and markers in it, which do not exist yet.
 
 ### Playback
 
@@ -612,7 +633,7 @@ An `Animation` whose `AnimationId` is one of the four names loads that clip. `Ru
 - `load(clip)` makes a track. A track has a time, a speed, a weight, the weight it is fading towards, and its own `looped` and `priority`, which start as the clip's.
 - `play(track, fade, weight, speed)` fades the weight to `weight` over `fade` seconds. A track that was not playing starts from the beginning.
 - `stop(track, fade)` fades the weight to zero. The track is no longer playing at once, and goes on moving joints until its weight is zero.
-- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped` and `Ended`. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
+- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped`, `Ended`, and `Reached` for each marker a playing track passes, after the time it was at and up to the time it reaches. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
 - `pose()` gives each joint its mixed pose. For one joint, the tracks of the highest priority that move it are mixed by their weights. If those weights add up to less than one, what is left goes to the next priority down in the same way, and what is left at the bottom to the rest pose. Weights that add up to more than one are shares of the whole.
 - Priorities run `Core`, `Idle`, `Movement`, `Action`, `Action2`, `Action3`, `Action4`, lowest first.
 
@@ -622,7 +643,7 @@ An `Animation` whose `AnimationId` is one of the four names loads that clip. `Ru
 - **`Animator:GetPlayingAnimationTracks()`** lists the tracks that are playing.
 - **`AnimationTrack:Play(fadeTime, weight, speed)`**, **`:Stop(fadeTime)`**, **`:AdjustSpeed(speed)`** and **`:AdjustWeight(weight, fadeTime)`**. A fade is 0.1 seconds, and a weight and a speed 1, if not given.
 - **Properties:** `Animation`, `Length`, `IsPlaying`, `Speed`, `WeightCurrent` and `WeightTarget` are read; `TimePosition`, `Looped` and `Priority` can be set. What a script sets takes effect at the next step, or at the track's next method call.
-- **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round.
+- **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round, `KeyframeReached(name)` when it passes a named keyframe.
 - An `Animator` poses the joints under the instance its parent is in: the model that holds its `Humanoid` or `AnimationController`. Once it has loaded a track, a joint no track moves is put back to rest every step.
 - **`PlaceWrightDev.DefaultRig()`** is temporary and for development: it gives a new default rig with no parent, so a script can show one that is no player's character.
 
@@ -642,19 +663,19 @@ Animation comes before the simulation as on Roblox, whose documentation has a sc
 
 `placewright-players` is the server's side of a player: it makes and destroys instances and decides where a character stands. It knows nothing of input, the camera, drawing or how a character moves, which are the client's; see [character ownership](project-overview.md#character-ownership). Its time is the seconds it is stepped with, and its random numbers come from the host.
 
-The script runtime holds one `Server` and steps it. A host needs one call: `Runtime::add_local_player(&User)`, after `start_scripts` and before any client script runs. The command makes it with `User::default()`: the name and display name `Player` and the `UserId` 1. The player makes it with the user its [identity role](#identity) gave, which is the same one. `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
+The script runtime holds one `Server` and steps it. A game server calls `Runtime::add_player(&User)` for each client that joins, with the user the client named. The headless command has one tree and no client, so it calls `Runtime::add_local_player(&User)` instead, after `start_scripts`, with `User::default()`: the name and display name `Player` and the `UserId` 1. A client's runtime is told `Runtime::follow_server()` at startup: its tree is a copy, so it adds no player and loads no character, and [only watches health](#health-and-death). `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
 
 ### Joining
 
-`add_local_player` does, in order:
+`add_player` and `add_local_player` do, in order:
 
-1. Makes a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts` and `Backpack`.
-2. Sets `Players.LocalPlayer` and fires `PlayerAdded(player)`.
+1. Make a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts` and `Backpack`.
+2. `add_local_player` alone sets `Players.LocalPlayer`; a game server has none. `PlayerAdded(player)` fires.
 3. A resumption point, so a listener of `PlayerAdded` can connect to `CharacterAdded` in time.
 4. If `Players.CharacterAutoLoads` is true, loads the character as below.
 5. A resumption point.
 
-`Server::add_player` with `local` false adds a player who is not the local one, and `remove_player` fires `PlayerRemoving` and destroys the character and the `Player`. Nothing calls either for another player yet.
+`Runtime::remove_player` fires `PlayerRemoving` and destroys the character and the `Player`; a game server calls it when a client's connection closes.
 
 The server copies nothing into the containers. The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](#the-starter-containers), which listen to the player; `fill_player` and `fill_character` in the server are where `StarterGui` and `StarterPack` will be.
 
@@ -694,6 +715,8 @@ The server's `health` module looks at every `Humanoid` under `Workspace` once a 
 - A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
 - `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
 
+A runtime that [follows a server](#which-side-does-what) does all of this to its own copy but the fall: a character below the height keeps its parts there until the server, which is told where it is, takes them away. So `HealthChanged` and `Died` fire on a client too, and its copy of a character that died comes apart as the server's does.
+
 The [controller](#the-character) lets go of a character whose state is `Dead`: `StateChanged` fires for it, `MoveDirection` is zero, its capsule leaves the world and only its root part is kept from physics, where it died.
 
 ### Respawning
@@ -703,7 +726,7 @@ When the `Humanoid` of a player's character has died and `Players.CharacterAutoL
 ### The script API of players
 
 - **`Players`:** `LocalPlayer`, `RespawnTime` and `CharacterAutoLoads` are properties from the class data. `GetPlayers()` lists the `Player` children in the order they joined. `GetPlayerFromCharacter(model)` gives the player whose `Character` is that instance, or nil. Signals: `PlayerAdded(player)`, `PlayerRemoving(player)`.
-- **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
+- **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. On a client they raise `LoadCharacter failed: a character can only be loaded by the game server`. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
 - In deferred mode a listener of `CharacterRemoving` runs once the new character is in place, and one of `CharacterAdded` at the next resumption point, when the character is already in `Workspace`.
 
 ### One step of the server
@@ -832,7 +855,7 @@ So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox;
 
 ### Starting a client
 
-The player does this once the player has joined, in its `client` module, the one place that decides its runtime has a local player:
+The player's `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player. It works on the client's copy of the tree, so the default scripts, the copies in `PlayerScripts` and the copies in the character exist on the client alone. **Proposed:** Studio shows its own default scripts in the server's tree too; ours are client content, which a server need not carry.
 
 1. `defaults::install`, with all three scripts, or the animation script alone under `--fly`.
 2. `starter::attach`.
@@ -932,7 +955,7 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 
 The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
 
-**Proposed:** the traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces free of an async runtime, which is not chosen.
+The traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces, and the client, free of `tokio`.
 
 ### Ids
 
@@ -944,7 +967,7 @@ The crate is client-safe and depends on nothing. An implementation that needs a 
 | `ServerId` | `u64` | One running game server. The coordinator gives them out and never gives one twice |
 | `ServerAddress` | `String` | Where a client reaches a game server. Only the launcher that made it and the transport that connects to it read it |
 
-**Proposed:** game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there.
+Game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there.
 
 ### Coordinator
 
@@ -953,6 +976,7 @@ trait Coordinator {
     fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError>;
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId);
     fn servers(&self, game: GameId) -> Vec<ServerRecord>;
+    fn report(&mut self, report: &ServerReport);
     fn poll(&mut self);
 }
 ```
@@ -960,9 +984,10 @@ trait Coordinator {
 - A `JoinRequest` is a game, a place and a user. A `JoinAnswer` is the server's id, its address and a `Ticket`.
 - `Ticket` is a placeholder that holds no meaningful bytes: nothing signs it and no server checks it.
 - `join` answers, in order: the server of that place the user already has a seat in; the first server of that place with room, where the user gets a seat; a new server, started by a launcher. It fails with `UnknownPlace`, `NoLauncher` or `Launch`.
-- `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players. **Proposed**, following Roblox, which closes a server once it is empty.
+- `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players, as Roblox closes a server once it is empty. A developer can have a place keep its empty servers instead: `WhenEmpty::Keep`, set per place with `set_when_empty`, leaves the server running for the next players.
 - `servers` lists one game's `ServerRecord`s: game, place, server, address, the users seated, the most it takes, and `closing`.
-- `poll` takes the launchers' reports and forgets the servers that have exited. `join` polls first, so a server that has exited is never given out.
+- `report` is a launcher's word that a server has exited, and the server is forgotten. Word of a server it does not know changes nothing, so the same exit may be told twice.
+- `poll` asks every launcher what has exited, in case one could not say so itself, and forgets the servers of a launcher that does not answer. `join` polls first, so a server that has exited is never given out.
 
 `InProcessCoordinator` holds its launchers directly. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
 
@@ -973,16 +998,19 @@ trait Launcher {
     fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError>;
     fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
     fn servers(&self) -> Vec<ServerStatus>;
-    fn poll(&mut self) -> Vec<ServerReport>;
+    fn report_to(&mut self, sink: ReportSink);
+    fn watch(&mut self);
+    fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable>;
 }
 ```
 
 - A `ServerSpec` is the game, the place and the id the coordinator has given the new server.
 - `servers` lists every server the launcher runs, as a `ServerStatus`: game, place, server, address and a state, `Running` or `Stopping`.
 - `stop` asks a server to stop. It stays listed as `Stopping` until it is seen to have exited.
-- `poll` looks at every server, forgets the ones that have exited and returns a `ServerReport` of each: game, server, and `Stopped` (it was asked to), `Finished` (it ended by itself) or `Failed` with the error. Each exit is reported once.
+- An exit reaches the coordinator two ways. The launcher calls back: `watch`, its own look at its servers, forgets the ones that have exited and tells each to the sink given by `report_to`, as a `ServerReport`: game, server, and `Stopped` (it was asked to), `Finished` (it ended by itself) or `Failed` with the error. And the coordinator polls, in case the launcher has died: `poll` looks as `watch` does and returns every report not yet returned, or `Unreachable`.
+- A launcher in the coordinator's process cannot call it in the middle of the coordinator's own call, so `InProcessCoordinator` gives each launcher a sink that holds the word until that call is over.
 
-**Proposed:** the launcher reports exits when the coordinator polls it; it holds nothing of the coordinator's. A server that has stopped answering is not told apart from a running one yet.
+A server that still runs but has stopped answering is not told apart from a healthy one yet.
 
 `InProcessLauncher::new(start)` starts a server by calling `start` with the spec. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
 
@@ -1007,6 +1035,26 @@ trait DataStore {
 
 `MemoryDataStore` keeps the entries in a map and is gone when it is dropped.
 
+`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too.
+
+#### The SQLite store
+
+`placewright-store` is not client-safe. `SqliteDataStore::open(file)` opens a store in one SQLite file, making the file and the schema if they are not there; `open_in(folder)` makes the folder and opens `data.sqlite` in it. It touches no other file but those SQLite keeps beside it.
+
+| Table | Columns | Holds |
+|---|---|---|
+| `entries` | `game` integer, `store` text, `scope` text, `key` text, `value` blob, `version` integer; the first four are the primary key | One row for each key that has a value |
+| `versions` | `id` 0, `last` integer | The last version given out, to any key |
+
+- A write takes the next number from `versions` in the same transaction, so a version is never given twice, to any key, even after a removal or a restart.
+- `set`, `remove` and `write_if` each run in one `BEGIN IMMEDIATE` transaction, which takes the file's write lock before reading, so another connection cannot write between the version check and the write. A conflict rolls back. `update` is the trait's own loop over `get` and `write_if`.
+- A game id is kept as the signed 64-bit number with the same bits, since SQLite's integers are signed.
+- The schema's version is SQLite's `user_version`, 1. Opening a file with a newer one fails.
+- The file is in WAL mode with full sync, and a write waits up to 5 seconds for another connection's.
+- Queries are `sqlx::query` with binds, not the macros that need a database at build time. `sqlx` has only `sqlite-bundled` and `runtime-tokio`: SQLite is compiled in, and no system library is needed.
+
+**Proposed:** the store owns a current-thread `tokio` runtime and blocks on it for each call; SQLite runs on the worker thread `sqlx` gives the connection. This keeps the trait synchronous. A caller already running inside a `tokio` runtime cannot call it, since blocking there panics: once a game server runs on `tokio`, the store must be called from a thread outside the runtime, or the trait must become async.
+
 ### Identity
 
 ```rust
@@ -1019,11 +1067,133 @@ A `Login` is what a user shows; the one kind is `Local`, whoever is at the machi
 
 ### The player's wiring
 
-The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `MemoryDataStore`, a `LocalIdentity`, an `InProcessLauncher` and an `InProcessCoordinator` that knows the one place, with room for one player.
+The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `SqliteDataStore` in the save folder, a `LocalIdentity`, an `InProcessLauncher`, an `InProcessCoordinator` that knows the one place, with room for one player, and a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`.
 
-The launcher's game server is the place loaded into a runtime in the same thread: starting one reads the place file, sets the clock, the script timeout, the physics and the ray cast, and starts the scripts. The server is handed the data store, which nothing reads yet.
+The launcher's game server is a [`GameServer`](#client-and-server): starting one reads the place file into a tree of its own and listens on the network at `local:` and the server's id, which is the address the coordinator answers a join with. The server is handed the data store, which nothing reads yet.
 
-There is no transport in the player yet. `Roles::connect(&ServerAddress)` stands where a connection will be: it hands the client the server's own runtime, once. After it, startup is as it was: the player joins the runtime as the user identity gave, and the client starts.
+**Proposed:** the server runs in the player's thread until [slice 6](roadmap.md#m5-all-roles-in-process-l) gives it one. A server has no time of its own there, so the roles also hand out `Hosted`, the servers that run in this thread, and the frame loop calls `Hosted::pump(now)` once a frame. With no server hosted it does nothing; the loop does not know which it is.
+
+## Client and server
+
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree and a `Listener`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. A test makes and runs the server in a thread of its own with only the `LoopbackNetwork` crossing into it, which compiles only while the two share no tree and no runtime.
+
+The messages, the rules of what is told, and the order of a frame are **Proposed**. This is the first, plain version of replication: the server compares; it does not listen to the tree.
+
+### Which side does what
+
+| | Game server | Client |
+|---|---|---|
+| Tree at the start | The place, loaded from its file | The root, and the empty `Workspace` its runtime makes for the `workspace` global |
+| Scripts | Every `Script` that [starts with the place](#setting-a-property-from-a-script) | [Client scripts](#client-scripts-and-the-defaults), the default control, camera and animation scripts among them |
+| Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
+| `Players.LocalPlayer` | Nil | The `Player` the server named |
+| Characters it moves | Those that are no player's | Its own player's, and no other |
+| Physics | Its own world | Its own world |
+| Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](#health-and-death) |
+| Animation | None plays | Plays on its copy |
+| Input, the camera, drawing | None | All of it |
+
+This is as on Roblox, from its public documentation: a `Script` runs on the server and a `LocalScript` on the client, `LocalPlayer` is nil on the server, and a player's client simulates that player's character ([character ownership](project-overview.md#character-ownership)).
+
+### The messages
+
+A connection carries `ToClient` one way and `ToServer` the other, each a [frame](#the-frame) on the reliable channel.
+
+| Message | Kind | Holds |
+|---|---|---|
+| `ToClient::Changes` | 1 | Whether it is the last of its list, and up to 1024 changes |
+| `ToClient::LocalPlayer` | 2 | The `Player` that is the client's own |
+| `ToServer::Join` | 1 | `Name`, `DisplayName` and `UserId` of who is joining |
+| `ToServer::Moved` | 2 | A part and the `CFrame` the client's simulation gave it |
+| `ToServer::HumanoidState` | 3 | A `Humanoid` and the number of the state the client's simulation put it in |
+
+A change is one of:
+
+| Change | Holds | The client |
+|---|---|---|
+| `Service` | A wire name and a class | Finds its service of that class, or makes it |
+| `Create` | A wire name and a class | Makes an instance with no parent |
+| `Set` | A wire name, a property and a value | Sets the property, whatever its tags. `Name` is a property here |
+| `Parent` | Two wire names | Puts the first under the second |
+| `Remove` | A wire name | Destroys the instance and everything under it |
+
+- An instance crosses as a **wire name**, a `NetId`: a number the server gives out once and never again. An `InstanceId` never crosses. The client's `Mirror` keeps which of its instances stands for each name.
+- A **value** is a tag byte and its fields, little-endian. Every variant of [`Value`](#values) has one but `Other`, which cannot cross: a property holding one is not told. A reference to an instance the client was not told of crosses as a reference to none.
+- A list of changes is cut into messages of at most 1024. The client applies none of a list until its last message has arrived, and then all of it before any script runs.
+
+### What a client is told
+
+`Replicator::changes(&DataModel, &mut ClientView)` gives the changes that bring one client's copy up to date. A `ClientView` remembers what that client was last told of each instance: its parent, its name and each property set. The replicated part of the tree is walked and compared with it, so a change is told however it was made, with a signal or quietly. The first call for a client gives everything.
+
+- **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services.
+- **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
+- **Not told to its owner:** the `CFrame` of a part under the character of the client's own player, once the part has been made. That client moves it.
+
+The changes of one call are in this order:
+
+1. Every new instance is made.
+2. The new instances get their properties.
+3. New instances go under their new parents, so a new subtree is whole before it is attached.
+4. New subtrees go under parents the client already has, and instances that moved are moved.
+5. Instances the client already has get their changed properties.
+6. Instances that are gone are removed.
+
+So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
+
+### What a client fires
+
+The signals of players are not part of the tree, so the client fires them as it applies changes, through `placewright_players::remote`:
+
+- A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player)`.
+- A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`.
+- `ToClient::LocalPlayer` sets `Players.LocalPlayer`.
+
+Every other signal is the tree's own: applying a change queues `ChildAdded`, `Changed` and the rest as any change does. Once everything that arrived is applied, `Runtime::deliver()` runs one resumption point.
+
+### What a client's word may change
+
+A client's own changes to its copy stay on the client, as on Roblox. Two things are taken from it, each checked by the `ClientView` of its connection:
+
+- `Moved`: only the part named `HumanoidRootPart` of the character of that client's own player, and only a `CFrame` of finite numbers. It is written quietly, as a simulation's move is. The server's own [placing of jointed parts](#joints) then puts the rest of the character round it.
+- `HumanoidState`: only the `Humanoid` of that character. `Dead` is refused, and so is any state once the server's `Humanoid` is dead: death is the server's word. The state is not told back to the client that sent it.
+
+A client sends each only when it differs from what it last sent, once a frame after its steps.
+
+### Joining a server
+
+1. The client connects and sends `Join` with the user its [identity role](#identity) gave.
+2. The server [adds the player](#joining), which spawns its character.
+3. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`.
+4. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
+
+The player gives the server turns and reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A client whose connection closes fails with `the game server closed the connection`; a server whose client's connection closes removes that player.
+
+### One frame of both sides
+
+1. `Hosted::pump(now)`: each server in this thread takes what its clients sent, runs the steps its own clock says are due, and sends each client its changes.
+2. The client takes what arrived and applies it, with a resumption point.
+3. The client runs its steps that are due.
+4. The client sends where its character is.
+5. The client's [render step](#one-frame), and the picture.
+
+Each side counts its own steps from the real clock. What the server decides in a frame reaches the client in the same frame; what the client's steps did reaches the server in the next.
+
+### What is left for the next slices
+
+Nothing of the game is shared: the two sides have no `Rc` in common. What the process does share is its wiring: the `Hosted` list through which the frame loop gives the server its turns, and standard output.
+
+What the first version leaves, for slices 4 and 5 of [M5](roadmap.md#m5-all-roles-in-process-l):
+
+1. **The server finds changes by walking** every replicated instance and comparing every property, for each client, each turn. It moves to change signals.
+2. **A place's `Camera` is replicated** like any instance, and the client then moves its copy. Roblox gives each client a camera of its own.
+3. **Only the root part and the state cross back.** The server's copy of a character has no animation: its other parts stand at rest round the root. `MoveDirection`, `FloorMaterial`, `Jump` and the `Humanoid`'s signals (`Running`, `Jumping`, `StateChanged`) stay on the client.
+4. **A server script cannot move a player's character:** a `CFrame` it writes to a part of one is not told to the owner. Nor does the server check a `Moved` for speed or distance.
+5. **Both sides simulate unanchored parts** that are no character's. The client's copy is put where the server's is whenever the server's moves. The parts of a dead character whose joints broke fall on each side by itself.
+6. **Every client is told of every player's `PlayerGui`, `PlayerScripts` and `Backpack`.** Roblox tells a client only of its own.
+7. **`StarterPlayer`'s settings reach a `Player` on the client only**, where [the starter containers](#the-starter-containers) copy them.
+8. **A reference to an instance that becomes replicated later** stays a reference to none on the client until the property is set again.
+9. **Everything is on the reliable channel,** and a `Join` is believed: the ticket is slice 6.
+10. **No remote events or functions,** and no `Instance` a client makes reaches the server.
 
 ## To verify
 
@@ -1114,6 +1284,13 @@ There is no transport in the player yet. `Roles::connect(&ServerAddress)` stands
 85. How each material looks in other light and from other distances. The tints and patterns were fitted to one mid grey block of each, 4 studs a side, at 14:30 from about 10 studs; a coloured part, night and a far view were not compared.
 86. The corner studs are counted from on the faces other than the top and the front, and which squares of a `Universal` face are bosses. The design counts from the bottom left seen from outside, and puts a hollow in the first square.
 87. Whether a `ForceField` or a `Glass` part casts a shadow, and what `Transparency` does to a `ForceField`. In the design a force field casts none, glass casts one only when its `Transparency` is 0, and `Transparency` fades a force field further.
+88. The curves of animation easing. The design takes `TweenService`'s cubic, elastic (a period of 0.3) and bounce curves, with a pose's `In` as their out and its `Out` as their in, for `Cubic` and `CubicV2` alike, although the reference calls `Cubic` reversed between the editor and play. A `Constant` pose holds whatever its direction, where the reference says the direction picks the keyframe it snaps to. Every pose in the default animations is `Linear`, so none of this could be checked against them.
+89. What a `Pose.Weight` between 0 and 1 does. The design treats any weight above 0 as a full key; Studio saves only 0 and 1 in the default animations.
+90. Whether `KeyframeReached` fires for a named keyframe at time 0 when a track starts. The design fires it only when a track wraps round to it.
+91. Whether an animation authored for one `HipHeight` is changed on a character of another, as `KeyframeSequence.AuthoredHipHeight` suggests. The design plays it as it is.
+92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
+93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
+94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
 
 ## Known gaps
 
@@ -1164,3 +1341,5 @@ These are not built. Each is needed by the milestone named.
 44. **`MouseIcon` takes only the pointers this repo draws**, not an image a place names. A pointer is drawn at its image's size in pixels whatever the display's scale.
 45. **`Workspace:Raycast` is small.** `RaycastParams` and its result are plain tables, so `typeof` says `table`, and only `FilterDescendantsInstances` and `FilterType` are read. It sees what physics holds: parts that do not collide are passed through, `CanQuery` is not read, and a character is its capsule. No `Blockcast`, `Spherecast` or `Shapecast`.
 46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
+47. **Only keyframe animations are read.** A `CurveAnimation` is refused. `NumberPose`s, and so face animation, are left out. `GetMarkerReachedSignal` is missing, so a `KeyframeMarker` is reached but fires nothing. `KeyframeSequenceProvider` and the animation clip provider are missing, so a script cannot build or register an animation; clips come from the host.
+48. **The clip text cannot be written, and has no markers,** so the packager cannot yet turn an animation from Studio into text for the browser client.

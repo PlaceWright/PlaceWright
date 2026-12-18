@@ -1,5 +1,5 @@
 //! The server's side of a player: the `Player` instance, its character, health, death
-//! and respawning.
+//! and respawning. And the little a client does when players reach it by replication.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
@@ -14,10 +14,14 @@
 //! - `health` keeps every `Humanoid`'s `Health` in range, kills at zero and below
 //!   `Workspace.FallenPartsDestroyHeight`, and fires `Died` and `HealthChanged`.
 //!
+//! - [`remote`] is the client's side: the signals of players and characters that
+//!   arrive in a copy of the server's tree.
+//!
 //! The design is in `.claude/docs/core-design.md`, "Players, spawning and respawning".
 
 mod clone;
 mod health;
+pub mod remote;
 mod server;
 mod spawn;
 

@@ -9,9 +9,12 @@
 //! looped true
 //! priority Movement
 //! authored-speed 16
-//! at <seconds> [linear | constant | cubic-in | cubic-out | cubic-in-out]
+//! at <seconds> [<easing>]
 //!   <Part> [rot <x y z>] [pos <x y z>]
 //! ```
+//!
+//! An easing is `linear`, `constant`, or one of `cubic`, `elastic` and `bounce` with
+//! `-in`, `-out` or `-in-out`, named as `TweenService` names them.
 //!
 //! Each `at` starts a keyframe; the lines after it pose joints at that time. A joint
 //! is named by the part it moves, the `Part1` of its `Motor6D`. `rot` is in degrees,
@@ -92,6 +95,60 @@ pub enum Easing {
     CubicOut,
     /// Slow at both ends.
     CubicInOut,
+    /// Winds up past the start, then springs to the end.
+    ElasticIn,
+    /// Springs past the end and settles on it.
+    ElasticOut,
+    /// Elastic at both ends.
+    ElasticInOut,
+    /// Bounces off the start, then goes to the end.
+    BounceIn,
+    /// Bounces on the end until it rests there.
+    BounceOut,
+    /// Bounces at both ends.
+    BounceInOut,
+}
+
+/// The out half of the bounce: four falling arcs, each a quarter the height of the
+/// one before.
+fn bounce_out(t: f64) -> f64 {
+    const N: f64 = 7.5625;
+    const D: f64 = 2.75;
+    if t < 1.0 / D {
+        N * t * t
+    } else if t < 2.0 / D {
+        let t = t - 1.5 / D;
+        N * t * t + 0.75
+    } else if t < 2.5 / D {
+        let t = t - 2.25 / D;
+        N * t * t + 0.9375
+    } else {
+        let t = t - 2.625 / D;
+        N * t * t + 0.984375
+    }
+}
+
+/// The out half of the elastic: a sine that dies away over the span, with a period of
+/// 0.3 of it.
+fn elastic_out(t: f64) -> f64 {
+    if t <= 0.0 || t >= 1.0 {
+        return t.clamp(0.0, 1.0);
+    }
+    let period = 0.3;
+    2f64.powf(-10.0 * t) * ((t - period / 4.0) * std::f64::consts::TAU / period).sin() + 1.0
+}
+
+/// An in curve from an out curve, and an in-out curve from both halves.
+fn reverse(out: fn(f64) -> f64, t: f64) -> f64 {
+    1.0 - out(1.0 - t)
+}
+
+fn in_out(out: fn(f64) -> f64, t: f64) -> f64 {
+    if t < 0.5 {
+        reverse(out, 2.0 * t) / 2.0
+    } else {
+        0.5 + out(2.0 * t - 1.0) / 2.0
+    }
 }
 
 impl Easing {
@@ -102,11 +159,18 @@ impl Easing {
             "cubic-in" => Easing::CubicIn,
             "cubic-out" => Easing::CubicOut,
             "cubic-in-out" => Easing::CubicInOut,
+            "elastic-in" => Easing::ElasticIn,
+            "elastic-out" => Easing::ElasticOut,
+            "elastic-in-out" => Easing::ElasticInOut,
+            "bounce-in" => Easing::BounceIn,
+            "bounce-out" => Easing::BounceOut,
+            "bounce-in-out" => Easing::BounceInOut,
             _ => return None,
         })
     }
 
-    /// How far along the way the pose is when `t` of the time has passed, 0 to 1.
+    /// How far along the way the pose is when `t` of the time has passed, 0 to 1. The
+    /// elastic curves go a little outside 0 to 1.
     pub fn apply(self, t: f64) -> f64 {
         match self {
             Easing::Linear => t,
@@ -120,6 +184,12 @@ impl Easing {
                     1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
                 }
             }
+            Easing::ElasticIn => reverse(elastic_out, t),
+            Easing::ElasticOut => elastic_out(t),
+            Easing::ElasticInOut => in_out(elastic_out, t),
+            Easing::BounceIn => reverse(bounce_out, t),
+            Easing::BounceOut => bounce_out(t),
+            Easing::BounceInOut => in_out(bounce_out, t),
         }
     }
 }
@@ -133,6 +203,18 @@ pub struct Key {
     pub pose: JointPose,
     /// The way from this key to the next.
     pub easing: Easing,
+}
+
+/// A named point in time a track reports when it passes: a named keyframe, or a
+/// marker with a value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    /// Seconds from the start of the clip.
+    pub time: f64,
+    /// Its name.
+    pub name: String,
+    /// The marker's value, or `None` for a named keyframe.
+    pub value: Option<String>,
 }
 
 /// One animation: for each joint it moves, that joint's keys in time order.
@@ -149,6 +231,8 @@ pub struct Clip {
     /// For a clip that carries the body along: the speed in studs per second at which
     /// its feet do not slide when it plays at speed 1.
     pub authored_speed: Option<f64>,
+    /// The points a track reports when it passes them, in time order.
+    pub markers: Vec<Marker>,
     channels: BTreeMap<Rc<str>, Vec<Key>>,
 }
 
@@ -161,6 +245,7 @@ impl Clip {
             looped: false,
             priority: Priority::Core,
             authored_speed: None,
+            markers: Vec::new(),
             channels: BTreeMap::new(),
         }
     }
@@ -241,6 +326,18 @@ impl Clip {
             return error(0, "the last keyframe is after the end of the clip");
         }
         Ok(clip)
+    }
+
+    /// Keys one joint at a time, in time order among its keys. Returns `false`, and
+    /// changes nothing, if the joint already has a key at that time.
+    pub fn add_key(&mut self, part: &str, key: Key) -> bool {
+        let keys = self.channels.entry(part.into()).or_default();
+        let at = keys.partition_point(|k| k.time < key.time);
+        if keys.get(at).is_some_and(|k| k.time == key.time) {
+            return false;
+        }
+        keys.insert(at, key);
+        true
     }
 
     /// The names of the parts whose joints the clip moves, in name order.

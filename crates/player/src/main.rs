@@ -1,7 +1,9 @@
 //! `placewright-player <place>`: open a place in a window.
 //!
-//! Loads the place, starts its scripts, then each frame runs the simulation steps that
-//! are due, reads the parts out of the tree and draws them.
+//! Wires the roles, joins the place through them and connects a client to the game
+//! server the launcher started. Then each frame gives the server its turn, takes
+//! what it sent, runs the client's simulation steps that are due, reads the parts
+//! out of the client's tree and draws them.
 
 mod client;
 mod fly_camera;
@@ -9,10 +11,16 @@ mod input;
 mod pace;
 mod replay;
 mod roles;
+mod server;
+mod simulation;
+#[cfg(test)]
+mod tests;
 
 use std::cell::Cell;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -20,7 +28,7 @@ use placewright_core::Value;
 use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
 use placewright_roles::{JoinRequest, Login};
 use placewright_scene::cursors::ARROW;
-use placewright_script::{InputEvent, MouseBehavior, Outcome, Runtime, User};
+use placewright_script::{InputEvent, MouseBehavior, Outcome, User};
 use placewright_starter::defaults::Wanted;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -32,10 +40,11 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon, CustomCursor};
 use winit::window::{Window, WindowId};
 
+use client::Client;
 use fly_camera::{Control, FlyCamera};
 use pace::Pace;
 use replay::{Action, Replay};
-use roles::{Game, Roles};
+use roles::{Hosted, Roles, ServerSetup};
 
 /// What the window shows until there is a sky to draw.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
@@ -44,12 +53,21 @@ const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 /// middle and looking at it.
 const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
-const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]... [--frames N]
+/// How many times the client asks for the server's answer to its join, and how long
+/// it waits between two.
+const JOIN_TURNS: u32 = 600;
+const JOIN_TURN: std::time::Duration = std::time::Duration::from_millis(5);
+
+const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
+                          [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
-                          [--hidden]
+                          [--hidden] [--save <folder>]
 
   <place>              a place file, .rbxl or .rbxlx
-  --script <file>      run this script once the place's own scripts have started
+  --script <file>      run this script on the client once its scripts have started
+  --server-script <file>
+                       run this script on the game server once the place's own
+                       scripts have started, before the player joins
   --frames N           close by itself after N frames, for automated checks
   --screenshot <file>  write the last frame to this PNG file; needs --frames, or
                        an --input file that closes the window
@@ -58,6 +76,8 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        scripts and look through a free camera instead
   --hidden             do not show the window: for automated checks, which still
                        draw every frame and can take screenshots
+  --save <folder>      keep the game's saved data in this folder instead of the
+                       user's own application data folder
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
   mouse button and move the mouse to turn the camera; the wheel zooms.
@@ -68,32 +88,41 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
 struct Options {
     place: String,
     scripts: Vec<String>,
+    server_scripts: Vec<String>,
     frames: Option<u64>,
     screenshot: Option<String>,
     input: Option<String>,
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// Where the game's saved data goes, if not the user's own folder for it.
+    save: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
     let mut place = None;
     let mut frames = None;
     let mut scripts = Vec::new();
+    let mut server_scripts = Vec::new();
     let mut screenshot = None;
     let mut input = None;
     let mut fly = false;
     let mut hidden = false;
+    let mut save = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--script" => scripts.push(rest.next().ok_or("`--script` needs a file")?.clone()),
+            "--server-script" => {
+                server_scripts.push(rest.next().ok_or("`--server-script` needs a file")?.clone());
+            }
             "--screenshot" => {
                 screenshot = Some(rest.next().ok_or("`--screenshot` needs a file")?.clone());
             }
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
             "--hidden" => hidden = true,
+            "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
                 frames = Some(
@@ -115,11 +144,13 @@ fn parse(args: &[String]) -> Result<Options, String> {
     Ok(Options {
         place: place.ok_or("a place file is needed")?,
         scripts,
+        server_scripts,
         frames,
         screenshot,
         input,
         fly,
         hidden,
+        save,
     })
 }
 
@@ -144,7 +175,9 @@ struct Cursor {
 }
 
 struct Player {
-    runtime: Runtime,
+    client: Client,
+    /// The game servers that run in this thread, which get their turn each frame.
+    hosted: Hosted,
     started: Instant,
     pace: Pace,
     camera: FlyCamera,
@@ -182,11 +215,21 @@ impl Player {
         // camera a script places there trails a moving character by a frame's steps.
         // It is the same cycle as input, render step, picture, simulation: the
         // simulation only falls at the start of the next frame, not the end of this.
+        // Before any of it the server has its turn, and what it sent is taken; after
+        // the steps it is told where the client's simulation put the character.
+        self.hosted.pump(now);
         let steps = self.pace.steps_due(now);
+        let mut talked = self.client.receive();
         for _ in 0..steps {
-            self.runtime.step(Pace::step_length());
+            self.client.runtime.step(Pace::step_length());
         }
-        self.runtime.render_step(passed);
+        talked = talked.and_then(|()| self.client.send());
+        if let Err(error) = talked {
+            self.failure = Some(error);
+            event_loop.exit();
+            return;
+        }
+        self.client.runtime.render_step(passed);
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode();
 
@@ -197,8 +240,8 @@ impl Player {
         let frame = Frame {
             clear: BACKGROUND,
             camera,
-            lighting: placewright_scene::lighting(&self.runtime.model().borrow()),
-            blocks: placewright_scene::blocks(&self.runtime.model().borrow()),
+            lighting: placewright_scene::lighting(&self.client.runtime.model().borrow()),
+            blocks: placewright_scene::blocks(&self.client.runtime.model().borrow()),
             pointer,
         };
         view.renderer.render(&frame);
@@ -232,7 +275,7 @@ impl Player {
     fn replay_due(&mut self) -> (Vec<String>, bool) {
         let mut shots = Vec::new();
         let mut close = false;
-        let time = self.runtime.time();
+        let time = self.client.runtime.time();
         let due = self.replay.as_mut().map(|replay| replay.due(time));
         for action in due.unwrap_or_default() {
             match action {
@@ -241,12 +284,12 @@ impl Player {
                     if !self.locked() {
                         self.pointer = [self.pointer[0] + delta[0], self.pointer[1] + delta[1]];
                     }
-                    self.runtime.push_input(InputEvent::MouseMove {
+                    self.client.runtime.push_input(InputEvent::MouseMove {
                         position: self.pointer,
                         delta,
                     });
                 }
-                Action::Input(event) => self.runtime.push_input(event),
+                Action::Input(event) => self.client.runtime.push_input(event),
                 Action::Screenshot(path) => shots.push(path),
                 Action::Close => close = true,
             }
@@ -260,8 +303,8 @@ impl Player {
     /// only once a script has taken it over by making it `Scriptable`; until then
     /// the picture comes from the free camera.
     fn place_camera(&self) -> Option<placewright_render::Camera> {
-        let view = self.runtime.camera()?;
-        let model = self.runtime.model().borrow();
+        let view = self.client.runtime.camera()?;
+        let model = self.client.runtime.model().borrow();
         if !self.fly {
             return placewright_scene::camera(&model);
         }
@@ -284,9 +327,9 @@ impl Player {
     /// the mouse did in between still arrives as movement of the device.
     fn apply_pointer_mode(&mut self) -> Option<Pointer> {
         let wanted = (
-            self.runtime.mouse_behavior(),
-            self.runtime.mouse_icon_enabled(),
-            self.runtime.mouse_icon(),
+            self.client.runtime.mouse_behavior(),
+            self.client.runtime.mouse_icon_enabled(),
+            self.client.runtime.mouse_icon(),
         );
         let view = self.view.as_ref()?;
         if wanted != self.pointer_mode {
@@ -429,7 +472,8 @@ impl ApplicationHandler for Player {
         match made {
             Ok(view) => {
                 let size = view.window.inner_size();
-                self.runtime
+                self.client
+                    .runtime
                     .set_viewport_size([size.width as f32, size.height as f32]);
                 eprintln!(
                     "placewright-player: drawing with {}",
@@ -454,7 +498,8 @@ impl ApplicationHandler for Player {
                     view.window.request_redraw();
                 }
                 if size.width > 0 && size.height > 0 {
-                    self.runtime
+                    self.client
+                        .runtime
                         .set_viewport_size([size.width as f32, size.height as f32]);
                 }
             }
@@ -465,7 +510,7 @@ impl ApplicationHandler for Player {
                         self.camera.hold(control, event.state.is_pressed());
                     }
                     if let Some(key) = input::key(key) {
-                        self.runtime.push_input(if event.state.is_pressed() {
+                        self.client.runtime.push_input(if event.state.is_pressed() {
                             InputEvent::KeyDown(key)
                         } else {
                             InputEvent::KeyUp(key)
@@ -479,7 +524,7 @@ impl ApplicationHandler for Player {
                     self.camera.hold(Control::Look, pressed);
                 }
                 if let Some(button) = input::button(button) {
-                    self.runtime.push_input(if pressed {
+                    self.client.runtime.push_input(if pressed {
                         InputEvent::MouseButtonDown(button)
                     } else {
                         InputEvent::MouseButtonUp(button)
@@ -493,7 +538,8 @@ impl ApplicationHandler for Player {
                     let position = [position.x as f32, position.y as f32];
                     let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
                     self.pointer = position;
-                    self.runtime
+                    self.client
+                        .runtime
                         .push_input(InputEvent::MouseMove { position, delta });
                 }
             }
@@ -502,14 +548,16 @@ impl ApplicationHandler for Player {
                     MouseScrollDelta::LineDelta(_, lines) => lines,
                     MouseScrollDelta::PixelDelta(pixels) => pixels.y as f32 / 120.0,
                 };
-                self.runtime.push_input(InputEvent::MouseWheel(notches));
+                self.client
+                    .runtime
+                    .push_input(InputEvent::MouseWheel(notches));
             }
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 if !focused {
                     self.camera.release_all();
                 }
-                self.runtime.push_input(if focused {
+                self.client.runtime.push_input(if focused {
                     InputEvent::FocusGained
                 } else {
                     InputEvent::FocusLost
@@ -531,7 +579,7 @@ impl ApplicationHandler for Player {
         if let DeviceEvent::MouseMotion { delta: (x, y) } = event {
             self.camera.mouse_moved(x as f32, y as f32);
             if self.locked() {
-                self.runtime.push_input(InputEvent::MouseMove {
+                self.client.runtime.push_input(InputEvent::MouseMove {
                     position: self.pointer,
                     delta: [x as f32, y as f32],
                 });
@@ -569,10 +617,28 @@ fn run(options: &Options) -> Result<(), String> {
         None => None,
     };
 
+    let mut server_scripts = Vec::new();
+    for path in &options.server_scripts {
+        let source = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read `{path}`: {error}"))?;
+        server_scripts.push((path.clone(), source));
+    }
+
     // The roles are wired here and nowhere else. The game starts the same way in
     // every wiring: log in, ask the coordinator to join, connect to the server.
-    let failed = Rc::new(Cell::new(false));
-    let mut roles = Roles::single_player(&options.place, &failed);
+    let server_failed = Arc::new(AtomicBool::new(false));
+    let save = match &options.save {
+        Some(folder) => PathBuf::from(folder),
+        None => save_folder(&options.place)?,
+    };
+    let mut roles = Roles::single_player(
+        ServerSetup {
+            place: options.place.clone(),
+            scripts: server_scripts,
+            failed: Arc::clone(&server_failed),
+        },
+        &save,
+    )?;
     let user = roles
         .identity
         .login(&Login::Local)
@@ -585,23 +651,47 @@ fn run(options: &Options) -> Result<(), String> {
             user: user.user,
         })
         .map_err(|error| error.to_string())?;
-    let Game { runtime, started } = roles.connect(&answer.address)?;
-    // The one player of the place joins once its own scripts have started.
-    let local_player = runtime
-        .add_local_player(&User {
-            name: user.name,
-            display_name: user.display_name,
-            user_id: user.user.0,
-        })
-        .map_err(|error| format!("the player cannot join: {error}"))?;
-    // The window is a client: the player's own scripts run here. The free camera
-    // takes the place of the default control and camera scripts.
-    let wanted = Wanted {
+    let connection = roles
+        .connector
+        .connect(&answer.address.0)
+        .map_err(|error| format!("cannot connect to the game server: {error}"))?;
+
+    // The window is a client: its tree starts empty and is filled by the server.
+    let failed = Rc::new(Cell::new(false));
+    let started = Instant::now();
+    let mut client = {
+        let failed = Rc::clone(&failed);
+        Client::new(
+            connection,
+            roles::output(move || failed.set(true)),
+            move || started.elapsed().as_secs_f64(),
+        )?
+    };
+    client.join(&User {
+        name: user.name,
+        display_name: user.display_name,
+        user_id: user.user.0,
+    })?;
+    // The server answers with the place and then with which player is the client's.
+    for _ in 0..JOIN_TURNS {
+        roles.hosted.pump(started.elapsed().as_secs_f64());
+        client.receive()?;
+        if client.local_player().is_some() {
+            break;
+        }
+        std::thread::sleep(JOIN_TURN);
+    }
+    if client.local_player().is_none() {
+        return Err("the game server did not let the player in".to_owned());
+    }
+    // The player's own scripts run here. The free camera takes the place of the
+    // default control and camera scripts.
+    client.start_scripts(Wanted {
         control: !options.fly,
         camera: !options.fly,
         animate: true,
-    };
-    client::start(&runtime, local_player, wanted)?;
+    })?;
+    let runtime = &client.runtime;
     for (path, source) in &sources {
         if runtime.run_source(path, source) == Outcome::Failed {
             failed.set(true);
@@ -616,7 +706,8 @@ fn run(options: &Options) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|error| format!("cannot start: {error}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut player = Player {
-        runtime,
+        client,
+        hosted: roles.hosted.clone(),
         started,
         pace: Pace::default(),
         camera,
@@ -640,9 +731,19 @@ fn run(options: &Options) -> Result<(), String> {
         .map_err(|error| format!("the window failed: {error}"))?;
     match player.failure {
         Some(error) => Err(error),
-        None if failed.get() => Err("a script raised an error".to_owned()),
+        None if failed.get() || server_failed.load(Ordering::Relaxed) => {
+            Err("a script raised an error".to_owned())
+        }
         None => Ok(()),
     }
+}
+
+/// Where a place opened from a file saves when no folder is given: the user's own
+/// application data, in `PlaceWright`, in a folder named for the place file.
+fn save_folder(place: &str) -> Result<PathBuf, String> {
+    let name = Path::new(place).file_stem().unwrap_or_default();
+    placewright_store::save_folder(Path::new("PlaceWright").join(name))
+        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }
 
 fn main() -> ExitCode {

@@ -59,6 +59,14 @@ impl JointPose {
         }
     }
 
+    /// The pose a `CFrame` holds, as an animation's pose gives a joint's `Transform`.
+    pub fn from_cframe(frame: &CFrame) -> JointPose {
+        JointPose {
+            rotation: unit(frame.to_quaternion()),
+            translation: frame.position.map(f64::from),
+        }
+    }
+
     /// The pose as a `CFrame`, as `Motor6D.Transform` holds it.
     pub fn to_cframe(&self) -> CFrame {
         CFrame::from_quaternion(self.translation.map(|n| n as f32), self.rotation)

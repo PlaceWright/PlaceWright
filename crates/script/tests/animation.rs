@@ -388,3 +388,31 @@ fn the_host_can_add_a_clip_under_its_own_name() {
     world.assert_no_errors();
     assert_eq!(world.prints(), ["1 true"]);
 }
+
+#[test]
+fn an_asset_id_finds_its_clip_however_it_is_written_and_named_keyframes_are_reached() {
+    let world = World::new();
+    let mut clip = placewright_rig::Clip::parse(
+        "placewright-animation 1\nname wave\nlength 1\nlooped true\nat 0\n  Head rot 0 0 0\nat 1\n  Head rot 0 30 0\n",
+    )
+    .unwrap();
+    clip.markers.push(placewright_rig::Marker {
+        time: 0.5,
+        name: "Halfway".to_owned(),
+        value: None,
+    });
+    world.runtime.add_animation("rbxassetid://123", clip);
+    world.run(
+        r#"
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "http://www.roblox.com/asset/?id=123"
+        local track = animator:LoadAnimation(animation)
+        track.KeyframeReached:Connect(function(name) print("reached", name) end)
+        track:Play(0)
+        print(track.Length)
+    "#,
+    );
+    world.steps(40);
+    world.assert_no_errors();
+    assert_eq!(world.prints(), ["1", "reached Halfway"]);
+}
