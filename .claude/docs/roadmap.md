@@ -111,6 +111,7 @@ Slices. The game must still play after each one.
 7. **Data store and identity.** SQLite behind the data store interface, a fixed local user behind the identity interface, and the game id in every key, registry entry and ticket. **Check:** a value written under one game id cannot be read under another, and survives a restart.
 8. **Tier check guard.** A test that fails the build if code outside startup asks which tier it is in. **Check:** the exit test below.
 - **Exit test:** the single-player exe plays exactly as in M4, but the client joined through the coordinator with a ticket, and everything the client shows arrived through serialised replication. A test fails if any code outside startup checks the tier.
+- **Progress:** slices 1 and 2 are built: the role interfaces, with the player starting through them, and the loopback transport.
 
 ### M6: Split client and server (L)
 

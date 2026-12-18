@@ -1,0 +1,39 @@
+//! The roles a game is run by, as interfaces: coordinator, launcher, data store and
+//! identity, each with an implementation that lives in the caller's own process.
+//!
+//! A tier is a wiring of these roles, made once at startup. Code that needs a role
+//! takes the interface and never asks which implementation is behind it.
+//!
+//! This crate is client-safe: it must build for WebAssembly and must not use files,
+//! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that. An
+//! implementation that needs any of those lives in a crate that is not client-safe.
+//!
+//! - [`Coordinator`] answers a join by picking a server with room or having a
+//!   launcher start one, and keeps the registry of running servers.
+//! - [`Launcher`] manages the game servers on its own machine: it starts and stops
+//!   them, keeps track of each one and reports the ones that have exited.
+//! - [`DataStore`] keeps what must outlive a game server, under keys that carry the
+//!   game id.
+//! - [`Identity`] turns a login into a stable user id.
+//!
+//! The interfaces are synchronous and single-threaded, like the rest of the engine:
+//! no method waits on anything, and none needs `Send`.
+//!
+//! The design is in `.claude/docs/core-design.md`, "The roles".
+
+mod coordinator;
+mod data;
+mod identity;
+mod ids;
+mod launcher;
+
+pub use coordinator::{
+    Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, ServerRecord, Ticket,
+};
+pub use data::{Change, DataError, DataKey, DataStore, Entry, MemoryDataStore, Version};
+pub use identity::{Identity, LocalIdentity, Login, LoginError, UserRecord};
+pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
+pub use launcher::{
+    Exit, InProcessLauncher, LaunchError, Launcher, RunningServer, ServerReport, ServerSpec,
+    ServerState, ServerStatus,
+};

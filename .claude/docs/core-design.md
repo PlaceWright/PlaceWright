@@ -22,8 +22,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 16. [Input and the camera](#input-and-the-camera)
 17. [Client scripts and the defaults](#client-scripts-and-the-defaults)
 18. [The transport](#the-transport)
-19. [To verify](#to-verify)
-20. [Known gaps](#known-gaps)
+19. [The roles](#the-roles)
+20. [To verify](#to-verify)
+21. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -41,8 +42,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
 | `placewright-transport` | `crc32fast` only | Yes |
+| `placewright-roles` | Nothing | Yes |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, roles, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -325,7 +327,7 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden]` opens the place in a window. To start, it loads the place, starts its scripts, has [the player join](#joining), and [starts the client](#starting-a-client); then it runs the `--script` files.
+`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server, and connects to that server. Then it has [the player join](#joining) and [starts the client](#starting-a-client), and runs the `--script` files.
 
 Each frame it reads the real clock, runs the scheduler steps that are due with the simulation inside each, delivers the window's input and runs the render step, reads the blocks from the tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
@@ -640,7 +642,7 @@ Animation comes before the simulation as on Roblox, whose documentation has a sc
 
 `placewright-players` is the server's side of a player: it makes and destroys instances and decides where a character stands. It knows nothing of input, the camera, drawing or how a character moves, which are the client's; see [character ownership](project-overview.md#character-ownership). Its time is the seconds it is stepped with, and its random numbers come from the host.
 
-The script runtime holds one `Server` and steps it. A host needs one call: `Runtime::add_local_player(&User)`, after `start_scripts` and before any client script runs. Both the command and the player make it, with `User::default()`: the name and display name `Player` and the `UserId` 1. `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
+The script runtime holds one `Server` and steps it. A host needs one call: `Runtime::add_local_player(&User)`, after `start_scripts` and before any client script runs. The command makes it with `User::default()`: the name and display name `Player` and the `UserId` 1. The player makes it with the user its [identity role](#identity) gave, which is the same one. `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
 
 ### Joining
 
@@ -924,6 +926,104 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 ### The loopback
 
 `LoopbackNetwork` is one in-process network of named listeners: `listen(name)`, `connector()`, `connect(name)`. Every message crosses as a copy of its encoded bytes, so the two ends share no Rust value and a replication bug shows in single player. A connection opens at once, loses nothing and keeps order on both channels, and refuses a datagram over 1200 bytes. Dropping a listener frees its name and closes the connections it has not accepted.
+## The roles
+
+`placewright-roles` holds four of the [roles](project-overview.md#roles) as traits, the plain data they exchange, and an implementation of each that lives in the caller's process. The transport is its own crate. A tier is a wiring of the roles made once at startup; code after startup holds a `dyn` role and cannot tell which implementation it has.
+
+The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
+
+**Proposed:** the traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces free of an async runtime, which is not chosen.
+
+### Ids
+
+| Type | Holds | Is |
+|---|---|---|
+| `GameId` | `u64` | One game: its places and their shared data. Every data key, registry entry and join carries it |
+| `PlaceId` | `u64` | One place of a game |
+| `UserId` | `i64` | `Player.UserId` |
+| `ServerId` | `u64` | One running game server. The coordinator gives them out and never gives one twice |
+| `ServerAddress` | `String` | Where a client reaches a game server. Only the launcher that made it and the transport that connects to it read it |
+
+**Proposed:** game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there.
+
+### Coordinator
+
+```rust
+trait Coordinator {
+    fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError>;
+    fn leave(&mut self, game: GameId, server: ServerId, user: UserId);
+    fn servers(&self, game: GameId) -> Vec<ServerRecord>;
+    fn poll(&mut self);
+}
+```
+
+- A `JoinRequest` is a game, a place and a user. A `JoinAnswer` is the server's id, its address and a `Ticket`.
+- `Ticket` is a placeholder that holds no meaningful bytes: nothing signs it and no server checks it.
+- `join` answers, in order: the server of that place the user already has a seat in; the first server of that place with room, where the user gets a seat; a new server, started by a launcher. It fails with `UnknownPlace`, `NoLauncher` or `Launch`.
+- `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players. **Proposed**, following Roblox, which closes a server once it is empty.
+- `servers` lists one game's `ServerRecord`s: game, place, server, address, the users seated, the most it takes, and `closing`.
+- `poll` takes the launchers' reports and forgets the servers that have exited. `join` polls first, so a server that has exited is never given out.
+
+`InProcessCoordinator` holds its launchers directly. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
+
+### Launcher
+
+```rust
+trait Launcher {
+    fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError>;
+    fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
+    fn servers(&self) -> Vec<ServerStatus>;
+    fn poll(&mut self) -> Vec<ServerReport>;
+}
+```
+
+- A `ServerSpec` is the game, the place and the id the coordinator has given the new server.
+- `servers` lists every server the launcher runs, as a `ServerStatus`: game, place, server, address and a state, `Running` or `Stopping`.
+- `stop` asks a server to stop. It stays listed as `Stopping` until it is seen to have exited.
+- `poll` looks at every server, forgets the ones that have exited and returns a `ServerReport` of each: game, server, and `Stopped` (it was asked to), `Finished` (it ended by itself) or `Failed` with the error. Each exit is reported once.
+
+**Proposed:** the launcher reports exits when the coordinator polls it; it holds nothing of the coordinator's. A server that has stopped answering is not told apart from a running one yet.
+
+`InProcessLauncher::new(start)` starts a server by calling `start` with the spec. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
+
+### Data store
+
+```rust
+trait DataStore {
+    fn get(&self, key: &DataKey) -> Result<Option<Entry>, DataError>;
+    fn set(&mut self, key: &DataKey, value: Vec<u8>) -> Result<Version, DataError>;
+    fn remove(&mut self, key: &DataKey) -> Result<Option<Entry>, DataError>;
+    fn write_if(&mut self, key: &DataKey, expected: Option<Version>, value: Option<Vec<u8>>)
+        -> Result<Option<Version>, DataError>;
+    fn update(&mut self, key: &DataKey, change: &mut Change<'_>) -> Result<Option<Entry>, DataError>;
+}
+```
+
+- A `DataKey` is the game id, the store's name, its scope and the key: the last three are the arguments of `GetDataStore` and `GetAsync`.
+- A value is bytes the store does not read. An `Entry` is a value and its `Version`.
+- Every write gives a key a version it has never had, even after the key was removed, so a stale version never matches.
+- `write_if` writes, or removes when the value is `None`, only if the key is still at the `expected` version; `None` expects it absent. The check and the write are one step. Otherwise it fails with `Conflict`, holding what is there.
+- `update` is what `UpdateAsync` needs, and is written once over `get` and `write_if`: read, have `change` make the new value, write if nobody wrote in between, and start again if somebody did. `change` returning `None` writes nothing.
+
+`MemoryDataStore` keeps the entries in a map and is gone when it is dropped.
+
+### Identity
+
+```rust
+trait Identity {
+    fn login(&mut self, login: &Login) -> Result<UserRecord, LoginError>;
+}
+```
+
+A `Login` is what a user shows; the one kind is `Local`, whoever is at the machine. A `UserRecord` is the user id, `Name` and `DisplayName`. A user id is not within a game: it is the same user in every game. `LocalIdentity` answers every local login with one fixed user, by default `Player` with the id 1.
+
+### The player's wiring
+
+The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `MemoryDataStore`, a `LocalIdentity`, an `InProcessLauncher` and an `InProcessCoordinator` that knows the one place, with room for one player.
+
+The launcher's game server is the place loaded into a runtime in the same thread: starting one reads the place file, sets the clock, the script timeout, the physics and the ray cast, and starts the scripts. The server is handed the data store, which nothing reads yet.
+
+There is no transport in the player yet. `Roles::connect(&ServerAddress)` stands where a connection will be: it hands the client the server's own runtime, once. After it, startup is as it was: the player joins the runtime as the user identity gave, and the client starts.
 
 ## To verify
 

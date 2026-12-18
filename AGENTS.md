@@ -2,7 +2,7 @@
 
 PlaceWright turns a Roblox game into a standalone game the developer owns and hosts: place files and assets go in, a single-player exe or a client exe plus self-hosted server files come out.
 
-**Status: M3, the headless core, is built; M4 is under way: slices 1 to 9 are built; the feel pass and the exit test remain.** The real code is the Cargo workspace in `crates/`; `spikes/` is throwaway. Work one roadmap slice at a time and do not start a later milestone until the owner asks. Run `bash scripts/check.sh` before calling a slice done.
+**Status: M3, the headless core, is built; M4 is under way: slices 1 to 9 are built; the feel pass and the exit test remain. M5 is under way: slices 1 and 2 are built.** The real code is the Cargo workspace in `crates/`; `spikes/` is throwaway. Work one roadmap slice at a time and do not start a later milestone until the owner asks. Run `bash scripts/check.sh` before calling a slice done.
 
 ## Read what the task needs
 

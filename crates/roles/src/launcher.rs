@@ -1,0 +1,371 @@
+//! The launcher: the game servers of one machine.
+
+use std::fmt;
+
+use crate::{GameId, PlaceId, ServerAddress, ServerId};
+
+/// The server a coordinator asks a launcher for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerSpec {
+    pub game: GameId,
+    pub place: PlaceId,
+    /// The id the coordinator has given the new server.
+    pub server: ServerId,
+}
+
+/// How a server a launcher runs is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ServerState {
+    Running,
+    /// Asked to stop, and not yet seen to have exited.
+    Stopping,
+}
+
+/// One server a launcher runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerStatus {
+    pub game: GameId,
+    pub place: PlaceId,
+    pub server: ServerId,
+    pub address: ServerAddress,
+    pub state: ServerState,
+}
+
+/// Why a server is no longer running.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Exit {
+    /// The launcher was asked to stop it.
+    Stopped,
+    /// It ended by itself, cleanly.
+    Finished,
+    /// It ended by itself with an error.
+    Failed(String),
+}
+
+/// What a launcher tells the coordinator of a server that has exited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerReport {
+    pub game: GameId,
+    pub server: ServerId,
+    pub exit: Exit,
+}
+
+/// A launcher could not do what it was asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LaunchError {
+    /// The launcher runs no such server.
+    UnknownServer,
+    /// It already runs a server with this id.
+    AlreadyRunning,
+    /// The server could not be started.
+    Failed(String),
+}
+
+impl fmt::Display for LaunchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LaunchError::UnknownServer => f.write_str("the launcher runs no such server"),
+            LaunchError::AlreadyRunning => f.write_str("the launcher already runs that server"),
+            LaunchError::Failed(why) => write!(f, "the server could not be started: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for LaunchError {}
+
+/// Manages the game servers on its own machine.
+pub trait Launcher {
+    /// Starts a server and keeps track of it. Returns where clients reach it.
+    fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError>;
+
+    /// Asks a server to stop. It stays listed, as [`ServerState::Stopping`], until
+    /// [`poll`](Launcher::poll) sees that it has exited.
+    fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
+
+    /// Every server this launcher runs, in the order they were started.
+    fn servers(&self) -> Vec<ServerStatus>;
+
+    /// Looks at every server it runs, forgets the ones that have exited and returns
+    /// a report of each for the coordinator. Each exit is reported once.
+    fn poll(&mut self) -> Vec<ServerReport>;
+}
+
+/// A game server as the in-process launcher holds it. Whoever wires the roles
+/// together says what a server is: a game in the same thread, a thread, a child
+/// process.
+pub trait RunningServer {
+    /// Where clients reach it.
+    fn address(&self) -> ServerAddress;
+
+    /// Asks it to stop. It need not have stopped when this returns.
+    fn stop(&mut self);
+
+    /// `None` while it runs; once it has exited, whether it ended cleanly or with
+    /// what error.
+    fn exited(&mut self) -> Option<Result<(), String>>;
+}
+
+struct Tracked {
+    status: ServerStatus,
+    server: Box<dyn RunningServer>,
+}
+
+type Start = dyn FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, String>;
+
+/// A launcher that lives in the caller's process and starts servers by calling the
+/// function it was made with.
+pub struct InProcessLauncher {
+    start: Box<Start>,
+    servers: Vec<Tracked>,
+}
+
+impl InProcessLauncher {
+    pub fn new(
+        start: impl FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, String> + 'static,
+    ) -> Self {
+        InProcessLauncher {
+            start: Box::new(start),
+            servers: Vec::new(),
+        }
+    }
+
+    fn find(&mut self, game: GameId, server: ServerId) -> Option<&mut Tracked> {
+        self.servers
+            .iter_mut()
+            .find(|tracked| tracked.status.game == game && tracked.status.server == server)
+    }
+}
+
+impl Launcher for InProcessLauncher {
+    fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError> {
+        if self.find(spec.game, spec.server).is_some() {
+            return Err(LaunchError::AlreadyRunning);
+        }
+        let server = (self.start)(spec).map_err(LaunchError::Failed)?;
+        let address = server.address();
+        self.servers.push(Tracked {
+            status: ServerStatus {
+                game: spec.game,
+                place: spec.place,
+                server: spec.server,
+                address: address.clone(),
+                state: ServerState::Running,
+            },
+            server,
+        });
+        Ok(address)
+    }
+
+    fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError> {
+        let tracked = self.find(game, server).ok_or(LaunchError::UnknownServer)?;
+        if tracked.status.state != ServerState::Stopping {
+            tracked.status.state = ServerState::Stopping;
+            tracked.server.stop();
+        }
+        Ok(())
+    }
+
+    fn servers(&self) -> Vec<ServerStatus> {
+        self.servers
+            .iter()
+            .map(|tracked| tracked.status.clone())
+            .collect()
+    }
+
+    fn poll(&mut self) -> Vec<ServerReport> {
+        let mut reports = Vec::new();
+        self.servers.retain_mut(|tracked| {
+            let Some(end) = tracked.server.exited() else {
+                return true;
+            };
+            let exit = match end {
+                Err(error) => Exit::Failed(error),
+                Ok(()) if tracked.status.state == ServerState::Stopping => Exit::Stopped,
+                Ok(()) => Exit::Finished,
+            };
+            reports.push(ServerReport {
+                game: tracked.status.game,
+                server: tracked.status.server,
+                exit,
+            });
+            false
+        });
+        reports
+    }
+}
+
+/// A server for tests that runs nothing: it exits when it is stopped or when the
+/// test ends it through the handle.
+#[cfg(test)]
+pub(crate) mod fake {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    /// The test's hold on every server a launcher from [`launcher`] has started.
+    #[derive(Clone, Default)]
+    pub struct Started(Rc<RefCell<Vec<(ServerSpec, End)>>>);
+
+    /// How a server has ended, once it has.
+    type End = Rc<RefCell<Option<Result<(), String>>>>;
+
+    impl Started {
+        pub fn specs(&self) -> Vec<ServerSpec> {
+            self.0
+                .borrow()
+                .iter()
+                .map(|(spec, _)| spec.clone())
+                .collect()
+        }
+
+        /// Makes a server exit by itself.
+        pub fn end(&self, server: ServerId, how: Result<(), String>) {
+            let started = self.0.borrow();
+            let (_, end) = started
+                .iter()
+                .find(|(spec, _)| spec.server == server)
+                .expect("the server was started");
+            *end.borrow_mut() = Some(how);
+        }
+    }
+
+    struct Fake {
+        address: ServerAddress,
+        end: End,
+    }
+
+    impl RunningServer for Fake {
+        fn address(&self) -> ServerAddress {
+            self.address.clone()
+        }
+        fn stop(&mut self) {
+            self.end.borrow_mut().get_or_insert(Ok(()));
+        }
+        fn exited(&mut self) -> Option<Result<(), String>> {
+            self.end.borrow().clone()
+        }
+    }
+
+    pub fn launcher() -> (InProcessLauncher, Started) {
+        let started = Started::default();
+        let seen = started.clone();
+        let launcher = InProcessLauncher::new(move |spec| {
+            let end = End::default();
+            seen.0.borrow_mut().push((spec.clone(), Rc::clone(&end)));
+            Ok(Box::new(Fake {
+                address: ServerAddress(format!("fake:{}", spec.server)),
+                end,
+            }))
+        });
+        (launcher, started)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GAME: GameId = GameId(7);
+
+    fn spec(server: u64) -> ServerSpec {
+        ServerSpec {
+            game: GAME,
+            place: PlaceId(1),
+            server: ServerId(server),
+        }
+    }
+
+    #[test]
+    fn a_started_server_is_tracked() {
+        let (mut launcher, started) = fake::launcher();
+        assert!(launcher.servers().is_empty());
+        let address = launcher.start(&spec(1)).unwrap();
+        launcher.start(&spec(2)).unwrap();
+        assert_eq!(started.specs(), [spec(1), spec(2)]);
+        let servers = launcher.servers();
+        assert_eq!(servers.len(), 2);
+        assert_eq!(
+            servers[0],
+            ServerStatus {
+                game: GAME,
+                place: PlaceId(1),
+                server: ServerId(1),
+                address,
+                state: ServerState::Running,
+            }
+        );
+        assert!(launcher.poll().is_empty());
+        assert_eq!(launcher.start(&spec(1)), Err(LaunchError::AlreadyRunning));
+    }
+
+    #[test]
+    fn a_server_that_exits_by_itself_is_reported_once() {
+        let (mut launcher, started) = fake::launcher();
+        launcher.start(&spec(1)).unwrap();
+        launcher.start(&spec(2)).unwrap();
+        launcher.start(&spec(3)).unwrap();
+        started.end(ServerId(1), Ok(()));
+        started.end(ServerId(3), Err("it fell over".to_owned()));
+        let report = |server, exit| ServerReport {
+            game: GAME,
+            server: ServerId(server),
+            exit,
+        };
+        assert_eq!(
+            launcher.poll(),
+            [
+                report(1, Exit::Finished),
+                report(3, Exit::Failed("it fell over".to_owned()))
+            ]
+        );
+        assert!(launcher.poll().is_empty());
+        let left: Vec<_> = launcher.servers().iter().map(|s| s.server).collect();
+        assert_eq!(left, [ServerId(2)]);
+    }
+
+    #[test]
+    fn a_stopped_server_is_listed_as_stopping_until_it_has_exited() {
+        let (mut launcher, _started) = fake::launcher();
+        launcher.start(&spec(1)).unwrap();
+        launcher.stop(GAME, ServerId(1)).unwrap();
+        assert_eq!(launcher.servers()[0].state, ServerState::Stopping);
+        assert_eq!(
+            launcher.poll(),
+            [ServerReport {
+                game: GAME,
+                server: ServerId(1),
+                exit: Exit::Stopped
+            }]
+        );
+        assert!(launcher.servers().is_empty());
+        assert_eq!(
+            launcher.stop(GAME, ServerId(1)),
+            Err(LaunchError::UnknownServer)
+        );
+    }
+
+    #[test]
+    fn a_server_is_found_only_under_its_own_game() {
+        let (mut launcher, _started) = fake::launcher();
+        launcher.start(&spec(1)).unwrap();
+        assert_eq!(
+            launcher.stop(GameId(8), ServerId(1)),
+            Err(LaunchError::UnknownServer)
+        );
+        assert_eq!(launcher.servers()[0].state, ServerState::Running);
+    }
+
+    #[test]
+    fn a_server_that_cannot_start_is_not_tracked() {
+        let mut launcher = InProcessLauncher::new(|_| Err("no place".to_owned()));
+        assert_eq!(
+            launcher.start(&spec(1)),
+            Err(LaunchError::Failed("no place".to_owned()))
+        );
+        assert!(launcher.servers().is_empty());
+    }
+}
