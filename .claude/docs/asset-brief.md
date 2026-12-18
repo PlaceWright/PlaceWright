@@ -2,7 +2,7 @@
 
 Status: **Proposed.** Nothing here is settled until it is confirmed.
 
-This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig and three animations. The owner makes them. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
+This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig and four animations. The owner makes them. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
 
 ## Section map
 
@@ -73,7 +73,7 @@ The public documentation gives no sizes or formats for any of these images. The 
 |---|---|
 | Used by | `Sky`: one side image for back, front, left and right; one for up; one for down |
 | Applied | As the six faces of a cube around the camera. Each face spans 90 degrees |
-| Size | 1024 x 1024 each. Smooth gradients need no more; a face fills more than a screen at field of view 70 |
+| Size | 1024 x 1024 each to start. Painted clouds may want 2048; a face fills more than a screen at field of view 70 |
 | Channels | RGB, no alpha |
 
 - Each image must be seamless with its neighbours when folded into a cube ([skybox guide][skybox]).
@@ -172,23 +172,24 @@ Recommended build, so the rig fits the scale that 16 and 7.2 were chosen for:
 
 ## Animations
 
-The public editor defaults to 30 frames per second ([Animation Editor][editor]); use it. All three are authored on the default rig and move only the 15 joints. None moves `HumanoidRootPart`: the character controller moves the character, the animation only poses it.
+The public editor defaults to 30 frames per second ([Animation Editor][editor]); use it. All four are authored on the default rig and move only the 15 joints. None moves `HumanoidRootPart`: the character controller moves the character, the animation only poses it.
 
 | Animation | Loops | Suggested length | Must do |
 |---|---|---|---|
 | Idle | Yes | 2 to 4 seconds | A standing pose with slight movement (breathing, weight shift). Feet do not move |
 | Walk | Yes | 0.5 seconds (15 frames) for one full cycle of two steps | Carry the body at 16 studs per second with no foot slide |
 | Jump | No | 0.3 to 0.5 seconds, then hold the last pose | Leave the ground at once and reach an airborne pose |
+| Fall | Yes | 0.5 to 1 second | An airborne pose with slight movement, for a fall that can last several seconds |
 
 - **Looping.** The last frame equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player is assumed to behave the same.
 - **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of T seconds covers 16 x T studs: 8 studs at 0.5 seconds, so 4 studs per step. That is longer than a 5-stud character's legs can reach, so the cycle needs a moment with both feet off the ground. At this scale the "walk" is a run.
 - **Record the authored speed.** The owner notes the speed the cycle was built for. The default animation script plays the walk at `actual speed / authored speed`, so other walk speeds do not slide either.
 - **Jump timing.** With gravity 196.2 and jump height 7.2, take-off speed is about 53 studs per second, the top is reached after 0.27 seconds and the character lands after 0.54 seconds on flat ground. There is no room for a crouch before take-off: the jump starts on the key press.
-- **The jump's last pose is also the falling pose.** Version 1 has no fall animation, and falling off the edge lasts several seconds, so the held pose must look right for a long fall.
-- **Priority.** A jump overrides idle and walk; walk overrides idle. Roblox does this with animation priorities ([Animation Editor][editor]).
-- The default animation script picks idle when speed is zero, walk when moving on the ground, and jump when airborne. It blends between them over a short time, so each animation's first pose should be near neutral.
+- **The jump hands over to the fall.** The jump's last pose should be close to the fall's first, so the blend is small. Walking off an edge goes straight to the fall.
+- **Priority.** Jump and fall override idle and walk; walk overrides idle. Roblox does this with animation priorities ([Animation Editor][editor]).
+- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time, so each animation's first pose should be near neutral.
 
-Roblox's own defaults also include run, fall, climb and swim, and two idle variants ([using animations][using]). Version 1 has only the three above.
+Roblox's own defaults also include run, fall, climb and swim, and two idle variants ([using animations][using]). Version 1 has only the four above.
 
 ## Delivery formats
 
@@ -226,12 +227,12 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 
 1. **Does this brief stand as the asset scope?** Recommendation: yes, after the points below.
 2. **Settled: the rig is 15 rigid parts**, one mesh per body part, joined at the standard joints. No skinning in version 1.
-3. **How are the sun and moon blended?** The public documentation does not say. Recommendation: additive, from RGB images on black. Glow then needs no alpha, and the choice is ours because the renderer is ours.
+3. **Settled: the sun and moon are additive.** Colour images on black, added to the sky. No transparency channel.
 4. **What HipHeight and root part size does Roblox's own default character use?** Not in the documentation read. Recommendation: do not chase it. Derive HipHeight from our rig. If the feel pass (M4 slice 10) needs the number, read the two properties from a running character in Studio as observed behaviour, and copy nothing else.
 5. **Which way does the rig face in the export?** Recommendation: record it in the provenance note and let the importer settle it. Any consistent choice works.
-6. **Should the sky have clouds?** Recommendation: no for version 1. A plain gradient meets criterion 2, tiles trivially and cannot resemble anyone's cloud artwork.
-7. **Is a separate fall animation wanted?** Roblox has one. Recommendation: no for version 1; the scope lists walk, jump and idle, and the jump's held pose covers it.
-8. **Where do the assets and their source files live in the repo?** Recommendation: an `assets/` folder for exports and `assets/source/` for source files and provenance notes, decided when M3 scaffolds the workspace.
+6. **Settled: the sky has painted clouds.** They are the owner's own artwork. The side image must still tile horizontally, since one image is used for all four sides, and meet the top image without a seam. Clouds must not be copied or traced from any existing sky.
+7. **Settled: there is a fall animation**, a fourth animation beside walk, jump and idle. It loops while the character is in the air and not rising.
+8. **Settled: assets live in the repo.** Exports go in `assets/`; source files and a provenance note per asset go in `assets/source/`. The repo is public, so everything there is published.
 9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states, and keep the names in one table in code so a change is cheap.
 
 [decal]: https://create.roblox.com/docs/reference/engine/classes/Decal

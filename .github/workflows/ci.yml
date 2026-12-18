@@ -18,7 +18,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # rust-toolchain.toml selects the version, components and the wasm target.
       - run: rustup show active-toolchain || rustup toolchain install
       # The browser build of Luau needs the WASI SDK. Linux only: it is the same code,

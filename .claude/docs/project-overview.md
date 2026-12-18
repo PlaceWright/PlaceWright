@@ -87,7 +87,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 
 - Place loading, parts, one texture, a sky, sun lighting with shadows
 - Physics for a character on a flat surface
-- The default rig with walk, jump and idle animation, made by the owner
+- The default rig with walk, jump, fall and idle animation, made by the owner
 - Keyboard and mouse input, and a follow camera
 - Replication of characters between players
 - Coordinator, launcher, ticketed join, guest login

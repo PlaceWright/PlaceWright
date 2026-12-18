@@ -17,9 +17,12 @@ else
     WASM_CRATES=(-p placewright-core -p placewright-classdata)
 fi
 
+# Luau's wasm compiler flags must not reach the native build.
+wasm() { LUAU_CXXFLAGS="${WASM_LUAU_CXXFLAGS:-}" "$@"; }
+
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
+wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
 cargo build --workspace
-cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
+wasm cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
 cargo test --workspace

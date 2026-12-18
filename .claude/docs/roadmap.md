@@ -90,7 +90,7 @@ The largest milestone. Slices:
 5. **Character controller.** The Humanoid's movement in the engine: walk towards a direction, jump, stay upright. **Check:** a test script sets a move direction and a jump, and the capsule walks and jumps.
 6. **Input and camera API.** The script APIs for keyboard, mouse and the camera that the default scripts need. **Check:** a test script prints key and mouse events and moves the camera.
 7. **Default control and camera scripts.** Written in Luau against our own API. **Check:** the capsule is driven with the keyboard, and the mouse turns a follow camera.
-8. **Rig and animation.** The original default rig, joints, animation playback, and the default animation script choosing walk, jump or idle. **Check:** the rig replaces the capsule and animates to match its movement.
+8. **Rig and animation.** The original default rig, joints, animation playback, and the default animation script choosing walk, jump, fall or idle. **Check:** the rig replaces the capsule and animates to match its movement.
 9. **Spawn and respawn.** Spawn at the spawn location; falling below the kill height or dying respawns. **Check:** criterion 4.
 10. **Feel pass.** Tune walk speed, jump height, camera distance and smoothing. **Check:** the exit test below, and the owner finds it pleasant to play.
 
@@ -173,7 +173,7 @@ All six criteria pass from packager output, not from development builds, on a cl
 
 | Track | What | Needed by |
 |---|---|---|
-| **Original assets** | Baseplate texture, spawn decal, sky, the default rig, and walk, jump and idle animations. All original work, none derived from Roblox assets | Grid texture and spawn decal by M4 slice 2; sky, sun and moon by M4 slice 3; rig and animations by M4 slice 8. See the [asset brief](asset-brief.md) |
+| **Original assets** | Baseplate texture, spawn decal, sky, the default rig, and walk, jump, fall and idle animations. All original work, none derived from Roblox assets | Grid texture and spawn decal by M4 slice 2; sky, sun and moon by M4 slice 3; rig and animations by M4 slice 8. See the [asset brief](asset-brief.md) |
 | **Testing** | Headless tests from M3; the Baseplate as a permanent regression test; a loopback test that runs client and server in one process from M5; a browser test from M7 | Starts at M3 |
 | **Legal and name** | Name checks, choosing the lawyer, the review | See [gates](#gates) |
 | **Clean-room record** | A short note per subsystem of which public sources it was built from | Starts at M3 |

@@ -227,7 +227,7 @@ The file is a static scene. Everything that makes it playable is added by Roblox
 | The Humanoid: walking, jumping, health, states | The character controller in the engine, with the StarterPlayer values above |
 | Control scripts (the default player module, because CreateDefaultPlayerModule is true) | Our default control script in Luau: keyboard and mouse only |
 | Camera scripts (same module): follow camera, zoom, occlusion, mouse lock | Our default camera script in Luau: follow, zoom between 0.5 and 128, turn with the mouse |
-| The Animate script and the default animations | Our default animation script in Luau with original walk, jump and idle animations |
+| The Animate script and the default animations | Our default animation script in Luau with original walk, jump, fall and idle animations |
 | Spawning at the SpawnLocation; respawn after 3 seconds; death below Y = -500 | Server-side spawn and respawn logic in the engine |
 | The Health script (slow regeneration) | None: nothing on the Baseplate causes damage |
 | Character sounds (footsteps, jump, landing) | None |
@@ -268,11 +268,11 @@ Player, Model (the character), Humanoid, the rig's parts and joints, the animati
 
 ### Asset track
 
-Seven original images: grid texture, spawn decal, sky side, sky top, sky bottom, sun, moon. Plus the default rig and the walk, jump and idle animations.
+Seven original images: grid texture, spawn decal, sky side, sky top, sky bottom, sun, moon. Plus the default rig and the walk, jump, fall and idle animations.
 
 ## Settled points
 
 1. **The stray PluginToolbar stays in the file.** The loader skips `PluginToolbar` instances, as it must for any developer's file saved with plugins installed.
 2. **Streaming is read, not acted on.** Version 1 loads `StreamingEnabled` and its settings and replicates the whole place to every client.
 3. **Lighting.** Sky, sun, shadows and ambient light are required. Atmosphere, bloom and sun rays are best effort.
-4. **The owner makes the rig and its walk, jump and idle animations.**
+4. **The owner makes the rig and its walk, jump, fall and idle animations.**

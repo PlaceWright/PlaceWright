@@ -42,3 +42,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - The owner chose to push to the public GitHub repo ahead of the legal review, replacing the rule that the repo stays private until then. The first commit was already public.
 - `core-design.md` signed off.
 - The default rig is 15 rigid parts, not a skinned mesh.
+- Asset decisions: painted clouds in the sky, sun and moon additive on black, a fourth animation (fall), assets and their sources kept in `assets/` in the repo.
