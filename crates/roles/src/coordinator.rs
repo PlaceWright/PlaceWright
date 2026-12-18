@@ -550,7 +550,7 @@ mod tests {
         };
         assert_eq!(coordinator.join(&request), Err(JoinError::NoLauncher));
         coordinator.add_launcher(Box::new(crate::InProcessLauncher::new(|_| {
-            Err("no place".to_owned())
+            Err("no place".to_owned().into())
         })));
         assert_eq!(
             coordinator.join(&request),
