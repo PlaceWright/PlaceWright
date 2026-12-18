@@ -39,3 +39,6 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - Tree event order measured in Studio 0.751 on 2026-12-18 and adopted. Core design written as a proposal in `core-design.md`; a fifth crate, `placewright-classdata`, added.
 - Corrected `baseplate-contents.md` after the loader check: Players and StarterPlayer values are the template's, not class defaults; the binary file has five extra `FilteredSelection` instances.
 - M3 built on 2026-12-18: core, classdata, place, script and cli crates; 155 tests pass locally; the exit test passes on both Baseplate files. Not committed; CI not yet run on GitHub.
+- The owner chose to push to the public GitHub repo ahead of the legal review, replacing the rule that the repo stays private until then. The first commit was already public.
+- `core-design.md` signed off.
+- The default rig is 15 rigid parts, not a skinned mesh.

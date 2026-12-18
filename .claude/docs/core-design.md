@@ -1,6 +1,6 @@
 # The headless core: design
 
-Status: **Proposed**, except where a section says otherwise. This is the working design for [M3](roadmap.md#m3-headless-core-m). It states the interfaces the crates share, so that each can be built and tested on its own.
+This is the design of the headless core, built in [M3](roadmap.md#m3-headless-core-m). It states the interfaces the crates share, so that each can be built and tested on its own.
 
 ## Section map
 
@@ -110,7 +110,7 @@ The core is the same in both. Only when the host flushes differs.
 
 ## Observed event order
 
-**Decided: follow this.** It is the order Studio 0.751 produced, measured by connecting to every signal on a small tree and recording the calls.
+It is the order Studio 0.751 produced, measured by connecting to every signal on a small tree and recording the calls.
 
 Setting `C.Parent` from nothing to `B`, where `C` has a child `D` and `B` is under `A`:
 

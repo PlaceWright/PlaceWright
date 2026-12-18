@@ -12,7 +12,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [roadmap.md](.claude/docs/roadmap.md) | Planning or sequencing work: milestones, exit tests, gates and the decisions each milestone needs. Proposed, not decided. |
 | [baseplate-contents.md](.claude/docs/baseplate-contents.md) | Working on loading, rendering, the character or assets: what the saved Baseplate contains, what it leaves out, and the version 1 requirement list. |
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
-| [core-design.md](.claude/docs/core-design.md) | Working in any crate: values, class data, the instance tree, signals and their observed order, the scheduler, the Luau binding, place loading. Proposed, except the event order. |
+| [core-design.md](.claude/docs/core-design.md) | Working in any crate: values, class data, the instance tree, signals and their observed order, the scheduler, the Luau binding, place loading. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
 
 New docs go in `.claude/docs/`. Add a row here for each one.
@@ -33,7 +33,7 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 ## Git
 
 - Never commit or push unless the owner explicitly asks in the conversation.
-- The repo stays private until the [legal review](.claude/docs/project-overview.md#legal-review) is done. Never create a public remote or publish any part of it.
+- The repo is public. Everything pushed is published, so check a commit for anything that must not be: saved place files, Roblox-owned content, secrets.
 
 ## Answering
 

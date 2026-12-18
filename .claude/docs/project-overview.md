@@ -60,7 +60,7 @@ PlaceWright's pitch is ownership: the developer's own binary, own servers, own p
 | Characters | PlaceWright's own original default rig with the standard joint names, replaceable by the developer's `StarterCharacter` |
 | Licence | Open core: runtime and packager open source under MPL-2.0 with a contributor agreement; the hosted platform tier is the paid product. The licence choice is to be confirmed in the legal review |
 | Name | "PlaceWright" is a working name, to be cleared before anything is public |
-| Visibility | The repo stays private until the legal review is done |
+| Visibility | The repo is public, ahead of the legal review |
 
 **Account model:** a user id is a record held by the coordinator. A guest key is one credential attached to that record. Saved data is keyed on the user id, never on the key, so Steam, email or a recovery code can be attached to the same id later without migrating data.
 
@@ -294,7 +294,7 @@ These are hard rules for everyone working on the project, agents included.
 
 ### Legal review
 
-A games and IP lawyer reviews the project before the first public commit, before outside contributions are accepted, and before asset download (rung 6 of the place ladder) is built. The repo stays private until then.
+A games and IP lawyer reviews the project before outside contributions are accepted and before asset download (rung 6 of the place ladder) is built. The repo is already public; the review has not happened yet, so its answers may require changes to what is published.
 
 Questions for the review:
 

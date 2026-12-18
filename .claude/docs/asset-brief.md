@@ -225,7 +225,7 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 ## Open questions
 
 1. **Does this brief stand as the asset scope?** Recommendation: yes, after the points below.
-2. **Rigid parts or one skinned mesh?** Recommendation: 15 rigid parts for version 1. It is what the standard R15 structure describes, and the renderer already draws parts. Skinning waits for rung 6.
+2. **Settled: the rig is 15 rigid parts**, one mesh per body part, joined at the standard joints. No skinning in version 1.
 3. **How are the sun and moon blended?** The public documentation does not say. Recommendation: additive, from RGB images on black. Glow then needs no alpha, and the choice is ours because the renderer is ours.
 4. **What HipHeight and root part size does Roblox's own default character use?** Not in the documentation read. Recommendation: do not chase it. Derive HipHeight from our rig. If the feel pass (M4 slice 10) needs the number, read the two properties from a running character in Studio as observed behaviour, and copy nothing else.
 5. **Which way does the rig face in the export?** Recommendation: record it in the provenance note and let the importer settle it. Any consistent choice works.

@@ -35,7 +35,7 @@ M1 and M2 can run in parallel. M7 and M9 can overlap once M6 is done. Everything
 
 ## Before any code
 
-1. **Start the name checks** (crates.io, GitHub organisation, domains, trademark registers). They cost nothing and do not block private work.
+1. **Start the name checks** (crates.io, GitHub organisation, domains, trademark registers). They cost nothing and matter more now that the repo is public.
 ## Version 1 milestones
 
 Every milestone is proven on the default Baseplate and leaves something that runs. Each is cut into slices, done in order. A slice is finished when its **Check** passes, and the last slice of a milestone is its exit test. The numbered criteria are the six in [Version 1 is done when](project-overview.md#the-version-1-target-the-default-baseplate).
@@ -183,15 +183,14 @@ The asset track is the one most likely to be forgotten and to block M4. The owne
 
 ## Gates
 
-A gate blocks the listed work until it is passed. All three come from the [legal review](project-overview.md#legal-review) decision.
+A gate blocks the listed work until it is passed. Both come from the [legal review](project-overview.md#legal-review) decision. The repo is public ahead of the review.
 
 | Gate | Blocks |
 |---|---|
-| Legal review complete, name cleared | Any public commit or public remote |
 | Legal review complete | Accepting outside contributions |
 | Legal review complete | Building asset download (ladder rung 6) |
 
-None of these blocks private work on M1 to M9.
+Neither blocks work on M1 to M9.
 
 ## Owner decisions and when they are needed
 
