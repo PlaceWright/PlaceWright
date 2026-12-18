@@ -2,6 +2,12 @@
 -- engine. It lands on the spawn location, walks off it and jumps.
 local starter = game:GetService("StarterPlayer")
 
+-- The player's own character stands where this one is to land.
+local player = game:GetService("Players").LocalPlayer
+if player and player.Character then
+	player.Character:Destroy()
+end
+
 local character = Instance.new("Model")
 character.Name = "Character"
 local root = Instance.new("Part")

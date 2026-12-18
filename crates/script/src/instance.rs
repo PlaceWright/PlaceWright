@@ -18,8 +18,9 @@ const INFINITE_YIELD_SECONDS: f64 = 5.0;
 
 /// The signals a service fires itself, by the service's class: the per-step and
 /// per-frame signals of `RunService`, and the input signals of `UserInputService`.
-/// A `Humanoid`'s are here too: whoever simulates it fires them.
-const SERVICE_SIGNALS: [(&str, &[&str]); 4] = [
+/// A `Humanoid`'s are here too: whoever simulates it fires them. So are those of
+/// `Players` and of a `Player`, which the server of the players fires.
+const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (
         "RunService",
         &[
@@ -47,6 +48,8 @@ const SERVICE_SIGNALS: [(&str, &[&str]); 4] = [
         crate::animation::TRACK_CLASS,
         crate::animation::TRACK_SIGNALS,
     ),
+    ("Players", crate::players::PLAYERS_SIGNALS),
+    ("Player", crate::players::PLAYER_SIGNALS),
 ];
 
 /// A reference to one instance. The runtime hands out one userdata per instance.

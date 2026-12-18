@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 placewright-core.workspace = true
 placewright-rig.workspace = true
+placewright-players.workspace = true
 mlua.workspace = true
 
 [dev-dependencies]

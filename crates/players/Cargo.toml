@@ -1,0 +1,21 @@
+[package]
+name = "placewright-players"
+description = "The server's side of a player: joining, spawning a character, health, death and respawning."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-core.workspace = true
+placewright-rig.workspace = true
+
+[dev-dependencies]
+placewright-classdata.workspace = true
+placewright-character.workspace = true
+placewright-physics.workspace = true
+placewright-place.workspace = true
+placewright-script.workspace = true
+
+[lints]
+workspace = true

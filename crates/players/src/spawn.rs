@@ -1,0 +1,249 @@
+//! Where a character spawns, and building it there.
+
+use placewright_core::humanoid::{CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::value::CFrame;
+use placewright_core::{DataModel, Error, InstanceId, Value};
+use placewright_rig::Rig;
+
+use crate::clone::clone_tree;
+
+/// The name of the `Model` under `StarterPlayer` that replaces the default rig.
+const STARTER_CHARACTER: &str = "StarterCharacter";
+
+/// The name of the `Humanoid` under `StarterPlayer` that replaces the default one.
+const STARTER_HUMANOID: &str = "StarterHumanoid";
+
+/// What `StarterPlayer` says of a character's `Humanoid`: the property there, and the
+/// property of the `Humanoid` it sets.
+const STARTER_SETTINGS: [(&str, &str); 5] = [
+    ("CharacterWalkSpeed", "WalkSpeed"),
+    ("CharacterJumpHeight", "JumpHeight"),
+    ("CharacterJumpPower", "JumpPower"),
+    ("CharacterUseJumpPower", "UseJumpPower"),
+    ("CharacterMaxSlopeAngle", "MaxSlopeAngle"),
+];
+
+/// Where a character is put.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SpawnPoint {
+    /// The point the character stands on.
+    pub(crate) floor: [f32; 3],
+    /// The turn about the vertical it faces, in radians. Zero looks along -Z.
+    pub(crate) yaw: f32,
+    /// Seconds its `ForceField` lasts; none if zero.
+    pub(crate) protection: f64,
+}
+
+/// With no usable `SpawnLocation` a character stands at the origin.
+const NO_SPAWN: SpawnPoint = SpawnPoint {
+    floor: [0.0; 3],
+    yaw: 0.0,
+    protection: 0.0,
+};
+
+fn flag(model: &DataModel, id: InstanceId, name: &str, default: bool) -> bool {
+    match model.get(id, name) {
+        Ok(Value::Bool(flag)) => flag,
+        _ => default,
+    }
+}
+
+fn is_spawn(model: &DataModel, id: InstanceId) -> bool {
+    model.is_a(id, "SpawnLocation").unwrap_or(false)
+}
+
+/// Whether the player may spawn at the `SpawnLocation`: it is neutral, or the player
+/// is on a team and its colour is the spawn's.
+fn open_to(model: &DataModel, spawn: InstanceId, player: InstanceId) -> bool {
+    if flag(model, spawn, "Neutral", true) {
+        return true;
+    }
+    !flag(model, player, "Neutral", true)
+        && matches!(
+            (model.get(spawn, "TeamColor"), model.get(player, "TeamColor")),
+            (Ok(spawn), Ok(player)) if spawn == player && spawn != Value::Nil
+        )
+}
+
+/// Chooses where the player's character spawns.
+///
+/// `Player.RespawnLocation` is used if it is a `SpawnLocation` under `Workspace` that
+/// is open to the player. Otherwise every enabled `SpawnLocation` under `Workspace`
+/// that is open to the player is a candidate, and `random` picks among them.
+pub(crate) fn choose(
+    model: &DataModel,
+    player: InstanceId,
+    random: &mut dyn FnMut() -> u32,
+) -> SpawnPoint {
+    let Some(workspace) = model.service("Workspace") else {
+        return NO_SPAWN;
+    };
+    let asked = match model.get(player, "RespawnLocation") {
+        Ok(Value::Instance(Some(spawn)))
+            if is_spawn(model, spawn)
+                && model.is_descendant_of(spawn, workspace).unwrap_or(false)
+                && open_to(model, spawn, player) =>
+        {
+            Some(spawn)
+        }
+        _ => None,
+    };
+    let spawn = asked.or_else(|| {
+        let open: Vec<InstanceId> = model
+            .descendants(workspace)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|id| is_spawn(model, *id))
+            .filter(|id| flag(model, *id, "Enabled", true) && open_to(model, *id, player))
+            .collect();
+        match open.len() {
+            0 => None,
+            1 => Some(open[0]),
+            many => Some(open[random() as usize % many]),
+        }
+    });
+    let Some(spawn) = spawn else {
+        return NO_SPAWN;
+    };
+    let (Ok(Value::CFrame(at)), Ok(Value::Vector3(size))) =
+        (model.get(spawn, "CFrame"), model.get(spawn, "Size"))
+    else {
+        return NO_SPAWN;
+    };
+    // The top of the pad, however it is turned: half its extent along the vertical.
+    let up = at.rotation[1];
+    let half_height: f32 = (0..3).map(|axis| (up[axis] * size[axis]).abs() / 2.0).sum();
+    let look = at.look_vector();
+    let flat = (look[0] * look[0] + look[2] * look[2]).sqrt();
+    let protection = match model.get(spawn, "Duration") {
+        Ok(Value::Int(seconds)) => seconds as f64,
+        Ok(Value::Number(seconds)) if seconds.is_finite() => seconds,
+        _ => 0.0,
+    };
+    SpawnPoint {
+        floor: [at.position[0], at.position[1] + half_height, at.position[2]],
+        yaw: if flat > 1e-4 {
+            (-look[0]).atan2(-look[2])
+        } else {
+            0.0
+        },
+        protection: protection.max(0.0),
+    }
+}
+
+/// The upright frame at `position` turned by `yaw`.
+fn upright(position: [f32; 3], yaw: f32) -> CFrame {
+    let (sin, cos) = yaw.sin_cos();
+    CFrame {
+        position,
+        rotation: [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]],
+    }
+}
+
+/// A child of `StarterPlayer` of that name and class.
+fn starter(model: &DataModel, name: &str, class: &str) -> Option<InstanceId> {
+    let starter_player = model.service("StarterPlayer")?;
+    let found = model.find_first_child(starter_player, name).ok()??;
+    model.is_a(found, class).unwrap_or(false).then_some(found)
+}
+
+/// Gives the default rig the place's `StarterHumanoid` in place of its own. The rig
+/// keeps what belongs to it: the hip height, the rig type and an `Animator`.
+fn replace_humanoid(
+    model: &mut DataModel,
+    character: InstanceId,
+    starter_humanoid: InstanceId,
+) -> Result<(), Error> {
+    let humanoid = clone_tree(model, starter_humanoid)?;
+    model.set(humanoid, "Name", Value::string("Humanoid"))?;
+    if let Some(old) = model.find_first_child_of_class(character, HUMANOID)? {
+        for name in ["HipHeight", "RigType"] {
+            let value = model.get(old, name)?;
+            model.set(humanoid, name, value)?;
+        }
+        if model
+            .find_first_child_of_class(humanoid, "Animator")?
+            .is_none()
+        {
+            if let Some(animator) = model.find_first_child_of_class(old, "Animator")? {
+                model.set_parent(animator, Some(humanoid))?;
+            }
+        }
+        model.destroy(old)?;
+    }
+    model.set_parent(humanoid, Some(character))
+}
+
+/// Builds the player's character and stands it at the spawn point, under `Workspace`.
+///
+/// The character is the place's `StarterCharacter` if `StarterPlayer` holds a `Model`
+/// of that name, and the given rig otherwise. The rig's `Humanoid` is the place's
+/// `StarterHumanoid` if there is one; otherwise it takes its walk and jump numbers
+/// from `StarterPlayer`. The model is named after the player and its `Humanoid` shows
+/// the player's display name. It is put together first and parented last, so whoever
+/// waits for the character finds it whole.
+pub(crate) fn build(
+    model: &mut DataModel,
+    rig: &Rig,
+    player: InstanceId,
+    point: &SpawnPoint,
+) -> Result<InstanceId, Error> {
+    let workspace = model.create_service("Workspace")?;
+    let character = match starter(model, STARTER_CHARACTER, "Model") {
+        Some(custom) => clone_tree(model, custom)?,
+        None => {
+            let character = rig.build(model)?;
+            match starter(model, STARTER_HUMANOID, HUMANOID) {
+                Some(starter_humanoid) => replace_humanoid(model, character, starter_humanoid)?,
+                None => apply_starter_settings(model, character)?,
+            }
+            character
+        }
+    };
+    let name = model.name(player)?;
+    model.set(character, "Name", Value::String(name))?;
+
+    let mut standing = 0.0;
+    if let Some(humanoid) = model.find_first_child_of_class(character, HUMANOID)? {
+        if let Ok(display @ Value::String(_)) = model.get(player, "DisplayName") {
+            model.set(humanoid, "DisplayName", display)?;
+        }
+        let full = model.get(humanoid, "MaxHealth")?;
+        model.set(humanoid, "Health", full)?;
+        if let Ok(Value::Number(hip)) = model.get(humanoid, "HipHeight") {
+            standing += hip as f32;
+        }
+    }
+    if let Some(root) = model.find_first_child(character, ROOT_PART_NAME)? {
+        if let Ok(Value::Vector3(size)) = model.get(root, "Size") {
+            standing += size[1] / 2.0;
+        }
+        let [x, y, z] = point.floor;
+        let cframe = upright([x, y + standing, z], point.yaw);
+        model.set(root, "CFrame", Value::CFrame(cframe))?;
+    }
+    if point.protection > 0.0 {
+        let field = model.create("ForceField")?;
+        model.set_parent(field, Some(character))?;
+    }
+    placewright_rig::assemble_under(model, character);
+    model.set_parent(character, Some(workspace))?;
+    Ok(character)
+}
+
+/// Sets the `Humanoid`'s walk and jump numbers to what `StarterPlayer` says.
+fn apply_starter_settings(model: &mut DataModel, character: InstanceId) -> Result<(), Error> {
+    let Some(starter_player) = model.service("StarterPlayer") else {
+        return Ok(());
+    };
+    let Some(humanoid) = model.find_first_child_of_class(character, HUMANOID)? else {
+        return Ok(());
+    };
+    for (from, to) in STARTER_SETTINGS {
+        match model.get(starter_player, from) {
+            Ok(Value::Nil) | Err(_) => {}
+            Ok(value) => model.set(humanoid, to, value)?,
+        }
+    }
+    Ok(())
+}

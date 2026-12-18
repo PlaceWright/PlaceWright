@@ -269,8 +269,13 @@ impl Characters {
         let found = find(model);
 
         // No part of a character is a box of its own: the capsule is its whole body.
+        // A dead character is let go: only its root part is kept from the world.
         let mut claimed = BTreeSet::new();
-        for (_, character, _) in &found {
+        for (humanoid, character, root) in &found {
+            if humanoid::state(model, *humanoid) == HumanoidState::Dead {
+                claimed.insert(*root);
+                continue;
+            }
             for part in model.descendants(*character).unwrap_or_default() {
                 if model.is_a(part, PART_CLASS).unwrap_or(false) {
                     claimed.insert(part);
@@ -293,11 +298,36 @@ impl Characters {
         });
         let dt = dt as f32;
         for (humanoid, character, root) in found {
+            if humanoid::state(model, humanoid) == HumanoidState::Dead {
+                self.let_go(model, physics.world_mut(), humanoid);
+                continue;
+            }
             self.adopt(model, physics.world_mut(), humanoid, character, root);
             if let Some(body) = self.bodies.get_mut(&humanoid) {
                 drive_one(model, physics.world_mut(), humanoid, body, gravity, dt);
             }
         }
+    }
+
+    /// Stops moving a character whose `Humanoid` is dead: the change of state is
+    /// announced, it walks nowhere, and its body leaves the world. Its root part
+    /// stays where it died; its other parts are the world's own from now on.
+    fn let_go<W: PhysicsWorld>(
+        &mut self,
+        model: &mut DataModel,
+        world: &mut W,
+        humanoid: InstanceId,
+    ) {
+        let Some(body) = self.bodies.get_mut(&humanoid) else {
+            return;
+        };
+        if body.state == HumanoidState::Dead {
+            return;
+        }
+        enter(model, humanoid, body, HumanoidState::Dead);
+        let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3([0.0; 3]));
+        world.remove(BodyId::Instance(body.root));
+        body.written = None;
     }
 
     /// Makes or mends the body of one character: a new character gets a capsule, one

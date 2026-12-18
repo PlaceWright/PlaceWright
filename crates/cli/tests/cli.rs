@@ -263,6 +263,44 @@ state Running
     }
 }
 
+/// The check of M4 slice 9 on the real place, criterion 4: the player spawns on the
+/// spawn location, walks off the edge, dies below the kill height and is back on the
+/// spawn location after the place's respawn time. Skipped when the place files are
+/// absent, because they are kept out of git.
+#[test]
+fn falling_off_the_baseplate_respawns_the_player() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/respawn.luau");
+    let expected = "\
+player Player of 1 respawn time 3
+spawned Player at 0, 4, 0 in Workspace
+standing at 0, 4, 0 Running health 100
+over the edge true Freefall
+died with health 0 root part nil
+respawned after 3 new true old parent nil
+kill height -500
+standing at 0, 4, 0 Running health 100
+characters added 1 is current true
+";
+    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+        let place: PathBuf = root.join("places/01-baseplate").join(file);
+        if !place.exists() {
+            eprintln!("skipped: {} is not present", place.display());
+            continue;
+        }
+        let output = run(&[
+            "run",
+            place.to_str().unwrap(),
+            "--script",
+            script.to_str().unwrap(),
+            "--steps",
+            "480",
+        ]);
+        assert!(output.status.success(), "{file}: {}", stderr(&output));
+        assert_eq!(stdout(&output).replace("\r\n", "\n"), expected, "{file}");
+    }
+}
+
 /// A script sets a view of a stored property and hears every linked property change.
 #[test]
 fn a_script_sets_linked_properties() {

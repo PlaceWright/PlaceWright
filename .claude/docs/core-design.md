@@ -18,9 +18,11 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 12. [Physics](#physics)
 13. [The character](#the-character)
 14. [The rig and animation](#the-rig-and-animation)
-15. [Input and the camera](#input-and-the-camera)
-16. [To verify](#to-verify)
-17. [Known gaps](#known-gaps)
+15. [Players, spawning and respawning](#players-spawning-and-respawning)
+16. [Input and the camera](#input-and-the-camera)
+17. [Client scripts and the defaults](#client-scripts-and-the-defaults)
+18. [To verify](#to-verify)
+19. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -28,15 +30,17 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
-| `placewright-script` | core, rig, `mlua` with the `luau` feature | Yes |
+| `placewright-script` | core, rig, players, `mlua` with the `luau` feature | Yes |
 | `placewright-place` | core, classdata, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
 | `placewright-scene` | core, render | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
+| `placewright-starter` | core | Yes |
+| `placewright-players` | core, rig | Yes |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, starter, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -187,16 +191,16 @@ One step, in order:
 4. Fire the per-step signals on `RunService`, in this order: `PreSimulation(dt)`, `Stepped(time, dt)`, `PostSimulation(dt)`, `Heartbeat(dt)`.
 5. Run the deferred queue and flush again until empty.
 
-In step 4 the runtime also does the engine's own work of the step: animation before `PreSimulation`, and after `Stepped` the host's simulation and then the placing of jointed parts; see [one step of animation](#one-step-of-animation). Step 3 and step 5 are the resumption points. Input and the render signals are not part of a step: they belong to [one frame](#one-frame).
+In step 4 the runtime also does the engine's own work of the step: animation before `PreSimulation`, and after `Stepped` the host's simulation, the placing of jointed parts and then [the server's step](#one-step-of-the-server); see [one step of animation](#one-step-of-animation). Step 3 and step 5 are the resumption points. Input and the render signals are not part of a step: they belong to [one frame](#one-frame).
 
 ## The Luau binding
 
 One Luau state per `DataModel`. Scripts see instances, values and signals, and nothing of the host: no files, sockets, processes, environment or wall clock.
 
-- **Globals:** `game`, `workspace`, `Instance.new`, `Enum`, `task` (`wait`, `spawn`, `defer`, `delay`, `cancel`), `wait`, `print`, `warn`, `typeof`, `require` for ModuleScripts only, and constructors for `Vector3`, `Vector2`, `Color3` (`new`, `fromRGB`), `CFrame`, `UDim`, `UDim2`. The arithmetic of vectors and frames is listed under [value arithmetic](#value-arithmetic).
+- **Globals:** `game`, `workspace`, `Instance.new`, `Enum`, `task` (`wait`, `spawn`, `defer`, `delay`, `cancel`), `wait`, `print`, `warn`, `typeof`, `require` for ModuleScripts only, and constructors for `Vector3`, `Vector2`, `Color3` (`new`, `fromRGB`), `CFrame`, `UDim`, `UDim2`, and `RaycastParams.new`. The arithmetic of vectors and frames is listed under [value arithmetic](#value-arithmetic).
 - **Removed:** `loadstring` and the built-in `require`.
 - **Instances** are userdata. Indexing tries, in order: a property, a method, a signal, a child by name; otherwise the "not a valid member" error. Two references to one instance are equal.
-- **Methods:** `FindFirstChild`, `FindFirstChildOfClass`, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Destroy`, `GetPropertyChangedSignal`, and `GetService` on `game`. A service's own methods and signals are found on that service only; see [input and the camera](#input-and-the-camera). A `Humanoid`'s are under [the character](#the-script-api-of-a-humanoid).
+- **Methods:** `FindFirstChild`, `FindFirstChildOfClass`, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Destroy`, `GetPropertyChangedSignal`, and `GetService` on `game`. A service's own methods and signals are found on that service only; see [input and the camera](#input-and-the-camera). A `Humanoid`'s are under [the character](#the-script-api-of-a-humanoid), and `Workspace:Raycast` is under [ray casts from scripts](#ray-casts-from-scripts).
 - **Signals** are userdata with `Connect`, `Once` and `Wait`. A connection has `Disconnect` and `Connected`.
 - **Output** goes to a sink the host supplies, so the command prints it and tests capture it.
 - **Sandbox:** Luau's sandbox mode is on, so the built-in libraries and globals are read-only. Each script runs in its own environment that reads through to them; `_G` is the one shared, writable table. Scripts load as text only, never as bytecode.
@@ -222,7 +226,7 @@ Anything else raises the wrong-type error of the [tree](#the-instance-tree).
 
 `GetService` raises `'Nope' is not a valid Service name` for an unknown class and returns nil for a class that is not a service. A method's missing argument raises `Argument 1 missing or nil`, counted without the instance; a missing argument of a library function raises Luau's own `missing argument #1 to 'new' (string expected)`.
 
-Scripts start when the place has loaded: every `Script` under `Workspace` or `ServerScriptService` whose `Enabled` is true (the property is `Disabled` in older files) and whose `RunContext` is not Client or Plugin, each in its own thread, with `script` set. Starting scripts, and running a chunk for the host, each end with a resumption point. `LocalScript`s do not run in the headless core; there is no client yet. A `ModuleScript` runs once on first `require` and its result is cached.
+Scripts start when the place has loaded: every `Script` under `Workspace` or `ServerScriptService` whose `Enabled` is true (the property is `Disabled` in older files) and whose `RunContext` is not Client or Plugin, each in its own thread, with `script` set. Starting scripts, and running a chunk for the host, each end with a resumption point. `LocalScript`s, and scripts whose `RunContext` is Client, are [client scripts](#client-scripts-and-the-defaults) and start another way. A `ModuleScript` runs once on first `require` and its result is cached.
 
 ## Place loading
 
@@ -241,7 +245,7 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 
 `placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
-`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts and the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
+`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts, has [the player join](#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
 
 ## Rendering and the player
 
@@ -290,7 +294,7 @@ Lighting is worked out in linear light and bent to the screen by a tone curve in
 
 ### The scene
 
-`placewright-scene` reads the tree into frame data. `blocks(&DataModel)` walks everything under `Workspace` and gives one block for each instance of a class derived from `BasePart`, except `Terrain`, from its `CFrame`, `Size`, `Color` and `Transparency`. Each `Decal` child with an image becomes a `Stretch` surface from its `Face`, `TextureContent`, `Color3` and `Transparency`; each `Texture` child a `Repeat` surface, with `StudsPerTileU`, `StudsPerTileV`, `OffsetStudsU` and `OffsetStudsV` as well. The image's name is the content reference as the place states it. `camera(&DataModel)` gives the camera `Workspace.CurrentCamera` names. `lighting(&DataModel)` reads the `Lighting` service and its first `Sky` and `Atmosphere` children; a place with no `Lighting` gets plain daylight. The host calls all three every frame; nothing is kept between frames.
+`placewright-scene` reads the tree into frame data. `blocks(&DataModel)` walks everything under `Workspace` and gives one block for each instance of a class derived from `BasePart`, except `Terrain`, from its `CFrame`, `Size`, `Color` and `Transparency`. A `LocalTransparencyModifier` on a part or a decal takes its share of what the `Transparency` lets through, so 1 hides it. Each `Decal` child with an image becomes a `Stretch` surface from its `Face`, `TextureContent`, `Color3` and `Transparency`; each `Texture` child a `Repeat` surface, with `StudsPerTileU`, `StudsPerTileV`, `OffsetStudsU` and `OffsetStudsV` as well. The image's name is the content reference as the place states it. `camera(&DataModel)` gives the camera `Workspace.CurrentCamera` names. `lighting(&DataModel)` reads the `Lighting` service and its first `Sky` and `Atmosphere` children; a place with no `Lighting` gets plain daylight. The host calls all three every frame; nothing is kept between frames.
 
 The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` measures in Studio: with a = 2π × `ClockTime` / 24 and b = `GeographicLatitude` − 23.5°, the direction towards it is (cos b · sin a, −cos b · cos a, sin b). The moon is at (−x, −y, z) of the sun. `sun_direction` and `moon_direction` are these.
 
@@ -311,13 +315,34 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>]` opens the place in a window. Each frame it reads the real clock, delivers the window's input and runs the render step, runs the scheduler steps that are due with physics inside each, reads the blocks from the tree and draws. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The picture comes from `Workspace.CurrentCamera` once a script has set its `CameraType` to `Scriptable`, and from the free camera until then. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+`placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly]` opens the place in a window. To start, it loads the place, starts its scripts, has [the player join](#joining), and [starts the client](#starting-a-client); then it runs the `--script` files.
 
-- `--script` runs a file once the place's own scripts have started, as the headless command does.
-- `--frames` closes the window after N frames, for checks. `--screenshot` writes the last of them to a PNG file and needs `--frames`.
+Each frame it reads the real clock, delivers the window's input and runs the render step, runs the scheduler steps that are due with the simulation inside each, reads the blocks from the tree and draws. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+
+- `--script` runs a file once the place's own scripts and the client's have started.
+- `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
+- `--input` delivers [recorded input](#recorded-input).
+- `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
 - The command fails if anything was written as an error.
 
-The picture is seen through a **free camera**, in the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts where `Workspace.CurrentCamera` was saved, levelled, or above the origin if the place has none. It is a development tool: scripts neither see it nor move it, and it goes when the camera scripts drive the picture.
+The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts where `Workspace.CurrentCamera` was saved, levelled, or above the origin if the place has none. Scripts neither see it nor move it.
+
+### Recorded input
+
+A file for `--input` is one event a line: the simulated second it is due at, then what happens. The window delivers each at the first frame at or after its time, through `Runtime::push_input`, as it does what a person does; only the translation from the window's own key and button names is passed by.
+
+```text
+0.5 key down W
+1.5 key up W
+1.5 button down Right
+1.6 move 200 -40
+1.7 button up Right
+2.0 wheel 3
+2.5 screenshot target/walk.png
+3.0 close
+```
+
+A key is named as its `KeyCode` item; a button is `Left`, `Right` or `Middle`. `move` is pixels to the right and down, `wheel` is notches away from the user. `screenshot` writes the frame drawn then to a PNG file and `close` ends the run. `#` starts a comment.
 
 ## Physics
 
@@ -337,6 +362,7 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `set_gravity_scale(id, scale)` | How much of the world's gravity pulls the body: 1 in a new body, 0 for none |
 | `is_asleep` | Whether a body has come to rest and is no longer simulated |
 | `cast_ray(origin, direction, max_distance, ignore)` | The first body hit: which, how far, where, and the surface normal |
+| `cast_ray_where(origin, direction, max_distance, skip)` | The same, passing through every body `skip` says yes to |
 | `ground(id, max_distance)` | The body's own shape swept straight down: what it would land on, how far below, and the normal there. A body is grounded when the distance is near zero and the normal points mostly up |
 
 Queries see bodies where they were after the last step, and only bodies that collide. A body that does not collide still has mass and still falls.
@@ -369,9 +395,17 @@ A part that an enabled `Motor6D` names as its `Part1`, with another part as `Par
 1. `sync`.
 2. Step the world 4 times, each by a quarter of `dt`. At 60 scheduler steps a second that is 240 Hz.
 3. Write the transform of each unanchored part that moved to its `CFrame`. A part at rest is asleep and is not written.
-4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`. A body that is not a part falls for ever.
+4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`. A body that is not a part is not looked at; a character's is the business of [health and death](#health-and-death).
 
 It runs once per scheduler step, between `Stepped` and `PostSimulation`. The host hands the script runtime a function with `Runtime::set_simulation`, and the runtime calls it there with the tree and the step's length; the player gives it the physics step. A move made by the simulation is written with `DataModel::set_quietly`, which stores the value and queues no events, so `Changed` does not fire for a part that physics moves.
+
+### Ray casts from scripts
+
+- **`Workspace:Raycast(origin, direction, raycastParams)`** casts a ray from `origin` along `direction`, whose length is how far it reaches. It gives nil for no hit, or a read-only table with `Instance`, `Position`, `Normal`, `Distance` and `Material`.
+- **`RaycastParams.new()`** gives a table with `FilterDescendantsInstances`, empty, and `FilterType`, `Exclude`. The ray passes through the listed instances and their descendants, or with `Include` through everything else.
+- The script crate knows no physics: the host hands it a function with `Runtime::set_raycast`, and without one a ray hits nothing. The player and the command give it `Physics::cast_ray(origin, direction, skip)`, which casts among the bodies that belong to instances.
+- A ray sees what the physics world holds: the boxes that collide, and a character as its capsule, reported as its root part.
+- The errors are `Argument 1 missing or nil` and `Unable to cast number to Vector3`.
 
 ## The character
 
@@ -404,11 +438,11 @@ The two hidden properties are in the class data as hidden and not scriptable. `H
 
 ### The script API of a Humanoid
 
-- **Properties** are those of the class data. `Health`, `MaxHealth`, `Sit` and `PlatformStand` are held and do nothing.
+- **Properties** are those of the class data. `Health`, `MaxHealth` and `BreakJointsOnDeath` are the server's; see [health and death](#health-and-death). `Sit` and `PlatformStand` are held and do nothing.
 - **`Move(direction, relativeToCamera)`** keeps the direction to walk in. With `relativeToCamera` the direction is turned, when the call is made, by the turn of `Workspace.CurrentCamera` about the vertical, so that -Z is the way the camera faces along the ground. The errors are Studio's: `Argument 1 missing or nil`, `Unable to cast double to Vector3`, `Unable to cast string to bool`.
 - **`GetState()`** gives the state: `None` for a `Humanoid` nothing has simulated, as in Studio.
 - **`ChangeState(state)`** takes an item, an item's name or an item's number. Nil, `None` and a name that is no state do nothing. An item of another enum raises `Unable to cast Material to HumanoidStateType`, as in Studio.
-- **Signals:** `StateChanged(old, new)`, `Running(speed)`, `Jumping(active)` and `FreeFalling(active)` are fired by the controller. `Died`, `HealthChanged`, `MoveToFinished`, `Seated`, `Climbing`, `Swimming`, `GettingUp`, `FallingDown`, `PlatformStanding`, `Ragdoll` and `Strafing` can be connected and never fire.
+- **Signals:** `StateChanged(old, new)`, `Running(speed)`, `Jumping(active)` and `FreeFalling(active)` are fired by the controller, and `Died` and `HealthChanged(health)` by the [server](#health-and-death). `MoveToFinished`, `Seated`, `Climbing`, `Swimming`, `GettingUp`, `FallingDown`, `PlatformStanding`, `Ragdoll` and `Strafing` can be connected and never fire.
 
 ### One step
 
@@ -468,6 +502,7 @@ A new character is in `None` until its first step.
 | `Landed` | `Running` | The next step, if a floor still holds it |
 | Any but `Jumping` and `Freefall` | `Freefall` | No floor holds it |
 | Any other | `Running` | A floor holds it |
+| Any | `Dead` | The state was set to `Dead`, by the [server](#health-and-death) or by `ChangeState`. Nothing leaves it: the controller lets the character go |
 
 `ChangeState` to any other state sets it at once. The next step fires `StateChanged` for it and then moves on from it by the table. A jump with no speed, from a `JumpHeight` or `JumpPower` of zero, does not happen.
 
@@ -576,7 +611,7 @@ An `Animation` whose `AnimationId` is one of the four names loads that clip. `Ru
 - **Properties:** `Animation`, `Length`, `IsPlaying`, `Speed`, `WeightCurrent` and `WeightTarget` are read; `TimePosition`, `Looped` and `Priority` can be set. What a script sets takes effect at the next step, or at the track's next method call.
 - **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round.
 - An `Animator` poses the joints under the instance its parent is in: the model that holds its `Humanoid` or `AnimationController`. Once it has loaded a track, a joint no track moves is put back to rest every step.
-- **`PlaceWrightDev.DefaultRig()`** is temporary and for development: it gives a new default rig with no parent, so a script can show one before the engine spawns characters. It goes with [slice 9](roadmap.md#m4-single-player-window-windows-xl).
+- **`PlaceWrightDev.DefaultRig()`** is temporary and for development: it gives a new default rig with no parent, so a script can show one that is no player's character.
 
 ### One step of animation
 
@@ -589,6 +624,83 @@ The runtime does this inside [a scheduler step](#the-task-scheduler); a host cal
 5. `PostSimulation` and `Heartbeat` fire.
 
 Animation comes before the simulation as on Roblox, whose documentation has a script write `Transform` in `Stepped` to pose a joint over an animation. That works here in immediate mode. A script that waits on `Heartbeat` sees the parts where this step put them; one that waits with `task.wait` is resumed before the step's animation.
+
+## Players, spawning and respawning
+
+`placewright-players` is the server's side of a player: it makes and destroys instances and decides where a character stands. It knows nothing of input, the camera, drawing or how a character moves, which are the client's; see [character ownership](project-overview.md#character-ownership). Its time is the seconds it is stepped with, and its random numbers come from the host.
+
+The script runtime holds one `Server` and steps it. A host needs one call: `Runtime::add_local_player(&User)`, after `start_scripts` and before any client script runs. Both the command and the player make it, with `User::default()`: the name and display name `Player` and the `UserId` 1. `Runtime::set_spawn_random` gives the server the host's random numbers; without them its choices follow a fixed sequence, so a run is repeatable.
+
+### Joining
+
+`add_local_player` does, in order:
+
+1. Makes a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts` and `Backpack`.
+2. Sets `Players.LocalPlayer` and fires `PlayerAdded(player)`.
+3. A resumption point, so a listener of `PlayerAdded` can connect to `CharacterAdded` in time.
+4. If `Players.CharacterAutoLoads` is true, loads the character as below.
+5. A resumption point.
+
+`Server::add_player` with `local` false adds a player who is not the local one, and `remove_player` fires `PlayerRemoving` and destroys the character and the `Player`. Nothing calls either for another player yet.
+
+The server copies nothing into the containers. The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](#the-starter-containers), which listen to the player; `fill_player` and `fill_character` in the server are where `StarterGui` and `StarterPack` will be.
+
+### Loading a character
+
+`Server::load_character`, which is `Player:LoadCharacter()`, the first spawn and every respawn:
+
+1. `CharacterRemoving(old)` fires and the old character is destroyed, if there is one.
+2. The `Backpack` and the `PlayerGui` are emptied.
+3. A spawn point is chosen.
+4. The character is built: a copy of the `Model` named `StarterCharacter` under `StarterPlayer` if there is one, else the default rig. The rig's `Humanoid` is a copy of the `Humanoid` named `StarterHumanoid` under `StarterPlayer` if there is one, keeping the rig's `HipHeight`, `RigType` and `Animator`; otherwise it takes `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower` and `MaxSlopeAngle` from `StarterPlayer`'s `Character` properties.
+5. The model is named after the player, its `Humanoid.DisplayName` is the player's, and its `Health` is its `MaxHealth`.
+6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, which is where it stands, and turned the way the spawn faces along the ground. The jointed parts are placed from it.
+7. If the spawn's `Duration` is above zero, the character gets a `ForceField`, destroyed that many seconds later. It is data only: nothing draws it.
+8. The character is parented to `Workspace`, `Player.Character` is set, and `CharacterAdded(character)` and then `CharacterAppearanceLoaded(character)` fire.
+
+The call does not yield: the character is there when it returns.
+
+### The spawn point
+
+- `Player.RespawnLocation` is used if it is a `SpawnLocation` under `Workspace` that is open to the player.
+- Otherwise the candidates are every `SpawnLocation` under `Workspace` whose `Enabled` is true and that is open to the player, and the host's random number picks one.
+- A spawn is open to a player if its `Neutral` is true, or if the player's `Neutral` is false and the two `TeamColor`s are equal.
+- The point is the middle of the spawn's top: its position raised by half its extent along the vertical, however it is turned.
+- With no candidate the point is the origin, facing -Z.
+
+On the Baseplate the root part's centre is at (0, 4, 0): the pad's top is at 1, the hip height is 2 and the root part is 2 tall.
+
+### Health and death
+
+The server's `health` module looks at every `Humanoid` under `Workspace` once a step. It compares; it does not listen to signals.
+
+- `Health` is held between 0 and `MaxHealth`. A change since the last step fires `HealthChanged(health)`.
+- A `Humanoid` dies when its `Health` is 0, when a script put it in the `Dead` state, or when its character had a root part and has none.
+- Dying sets `Health` to 0 and the state to `Dead`, stops the walk and fires `Died`. From then on `Health` is put back to 0 and the state to `Dead` every step.
+- With `BreakJointsOnDeath` true, every joint under the character is destroyed and every part but the root collides and is tipped 8 degrees, each another way, so that the rig does not stay standing as a stack of boxes. The parts are then the world's own: they fall and lie on the floor.
+- A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
+- `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
+
+The [controller](#the-character) lets go of a character whose state is `Dead`: `StateChanged` fires for it, `MoveDirection` is zero, its capsule leaves the world and only its root part is kept from physics, where it died.
+
+### Respawning
+
+When the `Humanoid` of a player's character has died and `Players.CharacterAutoLoads` is true, the player is given `Players.RespawnTime` seconds, read at that moment. The step in which that time is up loads a new character. At 60 steps a second and the Baseplate's 3 seconds that is 180 steps after the step of the death. With `CharacterAutoLoads` false nothing respawns; a script calls `LoadCharacter`. A character a script destroys is not replaced.
+
+### The script API of players
+
+- **`Players`:** `LocalPlayer`, `RespawnTime` and `CharacterAutoLoads` are properties from the class data. `GetPlayers()` lists the `Player` children in the order they joined. `GetPlayerFromCharacter(model)` gives the player whose `Character` is that instance, or nil. Signals: `PlayerAdded(player)`, `PlayerRemoving(player)`.
+- **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
+- In deferred mode a listener of `CharacterRemoving` runs once the new character is in place, and one of `CharacterAdded` at the next resumption point, when the character is already in `Workspace`.
+
+### One step of the server
+
+The runtime runs `Server::step` inside [a scheduler step](#the-task-scheduler), after the host's simulation and the placing of jointed parts and before `PostSimulation`:
+
+1. A `ForceField` whose time is up is destroyed.
+2. Health and death, as above.
+3. A player whose character died starts its respawn time.
+4. A player whose respawn time is up gets a new character.
 
 ## Input and the camera
 
@@ -670,6 +782,98 @@ Rotation maths is done in 64-bit and stored as 32-bit floats. The numbers match 
 - A frame looking at a point straight above or below it takes the X axis as up, as Studio does. Looking at its own position gives a rotation that is not a number, as in Studio.
 - `Lerp` moves the position in a straight line and the rotation at a steady rate along the shortest turn; a fraction outside 0 to 1 carries on past either end.
 
+## Client scripts and the defaults
+
+A client script is a `LocalScript`, or a `Script` whose `RunContext` is Client. It runs only in a runtime that has a local player, and only the host gives it one, at startup, with `Runtime::start_client_scripts(player)`. Nothing else asks which side a runtime is on: one that is never given a local player never starts a client script. The player gives its runtime one; the headless command does not.
+
+### Where client scripts run
+
+An enabled client script runs when it is under the local player's `PlayerScripts`, `PlayerGui` or `Backpack`, under `Player.Character`, or under `ReplicatedFirst`, however deep.
+
+- `start_client_scripts` starts the ones already there: those in `ReplicatedFirst`, then the player's, then the character's. A resumption point follows.
+- From then on one starts when it arrives. The runtime listens to `DescendantAdded` on the root, and to the player's `CharacterAdded` and the change of its `Character`, which finds the scripts of a character that was in the tree before the player named it. So a script starts at the resumption point that delivers its arrival, or at once in immediate mode.
+- Each starts once, in its own thread, with `script` set and its full name as chunk name, as a server script does.
+- Server scripts start as before, with `start_scripts`. A `LocalScript` anywhere else, such as `Workspace` or `StarterPlayerScripts` itself, does not run.
+
+### The starter containers
+
+`placewright_starter::starter::attach(&Rc<RefCell<DataModel>>, player)` gives a player what the starter containers hold, now and for as long as it lasts:
+
+1. The player takes these properties of `StarterPlayer`: `CameraMaxZoomDistance`, `CameraMinZoomDistance`, `CameraMode`, `DevCameraOcclusionMode`, `DevComputerMovementMode`, `DevComputerCameraMovementMode` as `DevComputerCameraMode`, and `EnableMouseLockOption` as `DevEnableMouseLock`.
+2. Each child of `StarterPlayerScripts` is copied into the player's `PlayerScripts`.
+3. Each child of `StarterCharacterScripts` is copied into the player's character, if it has one, and into every later one: `attach` listens to the player's `CharacterAdded` and to the change of its `Character`.
+
+A copy is the whole subtree, and a reference inside it to an instance inside it points at the copy. A child is left out if the target already holds one of its name and class, so copying twice adds nothing. `copy_player_settings`, `copy_player_scripts` and `copy_character_scripts` do each part alone, as plain functions of the tree.
+
+### The default scripts
+
+Three `LocalScript`s, original Luau written against the script API above, in `assets/scripts/` and compiled into the starter crate. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before the player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+
+| Script | File | Goes into | Left out when |
+|---|---|---|---|
+| `DefaultControl` | `control.luau` | `StarterPlayerScripts` | It holds a child named `PlayerModule` or `DefaultControl`, or `StarterPlayer.CreateDefaultPlayerModule` is false |
+| `DefaultCamera` | `camera.luau` | `StarterPlayerScripts` | The same, with `DefaultCamera` |
+| `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
+
+So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of the three out.
+
+### Starting a client
+
+The player does this once the player has joined, in its `client` module, the one place that decides its runtime has a local player:
+
+1. `defaults::install`, with all three scripts, or the animation script alone under `--fly`.
+2. `starter::attach`.
+3. `Runtime::start_client_scripts`.
+
+### The control script
+
+Bound to the render step at priority 100. Each frame it calls `Humanoid:Move(direction, true)` on the local player's character, so the walk is relative to the camera, and sets `Humanoid.Jump` while Space is down, so a held Space jumps again on landing.
+
+| Key | Does |
+|---|---|
+| W, Up | Forward |
+| S, Down | Back |
+| A, D | Left, right |
+| Space | Jump |
+
+Opposite keys cancel. It does nothing while `Player.DevComputerMovementMode` is `Scriptable` or the `Humanoid`'s `Health` is zero.
+
+### The camera script
+
+Bound to the render step at priority 200. When it starts it sets the current camera's `CameraType` to `Custom`; from then on it moves the camera only while the type is `Custom`, and leaves the camera, the mouse and the character alone otherwise. For each new character it sets `CameraSubject` to the `Humanoid`.
+
+- **What it follows.** For a `Humanoid`, the point 1.5 studs above the middle of its character's root part, moved by `Humanoid.CameraOffset`; for a part, its position. The followed point closes on that at a rate, and jumps to it when it is more than 20 studs off. `Camera.Focus` is the followed point.
+- **Where it is.** Behind the followed point by the zoom distance, along the way it looks: `CFrame.new(point) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0) * CFrame.new(0, 0, distance)`. The first character is looked at from behind; a later one keeps the direction.
+- **Turning.** The mouse turns it while the right button is down, and the left and right arrows turn it. While the button is down `MouseBehavior` is `LockCurrentPosition`.
+- **Zoom.** The wheel, or I and O, change the wanted distance, between `Player.CameraMinZoomDistance` and `CameraMaxZoomDistance`; the distance closes on it at a rate. `CameraMode` `LockFirstPerson` holds it at the nearest.
+- **First person.** A wanted distance under 1 stud goes to the nearest allowed. Then `MouseBehavior` is `LockCenter`, the mouse turns the view with no button, and the character is turned the way the camera faces: the script sets `Humanoid.AutoRotate` false and writes the root part's `CFrame`.
+- **Mouse lock.** Either Shift key switches it, unless `Player.DevEnableMouseLock` is false. It holds the mouse and turns the character as first person does, from 1.75 studs to the right of the followed point.
+- **Hiding.** In first person, and whenever the camera is nearer than 1.5 studs, every part of the character gets `LocalTransparencyModifier` 1; 0 again afterwards.
+- **What is in the way.** Unless `Player.DevCameraOcclusionMode` is `Invisicam`, one ray is cast with `Workspace:Raycast` from the followed point to 2 studs past the camera, through the character. A hit pulls the camera in at once, to 0.7 studs off the surface and no nearer the point than 0.5; it moves back out at the zoom's rate.
+
+Every number is a choice for the feel pass:
+
+| What | Value |
+|---|---|
+| Distance and pitch at the start | 12.5 studs, looking 15 degrees down |
+| Pitch limit | 80 degrees up and down |
+| Turn | 0.4 degrees a pixel, times `UserInputService.MouseDeltaSensitivity`; 120 degrees a second for an arrow |
+| One notch of zoom | A fifth of the distance, and a stud at least |
+| Rates | Zoom 12, following 60: each second closes all but `exp(-rate)` of the gap |
+
+### The animation script
+
+One copy runs in each character. It loads the four [bundled clips](#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged` and `Humanoid.Running`:
+
+| Clip | Plays |
+|---|---|
+| idle | Always, under the others |
+| walk | While on the ground and faster than 0.5 studs a second, at the speed divided by 16; fades over 0.15 seconds |
+| jump | From entering `Jumping`, fading in over 0.1 seconds; it ends by itself |
+| fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
+
+Any other state is the ground: jump and fall stop over 0.1 seconds. `Humanoid.Died` stops all four over 0.2 seconds and nothing plays again.
+
 ## To verify
 
 1. What `SignalBehavior.Default` means today. The design treats it as Deferred. A script cannot read the property, so this needs public documentation or a play-test.
@@ -727,6 +931,34 @@ Rotation maths is done in 64-bit and stored as 32-bit floats. The numbers match 
 53. How `Atmosphere` thins the view. The design is a plain exponential in `Density`, fitted to the Baseplate's ground towards the horizon.
 54. Which way round the six `Sky` images lie. The design is in [light, shadow and sky](#light-shadow-and-sky); the Baseplate's sky is the same all the way round and cannot tell.
 55. How the sun and moon images are blended with the sky. The design adds them, so black adds nothing.
+56. When `CharacterAdded` fires. Public documentation says both that it fires before the character is parented to `Workspace` and, for `LoadCharacterAsync`, that `Character` is set, `CharacterAdded` fires and then `Changed` fires. The design parents the character, sets `Character`, which queues `Changed`, and then fires `CharacterAdded`.
+57. When `CharacterAppearanceLoaded` fires for a character with nothing to load. The design fires it right after `CharacterAdded`.
+58. Where a character stands on a `SpawnLocation`. Public documentation says players spawn above it, at different points on its top. The design puts the root part where it stands, over the middle.
+59. Where a character spawns in a place with no usable `SpawnLocation`. The design uses the origin.
+60. Whether `Player.RespawnLocation` must be enabled, and what a neutral player does with a team's spawn. The design does not ask `Enabled` of it, and opens a team's spawn only to a player of that team.
+61. Whether `StarterPlayer`'s walk and jump settings apply over a `StarterHumanoid` or a `StarterCharacter`. The design leaves both as the place made them.
+62. Whether `LoadCharacter` empties a `PlayerGui` whose contents ask to be kept (`ResetOnSpawn` false). The design empties it.
+63. When `Died` and `HealthChanged` fire after a script sets `Health`. The design looks once a step, after the simulation, so they fire in the step that follows the change; a `Health` set and set back within one step is not noticed.
+64. The order of `HealthChanged`, `Died` and `StateChanged` at a death. The design fires `HealthChanged`, then `Died`, and `StateChanged` in the next step.
+65. What `Health` and the `Humanoid` do when a character falls below `FallenPartsDestroyHeight`, and whether its parts go one at a time. The design destroys every part in one step, sets `Health` to 0 and fires `Died`.
+66. What the parts of a dead character do. Public documentation says body parts collide in the `Dead` state as the avatar settings decide. The design makes every part but the root collide and tips each a little.
+67. Whether a character that a script destroys, or whose `Humanoid` is removed, is respawned. The design respawns only after the `Humanoid` has died.
+68. Whether `RespawnTime` is read at the death or when it is up. The design reads it at the death.
+69. What `Humanoid:TakeDamage` does to a dead `Humanoid`, and its errors for a wrong argument. The design does nothing to the dead.
+70. Where a `Script` whose `RunContext` is Client runs. Public documentation lets it run in more places than a `LocalScript`, such as `Workspace` and `ReplicatedStorage`. The design runs it only where a `LocalScript` runs.
+71. Whether a client script is stopped when it is destroyed, disabled or moved out of its container, and whether enabling one starts it. The design starts a script once and never stops it.
+72. When the scripts of `StarterCharacterScripts` reach a character. The design copies them when `CharacterAdded` is delivered, with the character already in `Workspace`, ahead of every listener that connected after the player joined.
+73. What `StarterPlayer.CreateDefaultPlayerModule` false does. The design leaves out the default control and camera scripts.
+74. Whether a place's `PlayerModule` or `Animate` replaces the default by its name alone. The design asks only the name, whatever the class.
+75. Which `StarterPlayer` properties a `Player` takes on joining. The design copies the seven in [the starter containers](#the-starter-containers).
+76. The default keys other than W, A, S, D and Space: the up and down arrows walking, the left and right arrows turning the camera, I and O zooming, Shift for mouse lock. They are as public help pages describe the default controls, and were not measured.
+77. Every number of the default camera, and whether it follows its subject rigidly. The design trails a moving subject a little; see [the camera script](#the-camera-script).
+78. Whether the camera turns back behind a respawned character. The design keeps its direction.
+79. The `CameraType` of the camera a player gets. The place file's camera says `Fixed`; the design's camera script sets `Custom` once when it starts.
+80. Who turns the character with the camera in first person and under mouse lock. The design's camera script does, through `AutoRotate` and the root part's `CFrame`.
+81. How much of a first-person character is hidden, and from what distance a near camera hides it. The design hides every part, in first person and under 1.5 studs.
+82. How the camera keeps clear of what is behind it. The design casts one ray and stands 0.7 studs off the surface it hits.
+83. What `Workspace:Raycast` gives for a ray that starts inside a part, and its errors for wrong arguments. The design reports the part at distance 0.
 
 ## Known gaps
 
@@ -740,26 +972,25 @@ These are not built. Each is needed by the milestone named.
 6. **No joints or assemblies.** Welds and other constraints are ignored, so unanchored parts that are joined fall apart. `Massless`, collision groups, `CanQuery`, `CanTouch`, `Touched` and the `AssemblyLinearVelocity` family are not built.
 7. **Only `CustomPhysicalProperties` sets a part's surface.** The per-material table, `MaterialVariant`s and the friction and elasticity weights are not read.
 8. **The sync walks every instance under `Workspace` each step.** It moves to change signals when place size makes that cost matter.
-9. **Every part is drawn as a box of plastic.** `Shape`, wedges, meshes, `Material`, `Reflectance`, `LocalTransparencyModifier` and surface types are not read.
+9. **Every part is drawn as a box of plastic.** `Shape`, wedges, meshes, `Material`, `Reflectance` and surface types are not read.
 10. **See-through blocks are sorted by their centres,** so two that cross, or a large one round a small one, can blend in the wrong order.
 11. **No image is loaded from anywhere.** The renderer draws only the [placeholders](#placeholder-images); a surface naming any other image is not drawn.
 12. **The whole scene is re-read every frame,** and nothing is culled. It moves to change signals when place size makes that cost matter.
 13. **`gameProcessedEvent` is always false,** and no input is kept from scripts: there is no interface, text box or menu to take it first.
 14. **Only the keyboard and the mouse.** No touch, gamepad or text input, no `ContextActionService` or input actions, no `Mouse` object, no `GetLastInputType`, and `InputObject:IsModifierKeyDown` is missing.
 15. **The camera is only its properties.** No `ScreenPointToRay`, `ViewportPointToRay` or `WorldToScreenPoint`, no `Workspace.CurrentCamera` that replaces itself when destroyed, and `CameraType` and `CameraSubject` do nothing by themselves: the camera script reads them.
-16. **No `LocalScript` runs,** so the default control and camera scripts have nowhere to run yet, and `RenderStepped` can be connected from any script.
-17. **The player does not use the input API yet.** It still flies its own camera; it has to push events, call `render_step` and draw `camera()`.
+16. **A client script starts once and is never stopped:** not when it is destroyed, disabled or moved out of its container, and enabling a disabled one does not start it. The headless command runs none. `RenderStepped` can be connected from any script. A server `Script` that arrives in `Workspace` after the place has started does not start either.
+17. **The default controls are the keyboard only.** `DevComputerMovementMode` is read only for `Scriptable`: there is no click to move, no touch and no gamepad, and no module for a place's scripts to ask for the controls or the camera.
 18. **Value arithmetic is partial.** `CFrame:ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `fromRotationBetweenVectors`, `fromEulerAngles` and `ToEulerAngles` with a rotation order, the lower-case older names, `Vector3:Abs`, `Ceil`, `Floor` and `Sign`, and most of `Vector2`'s methods are missing. Trigonometry is 64-bit where Studio's is 32-bit, so a result can differ in its last digits.
-19. **A `Humanoid` only walks, jumps and falls.** `MoveTo`, `WalkToPoint` and `WalkToPart`, `SetStateEnabled`, sitting, platform standing, climbing and swimming are not built, and `Humanoid.RootPart` reads nil. `Health` is not held to `MaxHealth` (Studio does that), nothing kills a `Humanoid` at zero, and `Died` and `HealthChanged` never fire.
+19. **A `Humanoid` only walks, jumps and falls.** `MoveTo`, `WalkToPoint` and `WalkToPart`, `SetStateEnabled`, sitting, platform standing, climbing and swimming are not built, and `Humanoid.RootPart` reads nil.
 20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity cannot be read or set by a script.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
-22. **A character that falls off the world falls for ever.** `FallenPartsDestroyHeight` and respawning are slice 9.
 23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
 24. **The player does not move characters yet.** It steps physics alone; it has to call `Characters::step` in its place.
 25. **Only `Motor6D` joins parts.** `Weld`, `WeldConstraint`, `AnimationConstraint` and every other joint and constraint are ignored, and a joined part has no mass and no collision of its own.
 26. **The animation API is partial.** No `Humanoid:LoadAnimation`, no markers or keyframe signals (`GetMarkerReachedSignal`, `KeyframeReached`, `GetTimeOfKeyframe`), no `Animator.AnimationPlayed`, no `RunService.PreAnimation`. A track is kept for as long as its `Animator` lives.
 27. **Clips come only from our own text format.** A `KeyframeSequence` or a curve animation in a place, and an `rbxassetid://` animation, are not read.
-28. **Nothing plays the default clips by itself.** The default animation script is not written, and neither the player nor the command spawns the default rig: a script gets one from `PlaceWrightDev.DefaultRig()`, which is temporary.
+28. **The default animation script knows four clips.** No climbing, swimming, sitting, tools or emotes, no blend between a walk and a run, and none of the values a place sets to change the default animations. `PlaceWrightDev.DefaultRig()` is temporary.
 29. **Joints are found by walking every instance under `Workspace` each step,** and each `Animator` walks its rig. Both move to change signals when place size makes that cost matter.
 30. **The default rig is boxes.** No face, no attachments, no accessories, and its look has been judged from still pictures only.
 31. **No post effects.** `BloomEffect`, `SunRaysEffect`, `DepthOfFieldEffect` and the other effects under `Lighting` are not drawn. The Baseplate has the first three; the sun has no glow or rays.
@@ -767,3 +998,15 @@ These are not built. Each is needed by the milestone named.
 33. **Shadows are simple.** See-through blocks cast none, nothing past 520 studs is shadowed, the blur is the same near and far from the caster where Studio's sharpens at the point of contact, and there is no darkening in corners. One light only: no `PointLight`, `SpotLight` or `SurfaceLight`.
 34. **Reflections are only the sky's six colours.** Nothing mirrors the scene or the sky images themselves.
 35. **Two surfaces on one face of a solid block** do not blend with each other: the later one is mixed with the block's colour alone.
+36. **Only scripts are copied to a player.** `StarterGui`, `StarterPack` and `StarterGear` are not copied; the places for it are `fill_player` and `fill_character` in the players crate. `Instance:Clone` is missing.
+37. **Health is only held and ended.** Nothing regenerates it, `Humanoid.RequiresNeck` is not read, `Model:BreakJoints` is missing, and a dead character whose joints are kept (`BreakJointsOnDeath` false) hangs where it died, in the air too.
+38. **`LoadCharacter` does not yield** and loads no appearance: no `HumanoidDescription`, no `CharacterAppearanceId`, no avatar from an account. `Player.Team`, `Teams`, `AllowTeamChangeOnTouch`, `Player:Kick`, `Players.MaxPlayers` and `Player.Presence` do nothing.
+39. **A `StarterCharacter` is only copied and stood up.** Its parts follow the root only through `Motor6D` joints, and for an R6 one the height of its legs is not added when it is placed.
+40. **A `ForceField` is not drawn,** and only `TakeDamage` asks about it.
+41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
+42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.
+43. **The default camera is the classic one only.** `DevComputerCameraMode` is not read, and every `CameraType` but `Custom` leaves the camera where it is. `Invisicam` only turns the pulling in off. One thin ray finds what is in the way, so the edge of the view can still cut into a wall or the ground. A part added to a character while it is hidden is drawn.
+44. **The pointer is confined, not held.** While a script asks for `LockCenter` or `LockCurrentPosition` the player keeps the pointer inside the window, where it still moves and shows.
+45. **`Workspace:Raycast` is small.** `RaycastParams` and its result are plain tables, so `typeof` says `table`, and only `FilterDescendantsInstances` and `FilterType` are read. It sees what physics holds: parts that do not collide are passed through, `CanQuery` is not read, and a character is its capsule. No `Blockcast`, `Spherecast` or `Shapecast`.
+46. **A hidden character casts no shadow,** because no see-through block does.
+47. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
