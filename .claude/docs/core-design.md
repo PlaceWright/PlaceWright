@@ -33,7 +33,7 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
 | `placewright-script` | core, rig, players, `mlua` with the `luau` feature | Yes |
-| `placewright-place` | core, classdata, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
+| `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
 | `placewright-scene` | core, render | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
@@ -245,11 +245,13 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 - References are resolved to `InstanceId`s after every instance exists.
 - The result is deterministic: children keep file order.
 
+The same crate reads animations saved from Studio; see [animations from Studio](#animations-from-studio).
+
 ## The command
 
 `placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
-`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts, has [the player join](#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
+`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>] [--animation <id>=<file>]...` loads the place, starts its scripts, has [the player join](#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](#physics) and [the characters](#the-character), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit. Each `--animation` reads an [animation from Studio](#animations-from-studio) and makes it loadable under the id, as `--animation rbxassetid://123=walk.rbxm`.
 
 ## Rendering and the player
 
@@ -578,18 +580,18 @@ length 0.5
 looped true
 priority Movement
 authored-speed 16
-at <seconds> [linear | constant | cubic-in | cubic-out | cubic-in-out]
+at <seconds> [<easing>]
   <Part> [rot <x y z>] [pos <x y z>]
 ```
 
 - Each `at` starts a keyframe; the lines after it pose joints at that time. A joint is named by the part it moves, its `Part1`, as Roblox matches a joint to an animation.
 - `rot` is degrees, turned as `CFrame.Angles(x, y, z)`; `pos` is studs. Together they are the joint's `Transform`.
-- A keyframe's easing shapes the way from it to the joint's next keyframe; it is linear if not given. `constant` holds, then jumps.
+- A keyframe's easing shapes the way from it to the joint's next keyframe; it is linear if not given. It is `linear`, `constant`, or `cubic`, `elastic` or `bounce` with `-in`, `-out` or `-in-out`, named as `TweenService` names its curves. `constant` holds, then jumps.
 - A joint a keyframe leaves out is not keyed there. Before its first keyframe and after its last, a joint holds that pose. A joint the clip never names is not moved by it.
 - `priority` is an item of `AnimationPriority`. `authored-speed` is the speed in studs per second at which the clip's feet do not slide.
 - Between two keyframes the move is a straight line and the turn the shortest one, at a steady rate before easing.
 
-`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose.
+`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose. A clip also holds markers, each a time, a name and, for a marker that is not a named keyframe, a value. Only [animations from Studio](#animations-from-studio) have them: the text has no way to write one.
 
 ### Bundled content
 
@@ -603,7 +605,22 @@ The default rig and four clips are compiled into the rig crate from `assets/`, a
 | `placewright://animations/jump` | `assets/animations/jump.anim` | 0.3 | No | Action |
 | `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
 
-An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. Nothing reads the rig's content name yet.
+An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and `http://www.roblox.com/asset/?id=123`, with `https` or without `www.`, are one name. Nothing reads the rig's content name yet.
+
+### Animations from Studio
+
+A developer's animations are made in Studio's Animation Editor for an R15 character and saved as a `KeyframeSequence`. `placewright_place::read_animation(bytes)` reads a model file holding one, binary or XML, into a `Clip`; `read_animation_with_report` also lists what it left out. It takes bytes, not paths.
+
+- The first `KeyframeSequence` in the file is the animation. Its `Name`, `Loop` and `Priority` become the clip's; its length is the time of its last `Keyframe`, as the [`KeyframeSequence` reference](https://create.roblox.com/docs/reference/engine/classes/KeyframeSequence) states. Keyframes are sorted by `Time`.
+- Every `Pose` under a keyframe, however deep, keys the joint whose `Part1` has the pose's name, at the keyframe's time, with its `CFrame` as the joint's `Transform` ([`Pose`](https://create.roblox.com/docs/reference/engine/classes/Pose)). The nesting follows the rig's joints and adds nothing. A pose with a `Weight` of 0 keys nothing: Studio saves one for the root part and for a joint that is not keyed at that time, to hold the poses under it. A joint posed twice in one keyframe keeps the first.
+- A pose's `EasingStyle` and `EasingDirection` shape the way to the joint's next key. `PoseEasingDirection` names `In` and `Out` the other way round from `TweenService` ([`PoseEasingDirection`](https://create.roblox.com/docs/reference/engine/enums/PoseEasingDirection)), so a pose's `Out` is a clip's `-in` curve. `Cubic` and `CubicV2` are both cubic. `Constant` holds whatever the direction.
+- A keyframe not named `Keyframe` becomes a marker with its name, and a `KeyframeMarker` a marker with its name and `Value`.
+- Left out: `NumberPose`s, which drive the face's controls, and the `Folder`s that hold them; `AnimationRigData`; and any other class. Poses that name no part of the rig, such as the bones and attachments of a skinned body, are kept in the clip and move nothing.
+- A file with no `KeyframeSequence` but a `CurveAnimation` is refused as not supported yet.
+
+The default R15 animations of Roblox's avatar play on the default rig: the 15 joints are matched by name and the bodies agree on a `HipHeight` of 2. A test reads each from `places/animations/roblox-default/` when it is there, plays it for its length, and checks that every joint stays attached, no value is lost, looped ones loop and the others stop. The files are kept for that test only; [the decision log](../history/decisions.md) has the rule.
+
+**Proposed:** the reader lives in `placewright-place`, which is not client-safe, so the browser client cannot read a model file. The packager is to turn each animation into our [clip format](#the-clip-format) when it packs a game, and ship that text under the asset's id; the client reads only text. That needs a writer for the clip format, and markers in it, which do not exist yet.
 
 ### Playback
 
@@ -612,7 +629,7 @@ An `Animation` whose `AnimationId` is one of the four names loads that clip. `Ru
 - `load(clip)` makes a track. A track has a time, a speed, a weight, the weight it is fading towards, and its own `looped` and `priority`, which start as the clip's.
 - `play(track, fade, weight, speed)` fades the weight to `weight` over `fade` seconds. A track that was not playing starts from the beginning.
 - `stop(track, fade)` fades the weight to zero. The track is no longer playing at once, and goes on moving joints until its weight is zero.
-- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped` and `Ended`. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
+- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped`, `Ended`, and `Reached` for each marker a playing track passes, after the time it was at and up to the time it reaches. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
 - `pose()` gives each joint its mixed pose. For one joint, the tracks of the highest priority that move it are mixed by their weights. If those weights add up to less than one, what is left goes to the next priority down in the same way, and what is left at the bottom to the rest pose. Weights that add up to more than one are shares of the whole.
 - Priorities run `Core`, `Idle`, `Movement`, `Action`, `Action2`, `Action3`, `Action4`, lowest first.
 
@@ -622,7 +639,7 @@ An `Animation` whose `AnimationId` is one of the four names loads that clip. `Ru
 - **`Animator:GetPlayingAnimationTracks()`** lists the tracks that are playing.
 - **`AnimationTrack:Play(fadeTime, weight, speed)`**, **`:Stop(fadeTime)`**, **`:AdjustSpeed(speed)`** and **`:AdjustWeight(weight, fadeTime)`**. A fade is 0.1 seconds, and a weight and a speed 1, if not given.
 - **Properties:** `Animation`, `Length`, `IsPlaying`, `Speed`, `WeightCurrent` and `WeightTarget` are read; `TimePosition`, `Looped` and `Priority` can be set. What a script sets takes effect at the next step, or at the track's next method call.
-- **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round.
+- **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round, `KeyframeReached(name)` when it passes a named keyframe.
 - An `Animator` poses the joints under the instance its parent is in: the model that holds its `Humanoid` or `AnimationController`. Once it has loaded a track, a joint no track moves is put back to rest every step.
 - **`PlaceWrightDev.DefaultRig()`** is temporary and for development: it gives a new default rig with no parent, so a script can show one that is no player's character.
 
@@ -1114,6 +1131,10 @@ There is no transport in the player yet. `Roles::connect(&ServerAddress)` stands
 85. How each material looks in other light and from other distances. The tints and patterns were fitted to one mid grey block of each, 4 studs a side, at 14:30 from about 10 studs; a coloured part, night and a far view were not compared.
 86. The corner studs are counted from on the faces other than the top and the front, and which squares of a `Universal` face are bosses. The design counts from the bottom left seen from outside, and puts a hollow in the first square.
 87. Whether a `ForceField` or a `Glass` part casts a shadow, and what `Transparency` does to a `ForceField`. In the design a force field casts none, glass casts one only when its `Transparency` is 0, and `Transparency` fades a force field further.
+88. The curves of animation easing. The design takes `TweenService`'s cubic, elastic (a period of 0.3) and bounce curves, with a pose's `In` as their out and its `Out` as their in, for `Cubic` and `CubicV2` alike, although the reference calls `Cubic` reversed between the editor and play. A `Constant` pose holds whatever its direction, where the reference says the direction picks the keyframe it snaps to. Every pose in the default animations is `Linear`, so none of this could be checked against them.
+89. What a `Pose.Weight` between 0 and 1 does. The design treats any weight above 0 as a full key; Studio saves only 0 and 1 in the default animations.
+90. Whether `KeyframeReached` fires for a named keyframe at time 0 when a track starts. The design fires it only when a track wraps round to it.
+91. Whether an animation authored for one `HipHeight` is changed on a character of another, as `KeyframeSequence.AuthoredHipHeight` suggests. The design plays it as it is.
 
 ## Known gaps
 
@@ -1164,3 +1185,5 @@ These are not built. Each is needed by the milestone named.
 44. **`MouseIcon` takes only the pointers this repo draws**, not an image a place names. A pointer is drawn at its image's size in pixels whatever the display's scale.
 45. **`Workspace:Raycast` is small.** `RaycastParams` and its result are plain tables, so `typeof` says `table`, and only `FilterDescendantsInstances` and `FilterType` are read. It sees what physics holds: parts that do not collide are passed through, `CanQuery` is not read, and a character is its capsule. No `Blockcast`, `Spherecast` or `Shapecast`.
 46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.
+47. **Only keyframe animations are read.** A `CurveAnimation` is refused. `NumberPose`s, and so face animation, are left out. `GetMarkerReachedSignal` is missing, so a `KeyframeMarker` is reached but fires nothing. `KeyframeSequenceProvider` and the animation clip provider are missing, so a script cannot build or register an animation; clips come from the host.
+48. **The clip text cannot be written, and has no markers,** so the packager cannot yet turn an animation from Studio into text for the browser client.

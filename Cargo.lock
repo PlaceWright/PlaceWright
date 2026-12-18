@@ -1701,6 +1701,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-rig",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection_database",
