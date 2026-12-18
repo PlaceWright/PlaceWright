@@ -146,13 +146,15 @@ impl Pair {
 fn the_client_starts_empty_and_is_filled_through_the_connection() {
     let mut pair = Pair::new();
     {
-        // Before anything has crossed, the client has the root and the empty
-        // `Workspace` its runtime makes for the `workspace` global.
+        // Before anything has crossed, the client has the root, the `Workspace` its
+        // runtime makes for the `workspace` global, and its own camera.
         let model = pair.client.runtime.model().borrow();
         let services = model.children(model.root()).unwrap();
         assert_eq!(services.len(), 1);
         assert_eq!(&*model.class_name(services[0]).unwrap(), "Workspace");
-        assert!(model.children(services[0]).unwrap().is_empty());
+        let own = model.children(services[0]).unwrap();
+        assert_eq!(own.len(), 1);
+        assert_eq!(&*model.class_name(own[0]).unwrap(), "Camera");
         assert_eq!(pair.client.replicated(), 0);
         assert!(model.service("Players").is_none());
     }
@@ -194,7 +196,10 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
     assert!(client.service("ServerScriptService").is_none());
 
     // Every instance the server told of is in the client's tree, and nothing else
-    // is but the root.
+    // is but the root and the client's camera. The server keeps to itself its two
+    // services and what is in them, and its copy of the default scripts: three in
+    // the starter containers, two in the player's `PlayerScripts` and one in the
+    // character.
     let count = |model: &DataModel, skip: &[&str]| {
         let services = model.children(model.root()).unwrap();
         let kept = services.into_iter().filter(|service| {
@@ -204,9 +209,9 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
         kept.map(|service| 1 + model.descendants(service).unwrap().len())
             .sum::<usize>()
     };
-    let told = count(&server, &["ServerScriptService", "ServerStorage"]);
+    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 6;
     assert_eq!(pair.client.replicated(), told);
-    assert_eq!(count(&client, &[]), told);
+    assert_eq!(count(&client, &[]), told + 1);
 }
 
 #[test]
@@ -319,4 +324,309 @@ fn a_server_in_another_thread_follows_the_client_through_the_transport() {
     let (players, there) = thread.join().unwrap();
     assert_eq!(players, 1);
     assert_eq!(there, Some(here));
+}
+
+/// The saved Baseplate, if this checkout has it: saved places stay out of the repo.
+fn baseplate() -> Option<DataModel> {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../places/01-baseplate/Baseplate.rbxl");
+    let bytes = std::fs::read(path).ok()?;
+    let classes = Rc::new(placewright_classdata::class_db());
+    Some(placewright_place::load(&bytes, &classes).expect("the Baseplate loads"))
+}
+
+/// Not a check: prints what a server's turn costs on the Baseplate with one client
+/// joined. Run it with `cargo test -p placewright-player --release -- --ignored
+/// --nocapture cost`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_cost_of_a_turn_on_the_baseplate() {
+    let Some(place) = baseplate() else {
+        return;
+    };
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server = GameServer::start(place, Box::new(listener), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&user()).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+    client.start_scripts(Wanted::ALL).unwrap();
+    let frame = |server: &mut GameServer, client: &mut Client| {
+        server.pump_steps(1);
+        client.receive().unwrap();
+        client.runtime.step(Pace::step_length());
+        client.send().unwrap();
+    };
+    for _ in 0..120 {
+        frame(&mut server, &mut client);
+    }
+    // Nothing changes: only the telling is timed.
+    let turns = 2000;
+    let started = std::time::Instant::now();
+    for _ in 0..turns {
+        server.send();
+    }
+    let telling = started.elapsed().as_secs_f64() / f64::from(turns) * 1e6;
+    // A whole turn of the server, with the character standing.
+    let mut whole = 0.0;
+    for _ in 0..600 {
+        let started = std::time::Instant::now();
+        server.pump_steps(1);
+        whole += started.elapsed().as_secs_f64();
+        client.receive().unwrap();
+        client.runtime.step(Pace::step_length());
+        client.send().unwrap();
+    }
+    println!(
+        "telling one client with nothing changed: {telling:.3} microseconds a turn; a whole server turn: {:.1}",
+        whole / 600.0 * 1e6
+    );
+}
+
+fn find(model: &DataModel, path: &str) -> Option<InstanceId> {
+    let mut at = model.root();
+    for name in path.split('.') {
+        at = model.find_first_child(at, name).ok()??;
+    }
+    Some(at)
+}
+
+fn local_script(model: &mut DataModel, name: &str, source: &str, parent: InstanceId) {
+    let script = model.create("LocalScript").unwrap();
+    model.set(script, "Name", Value::string(name)).unwrap();
+    let source = Value::string(source);
+    model.set_unchecked(script, "Source", source).unwrap();
+    model.set_parent(script, Some(parent)).unwrap();
+}
+
+/// The slice's check: the client draws the Baseplate from what the server sent it
+/// and from nothing else.
+#[test]
+fn the_client_draws_the_baseplate_from_replicated_data_alone() {
+    let Some(place) = baseplate() else {
+        return;
+    };
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server = GameServer::start(place, Box::new(listener), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&user()).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+    assert!(client.local_player().is_some());
+
+    let theirs = server.runtime().model().borrow();
+    let ours = client.runtime.model().borrow();
+    let blocks = placewright_scene::blocks(&theirs);
+    // The floor, the spawn pad and the parts of the character.
+    assert!(blocks.len() > 10, "{}", blocks.len());
+    assert_eq!(placewright_scene::blocks(&ours), blocks);
+    let lighting = placewright_scene::lighting(&theirs);
+    assert!(lighting.sky.is_some());
+    assert_eq!(placewright_scene::lighting(&ours), lighting);
+
+    // The client looks through a camera of its own, not the one the place saved.
+    let saved = find(&theirs, "Workspace.Camera").unwrap();
+    assert!(theirs.properties(saved).unwrap().count() > 0);
+    let workspace = ours.service("Workspace").unwrap();
+    let cameras: Vec<InstanceId> = ours
+        .children(workspace)
+        .unwrap()
+        .into_iter()
+        .filter(|child| &*ours.class_name(*child).unwrap() == "Camera")
+        .collect();
+    assert_eq!(cameras.len(), 1);
+    let current = ours.get(workspace, "CurrentCamera").unwrap();
+    assert_eq!(current, Value::Instance(Some(cameras[0])));
+    // Nothing of the saved one arrived: the client's has only its class's defaults.
+    assert_eq!(ours.properties(cameras[0]).unwrap().count(), 0);
+}
+
+#[test]
+fn the_default_scripts_are_on_both_sides_and_never_cross() {
+    let mut place = place();
+    // The place's own scripts: one for each container.
+    let starter = place.create_service("StarterPlayer").unwrap();
+    for (class, name) in [
+        ("StarterPlayerScripts", "Own"),
+        ("StarterCharacterScripts", "OwnInCharacter"),
+    ] {
+        let container = place.create_unchecked(class).unwrap();
+        place.set(container, "Name", Value::string(class)).unwrap();
+        place.set_parent(container, Some(starter)).unwrap();
+        local_script(&mut place, name, "print('own', script.Name)", container);
+    }
+    place
+        .set(starter, "CameraMaxZoomDistance", Value::Number(40.0))
+        .unwrap();
+
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server = GameServer::start(place, Box::new(listener), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let (output, sink) = recording();
+    let mut client = Client::new(Box::new(connection), sink, || 0.0).unwrap();
+    client.join(&user()).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+    let player = client.local_player().unwrap();
+
+    const SERVER_HAS: [&str; 9] = [
+        "StarterPlayer.StarterPlayerScripts.DefaultControl",
+        "StarterPlayer.StarterPlayerScripts.DefaultCamera",
+        "StarterPlayer.StarterCharacterScripts.DefaultAnimate",
+        "Players.Ada.PlayerScripts.DefaultControl",
+        "Players.Ada.PlayerScripts.DefaultCamera",
+        "Workspace.Ada.DefaultAnimate",
+        "StarterPlayer.StarterPlayerScripts.Own",
+        "Players.Ada.PlayerScripts.Own",
+        "Workspace.Ada.OwnInCharacter",
+    ];
+    {
+        // The server has the default scripts where a developer finds them, and
+        // copied them and the place's own. Only the place's own crossed.
+        let theirs = server.runtime().model().borrow();
+        let ours = client.runtime.model().borrow();
+        for (index, path) in SERVER_HAS.iter().enumerate() {
+            assert!(find(&theirs, path).is_some(), "{path}");
+            assert_eq!(find(&ours, path).is_some(), index >= 6, "{path}");
+        }
+        // The player's settings came from the server.
+        let zoom = ours.get(player, "CameraMaxZoomDistance").unwrap();
+        assert_eq!(zoom, Value::Number(40.0));
+    }
+
+    // The client puts in its own copy, and runs it and the place's own once each.
+    client.start_scripts(Wanted::ALL).unwrap();
+    {
+        let ours = client.runtime.model().borrow();
+        for path in SERVER_HAS {
+            assert!(find(&ours, path).is_some(), "{path}");
+        }
+        let scripts = find(&ours, "Players.Ada.PlayerScripts").unwrap();
+        assert_eq!(ours.children(scripts).unwrap().len(), 3);
+    }
+    let mut printed: Vec<String> = output.borrow().iter().map(|(_, t)| t.clone()).collect();
+    printed.sort();
+    assert_eq!(printed, ["own Own", "own OwnInCharacter"]);
+
+    // Nothing of it reaches the server, and no source of a default script was sent.
+    for _ in 0..5 {
+        server.pump_steps(1);
+        client.receive().unwrap();
+        client.runtime.step(Pace::step_length());
+        client.send().unwrap();
+    }
+    let theirs = server.runtime().model().borrow();
+    let scripts = find(&theirs, "Players.Ada.PlayerScripts").unwrap();
+    assert_eq!(theirs.children(scripts).unwrap().len(), 3);
+    assert!(output.borrow().len() == 2);
+}
+
+#[test]
+fn a_place_that_brings_its_own_scripts_gets_no_default_on_either_side() {
+    let mut place = place();
+    let starter = place.create_service("StarterPlayer").unwrap();
+    for (class, name) in [
+        ("StarterPlayerScripts", "PlayerModule"),
+        ("StarterCharacterScripts", "Animate"),
+    ] {
+        let container = place.create_unchecked(class).unwrap();
+        place.set(container, "Name", Value::string(class)).unwrap();
+        place.set_parent(container, Some(starter)).unwrap();
+        local_script(&mut place, name, "", container);
+    }
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server = GameServer::start(place, Box::new(listener), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&user()).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+    client.start_scripts(Wanted::ALL).unwrap();
+
+    let theirs = server.runtime().model().borrow();
+    let ours = client.runtime.model().borrow();
+    for model in [&*theirs, &*ours] {
+        for (path, there) in [
+            ("StarterPlayer.StarterPlayerScripts.PlayerModule", true),
+            ("StarterPlayer.StarterPlayerScripts.DefaultControl", false),
+            ("StarterPlayer.StarterPlayerScripts.DefaultCamera", false),
+            (
+                "StarterPlayer.StarterCharacterScripts.DefaultAnimate",
+                false,
+            ),
+            ("Players.Ada.PlayerScripts.PlayerModule", true),
+            ("Players.Ada.PlayerScripts.DefaultControl", false),
+            ("Workspace.Ada.Animate", true),
+            ("Workspace.Ada.DefaultAnimate", false),
+        ] {
+            assert_eq!(find(model, path).is_some(), there, "{path}");
+        }
+    }
+}
+
+#[test]
+fn a_second_client_sees_the_first_player_but_not_what_is_only_that_players() {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server = GameServer::start(place(), Box::new(listener), quiet, || 0.0).unwrap();
+    let mut clients = Vec::new();
+    for name in ["Ada", "Bob"] {
+        let connection = network.connect("game").unwrap();
+        let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+        let user = User {
+            name: name.to_owned(),
+            display_name: name.to_owned(),
+            user_id: name.len() as i64,
+        };
+        client.join(&user).unwrap();
+        server.pump_steps(0);
+        client.receive().unwrap();
+        client.start_scripts(Wanted::ALL).unwrap();
+        clients.push(client);
+    }
+    // The server puts something into each of Ada's containers.
+    server.run_source(
+        "fill",
+        r#"
+        local ada = game.Players.Ada
+        Instance.new("ScreenGui", ada.PlayerGui).Name = "Hud"
+        Instance.new("Tool", ada.Backpack).Name = "Sword"
+        Instance.new("Folder", ada.PlayerScripts).Name = "Kept"
+        "#,
+    );
+    server.pump_steps(1);
+    for client in &mut clients {
+        client.receive().unwrap();
+    }
+    let ada = clients[0].runtime.model().borrow();
+    let bob = clients[1].runtime.model().borrow();
+    for path in [
+        "Players.Ada.PlayerGui.Hud",
+        "Players.Ada.Backpack.Sword",
+        "Players.Ada.PlayerScripts.Kept",
+    ] {
+        assert!(find(&ada, path).is_some(), "{path}");
+        assert!(find(&bob, path).is_none(), "{path}");
+    }
+    // Each has both players and both characters, and its own containers alone.
+    for model in [&*ada, &*bob] {
+        for path in [
+            "Players.Ada",
+            "Players.Bob",
+            "Workspace.Ada",
+            "Workspace.Bob",
+        ] {
+            assert!(find(model, path).is_some(), "{path}");
+        }
+    }
+    assert!(find(&ada, "Players.Bob.PlayerGui").is_none());
+    assert!(find(&bob, "Players.Ada.PlayerGui").is_none());
+    assert!(find(&bob, "Players.Bob.PlayerGui").is_some());
+    assert!(find(&bob, "Players.Bob.Backpack").is_some());
 }

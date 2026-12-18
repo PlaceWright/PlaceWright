@@ -2,13 +2,15 @@
 //!
 //! Every value is one tag byte and then its fields, little-endian. An instance
 //! reference crosses as a [`NetId`], because an `InstanceId` means something inside one
-//! `DataModel` only. A value of a type the core does not decode cannot cross.
+//! `DataModel` only. A value of a type the core does not decode crosses as its type
+//! name and the bytes the host's coder made of it; with no coder, or one that turns
+//! the value down, it cannot cross.
 
 use std::rc::Rc;
 
 use placewright_core::value::{
     CFrame, ColorSequenceKeypoint, CustomPhysicalProperties, EnumValue, Font, FontStyle,
-    NumberRange, NumberSequenceKeypoint, Rect, UDim, UDim2,
+    NumberRange, NumberSequenceKeypoint, OtherValue, Rect, UDim, UDim2,
 };
 use placewright_core::Value;
 use placewright_transport::{FrameError, Reader, Writer};
@@ -25,7 +27,22 @@ pub enum WireValue {
     Plain(Value),
     /// A reference to an instance, or to none.
     Instance(Option<NetId>),
+    /// A value the core does not decode, as the host's coder wrote it.
+    Other {
+        /// The value's type name.
+        type_name: Rc<str>,
+        /// The coder's bytes.
+        bytes: Rc<[u8]>,
+    },
 }
+
+/// Turns a value the core does not decode into bytes, or turns it down. The host
+/// gives one to the sending end; whoever made the value knows what is in it.
+pub type EncodeOther = fn(&OtherValue) -> Option<Vec<u8>>;
+
+/// Makes the value of that type name from the bytes an [`EncodeOther`] wrote, or
+/// turns them down. The host gives one to the receiving end.
+pub type DecodeOther = fn(&str, &[u8]) -> Option<Value>;
 
 const NIL: u8 = 0;
 const BOOL: u8 = 1;
@@ -48,6 +65,7 @@ const COLOR_SEQUENCE: u8 = 17;
 const CONTENT: u8 = 18;
 const FONT: u8 = 19;
 const PHYSICAL_PROPERTIES: u8 = 20;
+const OTHER: u8 = 21;
 
 /// The most keypoints a sequence may claim, so a damaged count allocates little.
 const MAX_KEYPOINTS: u32 = 4096;
@@ -55,27 +73,35 @@ const MAX_KEYPOINTS: u32 = 4096;
 impl WireValue {
     /// The wire form of a value. `net` gives the wire name of an instance, or `None`
     /// for one the other end does not have, which then crosses as a reference to
-    /// none. Gives `None` for a value that cannot cross.
+    /// none. `other` writes a value the core does not decode. Gives `None` for a
+    /// value that cannot cross.
     pub fn from_value(
         value: &Value,
         net: impl FnOnce(placewright_core::InstanceId) -> Option<NetId>,
+        other: Option<EncodeOther>,
     ) -> Option<WireValue> {
         match value {
-            Value::Other(_) => None,
+            Value::Other(opaque) => Some(WireValue::Other {
+                type_name: opaque.type_name.clone(),
+                bytes: other?(opaque)?.into(),
+            }),
             Value::Instance(target) => Some(WireValue::Instance(target.and_then(net))),
             plain => Some(WireValue::Plain(plain.clone())),
         }
     }
 
     /// The value for a tree. `local` gives the instance a wire name stands for; a
-    /// name it does not know becomes a reference to none.
+    /// name it does not know becomes a reference to none. `other` reads a value the
+    /// core does not decode. Gives `None` for one that nothing here can read.
     pub fn into_value(
         self,
         local: impl FnOnce(NetId) -> Option<placewright_core::InstanceId>,
-    ) -> Value {
+        other: Option<DecodeOther>,
+    ) -> Option<Value> {
         match self {
-            WireValue::Plain(value) => value,
-            WireValue::Instance(target) => Value::Instance(target.and_then(local)),
+            WireValue::Plain(value) => Some(value),
+            WireValue::Instance(target) => Some(Value::Instance(target.and_then(local))),
+            WireValue::Other { type_name, bytes } => other?(&type_name, &bytes),
         }
     }
 }
@@ -146,6 +172,12 @@ pub fn write_value(out: &mut Writer, value: &WireValue) {
             if let Some(id) = target {
                 out.u64(id.0);
             }
+            return;
+        }
+        WireValue::Other { type_name, bytes } => {
+            out.u8(OTHER);
+            out.str(type_name);
+            out.bytes(bytes);
             return;
         }
         WireValue::Plain(plain) => plain,
@@ -279,6 +311,12 @@ pub fn read_value(payload: &mut Reader<'_>) -> Result<WireValue, FrameError> {
                 None
             };
             return Ok(WireValue::Instance(target));
+        }
+        OTHER => {
+            return Ok(WireValue::Other {
+                type_name: Rc::from(payload.str()?),
+                bytes: Rc::from(payload.bytes()?),
+            });
         }
         NIL => Value::Nil,
         BOOL => Value::Bool(flag(payload)?),

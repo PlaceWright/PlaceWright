@@ -440,3 +440,52 @@ fn unchecked_set_keeps_unknown_properties_sorted() {
     );
     assert_eq!(dm.name(part).unwrap().as_ref(), "Q");
 }
+
+#[test]
+fn the_journal_records_each_change_however_it_was_made() {
+    use placewright_core::TreeChange;
+    let dm = model();
+    let a = named(&dm, "Folder", "A");
+    let part = named(&dm, "Part", "P");
+    let mut dm = dm.borrow_mut();
+    // None is kept until it is asked for.
+    assert!(!dm.records_changes());
+    dm.set(part, "Transparency", Value::Number(0.5)).unwrap();
+    assert!(dm.take_changes().is_empty());
+
+    dm.record_changes();
+    let property = |id, name: &str| TreeChange::Property {
+        id,
+        property: name.into(),
+    };
+    dm.set(part, "Transparency", Value::Number(0.25)).unwrap();
+    // The same value again changes nothing.
+    dm.set(part, "Transparency", Value::Number(0.25)).unwrap();
+    dm.set_quietly(part, "Archivable", Value::Bool(false))
+        .unwrap();
+    dm.set_unchecked(part, "NotKnown", Value::Int(1)).unwrap();
+    dm.set(part, "Name", Value::string("Q")).unwrap();
+    dm.set_parent(part, Some(a)).unwrap();
+    assert_eq!(
+        dm.set_value(part, "Archivable"),
+        Ok(Some(&Value::Bool(false)))
+    );
+    assert_eq!(dm.set_value(part, "Size"), Ok(None));
+    let expected = [
+        property(part, "Transparency"),
+        property(part, "Archivable"),
+        property(part, "NotKnown"),
+        property(part, "Name"),
+        TreeChange::Parent { id: part },
+    ];
+    assert_eq!(dm.take_changes(), expected);
+    assert!(dm.take_changes().is_empty());
+
+    // Destroying records every instance of the subtree, the top first.
+    dm.destroy(a).unwrap();
+    let expected = [
+        TreeChange::Parent { id: a },
+        TreeChange::Parent { id: part },
+    ];
+    assert_eq!(dm.take_changes(), expected);
+}

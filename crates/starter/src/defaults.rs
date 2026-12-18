@@ -35,6 +35,29 @@ pub const PLACE_PLAYER_MODULE: &str = "PlayerModule";
 /// The name of a place's own script that replaces the default animation script.
 pub const PLACE_ANIMATE: &str = "Animate";
 
+/// The three default scripts.
+pub const ALL: [DefaultScript; 3] = [CONTROL, CAMERA, ANIMATE];
+
+/// Whether the instance is one of the default scripts, wherever it is: in a starter
+/// container, or a copy in a player's `PlayerScripts` or in a character. It is a
+/// `LocalScript` with a default script's name and that script's source, so a place's
+/// own script is never one, whatever it is called.
+///
+/// A game server and each client put the default scripts into their own trees from
+/// their own builds, so a server never tells a client of one.
+pub fn is_default(model: &DataModel, id: InstanceId) -> bool {
+    if model.class_name(id).ok().as_deref() != Some("LocalScript") {
+        return false;
+    }
+    let Ok(name) = model.name(id) else {
+        return false;
+    };
+    let Some(script) = ALL.iter().find(|script| script.name == &*name) else {
+        return false;
+    };
+    matches!(model.set_value(id, "Source"), Ok(Some(Value::String(source))) if **source == *script.source)
+}
+
 /// Which default scripts the host wants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wanted {
@@ -111,7 +134,9 @@ fn add(
 ///   child named `Animate` or one of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
-/// calls this once, before any player joins.
+/// calls this once, before any player joins. A game server calls it on the place and
+/// a client on its copy, once the place's own starter scripts have arrived, so both
+/// leave out the same ones.
 pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error> {
     let mut installed = Installed::default();
     let starter_player = model.create_service("StarterPlayer")?;

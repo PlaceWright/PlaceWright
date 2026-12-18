@@ -2098,6 +2098,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-transport",
+ "rbx_types",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
-//! A client: its own runtime over its own tree, which starts empty and is filled
-//! from what the game server sends. This is the one place that decides its runtime
+//! A client: its own runtime over its own tree, which starts with its camera alone
+//! and is filled from what the game server sends. This is the one place that decides its runtime
 //! has a local player.
 //!
 //! It shares nothing with the game server. It is handed a connection, and from then
@@ -37,9 +37,18 @@ fn warn(text: &str) {
     eprintln!("warning: client: {text}");
 }
 
+/// Gives the tree the client's own camera, as `Workspace.CurrentCamera`. A server
+/// tells a client nothing of the place's camera.
+fn own_camera(model: &mut DataModel) -> Result<(), placewright_core::Error> {
+    let workspace = model.create_service("Workspace")?;
+    let camera = model.create("Camera")?;
+    model.set_parent(camera, Some(workspace))?;
+    model.set(workspace, "CurrentCamera", Value::Instance(Some(camera)))
+}
+
 impl Client {
-    /// A client on a connection to a game server: an empty tree with its own class
-    /// data, its own runtime and its own physics. `clock` is the machine's clock in
+    /// A client on a connection to a game server: a tree that holds only its own
+    /// camera, with its own class data, its own runtime and its own physics. `clock` is the machine's clock in
     /// seconds, for the script timeout.
     pub fn new(
         connection: Box<dyn Connection>,
@@ -49,6 +58,9 @@ impl Client {
         let classes = Rc::new(placewright_classdata::class_db());
         let model = Rc::new(RefCell::new(DataModel::new(classes)));
         let runtime = Runtime::new(model, sink).map_err(|error| error.to_string())?;
+        own_camera(&mut runtime.model().borrow_mut()).map_err(|error| error.to_string())?;
+        let mut mirror = Mirror::new();
+        mirror.set_other_coder(placewright_classdata::wire::decode_other);
         runtime.set_clock(clock);
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         // The tree is the server's to decide; this side follows it.
@@ -61,7 +73,7 @@ impl Client {
         Ok(Client {
             runtime,
             connection,
-            mirror: Mirror::new(),
+            mirror,
             waiting: Vec::new(),
             player: None,
             told_place: None,
@@ -148,9 +160,10 @@ impl Client {
         }
     }
 
-    /// Puts the wanted default scripts into the place, gives the player its starter
-    /// settings and scripts, and starts its client scripts. The server must have
-    /// said which player is the client's.
+    /// Puts this build's copy of the wanted default scripts into the place and into
+    /// the player and its characters, and starts the player's client scripts. The
+    /// server must have said which player is the client's. Everything else the
+    /// starter containers give a player was copied by the server, and arrived.
     pub fn start_scripts(&self, wanted: Wanted) -> Result<(), String> {
         let fail = |error: &dyn std::fmt::Display| format!("cannot start the client: {error}");
         let player = self
@@ -159,7 +172,7 @@ impl Client {
         let runtime = &self.runtime;
         defaults::install(&mut runtime.model().borrow_mut(), wanted)
             .map_err(|error| fail(&error))?;
-        starter::attach(runtime.model(), player).map_err(|error| fail(&error))?;
+        starter::attach_defaults(runtime.model(), player).map_err(|error| fail(&error))?;
         runtime.start_client_scripts(player);
         Ok(())
     }
