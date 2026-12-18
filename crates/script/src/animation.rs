@@ -12,7 +12,9 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::{DataModel, EnumKey, InstanceId, Signal, Value};
-use placewright_rig::{bundled, Animator, Clip, Priority, TrackEvent, TrackId, DEFAULT_FADE};
+use placewright_rig::{
+    bundled, Animator, Clip, Marker, Priority, TrackEvent, TrackId, DEFAULT_FADE,
+};
 
 use crate::call::{fail, guard, Args};
 use crate::runtime::{OutputLevel, Shared};
@@ -36,7 +38,7 @@ pub(crate) const METHODS: [(&str, &str); 6] = [
 pub(crate) const TRACK_CLASS: &str = TRACK;
 
 /// The signals an `AnimationTrack` fires.
-pub(crate) const TRACK_SIGNALS: &[&str] = &["Stopped", "Ended", "DidLoop"];
+pub(crate) const TRACK_SIGNALS: &[&str] = &["Stopped", "Ended", "DidLoop", "KeyframeReached"];
 
 /// One track of a player and the `AnimationTrack` instance scripts hold for it.
 struct Handle {
@@ -84,7 +86,30 @@ impl AnimationState {
     pub(crate) fn add_clip(&self, name: &str, clip: Clip) {
         self.clips
             .borrow_mut()
-            .insert(name.to_owned(), Rc::new(clip));
+            .insert(content_key(name), Rc::new(clip));
+    }
+}
+
+/// The name a clip is kept under. The ways of writing an asset's id that Roblox
+/// documents name the same clip: `rbxassetid://123`, and `http://www.roblox.com/asset/?id=123`
+/// with or without `https` and `www.`, all become `rbxassetid://123`. Anything else is
+/// kept as it is.
+pub(crate) fn content_key(id: &str) -> String {
+    let id = id.trim();
+    let number = id.strip_prefix("rbxassetid://").or_else(|| {
+        let rest = id
+            .strip_prefix("https://")
+            .or_else(|| id.strip_prefix("http://"))?;
+        let rest = rest.strip_prefix("www.").unwrap_or(rest);
+        let rest = rest.strip_prefix("roblox.com/asset")?;
+        let rest = rest.strip_prefix('/').unwrap_or(rest);
+        rest.strip_prefix("?id=")
+    });
+    match number {
+        Some(number) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => {
+            format!("rbxassetid://{}", number.trim_start_matches('0').max("0"))
+        }
+        _ => id.to_owned(),
     }
 }
 
@@ -146,16 +171,27 @@ fn rig_of(model: &DataModel, animator: InstanceId) -> Option<InstanceId> {
     model.parent(holder).ok()?
 }
 
-fn fire(shared: &Shared, instance: InstanceId, event: TrackEvent) {
-    let name = match event {
-        TrackEvent::DidLoop => "DidLoop",
-        TrackEvent::Stopped => "Stopped",
-        TrackEvent::Ended => "Ended",
+/// Fires the signal a track event stands for. `marker` is the marker a `Reached`
+/// event passed.
+fn fire(shared: &Shared, instance: InstanceId, event: TrackEvent, marker: Option<Marker>) {
+    let (name, args) = match (event, marker) {
+        (TrackEvent::DidLoop, _) => ("DidLoop", Vec::new()),
+        (TrackEvent::Stopped, _) => ("Stopped", Vec::new()),
+        (TrackEvent::Ended, _) => ("Ended", Vec::new()),
+        // A named keyframe. A marker with a value is for `GetMarkerReachedSignal`,
+        // which is not there yet.
+        (
+            TrackEvent::Reached(_),
+            Some(Marker {
+                name, value: None, ..
+            }),
+        ) => ("KeyframeReached", vec![Value::string(name)]),
+        (TrackEvent::Reached(_), _) => return,
     };
     let fired = shared
         .model
         .borrow_mut()
-        .fire(instance, &Signal::named(name), &[]);
+        .fire(instance, &Signal::named(name), &args);
     if fired.is_ok() {
         flush_if_immediate(shared);
     }
@@ -192,8 +228,15 @@ pub(crate) fn step(shared: &Shared, dt: f64) {
                 read_back(&model, &mut player.mixer, handle);
             }
             for (id, event) in player.mixer.advance(dt) {
+                let marker = match event {
+                    TrackEvent::Reached(index) => player
+                        .mixer
+                        .track(id)
+                        .and_then(|track| track.clip().markers.get(index).cloned()),
+                    _ => None,
+                };
                 let handle = player.handles.iter().find(|handle| handle.id == id);
-                events.extend(handle.map(|handle| (handle.instance, event)));
+                events.extend(handle.map(|handle| (handle.instance, event, marker)));
             }
             for handle in &mut player.handles {
                 write(&mut model, &player.mixer, handle);
@@ -202,8 +245,8 @@ pub(crate) fn step(shared: &Shared, dt: f64) {
                 placewright_rig::apply_pose(&mut model, rig, &player.mixer.pose());
             }
         }
-        for (instance, event) in events {
-            fire(shared, instance, event);
+        for (instance, event, marker) in events {
+            fire(shared, instance, event, marker);
         }
     }
 }
@@ -247,7 +290,12 @@ fn load(shared: &Shared, animator: InstanceId, animation: InstanceId) -> mlua::R
         Ok(Value::Content(Some(text))) => text.to_string(),
         _ => String::new(),
     };
-    let known = shared.animation.clips.borrow().get(&id_text).cloned();
+    let known = shared
+        .animation
+        .clips
+        .borrow()
+        .get(&content_key(&id_text))
+        .cloned();
     let clip = known.unwrap_or_else(|| {
         let text = format!("Animation \"{id_text}\" is not known; its track is empty");
         shared.emit(OutputLevel::Warn, &text);
@@ -351,7 +399,7 @@ pub(crate) fn register(
         let stopped = with_track(s, track, |mixer, id| mixer.stop(id, fade));
         flush_if_immediate(s);
         if stopped == Some(true) {
-            fire(s, track, TrackEvent::Stopped);
+            fire(s, track, TrackEvent::Stopped, None);
         }
         Ok(LuaValue::Nil)
     })?;

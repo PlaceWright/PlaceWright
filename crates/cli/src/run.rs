@@ -22,6 +22,7 @@ const DEFAULT_STEPS: u64 = 60;
 pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let mut place = None;
     let mut scripts = Vec::new();
+    let mut animations = Vec::new();
     let mut steps = DEFAULT_STEPS;
     let mut timeout = DEFAULT_SCRIPT_TIMEOUT;
 
@@ -33,6 +34,18 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
                     .next()
                     .ok_or_else(|| CliError::usage("`--script` needs a file"))?;
                 scripts.push(path.clone());
+            }
+            "--animation" => {
+                let pair = rest
+                    .next()
+                    .filter(|pair| pair.contains('='))
+                    .ok_or_else(|| {
+                        CliError::usage(
+                            "`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm",
+                        )
+                    })?;
+                let (id, path) = pair.split_once('=').unwrap_or_default();
+                animations.push((id.to_owned(), path.to_owned()));
             }
             "--steps" => {
                 let text = rest
@@ -73,6 +86,15 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         sources.push((path.clone(), source));
     }
 
+    let mut clips = Vec::new();
+    for (id, path) in &animations {
+        let bytes = std::fs::read(path)
+            .map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))?;
+        let clip = placewright_place::read_animation(&bytes)
+            .map_err(|error| CliError::failed(format!("`{path}`: {error}")))?;
+        clips.push((id.clone(), clip));
+    }
+
     let (model, report) = load_place(&place)?;
     note_skipped(&report);
 
@@ -93,6 +115,9 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let started = Instant::now();
     runtime.set_clock(move || started.elapsed().as_secs_f64());
     runtime.set_script_timeout(timeout);
+    for (id, clip) in clips {
+        runtime.add_animation(&id, clip);
+    }
     // The simulation runs inside each step, where the runtime says it goes: the
     // characters are driven, the world moves, and the characters settle.
     let physics = Rc::new(RefCell::new(Physics::new()));

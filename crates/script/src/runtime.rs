@@ -733,6 +733,8 @@ impl Runtime {
     /// Makes a clip loadable by scripts under a content name: an `Animation` whose
     /// `AnimationId` is that name gives it to `Animator:LoadAnimation`. The bundled
     /// clips are known from the start, under the names in `placewright_rig::bundled`.
+    /// The documented ways of writing one asset id name one clip: a clip added as
+    /// `rbxassetid://123` loads for `http://www.roblox.com/asset/?id=123` too.
     pub fn add_animation(&self, name: &str, clip: placewright_rig::Clip) {
         self.shared.animation.add_clip(name, clip);
     }

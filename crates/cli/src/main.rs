@@ -21,11 +21,13 @@ usage: placewright <command> [arguments]
 commands:
   tree <place> [--properties]   print the instance tree of a place file
   run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]
+      [--animation <id>=<file.rbxm>]...
                                 load a place, start its scripts and the given
                                 scripts, and step the scheduler N times (default 60).
                                 A script that runs for longer than the timeout
                                 without yielding is stopped (default 10, 0 for
-                                no limit)
+                                no limit). Each --animation makes an animation
+                                file loadable under an AnimationId
   help                          print this text
 
 <place> is a binary (.rbxl) or XML (.rbxlx) place file.";

@@ -322,6 +322,11 @@ impl CFrame {
         frame(wide(position), rotation)
     }
 
+    /// The rotation as a unit quaternion `[x, y, z, w]`.
+    pub fn to_quaternion(&self) -> [f64; 4] {
+        matrix_quaternion(self.wide_rotation())
+    }
+
     /// The frame `alpha` of the way from this one to `goal`: the position in a
     /// straight line, the rotation at a steady rate along the shortest turn. An
     /// `alpha` outside 0 to 1 carries on past either end.

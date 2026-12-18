@@ -1,8 +1,13 @@
-//! Loads place files into the core instance tree.
+//! Loads place files into the core instance tree, and reads animations saved as model
+//! files into clips (see [`read_animation`]).
 //!
 //! Takes bytes, not paths: reading the disk is the caller's job. Nothing here reads
 //! the disk or the environment: both readers are given the bundled reflection
 //! database, never one found on the machine.
+
+mod animation;
+
+pub use animation::{read_animation, read_animation_with_report, AnimationError, AnimationReport};
 
 use std::collections::HashMap;
 use std::fmt;

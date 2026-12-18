@@ -28,6 +28,9 @@ pub enum TrackEvent {
     Stopped,
     /// The track has stopped and faded out: it moves nothing any more.
     Ended,
+    /// A playing track passed one of its clip's markers: the index into
+    /// [`Clip::markers`].
+    Reached(usize),
 }
 
 /// One clip being played.
@@ -86,6 +89,44 @@ impl Track {
         self.fade_to(0.0, fade);
         true
     }
+}
+
+/// The markers a track passed going from `from` to `to`, in the order it passed them.
+/// A marker at the time a move starts from is not passed again; one at the time it
+/// ends at is.
+fn passed(
+    clip: &Clip,
+    from: f64,
+    to: f64,
+    speed: f64,
+    wrapped: bool,
+) -> impl Iterator<Item = usize> + '_ {
+    let forward = speed > 0.0;
+    let mut order: Vec<usize> = (0..clip.markers.len()).collect();
+    if !forward {
+        order.reverse();
+    }
+    // Passed before the wrap, then after it.
+    let (first, second): (Vec<usize>, Vec<usize>) = order
+        .into_iter()
+        .filter(|&index| {
+            let at = clip.markers[index].time;
+            match (forward, wrapped) {
+                (true, false) => at > from && at <= to,
+                (true, true) => at > from || at <= to,
+                (false, false) => at < from && at >= to,
+                (false, true) => at < from || at >= to,
+            }
+        })
+        .partition(|&index| {
+            let at = clip.markers[index].time;
+            if forward {
+                at > from
+            } else {
+                at < from
+            }
+        });
+    first.into_iter().chain(second)
 }
 
 /// What the tracks give one joint: weights and poses, by priority.
@@ -197,7 +238,8 @@ impl Animator {
     /// Time moves on for a track that plays or still fades out. A looped track wraps
     /// round and reports `DidLoop`; a track that does not loop holds its last pose,
     /// stops with the default fade and reports `Stopped`. A stopped track whose weight
-    /// has reached zero reports `Ended`.
+    /// has reached zero reports `Ended`. A playing track reports `Reached` for each
+    /// marker it passes.
     pub fn advance(&mut self, dt: f64) -> Vec<(TrackId, TrackEvent)> {
         let mut events = Vec::new();
         if dt.is_nan() || dt <= 0.0 {
@@ -208,6 +250,7 @@ impl Animator {
                 continue;
             }
             let length = track.length();
+            let before = track.time;
             let time = track.time + track.speed * dt;
             let past_end =
                 (track.speed > 0.0 && time >= length) || (track.speed < 0.0 && time < 0.0);
@@ -223,6 +266,13 @@ impl Animator {
                 }
             } else {
                 track.time = if track.speed > 0.0 { length } else { 0.0 };
+            }
+            if track.playing {
+                let wrapped = past_end && track.looped && length > 0.0;
+                let passed = passed(&track.clip, before, track.time, track.speed, wrapped);
+                events.extend(passed.map(|index| (*id, TrackEvent::Reached(index))));
+            }
+            if past_end && !track.looped && length > 0.0 {
                 stopped = track.stop(DEFAULT_FADE);
             }
             if stopped {
