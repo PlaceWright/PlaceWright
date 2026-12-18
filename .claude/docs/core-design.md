@@ -454,7 +454,8 @@ It runs once per scheduler step, between `Stepped` and `PostSimulation`. The hos
 `placewright-character` has two modules, kept apart because they end up on different sides of the wire:
 
 - `build` makes a character in the tree. When and where one is made is the server's business.
-- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them.
+- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them. `Characters::take_entered()` gives the states each character it moves entered since the last call, in order, for a client to [tell its server](#the-character-across-the-wire).
+- `follow` fires, on a copy of a character the other side moves, the signals the controller would: `Follower` on a game server.
 
 ### What a character is
 
@@ -474,6 +475,7 @@ The script crate and the controller do not know each other. Both read and write 
 | `NetworkHumanoidState`, hidden from scripts | The controller, and `Humanoid:ChangeState` | `Humanoid:GetState`, and the controller: a state it did not write is a request |
 | `Jump` | A script sets it true; the controller sets it false | Both |
 | `MoveDirection`, `FloorMaterial` | The controller | Scripts, which cannot set them |
+| `AssemblyLinearVelocity` of the root part | The controller, quietly, every step | Scripts, which cannot yet set it |
 | `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower`, `HipHeight`, `MaxSlopeAngle`, `AutoRotate` | Scripts | The controller, every step |
 
 The two hidden properties are in the class data as hidden and not scriptable. `HumanoidState` is the `HumanoidStateType` enum in the core.
@@ -1204,25 +1206,27 @@ What is told to clients and the order of a frame follow Roblox and are decided; 
 | Scripts | Every `Script` that [starts with the place](#setting-a-property-from-a-script) | [Client scripts](#client-scripts-and-the-defaults), the default control, camera and animation scripts among them |
 | Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
 | `Players.LocalPlayer` | Nil | The `Player` the server named |
-| Characters it moves | Those that are no player's | Its own player's, and no other |
-| Physics | Its own world | Its own world |
+| Characters it moves | Those that are no player's. A player's it [follows](#the-character-across-the-wire), and may move by [correction](#the-character-across-the-wire) | Its own player's, and no other |
+| Physics | Its own world, which moves every unanchored part | Its own world, in which every unanchored part is [held where the server puts it](#loose-parts) |
 | Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](#health-and-death) |
-| Animation | None plays | Plays on its copy |
+| Animation | Plays on each player's character the tracks its client says play | Plays on its copy |
 | Input, the camera, drawing | None | All of it |
 
 This is as on Roblox, from its public documentation: a `Script` runs on the server and a `LocalScript` on the client, `LocalPlayer` is nil on the server, and a player's client simulates that player's character ([character ownership](project-overview.md#character-ownership)).
 
 ### The messages
 
-A connection carries `ToClient` one way and `ToServer` the other, each a [frame](#the-frame) on the reliable channel.
+A connection carries `ToClient` one way and `ToServer` the other, each a [frame](#the-frame). Every message is on the reliable channel but `Moved`, which goes as a datagram while the character moves.
 
-| Message | Kind | Holds |
-|---|---|---|
-| `ToClient::Changes` | 1 | Whether it is the last of its list, and up to 1024 changes |
-| `ToClient::LocalPlayer` | 2 | The `Player` that is the client's own |
-| `ToServer::Join` | 1 | The [ticket](#tickets)'s bytes, empty for none. Who is joining is what the ticket says |
-| `ToServer::Moved` | 2 | A part and the `CFrame` the client's simulation gave it |
-| `ToServer::HumanoidState` | 3 | A `Humanoid` and the number of the state the client's simulation put it in |
+| Message | Kind | Channel | Holds |
+|---|---|---|---|
+| `ToClient::Changes` | 1 | Reliable | Whether it is the last of its list, and up to 1024 changes |
+| `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own |
+| `ToClient::Correct` | 3 | Reliable | A correction number, the root part of the client's character and the `CFrame` to put it at |
+| `ToServer::Join` | 1 | Reliable | The [ticket](#tickets)'s bytes, empty for none. Who is joining is what the ticket says |
+| `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
+| `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
+| `ToServer::Animation` | 4 | Reliable | The `Animator` and, for each track that plays or fades out (at most 64): a key, the `AnimationId`, whether it plays and loops, its priority, time, speed, weight, the weight it fades to and how fast |
 
 A change is one of:
 
@@ -1254,7 +1258,8 @@ A change is one of:
 - **Not told:** a `Camera` that is a child of `Workspace`, anything under it, and `Workspace.CurrentCamera`. Each client has its own; Roblox's reference pages label the class and the property "Not Replicated". A `Camera` anywhere else, as in a `ViewportFrame`, is told.
 - **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so **Proposed:** it is kept from them as the other two are.
 - **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](#the-default-scripts) crosses.
-- **Not told to its owner:** the `CFrame` of a part under the character of the client's own player, once the part has been made. That client moves it.
+- **Not told to its owner:** the `CFrame` and `AssemblyLinearVelocity` of a part under the character of the client's own player, once the part has been made, while its `Humanoid` is not dead. That client moves it; a move the server makes reaches it as a [correction](#the-character-across-the-wire). Once it is dead, the parts its broken joints let go are the server's and are told.
+- **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
 
 An instance that comes into what a client is told of is made there with all it holds, as at joining; one that leaves it is removed there. That covers a move to or from `ServerStorage`, into or out of another player's `Backpack`, and a destruction.
 
@@ -1283,12 +1288,46 @@ Every other signal is the tree's own: applying a change queues `ChildAdded`, `Ch
 
 ### What a client's word may change
 
-A client's own changes to its copy stay on the client, as on Roblox. Two things are taken from it, each checked by the `ClientView` of its connection:
+A client's own changes to its copy stay on the client, as on Roblox. What it says of its own character is taken, each part checked by the `ClientView` of its connection; see [the character across the wire](#the-character-across-the-wire). A word about anything else is dropped. What a client said is not told back to it; any other client is told it.
 
-- `Moved`: only the part named `HumanoidRootPart` of the character of that client's own player, and only a `CFrame` of finite numbers. It is written quietly, as a simulation's move is. The server's own [placing of jointed parts](#joints) then puts the rest of the character round it.
-- `HumanoidState`: only the `Humanoid` of that character. `Dead` is refused, and so is any state once the server's `Humanoid` is dead: death is the server's word. The state is not told back to the client that sent it.
+### The character across the wire
 
-A client sends each only when it differs from what it last sent, once a frame after its steps.
+The client simulates its own character and tells the server the result; the server spawns, respawns and judges death, as in [character ownership](project-overview.md#character-ownership). This is Roblox's network ownership of a player's character, whose owning client's moves, and the animations it plays through the `Animator`, reach the server and the other clients.
+
+**What the client says**, once a frame after its steps (`Client::send`):
+
+- `Moved` each frame the root part's `CFrame`, its velocity or the `MoveDirection` changed, as a datagram with a sequence number one above the last. The first frame nothing changed, the same movement goes once more on the reliable channel, so the place it came to rest cannot be lost. A movement too large for `max_datagram_size()` goes reliably.
+- `Humanoid` when the `Humanoid` entered a state or its `FloorMaterial` changed: every state the controller entered since the last, in order, so the server passes through the one-step `Jumping` however many steps a frame ran. `Dead` is never said. It jumped if `Jumping` is among them.
+- `Animation` when a track of the character's `Animator` starts, stops, changes speed or loop or priority, or begins a fade: the whole list of tracks that play or fade out. Time passing alone is not told; each side moves its tracks on by itself.
+- Nothing while its `Humanoid` is dead.
+
+**What the server takes** (`ClientView`):
+
+- `Moved`, only for the root part of that client's own living character. One whose sequence number is not above the last one heard, or whose correction is not the last one sent, is dropped as stale. One with a number that is not finite, or that went farther than the [limits](#the-limits-of-a-movement) allow, is refused. Otherwise the root part's `CFrame` and `AssemblyLinearVelocity` are written quietly, as a simulation's move is, and the server's own [placing of jointed parts](#joints) puts the rest round it. `MoveDirection` is set, and its `Changed` fires.
+- `Humanoid`, only for that character's `Humanoid` while it lives: `FloorMaterial` and `Jump` are set, firing `Changed`, then each state in turn. `Dead`, and anything once the server's `Humanoid` is dead, are skipped: death is the server's word. `placewright_character::Follower` fires for each change what the controller fires: `Jumping` or `FreeFalling` for the state left, `StateChanged`, then the signal of the state entered, and `Running(speed)` on entering `Running` and, from the velocity of each `Moved`, by the controller's rule. `Died` and `HealthChanged` are the server's own.
+- `Animation`, only for an `Animator` in that character. `Runtime::mirror_tracks` loads a track for each key not seen before, from the clip its `AnimationId` names, and puts every mirrored track in the state told: playing, time, speed, weight and fade, loop and priority. A track no longer told fades out. `Stopped` fires when a track stops; `Ended`, `DidLoop` and the pose follow from the server's own step, so its parts are posed as the client's are, a frame behind. `Runtime::animator_tracks` is the client's side of it.
+
+**Corrections.** After each turn's changes the server looks at the root part of each client's living character. If it is not where that client last put it, a server script moved it; if a movement was refused since the last look, the client is wrong. Either way the server sends `Correct` with the next correction number and the `CFrame` the server has. The client sets its root part there as a script would, so its controller moves the body and keeps its velocity, and names that number in every movement after. What it said before is stale, so a server-set `CFrame` teleports the character, as on Roblox. **Who wins in one turn:** the server takes what arrived first and runs its steps after, so a server script that sets the `CFrame` in the same turn wins. **Proposed:** a correction keeps the character's velocity, as a script's move does on the client.
+
+Every other property a server script sets on a player's character, `WalkSpeed`, `JumpPower`, `Health` and the rest, crosses as any change does, and the client's controller reads it the next step.
+
+#### The limits of a movement
+
+`MovementLimits` is data; `MovementLimits::default()` gives these. **Proposed:** the numbers, chosen to catch the impossible, such as a teleport the server did not make, and never a real player. Anti-cheat beyond this is the developer's own server scripts, as on Roblox.
+
+| Limit | Default | Means |
+|---|---|---|
+| `walk_factor`, `walk_slack` | 2, 10 | Over the ground, `WalkSpeed` times 2 plus 10 studs a second |
+| `rise_factor`, `rise_slack` | 1.5, 10 | Up, the speed of a jump times 1.5 plus 10: `JumpPower`, or with `UseJumpPower` false the speed that rises `JumpHeight` |
+| `fall_seconds` | 3 | Down, what `Workspace.Gravity` gives after 3 seconds: 589 studs a second |
+| `most_elapsed`, `time_slack` | 1, 0.25 | The speeds are allowed for the seconds since the last movement taken, at most 1, plus 0.25. The first movement is allowed the full second |
+| `distance_slack` | 4 | Studs allowed in every direction on top |
+
+A refused movement is not taken, and the client is corrected when the server next tells it.
+
+#### Loose parts
+
+The server is the authority for every unanchored part that is no living character's, and the client follows. The client's physics world holds each as a fixed box where the tree puts it (`Physics::follow_unanchored`): it is moved when its `CFrame` arrives, never written back and never destroyed for falling. The server's world moves them, and their `CFrame`s cross as changes each turn they move. That costs about 70 bytes a moving part each server turn, on the reliable channel; the client sees a part where the server had it at its last turn; and a character cannot push a loose part on either side, since the client's part does not move for it and the server has no body for a player's character.
 
 ### Joining a server
 
@@ -1323,7 +1362,7 @@ The server's turn is on its own thread, as the [wiring](#the-players-wiring) giv
 
 1. The client takes what arrived and applies it, with a resumption point.
 2. The client runs its steps that are due.
-3. The client sends where its character is.
+3. The client [says what its character did](#the-character-across-the-wire).
 4. The client's [render step](#one-frame), and the picture.
 
 Each side counts its own steps from the real clock. What either side sends reaches the other at its next turn or frame.
@@ -1332,15 +1371,16 @@ Each side counts its own steps from the real clock. What either side sends reach
 
 Nothing of the game is shared: the two sides are on different threads and have no `Rc` in common. What the process shares is its wiring, the channel that carries the server's word to the coordinator, and standard output.
 
-What is left, for slice 5 of [M5](roadmap.md#m5-all-roles-in-process-l) and after:
+What is left, for the next slices of [M5](roadmap.md#m5-all-roles-in-process-l) and after:
 
-1. **Only the root part and the state cross back.** The server's copy of a character has no animation: its other parts stand at rest round the root. `MoveDirection`, `FloorMaterial`, `Jump` and the `Humanoid`'s signals (`Running`, `Jumping`, `StateChanged`) stay on the client.
-2. **A server script cannot move a player's character:** a `CFrame` it writes to a part of one is not told to the owner. Nor does the server check a `Moved` for speed or distance.
-3. **Both sides simulate unanchored parts** that are no character's. The client's copy is put where the server's is whenever the server's moves. The parts of a dead character whose joints broke fall on each side by itself.
-4. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
-5. **Everything is on the reliable channel.**
-6. **No remote events or functions,** and no `Instance` a client makes reaches the server.
-7. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
+1. **Other clients are told every part of a character as it moves.** The server poses each player's character from its tracks, and every part's `CFrame` reaches the other clients each turn, on the reliable channel. They should instead play the same tracks, with the root part interpolated (M6).
+2. **The server knows only the clips it was given.** The developer's own clips beside a place and from `--animation` are given to the client alone, so the server plays the bundled clip under the same id, or an empty track.
+3. **No prediction or ownership of loose parts near a player,** which Roblox gives the nearest client. A character cannot push a loose part on either side, and a part the server moves is seen a turn late.
+4. **`Humanoid:MoveTo` and `Sit` do nothing,** on either side; see the [gaps](#known-gaps).
+5. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
+6. **Only the movement is a datagram.** Changes, loose parts included, are all reliable.
+7. **No remote events or functions,** and no `Instance` a client makes reaches the server.
+8. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
 
 ## To verify
 
@@ -1462,7 +1502,7 @@ These are not built. Each is needed by the milestone named.
 17. **The default controls are the keyboard only.** `DevComputerMovementMode` is read only for `Scriptable`: there is no click to move, no touch and no gamepad, and no module for a place's scripts to ask for the controls or the camera.
 18. **Value arithmetic is partial.** `CFrame:ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `fromRotationBetweenVectors`, `fromEulerAngles` and `ToEulerAngles` with a rotation order, the lower-case older names, `Vector3:Abs`, `Ceil`, `Floor` and `Sign`, and most of `Vector2`'s methods are missing. Trigonometry is 64-bit where Studio's is 32-bit, so a result can differ in its last digits.
 19. **A `Humanoid` only walks, jumps and falls.** `MoveTo`, `WalkToPoint` and `WalkToPart`, `SetStateEnabled`, sitting, platform standing, climbing and swimming are not built, and `Humanoid.RootPart` reads nil.
-20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity cannot be read or set by a script.
+20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity can be read, as the root part's `AssemblyLinearVelocity`, but not set by a script.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
 23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
 24. **A hidden character casts no shadow,** because no see-through block does.

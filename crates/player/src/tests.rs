@@ -1253,6 +1253,7 @@ fn the_cost_of_walking() {
         pair.client.receive().unwrap();
         pair.client.runtime.step(Pace::step_length());
         pair.client.send().unwrap();
+        pair.client.runtime.render_step(Pace::step_length());
     }
     let (datagrams, datagram_bytes, reliable_bytes) = *counts.borrow();
     let seconds = f64::from(frames) / 60.0;
