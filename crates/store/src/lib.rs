@@ -4,21 +4,25 @@
 //! links may depend on it. It touches the disk only at the database file it is given
 //! and the files SQLite keeps beside it.
 //!
-//! [`DataStore`] is synchronous and `sqlx` is async, so the store owns a
-//! current-thread `tokio` runtime and blocks on it for each call. SQLite itself runs
-//! on the worker thread `sqlx` gives each connection. A caller that already runs on
-//! `tokio` must not call the store from inside its runtime: `block_on` panics there.
+//! Nothing a [`DataStore`] does may wait, and a query does, so each store has a
+//! thread of its own that owns a current-thread `tokio` runtime and the connection.
+//! A request crosses to it on a channel and its reply comes back on another, for the
+//! next `poll` to hand out. The store itself never touches `tokio`, so it may be
+//! used from inside a runtime as well as outside one.
 //!
 //! The design is in `.claude/docs/core-design.md`, "The roles".
 
-use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
-use placewright_roles::{DataError, DataKey, DataStore, Entry, Version};
+use placewright_roles::{
+    DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry, RequestId, Version,
+};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
-use tokio::runtime::Runtime;
 
 /// The file name of the data store in a save folder.
 pub const FILE_NAME: &str = "data.sqlite";
@@ -69,38 +73,54 @@ pub fn save_folder(name: impl AsRef<Path>) -> Option<PathBuf> {
 }
 
 /// A data store kept in one SQLite file.
+///
+/// It is `Send`, so a game server that runs on a thread of its own can be given
+/// one. Dropping it carries out the requests already made, then stops its thread and
+/// closes the file, and waits for all of that.
 pub struct SqliteDataStore {
-    runtime: Runtime,
-    /// One connection, so the calls of one store are one after another.
-    connection: RefCell<SqliteConnection>,
+    /// The way to the store's thread; `None` only while the store is dropped.
+    requests: Option<Sender<(RequestId, DataRequest)>>,
+    replies: Receiver<(RequestId, DataResult)>,
+    thread: Option<JoinHandle<()>>,
+    /// The requests not answered yet, oldest first.
+    waiting: VecDeque<RequestId>,
+    /// The last request id given out.
+    last_request: u64,
     path: PathBuf,
 }
 
 impl SqliteDataStore {
     /// Opens the store in a file, making the file and its schema if they are not
-    /// there. The folder must exist.
+    /// there. The folder must exist. This waits for the file to be open, so that a
+    /// file that cannot be used is an error here and not in every reply.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DataError> {
         let path = path.as_ref().to_owned();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .map_err(|error| failed("cannot start the runtime", error))?;
         let options = SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Full)
             .busy_timeout(BUSY_TIMEOUT);
-        let connection = runtime.block_on(async {
-            let mut connection = SqliteConnection::connect_with(&options).await?;
-            create_schema(&mut connection).await?;
-            Ok::<_, sqlx::Error>(connection)
-        });
-        let connection = connection.map_err(|error| {
-            DataError::Failed(format!("cannot open `{}`: {error}", path.display()))
-        })?;
+        let (requests, for_thread) = mpsc::channel();
+        let (from_thread, replies) = mpsc::channel();
+        let (opened, was_opened) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("placewright-store".to_owned())
+            .spawn(move || serve(&options, &opened, &for_thread, &from_thread))
+            .map_err(|error| failed("cannot start the store's thread", error))?;
+        let cannot_open =
+            |why: String| DataError::Failed(format!("cannot open `{}`: {why}", path.display()));
+        match was_opened.recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => return Err(cannot_open(why)),
+            Err(_) => return Err(cannot_open("the store's thread stopped".to_owned())),
+        }
         Ok(SqliteDataStore {
-            runtime,
-            connection: RefCell::new(connection),
+            requests: Some(requests),
+            replies,
+            thread: Some(thread),
+            waiting: VecDeque::new(),
+            last_request: 0,
             path,
         })
     }
@@ -119,78 +139,155 @@ impl SqliteDataStore {
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    /// Runs one step against the connection, waiting for it to finish.
-    fn run<T>(
-        &self,
-        step: impl AsyncFnOnce(&mut SqliteConnection) -> Result<T, sqlx::Error>,
-    ) -> Result<T, DataError> {
-        let mut connection = self.connection.borrow_mut();
-        self.runtime
-            .block_on(step(&mut connection))
-            .map_err(|error| failed("the database failed", error))
-    }
-
-    /// Runs a step in a write transaction, which takes the file's write lock at once
-    /// so that what the step reads cannot change before it writes. Nothing the step
-    /// did is kept unless it succeeds.
-    fn write<T>(
-        &self,
-        step: impl AsyncFnOnce(&mut SqliteConnection) -> Result<Result<T, DataError>, sqlx::Error>,
-    ) -> Result<T, DataError> {
-        let result = self.run(async |connection| {
-            let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
-            let result = step(&mut transaction).await?;
-            if result.is_ok() {
-                transaction.commit().await?;
-            } else {
-                transaction.rollback().await?;
-            }
-            Ok(result)
-        });
-        result?
-    }
 }
 
 impl DataStore for SqliteDataStore {
-    fn get(&self, key: &DataKey) -> Result<Option<Entry>, DataError> {
-        self.run(async |connection| read(connection, key).await)
+    fn request(&mut self, request: DataRequest) -> RequestId {
+        self.last_request += 1;
+        let id = RequestId(self.last_request);
+        self.waiting.push_back(id);
+        if let Some(requests) = &self.requests {
+            // If the thread is gone the next poll finds that out and answers.
+            let _ = requests.send((id, request));
+        }
+        id
     }
 
-    fn set(&mut self, key: &DataKey, value: Vec<u8>) -> Result<Version, DataError> {
-        self.write(async |connection| Ok(Ok(store(connection, key, value).await?)))
-    }
-
-    fn remove(&mut self, key: &DataKey) -> Result<Option<Entry>, DataError> {
-        self.write(async |connection| {
-            let old = read(connection, key).await?;
-            if old.is_some() {
-                delete(connection, key).await?;
-            }
-            Ok(Ok(old))
-        })
-    }
-
-    fn write_if(
-        &mut self,
-        key: &DataKey,
-        expected: Option<Version>,
-        value: Option<Vec<u8>>,
-    ) -> Result<Option<Version>, DataError> {
-        self.write(async |connection| {
-            let current = read(connection, key).await?;
-            if current.as_ref().map(|entry| entry.version) != expected {
-                return Ok(Err(DataError::Conflict(current)));
-            }
-            Ok(Ok(match value {
-                Some(value) => Some(store(connection, key, value).await?),
-                None => {
-                    delete(connection, key).await?;
-                    None
+    fn poll(&mut self) -> Vec<(RequestId, DataResult)> {
+        let mut arrived = Vec::new();
+        loop {
+            match self.replies.try_recv() {
+                Ok((id, reply)) => {
+                    // The thread answers in the order asked, so this is the front.
+                    self.waiting.retain(|waiting| *waiting != id);
+                    arrived.push((id, reply));
                 }
-            }))
-        })
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    // The thread is gone: nothing still waited for will be done.
+                    arrived.extend(self.waiting.drain(..).map(|id| {
+                        let why = "the store's thread stopped".to_owned();
+                        (id, Err(DataError::Failed(why)))
+                    }));
+                    break;
+                }
+            }
+        }
+        arrived
     }
+}
+
+impl Drop for SqliteDataStore {
+    fn drop(&mut self) {
+        // With the sender gone the thread carries out what is queued, then ends.
+        self.requests = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The store's thread: opens the file and says how that went, then carries out each
+/// request in turn until the store is dropped, and closes the file.
+fn serve(
+    options: &SqliteConnectOptions,
+    opened: &Sender<Result<(), String>>,
+    requests: &Receiver<(RequestId, DataRequest)>,
+    replies: &Sender<(RequestId, DataResult)>,
+) {
+    let runtime = match tokio::runtime::Builder::new_current_thread().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            let _ = opened.send(Err(format!("cannot start the runtime: {error}")));
+            return;
+        }
+    };
+    let connection = runtime.block_on(async {
+        let mut connection = SqliteConnection::connect_with(options).await?;
+        create_schema(&mut connection).await?;
+        Ok::<_, sqlx::Error>(connection)
+    });
+    let mut connection = match connection {
+        Ok(connection) => connection,
+        Err(error) => {
+            let _ = opened.send(Err(error.to_string()));
+            return;
+        }
+    };
+    let _ = opened.send(Ok(()));
+    while let Ok((id, request)) = requests.recv() {
+        let reply = runtime.block_on(carry_out(&mut connection, request));
+        // Nobody hears the reply while the store is dropped; the work is still done.
+        let _ = replies.send((id, reply));
+    }
+    let _ = runtime.block_on(connection.close());
+}
+
+async fn carry_out(connection: &mut SqliteConnection, request: DataRequest) -> DataResult {
+    match request {
+        DataRequest::Get(key) => read(connection, &key)
+            .await
+            .map(DataReply::Got)
+            .map_err(|error| failed("the database failed", error)),
+        DataRequest::Set(key, value) => {
+            write(connection, async |connection| {
+                Ok(Ok(DataReply::Stored(store(connection, &key, value).await?)))
+            })
+            .await
+        }
+        DataRequest::Remove(key) => {
+            write(connection, async |connection| {
+                let old = read(connection, &key).await?;
+                if old.is_some() {
+                    delete(connection, &key).await?;
+                }
+                Ok(Ok(DataReply::Removed(old)))
+            })
+            .await
+        }
+        DataRequest::WriteIf {
+            key,
+            expected,
+            value,
+        } => {
+            write(connection, async |connection| {
+                let current = read(connection, &key).await?;
+                if current.as_ref().map(|entry| entry.version) != expected {
+                    return Ok(Err(DataError::Conflict(current)));
+                }
+                Ok(Ok(DataReply::Written(match value {
+                    Some(value) => Some(store(connection, &key, value).await?),
+                    None => {
+                        delete(connection, &key).await?;
+                        None
+                    }
+                })))
+            })
+            .await
+        }
+    }
+}
+
+/// Runs a step in a write transaction, which takes the file's write lock at once so
+/// that what the step reads cannot change before it writes. Nothing the step did is
+/// kept unless it succeeds.
+async fn write(
+    connection: &mut SqliteConnection,
+    step: impl AsyncFnOnce(&mut SqliteConnection) -> Result<DataResult, sqlx::Error>,
+) -> DataResult {
+    let result = async {
+        let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+        let result = step(&mut transaction).await?;
+        if result.is_ok() {
+            transaction.commit().await?;
+        } else {
+            transaction.rollback().await?;
+        }
+        Ok::<_, sqlx::Error>(result)
+    };
+    result
+        .await
+        .map_err(|error| failed("the database failed", error))?
 }
 
 fn failed(what: &str, error: impl std::fmt::Display) -> DataError {

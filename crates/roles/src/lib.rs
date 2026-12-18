@@ -17,7 +17,8 @@
 //! - [`Identity`] turns a login into a stable user id.
 //!
 //! The interfaces are synchronous and single-threaded, like the rest of the engine:
-//! no method waits on anything, and none needs `Send`.
+//! no method waits on anything, and none needs `Send`. What takes time, as a data
+//! store's answer does, is asked for in one call and collected by a later one.
 //!
 //! The design is in `.claude/docs/core-design.md`, "The roles".
 
@@ -33,7 +34,10 @@ pub use coordinator::{
     Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, ServerRecord, Ticket,
     WhenEmpty,
 };
-pub use data::{Change, DataError, DataKey, DataStore, Entry, MemoryDataStore, Version};
+pub use data::{
+    Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
+    MemoryDataStore, RequestId, Update, Version,
+};
 pub use identity::{Identity, LocalIdentity, Login, LoginError, UserRecord};
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
 pub use launcher::{
