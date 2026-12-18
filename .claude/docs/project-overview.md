@@ -34,6 +34,8 @@ It is two things:
 
 It does not translate scripts into another language. The scripts stay Luau and run on the open-source Luau VM. **Proposed.**
 
+The [PlaceWright logo](../../branding/placewright.svg) is a three-piece P without a badge.
+
 ## Why it should exist
 
 A Roblox developer today cannot take their game off the platform without rebuilding it in another engine.
