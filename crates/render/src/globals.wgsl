@@ -43,8 +43,8 @@ struct Globals {
     sky_faces_minus: vec4<f32>,
     // World space to each shadow map.
     shadow_maps: array<mat4x4<f32>, 3>,
-    // xyz: how far from the eye each map reaches. w: how many texels a shadow's edge
-    // is spread over.
+    // xyz: how far from the eye each map reaches. w: how many studs wide a shadow's
+    // edge is for each stud the shadow has fallen.
     shadow_reach: vec4<f32>,
     // xyz: the studs one texel of each map covers. w: the maps' side in texels.
     shadow_texel: vec4<f32>,
