@@ -62,8 +62,17 @@ pub enum LaunchError {
     UnknownServer,
     /// It already runs a server with this id.
     AlreadyRunning,
+    /// Every server this launcher may run at once is running: it has no room for
+    /// another, such as no free port, until one exits.
+    Full,
     /// The server could not be started.
     Failed(String),
+}
+
+impl From<String> for LaunchError {
+    fn from(why: String) -> Self {
+        LaunchError::Failed(why)
+    }
 }
 
 impl fmt::Display for LaunchError {
@@ -71,6 +80,7 @@ impl fmt::Display for LaunchError {
         match self {
             LaunchError::UnknownServer => f.write_str("the launcher runs no such server"),
             LaunchError::AlreadyRunning => f.write_str("the launcher already runs that server"),
+            LaunchError::Full => f.write_str("the game is full for now: try again in a moment"),
             LaunchError::Failed(why) => write!(f, "the server could not be started: {why}"),
         }
     }
@@ -141,10 +151,11 @@ struct Tracked {
     server: Box<dyn RunningServer>,
 }
 
-type Start = dyn FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, String>;
+type Start = dyn FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, LaunchError>;
 
 /// A launcher that lives in the caller's process and starts servers by calling the
-/// function it was made with.
+/// function it was made with. An error that is words alone is
+/// [`LaunchError::Failed`].
 pub struct InProcessLauncher {
     start: Box<Start>,
     servers: Vec<Tracked>,
@@ -155,7 +166,7 @@ pub struct InProcessLauncher {
 
 impl InProcessLauncher {
     pub fn new(
-        start: impl FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, String> + 'static,
+        start: impl FnMut(&ServerSpec) -> Result<Box<dyn RunningServer>, LaunchError> + 'static,
     ) -> Self {
         InProcessLauncher {
             start: Box::new(start),
@@ -177,7 +188,7 @@ impl Launcher for InProcessLauncher {
         if self.find(spec.game, spec.server).is_some() {
             return Err(LaunchError::AlreadyRunning);
         }
-        let server = (self.start)(spec).map_err(LaunchError::Failed)?;
+        let server = (self.start)(spec)?;
         let address = server.address();
         self.servers.push(Tracked {
             status: ServerStatus {
@@ -437,11 +448,16 @@ mod tests {
 
     #[test]
     fn a_server_that_cannot_start_is_not_tracked() {
-        let mut launcher = InProcessLauncher::new(|_| Err("no place".to_owned()));
+        let mut launcher = InProcessLauncher::new(|_| Err("no place".to_owned().into()));
         assert_eq!(
             launcher.start(&spec(1)),
             Err(LaunchError::Failed("no place".to_owned()))
         );
         assert!(launcher.servers().is_empty());
+        let mut full = InProcessLauncher::new(|_| Err(LaunchError::Full));
+        assert_eq!(full.start(&spec(1)), Err(LaunchError::Full));
+        // Words a player can be shown.
+        assert!(LaunchError::Full.to_string().contains("full for now"));
+        assert!(full.servers().is_empty());
     }
 }

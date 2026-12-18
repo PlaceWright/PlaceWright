@@ -19,7 +19,7 @@ use placewright_server::host::{self, Served};
 use placewright_server::server::{Door, GameServer};
 use placewright_store::SqliteDataStore;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
-use placewright_transport::{Listener, LoopbackNetwork};
+use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 
 use crate::control;
 use crate::stop::Stop;
@@ -141,7 +141,12 @@ fn wall_clock() -> Clock {
 /// loopback, which only this process can reach. An IP address and a port, such as
 /// `127.0.0.1:0` for a port the system chooses, is QUIC, with a certificate made now
 /// whose hash the address carries; `host`, if given, is the host clients reach it by.
-fn listen(address: &str, host: Option<&str>) -> Result<(Box<dyn Listener>, String), String> {
+/// A launched server whose address another program holds says so to its launcher.
+fn listen(
+    address: &str,
+    host: Option<&str>,
+    launched: bool,
+) -> Result<(Box<dyn Listener>, String), String> {
     if address.starts_with("local:") {
         let listener = LoopbackNetwork::new()
             .listen(address)
@@ -155,8 +160,13 @@ fn listen(address: &str, host: Option<&str>) -> Result<(Box<dyn Listener>, Strin
         ));
     }
     let identity = ServerIdentity::generate()?;
-    let listener = QuicListener::bind(address, &identity, QuicConfig::default())
-        .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
+    let listener =
+        QuicListener::bind(address, &identity, QuicConfig::default()).map_err(|error| {
+            if launched && matches!(error, ListenError::AddressInUse(_)) {
+                println!("{} {address}", control::TAKEN);
+            }
+            format!("cannot listen at `{address}`: {error}")
+        })?;
     let reached = match host {
         Some(host) => listener.address_for(host),
         None => listener.address().to_owned(),
@@ -219,7 +229,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         .listen
         .clone()
         .unwrap_or_else(|| format!("local:{}", options.server));
-    let (listener, address) = listen(&address, options.host.as_deref())?;
+    let (listener, address) = listen(&address, options.host.as_deref(), launched)?;
     let stop = Stop::listen(launched)?;
 
     let failed = Rc::new(Cell::new(false));
