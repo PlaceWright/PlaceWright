@@ -50,3 +50,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-18: the owner asked for the Baseplate to match Studio's look, colours included. Stand-in images now follow the originals' layout, colour and kind of symbol, drawn by us; image files are still never copied.
 - 2026-12-18: the seven images are made in this repo too, not by the owner. The owner asked for commits as work goes; pushing still needs an explicit ask.
 - 2026-12-18: M4 slices 3 and 5 built, and the default rig with its four animations. New crates `placewright-character` and `placewright-rig`. Lighting constants are fitted to Studio captures of the Baseplate.
+- 2026-12-18: M4 slices 7, 8 and 9 built. New crates `placewright-players` and `placewright-starter`; original default control, camera and animation scripts in `assets/scripts/`.

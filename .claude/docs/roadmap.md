@@ -95,7 +95,7 @@ The largest milestone. Slices:
 10. **Feel pass.** Tune walk speed, jump height, camera distance and smoothing. **Check:** the exit test below, and the owner finds it pleasant to play.
 
 - **Exit test:** criteria 2, 3 and 4, in a Windows window.
-- **Progress:** slices 1 to 6 are built, and of slice 8 the rig, its animations and their playback. The player does not yet spawn a character.
+- **Progress:** slices 1 to 9 are built. Slice 10, the feel pass, and the owner's play-through of the exit test remain.
 - **Watch for:** this milestone uses one DataModel. Keep server-side logic (spawning, respawning) and client-side logic (input, camera, rendering, the player's own character movement) in separate modules now, so M5 is a split and not a rewrite.
 
 ### M5: All roles in-process (L)
