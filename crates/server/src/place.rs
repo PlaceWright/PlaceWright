@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use placewright_quic::{QuicConfig, QuicListener, ServerIdentity};
+use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{GameId, PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey};
 use placewright_script::{Outcome, OutputLevel};
 use placewright_server::host::{self, Served};
@@ -136,17 +136,32 @@ fn wall_clock() -> Clock {
     })
 }
 
+/// Where clients connect, and how to hear that it has changed.
+struct Listening {
+    listener: Box<dyn Listener>,
+    /// The address clients connect to now.
+    address: String,
+    /// Gives the address anew each time it changes: a QUIC listener's with each new
+    /// certificate. Nothing for the loopback, whose address never changes.
+    moves: Option<Box<dyn FnMut() -> Option<String>>>,
+}
+
 /// Listens at `address`, and returns the listener and the address clients connect
 /// to. This is where the transport is chosen. A `local:` address is the in-memory
 /// loopback, which only this process can reach. An IP address and a port, such as
-/// `127.0.0.1:0` for a port the system chooses, is QUIC, with a certificate made now
-/// whose hash the address carries; `host`, if given, is the host clients reach it by.
-fn listen(address: &str, host: Option<&str>) -> Result<(Box<dyn Listener>, String), String> {
+/// `127.0.0.1:0` for a port the system chooses, is QUIC, which also takes browsers
+/// over WebTransport, with a certificate made now whose hash the address carries and
+/// a new one every few days; `host`, if given, is the host clients reach it by.
+fn listen(address: &str, host: Option<&str>) -> Result<Listening, String> {
     if address.starts_with("local:") {
         let listener = LoopbackNetwork::new()
             .listen(address)
             .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
-        return Ok((Box::new(listener), address.to_owned()));
+        return Ok(Listening {
+            listener: Box::new(listener),
+            address: address.to_owned(),
+            moves: None,
+        });
     }
     if address.parse::<std::net::SocketAddr>().is_err() {
         return Err(format!(
@@ -157,11 +172,24 @@ fn listen(address: &str, host: Option<&str>) -> Result<(Box<dyn Listener>, Strin
     let identity = ServerIdentity::generate()?;
     let listener = QuicListener::bind(address, &identity, QuicConfig::default())
         .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
-    let reached = match host {
-        Some(host) => listener.address_for(host),
-        None => listener.address().to_owned(),
+    let host = host.map_or_else(|| listener.local_addr().ip().to_string(), str::to_owned);
+    let reached = listener.address_for(&host);
+    let renewals = listener.renewals();
+    let port = listener.local_addr().port();
+    let moves = move || {
+        let certificate = renewals.try_iter().last()?;
+        let address = QuicAddress {
+            host: host.clone(),
+            port,
+            certificate,
+        };
+        Some(address.to_string())
     };
-    Ok((Box::new(listener), reached))
+    Ok(Listening {
+        listener: Box::new(listener),
+        address: reached,
+        moves: Some(Box::new(moves)),
+    })
 }
 
 /// Where the game's saved data goes when no folder is given, as the player keeps it.
@@ -219,7 +247,11 @@ pub fn run(options: &Options) -> Result<(), String> {
         .listen
         .clone()
         .unwrap_or_else(|| format!("local:{}", options.server));
-    let (listener, address) = listen(&address, options.host.as_deref())?;
+    let Listening {
+        listener,
+        address,
+        mut moves,
+    } = listen(&address, options.host.as_deref())?;
     let stop = Stop::listen(launched)?;
 
     let failed = Rc::new(Cell::new(false));
@@ -257,6 +289,13 @@ pub fn run(options: &Options) -> Result<(), String> {
     };
     let limit = options.seconds.map(Duration::from_secs_f64);
     host::serve(&mut served, |served| {
+        // A new certificate is a new address, which new clients must be given.
+        if let Some(moved) = moves.as_mut().and_then(|moves| moves()) {
+            eprintln!("placewright-server: now serving `{path}` at `{moved}`");
+            if launched {
+                println!("{} {moved}", control::ADDRESS);
+            }
+        }
         let steps = served.server.runtime().step_count();
         stop.asked()
             || options.steps.is_some_and(|most| steps >= most)

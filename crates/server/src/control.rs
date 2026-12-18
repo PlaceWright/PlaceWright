@@ -3,7 +3,8 @@
 //!
 //! The child writes, on standard output and nothing else there:
 //!
-//! - `address <address>` once, when it listens: where clients reach it.
+//! - `address <address>` when it listens: where clients reach it. It says it again
+//!   whenever that changes, as a QUIC server's does with each new certificate.
 //! - `left <game> <server> <user>` when a user's connection has closed, the
 //!   coordinator's [`ServerNotice::Left`].
 //!

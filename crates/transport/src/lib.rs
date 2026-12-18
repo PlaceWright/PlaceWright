@@ -10,6 +10,7 @@
 //!
 //! The design is in `.claude/docs/core-design.md`, section "The transport".
 
+pub mod address;
 pub mod close;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
@@ -17,7 +18,11 @@ pub mod connection;
 pub mod control;
 pub mod frame;
 pub mod loopback;
+pub mod stream;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 
+pub use address::{CertificateHash, QuicAddress};
 pub use connection::{Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector};
 pub use connection::{ListenError, Listener, MessageConnection, SendError, Side};
 pub use control::Control;
@@ -25,3 +30,11 @@ pub use frame::{decode, encode, frame_len, FrameError, Message, Reader, Writer};
 pub use frame::{FRAME_OVERHEAD, HEADER_LEN, MAX_PAYLOAD, PROTOCOL_VERSION};
 pub use loopback::LOOPBACK_MAX_DATAGRAM;
 pub use loopback::{LoopbackConnection, LoopbackConnector, LoopbackListener, LoopbackNetwork};
+
+/// The largest unreliable message over the network, QUIC's or WebTransport's, in
+/// bytes. It is fixed, so a message that fits once always fits; `placewright-quic`
+/// says why it is this.
+pub const NETWORK_MAX_DATAGRAM: usize = 1100;
+
+// Code written against the loopback must not meet a larger limit over the network.
+const _: () = assert!(NETWORK_MAX_DATAGRAM <= LOOPBACK_MAX_DATAGRAM);

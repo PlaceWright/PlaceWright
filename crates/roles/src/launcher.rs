@@ -103,7 +103,8 @@ pub trait Launcher {
     /// [`poll`](Launcher::poll) sees that it has exited.
     fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
 
-    /// Every server this launcher runs, in the order they were started.
+    /// Every server this launcher runs, in the order they were started, each with
+    /// where clients reach it now.
     fn servers(&self) -> Vec<ServerStatus>;
 
     /// Says where word of an exit goes. Without one, exits are only told to
@@ -125,7 +126,7 @@ pub trait Launcher {
 /// together says what a server is: a game in the same thread, a thread, a child
 /// process.
 pub trait RunningServer {
-    /// Where clients reach it.
+    /// Where clients reach it now. It may change while the server runs.
     fn address(&self) -> ServerAddress;
 
     /// Asks it to stop. It need not have stopped when this returns.
@@ -204,7 +205,12 @@ impl Launcher for InProcessLauncher {
     fn servers(&self) -> Vec<ServerStatus> {
         self.servers
             .iter()
-            .map(|tracked| tracked.status.clone())
+            .map(|tracked| ServerStatus {
+                // Where it is now: a server can move, as a QUIC server does with each
+                // new certificate.
+                address: tracked.server.address(),
+                ..tracked.status.clone()
+            })
             .collect()
     }
 
@@ -255,8 +261,15 @@ pub(crate) mod fake {
     #[derive(Clone, Default)]
     pub struct Started(Rc<RefCell<Vec<(ServerSpec, End)>>>);
 
-    /// How a server has ended, once it has.
+    /// How a server has ended, once it has, and where it is now.
     type End = Rc<RefCell<Option<Result<(), String>>>>;
+
+    /// Where each server is, when a test has moved it.
+    type Moved = Rc<RefCell<Vec<(ServerId, ServerAddress)>>>;
+
+    thread_local! {
+        static MOVED: Moved = Moved::default();
+    }
 
     impl Started {
         pub fn specs(&self) -> Vec<ServerSpec> {
@@ -276,16 +289,33 @@ pub(crate) mod fake {
                 .expect("the server was started");
             *end.borrow_mut() = Some(how);
         }
+
+        /// Makes a server say it is now at another address.
+        pub fn move_to(&self, server: ServerId, address: &str) {
+            MOVED.with(|moved| {
+                moved
+                    .borrow_mut()
+                    .push((server, ServerAddress(address.to_owned())))
+            });
+        }
     }
 
     struct Fake {
+        server: ServerId,
         address: ServerAddress,
         end: End,
     }
 
     impl RunningServer for Fake {
         fn address(&self) -> ServerAddress {
-            self.address.clone()
+            MOVED.with(|moved| {
+                let moved = moved.borrow();
+                let last = moved
+                    .iter()
+                    .rev()
+                    .find(|(server, _)| *server == self.server);
+                last.map_or_else(|| self.address.clone(), |(_, address)| address.clone())
+            })
         }
         fn stop(&mut self) {
             self.end.borrow_mut().get_or_insert(Ok(()));
@@ -302,6 +332,7 @@ pub(crate) mod fake {
             let end = End::default();
             seen.0.borrow_mut().push((spec.clone(), Rc::clone(&end)));
             Ok(Box::new(Fake {
+                server: spec.server,
                 address: ServerAddress(format!("fake:{}", spec.server)),
                 end,
             }))

@@ -30,7 +30,7 @@ commands:
         [--certificate <file.pem> --private-key <file.pem>] [--game-id N]
         [--place-id N] [--max-players N] [--keep-empty-servers]
         [--server-bind <ip>] [--server-host <host>] [--save <folder>]
-        [--server-script <file.luau>]...
+        [--server-script <file.luau>]... [--web-root <folder>]
                        a coordinator that clients join, starting a game server
                        process for them, until stopped (Ctrl+C, or a line `stop`
                        on its input)

@@ -60,6 +60,13 @@ rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
 ring = "0.17.14"
 time = "0.3.55"
 bytes = "1.12.2"
+# WebTransport for browsers on the game server's QUIC endpoint. Not linked by the
+# browser client, which uses the browser's own WebTransport.
+wtransport = { version = "0.7.2", default-features = false, features = ["quinn", "ring"] }
+# The browser's side of WebTransport, in `placewright-transport` for `wasm32` only.
+wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
 # The coordinator's HTTP API. `axum` and `tokio-rustls` serve it and are linked by the
 # server executable alone; the client speaks it through `rustls` with no HTTP library.
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }

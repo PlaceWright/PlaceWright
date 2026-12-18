@@ -38,11 +38,19 @@ A client checks that the coordinator's certificate holds exactly that key, whate
 | What | Protocol | Port |
 |---|---|---|
 | The coordinator's API | TCP, HTTPS (TLS 1.3) | The `--listen` port, fixed by the host |
-| Each game server | UDP, QUIC | Chosen by the system when the server starts, a different one each time |
+| Each game server | UDP, QUIC for native clients and WebTransport (HTTP/3) for browsers, on the same port | Chosen by the system when the server starts, a different one each time |
 
 A player's machine needs only to reach out; nothing comes in to it. The server machine must let in TCP to the coordinator's port and UDP to its game servers' ports. A game server's port cannot be fixed or kept in a range yet, so a firewall in front of the server has to let in UDP on the system's whole range of temporary ports (32768 to 60999 on Linux by default), which is the [gap](core-design.md#known-gaps) to close before hosting behind a real firewall or a router's port forwarding.
 
 QUIC needs a path that carries UDP packets of 1200 bytes, and a game datagram is at most 1100, so a path whose MTU is smaller than the usual 1500 still carries everything (a WSL2 network's 1360 does).
+
+## Browser players
+
+A browser player loads the browser client's page and joins through the same coordinator and the same game server ports as a native client; nothing else needs opening.
+
+- **The page.** `--web-root <folder>` makes the coordinator serve the browser client's files beside its API, so the page and the API share one origin. A browser loads it only from a secure origin: over HTTPS with a certificate from a public authority for the host name players use, given with `--certificate` and `--private-key`, since the game key's own certificate is trusted only by native clients; or, for development on one machine, over `--plain-http` at `http://localhost:<port>/` or `http://127.0.0.1:<port>/`.
+- **The game servers.** A browser reaches a game server at the same address a native client does, over WebTransport, and trusts it by the certificate hash in that address. Its certificate lives 10 days and is renewed every 7; the coordinator always hands out the current address, and players already in a game keep their connection.
+- **UDP.** WebTransport runs over UDP. A network that lets no UDP out leaves a browser player unable to join, as it does a native one.
 
 ## Running the server under WSL2
 
