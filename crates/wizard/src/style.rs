@@ -1,0 +1,103 @@
+//! The wizard's look, in one place: colours for light and dark, spacing, titles,
+//! cards and buttons. No screen calls a styling library; each calls these.
+//!
+//! It is drawn with `modern-egui`'s theme and widgets, with the accent taken from
+//! the PlaceWright logo. That crate is young and follows one `egui` version, so it is
+//! used here alone: to drop it, only this module changes.
+
+use eframe::egui::{self, Color32, Response, RichText, Ui};
+use modern_egui::theme::{self, Palette, UiButtons, UiMetrics, UiPanels, UiText};
+
+/// The logo's blue, the accent of the light theme.
+const LOGO_BLUE: Color32 = Color32::from_rgb(0x00, 0x32, 0xef);
+/// A lighter blue for the dark theme, where the logo's is too dark to read.
+const LIGHT_BLUE: Color32 = Color32::from_rgb(0x4d, 0x74, 0xff);
+
+/// Puts the look on a context, light and dark, following the system's choice.
+pub fn apply(ctx: &egui::Context) {
+    let mut dark = Palette::dark();
+    dark.accent = LIGHT_BLUE;
+    dark.accent_hover = Color32::from_rgb(0x70, 0x90, 0xff);
+    dark.accent_active = Color32::from_rgb(0x2f, 0x5b, 0xff);
+    let mut light = Palette::light();
+    light.accent = LOGO_BLUE;
+    light.accent_hover = Color32::from_rgb(0x00, 0x28, 0xc0);
+    light.accent_active = Color32::from_rgb(0x00, 0x1e, 0x90);
+    theme::apply_with(ctx, dark, light);
+    // A debug build marks in orange each box whose edge is between pixels, and
+    // `modern-egui`'s spacing is in fractions of a point.
+    ctx.all_styles_mut(|style| style.debug.show_unaligned = false);
+}
+
+/// The window's name, top left.
+pub fn app_title(ui: &mut Ui, text: &str) -> Response {
+    ui.section_title(text)
+}
+
+/// A page's title.
+pub fn page_title(ui: &mut Ui, text: &str) -> Response {
+    ui.page_title(text)
+}
+
+/// A card's title.
+pub fn card_title(ui: &mut Ui, text: &str) -> Response {
+    ui.card_title(text)
+}
+
+/// Text that explains, quieter than the rest.
+pub fn muted(ui: &mut Ui, text: &str) -> Response {
+    ui.muted_label(text)
+}
+
+/// Text that says something went wrong.
+pub fn error_text(ui: &mut Ui, text: &str) -> Response {
+    let colour = Palette::of(ui.ctx()).danger;
+    ui.label(RichText::new(text).color(colour))
+}
+
+/// Text that says something was done.
+pub fn done_text(ui: &mut Ui, text: &str) -> Response {
+    let colour = Palette::of(ui.ctx()).success;
+    ui.label(RichText::new(text).color(colour))
+}
+
+/// A card: a bordered box that holds one thing, as wide as the page.
+pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.card(|ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui)
+    })
+    .inner
+}
+
+/// The button that goes on: one a page.
+pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    ui.add_enabled_ui(enabled, |ui| ui.primary_button(text))
+        .inner
+}
+
+/// Any other button.
+pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    ui.add_enabled_ui(enabled, |ui| ui.secondary_button(text))
+        .inner
+}
+
+/// A quiet button, as a row's own action.
+pub fn ghost_button(ui: &mut Ui, text: &str) -> Response {
+    ui.ghost_button(text)
+}
+
+/// A step's tab: the step shown is marked, one that cannot be reached yet is off.
+pub fn step_tab(ui: &mut Ui, text: &str, selected: bool, enabled: bool) -> Response {
+    ui.add_enabled(enabled, egui::Button::selectable(selected, text))
+}
+
+/// Space between things that belong together.
+pub fn space_group(ui: &mut Ui) {
+    ui.space_group();
+}
+
+/// Space between parts of a page.
+pub fn space_section(ui: &mut Ui) {
+    ui.space_section();
+}

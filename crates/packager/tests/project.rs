@@ -215,3 +215,26 @@ fn a_project_written_back_keeps_what_it_does_not_know() {
     // Unchanged, it is the same text.
     assert_eq!(parse(GOOD).unwrap().to_toml(), GOOD);
 }
+
+#[test]
+fn a_new_project_is_written_as_a_file_that_reads_back_the_same() {
+    let mut new = project::Project::new(PathBuf::from("game/placewright.toml"), "Fresh".into());
+    new.places.push(PlaceEntry {
+        id: 1,
+        file: PathBuf::from("Fresh.rbxl"),
+        start: true,
+        max_players: 12,
+    });
+    let text = new.to_toml();
+    assert_eq!(
+        text,
+        "[game]\nname = \"Fresh\"\n\n[[places]]\nid = 1\nfile = \"Fresh.rbxl\"\nmax-players = 12\n"
+    );
+    let back = parse(&text).unwrap();
+    assert_eq!(back.name, "Fresh");
+    assert_eq!(back.places, new.places);
+    assert_eq!(back.outputs, Outputs::default());
+    assert_eq!(back.to_toml(), text);
+    assert!(project::check_name("Fresh").is_ok());
+    assert!(project::check_name("a/b").is_err());
+}

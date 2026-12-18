@@ -1,6 +1,6 @@
 # The packager
 
-The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright` command is a thin face on it, and the [M9 wizard](roadmap.md#m9-developer-wizard-m) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s; the outputs themselves (the folder, the attached exe, the server files) are not built yet.
+The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s; the outputs themselves (the folder, the attached exe, the server files) are not built yet.
 
 **Proposed:** everything in this doc but the file's name and format, `placewright.toml` in TOML.
 
@@ -52,6 +52,8 @@ Fields kept for a later version, accepted and not acted on: `game.icon`, `game.s
 |---|---|
 | `project::read(path)`, `project::parse(path, text)` | Reads and checks a project file into a `Project`; `read` also checks each place file is there |
 | `Project::to_toml()` | The project as a project file; see above |
+| `Project::new(path, name)` | A project with no file behind it yet, for the [wizard](wizard.md) |
+| `project::check_name(name)` | Whether a game's name can name the files built |
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
 | `build::write(project, built, out)` | Writes the packs the outputs need under `out`: `<game name>.pwpack`, one [bundle](packs.md#the-bundle), for single player, which the runtime renamed to the game's name [finds beside it](packs.md#how-a-packaged-game-finds-its-pack); the folders `client-pack` for the client and the browser and `server-pack` for the server, which a host serves piece by piece |

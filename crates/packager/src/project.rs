@@ -256,12 +256,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
                 "[game] has no name. Add one, as name = \"My Game\"",
             )
         })?;
-    if name.trim().is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
-        return Err(checker.error(
-            checker.value_line(game, "name"),
-            "the game's name must not be empty or hold any of / \\ : * ? \" < > |, as it names \
-             the files built. Choose another",
-        ));
+    if let Err(message) = check_name(&name) {
+        return Err(checker.error(checker.value_line(game, "name"), message));
     }
     let game_id = checker
         .integer(game, "game", "id", 0, u64::from(u32::MAX))?
@@ -322,7 +318,34 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
     })
 }
 
+/// Whether a game's name can name the files built: why not, if it cannot.
+pub fn check_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+        return Err(
+            "the game's name must not be empty or hold any of / \\ : * ? \" < > |, as it names \
+             the files built. Choose another",
+        );
+    }
+    Ok(())
+}
+
 impl Project {
+    /// A new project with no file behind it yet: the game's name, no places and the
+    /// default outputs. [`Project::to_toml`] writes it as a new file; `path` is where it
+    /// is to be saved, from which its places' files are read.
+    pub fn new(path: PathBuf, name: String) -> Project {
+        Project {
+            path,
+            name,
+            game_id: 0,
+            key: PathBuf::from(DEFAULT_KEY_FOLDER),
+            places: Vec::new(),
+            outputs: Outputs::default(),
+            notes: Vec::new(),
+            document: DocumentMut::new(),
+        }
+    }
+
     /// The folder the project file is in, from which its paths are read.
     pub fn folder(&self) -> &Path {
         self.path.parent().unwrap_or(Path::new(""))
