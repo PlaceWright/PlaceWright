@@ -148,6 +148,8 @@ agent          joins a coordinator and hosts game servers
 place <id>     one game server; normally started by the launcher
 ```
 
+The executable is `placewright-server`, built from the crate of the same name with no renderer and no window. It has `place` so far, and **Proposed:** until the server pack (M8) names places by id, `place` takes a place file. See [the server executable](core-design.md#the-server-executable).
+
 ## Architecture: one codebase, four tiers
 
 The same code runs in every setup. A tier is only a different wiring of the same roles.
@@ -280,9 +282,10 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-store` | The data store in a SQLite file, through `sqlx` | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
 | `placewright-cli` | The headless command, `placewright` | No |
-| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the game server on its own thread and the client it joins it with, and the free camera for development | No |
+| `placewright-server` | The game server, the loop that gives it turns, the simulation both sides step, and the headless server executable, `placewright-server`. Links no renderer and no window | No |
+| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the client, the wiring that runs a game server on its own thread and joins it, and the free camera for development | No |
 
-Only `placewright-cli` and `placewright-player` touch the disk, and `placewright-store`, which touches only the database file it is given.
+Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, and `placewright-store`, which touches only the database file it is given.
 
 A game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
 

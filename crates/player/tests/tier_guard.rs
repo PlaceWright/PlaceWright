@@ -58,6 +58,17 @@ const STARTUP: &[Allow] = &[
         item: Some("fn run"),
         why: "startup: wires the roles, joins through them and hands the client to the window",
     },
+    Allow {
+        path: "crates/server/src/place.rs",
+        item: None,
+        why: "the server executable's `place` command: chooses the listener, the data store \
+              and the ticket check one game server is started with",
+    },
+    Allow {
+        path: "crates/server/src/main.rs",
+        item: Some("fn main"),
+        why: "startup: reads the server executable's command line and picks the command",
+    },
 ];
 
 /// What a token is.
@@ -94,7 +105,7 @@ const RULES: &[Rule] = &[
               the tier, so code that names one works in one tier only",
         instead: "take the role as its trait (`dyn Coordinator`, `dyn Launcher`, `dyn DataStore`, \
                   `dyn Identity`, `dyn Connector`, `dyn Listener`, `dyn Connection`), handed in \
-                  by the wiring in crates/player/src/roles.rs",
+                  by the wiring in crates/player/src/roles.rs or crates/server/src/place.rs",
         allow: &[
             Allow {
                 path: "crates/roles/",
@@ -155,7 +166,7 @@ const RULES: &[Rule] = &[
                 why: "reads the message of a caught panic, not a role",
             },
             Allow {
-                path: "crates/player/src/host.rs",
+                path: "crates/server/src/host.rs",
                 item: Some("fn ended"),
                 why: "reads the message of a game server thread's panic, not a role",
             },
@@ -913,6 +924,20 @@ fn no_tier_checks_outside_startup() {
             .any(|(path, _)| path == "crates/player/src/roles.rs"),
         "the guard found no startup wiring to check against"
     );
+    // The game server and the server executable are scanned as the player is.
+    for path in [
+        "crates/server/src/server.rs",
+        "crates/server/src/host.rs",
+        "crates/server/src/simulation.rs",
+        "crates/server/src/pace.rs",
+        "crates/server/src/main.rs",
+        "crates/server/src/place.rs",
+    ] {
+        assert!(
+            files.iter().any(|(file, _)| file == path),
+            "the guard does not read `{path}`"
+        );
+    }
     let findings = check_files(&files);
     assert!(findings.is_empty(), "{}", report(&findings));
 }
@@ -987,6 +1012,27 @@ fn concrete_roles_are_found_outside_their_crates_and_startup() {
         "fn f(c: &dyn Coordinator, d: &dyn DataStore, l: Loopbacks) {}"
     )
     .is_empty());
+}
+
+#[test]
+fn the_server_executable_is_startup_only_in_its_wiring() {
+    let source =
+        "fn f() { let d = SqliteDataStore::open_in(p); let n = LoopbackNetwork::new(); }\n";
+    assert!(found("crates/server/src/place.rs", source).is_empty());
+    assert_eq!(
+        found("crates/server/src/server.rs", source),
+        [("concrete-role", 1), ("concrete-role", 1)]
+    );
+    assert_eq!(
+        found("crates/server/src/host.rs", source),
+        [("concrete-role", 1), ("concrete-role", 1)]
+    );
+    // Only `fn main` of its `main.rs` is startup.
+    let main = "fn main() { QuicListener::bind(); }\nfn other() { QuicListener::bind(); }\n";
+    assert_eq!(
+        found("crates/server/src/main.rs", main),
+        [("concrete-role", 2)]
+    );
 }
 
 #[test]

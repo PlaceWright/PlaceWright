@@ -48,7 +48,8 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-store` | roles, `sqlx` with SQLite, `tokio` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, `winit`, `png` | No |
+| `placewright-server` | core, classdata, script, place, physics, character, starter, transport, replication, roles, store, ticket. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -1171,7 +1172,25 @@ The launcher starts each game server on a thread of its own:
 
 `ServerThread` is what the launcher holds as a `RunningServer`. `stop` sets a flag the thread reads before every turn. `exited` is `None` while the thread runs; once it has ended it is `Ok` if it was stopped, and `Err` with the panic's message if it panicked, which the launcher reports as `Exit::Failed`. A failed server also marks the run failed, as a script error does. Dropping a `ServerThread` stops it and waits for its thread, so the server's data store is closed before the process goes on.
 
+`host::serve` is that loop, and the [server executable](#the-server-executable) runs it in its main thread.
+
 A server reaches the coordinator through the `NoticeSink` in its [`Door`](#joining-a-server): a `ServerNotice` such as `Left { game, server, user }`. Here the sink puts the notice on a channel to the main thread, and the coordinator the roles hand out wraps the `InProcessCoordinator` and hears the channel at the start of every call that can change anything, `poll` among them, as `leave`. Over a network the sink would be a message to the coordinator's address.
+
+### The server executable
+
+`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](project-overview.md#output-modes) list them; `place` is the one built.
+
+`placewright-server place <place> [--listen <address>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--server-script <file.luau>]... [--steps N] [--seconds S]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
+
+- `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches, and any other address is refused until the [QUIC transport](roadmap.md#m6-split-client-and-server-l) is chosen there.
+- `--ticket-key` is the coordinator's public key for tickets, as 64 hex digits. With none the server checks against a key it makes and throws the private half of away, so it admits nobody.
+- `--game-id`, `--place-id` and `--server-id` are the ids the coordinator gave the server, 0 by default. A ticket for others is refused.
+- `--save` is the folder of the game's SQLite file; by default the player's, `PlaceWright/<place file name>` in the user's application data.
+- A server's word for the coordinator, `ServerNotice`, is written to standard error, since there is no coordinator to tell yet.
+- It runs until the process is stopped, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
+- Stopping it with Ctrl+C ends the process at once: writes the store has finished are in the file, and one still queued is lost.
+
+**Proposed:** the flags, and that `place` takes a place file until the server pack names places by id.
 
 ### The tier check guard
 
@@ -1187,13 +1206,13 @@ The test reads every manifest, build script and file under a crate's `src` and f
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, and a server thread's panic in `ended` in the player's `host.rs`; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`; and for the [server executable](#the-server-executable), `crates/server/src/place.rs` and `main` in its `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, and a server thread's panic in `ended` in `crates/server/src/host.rs`; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
 ## Client and server
 
-A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the `server` module of `placewright-server` holds `GameServer`, and the player's `client` module holds `Client`. The simulation each side steps, `simulation`, and the step counter, `Pace`, are in `placewright-server` too, and the player uses them from there for its client. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
 
 What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. The server does not search its tree for changes: it reads the tree's [journal](#the-instance-tree).
 

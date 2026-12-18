@@ -23,6 +23,7 @@ placewright-store.workspace = true
 placewright-ticket.workspace = true
 placewright-starter.workspace = true
 placewright-scene.workspace = true
+placewright-server.workspace = true
 winit.workspace = true
 pollster.workspace = true
 png.workspace = true
