@@ -1,9 +1,25 @@
 //! The coordinator: the registry of running servers and the answer to a join.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
-use crate::{GameId, LaunchError, Launcher, PlaceId, ServerAddress, ServerId, ServerSpec, UserId};
+use crate::{
+    GameId, LaunchError, Launcher, PlaceId, ServerAddress, ServerId, ServerReport, ServerSpec,
+    Unreachable, UserId,
+};
+
+/// What becomes of a server when its last player leaves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WhenEmpty {
+    /// It is asked to stop at once, as on Roblox.
+    #[default]
+    Stop,
+    /// It keeps running and takes the next players who join.
+    Keep,
+}
 
 /// A user asking to play a place. A teleport is the same request, made by a game
 /// server for one of its players.
@@ -75,13 +91,20 @@ pub trait Coordinator {
     fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError>;
 
     /// A game server's word that a user has left it. A server that empties is
-    /// asked to stop.
+    /// asked to stop, unless its place keeps empty servers.
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId);
 
     /// The running servers of one game, in the order they were started.
     fn servers(&self, game: GameId) -> Vec<ServerRecord>;
 
-    /// Takes the launchers' reports and forgets the servers that have exited.
+    /// A launcher's word that a server has exited: the server is forgotten. Word of
+    /// a server it does not know, or knows no longer, changes nothing, so the same
+    /// exit may be told more than once.
+    fn report(&mut self, report: &ServerReport);
+
+    /// Asks every launcher what has exited, in case one could not say so itself,
+    /// and forgets those servers. The servers of a launcher that does not answer
+    /// are forgotten too.
     fn poll(&mut self);
 }
 
@@ -98,8 +121,12 @@ pub struct InProcessCoordinator {
     launchers: Vec<Box<dyn Launcher>>,
     /// The most players a server of each place takes.
     places: HashMap<(GameId, PlaceId), usize>,
+    /// The places whose servers do something other than stop when they empty.
+    when_empty: HashMap<(GameId, PlaceId), WhenEmpty>,
     registry: Vec<Entry>,
     last_server: u64,
+    /// What the launchers have told of their own accord and is not yet taken in.
+    told: Rc<RefCell<Vec<ServerReport>>>,
 }
 
 impl InProcessCoordinator {
@@ -108,13 +135,32 @@ impl InProcessCoordinator {
     }
 
     /// Adds a launcher that new servers can be started on.
-    pub fn add_launcher(&mut self, launcher: Box<dyn Launcher>) {
+    pub fn add_launcher(&mut self, mut launcher: Box<dyn Launcher>) {
+        // A launcher in this process cannot call the coordinator while the
+        // coordinator is calling it, so its word waits here until the call is over.
+        let told = Rc::clone(&self.told);
+        launcher.report_to(Box::new(move |report| {
+            told.borrow_mut().push(report.clone());
+        }));
         self.launchers.push(launcher);
+    }
+
+    /// Takes in what the launchers have told of their own accord.
+    fn hear(&mut self) {
+        let told = std::mem::take(&mut *self.told.borrow_mut());
+        for report in &told {
+            self.report(report);
+        }
     }
 
     /// Makes a place of a game known, with the most players one server of it takes.
     pub fn add_place(&mut self, game: GameId, place: PlaceId, max_players: usize) {
         self.places.insert((game, place), max_players);
+    }
+
+    /// Says what a place's servers do when they empty. Without this they stop.
+    pub fn set_when_empty(&mut self, game: GameId, place: PlaceId, when_empty: WhenEmpty) {
+        self.when_empty.insert((game, place), when_empty);
     }
 
     fn answer(entry: &Entry) -> JoinAnswer {
@@ -190,7 +236,9 @@ impl Coordinator for InProcessCoordinator {
             return;
         };
         entry.record.players.retain(|&player| player != user);
-        if entry.record.players.is_empty() && !entry.record.closing {
+        let place = (game, entry.record.place);
+        let stops = self.when_empty.get(&place).copied().unwrap_or_default() == WhenEmpty::Stop;
+        if stops && entry.record.players.is_empty() && !entry.record.closing {
             entry.record.closing = true;
             // A launcher that no longer runs it reports that at the next poll.
             let _ = self.launchers[entry.launcher].stop(game, server);
@@ -205,16 +253,20 @@ impl Coordinator for InProcessCoordinator {
             .collect()
     }
 
+    fn report(&mut self, report: &ServerReport) {
+        self.registry.retain(|entry| {
+            entry.record.game != report.game || entry.record.server != report.server
+        });
+    }
+
     fn poll(&mut self) {
-        for (index, launcher) in self.launchers.iter_mut().enumerate() {
-            for report in launcher.poll() {
-                self.registry.retain(|entry| {
-                    entry.launcher != index
-                        || entry.record.game != report.game
-                        || entry.record.server != report.server
-                });
+        for index in 0..self.launchers.len() {
+            match self.launchers[index].poll() {
+                Ok(reports) => reports.iter().for_each(|report| self.report(report)),
+                Err(Unreachable) => self.registry.retain(|entry| entry.launcher != index),
             }
         }
+        self.hear();
     }
 }
 
@@ -318,6 +370,76 @@ mod tests {
         let third = join(&mut coordinator, 3);
         assert_ne!(third.server, second.server);
         assert_eq!(coordinator.servers(GAME).len(), 1);
+    }
+
+    #[test]
+    fn word_of_an_exit_is_taken_once_however_often_it_is_told() {
+        let (mut coordinator, _started) = coordinator(2);
+        let first = join(&mut coordinator, 1);
+        let other = join(&mut coordinator, 2);
+        assert_eq!(first.server, other.server);
+        let report = ServerReport {
+            game: GAME,
+            server: first.server,
+            exit: crate::Exit::Finished,
+        };
+        coordinator.report(&report);
+        assert!(coordinator.servers(GAME).is_empty());
+        let next = join(&mut coordinator, 1);
+        coordinator.report(&report);
+        assert_eq!(coordinator.servers(GAME)[0].server, next.server);
+        // Another game's server with the same id is not touched.
+        coordinator.report(&ServerReport {
+            game: GameId(8),
+            ..report
+        });
+        assert_eq!(coordinator.servers(GAME).len(), 1);
+    }
+
+    #[test]
+    fn the_servers_of_a_launcher_that_does_not_answer_are_forgotten() {
+        struct Dead;
+        impl Launcher for Dead {
+            fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError> {
+                Ok(ServerAddress(format!("dead:{}", spec.server)))
+            }
+            fn stop(&mut self, _: GameId, _: ServerId) -> Result<(), LaunchError> {
+                Ok(())
+            }
+            fn servers(&self) -> Vec<crate::ServerStatus> {
+                Vec::new()
+            }
+            fn report_to(&mut self, _: crate::ReportSink) {}
+            fn watch(&mut self) {}
+            fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable> {
+                Err(Unreachable)
+            }
+        }
+        let mut coordinator = InProcessCoordinator::new();
+        coordinator.add_launcher(Box::new(Dead));
+        coordinator.add_place(GAME, PLACE, 2);
+        let request = JoinRequest {
+            game: GAME,
+            place: PLACE,
+            user: UserId(1),
+        };
+        coordinator.join(&request).unwrap();
+        assert_eq!(coordinator.servers(GAME).len(), 1);
+        coordinator.poll();
+        assert!(coordinator.servers(GAME).is_empty());
+    }
+
+    #[test]
+    fn a_place_can_keep_its_empty_servers() {
+        let (mut coordinator, started) = coordinator(2);
+        coordinator.set_when_empty(GAME, PLACE, WhenEmpty::Keep);
+        let first = join(&mut coordinator, 1);
+        coordinator.leave(GAME, first.server, UserId(1));
+        let record = &coordinator.servers(GAME)[0];
+        assert!(record.players.is_empty() && !record.closing);
+        // The next player is given the server that was kept.
+        assert_eq!(join(&mut coordinator, 2).server, first.server);
+        assert_eq!(started.specs().len(), 1);
     }
 
     #[test]

@@ -933,7 +933,7 @@ The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Po
 
 The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
 
-**Proposed:** the traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces, and the client, free of `tokio`.
+The traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. This keeps the interfaces, and the client, free of `tokio`.
 
 ### Ids
 
@@ -945,7 +945,7 @@ The crate is client-safe and depends on nothing. An implementation that needs a 
 | `ServerId` | `u64` | One running game server. The coordinator gives them out and never gives one twice |
 | `ServerAddress` | `String` | Where a client reaches a game server. Only the launcher that made it and the transport that connects to it read it |
 
-**Proposed:** game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there.
+Game, place and server ids are numbers, as `game.GameId` and `game.PlaceId` are on Roblox. A place opened from a file is place 0 of game 0, as an unpublished place is there.
 
 ### Coordinator
 
@@ -954,6 +954,7 @@ trait Coordinator {
     fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError>;
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId);
     fn servers(&self, game: GameId) -> Vec<ServerRecord>;
+    fn report(&mut self, report: &ServerReport);
     fn poll(&mut self);
 }
 ```
@@ -961,9 +962,10 @@ trait Coordinator {
 - A `JoinRequest` is a game, a place and a user. A `JoinAnswer` is the server's id, its address and a `Ticket`.
 - `Ticket` is a placeholder that holds no meaningful bytes: nothing signs it and no server checks it.
 - `join` answers, in order: the server of that place the user already has a seat in; the first server of that place with room, where the user gets a seat; a new server, started by a launcher. It fails with `UnknownPlace`, `NoLauncher` or `Launch`.
-- `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players. **Proposed**, following Roblox, which closes a server once it is empty.
+- `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players, as Roblox closes a server once it is empty. A developer can have a place keep its empty servers instead: `WhenEmpty::Keep`, set per place with `set_when_empty`, leaves the server running for the next players.
 - `servers` lists one game's `ServerRecord`s: game, place, server, address, the users seated, the most it takes, and `closing`.
-- `poll` takes the launchers' reports and forgets the servers that have exited. `join` polls first, so a server that has exited is never given out.
+- `report` is a launcher's word that a server has exited, and the server is forgotten. Word of a server it does not know changes nothing, so the same exit may be told twice.
+- `poll` asks every launcher what has exited, in case one could not say so itself, and forgets the servers of a launcher that does not answer. `join` polls first, so a server that has exited is never given out.
 
 `InProcessCoordinator` holds its launchers directly. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
 
@@ -974,16 +976,19 @@ trait Launcher {
     fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError>;
     fn stop(&mut self, game: GameId, server: ServerId) -> Result<(), LaunchError>;
     fn servers(&self) -> Vec<ServerStatus>;
-    fn poll(&mut self) -> Vec<ServerReport>;
+    fn report_to(&mut self, sink: ReportSink);
+    fn watch(&mut self);
+    fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable>;
 }
 ```
 
 - A `ServerSpec` is the game, the place and the id the coordinator has given the new server.
 - `servers` lists every server the launcher runs, as a `ServerStatus`: game, place, server, address and a state, `Running` or `Stopping`.
 - `stop` asks a server to stop. It stays listed as `Stopping` until it is seen to have exited.
-- `poll` looks at every server, forgets the ones that have exited and returns a `ServerReport` of each: game, server, and `Stopped` (it was asked to), `Finished` (it ended by itself) or `Failed` with the error. Each exit is reported once.
+- An exit reaches the coordinator two ways. The launcher calls back: `watch`, its own look at its servers, forgets the ones that have exited and tells each to the sink given by `report_to`, as a `ServerReport`: game, server, and `Stopped` (it was asked to), `Finished` (it ended by itself) or `Failed` with the error. And the coordinator polls, in case the launcher has died: `poll` looks as `watch` does and returns every report not yet returned, or `Unreachable`.
+- A launcher in the coordinator's process cannot call it in the middle of the coordinator's own call, so `InProcessCoordinator` gives each launcher a sink that holds the word until that call is over.
 
-**Proposed:** the launcher reports exits when the coordinator polls it; it holds nothing of the coordinator's. A server that has stopped answering is not told apart from a running one yet.
+A server that still runs but has stopped answering is not told apart from a healthy one yet.
 
 `InProcessLauncher::new(start)` starts a server by calling `start` with the spec. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
 

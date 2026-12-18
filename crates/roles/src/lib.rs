@@ -31,11 +31,12 @@ mod launcher;
 
 pub use coordinator::{
     Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, ServerRecord, Ticket,
+    WhenEmpty,
 };
 pub use data::{Change, DataError, DataKey, DataStore, Entry, MemoryDataStore, Version};
 pub use identity::{Identity, LocalIdentity, Login, LoginError, UserRecord};
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
 pub use launcher::{
-    Exit, InProcessLauncher, LaunchError, Launcher, RunningServer, ServerReport, ServerSpec,
-    ServerState, ServerStatus,
+    Exit, InProcessLauncher, LaunchError, Launcher, ReportSink, RunningServer, ServerReport,
+    ServerSpec, ServerState, ServerStatus, Unreachable,
 };
