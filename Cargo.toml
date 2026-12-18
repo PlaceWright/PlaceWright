@@ -36,6 +36,7 @@ placewright-client = { path = "crates/client" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
 placewright-packager = { path = "crates/packager" }
+placewright-wizard = { path = "crates/wizard" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -90,6 +91,14 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 # The packager reads and writes the project file with it: it keeps every comment and
 # every field it does not know when it writes one back. MIT or Apache-2.0.
 toml_edit = "0.25.22"
+# The developer wizard's window, drawn with `egui` through `wgpu`, and its native file
+# dialogs. The wizard alone links them. MIT or Apache-2.0; `rfd` MIT.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
+rfd = "0.18.0"
+# The wizard's look, used only inside its `style` module. MIT or Apache-2.0.
+modern-egui = "0.3.0"
+# Runs the wizard's screens with no window, and renders each step to a picture.
+egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
 # Stops the server executable cleanly on Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
 
