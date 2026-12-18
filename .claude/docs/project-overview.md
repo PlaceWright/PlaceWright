@@ -269,13 +269,14 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-physics` | The physics interface, the Rapier world behind it, and the sync between a world and the parts in the tree | Yes |
 | `placewright-character` | The smallest character a `Humanoid` can move, and the controller that walks, jumps and lands every character in the tree | Yes |
 | `placewright-rig` | The rig and animation formats, `Motor6D` joints, animation playback, and the bundled default rig and clips | Yes |
-| `placewright-players` | The server's side of a player: joining, choosing a spawn location, building the character, health, death and respawning | Yes |
+| `placewright-players` | The server's side of a player: joining, choosing a spawn location, building the character, health, death and respawning; and the signals a client fires for players that reach it by replication | Yes |
 | `placewright-starter` | The default control, camera and animation scripts, written in Luau, and how the scripts of the starter containers reach a player and its character | Yes |
 | `placewright-transport` | The transport interface, message framing and the in-memory loopback | Yes |
+| `placewright-replication` | What crosses between a game server's tree and a client's copy: the wire form of values, the messages, and both ends | Yes |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
 | `placewright-store` | The data store in a SQLite file, through `sqlx` | No |
 | `placewright-cli` | The headless command, `placewright` | No |
-| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, starting the client, and the free camera for development | No |
+| `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the game server and the client it joins it with, and the free camera for development | No |
 
 Only `placewright-cli` and `placewright-player` touch the disk, and `placewright-store`, which touches only the database file it is given.
 

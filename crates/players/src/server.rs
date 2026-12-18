@@ -135,6 +135,19 @@ impl Server {
         self.random = Box::new(random);
     }
 
+    /// Says the tree is a copy of a game server's, which a client holds: the server
+    /// decides who joins, when a character is loaded and when one that fell off the
+    /// world loses its parts, and this side only follows. Health is still watched
+    /// here, so `HealthChanged` and `Died` fire on the copy too.
+    pub fn follow(&mut self) {
+        self.health.follows = true;
+    }
+
+    /// Whether [`follow`](Self::follow) was called.
+    pub fn follows(&self) -> bool {
+        self.health.follows
+    }
+
     /// The `Player` instances, in the order they joined.
     pub fn players(&self) -> Vec<InstanceId> {
         self.players.iter().map(|entry| entry.player).collect()
@@ -242,6 +255,11 @@ impl Server {
         model: &mut DataModel,
         player: InstanceId,
     ) -> Result<InstanceId, Error> {
+        if self.follows() {
+            return Err(Error(
+                "a character can only be loaded by the game server".to_owned(),
+            ));
+        }
         if !model.contains(player) || model.is_destroyed(player) == Ok(true) {
             return Err(Error("the player has left".to_owned()));
         }

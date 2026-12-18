@@ -2056,13 +2056,16 @@ dependencies = [
  "placewright-core",
  "placewright-physics",
  "placewright-place",
+ "placewright-players",
  "placewright-render",
+ "placewright-replication",
  "placewright-rig",
  "placewright-roles",
  "placewright-scene",
  "placewright-script",
  "placewright-starter",
  "placewright-store",
+ "placewright-transport",
  "png",
  "pollster",
  "winit",
@@ -2086,6 +2089,15 @@ name = "placewright-render"
 version = "0.0.0"
 dependencies = [
  "wgpu",
+]
+
+[[package]]
+name = "placewright-replication"
+version = "0.0.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-transport",
 ]
 
 [[package]]

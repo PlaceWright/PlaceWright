@@ -22,6 +22,7 @@ placewright-rig = { path = "crates/rig" }
 placewright-players = { path = "crates/players" }
 placewright-starter = { path = "crates/starter" }
 placewright-transport = { path = "crates/transport" }
+placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
 placewright-store = { path = "crates/store" }
 rbx_types = "3.2.0"
