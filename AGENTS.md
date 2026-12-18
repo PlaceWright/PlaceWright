@@ -14,6 +14,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
 | [core-design.md](.claude/docs/core-design.md) | Working in any crate: values, class data, the instance tree, signals and their observed order, the scheduler, the Luau binding, place loading. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
+| [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |
 
 New docs go in `.claude/docs/`. Add a row here for each one.
 
@@ -35,12 +36,6 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 
 - Commit as work is finished and checked. Never push unless the owner explicitly asks in the conversation.
 - The repo is public. Everything pushed is published, so check a commit for anything that must not be: saved place files, Roblox-owned content, secrets.
-
-## Subagents
-
-- Split work across subagents where slices can run in parallel, each in its own worktree, and merge each one's branch after running the check on the merged tree.
-- Run subagents on Opus 5.5 (`model: "opus"`). Keep the session's own model for one only when the task clearly needs it, and say so.
-- Say which model each subagent got.
 
 ## Answering
 
