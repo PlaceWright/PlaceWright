@@ -265,6 +265,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-script` | The Luau binding over the core | Yes |
 | `placewright-place` | Place files into the core tree. Takes bytes, not paths | No |
 | `placewright-cli` | The headless command, `placewright`. The only crate that touches the disk | No |
+| `placewright-transport` | The transport interface, message framing and the in-memory loopback | Yes |
 
 A client-safe crate must build for WebAssembly and must not use files, threads, sockets, processes or the wall clock. Its own `clippy.toml` rejects those, and CI builds it for `wasm32-unknown-unknown`.
 

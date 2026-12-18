@@ -44,3 +44,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - The default rig is 15 rigid parts, not a skinned mesh.
 - Asset decisions: painted clouds in the sky, sun and moon additive on black, a fourth animation (fall), assets and their sources kept in `assets/` in the repo.
 - Script timeout added on 2026-12-18, following Studio: 10 seconds by default, error `Script timeout: exhausted allowed execution time`, on a clock the host supplies. Script-facing error texts, property coercion and the re-entrancy limit of 80 brought in line with measurements in Studio 0.751.
+- Loopback transport built on 2026-12-18 (M5 slice 2): a poll-style transport interface with reliable and unreliable channels and no async runtime; frames of version, kind, length, payload and CRC-32 (through `crc32fast`, MIT or Apache-2.0); hand-written payload encoding rather than `serde`. Interface, frame and encoding left proposed.

@@ -1,0 +1,180 @@
+//! The transport interface: a listener, a connector and a connection.
+//!
+//! Every call returns at once. A connection moves whole messages as bytes; what the
+//! bytes mean is the [frame](crate::frame) layer's business, through [`MessageConnection`].
+
+use std::fmt;
+
+use crate::frame::{self, FrameError, Message};
+
+/// How a message travels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Channel {
+    /// Every message arrives, once, in the order sent. A QUIC or WebTransport stream.
+    Reliable,
+    /// A message may be lost or arrive out of order, and must fit one datagram
+    /// ([`Connection::max_datagram_size`]). QUIC or WebTransport datagrams.
+    Unreliable,
+}
+
+/// Which end closed a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// This end.
+    Local,
+    /// The other end.
+    Remote,
+}
+
+/// Why a connection closed. QUIC and WebTransport both carry a code and a reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CloseInfo {
+    pub by: Side,
+    /// An application code. 0 is a normal close.
+    pub code: u32,
+    /// Text for the player, such as why a join was refused.
+    pub reason: String,
+}
+
+/// Where a connection is in its life.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectionState {
+    /// The handshake is under way. Sends are queued until it completes.
+    Connecting,
+    Open,
+    /// Closed for good. Messages that arrived before the close can still be received.
+    Closed(CloseInfo),
+}
+
+/// A send that could not be queued.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SendError {
+    /// The connection is closed.
+    Closed,
+    /// An unreliable message larger than one datagram, or any message larger than the
+    /// frame allows.
+    TooLarge { size: usize, max: usize },
+}
+
+/// A connect that failed before any handshake.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectError {
+    /// The address does not parse for this transport.
+    InvalidAddress(String),
+    /// Nothing is listening there.
+    Refused(String),
+}
+
+/// A listen that failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ListenError {
+    /// The address does not parse for this transport.
+    InvalidAddress(String),
+    /// Something already listens there.
+    AddressInUse(String),
+}
+
+impl fmt::Display for SendError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SendError::Closed => write!(f, "the connection is closed"),
+            SendError::TooLarge { size, max } => {
+                write!(f, "message of {size} bytes is larger than {max}")
+            }
+        }
+    }
+}
+
+impl fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConnectError::InvalidAddress(a) => write!(f, "invalid address {a:?}"),
+            ConnectError::Refused(a) => write!(f, "nothing is listening at {a:?}"),
+        }
+    }
+}
+
+impl fmt::Display for ListenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ListenError::InvalidAddress(a) => write!(f, "invalid address {a:?}"),
+            ListenError::AddressInUse(a) => write!(f, "address {a:?} is already in use"),
+        }
+    }
+}
+
+impl std::error::Error for SendError {}
+impl std::error::Error for ConnectError {}
+impl std::error::Error for ListenError {}
+
+/// One connection between a client and a game server. Every call returns at once.
+///
+/// The trait does not require `Send`: the browser's WebTransport objects cannot cross
+/// threads. An implementation that can, such as the loopback, is `Send` itself.
+pub trait Connection {
+    /// Queues one whole message. Its bytes are copied; nothing is shared with the
+    /// receiver.
+    fn send(&mut self, channel: Channel, bytes: &[u8]) -> Result<(), SendError>;
+
+    /// Takes the next message that has arrived on the channel, if any.
+    fn recv(&mut self, channel: Channel) -> Option<Vec<u8>>;
+
+    /// Where the connection is in its life. Once closed it stays closed.
+    fn state(&self) -> ConnectionState;
+
+    /// Closes the connection with a code and a reason the other end sees. Closing a
+    /// closed connection does nothing.
+    fn close(&mut self, code: u32, reason: &str);
+
+    /// The largest message the unreliable channel takes, in bytes.
+    fn max_datagram_size(&self) -> usize;
+
+    /// The other end's address, as the transport writes it.
+    fn remote_address(&self) -> &str;
+
+    /// Whether the connection has closed, from either end.
+    fn is_closed(&self) -> bool {
+        matches!(self.state(), ConnectionState::Closed(_))
+    }
+}
+
+/// A game server's end: accepts connections at an address.
+pub trait Listener {
+    /// The address clients connect to.
+    fn address(&self) -> &str;
+
+    /// Takes the next connection that has arrived, if any.
+    fn accept(&mut self) -> Option<Box<dyn Connection>>;
+}
+
+/// A client's end: connects to an address.
+pub trait Connector {
+    /// Starts a connection. It may begin in [`ConnectionState::Connecting`]; a handshake
+    /// that later fails shows as [`ConnectionState::Closed`].
+    fn connect(&mut self, address: &str) -> Result<Box<dyn Connection>, ConnectError>;
+}
+
+/// Sending and receiving typed messages over any connection: each one is encoded to a
+/// [frame](crate::frame) on send and decoded and checked on receive.
+pub trait MessageConnection {
+    /// Encodes the message and queues its frame.
+    fn send_message<M: Message>(&mut self, channel: Channel, message: &M) -> Result<(), SendError>;
+
+    /// Takes the next frame that has arrived on the channel and decodes it. A damaged
+    /// frame is dropped and returned as an error; the next call carries on.
+    fn recv_message<M: Message>(&mut self, channel: Channel) -> Option<Result<M, FrameError>>;
+}
+
+impl<C: Connection + ?Sized> MessageConnection for C {
+    fn send_message<M: Message>(&mut self, channel: Channel, message: &M) -> Result<(), SendError> {
+        let bytes = frame::encode(message).map_err(|e| match e {
+            FrameError::TooLarge { size, max } => SendError::TooLarge { size, max },
+            _ => unreachable!("encoding only fails on size"),
+        })?;
+        self.send(channel, &bytes)
+    }
+
+    fn recv_message<M: Message>(&mut self, channel: Channel) -> Option<Result<M, FrameError>> {
+        self.recv(channel).map(|bytes| frame::decode(&bytes))
+    }
+}

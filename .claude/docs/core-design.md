@@ -14,8 +14,9 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 8. [The Luau binding](#the-luau-binding)
 9. [Place loading](#place-loading)
 10. [The command](#the-command)
-11. [To verify](#to-verify)
-12. [Known gaps](#known-gaps)
+11. [The transport](#the-transport)
+12. [To verify](#to-verify)
+13. [Known gaps](#known-gaps)
 
 ## Crates
 
@@ -26,6 +27,7 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-script` | core, `mlua` with the `luau` feature | Yes |
 | `placewright-place` | core, classdata, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-cli` | All of the above | No |
+| `placewright-transport` | `crc32fast` only | Yes |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -224,6 +226,46 @@ Scripts start when the place has loaded: every `Script` under `Workspace` or `Se
 `placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
 `placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>]` loads the place, starts its scripts and the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit.
+
+## The transport
+
+`placewright-transport` carries messages between a client and a game server. It knows nothing of the core. The interface, the frame layout and the hand-written payload encoding are **Proposed**.
+
+### The interface
+
+Every call returns at once: a send queues bytes, and the frame loop drains what has arrived. Nothing assumes threads, files, sockets or an async runtime, so QUIC (`quinn`), WebTransport (`wtransport`) and the browser's own WebTransport can sit behind it.
+
+| Trait | Methods |
+|---|---|
+| `Connection` | `send(channel, &[u8])`, `recv(channel) -> Option<Vec<u8>>`, `state()`, `close(code, reason)`, `max_datagram_size()`, `remote_address()`, `is_closed()` |
+| `Listener` | `address()`, `accept() -> Option<Box<dyn Connection>>` |
+| `Connector` | `connect(address) -> Result<Box<dyn Connection>, ConnectError>` |
+| `MessageConnection` | `send_message(channel, &M)`, `recv_message::<M>(channel) -> Option<Result<M, FrameError>>`; implemented for every `Connection` |
+
+- **Channels:** `Reliable` delivers every message once and in order (a stream). `Unreliable` may lose or reorder and takes at most `max_datagram_size()` bytes (datagrams).
+- **State:** `Connecting`, `Open`, or `Closed` with which side closed, a code (0 is normal) and a reason, as QUIC and WebTransport both carry. Once closed, sends fail; messages that arrived before the close can still be received. Dropping a connection closes it.
+- **Addresses** are strings the transport parses.
+- The traits do not require `Send`, because the browser's objects cannot cross threads; the loopback is `Send`.
+
+### The frame
+
+Every message crosses as one frame. A connection carries one message type, usually an enum, whose `Message` impl gives each variant a kind byte and writes and reads its payload through `Writer` and `Reader` (little-endian numbers; a string or byte run is a `u32` length, then the bytes).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Protocol version, 1 |
+| 1 | 1 | Message kind |
+| 2 | 4 | Payload length `n`, `u32` little-endian, at most 16 MiB |
+| 6 | `n` | Payload |
+| 6 + `n` | 4 | CRC-32 (IEEE) of every byte before it, little-endian |
+
+The receiver checks, in order: the length (`Truncated`, `TrailingBytes`, `TooLarge`), the checksum (`Checksum`), the version (`Version`), then the kind and payload (`UnknownKind`, `Payload`, including bytes left over). Each is a `FrameError`; the frame is dropped and the connection carries on. `frame_len` reads a header's length, for cutting frames out of a stream.
+
+The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Pong { sequence }`, kinds 1 to 3.
+
+### The loopback
+
+`LoopbackNetwork` is one in-process network of named listeners: `listen(name)`, `connector()`, `connect(name)`. Every message crosses as a copy of its encoded bytes, so the two ends share no Rust value and a replication bug shows in single player. A connection opens at once, loses nothing and keeps order on both channels, and refuses a datagram over 1200 bytes. Dropping a listener frees its name and closes the connections it has not accepted.
 
 ## To verify
 
