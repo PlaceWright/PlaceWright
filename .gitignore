@@ -15,3 +15,6 @@ spikes/**/cert-hash.json
 
 # Settings for one machine: tool addresses, install paths, personal defaults.
 CLAUDE.local.md
+
+# Working copies made for subagents.
+.claude/worktrees/
