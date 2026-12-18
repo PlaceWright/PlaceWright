@@ -1,0 +1,464 @@
+//! The index: the small text file a reader fetches first, which says what the pack
+//! holds and where each piece is.
+//!
+//! ```text
+//! placewright-pack 1
+//! build dev-0.0.0-wire1
+//! sides client server
+//! piece <hash> <stored size> <encoding> <size> [at <offset>]
+//! asset <kind> <hash> <content id>
+//! alias <content id> <reference>
+//! end <hash>
+//! ```
+//!
+//! Lines come in that order, pieces sorted by hash, assets by content id and aliases
+//! by reference, so one pack always writes the same index. `end` is the SHA-256 of
+//! every byte before its line: an index cut short or changed is refused.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Write as _};
+
+use crate::hash::Hash;
+
+/// The newest index this build reads. An index of a later version is refused with
+/// [`IndexError::Newer`].
+pub const VERSION: u32 = 1;
+
+const MAGIC: &str = "placewright-pack";
+
+/// What an asset is, which decides the sides that carry it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Kind {
+    /// A PNG image. Client only.
+    Image,
+    /// A sound. Client only.
+    Sound,
+    /// A rig in the rig format. Both sides: the server builds characters from it.
+    Rig,
+    /// A clip in the clip format. Both sides: either may play one.
+    Animation,
+    /// The source of a script that runs on a client. Both sides: a server holds the
+    /// place's client scripts in its tree and sends them.
+    ClientScript,
+    /// The source of a script that runs on a server. Server only.
+    ServerScript,
+    /// A place as the server holds it, with its server scripts. Server only.
+    Place,
+    /// A place as a client is first told of it: the replication changes that fill an
+    /// empty tree. Client only.
+    PlaceView,
+}
+
+impl Kind {
+    /// Every kind, in the order of their names.
+    pub const ALL: [Kind; 8] = [
+        Kind::Animation,
+        Kind::ClientScript,
+        Kind::Image,
+        Kind::Place,
+        Kind::PlaceView,
+        Kind::Rig,
+        Kind::ServerScript,
+        Kind::Sound,
+    ];
+
+    /// The kind's name in an index.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Image => "image",
+            Kind::Sound => "sound",
+            Kind::Rig => "rig",
+            Kind::Animation => "animation",
+            Kind::ClientScript => "client-script",
+            Kind::ServerScript => "server-script",
+            Kind::Place => "place",
+            Kind::PlaceView => "place-view",
+        }
+    }
+
+    /// The kind an index names so.
+    pub fn named(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// The sides whose pack carries an asset of this kind.
+    pub fn sides(self) -> Sides {
+        match self {
+            Kind::Image | Kind::Sound | Kind::PlaceView => Sides::CLIENT,
+            Kind::ServerScript | Kind::Place => Sides::SERVER,
+            Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
+        }
+    }
+
+    /// Whether the stored bytes are already compressed, so compressing them again
+    /// gains nothing.
+    pub fn is_compressed(self) -> bool {
+        matches!(self, Kind::Image | Kind::Sound)
+    }
+}
+
+/// One side of a game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Client,
+    Server,
+}
+
+impl Side {
+    fn name(self) -> &'static str {
+        match self {
+            Side::Client => "client",
+            Side::Server => "server",
+        }
+    }
+}
+
+/// The sides a pack is for, or an asset is carried to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sides {
+    pub client: bool,
+    pub server: bool,
+}
+
+impl Sides {
+    pub const CLIENT: Sides = Sides {
+        client: true,
+        server: false,
+    };
+    pub const SERVER: Sides = Sides {
+        client: false,
+        server: true,
+    };
+    pub const BOTH: Sides = Sides {
+        client: true,
+        server: true,
+    };
+
+    /// Whether these sides include one.
+    pub fn has(self, side: Side) -> bool {
+        match side {
+            Side::Client => self.client,
+            Side::Server => self.server,
+        }
+    }
+
+    fn names(self) -> Vec<&'static str> {
+        [Side::Client, Side::Server]
+            .into_iter()
+            .filter(|side| self.has(*side))
+            .map(Side::name)
+            .collect()
+    }
+}
+
+/// How a piece's bytes are stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Encoding {
+    /// As they are.
+    None,
+    /// Compressed with raw DEFLATE.
+    Deflate,
+}
+
+impl Encoding {
+    fn name(self) -> &'static str {
+        match self {
+            Encoding::None => "none",
+            Encoding::Deflate => "deflate",
+        }
+    }
+}
+
+/// One piece: bytes stored once, however many assets name them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// The SHA-256 of the bytes as stored, which names the piece.
+    pub hash: Hash,
+    /// How many bytes are stored.
+    pub stored_size: u64,
+    pub encoding: Encoding,
+    /// How many bytes the piece holds once decoded.
+    pub size: u64,
+    /// Where the piece starts in a bundle, counted from the bundle's start. `None` in
+    /// a folder, where each piece is a file of its own.
+    pub offset: Option<u64>,
+}
+
+/// One asset: a content id and the piece that holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asset {
+    pub kind: Kind,
+    pub piece: Hash,
+}
+
+/// What a pack holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Index {
+    /// The id of the build the pack was made for. A reader of another build refuses
+    /// it.
+    pub build: String,
+    /// The sides the pack is for: one pack for single player and the packager's
+    /// output, a client pack and a server pack for a game hosted apart.
+    pub sides: Sides,
+    pub pieces: BTreeMap<Hash, Piece>,
+    /// Each content id and its asset.
+    pub assets: BTreeMap<String, Asset>,
+    /// References that name an asset by another id: how a place's own reference,
+    /// such as an asset id, reaches the asset that stands for it.
+    pub aliases: BTreeMap<String, String>,
+}
+
+/// Why an index cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IndexError {
+    /// The index is of a later version than this build reads.
+    Newer { version: u32 },
+    /// The index ends before its `end` line, or its `end` does not match.
+    Damaged(String),
+    /// A line is wrong. Lines count from 1.
+    Malformed { line: usize, what: String },
+}
+
+impl fmt::Display for IndexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IndexError::Newer { version } => write!(
+                f,
+                "the game's files are a newer version (pack version {version}) than this \
+                 copy of the game reads (up to {VERSION}). Get the current version of the \
+                 game and try again"
+            ),
+            IndexError::Damaged(what) => write!(f, "the pack's index is damaged: {what}"),
+            IndexError::Malformed { line, what } => {
+                write!(f, "the pack's index is wrong at line {line}: {what}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for IndexError {}
+
+impl Index {
+    /// The asset a content id or a reference names, with the id it is held under.
+    pub fn resolve<'a>(&'a self, id: &'a str) -> Option<(&'a str, &'a Asset)> {
+        let id = self.aliases.get(id).map_or(id, String::as_str);
+        self.assets
+            .get_key_value(id)
+            .map(|(id, asset)| (id.as_str(), asset))
+    }
+
+    /// The assets not fit for the pack's sides: a kind no side of the pack carries,
+    /// such as an image in a server pack or a server script in a client pack. Empty
+    /// for a pack that is right.
+    pub fn misplaced(&self) -> Vec<String> {
+        let pack = self.sides.names().join(" and ");
+        self.assets
+            .iter()
+            .filter(|(_, asset)| {
+                let carried = asset.kind.sides();
+                !(carried.client && self.sides.client || carried.server && self.sides.server)
+            })
+            .map(|(id, asset)| {
+                format!(
+                    "{id} is a {} asset, which a {pack} pack does not carry",
+                    asset.kind.name()
+                )
+            })
+            .collect()
+    }
+
+    /// Writes the index as text.
+    pub fn write(&self) -> String {
+        let mut out = String::new();
+        let _ = writeln!(out, "{MAGIC} {VERSION}");
+        let _ = writeln!(out, "build {}", self.build);
+        let _ = writeln!(out, "sides {}", self.sides.names().join(" "));
+        for piece in self.pieces.values() {
+            let _ = write!(
+                out,
+                "piece {} {} {} {}",
+                piece.hash,
+                piece.stored_size,
+                piece.encoding.name(),
+                piece.size
+            );
+            if let Some(offset) = piece.offset {
+                let _ = write!(out, " at {offset}");
+            }
+            out.push('\n');
+        }
+        for (id, asset) in &self.assets {
+            let _ = writeln!(out, "asset {} {} {id}", asset.kind.name(), asset.piece);
+        }
+        for (reference, id) in &self.aliases {
+            let _ = writeln!(out, "alias {id} {reference}");
+        }
+        let end = Hash::of(out.as_bytes());
+        let _ = writeln!(out, "end {end}");
+        out
+    }
+
+    /// Reads an index [`write`](Self::write) wrote, checking its `end`.
+    pub fn parse(bytes: &[u8]) -> Result<Index, IndexError> {
+        // The version first, so a newer index is named as one whatever else changed.
+        let first = bytes.split(|b| *b == b'\n').next().unwrap_or_default();
+        let first = std::str::from_utf8(first).unwrap_or_default();
+        match first.strip_prefix(MAGIC).map(str::trim) {
+            Some(number) => match number.parse::<u32>() {
+                Ok(version) if version > VERSION => return Err(IndexError::Newer { version }),
+                Ok(_) => {}
+                Err(_) => return Err(malformed(1, "the version is not a number")),
+            },
+            None => {
+                return Err(IndexError::Damaged(
+                    "it does not start as a PlaceWright pack's index".to_owned(),
+                ))
+            }
+        }
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| IndexError::Damaged("it is not text".to_owned()))?;
+        let Some(end_at) = text.rfind("\nend ").map(|at| at + 1) else {
+            return Err(IndexError::Damaged(
+                "it ends early: its last line is missing".to_owned(),
+            ));
+        };
+        let end_line = text[end_at..].trim_end_matches('\n');
+        let expected = Hash::from_hex(end_line.trim_start_matches("end "))
+            .ok_or_else(|| IndexError::Damaged("its last line is cut short".to_owned()))?;
+        if Hash::of(&bytes[..end_at]) != expected {
+            return Err(IndexError::Damaged(
+                "it does not match its own check".to_owned(),
+            ));
+        }
+
+        let mut build = None;
+        let mut sides = None;
+        let mut pieces = BTreeMap::new();
+        let mut assets = BTreeMap::new();
+        let mut aliases = BTreeMap::new();
+        for (number, line) in text[..end_at].lines().enumerate().skip(1) {
+            let number = number + 1;
+            let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+            match word {
+                "build" if !rest.is_empty() => build = Some(rest.to_owned()),
+                "sides" => {
+                    let mut found = Sides {
+                        client: false,
+                        server: false,
+                    };
+                    for name in rest.split(' ') {
+                        match name {
+                            "client" => found.client = true,
+                            "server" => found.server = true,
+                            other => return Err(malformed(number, &format!("no side `{other}`"))),
+                        }
+                    }
+                    sides = Some(found);
+                }
+                "piece" => {
+                    let piece = parse_piece(rest).ok_or_else(|| {
+                        malformed(
+                            number,
+                            "a piece is `piece <hash> <stored size> <encoding> <size> [at <offset>]`",
+                        )
+                    })?;
+                    pieces.insert(piece.hash, piece);
+                }
+                "asset" => {
+                    let mut words = rest.splitn(3, ' ');
+                    let (Some(kind), Some(hash), Some(id)) =
+                        (words.next(), words.next(), words.next())
+                    else {
+                        return Err(malformed(number, "an asset is `asset <kind> <hash> <id>`"));
+                    };
+                    let kind = Kind::named(kind)
+                        .ok_or_else(|| malformed(number, &format!("no kind `{kind}`")))?;
+                    let piece = Hash::from_hex(hash)
+                        .filter(|hash| pieces.contains_key(hash))
+                        .ok_or_else(|| malformed(number, "the asset names no piece listed"))?;
+                    assets.insert(id.to_owned(), Asset { kind, piece });
+                }
+                "alias" => {
+                    let Some((id, reference)) = rest.split_once(' ') else {
+                        return Err(malformed(number, "an alias is `alias <id> <reference>`"));
+                    };
+                    if !assets.contains_key(id) {
+                        return Err(malformed(number, "the alias names no asset listed"));
+                    }
+                    aliases.insert(reference.to_owned(), id.to_owned());
+                }
+                _ => return Err(malformed(number, &format!("`{word}` starts no line"))),
+            }
+        }
+        Ok(Index {
+            build: build.ok_or_else(|| malformed(2, "the build is missing"))?,
+            sides: sides.ok_or_else(|| malformed(3, "the sides are missing"))?,
+            pieces,
+            assets,
+            aliases,
+        })
+    }
+
+    /// The part of the index one side's pack holds: the assets of the kinds that side
+    /// carries, the pieces they name and the aliases to them.
+    pub fn subset(&self, side: Side) -> Index {
+        let assets: BTreeMap<String, Asset> = self
+            .assets
+            .iter()
+            .filter(|(_, asset)| asset.kind.sides().has(side))
+            .map(|(id, asset)| (id.clone(), asset.clone()))
+            .collect();
+        let named: BTreeSet<Hash> = assets.values().map(|asset| asset.piece).collect();
+        Index {
+            build: self.build.clone(),
+            sides: match side {
+                Side::Client => Sides::CLIENT,
+                Side::Server => Sides::SERVER,
+            },
+            pieces: self
+                .pieces
+                .iter()
+                .filter(|(hash, _)| named.contains(hash))
+                .map(|(hash, piece)| (*hash, piece.clone()))
+                .collect(),
+            aliases: self
+                .aliases
+                .iter()
+                .filter(|(_, id)| assets.contains_key(*id))
+                .map(|(reference, id)| (reference.clone(), id.clone()))
+                .collect(),
+            assets,
+        }
+    }
+}
+
+fn malformed(line: usize, what: &str) -> IndexError {
+    IndexError::Malformed {
+        line,
+        what: what.to_owned(),
+    }
+}
+
+fn parse_piece(rest: &str) -> Option<Piece> {
+    let words: Vec<&str> = rest.split(' ').collect();
+    let (hash, stored, encoding, size) = match words[..] {
+        [hash, stored, encoding, size] | [hash, stored, encoding, size, "at", _] => {
+            (hash, stored, encoding, size)
+        }
+        _ => return None,
+    };
+    Some(Piece {
+        hash: Hash::from_hex(hash)?,
+        stored_size: stored.parse().ok()?,
+        encoding: match encoding {
+            "none" => Encoding::None,
+            "deflate" => Encoding::Deflate,
+            _ => return None,
+        },
+        size: size.parse().ok()?,
+        offset: match words[..] {
+            [.., "at", offset] => Some(offset.parse().ok()?),
+            _ => None,
+        },
+    })
+}

@@ -36,7 +36,7 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-script` | core, rig, players, `mlua` with the `luau` feature | Yes |
 | `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
-| `placewright-scene` | core, render | Yes |
+| `placewright-scene` | core, render, pack | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
@@ -45,18 +45,20 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
 | `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |
+| `placewright-pack` | `sha2`, `miniz_oxide`, `png` | Yes |
+| `placewright-assets` | core, classdata, render, scene, rig, replication, pack | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
-| `placewright-cli` | core, classdata, script, place, physics, character | No |
+| `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
 | `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, script, physics, character | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation | Yes |
-| `placewright-browser` | client, render, scene, script, simulation, transport, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
+| `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, pack, assets, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
@@ -304,6 +306,7 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 - The picture is drawn with four samples a pixel and resolved to the target.
 - Images get mipmaps, made on the processor, and are sampled repeating with anisotropic filtering.
 - `capture` draws a frame off screen and returns its pixels as an `Image`. It waits on the device, which a browser cannot do; there it returns an error.
+- The block and sky shaders begin with `diagnostic(off, derivative_uniformity);`, because they take screen-space derivatives inside branches that differ between pixels, which Chrome's WebGPU refuses without it. **Proposed.**
 
 ### Light, shadow and sky
 
@@ -331,7 +334,7 @@ The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` 
 
 ### The default character's images
 
-`placewright_scene::avatar` draws the images the default rig's decals name, in code, each 256 pixels square and clear where it draws nothing, so the part's colour shows through. The player gives them to the renderer under their content names.
+`placewright_scene::avatar` draws the images the default rig's decals name, in code, each 256 pixels square and clear where it draws nothing, so the part's colour shows through. They reach the renderer from the game's [pack](packs.md) under their content names.
 
 | Content name | On | Shows |
 |---|---|---|
@@ -346,7 +349,7 @@ The sun goes round the world's Z axis once a day, as `Lighting:GetSunDirection` 
 
 ### Placeholder images
 
-The images the Baseplate names are not ours and are never fetched. `placewright_scene::placeholders` draws a stand-in for each in code, and the player gives them to the renderer under the reference the place uses. An original image replaces a stand-in by being given under the same reference.
+The images the Baseplate names are not ours and are never fetched. `placewright_scene::placeholders` draws a stand-in for each in code. The [pack](packs.md) holds each under an id of our own, such as `placewright://textures/grid`, with the reference the place uses as an alias, and the renderer is given it under that reference. An original image replaces a stand-in by taking its place in the pack.
 
 | Content reference | Used by | Stand-in |
 |---|---|---|
@@ -361,7 +364,7 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden] [--save <folder>] [--animation <id>=<file.rbxm>]...` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server on a thread of its own and answers with its address and a [ticket](#tickets), and connects a [client](#client-and-server) to that address. The client [joins](#joining-a-server) with the ticket, which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files. When the window closes, the client [leaves](#leaving) and the run waits for the server to stop.
+`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden] [--save <folder>] [--animation <id>=<file.rbxm>]... [--pack <pack>]` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server on a thread of its own and answers with its address and a [ticket](#tickets), and connects a [client](#client-and-server) to that address. The client [joins](#joining-a-server) with the ticket, which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files. When the window closes, the client [leaves](#leaving) and the run waits for the server to stop.
 
 Each frame it reads the real clock and goes through [one frame of the client](#one-frame-of-both-sides): what the server sent, the scheduler steps that are due with the simulation inside each, the window's input and the render step. Then it reads the blocks from the client's tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
@@ -371,6 +374,7 @@ Each frame it reads the real clock and goes through [one frame of the client](#o
 - A folder named `animations` beside the place file replaces the default animations: `idle`, `walk`, `jump` and `fall`, each an [animation made in Studio](#animations-from-studio) saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip. The default animation script sets each track's priority itself (idle `Idle`, walk `Movement`, jump and fall `Action`), so a replacement layers as the bundled clip does whatever priority it was saved with. It is for running a place from a file during development; an exported game names its replacements in its project file.
 - `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
 - `--input` delivers [recorded input](#recorded-input).
+- `--pack` reads the game's images and default clips from a client [pack](packs.md): a folder, a `.pwpack` file, or an `http://` URL of either. Without it the player makes the engine's own pack in memory. The clips are loaded before the client's scripts start, and the images a picture names are asked for as it is first drawn; at startup the player waits, at most 10 seconds, for those of its first picture. A part whose image has not come is drawn plain.
 - `--hidden` keeps the window off the screen. Frames are still drawn and screenshots still taken, so an automated check uses it and disturbs nobody at the machine.
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
 - The command fails if anything was written as an error, on either side.
@@ -412,19 +416,23 @@ Both hosts give each frame to `Client::frame`: what the server sent, the steps `
 
 Luau's C runtime is linked as the [spike](spikes.md#three-rules-for-the-client-crate) found. The `c_runtime` module makes Rust allocate through the C runtime and initialises the runtime once, from `start`; `unsafe` is allowed in that module alone. The page's `wasi-shim.js` supplies the eight WASI functions, with no file and no socket, and is given the module's memory before `start` is called.
 
-**Joining.** `start(canvas, coordinator)` joins when given a coordinator: `https://host:port`, or the empty string for the one that served the page. The page passes it from its address: `?join` for the page's own coordinator, `?join=<url>` for another, which needs [CORS](#the-coordinators-api) and so does not work yet. `start` makes a guest key, asks the join through `FetchCoordinator` (the challenge, then the join signed in the module with `placewright-login`, each a `POST` of the wire frame to `/v1/join`), waits for the answer up to 60 seconds, connects to the server's address over WebTransport and sends the ticket, all before the first frame. Once the server has said which player is the client's, `frame` starts the player's own scripts, as the native player does. `leave` drops the client, which closes its connection; the server tells the coordinator. A guest who loads the page again is a new user until browser storage keeps the key. **Proposed:** the `?join` parameter.
+**Joining.** `start(canvas, pack, coordinator)` joins when given a coordinator: `https://host:port`, or the empty string for the one that served the page. The page passes it from its address: `?join` for the page's own coordinator, `?join=<url>` for another, which needs [CORS](#the-coordinators-api) and so does not work yet. `start` makes a guest key, asks the join through `FetchCoordinator` (the challenge, then the join signed in the module with `placewright-login`, each a `POST` of the wire frame to `/v1/join`), waits for the answer up to 60 seconds, connects to the server's address over WebTransport and sends the ticket, all before the first frame. Once the server has said which player is the client's, `frame` starts the player's own scripts, as the native player does. `leave` drops the client, which closes its connection; the server tells the coordinator. A guest who loads the page again is a new user until browser storage keeps the key.
 
-Without a coordinator there is no game server: the client's tree holds only its own camera, so the page shows the empty scene, the background colour, and no client script starts. Either way a script compiled in, `GREETING`, prints from Luau and prints again after a `task.wait`, which shows the frames step the scheduler. The page keeps `window.placewright`: whether the client started, the frames drawn, when the module was ready, the client started and the first frame was drawn, whether it has joined, how many instances the server has told of, any error, and `leave()`.
+A joined client takes the images its picture names from a client [pack](packs.md), as the native player does: an `ImageFeed` over a loader through `PageFetch`, asked each frame for what the blocks and the sky name. The pack is `?pack=<url>`, by default `pack`, the folder beside the page, which `run --web-root` serves with the page; the default clips stay the compiled ones. **Proposed:** the `?join` parameter, and the pack beside the page by default.
+
+**A place from a pack, without joining.** With `?pack=<url>` and no `?join`, `start` opens the pack at that URL through `PageFetch`, the page's `fetch` behind the loader's one-function `Fetch` trait. `PackScene`, a development aid, loads the place view, the rig and every image the place names. It sends the place view's frames from the loopback's far end, so they reach the tree through the client's own receive path, builds the rig anchored on the `SpawnLocation`, and sets the camera behind it. Images reach the renderer through the same `ImageFeed`, and each block draws untextured until its image arrives. The page's status then holds `shown`.
+
+With neither, there is no game server: the client's tree holds only its own camera, so the page shows the empty scene, the background colour, and no client script starts. In every case a script compiled in, `GREETING`, prints from Luau and prints again after a `task.wait`, which shows the frames step the scheduler. The page keeps `window.placewright`: whether the client started, the frames drawn, when the module was ready, the client started and the first frame was drawn, `shown`, whether it has joined, how many instances the server has told of, how many images have come and how many are awaited, any error, and `leave()`. Setting its `snapshot` to `"wanted"` makes the next frame replace it with the canvas as a PNG data URL, since a WebGPU canvas can be read only in the task that drew it.
 
 **Building.** `bash scripts/build-web.sh` builds the module with the `web` profile, which is release with `opt-level = "s"`, link-time optimisation, one code unit and symbols stripped; `--dev` builds the debug one. The `wasm-bindgen` tool, at the version `Cargo.lock` holds, makes the module's JavaScript; the script finds one or installs it into `<target>/tools`. There is no `wasm-opt` pass. The page, the shim and the module go to `<target>/web`, to be served over HTTP from a secure origin, which `localhost` and `127.0.0.1` are.
 
-**The browser check.** `bash scripts/check-web.sh` builds, serves `<target>/web` on 127.0.0.1 at a port the system chooses, and opens it in headless Chrome with `--headless=new --enable-unsafe-webgpu --ignore-gpu-blocklist` and a throwaway profile in `<target>/web-check`, which it drives over the DevTools protocol with Node's own WebSocket. It passes only if the client started, drew 120 frames and printed both greeting lines, nothing was written to the console as an error, and the middle of a screenshot is the background colour. The screenshot is `<target>/web-check/browser-check.png`. It needs the WASI SDK, Node 22 or later and Chrome, found in the usual places or named by `CHROME`. It is not part of `scripts/check.sh`, which must pass on a machine with no browser and no graphics card; `check.sh` lints and builds the browser crate for WebAssembly whenever the WASI SDK is there.
+**The browser check.** `bash scripts/check-web.sh` builds, serves `<target>/web` on 127.0.0.1 at a port the system chooses, and opens it in headless Chrome with `--headless=new --enable-unsafe-webgpu --ignore-gpu-blocklist` and a throwaway profile in `<target>/web-check`, which it drives over the DevTools protocol with Node's own WebSocket. It passes only if the client started, drew 120 frames and printed both greeting lines, nothing was written to the console as an error, and the middle of a screenshot is the background colour. The screenshot is `<target>/web-check/browser-check.png`. When the Baseplate is at `places/01-baseplate/Baseplate.rbxl`, or at the path `BASEPLATE` names, a second check writes a client pack of it to `<target>/web-check/pack`, serves it beside the page and opens the page with `?pack=pack`; it passes only if the scene was shown with its images and the middle of `<target>/web-check/browser-pack-check.png` is not the background colour. Shader messages Chrome logs as warnings count as errors in both checks. It needs the WASI SDK, Node 22 or later and Chrome, found in the usual places or named by `CHROME`. It is not part of `scripts/check.sh`, which must pass on a machine with no browser and no graphics card; `check.sh` lints and builds the browser crate for WebAssembly whenever the WASI SDK is there.
 
-On this machine (Chrome 159, Windows 11) the module is 5.1 MB, 1.6 MB with gzip and 1.2 MB with brotli, and the first frame is drawn about 1 to 1.2 s after the page starts loading from 127.0.0.1 with an empty cache: about 0.7 to 1 s until the module is compiled and 0.3 s to start the client.
+On this machine (Chrome 159, Windows 11) the module is 5.3 MB, 1.7 MB with gzip and 1.3 MB with brotli, and the first frame is drawn about 1 to 1.2 s after the page starts loading from 127.0.0.1 with an empty cache: about 0.7 to 1 s until the module is compiled and 0.3 s to start the client.
 
-Not in the page yet: assets, keeping the guest key, input and the pointer. `Renderer::capture` fails in a browser, so the page takes no screenshot of its own.
+Not in the page yet: sounds, keeping the guest key, input and the pointer. `Renderer::capture` fails in a browser; the page's `snapshot` reads the canvas instead.
 
-**Proposed:** the crate split (`placewright-simulation` for what both sides step, `placewright-client` for the client, `placewright-browser` for the module); the page holding the frame loop; the `web` profile without `wasm-opt`; and the browser check as a script of its own that CI may opt into.
+**Proposed:** the crate split (`placewright-simulation` for what both sides step, `placewright-client` for the client, `placewright-browser` for the module); the page holding the frame loop; the `web` profile without `wasm-opt`; the browser check as a script of its own that CI may opt into; and the pack scene as a development aid.
 
 ## Physics
 
@@ -678,7 +686,7 @@ The default rig and four clips are compiled into the rig crate from `assets/`, a
 | `placewright://animations/jump` | `assets/animations/jump.anim` | 0.3 | No | Action |
 | `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
 
-An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and `http://www.roblox.com/asset/?id=123`, with `https` or without `www.`, are one name. Nothing reads the rig's content name yet.
+An `Animation` whose `AnimationId` is one of the four names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and `http://www.roblox.com/asset/?id=123`, with `https` or without `www.`, are one name. The [pack](packs.md) holds the rig and the four clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
 
 ### Animations from Studio
 
@@ -1125,10 +1133,10 @@ What a browser client does, step by step, as the browser client does it and as a
 6. **Close from the browser.** Write the close record and close the writer (the stream's end), wait until the server's stream ends, at most `CLOSE_LINGER_MS`, 1 second, then `close({ closeCode, reason })` on the session.
 7. **Closed by the server.** The server's stream ends after its close record: everything it sent is queued, the state turns `Closed` with the record's code and reason, and the writer is closed in answer. A session that ends with no word on the stream (`closed` rejects) is a lost connection, closed with `TIMED_OUT`.
 
-The checks of [M7 slice 3](roadmap.md#m7-browser-client-l) are `crates/server/tests/browser.rs`, ignored by default and run by `bash scripts/browser-check.sh`, which first builds the browser client with `scripts/build-web.sh` and names its folder in `PLACEWRIGHT_WEB`; it needs Chrome (`PLACEWRIGHT_CHROME` names it if it is not where Chrome usually is) and the WASI SDK. Each starts `run` with `--plain-http` on `127.0.0.1`, which a browser counts as a secure origin, and `--web-root` holding a page, opens the page in headless Chrome with a profile of its own under the target folder, and reads the page's console from Chrome's log.
+The checks of [M7 slice 3](roadmap.md#m7-browser-client-l) are `crates/server/tests/browser.rs`, ignored by default and run by `bash scripts/browser-check.sh`, which first builds the browser client with `scripts/build-web.sh` and a client pack of the engine's assets with `placewright pack`, and names their folders in `PLACEWRIGHT_WEB` and `PLACEWRIGHT_PACK`; it needs Chrome (`PLACEWRIGHT_CHROME` names it if it is not where Chrome usually is) and the WASI SDK. Each starts `run` with `--plain-http` on `127.0.0.1`, which a browser counts as a secure origin, and `--web-root` holding a page, opens the page in headless Chrome with a profile of its own under the target folder, and reads the page's console from Chrome's log.
 
 - **The protocol, in plain JavaScript.** Two guests join with tickets; one's movement reaches the other as datagrams; a datagram of 1100 bytes reaches the server; a join with no ticket is closed with `TICKET_MISSING` and its reason, carried in the close record; a wrong hash is refused.
-- **The browser client.** `client-check.html` holds the client's own page, `index.html?join`, in a frame, with WebGPU allowed. It waits until the client has joined, has instances from the server and has drawn 30 frames, then calls `leave`.
+- **The browser client.** The game server runs the saved Baseplate when it is at `places/01-baseplate` or where `BASEPLATE` names it, and a small place otherwise. `client-check.html` holds the client's own page, `index.html?join`, in a frame, with WebGPU allowed, and the pack in `pack` beside it. It waits until the client has joined and has instances from the server, then until 120 frames later every image the picture names has come from the pack. It reads the canvas through the page's `snapshot`, checks the picture is not nearly one colour, and calls `leave`. The test writes the picture to `<target>/tmp/browser/client/browser-client.png`: with the Baseplate it shows the sky, the baseplate, the spawn location and the player's own character.
 
 Each passes only if its page finishes and the coordinator's log shows each user given a ticket, let in by the game server (`user <id> joined`) and leaving. `scripts/check.sh` runs neither, so the checks pass on a machine without Chrome; a CI runner would also need Chrome's sandbox to start there.
 

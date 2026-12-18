@@ -13,6 +13,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [baseplate-contents.md](.claude/docs/baseplate-contents.md) | Working on loading, rendering, the character or assets: what the saved Baseplate contains, what it leaves out, and the version 1 requirement list. |
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
 | [core-design.md](.claude/docs/core-design.md) | Working in any crate: values, class data, the instance tree, signals and their observed order, the scheduler, the Luau binding, place loading. |
+| [packs.md](.claude/docs/packs.md) | Working on game content: the pack layout, the asset loader on disk and over HTTP, what reaches the client through it, and the `pack` command. Proposed, not decided. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |

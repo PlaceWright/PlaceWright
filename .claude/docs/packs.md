@@ -1,0 +1,214 @@
+# Packs and the asset loader
+
+A pack is what a game carries besides the engine: its images, rig, clips and places. This is its layout, the loader that reads it from disk or over HTTP, and what reaches the client through it. The layout is fixed in [M7](roadmap.md#m7-browser-client-l) because streaming to the browser is what constrains it; [M8](roadmap.md#m8-packager-m) bakes into it.
+
+**Proposed:** everything in this doc. It is built and tested, and waits on the owner.
+
+## Section map
+
+1. [Layout](#layout)
+2. [The index](#the-index)
+3. [The bundle](#the-bundle)
+4. [Kinds and sides](#kinds-and-sides)
+5. [The loader](#the-loader)
+6. [What reaches the client through it](#what-reaches-the-client-through-it)
+7. [Making a pack](#making-a-pack)
+8. [The browser client's part](#the-browser-clients-part)
+9. [Where M8 picks up](#where-m8-picks-up)
+
+## Layout
+
+A pack is an index and pieces. Each piece is a file of its own, named by the SHA-256 of its bytes as stored:
+
+```text
+<pack>/index
+<pack>/pieces/<64 hex digits>
+```
+
+The same pack can also be one file, a [bundle](#the-bundle), for the single-player exe. Both forms hold the same index and the same piece bytes; only where a piece sits differs.
+
+| Need | How the layout meets it |
+|---|---|
+| Fetched on demand from any static host | A piece is a plain file at a fixed path, so any file host or CDN serves it with a plain `GET`; nothing on the host runs |
+| Cached for ever | A piece's name is its hash, so its bytes never change under it: a host can serve `pieces/` as immutable. Only `index` changes between builds and must not be cached long |
+| A changed build refetches only what changed | A changed asset is a new piece under a new name and a changed index; every other piece keeps its name and stays cached. A test checks this |
+| Integrity on load | The loader checks each piece's size and hash against the index before handing it over, and the index carries its own hash on its last line |
+| The build id tied in | The index names its build; a loader told its own build refuses another |
+| Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
+| Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text is raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
+| Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it |
+| Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
+
+Separate files were chosen over ranges into one file because a file per piece needs nothing of the host, caches by URL in browsers and CDNs, and maps directly to content addressing. Range requests are less reliably cached and some static hosts mishandle them. The loader still reads ranges, for the bundle; a host that ignores `Range` and sends the whole file still works, at the cost of the download.
+
+Alternatives passed over: one archive (zip or tar) fetched whole, which a multi-gigabyte game cannot be in a browser; a zip read by ranges, whose central directory has no hashes and whose names are not content addresses; the browser's own `Content-Encoding`, which a static host sets only for files it chooses, so compression is ours, per piece. SHA-256 was chosen over BLAKE3 as the hash every tool and browser has.
+
+## The index
+
+Text, one record a line, written in a fixed order so that one pack always writes the same index:
+
+```text
+placewright-pack 1
+build dev-0.0.0-wire1
+sides client server
+piece <hash> <stored size> <encoding> <size> [at <offset>]
+asset <kind> <hash> <content id>
+alias <content id> <reference>
+end <hash>
+```
+
+- `piece`: a piece's hash, how many bytes are stored, `none` or `deflate`, and how many bytes it holds decoded. `at` is its offset in a bundle; a folder has none. Pieces are sorted by hash.
+- `asset`: a content id, such as `placewright://sky/side`, its [kind](#kinds-and-sides) and its piece. Two assets with the same bytes share one piece. Sorted by id.
+- `alias`: a reference a place uses that stands for an asset, such as `rbxassetid://6444884337` for `placewright://sky/side`. A loader asked for either gets the asset. Sorted by reference.
+- `end`: the SHA-256 of every byte before its line. An index cut short or changed is refused.
+- The version is read from the first line before anything else, so an index of a newer version is named as one whatever else changed: `the game's files are a newer version (pack version 2) than this copy of the game reads (up to 1). Get the current version of the game and try again`.
+
+Text matches the rig and clip formats: written by hand in a test, readable in a diff, and read with no dependency. The index of the engine's own pack is 3 KB.
+
+## The bundle
+
+```text
+[piece][piece]...[index][trailer: 32 bytes]
+trailer = "PWPACK" | version u16 | index offset u64 | index length u64 | pack length u64
+```
+
+Little-endian, offsets from the bundle's first byte. A reader fetches the last 32 bytes, then the index, then each piece by its `at`. The trailer is last so that a bundle appended to an executable still works: `placewright_assets::FileFetch::attached(path)` reads the trailer at the end of the file and counts every span from `file length - pack length`. Attaching the pack to the exe is M8's; reading one attached is built and tested.
+
+## Kinds and sides
+
+| Kind | Holds | Client pack | Server pack |
+|---|---|---|---|
+| `image` | A PNG | Yes | No |
+| `sound` | A sound | Yes | No |
+| `rig` | A rig in the [rig format](core-design.md#the-rig-format) | Yes | Yes |
+| `animation` | A clip in the [clip format](core-design.md#the-clip-format) | Yes | Yes |
+| `client-script` | A client script's source | Yes | Yes |
+| `server-script` | A server script's source | No | Yes |
+| `place` | A place as the server holds it | No | Yes |
+| `place-view` | A place as a client is first told of it | Yes | No |
+
+The index's `sides` line says which sides a pack is for: both for single player, one for each of a hosted game's packs. `Index::subset(side)` gives a side's index, `Pack::subset(side)` its pieces too, and `Index::misplaced()` lists every asset of a kind none of the pack's sides carries: empty for a pack that is right. That is the check M8 slice 4 runs. A loader told its side refuses a pack that is not for it.
+
+A `place-view` is the [`ToClient::Changes`](core-design.md#the-messages) frames a game server sends a client that joins, one after another, written by `placewright_replication::snapshot::write` and applied to an empty tree by `snapshot::apply`. It holds what a client is told and nothing else, so no server script's source. It lets a client show a place before any server has told it anything, which the browser's static Baseplate needs.
+
+## The loader
+
+`placewright-pack` is client-safe: no files, threads, sockets or clock.
+
+### The host's one function
+
+```rust
+pub trait Fetch {
+    fn fetch(&mut self, location: &str, span: Option<Span>, reply: Reply);
+}
+
+pub enum Span { At { start: u64, len: u64 }, Last { len: u64 } }
+
+pub enum FetchError { NotFound, Status(u16), Truncated { expected: u64, got: u64 }, Failed(String) }
+```
+
+`fetch` starts fetching and returns at once. When the answer comes, from any thread or task, the host calls `reply.send(Ok(bytes))` or `reply.send(Err(..))`. `Span::At` is `Range: bytes=start-(start+len-1)` and `Span::Last` is `Range: bytes=-len`. A location is the pack's location and a path joined with `/`: a URL for HTTP, a path for a file. A host that answers a span with the whole file is fine: the loader cuts the span out.
+
+| Host | Fetch | Where |
+|---|---|---|
+| Native, files | `FileFetch`: reads in order on one thread of its own, so a slow disk holds no frame | `placewright-assets` |
+| Native, HTTP | `HttpFetch`: plain HTTP/1.1, one thread a fetch, `Range` for a span, a body sized by `Content-Length`, chunked or ended by the close; connect limit 10 s, read limit 20 s | `placewright-assets` |
+| In memory | `MemoryFetch`: answers within the call | `placewright-pack` |
+| Browser | The page's `fetch`, in the browser client's crate | The browser client |
+
+### The loader's interface
+
+```rust
+let mut loader = Loader::new(fetch, Location::Folder(url))   // or Location::Bundle(url)
+    .expect_build(BUILD_ID)
+    .expect_side(Side::Client);
+loader.request("placewright://sky/side");                    // or a place's reference
+let loaded: Vec<Loaded> = loader.poll(now_seconds);          // each { id, result: Result<Vec<u8>, LoadError> }
+```
+
+- `request` notes an id and never fetches inside the call; asking twice gives one answer. The index is fetched first; requests made before it comes wait for it.
+- `poll(now)` starts what can start (at most `MAX_IN_FLIGHT`, 6, at once: what a browser allows one host over HTTP/1.1), takes the answers that have come, checks them and hands over each asset that is done, decoded. It goes round until nothing more happens, so answers that come within the call, as from memory, are handed over by the same poll. It never waits. `now` is the host's clock in seconds and only has to count up.
+- `index()`, `failure()` and `pending()` say where it stands.
+
+### Failures and retries
+
+| Failure | Error | Tried again |
+|---|---|---|
+| The id is in no asset or alias | `Unknown` | No |
+| A file is not there (404, or no file) | `Missing` | No: a piece's name never changes, so it will not appear |
+| Fewer bytes than the index or `Content-Length` says | `Truncated` | Yes |
+| A piece's hash or decoded size is wrong, or the index fails its own check | `Corrupt` | Yes: a proxy may have damaged it |
+| Nothing within `ATTEMPT_TIMEOUT`, 30 s | `TimedOut` | Yes; a late answer is dropped |
+| Status 5xx, 408 or 429, or the connection failed | `Failed` | Yes |
+| Another 4xx | `Failed` | No |
+| An index of a newer version | `Index(Newer)` | No |
+| A pack of another build, or not for this side | `WrongBuild`, `WrongSide` | No |
+
+A failure that is tried again waits `RETRY_DELAYS`, 1, 3 and 9 seconds, before the second, third and fourth tries; `MAX_ATTEMPTS` is 4. Each error's words name the file and how many times it was tried. When the index cannot be had, every asset asked for fails with its error.
+
+### While an image loads
+
+Parts appear plain and fill in, as on Roblox while textures stream: `placewright_scene::images::ImageFeed` asks for each image a picture names the first time it is named, and gives it to the renderer once it has come. Until then a surface naming it is not drawn, so the part shows its own colour, and a sky face shows the clear colour. An image that cannot be had is warned of once and stays undrawn.
+
+## What reaches the client through it
+
+| Content | How it reached the client before | Now |
+|---|---|---|
+| The grid, the spawn mark, the six sky faces, the sun and the moon | Drawn in code by `placewright_scene::placeholders` at startup and given to the renderer under the place's references | Images in the pack under our own ids, the place's references as aliases, fed to the renderer by the `ImageFeed` |
+| The default character's images | Drawn in code by `placewright_scene::avatar` at startup | Images in the pack under their `placewright://avatar/...` ids, fed the same way |
+| The default clips | Compiled into the rig crate | The client loads them from the pack before its scripts start and adds each with `Runtime::add_animation`; one that cannot be had is warned of and the compiled clip plays |
+| The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
+
+What stays compiled in, and why:
+
+- **The default scripts**: both sides carry their own copy by [decision](core-design.md#the-default-scripts), and the replicator recognises them by their exact source.
+- **The rig and clips in the rig crate**: the game server builds characters and plays clips from them until it reads a server pack (M8), and the client keeps them as a fallback.
+- **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression; once the packager attaches a pack to the exe (M8), the player can stop linking it.
+- **The pointer images**: the window system needs them before anything is loaded, and they are the engine's own interface, not a game's content.
+
+The player's `--pack <folder | file.pwpack | http://...>` reads a client pack; without it, it reads the engine's own, made in memory, which is what single player does until M8. At startup it waits, at most `START_WAIT` (10 s), for the default clips and for the images its first picture names, as a loading screen would; everything later streams in.
+
+## Making a pack
+
+`placewright_assets::content::engine()` gives the engine's own assets as a `PackBuilder`, `content::add_place_view` adds a place as a client is first told of it, and `PackBuilder::build(build, sides)` makes the `Pack`. `Pack::folder()` and `Pack::bundle()` give the files; `write_folder` and `write_bundle` put them on disk. Writing a folder keeps pieces already there, so one folder can hold the pieces of several builds.
+
+```text
+placewright pack <out> [--place <place>] [--side client|server] [--bundle]
+placewright serve <folder> [--port N]
+```
+
+`pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
+
+The engine's own pack with the Baseplate's view is 21 assets in 21 pieces, 618,020 bytes:
+
+| Asset | Stored bytes |
+|---|---|
+| The three sky faces, each | 184,059 to 187,393 |
+| The moon, the sun | 23,839; 8,110 |
+| The spawn mark, the grid | 5,731; 2,796 |
+| The eight avatar images | 866 to 3,827 each, 13,332 in all |
+| The rig | 1,381 (5,194 decoded) |
+| The four clips | 3,425 (24,927 decoded); the walk is 2,301 of it |
+| The Baseplate's view | 3,085 (8,428 decoded) |
+
+The server pack is the rig and clips alone, 4,806 bytes. The sky faces are large because their grain does not compress.
+
+## The browser client's part
+
+The browser client reads a pack when the page's address holds `?pack=<url>`:
+
+1. `PageFetch`, in `crates/browser/src/fetch.rs`, implements `Fetch` over the page's `fetch`. A span becomes a `Range` header. A 404 answers `FetchError::NotFound`, another failure status `FetchError::Status(code)`, a rejected promise `FetchError::Failed`, and a body shorter than its `Content-Length` `FetchError::Truncated`.
+2. `PackScene`, in `crates/browser/src/scene.rs`, makes a `Loader` over the URL with `expect_build(BUILD_ID)` and `expect_side(Side::Client)` and polls it each frame with the page's clock in seconds.
+3. It asks for `placewright://places/0/view` and sends its frames from the loopback's far end, so they reach the client's tree through its normal receive path.
+4. It asks for `placewright://rigs/default`, parses it with `Rig::parse`, builds it with `Rig::build`, anchored and standing on the spawn location, and sets the camera behind it.
+5. Each frame, as the player does: `ImageFeed::want(&blocks, &lighting)`, `poll(now)`, `deliver(renderer)`, then draw.
+
+The scene is a development aid until the client joins a server. `scripts/check-web.sh` makes a pack with `placewright pack <folder>/pack --side client --place <Baseplate>` and checks the page draws it; by hand, the folder is served with `placewright serve <folder>`.
+
+## Where M8 picks up
+
+- Content from the project file and the place: each referenced asset, baked to an engine format, added under its id, and each Roblox default mapped by an `alias`, in place of the fixed list in `content::engine`.
+- The `place` kind: the server's baked place, and a server that reads its server pack.
+- Attaching the bundle to the prebuilt player, read with `FileFetch::attached`, and dropping the drawing code from the player.
+- Stamping the build id the packs carry, as it stamps every output.
+- Running `Index::misplaced` on the client and server packs it writes.

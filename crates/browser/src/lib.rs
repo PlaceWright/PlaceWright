@@ -9,25 +9,37 @@
 //!
 //! Given a coordinator, the client logs in as a guest through the page's `fetch`,
 //! asks to join, and connects to the game server it is given over WebTransport with
-//! its ticket. Given none, it is connected to a loopback whose far end never speaks, so
-//! its tree holds only its own camera and the picture is the empty scene. Either way
-//! its Luau state runs [`GREETING`].
+//! its ticket; the images its picture names come from the client pack through the
+//! pack loader over the page's [`fetch`](fetch::PageFetch), as they do for the
+//! native player.
+//!
+//! Given none, it is connected to a loopback whose far end a game server would hold.
+//! Started with no pack, its tree holds only its own camera and the picture is the
+//! empty scene. Started with the URL of a client pack, it shows the
+//! [static scene](scene) the pack gives: the place's view, sent from the far end as a
+//! server would send it, the default rig and the images. Either way its Luau state
+//! runs [`GREETING`].
 #![cfg(target_arch = "wasm32")]
 
 mod c_runtime;
 mod coordinator;
+mod fetch;
+mod scene;
 
 use coordinator::FetchCoordinator;
 use placewright_client::Client;
 use placewright_login::GuestKey;
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, GameId, PlaceId};
+use placewright_scene::images::ImageFeed;
 use placewright_script::{Outcome, OutputLevel};
 use placewright_simulation::pace::Pace;
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
+
+use scene::PackScene;
 
 /// The game and place a join asks for: a place that was never published has the game
 /// id and the place id 0, as the native player's does.
@@ -70,8 +82,14 @@ pub struct BrowserClient {
     last_frame: Option<f64>,
     frames: u32,
     /// With no coordinator, the far end of the client's connection, held so that it
-    /// stays open.
-    _far_end: Option<FarEnd>,
+    /// stays open, and what a static scene is sent from.
+    far_end: Option<FarEnd>,
+    /// The static scene from a pack, if the page named one and no coordinator.
+    scene: Option<PackScene>,
+    /// When joined, the images the picture names, from the client pack.
+    images: Option<ImageFeed>,
+    /// How many images the feed has given the renderer.
+    images_given: usize,
 }
 
 /// The page's clock, in seconds: `performance.now()`, the clock `requestAnimationFrame`
@@ -93,6 +111,10 @@ fn console(level: OutputLevel, text: &str) {
     }
 }
 
+fn log(text: &str) {
+    web_sys::console::log_1(&JsValue::from_str(text));
+}
+
 /// A new guest key for this page. It lives as long as the page: a guest who loads the
 /// page again is a new user.
 fn guest_key() -> Result<GuestKey, JsError> {
@@ -103,12 +125,16 @@ fn guest_key() -> Result<GuestKey, JsError> {
 }
 
 /// Startup: makes the client and the renderer for `canvas`, and runs [`GREETING`].
+///
 /// With `coordinator`, `https://host:port` or the empty string for the one that served
-/// the page, it first joins the game through it. The one place the browser client
-/// chooses what stands behind the client's connection and its coordinator.
+/// the page, it first joins the game through it, and takes images from the client
+/// pack at `pack`. Without, `pack` names a client pack to show the static scene of.
+/// The one place the browser client chooses what stands behind the client's
+/// connection and its coordinator.
 #[wasm_bindgen]
 pub async fn start(
     canvas: HtmlCanvasElement,
+    pack: Option<String>,
     coordinator: Option<String>,
 ) -> Result<BrowserClient, JsError> {
     c_runtime::initialise();
@@ -116,6 +142,7 @@ pub async fn start(
         web_sys::console::error_1(&JsValue::from_str(&format!("placewright-browser: {info}")));
     }));
 
+    let joining = coordinator.is_some();
     let (connection, ticket, far_end) = match coordinator {
         Some(coordinator) => {
             let mut link = FetchCoordinator::new(&coordinator, guest_key()?);
@@ -131,10 +158,10 @@ pub async fn start(
                 coordinator::sleep(ANSWER_LOOK_MS).await;
                 waited += ANSWER_LOOK_MS;
             };
-            web_sys::console::log_1(&JsValue::from_str(&format!(
+            log(&format!(
                 "placewright-browser: user {} given a ticket to game server {} at {}",
                 user.user, answer.server, answer.address.0
-            )));
+            ));
             let connection = placewright_transport::web::WebTransportConnector::new()
                 .connect(&answer.address.0)
                 .map_err(|error| {
@@ -143,7 +170,8 @@ pub async fn start(
             (connection, Some(answer.ticket), None)
         }
         None => {
-            // No game server: a loopback whose far end is held and never speaks.
+            // No game server: a loopback whose far end is held, and speaks only for a
+            // static scene.
             let network = placewright_transport::LoopbackNetwork::new();
             let mut listener = network.listen("local:browser")?;
             let connection = network.connector().connect("local:browser")?;
@@ -165,13 +193,18 @@ pub async fn start(
     client
         .runtime
         .set_viewport_size([width as f32, height as f32]);
-    web_sys::console::log_1(&JsValue::from_str(&format!(
+    log(&format!(
         "placewright-browser: drawing with {}",
         renderer.description()
-    )));
+    ));
     if client.runtime.run_source("Greeting", GREETING) == Outcome::Failed {
         return Err(JsError::new("the greeting script failed"));
     }
+    let (scene, images) = match (joining, pack.as_deref()) {
+        (true, Some(pack)) => (None, Some(ImageFeed::new(scene::loader(pack)))),
+        (false, Some(pack)) => (Some(PackScene::open(pack)), None),
+        (_, None) => (None, None),
+    };
     Ok(BrowserClient {
         client: Some(client),
         scripts_started: false,
@@ -179,7 +212,10 @@ pub async fn start(
         pace: Pace::default(),
         last_frame: None,
         frames: 0,
-        _far_end: far_end,
+        far_end,
+        scene,
+        images,
+        images_given: 0,
     })
 }
 
@@ -194,15 +230,27 @@ impl BrowserClient {
         let Some(client) = &mut self.client else {
             return Ok(());
         };
+        let far = self
+            .far_end
+            .as_mut()
+            .and_then(|(_, far)| far.as_deref_mut());
+        if let (Some(scene), Some(far)) = (self.scene.as_mut(), far) {
+            for line in scene
+                .before(now, client, far)
+                .map_err(|error| JsError::new(&error))?
+            {
+                log(&line);
+            }
+        }
         client
             .frame(steps, passed)
             .map_err(|error| JsError::new(&error))?;
         if !self.scripts_started && client.local_player().is_some() {
             self.scripts_started = true;
-            web_sys::console::log_1(&JsValue::from_str(&format!(
+            log(&format!(
                 "placewright-browser: joined the game server, {} instances replicated",
                 client.replicated()
-            )));
+            ));
             // The player's own scripts run once the server has said which player is
             // the client's, as in the native player.
             client
@@ -223,6 +271,28 @@ impl BrowserClient {
                 pointer: None,
             }
         };
+        if let Some(scene) = self.scene.as_mut() {
+            let (warnings, said) =
+                scene.images(now, &frame.blocks, &frame.lighting, &mut self.renderer);
+            for line in warnings {
+                web_sys::console::warn_1(&JsValue::from_str(&format!(
+                    "placewright-browser: {line}"
+                )));
+            }
+            for line in said {
+                log(&line);
+            }
+        }
+        if let Some(feed) = self.images.as_mut() {
+            feed.want(&frame.blocks, &frame.lighting);
+            for line in feed.poll(now) {
+                web_sys::console::warn_1(&JsValue::from_str(&format!(
+                    "placewright-browser: {line}"
+                )));
+            }
+            self.images_given += feed.ready();
+            feed.deliver(&mut self.renderer);
+        }
         self.renderer.render(&frame);
         self.frames += 1;
         Ok(())
@@ -241,6 +311,12 @@ impl BrowserClient {
         }
     }
 
+    /// Whether the static scene from a pack is drawn whole: the place, the rig and
+    /// every image they name. False with no pack.
+    pub fn shown(&self) -> bool {
+        self.scene.as_ref().is_some_and(PackScene::complete)
+    }
+
     /// Whether the game server has let the player in: it has said which player is the
     /// client's.
     pub fn joined(&self) -> bool {
@@ -252,6 +328,17 @@ impl BrowserClient {
     /// How many instances the game server has told of.
     pub fn replicated(&self) -> usize {
         self.client.as_ref().map_or(0, Client::replicated)
+    }
+
+    /// When joined with a pack, how many images have been given to the renderer.
+    pub fn images(&self) -> usize {
+        self.images_given
+    }
+
+    /// When joined with a pack, how many images the picture names that have not yet
+    /// come.
+    pub fn images_pending(&self) -> usize {
+        self.images.as_ref().map_or(0, ImageFeed::pending)
     }
 
     /// Leaves the game: closes the connection to the game server, which tells the

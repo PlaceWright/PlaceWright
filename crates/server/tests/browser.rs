@@ -6,8 +6,10 @@
 //!   movement reach the other as datagrams, and sees a join with no ticket and a wrong
 //!   certificate hash refused.
 //! - In the second, the browser client itself, built by `scripts/build-web.sh` into the
-//!   folder `PLACEWRIGHT_WEB` names, joins with a ticket, draws what the server sent and
-//!   leaves; `tests/browser/client-check.html` watches it.
+//!   folder `PLACEWRIGHT_WEB` names, with the client pack `PLACEWRIGHT_PACK` names beside
+//!   it, joins the place `PLACEWRIGHT_BASEPLATE` names (or a small one) with a ticket,
+//!   draws what the server sent with the pack's images, and leaves;
+//!   `tests/browser/client-check.html` watches it and sends back a screenshot.
 //!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
@@ -109,9 +111,15 @@ struct Running {
     process: Stopped,
 }
 
-fn run(dir: &Path, web: &Path) -> Running {
-    let place = dir.join("place.rbxlx");
-    std::fs::write(&place, PLACE).unwrap();
+fn run(dir: &Path, web: &Path, place: Option<&Path>) -> Running {
+    let place = match place {
+        Some(place) => place.to_owned(),
+        None => {
+            let place = dir.join("place.rbxlx");
+            std::fs::write(&place, PLACE).unwrap();
+            place
+        }
+    };
     // Plain HTTP on this machine: a browser counts http://127.0.0.1 as a secure origin.
     let mut server = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
         .arg("run")
@@ -140,9 +148,19 @@ fn run(dir: &Path, web: &Path) -> Running {
     }
 }
 
-/// Opens `page` in headless Chrome with a profile of its own in `dir`, and returns the
-/// page's `CHECK` lines and what its `CHECK-DONE` line carried, if it finished.
-fn open(dir: &Path, page: &str, gpu: bool) -> (Vec<String>, Option<String>) {
+/// What a page said.
+struct Said {
+    /// Its `CHECK` lines.
+    checks: Vec<String>,
+    /// What its `CHECK-DONE` line carried, if it finished.
+    done: Option<String>,
+    /// The base64 its `CHECK-SHOT` lines carried, in order.
+    shot: String,
+}
+
+/// Opens `page` in headless Chrome with a profile of its own in `dir`, and returns what
+/// it said.
+fn open(dir: &Path, page: &str, gpu: bool) -> Said {
     let mut command = Command::new(chrome());
     command.args([
         "--headless=new",
@@ -170,21 +188,59 @@ fn open(dir: &Path, page: &str, gpu: bool) -> (Vec<String>, Option<String>) {
     let _browser = Stopped(browser);
 
     let mut checks = Vec::new();
+    let mut shot = String::new();
     let started = Instant::now();
     while started.elapsed() < PAGE_TIMEOUT {
         let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) else {
             continue;
         };
         let Some(said) = console(&line) else { continue };
+        if let Some(piece) = said.strip_prefix("CHECK-SHOT ") {
+            let (_, data) = piece.split_once(' ').unwrap_or_default();
+            shot.push_str(data);
+            continue;
+        }
         eprintln!("page: {said}");
         if let Some(result) = said.strip_prefix("CHECK-DONE ") {
-            return (checks, Some(result.to_owned()));
+            return Said {
+                checks,
+                done: Some(result.to_owned()),
+                shot,
+            };
         }
         if said.starts_with("CHECK") {
             checks.push(said);
         }
     }
-    (checks, None)
+    Said {
+        checks,
+        done: None,
+        shot,
+    }
+}
+
+/// Decodes standard base64.
+fn base64(text: &str) -> Vec<u8> {
+    let value = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => panic!("not base64: {c}"),
+    };
+    let mut bytes = Vec::new();
+    let mut bits = 0u32;
+    let mut count = 0;
+    for c in text.bytes().filter(|&c| c != b'=') {
+        bits = (bits << 6) | u32::from(value(c));
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push((bits >> count) as u8);
+        }
+    }
+    bytes
 }
 
 /// Waits for the server to hear `users` leave, then stops it, and returns its log.
@@ -230,10 +286,10 @@ fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), include_str!("browser/index.html")).unwrap();
     std::fs::write(web.join("check.js"), include_str!("browser/check.js")).unwrap();
-    let running = run(&dir, &web);
+    let running = run(&dir, &web, None);
 
     let page = format!("{}/?build={}", running.url, placewright_roles::BUILD_ID);
-    let (checks, done) = open(&dir, &page, false);
+    let Said { checks, done, .. } = open(&dir, &page, false);
     let log = stop(running, 2);
 
     let done = done.expect("the page did not finish");
@@ -252,22 +308,32 @@ fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
 #[test]
 #[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
 fn the_browser_client_completes_a_ticketed_join() {
-    let built = std::env::var_os("PLACEWRIGHT_WEB")
-        .map(PathBuf::from)
-        .expect("PLACEWRIGHT_WEB names no folder: run scripts/browser-check.sh");
+    let given = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("{name} names no folder: run scripts/browser-check.sh"))
+    };
     let dir = folder("client");
     let web = dir.join("web");
-    copy_folder(&built, &web);
+    copy_folder(&given("PLACEWRIGHT_WEB"), &web);
+    // The client pack, beside the page where the page looks by default.
+    copy_folder(&given("PLACEWRIGHT_PACK"), &web.join("pack"));
+    let baseplate = std::env::var_os("PLACEWRIGHT_BASEPLATE").map(PathBuf::from);
     std::fs::write(
         web.join("client-check.html"),
         include_str!("browser/client-check.html"),
     )
     .unwrap();
-    let running = run(&dir, &web);
+    let running = run(&dir, &web, baseplate.as_deref());
 
     let page = format!("{}/client-check.html", running.url);
-    let (checks, done) = open(&dir, &page, true);
+    let Said { checks, done, shot } = open(&dir, &page, true);
     let log = stop(running, 1);
+    if !shot.is_empty() {
+        let path = dir.join("browser-client.png");
+        std::fs::write(&path, base64(&shot)).unwrap();
+        eprintln!("the client's picture: {}", path.display());
+    }
 
     let done = done.expect("the page did not finish");
     assert!(

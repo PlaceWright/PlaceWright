@@ -2,7 +2,11 @@
 // passes only if the client started, drew frames, ran its Luau greeting and wrote no
 // error to the console. Run through scripts/check-web.sh, which builds first.
 //
-// Usage: node scripts/web-check.mjs <web folder> <work folder> <chrome>
+// Usage: node scripts/web-check.mjs <web folder> <work folder> <chrome> [<pack folder>]
+//
+// With a client pack's folder, it is served at /pack/ and the page is opened with
+// ?pack=pack: the check then also waits for the static scene the pack gives, the place,
+// the rig and every image they name, and wants a picture that is not the empty scene.
 //
 // Talks to Chrome over its DevTools protocol with Node's own WebSocket, so it needs no
 // package. Chrome gets a throwaway profile in the work folder and no window; the
@@ -13,7 +17,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { extname, join, normalize, resolve } from "node:path";
 import { brotliCompressSync, gzipSync, inflateSync, constants as zlib } from "node:zlib";
 
-const [webDir, workDir, chrome] = process.argv.slice(2).map((arg) => arg && resolve(arg));
+const [webDir, workDir, chrome, packDir] = process.argv.slice(2).map((arg) => arg && resolve(arg));
 if (!webDir || !workDir || !chrome) {
   console.error("usage: node scripts/web-check.mjs <web folder> <work folder> <chrome>");
   process.exit(2);
@@ -23,6 +27,7 @@ const TIMEOUT_MS = 60_000;
 const WANTED_OUTPUT = [
   "placewright-browser: Luau runs in the page",
   "placewright-browser: the scheduler resumed a script",
+  ...(packDir ? ["placewright-browser: drew the place from the pack"] : []),
 ];
 
 // The colour the client clears to with nothing loaded, in sRGB bytes; the page behind
@@ -33,12 +38,14 @@ const types = {
   ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm",
 };
 
-/** Serves the folder on 127.0.0.1, on a port the system chooses. */
-function serve(root) {
+/** Serves the folder on 127.0.0.1, on a port the system chooses, and a pack folder,
+ * if given, at /pack/. */
+function serve(root, pack) {
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-    const file = join(root, normalize(path === "/" ? "/index.html" : path));
-    if (!file.startsWith(root)) return res.writeHead(403).end();
+    const [base, rest] = pack && path.startsWith("/pack/") ? [pack, path.slice(5)] : [root, path];
+    const file = join(base, normalize(rest === "/" ? "/index.html" : rest));
+    if (!file.startsWith(base)) return res.writeHead(403).end();
     try {
       const body = readFileSync(file);
       res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
@@ -171,8 +178,8 @@ async function main() {
   const profile = join(workDir, "chrome-profile");
   rmSync(profile, { recursive: true, force: true });
 
-  const server = await serve(webDir);
-  const url = `http://127.0.0.1:${server.address().port}/`;
+  const server = await serve(webDir, packDir);
+  const url = `http://127.0.0.1:${server.address().port}/${packDir ? "?pack=pack" : ""}`;
   let browser;
   let protocol;
   try {
@@ -194,6 +201,11 @@ async function main() {
       } else if (method === "Runtime.exceptionThrown") {
         const details = params.exceptionDetails;
         errors.push(details.exception?.description ?? details.text);
+      } else if (method === "Log.entryAdded" && params.entry.level !== "error") {
+        // Chrome reports a WebGPU validation error, such as a shader that does not
+        // compile, as a warning; the picture is then wrong, so it fails the check.
+        output.push(`log ${params.entry.level}: ${params.entry.text}`);
+        if (/WGSL|Invalid |WebGPU/.test(params.entry.text)) errors.push(params.entry.text);
       } else if (method === "Log.entryAdded" && params.entry.level === "error") {
         errors.push(`${params.entry.source}: ${params.entry.text} ${params.entry.url ?? ""}`);
       }
@@ -213,13 +225,14 @@ async function main() {
       });
       status = JSON.parse(result.value ?? "null");
       const heard = WANTED_OUTPUT.every((want) => output.some((line) => line.includes(want)));
-      if (errors.length || status?.error || (status?.frames >= FRAMES && heard)) break;
+      const whole = !packDir || status?.shown;
+      if (errors.length || status?.error || (status?.frames >= FRAMES && heard && whole)) break;
       await sleep(100);
     }
     const loadedIn = performance.now() - opened;
 
     const { data } = await page("Page.captureScreenshot", { format: "png" });
-    const screenshot = join(workDir, "browser-check.png");
+    const screenshot = join(workDir, packDir ? "browser-pack-check.png" : "browser-check.png");
     const picture = Buffer.from(data, "base64");
     writeFileSync(screenshot, picture);
     const middle = middlePixel(picture);
@@ -240,7 +253,10 @@ async function main() {
     if (status?.error) problems.push(`the page failed: ${status.error}`);
     if (!status?.started) problems.push("the client did not start");
     if (!(status?.frames >= FRAMES)) problems.push(`fewer than ${FRAMES} frames were drawn`);
-    if (middle.some((value, i) => Math.abs(value - EMPTY_SCENE[i]) > 6)) {
+    const empty = middle.every((value, i) => Math.abs(value - EMPTY_SCENE[i]) <= 6);
+    if (packDir && !status?.shown) problems.push("the static scene from the pack was not drawn whole");
+    if (packDir && empty) problems.push(`the picture is the empty scene: ${middle}`);
+    if (!packDir && !empty) {
       problems.push(`the picture is not the empty scene: ${middle} where ${EMPTY_SCENE} was wanted`);
     }
     for (const want of WANTED_OUTPUT) {

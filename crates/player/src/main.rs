@@ -10,6 +10,7 @@
 
 mod fly_camera;
 mod input;
+mod pack;
 mod replay;
 mod roles;
 #[cfg(test)]
@@ -35,6 +36,7 @@ use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
+use placewright_scene::images::ImageFeed;
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use winit::application::ApplicationHandler;
@@ -78,7 +80,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--save <folder>]
-                          [--animation <id>=<file.rbxm>]...
+                          [--animation <id>=<file.rbxm>]... [--pack <pack>]
        placewright-player --join <coordinator> --game-key <file or hex>
                           [the options above but --server-script]
 
@@ -106,6 +108,9 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        play this animation file, made in Studio, wherever the
                        client loads an animation with this id, such as
                        rbxassetid://1=walk.rbxm
+  --pack <pack>        read the game's images and animations from this client
+                       pack: a folder, a .pwpack file or an http:// URL of
+                       either. Without it the player makes the engine's own pack
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
   mouse button and move the mouse to turn the camera; the wheel zooms.
@@ -131,6 +136,8 @@ struct Options {
     hidden: bool,
     /// Where the game's saved data goes, if not the user's own folder for it.
     save: Option<String>,
+    /// The client pack to read, if not the engine's own.
+    pack: Option<String>,
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -146,6 +153,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut fly = false;
     let mut hidden = false;
     let mut save = None;
+    let mut pack = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
@@ -171,6 +179,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 game_key = Some(rest.next().ok_or("`--game-key` needs a key")?.clone());
             }
             "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
+            "--pack" => pack = Some(rest.next().ok_or("`--pack` needs a pack")?.clone()),
             "--frames" => {
                 let text = rest.next().ok_or("`--frames` needs a number")?;
                 frames = Some(
@@ -217,6 +226,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         fly,
         hidden,
         save,
+        pack,
     })
 }
 
@@ -242,6 +252,8 @@ struct Cursor {
 
 struct Player {
     client: Client,
+    /// The images the pictures name, from the game's pack.
+    images: ImageFeed,
     started: Instant,
     pace: Pace,
     camera: FlyCamera,
@@ -301,6 +313,13 @@ impl Player {
             blocks: placewright_scene::blocks(&self.client.runtime.model().borrow()),
             pointer,
         };
+        // An image asked for now is drawn once it has come; until then its surface is
+        // not drawn.
+        self.images.want(&frame.blocks, &frame.lighting);
+        for warning in self.images.poll(now) {
+            eprintln!("placewright-player: {warning}");
+        }
+        self.images.deliver(view.renderer.as_mut());
         view.renderer.render(&frame);
         if let Some(left) = self.frames_left.as_mut() {
             *left = left.saturating_sub(1);
@@ -493,13 +512,8 @@ impl ApplicationHandler for Player {
                 let mut renderer =
                     pollster::block_on(WgpuRenderer::new(window.clone(), size.width, size.height))
                         .map_err(|error| error.to_string())?;
-                // Stand-ins, until the images a place names can be loaded.
-                for (reference, image) in placewright_scene::placeholders::all() {
-                    renderer.set_image(reference, &image);
-                }
-                for (name, image) in placewright_scene::avatar::all() {
-                    renderer.set_image(name, &image);
-                }
+                // The images that came while the player started.
+                self.images.deliver(&mut renderer);
                 let cursors = placewright_scene::cursors::all()
                     .into_iter()
                     .filter_map(|(name, image, hot)| {
@@ -794,6 +808,13 @@ fn run(options: &Options) -> Result<(), String> {
     if client.local_player().is_none() {
         return Err("the game server did not let the player in".to_owned());
     }
+    // The game's content: the default clips before any script asks for one, and the
+    // images the first picture names before it is drawn.
+    let mut loader = pack::open(options.pack.as_deref())?;
+    let pack_clips = pack::clips(&mut loader, started)?;
+    let mut images = ImageFeed::new(loader);
+    pack::first_images(&mut images, &client.runtime.model().borrow(), started);
+
     // The player's own scripts run here. The free camera takes the place of the
     // default control and camera scripts.
     client.start_scripts(Wanted {
@@ -802,7 +823,7 @@ fn run(options: &Options) -> Result<(), String> {
         animate: true,
     })?;
     let runtime = &client.runtime;
-    for (id, clip) in clips {
+    for (id, clip) in pack_clips.into_iter().chain(clips) {
         runtime.add_animation(&id, clip);
     }
     for (path, source) in &sources {
@@ -819,6 +840,7 @@ fn run(options: &Options) -> Result<(), String> {
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut player = Player {
         client,
+        images,
         started,
         pace: Pace::default(),
         camera,
