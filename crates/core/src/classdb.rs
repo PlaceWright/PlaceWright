@@ -1,0 +1,343 @@
+//! Class data: classes, their properties and defaults, and enums.
+//!
+//! This is plain data. Another crate fills it from a reflection database; tests build
+//! small ones by hand.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::value::{Value, ValueType};
+
+/// Tags on a class.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClassTags {
+    /// The class is a service: one per `DataModel`, found by class.
+    pub service: bool,
+    /// Scripts cannot create the class.
+    pub not_creatable: bool,
+    /// The class is deprecated.
+    pub deprecated: bool,
+}
+
+/// Tags on a property.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PropertyTags {
+    /// Scripts cannot set the property.
+    pub read_only: bool,
+    /// Scripts cannot see the property.
+    pub not_scriptable: bool,
+    /// The property is hidden in editors.
+    pub hidden: bool,
+    /// The property is deprecated.
+    pub deprecated: bool,
+    /// The property is not written to files.
+    pub does_not_serialize: bool,
+}
+
+/// One property of a class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PropertyInfo {
+    /// The name scripts use.
+    pub name: Rc<str>,
+    /// The type of its values.
+    pub value_type: ValueType,
+    /// The default value, if known.
+    pub default: Option<Value>,
+    /// Its tags.
+    pub tags: PropertyTags,
+}
+
+impl PropertyInfo {
+    /// A property with no default and no tags.
+    pub fn new(name: impl Into<Rc<str>>, value_type: ValueType) -> Self {
+        PropertyInfo {
+            name: name.into(),
+            value_type,
+            default: None,
+            tags: PropertyTags::default(),
+        }
+    }
+
+    /// Sets the default value.
+    pub fn with_default(mut self, default: Value) -> Self {
+        self.default = Some(default);
+        self
+    }
+
+    /// Sets the tags.
+    pub fn with_tags(mut self, tags: PropertyTags) -> Self {
+        self.tags = tags;
+        self
+    }
+
+    /// Marks the property read-only.
+    pub fn read_only(mut self) -> Self {
+        self.tags.read_only = true;
+        self
+    }
+}
+
+/// One class.
+#[derive(Clone, Debug)]
+pub struct ClassInfo {
+    name: Rc<str>,
+    superclass: Option<Rc<str>>,
+    tags: ClassTags,
+    properties: HashMap<Rc<str>, PropertyInfo>,
+    /// Defaults this class gives to properties it inherits.
+    default_overrides: HashMap<Rc<str>, Value>,
+}
+
+impl ClassInfo {
+    fn empty(name: Rc<str>) -> Self {
+        ClassInfo {
+            name,
+            superclass: None,
+            tags: ClassTags::default(),
+            properties: HashMap::new(),
+            default_overrides: HashMap::new(),
+        }
+    }
+
+    /// The class name.
+    pub fn name(&self) -> &Rc<str> {
+        &self.name
+    }
+
+    /// The superclass name, if the class has one.
+    pub fn superclass(&self) -> Option<&Rc<str>> {
+        self.superclass.as_ref()
+    }
+
+    /// The class's tags.
+    pub fn tags(&self) -> ClassTags {
+        self.tags
+    }
+
+    /// The properties this class itself declares, in no particular order.
+    pub fn own_properties(&self) -> impl Iterator<Item = &PropertyInfo> {
+        self.properties.values()
+    }
+}
+
+/// One item of an enum.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnumItem {
+    /// The item's name.
+    pub name: Rc<str>,
+    /// The item's number.
+    pub value: u32,
+}
+
+/// One enum.
+#[derive(Clone, Debug)]
+pub struct EnumInfo {
+    name: Rc<str>,
+    items: Vec<EnumItem>,
+    by_name: HashMap<Rc<str>, usize>,
+    by_value: HashMap<u32, usize>,
+}
+
+impl EnumInfo {
+    /// The enum's name.
+    pub fn name(&self) -> &Rc<str> {
+        &self.name
+    }
+
+    /// The items, in the order they were given.
+    pub fn items(&self) -> &[EnumItem] {
+        &self.items
+    }
+}
+
+/// Picks an enum item by name or by number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EnumKey<'a> {
+    /// By item name.
+    Name(&'a str),
+    /// By item number.
+    Number(u32),
+}
+
+impl<'a> From<&'a str> for EnumKey<'a> {
+    fn from(name: &'a str) -> Self {
+        EnumKey::Name(name)
+    }
+}
+
+impl From<u32> for EnumKey<'_> {
+    fn from(number: u32) -> Self {
+        EnumKey::Number(number)
+    }
+}
+
+/// Every class and enum the core knows.
+#[derive(Clone, Debug, Default)]
+pub struct ClassDb {
+    classes: HashMap<Rc<str>, ClassInfo>,
+    enums: HashMap<Rc<str>, EnumInfo>,
+}
+
+impl ClassDb {
+    /// Starts an empty database.
+    pub fn builder() -> ClassDbBuilder {
+        ClassDbBuilder::default()
+    }
+
+    /// The class of that name.
+    pub fn class(&self, name: &str) -> Option<&ClassInfo> {
+        self.classes.get(name)
+    }
+
+    /// Every class, in no particular order.
+    pub fn classes(&self) -> impl Iterator<Item = &ClassInfo> {
+        self.classes.values()
+    }
+
+    /// The enum of that name.
+    pub fn enum_info(&self, name: &str) -> Option<&EnumInfo> {
+        self.enums.get(name)
+    }
+
+    /// Every enum, in no particular order.
+    pub fn enums(&self) -> impl Iterator<Item = &EnumInfo> {
+        self.enums.values()
+    }
+
+    /// `class` and then each of its superclasses, nearest first.
+    fn chain<'a>(&'a self, class: &str) -> impl Iterator<Item = &'a ClassInfo> {
+        let mut next = self.classes.get(class);
+        // Bounded so that a superclass loop in bad data cannot hang a lookup.
+        let mut left = self.classes.len();
+        std::iter::from_fn(move || {
+            let current = next?;
+            if left == 0 {
+                return None;
+            }
+            left -= 1;
+            next = current
+                .superclass
+                .as_ref()
+                .and_then(|name| self.classes.get(name));
+            Some(current)
+        })
+    }
+
+    /// Whether `class` is `ancestor` or inherits from it. A name is always itself,
+    /// even if the database does not know it.
+    pub fn is_a(&self, class: &str, ancestor: &str) -> bool {
+        class == ancestor || self.chain(class).any(|info| &*info.name == ancestor)
+    }
+
+    /// The property `name` of `class`, declared by it or by a superclass.
+    pub fn property(&self, class: &str, name: &str) -> Option<&PropertyInfo> {
+        self.chain(class).find_map(|info| info.properties.get(name))
+    }
+
+    /// The default value of the property `name` for `class`: the nearest class in the
+    /// chain that gives one wins.
+    pub fn default(&self, class: &str, name: &str) -> Option<&Value> {
+        for info in self.chain(class) {
+            if let Some(value) = info.default_overrides.get(name) {
+                return Some(value);
+            }
+            if let Some(property) = info.properties.get(name) {
+                return property.default.as_ref();
+            }
+        }
+        None
+    }
+
+    /// The item of `enum_name` with that name or number.
+    pub fn enum_item<'a>(&self, enum_name: &str, key: impl Into<EnumKey<'a>>) -> Option<&EnumItem> {
+        let info = self.enums.get(enum_name)?;
+        let index = match key.into() {
+            EnumKey::Name(name) => info.by_name.get(name),
+            EnumKey::Number(number) => info.by_value.get(&number),
+        }?;
+        info.items.get(*index)
+    }
+}
+
+/// Fills a `ClassDb`. Calls may come in any order: a property or default may be added
+/// before its class.
+#[derive(Debug, Default)]
+pub struct ClassDbBuilder {
+    db: ClassDb,
+}
+
+impl ClassDbBuilder {
+    fn class_mut(&mut self, name: Rc<str>) -> &mut ClassInfo {
+        self.db
+            .classes
+            .entry(name.clone())
+            .or_insert_with(|| ClassInfo::empty(name))
+    }
+
+    /// Adds a class, or sets the superclass and tags of one already added.
+    pub fn add_class(
+        &mut self,
+        name: impl Into<Rc<str>>,
+        superclass: Option<&str>,
+        tags: ClassTags,
+    ) -> &mut Self {
+        let class = self.class_mut(name.into());
+        class.superclass = superclass.map(Rc::from);
+        class.tags = tags;
+        self
+    }
+
+    /// Adds a property to a class, replacing one of the same name.
+    pub fn add_property(&mut self, class: impl Into<Rc<str>>, property: PropertyInfo) -> &mut Self {
+        self.class_mut(class.into())
+            .properties
+            .insert(property.name.clone(), property);
+        self
+    }
+
+    /// Sets the default a class gives to a property, its own or an inherited one.
+    pub fn add_default(
+        &mut self,
+        class: impl Into<Rc<str>>,
+        property: impl Into<Rc<str>>,
+        value: Value,
+    ) -> &mut Self {
+        self.class_mut(class.into())
+            .default_overrides
+            .insert(property.into(), value);
+        self
+    }
+
+    /// Adds an enum, replacing one of the same name. If two items share a name or a
+    /// number, lookups find the first.
+    pub fn add_enum<N: Into<Rc<str>>>(
+        &mut self,
+        name: impl Into<Rc<str>>,
+        items: impl IntoIterator<Item = (N, u32)>,
+    ) -> &mut Self {
+        let name = name.into();
+        let mut info = EnumInfo {
+            name: name.clone(),
+            items: Vec::new(),
+            by_name: HashMap::new(),
+            by_value: HashMap::new(),
+        };
+        for (item_name, value) in items {
+            let item_name = item_name.into();
+            let index = info.items.len();
+            info.by_name.entry(item_name.clone()).or_insert(index);
+            info.by_value.entry(value).or_insert(index);
+            info.items.push(EnumItem {
+                name: item_name,
+                value,
+            });
+        }
+        self.db.enums.insert(name, info);
+        self
+    }
+
+    /// Finishes the database, leaving the builder empty.
+    pub fn build(&mut self) -> ClassDb {
+        std::mem::take(&mut self.db)
+    }
+}

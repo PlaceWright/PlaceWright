@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Spike: Luau in the browser</title>
+<script type="importmap">{ "imports": { "wasi_snapshot_preview1": "./wasi-shim.js" } }</script>
+</head>
+<body>
+<pre id="out">loading...</pre>
+<script type="module">
+  import init, { run_luau, init_runtime } from "./pkg/luau_web.js";
+  import { bind } from "./wasi-shim.js";
+  const out = document.getElementById("out");
+  try {
+    const wasm = await init();
+    bind(wasm.memory);
+    init_runtime();
+    const script = `
+      local total = 0
+      for i = 1, 100 do
+        total += i
+        if i % 25 == 0 then coroutine.yield("at " .. i, total) end
+      end
+      local ok, err = pcall(function() error("caught inside Luau") end)
+      print("print goes to the console")
+      return host_add(total, 0.5), ok, tostring(err), _VERSION
+    `;
+    const t0 = performance.now();
+    const result = run_luau(script);
+    const ms = (performance.now() - t0).toFixed(1);
+    out.textContent = result + "\n" + run_luau("local x = = 1") + "\n" + run_luau("error('uncaught')") + "\ndone in " + ms + " ms";
+  } catch (e) {
+    out.textContent = "FAILED: " + e;
+  }
+  console.log(out.textContent);
+</script>
+</body>
+</html>

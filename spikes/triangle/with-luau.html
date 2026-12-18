@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Spike: triangle and Luau in one module</title>
+<script type="importmap">{ "imports": { "wasi_snapshot_preview1": "./wasi-shim.js" } }</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; }
+  canvas { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script type="module">
+  import init, { boot } from "./pkg-luau/triangle.js";
+  import { bind } from "./wasi-shim.js";
+  const wasm = await init();
+  bind(wasm.memory);
+  boot();
+</script>
+</body>
+</html>

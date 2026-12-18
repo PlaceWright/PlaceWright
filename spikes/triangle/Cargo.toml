@@ -1,0 +1,32 @@
+[package]
+name = "triangle"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "triangle-window"
+path = "src/main.rs"
+
+[dependencies]
+wgpu = "31"
+winit = "0.30"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+mlua = { version = "0.12.3", features = ["luau"], optional = true }
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "console"] }
+
+[features]
+# Links Luau into the same browser module, to prove the two coexist.
+luau = ["dep:mlua"]
+
+[workspace]

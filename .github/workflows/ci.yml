@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  WASI_SDK_VERSION: "34"
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml selects the version, components and the wasm target.
+      - run: rustup show active-toolchain || rustup toolchain install
+      # The browser build of Luau needs the WASI SDK. Linux only: it is the same code,
+      # and the Windows archive is several times larger.
+      - name: Install the WASI SDK
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          archive="wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux"
+          curl -sSfL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/${archive}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/${archive}" >> "$GITHUB_ENV"
+          echo "REQUIRE_WASI_SDK=1" >> "$GITHUB_ENV"
+      - run: bash scripts/check.sh
+        shell: bash

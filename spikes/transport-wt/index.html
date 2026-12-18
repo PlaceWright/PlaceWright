@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Spike: WebTransport echo (streams and datagrams)</title></head>
+<body>
+<pre id="out">connecting...</pre>
+<script type="module">
+  const out = document.getElementById("out");
+  const say = (m) => { out.textContent += "\n" + m; console.log(m); };
+  const port = new URLSearchParams(location.search).get("port") ?? "4434";
+  try {
+    const hash = new Uint8Array(await (await fetch("./cert-hash.json")).json());
+    const wt = new WebTransport(`https://127.0.0.1:${port}/`, {
+      serverCertificateHashes: [{ algorithm: "sha-256", value: hash }],
+    });
+    await wt.ready;
+    say("webtransport ready");
+    const { readable, writable } = await wt.createBidirectionalStream();
+    const w = writable.getWriter();
+    await w.write(new TextEncoder().encode("hello from the browser"));
+    await w.close();
+    let text = "";
+    const dec = new TextDecoder();
+    for await (const chunk of readable) text += dec.decode(chunk, { stream: true });
+    say("browser got stream echo: " + JSON.stringify(text));
+
+    const dw = wt.datagrams.writable.getWriter();
+    const dr = wt.datagrams.readable.getReader();
+    await dw.write(new TextEncoder().encode("datagram from the browser"));
+    const { value } = await dr.read();
+    say("browser got datagram echo: " + JSON.stringify(new TextDecoder().decode(value)));
+    say("max datagram size: " + wt.datagrams.maxDatagramSize);
+    wt.close();
+  } catch (e) {
+    say("FAILED: " + e);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,229 @@
+//! A small hand-built class database and a harness shared by the script tests.
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use placewright_core::{ClassDb, ClassTags, DataModel, InstanceId, PropertyInfo, Value, ValueType};
+use placewright_script::{Outcome, OutputLevel, Runtime};
+
+pub const STEP: f64 = 1.0 / 60.0;
+
+pub fn class_db() -> Rc<ClassDb> {
+    let none = ClassTags::default();
+    let abstract_class = ClassTags {
+        not_creatable: true,
+        ..none
+    };
+    let service = ClassTags {
+        service: true,
+        not_creatable: true,
+        ..none
+    };
+    let mut b = ClassDb::builder();
+    b.add_class("Instance", None, abstract_class)
+        .add_class("DataModel", Some("Instance"), abstract_class)
+        .add_class("Workspace", Some("Instance"), service)
+        .add_class("RunService", Some("Instance"), service)
+        .add_class("ServerScriptService", Some("Instance"), service)
+        .add_class("Folder", Some("Instance"), none)
+        .add_class("BasePart", Some("Instance"), abstract_class)
+        .add_class("Part", Some("BasePart"), none)
+        .add_class("LuaSourceContainer", Some("Instance"), abstract_class)
+        .add_class("Script", Some("LuaSourceContainer"), none)
+        .add_class("LocalScript", Some("Script"), none)
+        .add_class("ModuleScript", Some("LuaSourceContainer"), none)
+        .add_enum(
+            "SignalBehavior",
+            [
+                ("Default", 0),
+                ("Immediate", 1),
+                ("Deferred", 2),
+                ("AncestryDeferred", 3),
+            ],
+        )
+        .add_enum("Material", [("Plastic", 256), ("Wood", 512), ("Neon", 288)])
+        .add_enum("PartType", [("Ball", 0), ("Block", 1)])
+        .add_property(
+            "Instance",
+            PropertyInfo::new("Archivable", ValueType::Bool).with_default(Value::Bool(true)),
+        )
+        .add_property(
+            "Workspace",
+            PropertyInfo::new("SignalBehavior", ValueType::Enum("SignalBehavior".into()))
+                .with_default(Value::enum_item("SignalBehavior", 0)),
+        )
+        .add_property(
+            "Workspace",
+            PropertyInfo::new("Gravity", ValueType::Number).with_default(Value::Number(196.2)),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("Transparency", ValueType::Number).with_default(Value::Number(0.0)),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("Anchored", ValueType::Bool).with_default(Value::Bool(false)),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("Size", ValueType::Vector3)
+                .with_default(Value::Vector3([4.0, 1.0, 2.0])),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("Color", ValueType::Color3).with_default(Value::Color3([0.5; 3])),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("Material", ValueType::Enum("Material".into()))
+                .with_default(Value::enum_item("Material", 256)),
+        )
+        .add_property(
+            "BasePart",
+            PropertyInfo::new("Mass", ValueType::Number)
+                .with_default(Value::Number(5.6))
+                .read_only(),
+        )
+        .add_property("BasePart", {
+            let mut hidden = PropertyInfo::new("InternalId", ValueType::Int);
+            hidden.tags.not_scriptable = true;
+            hidden
+        })
+        .add_property(
+            "LuaSourceContainer",
+            PropertyInfo::new("Source", ValueType::String).with_default(Value::string("")),
+        )
+        .add_property(
+            "Script",
+            PropertyInfo::new("Enabled", ValueType::Bool).with_default(Value::Bool(true)),
+        );
+    Rc::new(b.build())
+}
+
+/// A tree, a runtime over it, and everything the runtime sent to its sink.
+pub struct World {
+    pub model: Rc<RefCell<DataModel>>,
+    pub runtime: Runtime,
+    pub output: Rc<RefCell<Vec<(OutputLevel, String)>>>,
+}
+
+impl World {
+    /// A world in deferred mode, with Workspace, RunService and ServerScriptService.
+    pub fn new() -> World {
+        Self::with_behavior("Deferred")
+    }
+
+    /// A world in immediate mode.
+    pub fn immediate() -> World {
+        Self::with_behavior("Immediate")
+    }
+
+    pub fn with_behavior(behavior: &str) -> World {
+        let classes = class_db();
+        let number = classes
+            .enum_item("SignalBehavior", behavior)
+            .expect("a known behaviour")
+            .value;
+        let model = Rc::new(RefCell::new(DataModel::new(classes)));
+        {
+            let mut model = model.borrow_mut();
+            let workspace = model.create_service("Workspace").unwrap();
+            model.create_service("RunService").unwrap();
+            model.create_service("ServerScriptService").unwrap();
+            model
+                .set(
+                    workspace,
+                    "SignalBehavior",
+                    Value::enum_item("SignalBehavior", number),
+                )
+                .unwrap();
+            model.take_pending();
+        }
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let sink = output.clone();
+        let runtime = Runtime::new(model.clone(), move |level: OutputLevel, text: &str| {
+            sink.borrow_mut().push((level, text.to_owned()));
+        })
+        .expect("the runtime starts");
+        World {
+            model,
+            runtime,
+            output,
+        }
+    }
+
+    pub fn service(&self, class: &str) -> InstanceId {
+        self.model
+            .borrow()
+            .service(class)
+            .expect("the service exists")
+    }
+
+    /// Creates an instance of `class` named `name` under `parent`, without events.
+    pub fn add(&self, class: &str, name: &str, parent: InstanceId) -> InstanceId {
+        let mut model = self.model.borrow_mut();
+        let id = model.create(class).unwrap();
+        model.set(id, "Name", Value::string(name)).unwrap();
+        model.set_parent(id, Some(parent)).unwrap();
+        model.take_pending();
+        id
+    }
+
+    /// Creates a script of `class` with `source` under `parent`.
+    pub fn add_script(
+        &self,
+        class: &str,
+        name: &str,
+        parent: InstanceId,
+        source: &str,
+    ) -> InstanceId {
+        let id = self.add(class, name, parent);
+        let mut model = self.model.borrow_mut();
+        model.set(id, "Source", Value::string(source)).unwrap();
+        model.take_pending();
+        id
+    }
+
+    pub fn run(&self, source: &str) -> Outcome {
+        self.runtime.run_source("test", source)
+    }
+
+    pub fn steps(&self, count: usize) {
+        for _ in 0..count {
+            self.runtime.step(STEP);
+        }
+    }
+
+    /// Every message so far, as text, in order.
+    pub fn lines(&self) -> Vec<String> {
+        self.output
+            .borrow()
+            .iter()
+            .map(|(_, text)| text.clone())
+            .collect()
+    }
+
+    /// The messages of one level.
+    pub fn of(&self, level: OutputLevel) -> Vec<String> {
+        self.output
+            .borrow()
+            .iter()
+            .filter(|(l, _)| *l == level)
+            .map(|(_, text)| text.clone())
+            .collect()
+    }
+
+    pub fn errors(&self) -> Vec<String> {
+        self.of(OutputLevel::Error)
+    }
+
+    /// Fails the test if any error reached the sink.
+    pub fn assert_no_errors(&self) {
+        assert_eq!(self.errors(), Vec::<String>::new());
+    }
+
+    pub fn clear(&self) {
+        self.output.borrow_mut().clear();
+    }
+}

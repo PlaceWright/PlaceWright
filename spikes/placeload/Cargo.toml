@@ -1,0 +1,27 @@
+[package]
+name = "placeload"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rbx_dom_weak = "4.3.0"
+rbx_binary = "3.1.0"
+rbx_xml = "3.1.0"
+rbx_types = "3.2.0"
+rbx_reflection = "7.0.1"
+rbx_reflection_database = "3.0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+
+# The command-line tool only; the library (and so the wasm build) does not use it.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+log = "0.4"

@@ -1,6 +1,6 @@
 # PlaceWright: project overview
 
-Status: design phase, no code yet.
+Status: the headless core works. A command loads the Baseplate, prints its tree and runs Luau scripts against it on a simulated clock. Nothing draws yet.
 
 Everything here is decided unless it is marked **Proposed**. A proposed item is a recommendation that is not yet confirmed and can change; see [Open questions](#open-questions).
 
@@ -70,14 +70,14 @@ Version 1 only has to run the default Baseplate. Everything else in this documen
 
 Version 1 includes the full client and server split, because it is core to the design, even though it is overkill for a Baseplate. The Baseplate therefore runs in every version 1 setup above: single player, client and server, many machines, and the browser client.
 
-The saved file is nearly empty: a baseplate part, a spawn location, a camera, and lighting with a sky and a few effects. It has no scripts. The first task is to save one and list exactly what it contains.
+The saved file is nearly empty: a baseplate part, a spawn location, a camera, and lighting with a sky and a few effects. It has no scripts. [baseplate-contents.md](baseplate-contents.md) lists exactly what it contains.
 
 What makes it playable on Roblox is not in the file. Roblox injects the character, the movement controls, the camera, the animations and the default sky at run time, and all of that is Roblox-owned. So version 1 is mostly PlaceWright's own replacements for those.
 
 **Version 1 is done when:**
 
 1. The packager takes the saved Baseplate file and produces each output mode.
-2. The baseplate, spawn location, sky and lighting render recognisably.
+2. The baseplate, spawn location, sky and lighting render recognisably. Sky, sun, shadows and ambient light are required; atmosphere haze, bloom and sun rays are best effort.
 3. A player spawns at the spawn location as the default rig, and can walk, jump and turn the camera with keyboard and mouse.
 4. Falling off the edge respawns the player.
 5. Two players on one server see each other move, from a Windows client and from a browser.
@@ -87,7 +87,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 
 - Place loading, parts, one texture, a sky, sun lighting with shadows
 - Physics for a character on a flat surface
-- The default rig with walk, jump and idle animation
+- The default rig with walk, jump and idle animation, made by the owner
 - Keyboard and mouse input, and a follow camera
 - Replication of characters between players
 - Coordinator, launcher, ticketed join, guest login
@@ -97,6 +97,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 
 - The GUI system, chat and player list
 - Terrain, particles, sound
+- Instance streaming. The Baseplate has it switched on, as every new place does; version 1 reads the setting and replicates the whole place to every client
 - Datastores in real use (the interface exists; nothing in the Baseplate calls it)
 - Asset download from Roblox (the Baseplate references only Roblox defaults, which are replaced, not downloaded)
 - Broad API coverage for developers' own scripts
@@ -239,7 +240,7 @@ Each player's client simulates their own character and sends the result to the s
 
 ## Technology
 
-The library choices are **Proposed**, except Rust, writing our own engine, and Rapier.
+One row is **Proposed**: `tokio`, `axum` and `sqlx`. The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
 
 | Piece | Choice | Why |
 |---|---|---|
@@ -248,17 +249,35 @@ The library choices are **Proposed**, except Rust, writing our own engine, and R
 | Place and asset loading | `rbx-dom` | Already reads the formats |
 | Rendering | Own renderer on `wgpu`, behind our own interface | Roblox's scene model does not fit ready-made renderers; `wgpu` also targets WebGPU for the browser client; the interface leaves room for console backends |
 | Physics | Rapier, behind our own interface | Pure Rust, so it compiles to WebAssembly for the browser client; Jolt would need a C++ toolchain there. Revisit at the obstacle-course rung, where character and moving-platform feel start to matter |
-| Networking | QUIC (`quinn`) natively, WebTransport in the browser | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
+| Networking | QUIC (`quinn`) natively, WebTransport in the browser, served by `wtransport` on the same endpoint | Browsers cannot open raw UDP sockets; WebTransport runs over QUIC, so one server endpoint can serve both |
 | Services and data | `tokio`, `axum`, `sqlx` | Covers SQLite and Postgres with one query layer |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.
+
+### Workspace
+
+One Cargo workspace. Crates are named `placewright-` plus their job and live in `crates/`. More are added as milestones need them.
+
+| Crate | Job | Client-safe |
+|---|---|---|
+| `placewright-core` | Instances, properties, signals, the task scheduler | Yes |
+| `placewright-classdata` | Fills the core's class data from the bundled reflection database | Yes |
+| `placewright-script` | The Luau binding over the core | Yes |
+| `placewright-place` | Place files into the core tree. Takes bytes, not paths | No |
+| `placewright-cli` | The headless command, `placewright`. The only crate that touches the disk | No |
+
+A client-safe crate must build for WebAssembly and must not use files, threads, sockets, processes or the wall clock. Its own `clippy.toml` rejects those, and CI builds it for `wasm32-unknown-unknown`.
+
+The interfaces between these crates are in [core-design.md](core-design.md).
+
+`bash scripts/check.sh` runs every check that CI runs: formatting, lints, native and WebAssembly builds, and tests. CI is GitHub Actions, on Linux and Windows.
 
 ### What the browser client forces
 
 The browser client is in version 1, so these apply from the first line of client code:
 
 - **Client code compiles to WebAssembly.** Nothing the client links may assume threads, a file system or raw sockets. `tokio` and the database stay on the server side.
-- **Luau must run in WebAssembly.** Luau is known to build that way, but the `mlua` route has not been verified here. Prove it with a spike before any client code depends on it.
+- **Luau must run in WebAssembly.** It does, through `mlua`, in the same module as `wgpu`. The build needs the WASI SDK and the client crate must follow three rules; see [spikes.md](spikes.md#luau-in-webassembly).
 - **No native code generation in the browser.** Scripts run interpreted there.
 - **Assets stream over HTTP.** The browser client cannot bundle a multi-gigabyte pack, so the pack format must support fetching pieces on demand.
 
@@ -268,7 +287,7 @@ Consoles are possible later but are a porting project: unofficial Rust toolchain
 
 These are hard rules for everyone working on the project, agents included.
 
-- **Clean room.** Implement only from public documentation, the public API dump and observed behaviour. Never read, use or reference leaked, decompiled or reverse-engineered Roblox client or server code.
+- **Clean room.** Implement only from public documentation, the public API dump and observed behaviour. Never read, use or reference leaked, decompiled or reverse-engineered Roblox client or server code. Class data (property names, types and defaults) comes from the reflection database bundled with `rbx-dom`, which its maintainers generate from Studio's own API dump and a Studio-saved place.
 - **No Roblox-owned content.** Never bundle Roblox's own scripts (player, camera, animation and chat modules), avatars, default assets or marketplace items. PlaceWright ships its own replacements.
 - **The developer's own assets only.** The packager downloads with the developer's credentials and only what they own or are permitted to use.
 - **No Roblox branding.** No use of the Roblox name, logo or look in the product, and no claim of affiliation.
@@ -284,6 +303,7 @@ Questions for the review:
 3. How far can API compatibility go?
 4. Does the name clear? "PlaceWright" is close to Microsoft's Playwright.
 5. Is MPL-2.0 with a contributor agreement the right licence for open core?
+6. Is `rbx-dom`'s reflection database, generated by a third party from Studio's API dump, an acceptable source of class data? And are the standard part and joint names of the default rig acceptable to reuse?
 
 Before the review, also check crates.io, the GitHub organisation name, domains and the trademark registers for the name.
 
@@ -296,7 +316,7 @@ Before the review, also check crates.io, the GitHub organisation name, domains a
 
 ## Build order
 
-**Proposed.** Each step leaves something that runs. Steps 1 to 9 are version 1, and every one of them is proven on the default Baseplate.
+Each step leaves something that runs. Steps 1 to 9 are version 1, and every one of them is proven on the default Baseplate.
 
 1. **Inspect the Baseplate:** save a new place from Studio and list every instance, property and asset reference in it. That list is the version 1 requirement.
 2. **Spikes:** Luau running in WebAssembly, and a `wgpu` triangle in both a Windows window and a browser.
@@ -347,4 +367,4 @@ Answers will be folded into the sections above and removed from this list.
 
 1. Is the name spelled "PlaceWright" or "Placewright"?
 2. Which lawyer does the [legal review](#legal-review)?
-3. The remaining **Proposed** items: the role breakdown, the design rules, the non-Rapier library choices, the build order and the rungs of the place ladder.
+3. The remaining **Proposed** items: the role breakdown, the design rules, the server-side libraries (`tokio`, `axum`, `sqlx`) and the rungs of the place ladder.

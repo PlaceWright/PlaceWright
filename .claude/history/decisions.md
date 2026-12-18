@@ -20,3 +20,22 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - Each player's client simulates their own character (client-owned), as on Roblox.
 - Open design choices follow Roblox's behaviour by default.
 - Docs are kept lean: no dates or "decided" labels in them; what a doc states is decided unless marked Proposed; dates and logs go in `.claude/history/`.
+- Baseplate saved from Studio 0.751.0.7511587 in both formats (`.rbxl` and `.rbxlx`) on 2026-12-18. Contents listed in `baseplate-contents.md`, as a proposal.
+- The saved Baseplate keeps its stray `PluginToolbar`; the loader skips that class.
+- Version 1 reads the streaming settings and replicates the whole place; instance streaming waits for the ladder.
+- Version 1 lighting: sky, sun, shadows and ambient required; atmosphere, bloom and sun rays best effort.
+- The owner makes the default rig and its walk, jump and idle animations.
+- `baseplate-contents.md` signed off as the version 1 scope. M1 complete.
+- Build order confirmed as written.
+- The owner asked for the M2 spikes to start: the first code, throwaway, in `spikes/`.
+- M2 spikes run on 2026-12-18. All four passed in headless Chrome 159 and on Windows; results in `spikes.md`. 
+- Confirmed after the spikes: Luau through `mlua`; `wgpu` for rendering; QUIC with `quinn` natively and WebTransport in the browser. The WebTransport crate left open until M6.
+- The owner asked for M3 to start: the real workspace.
+- Workspace layout: four crates (core, script, place, cli), named with the full `placewright-` prefix. CI on GitHub Actions with a local script running the same checks.
+- `wtransport` chosen as the WebTransport crate, over `web-transport-quinn`.
+- `rbx-dom` confirmed for place loading. Its bundled reflection database accepted as the source of class data, and added to the questions for the legal review.
+- Signals support both deferred and immediate modes in version 1, read from `Workspace.SignalBehavior`.
+- The owner asked for all of M3 to be built, checking in only when a decision is needed, with work divided among subagents where possible.
+- Tree event order measured in Studio 0.751 on 2026-12-18 and adopted. Core design written as a proposal in `core-design.md`; a fifth crate, `placewright-classdata`, added.
+- Corrected `baseplate-contents.md` after the loader check: Players and StarterPlayer values are the template's, not class defaults; the binary file has five extra `FilteredSelection` instances.
+- M3 built on 2026-12-18: core, classdata, place, script and cli crates; 155 tests pass locally; the exit test passes on both Baseplate files. Not committed; CI not yet run on GitHub.

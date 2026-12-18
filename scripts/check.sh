@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The checks CI runs. Run it before pushing: bash scripts/check.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Crates that must build for the browser.
+CLIENT_SAFE=(-p placewright-core -p placewright-classdata -p placewright-script)
+
+# The script crate compiles Luau's C++, which needs the WASI SDK for the browser.
+# REQUIRE_WASI_SDK=1 (set in CI) makes a missing SDK an error instead of a skip.
+if source scripts/wasm-env.sh; then
+    WASM_CRATES=("${CLIENT_SAFE[@]}")
+elif [[ "${REQUIRE_WASI_SDK:-0}" == 1 ]]; then
+    exit 1
+else
+    echo "check: WASI SDK missing, skipping the browser build of placewright-script" >&2
+    WASM_CRATES=(-p placewright-core -p placewright-classdata)
+fi
+
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings
+cargo build --workspace
+cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
+cargo test --workspace

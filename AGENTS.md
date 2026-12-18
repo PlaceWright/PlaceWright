@@ -2,7 +2,7 @@
 
 PlaceWright turns a Roblox game into a standalone game the developer owns and hosts: place files and assets go in, a single-player exe or a client exe plus self-hosted server files come out.
 
-**Status: design phase.** There is no code yet. Do not scaffold code, crates or build tooling until the owner asks.
+**Status: M3, the headless core, is built; M4 is not started.** The real code is the Cargo workspace in `crates/`; `spikes/` is throwaway. Work one roadmap slice at a time and do not start a later milestone until the owner asks. Run `bash scripts/check.sh` before calling a slice done.
 
 ## Read what the task needs
 
@@ -10,6 +10,10 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 |---|---|
 | [project-overview.md](.claude/docs/project-overview.md) | Before any task. It opens with a section map; read by section. |
 | [roadmap.md](.claude/docs/roadmap.md) | Planning or sequencing work: milestones, exit tests, gates and the decisions each milestone needs. Proposed, not decided. |
+| [baseplate-contents.md](.claude/docs/baseplate-contents.md) | Working on loading, rendering, the character or assets: what the saved Baseplate contains, what it leaves out, and the version 1 requirement list. |
+| [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
+| [core-design.md](.claude/docs/core-design.md) | Working in any crate: values, class data, the instance tree, signals and their observed order, the scheduler, the Luau binding, place loading. Proposed, except the event order. |
+| [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
 
 New docs go in `.claude/docs/`. Add a row here for each one.
 
@@ -17,7 +21,7 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 
 ## Rules for every task
 
-- **Clean room.** Work only from public documentation, the public Roblox API dump and observed behaviour. Never read, use or cite leaked, decompiled or reverse-engineered Roblox code.
+- **Clean room.** Work only from public documentation, the public Roblox API dump, observed behaviour and the reflection database bundled with `rbx-dom`. Never read, use or cite leaked, decompiled or reverse-engineered Roblox code.
 - **No Roblox-owned content.** Never copy Roblox's own scripts, avatars, default assets or marketplace items into this repo.
 - **No Roblox branding.** Do not use the Roblox name, logo or look in product text, and never imply affiliation.
 - **What a doc states is decided.** The only exception is an item marked **Proposed**. Do not treat a proposed item as settled, and do not change a decided one without the owner.

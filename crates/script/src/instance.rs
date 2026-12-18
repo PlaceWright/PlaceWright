@@ -1,0 +1,457 @@
+//! Instances as script values: indexing, methods and `Instance.new`.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
+use placewright_core::{DataModel, EnumKey, Error as TreeError, InstanceId};
+use placewright_core::{Listener, Signal, Value, ValueType};
+
+use crate::call::{fail, guard, instance_of, Args};
+use crate::runtime::{OutputLevel, Shared};
+use crate::signal::{flush_if_immediate, SignalRef};
+use crate::task::{HostAction, Task};
+use crate::values::{from_lua, glue_meta, script_type_name};
+
+/// Seconds a `WaitForChild` without a timeout waits before it warns.
+const INFINITE_YIELD_SECONDS: f64 = 5.0;
+
+/// The per-step signals of `RunService`.
+const STEP_SIGNALS: [&str; 4] = ["PreSimulation", "PostSimulation", "Stepped", "Heartbeat"];
+
+/// A reference to one instance. The runtime hands out one userdata per instance.
+pub(crate) struct InstanceRef {
+    pub(crate) id: InstanceId,
+}
+
+impl UserData for InstanceRef {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        glue_meta(fields, "instance", "Instance", &["__index", "__newindex"]);
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method("__tostring", |lua, this, ()| {
+            let shared = lua.app_data_ref::<Rc<Shared>>();
+            let name = shared.and_then(|shared| {
+                let model = shared.model.try_borrow().ok()?;
+                model.name(this.id).ok().map(|name| name.to_string())
+            });
+            Ok(name.unwrap_or_else(|| "Instance".to_owned()))
+        });
+    }
+}
+
+fn tree<T>(result: Result<T, TreeError>) -> mlua::Result<T> {
+    result.map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+}
+
+fn key_text(value: &LuaValue) -> String {
+    match value {
+        LuaValue::String(text) => text.to_string_lossy(),
+        LuaValue::Integer(n) => n.to_string(),
+        LuaValue::Number(n) => n.to_string(),
+        other => other.type_name().to_owned(),
+    }
+}
+
+fn not_a_member(model: &DataModel, id: InstanceId, member: &str) -> mlua::Error {
+    let error = TreeError::NotAMember {
+        member: member.to_owned(),
+        class: model
+            .class_name(id)
+            .map(|c| c.to_string())
+            .unwrap_or_default(),
+        name: model.full_name(id).unwrap_or_default(),
+    };
+    mlua::Error::RuntimeError(error.to_string())
+}
+
+/// The type of a property scripts may use, or `None` if the instance has no such
+/// property or scripts cannot see it.
+fn scriptable(model: &DataModel, id: InstanceId, name: &str) -> Option<ValueType> {
+    match name {
+        "Name" | "ClassName" => return Some(ValueType::String),
+        "Parent" => return Some(ValueType::Instance),
+        _ => {}
+    }
+    let class = model.class_name(id).ok()?;
+    let info = model.class_db().property(&class, name)?;
+    (!info.tags.not_scriptable).then(|| info.value_type.clone())
+}
+
+fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal> {
+    Some(match name {
+        "Changed" => Signal::Changed,
+        "ChildAdded" => Signal::ChildAdded,
+        "ChildRemoved" => Signal::ChildRemoved,
+        "DescendantAdded" => Signal::DescendantAdded,
+        "DescendantRemoving" => Signal::DescendantRemoving,
+        "AncestryChanged" => Signal::AncestryChanged,
+        "Destroying" => Signal::Destroying,
+        _ if STEP_SIGNALS.contains(&name) && model.is_a(id, "RunService").unwrap_or(false) => {
+            Signal::named(name)
+        }
+        _ => return None,
+    })
+}
+
+/// A property that was explicitly set, whether or not the class data knows it.
+fn stored(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
+    let mut properties = model.properties(id).ok()?;
+    properties.find_map(|(key, value)| (key == name).then(|| value.clone()))
+}
+
+/// A script's source text.
+pub(crate) fn source_of(model: &DataModel, id: InstanceId) -> String {
+    let value = stored(model, id, "Source").or_else(|| model.get(id, "Source").ok());
+    match value {
+        Some(Value::String(text)) => text.to_string(),
+        Some(Value::Bytes(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+        _ => String::new(),
+    }
+}
+
+/// Whether the instance is a `Script` that starts with the place: enabled, and not
+/// meant for a client or a plugin.
+pub(crate) fn runs_on_start(model: &DataModel, id: InstanceId) -> bool {
+    if model.class_name(id).ok().as_deref() != Some("Script") {
+        return false;
+    }
+    let read = |name: &str| stored(model, id, name).or_else(|| model.get(id, name).ok());
+    if read("Disabled") == Some(Value::Bool(true)) || read("Enabled") == Some(Value::Bool(false)) {
+        return false;
+    }
+    // RunContext: Legacy and Server run here; Client (2) and Plugin (3) do not.
+    !matches!(read("RunContext"), Some(Value::Enum(item)) if item.value >= 2)
+}
+
+/// Converts a script value for a property of type `expected`. An enum property also
+/// takes the item's name or number.
+fn property_value(
+    model: &DataModel,
+    property: &str,
+    expected: &ValueType,
+    value: &LuaValue,
+) -> mlua::Result<Value> {
+    let wrong = || {
+        fail(format!(
+            "Unable to assign property {property}. {} expected, got {}",
+            expected.type_name(),
+            script_type_name(value)
+        ))
+    };
+    let Ok(converted) = from_lua(value) else {
+        return wrong();
+    };
+    if let ValueType::Enum(enum_name) = expected {
+        let key = match &converted {
+            Value::String(name) => Some(EnumKey::Name(name)),
+            Value::Number(n) if n.fract() == 0.0 && *n >= 0.0 && *n <= f64::from(u32::MAX) => {
+                Some(EnumKey::Number(*n as u32))
+            }
+            Value::Enum(_) => None,
+            _ => return wrong(),
+        };
+        if let Some(key) = key {
+            return match model.class_db().enum_item(enum_name, key) {
+                Some(item) => Ok(Value::enum_item(enum_name.clone(), item.value)),
+                None => fail(format!(
+                    "Unable to assign property {property}. Invalid value for enum {enum_name}"
+                )),
+            };
+        }
+    }
+    Ok(converted)
+}
+
+fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
+    let table = lua.create_table_with_capacity(ids.len(), 0)?;
+    for id in ids {
+        table.raw_push(shared.instance(lua, *id)?)?;
+    }
+    Ok(table)
+}
+
+fn optional(lua: &Lua, shared: &Shared, id: Option<InstanceId>) -> mlua::Result<LuaValue> {
+    match id {
+        Some(id) => shared.instance(lua, id),
+        None => Ok(LuaValue::Nil),
+    }
+}
+
+/// Adds the instance functions to the tables the glue wraps.
+pub(crate) fn register(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    raw: &Table,
+    libraries: &Table,
+) -> mlua::Result<()> {
+    // Indexing: a property, then a method, a signal, a child by name.
+    let s = shared.clone();
+    raw.raw_set(
+        "index",
+        guard(lua, "index", move |lua, args| {
+            let Some(id) = instance_of(args.get(0)) else {
+                return fail("attempt to index a value that is not an Instance");
+            };
+            let key = key_text(args.get(1));
+            let model = s.model.borrow();
+            if !model.contains(id) {
+                return tree(Err(TreeError::StaleInstance));
+            }
+            if scriptable(&model, id, &key).is_some() {
+                let value = tree(model.get(id, &key))?;
+                drop(model);
+                return s.to_lua(lua, &value);
+            }
+            if key != "GetService" || id == model.root() {
+                if let Some(methods) = s.methods.get() {
+                    let method: LuaValue = methods.raw_get(key.as_str())?;
+                    if !method.is_nil() {
+                        return Ok(method);
+                    }
+                }
+            }
+            if let Some(signal) = signal_named(&model, id, &key) {
+                let signal = lua.create_userdata(SignalRef { id, signal })?;
+                return Ok(LuaValue::UserData(signal));
+            }
+            match tree(model.find_first_child(id, &key))? {
+                Some(child) => {
+                    drop(model);
+                    s.instance(lua, child)
+                }
+                None => Err(not_a_member(&model, id, &key)),
+            }
+        })?,
+    )?;
+
+    let s = shared.clone();
+    raw.raw_set(
+        "newindex",
+        guard(lua, "newindex", move |_, args| {
+            let Some(id) = instance_of(args.get(0)) else {
+                return fail("attempt to index a value that is not an Instance");
+            };
+            let key = key_text(args.get(1));
+            {
+                let mut model = s.model.borrow_mut();
+                if !model.contains(id) {
+                    return tree(Err(TreeError::StaleInstance));
+                }
+                let Some(expected) = scriptable(&model, id, &key) else {
+                    return Err(not_a_member(&model, id, &key));
+                };
+                let value = property_value(&model, &key, &expected, args.get(2))?;
+                tree(model.set(id, &key, value))?;
+            }
+            flush_if_immediate(&s);
+            Ok(())
+        })?,
+    )?;
+
+    let methods = lua.create_table()?;
+    let method =
+        |name: &'static str,
+         f: fn(&Lua, &Rc<Shared>, InstanceId, &Args) -> mlua::Result<LuaValue>| {
+            let s = shared.clone();
+            let function = guard(lua, name, move |lua, args| f(lua, &s, args.this()?, &args))?;
+            methods.raw_set(name, function)
+        };
+
+    method("FindFirstChild", |lua, s, id, args| {
+        let name = args.string(1)?;
+        let recursive = matches!(args.get(2), LuaValue::Boolean(true));
+        let model = s.model.borrow();
+        let found = if recursive {
+            let all = tree(model.descendants(id))?;
+            all.into_iter()
+                .find(|&d| model.name(d).is_ok_and(|n| *n == *name))
+        } else {
+            tree(model.find_first_child(id, &name))?
+        };
+        drop(model);
+        optional(lua, s, found)
+    })?;
+    method("FindFirstChildOfClass", |lua, s, id, args| {
+        let class = args.string(1)?;
+        let found = tree(s.model.borrow().find_first_child_of_class(id, &class))?;
+        optional(lua, s, found)
+    })?;
+    method("GetChildren", |lua, s, id, _| {
+        let children = tree(s.model.borrow().children(id))?;
+        instances(lua, s, &children).map(LuaValue::Table)
+    })?;
+    method("GetDescendants", |lua, s, id, _| {
+        let descendants = tree(s.model.borrow().descendants(id))?;
+        instances(lua, s, &descendants).map(LuaValue::Table)
+    })?;
+    method("IsA", |_, s, id, args| {
+        let class = args.string(1)?;
+        Ok(LuaValue::Boolean(tree(s.model.borrow().is_a(id, &class))?))
+    })?;
+    method("IsDescendantOf", |_, s, id, args| {
+        let is = match args.optional_instance(1)? {
+            Some(ancestor) => tree(s.model.borrow().is_descendant_of(id, ancestor))?,
+            None => false,
+        };
+        Ok(LuaValue::Boolean(is))
+    })?;
+    method("GetFullName", |lua, s, id, _| {
+        let name = tree(s.model.borrow().full_name(id))?;
+        Ok(LuaValue::String(lua.create_string(name)?))
+    })?;
+    method("Destroy", |_, s, id, _| {
+        tree(s.model.borrow_mut().destroy(id))?;
+        flush_if_immediate(s);
+        Ok(LuaValue::Nil)
+    })?;
+    method("GetPropertyChangedSignal", |lua, s, id, args| {
+        let name = args.string(1)?;
+        if scriptable(&s.model.borrow(), id, &name).is_none() {
+            return fail(format!("{name} is not a valid property name."));
+        }
+        let signal = Signal::property_changed(name);
+        Ok(LuaValue::UserData(
+            lua.create_userdata(SignalRef { id, signal })?,
+        ))
+    })?;
+    method("GetService", |lua, s, id, args| {
+        let class = args.string(1)?;
+        let service = {
+            let mut model = s.model.borrow_mut();
+            if id != model.root() {
+                return Err(not_a_member(&model, id, "GetService"));
+            }
+            tree(model.create_service(&class))?
+        };
+        flush_if_immediate(s);
+        s.instance(lua, service)
+    })?;
+    raw.raw_set("methods", methods)?;
+
+    // WaitForChild: returns `true, child` if the child is there. Otherwise it returns
+    // `false` and arranges for the calling thread, which the glue then yields, to be
+    // resumed with the child, or with nil when the timeout passes.
+    let s = shared.clone();
+    raw.raw_set(
+        "wait_for_child",
+        guard(lua, "WaitForChild", move |lua, args| {
+            let id = args.this()?;
+            let name = args.string(1)?;
+            let timeout = match args.get(2) {
+                LuaValue::Nil => None,
+                _ => Some(args.number(2)?),
+            };
+            if let Some(child) = tree(s.model.borrow().find_first_child(id, &name))? {
+                return Ok((true, s.instance(lua, child)?));
+            }
+            wait_for_child(lua, &s, id, name, timeout)?;
+            Ok((false, LuaValue::Nil))
+        })?,
+    )?;
+
+    let s = shared.clone();
+    let new = guard(lua, "new", move |lua, args| {
+        let class = args.string(0)?;
+        let parent = args.optional_instance(1)?;
+        let id = {
+            let mut model = s.model.borrow_mut();
+            let id = tree(model.create(&class))?;
+            if parent.is_some() {
+                tree(model.set_parent(id, parent))?;
+            }
+            id
+        };
+        flush_if_immediate(&s);
+        s.instance(lua, id)
+    })?;
+    let library = lua.create_table()?;
+    library.raw_set("new", new)?;
+    libraries.raw_set("Instance", library)
+}
+
+fn wait_for_child(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    parent: InstanceId,
+    name: String,
+    timeout: Option<f64>,
+) -> mlua::Result<()> {
+    let thread = lua.current_thread();
+    let done = Rc::new(Cell::new(false));
+    let connection = Rc::new(Cell::new(None));
+    let timer = Rc::new(Cell::new(None));
+
+    let listener: Listener = {
+        let (weak, thread, name) = (Rc::downgrade(shared), thread.clone(), name.clone());
+        let (done, connection, timer) = (done.clone(), connection.clone(), timer.clone());
+        Rc::new(move |args: &[Value]| {
+            let (Some(shared), Some(Value::Instance(Some(child)))) = (weak.upgrade(), args.first())
+            else {
+                return;
+            };
+            let Some(lua) = shared.lua.try_upgrade() else {
+                return;
+            };
+            let matches = shared
+                .model
+                .borrow()
+                .name(*child)
+                .is_ok_and(|n| *n == *name);
+            if !matches || done.replace(true) {
+                return;
+            }
+            if let Some(connection) = connection.take() {
+                shared.model.borrow_mut().disconnect(connection);
+            }
+            if let Some(timer) = timer.take() {
+                shared.scheduler.borrow_mut().cancel(timer);
+            }
+            match shared.instance(&lua, *child) {
+                Ok(child) => {
+                    shared.resume(&thread, vec![child]);
+                }
+                Err(error) => shared.report(&error),
+            }
+        })
+    };
+    let made = shared
+        .model
+        .borrow_mut()
+        .connect(parent, Signal::ChildAdded, listener);
+    connection.set(Some(tree(made)?));
+
+    let (seconds, action): (f64, HostAction) = match timeout {
+        Some(seconds) => (
+            seconds,
+            Box::new(move |shared: &Rc<Shared>| {
+                if done.replace(true) {
+                    return;
+                }
+                if let Some(connection) = connection.take() {
+                    shared.model.borrow_mut().disconnect(connection);
+                }
+                shared.resume(&thread, vec![LuaValue::Nil]);
+            }),
+        ),
+        None => (
+            INFINITE_YIELD_SECONDS,
+            Box::new(move |shared: &Rc<Shared>| {
+                if done.get() {
+                    return;
+                }
+                let path = shared.model.borrow().full_name(parent).unwrap_or_default();
+                shared.emit(
+                    OutputLevel::Warn,
+                    &format!("Infinite yield possible on '{path}:WaitForChild(\"{name}\")'"),
+                );
+            }),
+        ),
+    };
+    let handle = shared.schedule(Task::Host(action), |scheduler, task| {
+        scheduler.delay(seconds, task)
+    });
+    timer.set(Some(handle));
+    Ok(())
+}

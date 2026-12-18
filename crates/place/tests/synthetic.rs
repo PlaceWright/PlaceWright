@@ -1,0 +1,355 @@
+//! Loader behaviour on small places built in the test, so nothing depends on files.
+
+mod common;
+
+use common::{at, classes, lines};
+use placewright_classdata::other_variant;
+use placewright_core::{DataModel, Value};
+use placewright_place::{detect, load, load_with_report, Error, Format, SkipReason};
+use rbx_dom_weak::{InstanceBuilder, WeakDom};
+use rbx_types::{Color3uint8, Content, Enum, Ref, Variant, Vector3};
+
+/// A small place: two services, a part that refers to its sibling, a property nobody
+/// knows, and two top-level instances that are not services.
+fn place() -> WeakDom {
+    let second = InstanceBuilder::new("Part").with_name("Second");
+    let first = InstanceBuilder::new("ObjectValue")
+        .with_name("Pointer")
+        .with_property("Value", Variant::Ref(second.referent()));
+    let floor = InstanceBuilder::new("Part")
+        .with_name("Floor")
+        .with_property("Size", Vector3::new(8.0, 1.0, 8.0))
+        .with_property("Anchored", true)
+        .with_property("Color", Color3uint8::new(255, 0, 0))
+        .with_property("Material", Enum::from_u32(512))
+        .with_property("PlacewrightUnknown", "kept")
+        .with_property("PlacewrightUnknownNumber", 4.5_f64)
+        .with_child(
+            InstanceBuilder::new("Decal")
+                .with_property("TextureContent", Content::from_uri("rbxassetid://1")),
+        );
+    let workspace = InstanceBuilder::new("Workspace")
+        .with_property("Gravity", 50.0_f32)
+        .with_children([first, floor, second]);
+    let lighting = InstanceBuilder::new("Lighting").with_name("Light");
+    let stray = InstanceBuilder::new("Folder")
+        .with_name("Stray")
+        .with_child(InstanceBuilder::new("Part").with_name("Lost"));
+    let toolbar = InstanceBuilder::new("PluginToolbar").with_name("Tools");
+    WeakDom::new(
+        InstanceBuilder::new("DataModel").with_children([workspace, stray, lighting, toolbar]),
+    )
+}
+
+fn binary(dom: &WeakDom) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    rbx_binary::Serializer::new()
+        .reflection_database(rbx_reflection_database::get_bundled())
+        .serialize(&mut bytes, dom, dom.root().children())
+        .unwrap();
+    bytes
+}
+
+fn xml(dom: &WeakDom) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let options = rbx_xml::EncodeOptions::new()
+        .reflection_database(rbx_reflection_database::get_bundled())
+        .property_behavior(rbx_xml::EncodePropertyBehavior::WriteUnknown);
+    rbx_xml::to_writer(&mut bytes, dom, dom.root().children(), options).unwrap();
+    bytes
+}
+
+fn both() -> [(Format, Vec<u8>); 2] {
+    let dom = place();
+    [(Format::Binary, binary(&dom)), (Format::Xml, xml(&dom))]
+}
+
+fn get(model: &DataModel, path: &str, property: &str) -> Value {
+    model.get(at(model, path), property).unwrap()
+}
+
+#[test]
+fn the_format_is_detected_from_the_bytes() {
+    for (format, bytes) in both() {
+        assert_eq!(detect(&bytes), Some(format));
+    }
+    assert_eq!(detect(b"<roblox!\x89\xff"), Some(Format::Binary));
+    assert_eq!(
+        detect(b"\xEF\xBB\xBF \n<roblox version=\"4\">"),
+        Some(Format::Xml)
+    );
+    assert_eq!(detect(b""), None);
+    assert_eq!(detect(b"   "), None);
+    assert_eq!(detect(b"PK\x03\x04"), None);
+    assert_eq!(detect(b"<html>"), None);
+}
+
+#[test]
+fn services_by_class_and_the_rest_skipped() {
+    for (format, bytes) in both() {
+        let (model, report) = load_with_report(&bytes, &classes()).unwrap();
+        assert_eq!(report.format, format);
+        let expected = [
+            "[Workspace] Workspace",
+            "  [ObjectValue] Pointer",
+            "  [Part] Floor",
+            "    [Decal] Decal",
+            "  [Part] Second",
+            "[Lighting] Light",
+        ];
+        assert_eq!(lines(&model, false), expected, "{format:?}");
+        // Found by class whatever the name; the file's name is kept.
+        let lighting = model.service("Lighting").unwrap();
+        assert_eq!(&*model.name(lighting).unwrap(), "Light");
+        assert_eq!(model.parent(lighting).unwrap(), Some(model.root()));
+
+        let skipped: Vec<_> = report
+            .skipped
+            .iter()
+            .map(|s| (s.class.as_str(), s.name.as_str(), s.reason))
+            .collect();
+        // The stray folder goes with what is under it, which is not listed again.
+        assert_eq!(
+            skipped,
+            [
+                ("Folder", "Stray", SkipReason::NotAService),
+                ("PluginToolbar", "Tools", SkipReason::NotAService),
+            ],
+            "{format:?}"
+        );
+    }
+}
+
+#[test]
+fn properties_under_script_names() {
+    for (format, bytes) in both() {
+        let model = load(&bytes, &classes()).unwrap();
+        let floor = "Workspace.Floor";
+        assert_eq!(get(&model, floor, "Size"), Value::Vector3([8.0, 1.0, 8.0]));
+        assert_eq!(get(&model, floor, "Anchored"), Value::Bool(true));
+        assert_eq!(get(&model, floor, "Color"), Value::Color3([1.0, 0.0, 0.0]));
+        assert_eq!(
+            get(&model, floor, "Material"),
+            Value::enum_item("Material", 512)
+        );
+        assert_eq!(get(&model, "Workspace", "Gravity"), Value::Number(50.0));
+        // Unset: the class default.
+        assert_eq!(get(&model, floor, "Transparency"), Value::Number(0.0));
+        assert_eq!(
+            get(&model, "Workspace.Second", "Anchored"),
+            Value::Bool(false)
+        );
+
+        let mut names: Vec<&str> = model
+            .properties(at(&model, floor))
+            .unwrap()
+            .map(|(name, _)| name)
+            .collect();
+        names.sort_unstable();
+        for stored in [
+            "size",
+            "Color3uint8",
+            "UniqueId",
+            "HistoryId",
+            "Tags",
+            "Attributes",
+        ] {
+            assert!(
+                !names.contains(&stored),
+                "{format:?} holds {stored}: {names:?}"
+            );
+        }
+        for script in ["Anchored", "Color", "Material", "Size"] {
+            assert!(
+                names.contains(&script),
+                "{format:?} lacks {script}: {names:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unknown_properties_are_kept_opaque_in_both_formats() {
+    for (format, bytes) in both() {
+        let model = load(&bytes, &classes()).unwrap();
+        let floor = at(&model, "Workspace.Floor");
+        let stored: Vec<(&str, &Value)> = model.properties(floor).unwrap().collect();
+        let find = |name: &str| {
+            let found = stored.iter().find(|(stored, _)| *stored == name);
+            let Some((_, Value::Other(other))) = found else {
+                panic!("{format:?}: {name} is not kept as Other: {found:?}");
+            };
+            other_variant(other).unwrap().clone()
+        };
+        // The binary format has one string type, so there the reader cannot tell text
+        // from bytes for a property it does not know. The content is the same.
+        let text = match (format, find("PlacewrightUnknown")) {
+            (Format::Xml, Variant::String(text)) => text.into_bytes(),
+            (Format::Binary, Variant::BinaryString(bytes)) => bytes.into_vec(),
+            (_, other) => panic!("{format:?}: unexpected {other:?}"),
+        };
+        assert_eq!(text, b"kept");
+        assert_eq!(find("PlacewrightUnknownNumber"), Variant::Float64(4.5));
+        // Scripts cannot reach it: the class has no such member.
+        assert!(model.get(floor, "PlacewrightUnknown").is_err());
+    }
+}
+
+#[test]
+fn references_resolve_to_instances() {
+    for (format, bytes) in both() {
+        let model = load(&bytes, &classes()).unwrap();
+        let second = at(&model, "Workspace.Second");
+        assert_eq!(
+            get(&model, "Workspace.Pointer", "Value"),
+            Value::Instance(Some(second)),
+            "{format:?}"
+        );
+    }
+}
+
+#[test]
+fn a_reference_to_a_skipped_instance_is_none() {
+    let lost = InstanceBuilder::new("Part").with_name("Lost");
+    let pointer = InstanceBuilder::new("ObjectValue")
+        .with_name("Pointer")
+        .with_property("Value", Variant::Ref(lost.referent()));
+    let dangling = InstanceBuilder::new("ObjectValue")
+        .with_name("Dangling")
+        .with_property("Value", Variant::Ref(Ref::new()));
+    let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_children([
+        InstanceBuilder::new("Workspace").with_children([pointer, dangling]),
+        InstanceBuilder::new("Folder").with_child(lost),
+    ]));
+    for bytes in [binary(&dom), xml(&dom)] {
+        let model = load(&bytes, &classes()).unwrap();
+        let none = Value::Instance(None);
+        assert_eq!(get(&model, "Workspace.Pointer", "Value"), none);
+        assert_eq!(get(&model, "Workspace.Dangling", "Value"), none);
+    }
+}
+
+#[test]
+fn an_older_content_name_reads_from_the_stored_one() {
+    for (format, bytes) in both() {
+        let model = load(&bytes, &classes()).unwrap();
+        let decal = "Workspace.Floor.Decal";
+        assert_eq!(
+            get(&model, decal, "TextureContent"),
+            Value::Content(Some("rbxassetid://1".into())),
+            "{format:?}"
+        );
+        assert_eq!(
+            get(&model, decal, "Texture"),
+            Value::string("rbxassetid://1")
+        );
+    }
+}
+
+#[test]
+fn two_of_one_service_become_one() {
+    let dom = WeakDom::new(
+        InstanceBuilder::new("DataModel").with_children([
+            InstanceBuilder::new("Workspace")
+                .with_property("Gravity", 10.0_f32)
+                .with_child(InstanceBuilder::new("Part").with_name("A")),
+            InstanceBuilder::new("Workspace")
+                .with_name("Again")
+                .with_property("Gravity", 20.0_f32)
+                .with_child(InstanceBuilder::new("Part").with_name("B")),
+        ]),
+    );
+    for bytes in [binary(&dom), xml(&dom)] {
+        let model = load(&bytes, &classes()).unwrap();
+        // The children of both, in order; the name and values of the later one.
+        assert_eq!(
+            lines(&model, false),
+            ["[Workspace] Again", "  [Part] A", "  [Part] B"]
+        );
+        assert_eq!(get(&model, "Again", "Gravity"), Value::Number(20.0));
+    }
+}
+
+#[test]
+fn an_unknown_class_below_the_top_is_skipped() {
+    let dom = WeakDom::new(
+        InstanceBuilder::new("DataModel").with_child(
+            InstanceBuilder::new("Workspace").with_children([
+                InstanceBuilder::new("PlacewrightNoSuchClass")
+                    .with_name("Odd")
+                    .with_child(InstanceBuilder::new("Part")),
+                InstanceBuilder::new("Part").with_name("Kept"),
+            ]),
+        ),
+    );
+    for bytes in [binary(&dom), xml(&dom)] {
+        let (model, report) = load_with_report(&bytes, &classes()).unwrap();
+        assert_eq!(
+            lines(&model, false),
+            ["[Workspace] Workspace", "  [Part] Kept"]
+        );
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].class, "PlacewrightNoSuchClass");
+        assert_eq!(report.skipped[0].reason, SkipReason::UnknownClass);
+    }
+}
+
+#[test]
+fn loading_is_deterministic() {
+    for (_, bytes) in both() {
+        let classes = classes();
+        let first = lines(&load(&bytes, &classes).unwrap(), true);
+        for _ in 0..5 {
+            assert_eq!(lines(&load(&bytes, &classes).unwrap(), true), first);
+        }
+    }
+}
+
+#[test]
+fn loading_queues_no_events() {
+    for (_, bytes) in both() {
+        assert!(!load(&bytes, &classes()).unwrap().has_pending());
+    }
+}
+
+#[test]
+fn bad_input_is_an_error_not_a_panic() {
+    let classes = classes();
+    assert!(matches!(load(b"", &classes), Err(Error::UnknownFormat)));
+    assert!(matches!(
+        load(b"not a place", &classes),
+        Err(Error::UnknownFormat)
+    ));
+    assert!(matches!(
+        load(&[0xff; 64], &classes),
+        Err(Error::UnknownFormat)
+    ));
+
+    // The right start and then rubbish.
+    for start in [
+        &b"<roblox!"[..],
+        b"<roblox!\x89\xff\x0d\x0a\x1a\x0a\0\0",
+        b"<roblox version=\"4\">",
+    ] {
+        let mut bytes = start.to_vec();
+        bytes.extend((0..200u32).map(|i| (i * 37 % 251) as u8));
+        let error = load(&bytes, &classes).unwrap_err();
+        assert!(matches!(error, Error::Malformed { .. }), "{error}");
+        assert!(!error.to_string().is_empty());
+    }
+
+    // Every truncation of a good file, and a good file with each byte changed in turn.
+    for (format, bytes) in both() {
+        for length in 0..bytes.len() {
+            // An XML file cut short must fail; a binary one may only fail.
+            let result = load(&bytes[..length], &classes);
+            assert!(result.is_err(), "{format:?} cut to {length} bytes loaded");
+        }
+        for index in 0..bytes.len() {
+            let mut changed = bytes.clone();
+            changed[index] ^= 0x55;
+            // It may load or not; it must not panic.
+            let _ = load(&changed, &classes);
+        }
+    }
+}

@@ -1,0 +1,131 @@
+//! The headless command. The only crate that touches the disk.
+//!
+//! Arguments are parsed by hand: a few commands with a flag or two do not earn a
+//! dependency. To add a command, write a module with a `command(&[String])` function
+//! and add one arm to the match in [`run`].
+
+mod run;
+mod tree;
+
+use std::fmt;
+use std::io::{self, Write};
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use placewright_core::DataModel;
+use placewright_place::{Report, SkipReason};
+
+const USAGE: &str = "\
+usage: placewright <command> [arguments]
+
+commands:
+  tree <place> [--properties]   print the instance tree of a place file
+  run <place> [--script <file.luau>]... [--steps N]
+                                load a place, start its scripts and the given
+                                scripts, and step the scheduler N times (default 60)
+  help                          print this text
+
+<place> is a binary (.rbxl) or XML (.rbxlx) place file.";
+
+/// Why the command stopped.
+#[derive(Debug)]
+pub(crate) enum CliError {
+    /// The arguments are wrong. The usage text is printed after the message.
+    Usage(String),
+    /// The arguments are fine and the work failed.
+    Failed(String),
+}
+
+impl CliError {
+    pub(crate) fn usage(message: impl Into<String>) -> Self {
+        CliError::Usage(message.into())
+    }
+
+    pub(crate) fn failed(message: impl Into<String>) -> Self {
+        CliError::Failed(message.into())
+    }
+}
+
+impl fmt::Display for CliError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CliError::Usage(message) | CliError::Failed(message) => f.write_str(message),
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("placewright: {error}");
+            match error {
+                CliError::Usage(_) => {
+                    eprintln!("{USAGE}");
+                    ExitCode::from(2)
+                }
+                CliError::Failed(_) => ExitCode::from(1),
+            }
+        }
+    }
+}
+
+/// Runs the command the arguments name.
+fn run(args: &[String]) -> Result<(), CliError> {
+    let Some((command, rest)) = args.split_first() else {
+        return Err(CliError::usage("no command given"));
+    };
+    match command.as_str() {
+        "run" => run::command(rest),
+        "tree" => tree::command(rest),
+        "help" | "--help" | "-h" => print(&format!("{USAGE}\n")),
+        "--version" | "-V" => print(&format!("placewright {}\n", env!("CARGO_PKG_VERSION"))),
+        other => Err(CliError::usage(format!("unknown command `{other}`"))),
+    }
+}
+
+/// Writes to standard output. A reader that has gone away (`| head`) is not an error.
+pub(crate) fn print(text: &str) -> Result<(), CliError> {
+    let mut out = io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(CliError::failed(format!("cannot write output: {error}"))),
+    }
+}
+
+/// Reads and loads a place file. Every command that takes a place goes through here.
+pub(crate) fn load_place(path: &str) -> Result<(DataModel, Report), CliError> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))?;
+    let classes = Rc::new(placewright_classdata::class_db());
+    placewright_place::load_with_report(&bytes, &classes)
+        .map_err(|error| CliError::failed(format!("cannot load `{path}`: {error}")))
+}
+
+/// Says on standard error what the loader left out, in one line.
+pub(crate) fn note_skipped(report: &Report) {
+    if report.skipped.is_empty() {
+        return;
+    }
+    let list: Vec<String> = report
+        .skipped
+        .iter()
+        .map(|skipped| {
+            let why = match skipped.reason {
+                SkipReason::NotAService => "not a service",
+                SkipReason::UnknownClass => "unknown class",
+            };
+            format!("[{}] {} ({why})", skipped.class, skipped.name)
+        })
+        .collect();
+    eprintln!(
+        "placewright: note: left out {} instance(s): {}",
+        list.len(),
+        list.join(", ")
+    );
+}

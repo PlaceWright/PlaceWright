@@ -1,0 +1,976 @@
+//! The instance tree and its signals.
+//!
+//! The tree never calls a listener. A change queues [`PendingCall`]s; the host takes
+//! them out and runs them while holding no borrow of the [`DataModel`], so a listener
+//! can read and change the tree.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::rc::Rc;
+
+use crate::classdb::ClassDb;
+use crate::value::{Value, ValueType};
+
+/// The class name of the root instance.
+pub const ROOT_CLASS: &str = "DataModel";
+
+/// How many rounds [`flush`] runs before it gives up.
+pub const FLUSH_DEPTH_LIMIT: usize = 10;
+
+/// Marks a connection that is still connected; see `Connection::cutoff`.
+const CONNECTED: u64 = u64::MAX;
+
+/// Names one instance of one [`DataModel`]. An id whose instance has been released is
+/// stale: it is rejected and never names a later instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InstanceId {
+    index: u32,
+    generation: u32,
+}
+
+/// Names one connection of a listener to a signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ConnectionId(u64);
+
+/// A signal of an instance.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Signal {
+    /// Any property changed. Argument: the property name.
+    Changed,
+    /// The named property changed. No arguments.
+    PropertyChanged(Rc<str>),
+    /// A child was added. Argument: the child.
+    ChildAdded,
+    /// A child was removed. Argument: the child.
+    ChildRemoved,
+    /// A descendant was added. Argument: the descendant.
+    DescendantAdded,
+    /// A descendant is being removed. Argument: the descendant.
+    DescendantRemoving,
+    /// The parent of the instance or of an ancestor changed. Arguments: the instance
+    /// whose parent changed, and its new parent.
+    AncestryChanged,
+    /// The instance is being destroyed. No arguments.
+    Destroying,
+    /// A signal the tree does not fire itself, such as a service's per-step signal.
+    Named(Rc<str>),
+}
+
+impl Signal {
+    /// The signal for a change of the named property.
+    pub fn property_changed(name: impl Into<Rc<str>>) -> Signal {
+        Signal::PropertyChanged(name.into())
+    }
+
+    /// A signal a service fires itself.
+    pub fn named(name: impl Into<Rc<str>>) -> Signal {
+        Signal::Named(name.into())
+    }
+}
+
+/// What a connection calls.
+pub type Listener = Rc<dyn Fn(&[Value])>;
+
+/// One queued call of one listener.
+#[derive(Clone)]
+pub struct PendingCall {
+    connection: ConnectionId,
+    listener: Listener,
+    args: Rc<[Value]>,
+    seq: u64,
+    cutoff: Rc<Cell<u64>>,
+}
+
+impl PendingCall {
+    /// The connection the call is for.
+    pub fn connection(&self) -> ConnectionId {
+        self.connection
+    }
+
+    /// The listener to call.
+    pub fn listener(&self) -> &Listener {
+        &self.listener
+    }
+
+    /// The arguments to call it with.
+    pub fn args(&self) -> &[Value] {
+        &self.args
+    }
+
+    /// Whether the call should still be made. It is false once the connection has been
+    /// disconnected, with one exception: a connection that ended because its instance
+    /// was destroyed still receives the events queued by that destruction.
+    pub fn is_live(&self) -> bool {
+        self.seq < self.cutoff.get()
+    }
+
+    /// Calls the listener if the call is still live. Returns whether it was called.
+    pub fn invoke(&self) -> bool {
+        let live = self.is_live();
+        if live {
+            (self.listener)(&self.args);
+        }
+        live
+    }
+}
+
+impl fmt::Debug for PendingCall {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PendingCall")
+            .field("connection", &self.connection)
+            .field("args", &self.args)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why an operation on the tree failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The instance has no such property.
+    NotAMember {
+        /// The name that was looked up.
+        member: String,
+        /// The instance's class.
+        class: String,
+        /// The instance's full name.
+        name: String,
+    },
+    /// The instance's parent can no longer change: it was destroyed, or it is the root.
+    ParentLocked {
+        /// The instance's name.
+        name: String,
+        /// The name of the parent that was asked for, if any.
+        new_parent: Option<String>,
+    },
+    /// The new parent is the instance itself or one of its descendants.
+    CircularParent {
+        /// The instance's name.
+        name: String,
+        /// The full name of the parent that was asked for.
+        target: String,
+    },
+    /// The class is unknown or cannot be created.
+    UnableToCreate {
+        /// The class that was asked for.
+        class: String,
+    },
+    /// The class is unknown or is not a service.
+    NotAService {
+        /// The class that was asked for.
+        class: String,
+    },
+    /// The property cannot be set.
+    ReadOnly {
+        /// The property.
+        property: String,
+    },
+    /// The value is of the wrong type for the property.
+    WrongType {
+        /// The property.
+        property: String,
+        /// The type name the property wants.
+        expected: String,
+        /// The type name of the value given.
+        got: String,
+    },
+    /// The id names an instance that has been released, or one of another `DataModel`.
+    StaleInstance,
+    /// Only a destroyed instance with no children can be released.
+    NotReleasable,
+    /// Listeners kept firing signals for more rounds than the limit.
+    FlushDepthExceeded {
+        /// The limit that was reached.
+        limit: usize,
+    },
+    /// The `DataModel` was already borrowed when `flush` needed it.
+    Busy,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::NotAMember {
+                member,
+                class,
+                name,
+            } => write!(f, "{member} is not a valid member of {class} \"{name}\""),
+            Error::ParentLocked { name, new_parent } => write!(
+                f,
+                "The Parent property of {name} is locked, current parent: NULL, new parent {}",
+                new_parent.as_deref().unwrap_or("NULL")
+            ),
+            Error::CircularParent { name, target } => write!(
+                f,
+                "Attempt to set parent of {name} to {target} would result in circular reference"
+            ),
+            Error::UnableToCreate { class } => {
+                write!(f, "Unable to create an Instance of type \"{class}\"")
+            }
+            Error::NotAService { class } => write!(f, "'{class}' is not a valid Service name"),
+            Error::ReadOnly { property } => {
+                write!(
+                    f,
+                    "Unable to assign property {property}. Property is read only"
+                )
+            }
+            Error::WrongType {
+                property,
+                expected,
+                got,
+            } => write!(
+                f,
+                "Unable to assign property {property}. {expected} expected, got {got}"
+            ),
+            Error::StaleInstance => write!(f, "The instance no longer exists"),
+            Error::NotReleasable => write!(
+                f,
+                "Only a destroyed instance with no children can be released"
+            ),
+            Error::FlushDepthExceeded { limit } => {
+                write!(f, "Maximum event re-entrancy depth exceeded ({limit})")
+            }
+            Error::Busy => write!(f, "The DataModel is in use"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+struct Connection {
+    id: ConnectionId,
+    signal: Signal,
+    listener: Listener,
+    /// Queued calls numbered below this are delivered. `CONNECTED` while connected,
+    /// zero after a disconnect, and the queue position at the end of a destruction.
+    cutoff: Rc<Cell<u64>>,
+}
+
+struct Instance {
+    class: Rc<str>,
+    name: Rc<str>,
+    parent: Option<InstanceId>,
+    children: Vec<InstanceId>,
+    properties: BTreeMap<Rc<str>, Value>,
+    connections: Vec<Connection>,
+    destroyed: bool,
+    parent_locked: bool,
+}
+
+struct Slot {
+    generation: u32,
+    instance: Option<Instance>,
+}
+
+/// Owns every instance of one tree.
+pub struct DataModel {
+    classes: Rc<ClassDb>,
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    root: InstanceId,
+    connections: HashMap<ConnectionId, InstanceId>,
+    next_connection: u64,
+    pending: Vec<PendingCall>,
+    next_seq: u64,
+}
+
+impl fmt::Debug for DataModel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DataModel")
+            .field("instances", &(self.slots.len() - self.free.len()))
+            .field("pending", &self.pending.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl DataModel {
+    /// A tree holding only the root instance, of class `DataModel` and named `Game`.
+    /// The class data need not describe the root's class.
+    pub fn new(classes: Rc<ClassDb>) -> Self {
+        let mut model = DataModel {
+            classes,
+            slots: Vec::new(),
+            free: Vec::new(),
+            root: InstanceId {
+                index: 0,
+                generation: 0,
+            },
+            connections: HashMap::new(),
+            next_connection: 0,
+            pending: Vec::new(),
+            next_seq: 0,
+        };
+        model.root = model.allocate(ROOT_CLASS.into(), "Game".into());
+        if let Some(root) = model.slots.first_mut().and_then(|s| s.instance.as_mut()) {
+            root.parent_locked = true;
+        }
+        model
+    }
+
+    /// The class data this tree uses.
+    pub fn class_db(&self) -> &Rc<ClassDb> {
+        &self.classes
+    }
+
+    /// The root instance (`game`).
+    pub fn root(&self) -> InstanceId {
+        self.root
+    }
+
+    /// Whether the id names an instance of this tree. A destroyed instance still
+    /// counts until it is released.
+    pub fn contains(&self, id: InstanceId) -> bool {
+        self.inst(id).is_ok()
+    }
+
+    fn allocate(&mut self, class: Rc<str>, name: Rc<str>) -> InstanceId {
+        let instance = Instance {
+            class,
+            name,
+            parent: None,
+            children: Vec::new(),
+            properties: BTreeMap::new(),
+            connections: Vec::new(),
+            destroyed: false,
+            parent_locked: false,
+        };
+        let reused = self.free.pop().and_then(|index| {
+            let slot = self.slots.get_mut(index as usize)?;
+            Some((index, slot))
+        });
+        match reused {
+            Some((index, slot)) => {
+                slot.instance = Some(instance);
+                InstanceId {
+                    index,
+                    generation: slot.generation,
+                }
+            }
+            None => {
+                let index = u32::try_from(self.slots.len()).unwrap_or(u32::MAX);
+                self.slots.push(Slot {
+                    generation: 0,
+                    instance: Some(instance),
+                });
+                InstanceId {
+                    index,
+                    generation: 0,
+                }
+            }
+        }
+    }
+
+    fn inst(&self, id: InstanceId) -> Result<&Instance, Error> {
+        self.slots
+            .get(id.index as usize)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.instance.as_ref())
+            .ok_or(Error::StaleInstance)
+    }
+
+    fn inst_mut(&mut self, id: InstanceId) -> Result<&mut Instance, Error> {
+        self.slots
+            .get_mut(id.index as usize)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.instance.as_mut())
+            .ok_or(Error::StaleInstance)
+    }
+
+    // ----- Creating and destroying -----
+
+    /// Creates an instance with no parent, named after its class. Fails for an unknown
+    /// class or one that is not creatable.
+    pub fn create(&mut self, class: &str) -> Result<InstanceId, Error> {
+        match self.classes.class(class) {
+            Some(info) if !info.tags().not_creatable => {
+                let name = info.name().clone();
+                Ok(self.allocate(name.clone(), name))
+            }
+            _ => Err(Error::UnableToCreate {
+                class: class.to_owned(),
+            }),
+        }
+    }
+
+    /// As [`create`](Self::create), but allows a class that is not creatable. For the
+    /// place loader. Still fails for an unknown class.
+    pub fn create_unchecked(&mut self, class: &str) -> Result<InstanceId, Error> {
+        match self.classes.class(class) {
+            Some(info) => {
+                let name = info.name().clone();
+                Ok(self.allocate(name.clone(), name))
+            }
+            None => Err(Error::UnableToCreate {
+                class: class.to_owned(),
+            }),
+        }
+    }
+
+    /// Returns the service of that class, creating it under the root if there is none.
+    /// Fails for an unknown class or one that is not a service.
+    pub fn create_service(&mut self, class: &str) -> Result<InstanceId, Error> {
+        if let Some(existing) = self.service(class) {
+            return Ok(existing);
+        }
+        let name = match self.classes.class(class) {
+            Some(info) if info.tags().service => info.name().clone(),
+            _ => {
+                return Err(Error::NotAService {
+                    class: class.to_owned(),
+                })
+            }
+        };
+        let id = self.allocate(name.clone(), name);
+        self.reparent(id, Some(self.root));
+        Ok(id)
+    }
+
+    /// The service of exactly that class, if it exists.
+    pub fn service(&self, class: &str) -> Option<InstanceId> {
+        let root = self.inst(self.root).ok()?;
+        root.children
+            .iter()
+            .copied()
+            .find(|&child| self.inst(child).is_ok_and(|c| &*c.class == class))
+    }
+
+    /// Destroys an instance and then each of its descendants: fires `Destroying`, sets
+    /// the parent to nothing and locks it. Once the events of the whole destruction are
+    /// queued, the connections of every destroyed instance are disconnected; the calls
+    /// already queued are still delivered. Destroying twice does nothing. The root
+    /// cannot be destroyed.
+    pub fn destroy(&mut self, id: InstanceId) -> Result<(), Error> {
+        let instance = self.inst(id)?;
+        if instance.destroyed {
+            return Ok(());
+        }
+        if id == self.root {
+            return Err(Error::ParentLocked {
+                name: instance.name.to_string(),
+                new_parent: None,
+            });
+        }
+        let mut done = Vec::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            match self.inst_mut(current) {
+                Ok(instance) if !instance.destroyed => instance.destroyed = true,
+                _ => continue,
+            }
+            self.queue(current, &Signal::Destroying, &[]);
+            self.reparent(current, None);
+            if let Ok(instance) = self.inst_mut(current) {
+                instance.parent_locked = true;
+                stack.extend(instance.children.iter().rev());
+            }
+            done.push(current);
+        }
+        let cutoff = self.next_seq;
+        for current in done {
+            let Ok(instance) = self.inst_mut(current) else {
+                continue;
+            };
+            for connection in std::mem::take(&mut instance.connections) {
+                connection.cutoff.set(cutoff);
+                self.connections.remove(&connection.id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the instance has been destroyed.
+    pub fn is_destroyed(&self, id: InstanceId) -> Result<bool, Error> {
+        Ok(self.inst(id)?.destroyed)
+    }
+
+    /// Frees a destroyed instance. The host calls this when nothing refers to the
+    /// instance any more; from then on its id is stale. Fails unless the instance is
+    /// destroyed and has no children.
+    pub fn release(&mut self, id: InstanceId) -> Result<(), Error> {
+        let instance = self.inst(id)?;
+        if !instance.destroyed || !instance.children.is_empty() {
+            return Err(Error::NotReleasable);
+        }
+        let slot = self
+            .slots
+            .get_mut(id.index as usize)
+            .ok_or(Error::StaleInstance)?;
+        if let Some(instance) = slot.instance.take() {
+            for connection in instance.connections {
+                connection.cutoff.set(0);
+                self.connections.remove(&connection.id);
+            }
+        }
+        // A slot whose generation would wrap is retired, so no id is ever reused.
+        if let Some(next) = slot.generation.checked_add(1) {
+            slot.generation = next;
+            self.free.push(id.index);
+        }
+        Ok(())
+    }
+
+    // ----- Properties -----
+
+    /// The instance's class name.
+    pub fn class_name(&self, id: InstanceId) -> Result<Rc<str>, Error> {
+        Ok(self.inst(id)?.class.clone())
+    }
+
+    /// The instance's name.
+    pub fn name(&self, id: InstanceId) -> Result<Rc<str>, Error> {
+        Ok(self.inst(id)?.name.clone())
+    }
+
+    /// The instance's parent.
+    pub fn parent(&self, id: InstanceId) -> Result<Option<InstanceId>, Error> {
+        Ok(self.inst(id)?.parent)
+    }
+
+    fn not_a_member(&self, id: InstanceId, member: &str) -> Error {
+        Error::NotAMember {
+            member: member.to_owned(),
+            class: self
+                .inst(id)
+                .map(|i| i.class.to_string())
+                .unwrap_or_default(),
+            name: self.full_name(id).unwrap_or_default(),
+        }
+    }
+
+    /// Reads a property. An unset property reads as the class default, or as nil if the
+    /// class data gives none. `Name`, `Parent` and `ClassName` are properties too.
+    /// Fails for a property the class does not have.
+    pub fn get(&self, id: InstanceId, property: &str) -> Result<Value, Error> {
+        let instance = self.inst(id)?;
+        match property {
+            "Name" => return Ok(Value::String(instance.name.clone())),
+            "Parent" => return Ok(Value::Instance(instance.parent)),
+            "ClassName" => return Ok(Value::String(instance.class.clone())),
+            _ => {}
+        }
+        if self.classes.property(&instance.class, property).is_none() {
+            return Err(self.not_a_member(id, property));
+        }
+        Ok(self.current(instance, property))
+    }
+
+    /// The stored value, else the class default, else nil.
+    fn current(&self, instance: &Instance, property: &str) -> Value {
+        instance
+            .properties
+            .get(property)
+            .or_else(|| self.classes.default(&instance.class, property))
+            .cloned()
+            .unwrap_or(Value::Nil)
+    }
+
+    /// The properties that were explicitly set, sorted by name. This includes ones the
+    /// class data does not know, and excludes `Name` and `Parent`.
+    pub fn properties(
+        &self,
+        id: InstanceId,
+    ) -> Result<impl Iterator<Item = (&str, &Value)> + '_, Error> {
+        Ok(self
+            .inst(id)?
+            .properties
+            .iter()
+            .map(|(name, value)| (&**name, value)))
+    }
+
+    /// Sets a property and queues `Changed` and its `PropertyChanged`. Setting an equal
+    /// value changes nothing and queues nothing. Fails for a property the class does
+    /// not have, a read-only one, or a value of the wrong type; see
+    /// [`ValueType::coerce`] for the conversions accepted.
+    pub fn set(&mut self, id: InstanceId, property: &str, value: Value) -> Result<(), Error> {
+        let instance = self.inst(id)?;
+        match property {
+            "Name" => {
+                let Value::String(name) = coerce(property, &ValueType::String, value)? else {
+                    return Ok(());
+                };
+                if instance.name != name {
+                    self.inst_mut(id)?.name = name;
+                    self.queue_changed(id, property);
+                }
+                Ok(())
+            }
+            "Parent" => match value {
+                Value::Nil => self.set_parent(id, None),
+                Value::Instance(parent) => self.set_parent(id, parent),
+                other => Err(wrong_type(property, &ValueType::Instance, &other)),
+            },
+            "ClassName" => Err(Error::ReadOnly {
+                property: property.to_owned(),
+            }),
+            _ => {
+                let Some(info) = self.classes.property(&instance.class, property) else {
+                    return Err(self.not_a_member(id, property));
+                };
+                if info.tags.read_only {
+                    return Err(Error::ReadOnly {
+                        property: property.to_owned(),
+                    });
+                }
+                let name = info.name.clone();
+                let value = coerce(property, &info.value_type, value)?;
+                if let Value::Instance(Some(target)) = value {
+                    self.inst(target)?;
+                }
+                self.store(id, name, value)
+            }
+        }
+    }
+
+    /// As [`set`](Self::set), but without the checks: the property need not be known to
+    /// the class data, may be read-only, and takes any value. For the place loader.
+    /// `Name`, `Parent` and `ClassName` still go through `set`.
+    pub fn set_unchecked(
+        &mut self,
+        id: InstanceId,
+        property: &str,
+        value: Value,
+    ) -> Result<(), Error> {
+        match property {
+            "Name" | "Parent" | "ClassName" => self.set(id, property, value),
+            _ => self.store(id, property.into(), value),
+        }
+    }
+
+    fn store(&mut self, id: InstanceId, property: Rc<str>, value: Value) -> Result<(), Error> {
+        let instance = self.inst(id)?;
+        let unchanged = match instance.properties.get(&property) {
+            Some(stored) => *stored == value,
+            None => self.classes.default(&instance.class, &property) == Some(&value),
+        };
+        if !unchanged {
+            self.inst_mut(id)?
+                .properties
+                .insert(property.clone(), value);
+            self.queue_changed(id, &property);
+        }
+        Ok(())
+    }
+
+    fn queue_changed(&mut self, id: InstanceId, property: &str) {
+        let name: Rc<str> = property.into();
+        self.queue(id, &Signal::Changed, &[Value::String(name.clone())]);
+        self.queue(id, &Signal::PropertyChanged(name), &[]);
+    }
+
+    // ----- The tree -----
+
+    /// Moves an instance under a new parent, or under none, and queues the events in
+    /// the observed order. Setting the parent it already has does nothing. Fails if the
+    /// parent is locked or the move would make a cycle.
+    pub fn set_parent(&mut self, id: InstanceId, parent: Option<InstanceId>) -> Result<(), Error> {
+        let instance = self.inst(id)?;
+        let new_parent = match parent {
+            Some(parent) => Some((parent, self.inst(parent)?)),
+            None => None,
+        };
+        if instance.parent == parent {
+            return Ok(());
+        }
+        if instance.parent_locked {
+            return Err(Error::ParentLocked {
+                name: instance.name.to_string(),
+                new_parent: new_parent.map(|(_, p)| p.name.to_string()),
+            });
+        }
+        if let Some((parent, _)) = new_parent {
+            if self.chain_from(Some(parent)).any(|a| a == id) {
+                return Err(Error::CircularParent {
+                    name: instance.name.to_string(),
+                    target: self.full_name(parent)?,
+                });
+            }
+        }
+        self.reparent(id, parent);
+        Ok(())
+    }
+
+    /// `start` and then each of its ancestors, nearest first.
+    fn chain_from(&self, start: Option<InstanceId>) -> impl Iterator<Item = InstanceId> + '_ {
+        let mut next = start;
+        std::iter::from_fn(move || {
+            let current = next?;
+            next = self.inst(current).ok().and_then(|i| i.parent);
+            Some(current)
+        })
+    }
+
+    /// `id` and its descendants, parents before children. With `reverse_children`,
+    /// each instance's children come last to first, so that reversing the whole list
+    /// gives children before parents in insertion order.
+    fn subtree(&self, id: InstanceId, reverse_children: bool) -> Vec<InstanceId> {
+        let mut out = Vec::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            out.push(current);
+            if let Ok(instance) = self.inst(current) {
+                if reverse_children {
+                    stack.extend(instance.children.iter());
+                } else {
+                    stack.extend(instance.children.iter().rev());
+                }
+            }
+        }
+        out
+    }
+
+    /// Does the move and queues its events. The caller has checked that it is allowed.
+    fn reparent(&mut self, id: InstanceId, new_parent: Option<InstanceId>) {
+        let Ok(old_parent) = self.inst(id).map(|i| i.parent) else {
+            return;
+        };
+        if old_parent == new_parent {
+            return;
+        }
+        let old_chain: Vec<InstanceId> = self.chain_from(old_parent).collect();
+        let new_chain: Vec<InstanceId> = self.chain_from(new_parent).collect();
+        let lost: Vec<InstanceId> = old_chain
+            .iter()
+            .copied()
+            .filter(|a| !new_chain.contains(a))
+            .collect();
+        let gained: Vec<InstanceId> = new_chain
+            .iter()
+            .copied()
+            .filter(|a| !old_chain.contains(a))
+            .collect();
+        let moved = self.subtree(id, false);
+        let me = [Value::Instance(Some(id))];
+
+        for &instance in &moved {
+            let args = [Value::Instance(Some(instance))];
+            for &ancestor in &lost {
+                self.queue(ancestor, &Signal::DescendantRemoving, &args);
+            }
+        }
+        if let Some(old) = old_parent {
+            if let Ok(parent) = self.inst_mut(old) {
+                parent.children.retain(|&child| child != id);
+            }
+            self.queue(old, &Signal::ChildRemoved, &me);
+        }
+
+        if let Ok(instance) = self.inst_mut(id) {
+            instance.parent = new_parent;
+        }
+        if let Some(new) = new_parent {
+            if let Ok(parent) = self.inst_mut(new) {
+                parent.children.push(id);
+            }
+        }
+
+        for &instance in &moved {
+            let args = [Value::Instance(Some(instance))];
+            for &ancestor in &gained {
+                self.queue(ancestor, &Signal::DescendantAdded, &args);
+            }
+        }
+        if let Some(new) = new_parent {
+            self.queue(new, &Signal::ChildAdded, &me);
+        }
+
+        let args = [Value::Instance(Some(id)), Value::Instance(new_parent)];
+        let mut deepest_first = self.subtree(id, true);
+        deepest_first.reverse();
+        for instance in deepest_first {
+            self.queue(instance, &Signal::AncestryChanged, &args);
+        }
+        self.queue_changed(id, "Parent");
+    }
+
+    /// The instance's children, in the order they were added.
+    pub fn children(&self, id: InstanceId) -> Result<Vec<InstanceId>, Error> {
+        Ok(self.inst(id)?.children.clone())
+    }
+
+    /// Every instance under this one, parents before their children.
+    pub fn descendants(&self, id: InstanceId) -> Result<Vec<InstanceId>, Error> {
+        self.inst(id)?;
+        let mut all = self.subtree(id, false);
+        all.remove(0);
+        Ok(all)
+    }
+
+    /// The first child with that name.
+    pub fn find_first_child(
+        &self,
+        id: InstanceId,
+        name: &str,
+    ) -> Result<Option<InstanceId>, Error> {
+        let instance = self.inst(id)?;
+        Ok(instance
+            .children
+            .iter()
+            .copied()
+            .find(|&child| self.inst(child).is_ok_and(|c| &*c.name == name)))
+    }
+
+    /// The first child of exactly that class.
+    pub fn find_first_child_of_class(
+        &self,
+        id: InstanceId,
+        class: &str,
+    ) -> Result<Option<InstanceId>, Error> {
+        let instance = self.inst(id)?;
+        Ok(instance
+            .children
+            .iter()
+            .copied()
+            .find(|&child| self.inst(child).is_ok_and(|c| &*c.class == class)))
+    }
+
+    /// The names from the topmost ancestor down to the instance, joined by dots. The
+    /// root is left out, except when it is the instance asked about.
+    pub fn full_name(&self, id: InstanceId) -> Result<String, Error> {
+        self.inst(id)?;
+        let mut names: Vec<&str> = self
+            .chain_from(Some(id))
+            .filter(|&a| a != self.root || a == id)
+            .filter_map(|a| self.inst(a).ok().map(|i| &*i.name))
+            .collect();
+        names.reverse();
+        Ok(names.join("."))
+    }
+
+    /// Whether the instance's class is `class` or inherits from it.
+    pub fn is_a(&self, id: InstanceId, class: &str) -> Result<bool, Error> {
+        Ok(self.classes.is_a(&self.inst(id)?.class, class))
+    }
+
+    /// Whether `ancestor` is the instance's parent, or its parent's parent, and so on.
+    pub fn is_descendant_of(&self, id: InstanceId, ancestor: InstanceId) -> Result<bool, Error> {
+        let parent = self.inst(id)?.parent;
+        Ok(self.chain_from(parent).any(|a| a == ancestor))
+    }
+
+    // ----- Signals -----
+
+    /// Connects a listener to a signal of an instance.
+    pub fn connect(
+        &mut self,
+        id: InstanceId,
+        signal: Signal,
+        listener: Listener,
+    ) -> Result<ConnectionId, Error> {
+        let connection = ConnectionId(self.next_connection);
+        self.inst_mut(id)?.connections.push(Connection {
+            id: connection,
+            signal,
+            listener,
+            cutoff: Rc::new(Cell::new(CONNECTED)),
+        });
+        self.next_connection += 1;
+        self.connections.insert(connection, id);
+        Ok(connection)
+    }
+
+    /// Ends a connection. Calls already queued for it are no longer live. Does nothing
+    /// for a connection that has already ended.
+    pub fn disconnect(&mut self, connection: ConnectionId) {
+        let Some(id) = self.connections.remove(&connection) else {
+            return;
+        };
+        if let Ok(instance) = self.inst_mut(id) {
+            if let Some(at) = instance.connections.iter().position(|c| c.id == connection) {
+                instance.connections.remove(at).cutoff.set(0);
+            }
+        }
+    }
+
+    /// Whether the connection is still connected.
+    pub fn is_connected(&self, connection: ConnectionId) -> bool {
+        self.connections.contains_key(&connection)
+    }
+
+    /// Queues one call for each listener connected to the signal at this moment, in
+    /// connection order.
+    pub fn fire(&mut self, id: InstanceId, signal: &Signal, args: &[Value]) -> Result<(), Error> {
+        self.inst(id)?;
+        self.queue(id, signal, args);
+        Ok(())
+    }
+
+    fn queue(&mut self, id: InstanceId, signal: &Signal, args: &[Value]) {
+        let Some(instance) = self
+            .slots
+            .get(id.index as usize)
+            .filter(|slot| slot.generation == id.generation)
+            .and_then(|slot| slot.instance.as_ref())
+        else {
+            return;
+        };
+        let mut shared: Option<Rc<[Value]>> = None;
+        for connection in &instance.connections {
+            if connection.signal == *signal {
+                let args = shared.get_or_insert_with(|| Rc::from(args)).clone();
+                self.pending.push(PendingCall {
+                    connection: connection.id,
+                    listener: connection.listener.clone(),
+                    args,
+                    seq: self.next_seq,
+                    cutoff: connection.cutoff.clone(),
+                });
+                self.next_seq += 1;
+            }
+        }
+    }
+
+    /// Whether any call is queued.
+    pub fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Empties the queue. The host runs each call that [`is_live`](PendingCall::is_live),
+    /// or simply calls [`invoke`](PendingCall::invoke), while holding no borrow of the
+    /// tree.
+    pub fn take_pending(&mut self) -> Vec<PendingCall> {
+        std::mem::take(&mut self.pending)
+    }
+}
+
+fn wrong_type(property: &str, expected: &ValueType, got: &Value) -> Error {
+    Error::WrongType {
+        property: property.to_owned(),
+        expected: expected.type_name().to_owned(),
+        got: got.type_name().to_owned(),
+    }
+}
+
+fn coerce(property: &str, expected: &ValueType, value: Value) -> Result<Value, Error> {
+    expected
+        .coerce(value)
+        .map_err(|got| wrong_type(property, expected, &got))
+}
+
+/// Runs queued calls until the queue is empty, holding no borrow while a listener
+/// runs. Stops after [`FLUSH_DEPTH_LIMIT`] rounds.
+pub fn flush(model: &Rc<RefCell<DataModel>>) -> Result<(), Error> {
+    flush_with_limit(model, FLUSH_DEPTH_LIMIT)
+}
+
+/// As [`flush`], with a chosen limit. One round runs everything queued when it starts;
+/// what those listeners queue waits for the next round. When the limit is reached the
+/// calls still queued are dropped and an error is returned.
+pub fn flush_with_limit(model: &Rc<RefCell<DataModel>>, limit: usize) -> Result<(), Error> {
+    let mut rounds = 0;
+    loop {
+        let calls = model
+            .try_borrow_mut()
+            .map_err(|_| Error::Busy)?
+            .take_pending();
+        if calls.is_empty() {
+            return Ok(());
+        }
+        if rounds >= limit {
+            return Err(Error::FlushDepthExceeded { limit });
+        }
+        rounds += 1;
+        for call in &calls {
+            call.invoke();
+        }
+    }
+}

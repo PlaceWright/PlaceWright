@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+
+[workspace.dependencies]
+placewright-core = { path = "crates/core" }
+placewright-classdata = { path = "crates/classdata" }
+placewright-script = { path = "crates/script" }
+placewright-place = { path = "crates/place" }
+rbx_types = "3.2.0"
+rbx_reflection = "7.0.1"
+# The feature makes every use of the database, ours and the place readers', the bundled
+# one: without it the readers look for an override on the machine when they are built.
+rbx_reflection_database = { version = "3.0.2", features = ["debug_always_use_bundled"] }
+rbx_dom_weak = "4.3.0"
+rbx_binary = "3.1.0"
+rbx_xml = "3.1.0"
+mlua = { version = "0.12.3", features = ["luau"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

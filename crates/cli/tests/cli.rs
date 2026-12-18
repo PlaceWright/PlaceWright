@@ -1,0 +1,231 @@
+//! Runs the built command.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_placewright"))
+        .args(args)
+        .output()
+        .expect("the command should start")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+/// Writes a file for a test and returns its path.
+fn temp_file(name: &str, content: &[u8]) -> String {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, content).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+const SMALL_PLACE: &str = r#"<roblox version="4">
+  <Item class="Workspace" referent="RBX0">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <float name="Gravity">50</float>
+    </Properties>
+    <Item class="Part" referent="RBX1">
+      <Properties>
+        <string name="Name">Floor</string>
+        <bool name="Anchored">true</bool>
+        <Vector3 name="size"><X>8</X><Y>1</Y><Z>8</Z></Vector3>
+        <Color3uint8 name="Color3uint8">4278190335</Color3uint8>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="Folder" referent="RBX2">
+    <Properties><string name="Name">Stray</string></Properties>
+  </Item>
+  <Item class="Lighting" referent="RBX3">
+    <Properties><string name="Name">Lighting</string></Properties>
+  </Item>
+</roblox>
+"#;
+
+#[test]
+fn no_command() {
+    let output = run(&[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("no command given"));
+    assert!(stderr(&output).contains("usage: placewright"));
+    assert!(stdout(&output).is_empty());
+}
+
+#[test]
+fn unknown_command() {
+    let output = run(&["frobnicate", "x.rbxl"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("unknown command `frobnicate`"));
+    assert!(stderr(&output).contains("usage: placewright"));
+    assert!(stdout(&output).is_empty());
+}
+
+#[test]
+fn help() {
+    let output = run(&["help"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(stdout(&output).contains("tree <place> [--properties]"));
+}
+
+#[test]
+fn tree_needs_a_place() {
+    let output = run(&["tree"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("no place file given"));
+    let output = run(&["tree", "--properties"]);
+    assert_eq!(output.status.code(), Some(2));
+    let output = run(&["tree", "a.rbxl", "b.rbxl"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("unexpected argument `b.rbxl`"));
+    let output = run(&["tree", "a.rbxl", "--colour"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("unknown option `--colour`"));
+}
+
+#[test]
+fn a_missing_file() {
+    let output = run(&["tree", "no/such/place.rbxl"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("cannot read `no/such/place.rbxl`"));
+    assert!(stdout(&output).is_empty());
+}
+
+#[test]
+fn a_file_that_is_not_a_place() {
+    let path = temp_file("not-a-place.rbxl", b"hello");
+    let output = run(&["tree", &path]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("not a place file"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(stdout(&output).is_empty());
+
+    let path = temp_file("cut-short.rbxl", b"<roblox!\x89\xff\x0d\x0a\x1a\x0a\0\0");
+    let output = run(&["tree", &path]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("malformed binary place file"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn the_tree_of_a_small_place() {
+    let path = temp_file("small-tree.rbxlx", SMALL_PLACE.as_bytes());
+    let output = run(&["tree", &path]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        "[Workspace] Workspace\n  [Part] Floor\n[Lighting] Lighting\n"
+    );
+    assert!(stderr(&output).contains("left out 1 instance(s): [Folder] Stray (not a service)"));
+}
+
+#[test]
+fn the_tree_of_a_small_place_with_properties() {
+    let path = temp_file("small-properties.rbxlx", SMALL_PLACE.as_bytes());
+    let expected = "\
+[Workspace] Workspace
+  Gravity = 50
+  [Part] Floor
+    Anchored = true
+    Color = rgb(0, 0, 255)
+    Size = (8, 1, 8)
+[Lighting] Lighting
+";
+    // The flag may come before or after the place.
+    for args in [
+        ["tree", &path, "--properties"],
+        ["tree", "--properties", &path],
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), expected);
+    }
+}
+
+/// The saved Baseplate, which is kept out of git: skipped with a note where absent.
+#[test]
+fn the_tree_of_the_baseplate() {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate");
+    for name in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+        let path = folder.join(name);
+        if !path.exists() {
+            println!("SKIPPED: no {}", path.display());
+            return;
+        }
+        let path = path.to_str().unwrap();
+        let output = run(&["tree", path]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        let text = stdout(&output);
+        assert_eq!(text.lines().count(), 84);
+        assert!(text.starts_with("[Workspace] Workspace\n  [Camera] Camera\n  [Part] Baseplate\n"));
+        // The same file prints the same text every time.
+        assert_eq!(stdout(&run(&["tree", path])), text);
+
+        let with = stdout(&run(&["tree", path, "--properties"]));
+        assert_eq!(with, stdout(&run(&["tree", path, "--properties"])));
+        assert!(with.contains("\n    Size = (2048, 16, 2048)\n"));
+        assert!(with.contains("\n      Texture = \"rbxassetid://6372755229\"\n"));
+        assert!(with.contains("\n  CurrentCamera = -> Workspace.Camera\n"));
+        assert!(with.contains("\n  RespawnTime = 3\n"));
+    }
+}
+
+/// The M3 exit test: load the Baseplate, run a script that reads and changes a
+/// property and waits on the scheduler. Skipped when the place files are absent,
+/// because they are kept out of git.
+#[test]
+fn run_exit_test_on_the_baseplate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/exit_test.luau");
+    let expected = "\
+size 2048, 16, 2048
+gravity 196.1999969482422
+anchored before true
+set returned
+changed to 0.5
+waited about half a second: true
+marker Workspace.Marker true
+lighting 3 11
+no host access true true true
+done at step time 30
+";
+    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+        let place: PathBuf = root.join("places/01-baseplate").join(file);
+        if !place.exists() {
+            eprintln!("skipped: {} is not present", place.display());
+            continue;
+        }
+        let output = run(&[
+            "run",
+            place.to_str().unwrap(),
+            "--script",
+            script.to_str().unwrap(),
+            "--steps",
+            "60",
+        ]);
+        assert!(output.status.success(), "{file}: {}", stderr(&output));
+        assert_eq!(stdout(&output).replace("\r\n", "\n"), expected, "{file}");
+    }
+}
+
+#[test]
+fn run_fails_when_a_script_errors() {
+    let place = temp_file("run_error.rbxlx", SMALL_PLACE.as_bytes());
+    let script = temp_file("run_error.luau", b"print('before')\nerror('boom')\n");
+    let output = run(&["run", &place, "--script", &script, "--steps", "1"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output).replace("\r\n", "\n"), "before\n");
+    assert!(stderr(&output).contains("boom"), "{}", stderr(&output));
+}

@@ -1,0 +1,25 @@
+//! The Luau binding over the core.
+//!
+//! A [`Runtime`] binds one Luau state to one `DataModel`. Scripts see instances, values
+//! and signals and nothing of the host; waiting goes through the core's scheduler and
+//! time is simulated.
+//!
+//! This crate is client-safe: it must build for WebAssembly and must not use files,
+//! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
+//!
+//! The design is in `.claude/docs/core-design.md`, "The Luau binding".
+
+mod call;
+mod instance;
+mod require;
+mod runtime;
+mod sandbox;
+mod signal;
+mod task;
+mod values;
+
+pub use placewright_core::scheduler::StepReport;
+pub use runtime::{Error, Outcome, OutputLevel, OutputSink, Runtime};
+
+/// The registry name under which the glue's metamethods are kept.
+const META_KEY: &str = "placewright.meta";

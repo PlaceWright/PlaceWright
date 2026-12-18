@@ -35,9 +35,7 @@ M1 and M2 can run in parallel. M7 and M9 can overlap once M6 is done. Everything
 
 ## Before any code
 
-1. **The owner asks for code to start.** The repo rule is no scaffolding until then.
-2. **The owner confirms the build order**, or changes it. This roadmap assumes it as written.
-3. **Start the name checks** (crates.io, GitHub organisation, domains, trademark registers). They cost nothing and do not block private work.
+1. **Start the name checks** (crates.io, GitHub organisation, domains, trademark registers). They cost nothing and do not block private work.
 ## Version 1 milestones
 
 Every milestone is proven on the default Baseplate and leaves something that runs. Each is cut into slices, done in order. A slice is finished when its **Check** passes, and the last slice of a milestone is its exit test. The numbered criteria are the six in [Version 1 is done when](project-overview.md#the-version-1-target-the-default-baseplate).
@@ -64,7 +62,7 @@ Slices 1, 2 and 4 are independent and can be done in any order.
 4. **WebTransport.** A browser connects to a `quinn`-based endpoint that also accepts a native QUIC client. This is the third unproven piece the browser client depends on. **Check:** both clients send a message and get it echoed; certificate handling for local development is written down.
 5. **Write-up.** For each spike: keep the choice, or the fallback and its cost. **Check:** the owner has what is needed to confirm `mlua`, `wgpu` and WebTransport.
 - **Exit test:** each spike either works, or has a written fallback. Spike code is thrown away.
-- **Decides:** whether `mlua`, `wgpu` and WebTransport stay as the choices.
+- **Result:** all four passed and `mlua`, `wgpu`, `quinn` and WebTransport are confirmed. See [spikes.md](spikes.md), including what is [not yet tested](spikes.md#not-yet-tested).
 
 ### M3: Headless core (M)
 
@@ -79,6 +77,7 @@ Slices:
 7. **Script running.** Scripts in the tree start on load; modules load through `require`. **Check:** the exit test below.
 - **Exit test:** a command loads the Baseplate, prints its instance tree, and runs a test script that reads and changes a property and waits on the scheduler. The same core builds for WebAssembly.
 - **Sets up:** the test harness and CI (see [tracks](#tracks-that-run-alongside)).
+- **Result:** the exit test passes on both Baseplate files, and every client-safe crate builds for WebAssembly. The design, its unverified points and its known gaps are in [core-design.md](core-design.md). CI has not yet run on GitHub.
 
 ### M4: Single-player window, Windows (XL)
 
@@ -174,13 +173,13 @@ All six criteria pass from packager output, not from development builds, on a cl
 
 | Track | What | Needed by |
 |---|---|---|
-| **Original assets** | Baseplate texture, spawn decal, sky, the default rig, and walk, jump and idle animations. All original work, none derived from Roblox assets | Textures and sky by M4 slice 1; rig and animations by M4 slice 5 |
+| **Original assets** | Baseplate texture, spawn decal, sky, the default rig, and walk, jump and idle animations. All original work, none derived from Roblox assets | Grid texture and spawn decal by M4 slice 2; sky, sun and moon by M4 slice 3; rig and animations by M4 slice 8. See the [asset brief](asset-brief.md) |
 | **Testing** | Headless tests from M3; the Baseplate as a permanent regression test; a loopback test that runs client and server in one process from M5; a browser test from M7 | Starts at M3 |
 | **Legal and name** | Name checks, choosing the lawyer, the review | See [gates](#gates) |
 | **Clean-room record** | A short note per subsystem of which public sources it was built from | Starts at M3 |
 | **Docs** | The overview kept current; a doc per settled interface | Continuous |
 
-The asset track is the one most likely to be forgotten and to block M4. The rig and its animations need an artist or a decision on who makes them.
+The asset track is the one most likely to be forgotten and to block M4. The owner makes the rig and its animations.
 
 ## Gates
 
@@ -198,14 +197,8 @@ None of these blocks private work on M1 to M9.
 
 | Decision | Currently | Needed before |
 |---|---|---|
-| The build order | Proposed | M1 |
-| Scripts stay Luau, through `mlua` | Proposed | M3 (M2 informs it) |
-| `rbx-dom` for place loading | Proposed | M3 |
-| `wgpu` for rendering | Proposed | M4 (M2 informs it) |
-| Who makes the rig and animations | Open | M4 |
 | The role breakdown and the design rules | Proposed | M5 |
 | `tokio`, `axum`, `sqlx` | Proposed | M5 |
-| QUIC with `quinn`, WebTransport | Proposed | M6 (M2 informs it) |
 | Host and play mode; the project file | Proposed | M8 |
 | Prebuilt runtimes with the pack attached | Proposed | M8 |
 | Spelling of the name; which lawyer | Open | Legal review |
@@ -224,7 +217,7 @@ When a decision is made, update the overview in the same change, as the repo rul
 | Character movement feels wrong | The Baseplate is unpleasant to play even though it passes | A feel pass at the end of M4; Rapier is revisited at rung 3 |
 | Original rig and animations arrive late | M4 cannot finish | Start the asset track at M1 |
 | Scope grows beyond the Baseplate | Version 1 never ships | Anything not on the M1 list waits for the ladder |
-| The name does not clear | Renaming crates, docs and binaries | Run the name checks now; keep the name out of identifiers where cheap |
+| The name does not clear | Renaming crates, docs and binaries: the crates carry the full name | Run the name checks now |
 
 ## After version 1
 
