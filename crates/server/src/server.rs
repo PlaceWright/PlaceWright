@@ -66,6 +66,21 @@ pub struct GameServer {
     limits: MovementLimits,
 }
 
+/// What a client is told when its server stops.
+pub const SHUT_DOWN_REASON: &str =
+    "the game has ended: its server shut down, or the player hosting it left";
+
+impl Drop for GameServer {
+    /// A server that stops tells each client why as it closes the connection.
+    fn drop(&mut self) {
+        for client in &mut self.clients {
+            if !client.connection.is_closed() {
+                client.connection.close(close::SHUT_DOWN, SHUT_DOWN_REASON);
+            }
+        }
+    }
+}
+
 /// A track a client said plays on its character, as this side's `Animator` plays it.
 fn mirror(track: &TrackReport) -> TrackMirror {
     TrackMirror {

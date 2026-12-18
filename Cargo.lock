@@ -2495,6 +2495,7 @@ dependencies = [
  "rustls-webpki",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2565,6 +2566,7 @@ dependencies = [
  "placewright-client",
  "placewright-core",
  "placewright-http",
+ "placewright-identity",
  "placewright-login",
  "placewright-pack",
  "placewright-physics",
@@ -2584,7 +2586,9 @@ dependencies = [
  "placewright-transport",
  "png",
  "pollster",
+ "rustls",
  "serde_json",
+ "windows-sys 0.61.2",
  "winit",
 ]
 

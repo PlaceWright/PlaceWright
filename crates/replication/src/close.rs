@@ -18,3 +18,5 @@ pub const TICKET_USED: u32 = 7;
 /// The client is from another build than the server, or its join could not be read,
 /// which a client of the same build never sends. The reason says what to do.
 pub const BUILD_MISMATCH: u32 = 8;
+/// The game server has stopped: it was shut down, or the player hosting it left.
+pub const SHUT_DOWN: u32 = 9;

@@ -6,7 +6,11 @@
 //! own; the `placewright-server` executable runs one in its main thread. Both hand it
 //! a tree, a [`Listener`](placewright_transport::Listener) and a
 //! [`Door`](server::Door), and from then on it calls only interfaces.
+//!
+//! [`face`] is the coordinator's API on the network, which the server executable's
+//! `run` command serves, and the player too when it takes in friends.
 
+pub mod face;
 pub mod hearing;
 pub mod host;
 pub mod server;

@@ -24,7 +24,7 @@ use crate::roles::{self, Roles};
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A floor, a spawn location on it, and the players.
-const PLACE: &str = r#"<roblox version="4">
+pub(super) const PLACE: &str = r#"<roblox version="4">
   <Item class="Workspace" referent="RBX0">
     <Properties><string name="Name">Workspace</string></Properties>
     <Item class="Part" referent="RBX1">

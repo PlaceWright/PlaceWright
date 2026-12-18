@@ -38,3 +38,19 @@ The mechanism and its alternative:
 | The game key as a private authority that signs a certificate for each coordinator | The game key could stay off the coordinator's machine; one key for many coordinators | The coordinator must know the names clients use, so a certificate needs every host name and address; it adds a chain check to what the client trusts |
 
 **Proposed:** pinning the game key itself, ECDSA P-256, the file names, and the hex of the `SubjectPublicKeyInfo` as the public half's form.
+
+## Join codes
+
+A player [taking in friends](roles.md#taking-in-friends) on the local network serves the API with a key of its own, and shows a join code a friend types or pastes into `--join`:
+
+```text
+192.168.1.20:51234/k3vq-9xme-2hdp-7wta
+```
+
+The address and port of the host's coordinator, a `/`, and the key's fingerprint: the first 80 bits of the SHA-256 of its `SubjectPublicKeyInfo`, as 16 digits of Crockford's base 32 in four groups. `placewright_http::JoinCode` reads and writes it; reading takes either case, with or without hyphens, and `i`, `l` and `o` as `1`, `1` and `0`.
+
+A client given a code trusts the coordinator only if its certificate holds a key with that fingerprint, and checks the handshake's signature with that key, as for a game key (`KeyPin::Fingerprint`). Another key is refused in the same words. Making a key that matches a given fingerprint takes about 2^80 tries, which is out of reach; 80 bits keeps the code short enough to read out. The host's own client pins the whole key. Guests then log in with their guest keys, and the [build id](tickets-and-build-id.md#the-build-id) is checked as for any coordinator.
+
+A friend's client has no game key of the game's own here: a hosted game's key is the host's, made by the host's copy of the game, so a code is all a friend needs. A code from a copy of another game, of the same build, is not told apart: the friend plays the host's place with their own client content.
+
+**Proposed:** the code's form, 80 bits, Crockford's base 32, and a code as the only way a friend learns the key.
