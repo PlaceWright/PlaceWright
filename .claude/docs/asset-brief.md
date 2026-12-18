@@ -180,7 +180,7 @@ The rig is `assets/rigs/default.rig`: a blocky figure of fifteen parts, written 
 | Shapes | The head is a rounded head: an upright cylinder with its rims rounded off. Every other part is a block with bevelled edges. Neighbouring parts overlap, as the measured ones do |
 | Material | Smooth plastic |
 | Colours | Light skin on the head, forearms and hands; a teal shirt on the chest and upper arms; dark slate trousers on the hips and legs; dark brown shoes. Our own choice |
-| Drawn on | A face on the front of the head; a pale band round the chest and sleeves, a neckline and cuffs; a belt with a buckle; a pale sole round each shoe. The images are listed in [core-design.md](core-design.md#the-default-characters-images) |
+| Drawn on | A face on the front of the head; a pale band round the chest and sleeves, a neckline and cuffs; a belt with a buckle; a pale sole round each shoe. The images are listed in [design/rendering.md](design/rendering.md#the-default-characters-images) |
 | Hair | None yet |
 
 | Part | Size | Centre | Its joint turns at |
@@ -229,7 +229,7 @@ The image format is a recommendation: nothing loads an image file yet. The rig a
 | Animations | Our own text format, `.anim`: keyframes of joint turns in degrees and moves in studs, one file per animation | The same reasons; clips stay separate so one can be replaced alone |
 | Source files | A hand-written text asset is its own source; a generated one has its generator in `assets/source/`, beside the provenance note | Needed for changes and as provenance |
 
-The two text formats are described in [core-design.md](core-design.md#the-rig-and-animation). In the rig file each part is named exactly as in the hierarchy table (`LeftUpperArm`, not `LeftUpperArm_Geo`), and each joint names its parent and child part. A developer's own character does not use these formats: it comes in the place file as a `StarterCharacter`. When rigs become meshes, glTF 2.0 is the format to look at first: open, documented, with named nodes and mature Rust readers.
+The two text formats are described in [design/rig-and-animation.md](design/rig-and-animation.md). In the rig file each part is named exactly as in the hierarchy table (`LeftUpperArm`, not `LeftUpperArm_Geo`), and each joint names its parent and child part. A developer's own character does not use these formats: it comes in the place file as a `StarterCharacter`. When rigs become meshes, glTF 2.0 is the format to look at first: open, documented, with named nodes and mature Rust readers.
 
 ## Checklist
 
@@ -265,7 +265,7 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states. The names are in one place, the rig file, so a change is cheap.
 10. **Proposed: the default rig's joints are `Motor6D`,** not the AnimationConstraint joints new Roblox places use. See [parts and joints](#parts-and-joints).
 11. **Is the rig's look good enough for version 1?** Its colours, face, clothes and the four animations are a first pass, judged from still pictures only. It has no hair yet.
-12. **A `SpecialMesh` of type `Torso` bevels a part.** The default rig's parts are bevelled that way, and its head rounded by one of type `Head`. Roblox's documentation names both types and describes neither; see [core-design.md](core-design.md#the-scene).
+12. **A `SpecialMesh` of type `Torso` bevels a part.** The default rig's parts are bevelled that way, and its head rounded by one of type `Head`. Roblox's documentation names both types and describes neither; see [design/rendering.md](design/rendering.md#the-scene).
 
 [decal]: https://create.roblox.com/docs/reference/engine/classes/Decal
 [texture]: https://create.roblox.com/docs/reference/engine/classes/Texture

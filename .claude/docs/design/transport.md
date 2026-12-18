@@ -1,0 +1,49 @@
+# The transport
+
+Part of the [headless core design](../core-design.md): the transport interface, the frame, the loopback and the checks every transport passes. QUIC and WebTransport are in [quic-and-webtransport.md](quic-and-webtransport.md).
+
+`placewright-transport` carries messages between a client and a game server. It knows nothing of the core.
+
+## The interface
+
+Every call returns at once: a send queues bytes, and the frame loop drains what has arrived. Nothing assumes threads, files, sockets or an async runtime, so QUIC (`quinn`), WebTransport (`wtransport`) and the browser's own WebTransport can sit behind it.
+
+| Trait | Methods |
+|---|---|
+| `Connection` | `send(channel, &[u8])`, `recv(channel) -> Option<Vec<u8>>`, `state()`, `close(code, reason)`, `max_datagram_size()`, `remote_address()`, `is_closed()` |
+| `Listener` | `address()`, `accept() -> Option<Box<dyn Connection>>` |
+| `Connector` | `connect(address) -> Result<Box<dyn Connection>, ConnectError>` |
+| `MessageConnection` | `send_message(channel, &M)`, `recv_message::<M>(channel) -> Option<Result<M, FrameError>>`; implemented for every `Connection` |
+
+- **Channels:** `Reliable` delivers every message once and in order (a stream). `Unreliable` may lose or reorder and takes at most `max_datagram_size()` bytes (datagrams).
+- **State:** `Connecting`, `Open`, or `Closed` with which side closed, a code (0 is normal) and a reason, as QUIC and WebTransport both carry. Once closed, sends fail; messages that arrived before the close can still be received. Dropping a connection closes it.
+- **Addresses** are strings the transport parses. A game server's is the `QuicAddress` in `placewright_transport::address`, which native clients and browsers both read; see [certificates and addresses](quic-and-webtransport.md#certificates-and-addresses).
+- **Errors:** a connect fails at once only for an address that does not parse (`InvalidAddress`) or, on the loopback, a name nobody listens at (`Refused`); a network transport finds out later and closes the connection. A listen fails with `InvalidAddress`, `AddressInUse` or `Failed` with why.
+- **Close codes of the transport's own**, in `placewright_transport::close`, sit at the top of the `u32` range so they never meet an application's codes, which count up from 1: `UNREACHABLE` (nothing answered the connect in time, or it was refused), `HANDSHAKE_FAILED` (a certificate that does not match, or another protocol), `TIMED_OUT` (the other end stopped answering) and `PROTOCOL` (the other end broke the transport's rules). A close the transport makes itself counts as this end's (`Side::Local`), except one the other end's transport made.
+- The traits do not require `Send`, because the browser's objects cannot cross threads; the loopback is `Send`.
+
+## The frame
+
+Every message crosses as one frame. A connection carries one message type, usually an enum, whose `Message` impl gives each variant a kind byte and writes and reads its payload through `Writer` and `Reader` (little-endian numbers; a string or byte run is a `u32` length, then the bytes).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Protocol version, 1 |
+| 1 | 1 | Message kind |
+| 2 | 4 | Payload length `n`, `u32` little-endian, at most 16 MiB |
+| 6 | `n` | Payload |
+| 6 + `n` | 4 | CRC-32 (IEEE) of every byte before it, little-endian |
+
+The receiver checks, in order: the length (`Truncated`, `TrailingBytes`, `TooLarge`), the checksum (`Checksum`), the version (`Version`), then the kind and payload (`UnknownKind`, `Payload`, including bytes left over). Each is a `FrameError`; the frame is dropped and the connection carries on. `frame_len` reads a header's length, for cutting frames out of a stream.
+
+The first messages are `Control`: `Hello { build_id }`, `Ping { sequence }`, `Pong { sequence }`, kinds 1 to 3. A game connection does not send `Hello`: its [build id](tickets-and-build-id.md#the-build-id) goes in its `Join`.
+
+## The loopback
+
+`LoopbackNetwork` is one in-process network of named listeners: `listen(name)`, `connector()`, `connect(name)`. Every message crosses as a copy of its encoded bytes, so the two ends share no Rust value and a replication bug shows in single player. A connection opens at once, loses nothing and keeps order on both channels, and refuses a datagram over 1200 bytes. Dropping a listener frees its name and closes the connections it has not accepted.
+
+## The checks every transport passes
+
+`placewright_transport::conformance` holds them; `transport_conformance!(fresh pair)` makes a test of each, where a `Pair` is a listener and both open ends of one connection it accepted. The transport crate runs them on the loopback; a crate with another transport turns on the `conformance` feature for its tests and runs them too. They wait for a message by polling with a short sleep, which only a test may do.
+
+Every transport: carries messages both ways on both channels as the exact bytes sent; keeps the channels apart; hands over a damaged or truncated frame for the frame layer to reject, and carries on; keeps the order of 1000 reliable messages; carries a 4 MiB reliable message whole and refuses one over the frame's limit; delivers a datagram of exactly `max_datagram_size()` bytes and refuses one byte more with `TooLarge`, where that size is at most the loopback's 1200; delivers everything sent before a close, then the close's code and reason, at the other end, after which sends fail; and closes the other end with code 0 when one end is dropped.

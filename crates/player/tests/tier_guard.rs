@@ -17,7 +17,7 @@
 //! space in them are prose and are not scanned. A string literal with no space is read
 //! as a name, since flags, features, `cfg` values and environment variables are names,
 //! and is scanned. Test code is not scanned: `tests/`, and whatever `#[cfg(test)]`
-//! leaves out of a build. What it cannot see is listed in `core-design.md`, under
+//! leaves out of a build. What it cannot see is listed in `.claude/docs/design/tier-guard.md`, under
 //! "The tier check guard".
 
 use std::fs;

@@ -1,6 +1,6 @@
 # Hosting a server on another machine
 
-How to run `placewright-server run` on a Linux machine and join it from players on other machines. The commands are those of [the `run` command](core-design.md#the-run-command) and [the player](core-design.md#the-player); this page is how they fit together across a network.
+How to run `placewright-server run` on a Linux machine and join it from players on other machines. The commands are those of [the `run` command](design/server-executable.md#the-run-command) and [the player](design/rendering.md#the-player); this page is how they fit together across a network.
 
 ## Building on Linux
 

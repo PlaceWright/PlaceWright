@@ -1,0 +1,46 @@
+# The server executable and `run`
+
+Part of the [headless core design](../core-design.md): the headless `placewright-server` and its `run` command.
+
+## The server executable
+
+`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](../project-overview.md#output-modes) list them; `place` and `run` are built.
+
+`placewright-server place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
+
+- `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches; an IP address and a port, such as `127.0.0.1:0` for a port the system chooses, is a `QuicListener` with a [certificate made now](quic-and-webtransport.md#certificates-and-addresses), and the address clients are given is `quic://` with its hash. `--host` names the host clients reach it by, for a server bound to every interface (`address_for`).
+- `--ticket-key` is the coordinator's public key for tickets, as 64 hex digits. With none the server checks against a key it makes and throws the private half of away, so it admits nobody.
+- `--game-id`, `--place-id` and `--server-id` are the ids the coordinator gave the server, 0 by default. A ticket for others is refused.
+- `--save` is the folder of the game's SQLite file; by default the player's, `PlaceWright/<place file name>` in the user's application data.
+- A server's word for the coordinator, `ServerNotice`, is written to standard error when it was started by hand.
+- It runs until it is asked to stop, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
+- **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, and dropping the server closes its data store, which carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
+- **Launched.** With `--launched` it is a launcher's child and speaks the [control lines](#the-launchers-control-lines): it writes where it listens and each `ServerNotice` on standard output, sends what scripts print to standard error instead, and stops too when its standard input ends, so a launcher that dies takes its servers with it.
+
+**Proposed:** the flags, and that `place` takes a place file until the server pack names places by id.
+
+## The `run` command
+
+`placewright-server run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
+
+- An `InProcessCoordinator` that knows the one place, with room for `--max-players` (50 by default) and `WhenEmpty::Keep` with `--keep-empty-servers`, signing tickets with a `TicketSigner` made at startup, wrapped in `Hearing` so it hears its servers' notices.
+- A `GuestIdentity` beside it, its records a `SqliteUserRecords` in the save folder, `users.sqlite`.
+- An `InProcessLauncher` whose `RunningServer` is a `child::ChildServer`: this same executable started as `place <place> --launched --listen <server-bind>:<port> --ticket-key <hex> --game-id --place-id --server-id --save <folder>`, with `--host` from `--server-host` and the `--server-script` files. It reads the server's standard output on a thread of its own and waits up to 60 seconds for its address; the server's standard error is the coordinator's. `exited` is the child's exit status: success is `Ok`, anything else, a kill among them, `Err`, which the launcher reports as `Exit::Failed`. Dropping it asks the server to stop and waits up to 10 seconds, then kills it.
+- The port is 0, for one the system chooses, unless `--server-ports` gives a range, which is how the machine's firewall can be opened for the game servers. Then `ports::PortPool`, plain data, holds which ports of the range are given to a live server and which were found held by another program. `ports::start_on_a_port` gives a new server the lowest free port: it first binds a UDP socket there and closes it (`probe`); a port that is in use or refused is set aside and the next tried, as is one a child reports `taken`. A port set aside is tried after every other for 60 seconds, and still tried when it is all that is left. The server is held as an `OnPort`, whose `Lease` gives the port back when the launcher drops it, once it has been seen to exit; a closed UDP port binds again at once, on Windows and Linux alike. With no free port, or every free port held by another program, `start` is `LaunchError::Full`, which the player is shown as `the game is full for now: try again in a moment`; nothing else changes, and the next join after a server exits is answered. Without the flag, the default for development, nothing is pooled.
+- The [API](http-api.md), served by `face::Face` on a thread of its own with a current-thread `tokio` runtime, and with `--web-root` the browser client's files beside it.
+
+The main thread holds the coordinator and the identity role. Each request reaches it as an `Asked` on a channel, with a `tokio` oneshot for the answer: a client's frame goes to `placewright_login::wire::serve`, which may wait on the user records' file, here and not on the runtime. Between requests it polls the coordinator every 20 milliseconds, which takes in the servers' notices and has the launcher look at its children. A join that starts a server holds the requests behind it until the server says where it listens.
+
+It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`, `game server <id> is now at <address>`, `user <id> given a ticket to game server <id>` and `user <id> left game server <id>`. [Hosting](../hosting.md) is how to run it for players on other machines. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](http-api.md#the-game-key).
+
+**Stopping.** Ctrl+C or a line `stop` on standard input stops it: the API stops taking requests and lets those under way finish, then each server is asked to stop and waited for, and each finishes its queued store writes as it stops. Its children are started in a process group of their own, so a Ctrl+C at the console reaches the coordinator alone, which stops them in order.
+
+**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start and 10-second stop limits; `--server-ports` written `<first>-<last>` or `N`, the lowest free port first, a port held elsewhere set aside for 60 seconds, and the words of a full game.
+
+### The launcher's control lines
+
+A launcher and a server it started speak over the child's standard input and output, one line each. The child writes `address <address>` when it listens and again whenever that changes, with each new certificate, or `taken <address>` and exits when another program holds the address it was told to listen on; and `left <game> <server> <user>` for each `ServerNotice::Left`; nothing else goes on its standard output. The launcher waits for the first `address` and takes each later one as where the server is now. The launcher writes `stop`, and the child also stops when its input ends. A line the launcher does not know is warned of and skipped.
+
+The pipes belong to the two processes, so nothing else can speak on them and no key is needed. An HTTP call back to the coordinator would have needed a secret for each child and a port open to the machine, and would not end the children of a launcher that dies. Across machines (M10) an agent will need a channel to its coordinator of its own; that is not built.
+
+**Proposed:** the lines, and pipes over a call back to the coordinator.

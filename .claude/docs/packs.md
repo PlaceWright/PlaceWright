@@ -80,8 +80,8 @@ Little-endian, offsets from the bundle's first byte. A reader fetches the last 3
 |---|---|---|---|
 | `image` | A PNG | Yes | No |
 | `sound` | A sound | Yes | No |
-| `rig` | A rig in the [rig format](core-design.md#the-rig-format) | Yes | Yes |
-| `animation` | A clip in the [clip format](core-design.md#the-clip-format) | Yes | Yes |
+| `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
+| `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
 | `client-script` | A client script's source | Yes | Yes |
 | `server-script` | A server script's source | No | Yes |
 | `place` | A place as the server holds it | No | Yes |
@@ -89,7 +89,7 @@ Little-endian, offsets from the bundle's first byte. A reader fetches the last 3
 
 The index's `sides` line says which sides a pack is for: both for single player, one for each of a hosted game's packs. `Index::subset(side)` gives a side's index, `Pack::subset(side)` its pieces too, and `Index::misplaced()` lists every asset of a kind none of the pack's sides carries: empty for a pack that is right. That is the check M8 slice 4 runs. A loader told its side refuses a pack that is not for it.
 
-A `place-view` is the [`ToClient::Changes`](core-design.md#the-messages) frames a game server sends a client that joins, one after another, written by `placewright_replication::snapshot::write` and applied to an empty tree by `snapshot::apply`. It holds what a client is told and nothing else, so no server script's source. It lets a client show a place before any server has told it anything, which the browser's static Baseplate needs.
+A `place-view` is the [`ToClient::Changes`](design/client-and-server.md#the-messages) frames a game server sends a client that joins, one after another, written by `placewright_replication::snapshot::write` and applied to an empty tree by `snapshot::apply`. It holds what a client is told and nothing else, so no server script's source. It lets a client show a place before any server has told it anything, which the browser's static Baseplate needs.
 
 ## The loader
 
@@ -161,7 +161,7 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 
 What stays compiled in, and why:
 
-- **The default scripts**: both sides carry their own copy by [decision](core-design.md#the-default-scripts), and the replicator recognises them by their exact source.
+- **The default scripts**: both sides carry their own copy by [decision](design/client-scripts.md#the-default-scripts), and the replicator recognises them by their exact source.
 - **The rig and clips in the rig crate**: the game server builds characters and plays clips from them until it reads a server pack (M8), and the client keeps them as a fallback.
 - **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression; once the packager attaches a pack to the exe (M8), the player can stop linking it.
 - **The pointer images**: the window system needs them before anything is loaded, and they are the engine's own interface, not a game's content.

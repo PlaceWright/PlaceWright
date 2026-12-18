@@ -1,5 +1,5 @@
 //! What a host tells the runtime about the keyboard, the mouse and its window, and
-//! what it reads back. See `.claude/docs/core-design.md`, "Input and the camera".
+//! what it reads back. See `.claude/docs/design/input-and-camera.md`.
 //!
 //! These are plain values with no window types in them: a native window and a browser
 //! canvas both translate their own events into [`InputEvent`]s.

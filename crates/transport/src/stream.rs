@@ -8,7 +8,7 @@
 //!   the stream: [`CLOSE_MARK`] in place of a length, the code as a `u32`, the reason's
 //!   length as a `u32` and the reason in UTF-8, at most [`MAX_REASON`] bytes. A server
 //!   cannot hand a browser a code and a reason any other way (see
-//!   `.claude/docs/core-design.md`, "WebTransport").
+//!   `.claude/docs/design/quic-and-webtransport.md`, "WebTransport").
 //!
 //! [`StreamDecoder`] cuts messages out of whatever pieces the stream arrives in, so a
 //! native end and a browser read it with the same code.

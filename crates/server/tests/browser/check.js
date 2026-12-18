@@ -5,8 +5,9 @@
 // console as `CHECK <what>`, and the last line is `CHECK-DONE <json>`, which
 // crates/server/tests/browser.rs reads from headless Chrome's log.
 //
-// What crosses is laid out in .claude/docs/core-design.md: the frame, the login wire,
-// the replication messages, and the stream and close record of the transport.
+// What crosses is laid out in .claude/docs/design/: the frame (transport.md), the login
+// wire (identity.md), the replication messages (client-and-server.md), and the stream
+// and close record of the transport (quic-and-webtransport.md).
 
 const params = new URLSearchParams(location.search);
 const BUILD = params.get("build");

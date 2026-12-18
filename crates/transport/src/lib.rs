@@ -8,7 +8,7 @@
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
 //!
-//! The design is in `.claude/docs/core-design.md`, section "The transport".
+//! The design is in `.claude/docs/design/transport.md`.
 
 pub mod address;
 pub mod close;

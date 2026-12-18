@@ -21,6 +21,15 @@ fi
 # Luau's wasm compiler flags must not reach the native build.
 wasm() { LUAU_CXXFLAGS="${WASM_LUAU_CXXFLAGS:-}" "$@"; }
 
+# Every relative link in the Markdown docs leads to a file and a heading. Needs
+# Python 3, and is skipped without it.
+PYTHON=$(command -v python3 || command -v python || true)
+if [[ -n "$PYTHON" ]] && "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null; then
+    "$PYTHON" scripts/check-links.py
+else
+    echo "check: Python 3 missing, skipping the link check" >&2
+fi
+
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warnings

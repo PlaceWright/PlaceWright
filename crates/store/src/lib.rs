@@ -11,7 +11,7 @@
 //! next `poll` to hand out. The store itself never touches `tokio`, so it may be
 //! used from inside a runtime as well as outside one.
 //!
-//! The design is in `.claude/docs/core-design.md`, "The roles".
+//! The design is in `.claude/docs/design/data-store.md`.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! The task scheduler. See `.claude/docs/core-design.md`, "The task scheduler".
+//! The task scheduler. See `.claude/docs/design/scheduler-and-luau.md`, "The task scheduler".
 //!
 //! [`Scheduler<T>`] orders work; it does not know what a task is and never runs one.
 //! `T` is an opaque task handle owned by the host (the script crate uses Luau

@@ -7,7 +7,7 @@
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
 //!
-//! The design is in `.claude/docs/core-design.md`, "The Luau binding".
+//! The design is in `.claude/docs/design/scheduler-and-luau.md`, "The Luau binding".
 
 mod animation;
 mod call;

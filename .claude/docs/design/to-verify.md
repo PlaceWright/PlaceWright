@@ -1,0 +1,98 @@
+# To verify
+
+Part of the [headless core design](../core-design.md): behaviour still to check against Studio or public documentation, across every topic.
+
+1. What `SignalBehavior.Default` means today. The design treats it as Deferred. A script cannot read the property, so this needs public documentation or a play-test.
+2. Whether "Attempt to set `X` as its own parent" shows the full name or the name alone. The design shows the full name; the measurement used an instance with no parent, where the two are the same.
+3. `Stepped` receiving the time and the step length. Public documentation says so; it could not be measured in edit mode.
+4. What happens to the task that would be the 81st in a chain of deferred tasks. The design keeps it for the next resumption point.
+5. The re-entrancy error for a signal: whether the class named is the instance's or the one that declares the signal, what a signal from `GetPropertyChangedSignal` is called (the design writes `TransparencyChanged`), and whether the script is named in full or by its `Name`.
+6. Whether a thread that waits on a signal (`Wait`, `WaitForChild`) is still resumed by an event dropped at the re-entrancy limit. The design resumes it.
+7. What a number property does with a value that is not a number, a string, a boolean or nil, such as a table. The design raises the wrong-type error.
+8. Whether an instance property other than `Parent` raises the `invalid argument #3` error for a wrong value. The design raises the wrong-type error.
+9. What an enum property does with an item of another enum, and with a number that is not whole. The design raises for both.
+10. How a float shows in `tostring` of a `Vector3` and the other value types when it is not exact, such as 0.1. The design prints the shortest text that reads back as the same 32-bit float.
+11. The error for a missing argument of `Connect`, and for an argument of the wrong type to a method.
+12. Whether a thread shares the script timeout of the thread that started or resumed it.
+13. Physics against Studio: how far a dropped part bounces and how soon it rests, whether an anchored part below `FallenPartsDestroyHeight` is left alone (the design leaves it), and whether the height is compared with a part's centre.
+14. The capsule's surface and bounce, and the 0.28 m stud as the physics length unit. All three are choices, not measurements.
+15. Which way up an image lies on each face, and whether a face mirrors it. The design is in [the frame](rendering.md#the-frame); public documentation does not say.
+16. Where the first tile of a `Texture` starts and which way `OffsetStudsU` and `OffsetStudsV` move it. The design starts at the face's top left corner and moves the tiles left and up. The Baseplate cannot tell: its face is a whole number of tiles from any corner or from the middle.
+17. How a tint and a transparency blend a `Decal` over its part. The design multiplies the image's colour by `Color3` and its alpha by one less `Transparency`, and mixes it with the part's colour as sRGB numbers. The mixing is fitted to the Baseplate's ground alone.
+18. Whether a `Decal` still shows on a part whose `Transparency` is 1. The design shows it.
+19. Whether a key held when the window loses focus gets an `InputEnded`, in what order, and with which `UserInputState`. Public documentation says only that input events do not fire without focus. The design ends each with `End`, before `WindowFocusReleased`.
+20. Whether one `InputObject` is reused for every press of a key. Public documentation says an object is made when an input begins and lasts until it ends. The design keeps one for each key, button, the movement and the wheel.
+21. `GetMouseDelta()` while the mouse is free. Its own documentation says zero; the documentation of `MouseBehavior` says it is the same locked or free. The design gives zero.
+22. The order of `PreRender`, `RenderStepped` and the functions bound to the render step, and whether deferred signals are flushed between input events. The design runs the bound functions, then `PreRender`, then `RenderStepped`, and has a resumption point after each event.
+23. What binding a name twice with `BindToRenderStep` does. Studio raises nothing; the design replaces the first function.
+24. `JumpRequest`. Public documentation says it fires several times for one request and not at all without a character. The design fires it once for each press of Space.
+25. The `Position` of a keyboard `InputObject`, and the `Delta` of a mouse button's. The design gives zero for both.
+26. How far `CFrame.lookAt` may be from straight up or down before the X axis is taken as up, and what it does when `up` is given and runs along the look. The design switches only when the two are parallel, for any `up`.
+27. The text of an error for a wrong argument to a value method such as `CFrame:Lerp`. Studio writes `Unable to cast double to CoordinateFrame`; the design writes `invalid argument #2 to 'Lerp' (CFrame expected, got number)`.
+28. Whether `Humanoid:Move` with `relativeToCamera` follows the camera as it turns afterwards. The design turns the direction once, when the call is made; the control script calls it every frame.
+29. The order of `Jumping`, `FreeFalling` and `StateChanged` for one change, whether `Jumping(false)` fires at all, and how long `Jumping` lasts. The design fires the signal of the state left, `StateChanged`, then the signal of the state entered, and leaves `Jumping` after one step.
+30. When `Running` fires and with which speed. The design tells the measured speed over the ground when it changes by more than 0.1.
+31. Whether `MoveDirection`, `FloorMaterial` and `Jump` fire `Changed` when the engine changes them. The design fires them.
+32. What `Humanoid.Jump` set in the air does, and how soon it reads false again. The design drops it in the next step.
+33. `ChangeState(Jumping)` in the air, and `ChangeState` to a state such as `Physics` or `Seated`. The design jumps for the first and only holds the others until the next step.
+34. The states a new character passes through. The design goes from `None` to `Freefall` or `Running` in its first step.
+35. The state of a character sliding down a floor steeper than `MaxSlopeAngle`. The design says `Freefall`.
+36. Whether a `Move` direction shorter than 1 walks slower, and whether its vertical part is ignored. The design does both.
+37. The character's acceleration, its control in the air, how fast it turns and how it settles at its standing height. All are choices; see [movement](character.md#movement).
+38. What collides for a character. Roblox collides its parts; the design has one capsule of radius 1 and height 3 about the root part.
+39. `CanCollide` and `Transparency` of the root part of a character. The design leaves `CanCollide` at its default and sets `Transparency` to 1.
+40. What a track that does not loop does at its end. The design holds its last pose, stops it and fades it out over 0.1 seconds.
+41. Whether a stopped track goes on through its clip while it fades out, and whether `DidLoop` fires then. The design moves it on and does not fire.
+42. How tracks of different priorities mix when the higher one's weight is under one, and what weights that add up to more than one do. The design is in [playback](rig-and-animation.md#playback).
+43. What `Play` does to a track that is already playing. The design keeps its time and only fades its weight and sets its speed.
+44. `LoadAnimation` for an `AnimationId` that names nothing loadable. The design warns and gives an empty track.
+45. Which properties of an `AnimationTrack` fire `Changed`. The design writes `TimePosition` quietly and announces the others.
+46. Where a deferred listener of `Stepped` runs. Roblox's documentation has a script write `Motor6D.Transform` in `Stepped` to pose a joint over an animation, which needs the listener to run before the parts are placed. The design runs deferred listeners at the end of the step, after the simulation and the placing.
+47. Which part is the root of an assembly. Roblox chooses by rules of its own; the design takes the part that joints hang from and no joint holds.
+48. `CanCollide` and `Massless` on the parts of a default character. The design sets `CanCollide` false on all and `Massless` true on all but the root.
+49. Every lighting constant and the tone curve. They are fitted to Studio's picture of the Baseplate at three times of day with its own `Lighting` values, so how the picture follows `Brightness`, `ExposureCompensation`, `EnvironmentDiffuseScale`, `EnvironmentSpecularScale` and `ShadowSoftness` at other values is a guess. The two environment scales are not used.
+50. How `Ambient` and `OutdoorAmbient` combine. The Baseplate has them equal; the design takes the larger everywhere, indoors or out.
+51. How `ColorShift_Top` tints the light. The design multiplies the light by one plus it. `ColorShift_Bottom` is not used.
+52. How the light and the sky change as the sun rises and sets, and how strong moonlight and its shadows are. The design is fitted at 06:30 and midnight only.
+53. How `Atmosphere` thins the view. The design is a plain exponential in `Density`, fitted to the Baseplate's ground towards the horizon.
+54. Which way round the six `Sky` images lie. The design is in [light, shadow and sky](rendering.md#light-shadow-and-sky); the Baseplate's sky is the same all the way round and cannot tell.
+55. How the sun and moon images are blended with the sky. The design adds them, so black adds nothing.
+56. When `CharacterAdded` fires. Public documentation says both that it fires before the character is parented to `Workspace` and, for `LoadCharacterAsync`, that `Character` is set, `CharacterAdded` fires and then `Changed` fires. The design parents the character, sets `Character`, which queues `Changed`, and then fires `CharacterAdded`.
+57. When `CharacterAppearanceLoaded` fires for a character with nothing to load. The design fires it right after `CharacterAdded`.
+58. Where a character stands on a `SpawnLocation`. Public documentation says players spawn above it, at different points on its top. The design puts the root part where it stands, over the middle.
+59. Where a character spawns in a place with no usable `SpawnLocation`. The design uses the origin.
+60. Whether `Player.RespawnLocation` must be enabled, and what a neutral player does with a team's spawn. The design does not ask `Enabled` of it, and opens a team's spawn only to a player of that team.
+61. Whether `StarterPlayer`'s walk and jump settings apply over a `StarterHumanoid` or a `StarterCharacter`. The design leaves both as the place made them.
+62. Whether `LoadCharacter` empties a `PlayerGui` whose contents ask to be kept (`ResetOnSpawn` false). The design empties it.
+63. When `Died` and `HealthChanged` fire after a script sets `Health`. The design looks once a step, after the simulation, so they fire in the step that follows the change; a `Health` set and set back within one step is not noticed.
+64. The order of `HealthChanged`, `Died` and `StateChanged` at a death. The design fires `HealthChanged`, then `Died`, and `StateChanged` in the next step.
+65. What `Health` and the `Humanoid` do when a character falls below `FallenPartsDestroyHeight`, and whether its parts go one at a time. The design destroys every part in one step, sets `Health` to 0 and fires `Died`.
+66. What the parts of a dead character do. Public documentation says body parts collide in the `Dead` state as the avatar settings decide. The design makes every part but the root collide and tips each a little.
+67. Whether a character that a script destroys, or whose `Humanoid` is removed, is respawned. The design respawns only after the `Humanoid` has died.
+68. Whether `RespawnTime` is read at the death or when it is up. The design reads it at the death.
+69. What `Humanoid:TakeDamage` does to a dead `Humanoid`, and its errors for a wrong argument. The design does nothing to the dead.
+70. Where a `Script` whose `RunContext` is Client runs. Public documentation lets it run in more places than a `LocalScript`, such as `Workspace` and `ReplicatedStorage`. The design runs it only where a `LocalScript` runs.
+71. Whether a client script is stopped when it is destroyed, disabled or moved out of its container, and whether enabling one starts it. The design starts a script once and never stops it.
+72. When the scripts of `StarterCharacterScripts` reach a character. The design copies them when `CharacterAdded` is delivered, with the character already in `Workspace`, ahead of every listener that connected after the player joined.
+73. What `StarterPlayer.CreateDefaultPlayerModule` false does. The design leaves out the default control and camera scripts.
+74. Whether a place's `PlayerModule` or `Animate` replaces the default by its name alone. The design asks only the name, whatever the class.
+75. Which `StarterPlayer` properties a `Player` takes on joining. The design copies the seven in [the starter containers](client-scripts.md#the-starter-containers).
+76. The default keys other than W, A, S, D and Space: the up and down arrows walking, the left and right arrows turning the camera, I and O zooming, Shift for mouse lock. They are as public help pages describe the default controls, and were not measured.
+77. Every number of the default camera, and whether it follows its subject rigidly. The design trails a moving subject a little; see [the camera script](client-scripts.md#the-camera-script).
+78. Whether the camera turns back behind a respawned character. The design keeps its direction.
+79. The `CameraType` of the camera a player gets. The place file's camera says `Fixed`; the design's camera script sets `Custom` once when it starts.
+80. Who turns the character with the camera in first person and under mouse lock. The design's camera script does, through `AutoRotate` and the root part's `CFrame`.
+81. How much of a first-person character is hidden, and from what distance a near camera hides it. The design hides every part, in first person and under 1.5 studs.
+82. How the camera keeps clear of what is behind it. The design casts one ray and stands 0.7 studs off the surface it hits.
+83. What `Workspace:Raycast` gives for a ray that starts inside a part, and its errors for wrong arguments. The design reports the part at distance 0.
+84. Where a material's pattern starts on a part, and whether it turns with the part's faces as ours does. The design measures it from the block's centre along the block's own axes.
+85. How each material looks in other light and from other distances. The tints and patterns were fitted to one mid grey block of each, 4 studs a side, at 14:30 from about 10 studs; a coloured part, night and a far view were not compared.
+86. The corner studs are counted from on the faces other than the top and the front, and which squares of a `Universal` face are bosses. The design counts from the bottom left seen from outside, and puts a hollow in the first square.
+87. Whether a `ForceField` or a `Glass` part casts a shadow, and what `Transparency` does to a `ForceField`. In the design a force field casts none, glass casts one only when its `Transparency` is 0, and `Transparency` fades a force field further.
+88. The curves of animation easing. The design takes `TweenService`'s cubic, elastic (a period of 0.3) and bounce curves, with a pose's `In` as their out and its `Out` as their in, for `Cubic` and `CubicV2` alike, although the reference calls `Cubic` reversed between the editor and play. A `Constant` pose holds whatever its direction, where the reference says the direction picks the keyframe it snaps to. Every pose in the default animations is `Linear`, so none of this could be checked against them.
+89. What a `Pose.Weight` between 0 and 1 does. The design treats any weight above 0 as a full key; Studio saves only 0 and 1 in the default animations.
+90. Whether `KeyframeReached` fires for a named keyframe at time 0 when a track starts. The design fires it only when a track wraps round to it.
+91. Whether an animation authored for one `HipHeight` is changed on a character of another, as `KeyframeSequence.AuthoredHipHeight` suggests. The design plays it as it is.
+92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
+93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
+94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.

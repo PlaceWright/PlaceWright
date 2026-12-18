@@ -13,7 +13,7 @@
 //! - [`HttpsCoordinator`] is a client's [`CoordinatorLink`](placewright_roles::CoordinatorLink)
 //!   over the API, asking on a thread of its own so that no frame waits.
 //!
-//! The design is in `.claude/docs/core-design.md`, section "The coordinator's API".
+//! The design is in `.claude/docs/design/http-api.md`.
 
 pub mod api;
 mod client;
