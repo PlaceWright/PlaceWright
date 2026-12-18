@@ -36,6 +36,12 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 - Commit as work is finished and checked. Never push unless the owner explicitly asks in the conversation.
 - The repo is public. Everything pushed is published, so check a commit for anything that must not be: saved place files, Roblox-owned content, secrets.
 
+## Subagents
+
+- Split work across subagents where slices can run in parallel, each in its own worktree, and merge each one's branch after running the check on the merged tree.
+- Run subagents on Opus 5.5 (`model: "opus"`). Keep the session's own model for one only when the task clearly needs it, and say so.
+- Say which model each subagent got.
+
 ## Answering
 
 - Short and simple: lead with the answer, no preamble. Detail goes in the docs.
