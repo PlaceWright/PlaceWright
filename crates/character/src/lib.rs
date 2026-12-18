@@ -10,6 +10,8 @@
 //!   the server's business.
 //! - [`controller`] moves every character in the tree. It is the simulation of a
 //!   player's own character, which runs on that player's client.
+//! - [`follow`] fires the controller's signals on a copy of a character that the
+//!   other side moves: a game server's copy of a player's character.
 //!
 //! The controller needs only a `Model` holding a `Humanoid` and a part named
 //! `HumanoidRootPart`, so a full rig can be put in the model without changing it.
@@ -18,6 +20,8 @@
 
 pub mod build;
 pub mod controller;
+pub mod follow;
 
 pub use build::{build_character, Character, CharacterSettings, ROOT_PART_SIZE};
 pub use controller::Characters;
+pub use follow::Follower;

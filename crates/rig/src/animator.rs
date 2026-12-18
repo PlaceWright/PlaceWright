@@ -18,6 +18,13 @@ pub const DEFAULT_FADE: f64 = 0.1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TrackId(u32);
 
+impl TrackId {
+    /// The track's number in its animator: the order it was loaded in, from 0.
+    pub fn number(self) -> u32 {
+        self.0
+    }
+}
+
 /// Something a track did that scripts are told of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrackEvent {
@@ -69,6 +76,21 @@ impl Track {
     /// Whether it moves or may yet move a joint: it is playing or still fading out.
     pub fn is_active(&self) -> bool {
         self.playing || self.weight > 0.0
+    }
+
+    /// How fast the weight moves towards the target, in weight per second; zero once
+    /// it is there or for a fade of no time.
+    pub fn fade_rate(&self) -> f64 {
+        self.fade_rate
+    }
+
+    /// Puts the weight, the weight it fades towards and the rate of the fade as
+    /// another track has them, so that this one follows it. A number that is not
+    /// finite keeps what the track had; a weight below zero is zero.
+    pub fn follow_fade(&mut self, weight: f64, target: f64, rate: f64) {
+        self.weight = clean(weight, self.weight).max(0.0);
+        self.target = clean(target, self.target).max(0.0);
+        self.fade_rate = clean(rate, self.fade_rate).max(0.0);
     }
 
     fn fade_to(&mut self, target: f64, fade: f64) {

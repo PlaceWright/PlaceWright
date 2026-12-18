@@ -5,10 +5,15 @@
 //! message on a connection. Nothing here must be reachable from a client, so that a
 //! game server can run in a thread of its own or in another process.
 
+use placewright_character::Follower;
 use placewright_core::DataModel;
-use placewright_replication::{close, ClientView, Replicator, ToClient, ToServer};
+use placewright_replication::{
+    close, ClientView, MovementLimits, Replicator, ToClient, ToServer, TrackReport, Verdict,
+};
 use placewright_roles::{NoticeSink, ServerNotice, UserId};
-use placewright_script::{Outcome, OutputSink, Runtime, User, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_script::{
+    Outcome, OutputSink, Priority, Runtime, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
 use placewright_ticket::{Refusal, TicketGate};
@@ -54,6 +59,30 @@ pub struct GameServer {
     clients: Vec<Remote>,
     replicator: Replicator,
     pace: Pace,
+    /// The players' characters, which their clients move: the signals of their
+    /// `Humanoid`s fire here from what the clients say.
+    followers: Follower,
+    /// How far a client may say its character went.
+    limits: MovementLimits,
+}
+
+/// A track a client said plays on its character, as this side's `Animator` plays it.
+fn mirror(track: &TrackReport) -> TrackMirror {
+    TrackMirror {
+        key: track.key,
+        animation: track.animation.clone(),
+        playing: track.playing,
+        looped: track.looped,
+        priority: Priority::ALL
+            .get(usize::from(track.priority))
+            .copied()
+            .unwrap_or_default(),
+        time: f64::from(track.time),
+        speed: f64::from(track.speed),
+        weight: f64::from(track.weight),
+        target: f64::from(track.target),
+        fade_rate: f64::from(track.fade_rate),
+    }
 }
 
 fn warn(text: &str) {
@@ -96,6 +125,8 @@ impl GameServer {
             clients: Vec::new(),
             replicator,
             pace: Pace::default(),
+            followers: Follower::new(),
+            limits: MovementLimits::default(),
         })
     }
 
@@ -143,13 +174,15 @@ impl GameServer {
         }
         let mut index = 0;
         while index < self.clients.len() {
-            while let Some(message) = self.clients[index]
-                .connection
-                .recv_message::<ToServer>(Channel::Reliable)
-            {
-                match message {
-                    Ok(message) => self.handle(index, message),
-                    Err(error) => warn(&format!("a message was dropped: {error}")),
+            for channel in [Channel::Reliable, Channel::Unreliable] {
+                while let Some(message) = self.clients[index]
+                    .connection
+                    .recv_message::<ToServer>(channel)
+                {
+                    match message {
+                        Ok(message) => self.handle(index, message),
+                        Err(error) => warn(&format!("a message was dropped: {error}")),
+                    }
                 }
             }
             if self.clients[index].connection.is_closed() {
@@ -220,20 +253,54 @@ impl GameServer {
                     }
                 }
             }
-            ToServer::Moved { part, cframe } => {
-                if let Some(part) = self.replicator.instance(part) {
-                    let mut model = self.runtime.model().borrow_mut();
-                    self.clients[index]
-                        .view
-                        .accept_move(&mut model, part, cframe);
+            ToServer::Moved(movement) => {
+                let Some(part) = self.replicator.instance(movement.root) else {
+                    return;
+                };
+                let now = self.runtime.time();
+                let mut model = self.runtime.model().borrow_mut();
+                let verdict = self.clients[index].view.accept_movement(
+                    &mut model,
+                    part,
+                    &movement,
+                    &self.limits,
+                    now,
+                );
+                // A refused movement is answered with a correction when the client
+                // is next told.
+                if let Verdict::Taken(Some(humanoid)) = verdict {
+                    self.followers
+                        .moved(&mut model, humanoid, movement.velocity);
                 }
             }
-            ToServer::HumanoidState { humanoid, state } => {
-                if let Some(humanoid) = self.replicator.instance(humanoid) {
-                    let mut model = self.runtime.model().borrow_mut();
-                    self.clients[index]
-                        .view
-                        .accept_state(&mut model, humanoid, state);
+            ToServer::Humanoid {
+                humanoid,
+                states,
+                floor_material,
+                jump,
+            } => {
+                let Some(humanoid) = self.replicator.instance(humanoid) else {
+                    return;
+                };
+                let mut model = self.runtime.model().borrow_mut();
+                let view = &mut self.clients[index].view;
+                if view.accept_humanoid(&mut model, humanoid, floor_material, jump) {
+                    for (old, new) in view.accept_states(&mut model, humanoid, &states) {
+                        self.followers.entered(&mut model, humanoid, old, new);
+                    }
+                }
+            }
+            ToServer::Animation { animator, tracks } => {
+                let Some(animator) = self.replicator.instance(animator) else {
+                    return;
+                };
+                let owned = {
+                    let model = self.runtime.model().borrow();
+                    self.clients[index].view.owns_animator(&model, animator)
+                };
+                if owned {
+                    let tracks: Vec<TrackMirror> = tracks.iter().map(mirror).collect();
+                    self.runtime.mirror_tracks(animator, &tracks);
                 }
             }
         }
@@ -268,6 +335,26 @@ impl GameServer {
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);
             }
+            self.correct(index);
+        }
+        self.followers.forget_gone(&self.runtime.model().borrow());
+    }
+
+    /// Puts a client's character back where the server has it, if the server moved
+    /// it or refused where the client said it was.
+    fn correct(&mut self, index: usize) {
+        let correction = {
+            let model = self.runtime.model().borrow();
+            self.clients[index].view.correction(&model)
+        };
+        if let Some((root, cframe, correction)) = correction {
+            let root = self.replicator.name(root);
+            let message = ToClient::Correct {
+                correction,
+                root,
+                cframe,
+            };
+            self.send_to(index, &message);
         }
     }
 }

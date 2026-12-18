@@ -54,6 +54,30 @@ struct Handle {
 struct Player {
     mixer: Animator,
     handles: Vec<Handle>,
+    /// For an `Animator` that follows one on another side: the track standing for
+    /// each of that side's tracks, by its key, with the content it plays.
+    mirrored: HashMap<u32, (TrackId, String)>,
+}
+
+/// What one track of an `Animator` is doing, so that a copy of the `Animator` on the
+/// other side of the wire can play the same: the owner of a character tells its
+/// server which tracks play on it, not how each joint is posed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackMirror {
+    /// Names the track among those of its `Animator`, for as long as it lives.
+    pub key: u32,
+    /// The `AnimationId` of the track's `Animation`, as the clip is kept under.
+    pub animation: String,
+    pub playing: bool,
+    pub looped: bool,
+    pub priority: Priority,
+    /// Seconds into the clip.
+    pub time: f64,
+    pub speed: f64,
+    /// The weight now, the weight it fades towards, and how fast, in weight per second.
+    pub weight: f64,
+    pub target: f64,
+    pub fade_rate: f64,
 }
 
 /// Every clip scripts can load, and every `Animator` that has loaded one.
@@ -251,6 +275,140 @@ pub(crate) fn step(shared: &Shared, dt: f64) {
     }
 }
 
+/// The `AnimationId` of an `Animation`, as written.
+fn animation_id(model: &DataModel, animation: InstanceId) -> String {
+    match model.get(animation, "AnimationId") {
+        Ok(Value::String(text)) => text.to_string(),
+        Ok(Value::Content(Some(text))) => text.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// What every track of an `Animator` that plays or still fades out is doing.
+pub(crate) fn tracks_of(shared: &Shared, animator: InstanceId) -> Vec<TrackMirror> {
+    let players = shared.animation.players.borrow();
+    let Some(player) = players.get(&animator) else {
+        return Vec::new();
+    };
+    let model = shared.model.borrow();
+    let mut out = Vec::new();
+    for handle in &player.handles {
+        let Some(track) = player.mixer.track(handle.id).filter(|t| t.is_active()) else {
+            continue;
+        };
+        let animation = match model.get(handle.instance, "Animation") {
+            Ok(Value::Instance(Some(animation))) => animation_id(&model, animation),
+            _ => String::new(),
+        };
+        out.push(TrackMirror {
+            key: handle.id.number(),
+            animation: content_key(&animation),
+            playing: track.playing,
+            looped: track.looped,
+            priority: track.priority,
+            time: track.time,
+            speed: track.speed,
+            weight: track.weight,
+            target: track.target,
+            fade_rate: track.fade_rate(),
+        });
+    }
+    out
+}
+
+/// The fade, in weight per second, of a mirrored track whose original has ended.
+const ENDED_FADE_RATE: f64 = 1.0 / DEFAULT_FADE;
+
+/// Makes an `Animator`'s tracks do what another side's copy of it says its tracks
+/// do. A track is loaded for each key not seen before, from the clip its content
+/// names; every mirrored track is then put in the state reported, and one no longer
+/// reported fades out. `Stopped` fires for a track that stops playing; `Ended`,
+/// `DidLoop` and the pose follow from the step, as for any track.
+pub(crate) fn mirror(shared: &Shared, animator: InstanceId, tracks: &[TrackMirror]) {
+    for report in tracks {
+        let known = shared
+            .animation
+            .players
+            .borrow()
+            .get(&animator)
+            .and_then(|player| player.mirrored.get(&report.key))
+            .is_some_and(|(_, animation)| *animation == report.animation);
+        if known {
+            continue;
+        }
+        let animation = {
+            let mut model = shared.model.borrow_mut();
+            let Ok(animation) = model.create_unchecked("Animation") else {
+                return;
+            };
+            let id = Value::string(report.animation.as_str());
+            let _ = model.set_unchecked(animation, "AnimationId", id);
+            animation
+        };
+        let Ok(instance) = load(shared, animator, animation) else {
+            continue;
+        };
+        let loaded = shared.animation.tracks.borrow().get(&instance).copied();
+        let mut players = shared.animation.players.borrow_mut();
+        if let (Some((_, id)), Some(player)) = (loaded, players.get_mut(&animator)) {
+            let entry = (id, report.animation.clone());
+            player.mirrored.insert(report.key, entry);
+        }
+    }
+
+    let mut stopped = Vec::new();
+    {
+        let mut players = shared.animation.players.borrow_mut();
+        let Some(player) = players.get_mut(&animator) else {
+            return;
+        };
+        let mut model = shared.model.borrow_mut();
+        let reported: HashMap<u32, &TrackMirror> =
+            tracks.iter().map(|report| (report.key, report)).collect();
+        for (key, (id, _)) in &player.mirrored {
+            let Some(handle) = player.handles.iter_mut().find(|h| h.id == *id) else {
+                continue;
+            };
+            let Some(track) = player.mixer.track_mut(*id) else {
+                continue;
+            };
+            let was_playing = track.playing;
+            match reported.get(key) {
+                Some(report) => {
+                    track.playing = report.playing;
+                    track.looped = report.looped;
+                    track.priority = report.priority;
+                    if report.time.is_finite() {
+                        track.time = report.time.clamp(0.0, track.length().max(0.0));
+                    }
+                    if report.speed.is_finite() {
+                        track.speed = report.speed;
+                    }
+                    track.follow_fade(report.weight, report.target, report.fade_rate);
+                }
+                None => {
+                    track.playing = false;
+                    let rate = track.fade_rate().max(ENDED_FADE_RATE);
+                    track.follow_fade(track.weight, 0.0, rate);
+                }
+            }
+            if was_playing && !track.playing {
+                stopped.push(handle.instance);
+            }
+            // What the instance holds is read back each step, so it must agree.
+            let (looped, priority) = (track.looped, track.priority);
+            let _ = model.set_unchecked(handle.instance, "Looped", Value::Bool(looped));
+            if let Some(priority) = priority_value(&model, priority) {
+                let _ = model.set_unchecked(handle.instance, "Priority", priority);
+            }
+            write(&mut model, &player.mixer, handle);
+        }
+    }
+    for instance in stopped {
+        fire(shared, instance, TrackEvent::Stopped, None);
+    }
+}
+
 /// The instance a method of `class` was called on.
 fn this(shared: &Shared, args: &Args, class: &str, method: &str) -> mlua::Result<InstanceId> {
     let id = args.this()?;
@@ -285,11 +443,7 @@ fn with_track<R>(
 /// `Animator:LoadAnimation(animation)`: a new `AnimationTrack` for the clip the
 /// animation's `AnimationId` names. An unknown name warns and gives an empty track.
 fn load(shared: &Shared, animator: InstanceId, animation: InstanceId) -> mlua::Result<InstanceId> {
-    let id_text = match shared.model.borrow().get(animation, "AnimationId") {
-        Ok(Value::String(text)) => text.to_string(),
-        Ok(Value::Content(Some(text))) => text.to_string(),
-        _ => String::new(),
-    };
+    let id_text = animation_id(&shared.model.borrow(), animation);
     let known = shared
         .animation
         .clips

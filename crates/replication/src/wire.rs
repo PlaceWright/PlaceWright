@@ -106,13 +106,15 @@ impl WireValue {
     }
 }
 
-fn floats<const N: usize>(out: &mut Writer, values: &[f32; N]) {
+pub(crate) fn floats<const N: usize>(out: &mut Writer, values: &[f32; N]) {
     for value in values {
         out.f32(*value);
     }
 }
 
-fn read_floats<const N: usize>(payload: &mut Reader<'_>) -> Result<[f32; N], FrameError> {
+pub(crate) fn read_floats<const N: usize>(
+    payload: &mut Reader<'_>,
+) -> Result<[f32; N], FrameError> {
     let mut values = [0.0; N];
     for value in &mut values {
         *value = payload.f32()?;
