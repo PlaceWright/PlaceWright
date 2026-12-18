@@ -2242,6 +2242,7 @@ dependencies = [
  "placewright-roles",
  "placewright-scene",
  "placewright-script",
+ "placewright-server",
  "placewright-starter",
  "placewright-store",
  "placewright-ticket",
@@ -2326,6 +2327,24 @@ dependencies = [
  "placewright-core",
  "placewright-players",
  "placewright-rig",
+]
+
+[[package]]
+name = "placewright-server"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-place",
+ "placewright-replication",
+ "placewright-roles",
+ "placewright-script",
+ "placewright-starter",
+ "placewright-store",
+ "placewright-ticket",
+ "placewright-transport",
 ]
 
 [[package]]

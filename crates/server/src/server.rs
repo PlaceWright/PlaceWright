@@ -131,7 +131,6 @@ impl GameServer {
     }
 
     /// The server's runtime.
-    #[cfg(test)]
     pub fn runtime(&self) -> &Runtime {
         &self.runtime
     }

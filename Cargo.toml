@@ -27,6 +27,7 @@ placewright-roles = { path = "crates/roles" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }
 placewright-quic = { path = "crates/quic" }
+placewright-server = { path = "crates/server" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled

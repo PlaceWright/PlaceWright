@@ -26,3 +26,9 @@ wasm cargo clippy "${WASM_CRATES[@]}" --target wasm32-unknown-unknown -- -D warn
 cargo build --workspace
 wasm cargo build "${WASM_CRATES[@]}" --target wasm32-unknown-unknown
 cargo test --workspace
+
+# The server executable links no renderer and no window.
+if cargo tree -p placewright-server -e normal,build --prefix none | grep -E '^(wgpu|winit|placewright-render|placewright-scene) '; then
+    echo "check: placewright-server links a renderer or a window" >&2
+    exit 1
+fi

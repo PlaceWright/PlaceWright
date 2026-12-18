@@ -46,6 +46,15 @@ impl Turns for Served {
     }
 }
 
+/// Gives `turns` a turn whenever one is wanted, sleeping between two, until `stop`
+/// says to. `stop` is asked before every turn.
+pub fn serve<T: Turns>(turns: &mut T, mut stop: impl FnMut(&T) -> bool) {
+    while !stop(turns) {
+        let wait = turns.turn().clamp(SHORTEST_WAIT, LONGEST_WAIT);
+        std::thread::sleep(Duration::from_secs_f64(wait));
+    }
+}
+
 /// A game server running on a thread of its own.
 pub struct ServerThread {
     address: ServerAddress,
@@ -78,10 +87,7 @@ impl ServerThread {
                         }
                     };
                     let _ = ready.send(Ok(()));
-                    while !stop.load(Ordering::Relaxed) {
-                        let wait = turns.turn().clamp(SHORTEST_WAIT, LONGEST_WAIT);
-                        std::thread::sleep(Duration::from_secs_f64(wait));
-                    }
+                    serve(&mut turns, |_| stop.load(Ordering::Relaxed));
                 })
                 .map_err(|error| format!("cannot start a thread for the game server: {error}"))?
         };

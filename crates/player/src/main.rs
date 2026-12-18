@@ -8,15 +8,15 @@
 
 mod client;
 mod fly_camera;
-mod host;
 mod input;
-mod pace;
 mod replay;
 mod roles;
-mod server;
-mod simulation;
 #[cfg(test)]
 mod tests;
+
+// The game server and what both sides share, from the crate the server executable
+// is built from, under the names the rest of the player uses.
+use placewright_server::{host, pace, server, simulation};
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
