@@ -34,6 +34,11 @@ pub(crate) struct SpawnPoint {
     pub(crate) protection: f64,
 }
 
+/// How far apart over the ground, in studs, the root parts of two characters must be
+/// for a spawn point to count as free: the width of two characters' bodies, and a
+/// stud between them.
+pub(crate) const SPAWN_CLEARANCE: f32 = 3.0;
+
 /// With no usable `SpawnLocation` a character stands at the origin.
 const NO_SPAWN: SpawnPoint = SpawnPoint {
     floor: [0.0; 3],
@@ -120,8 +125,9 @@ pub(crate) fn choose(
         Ok(Value::Number(seconds)) if seconds.is_finite() => seconds,
         _ => 0.0,
     };
+    let centre = [at.position[0], at.position[1] + half_height, at.position[2]];
     SpawnPoint {
-        floor: [at.position[0], at.position[1] + half_height, at.position[2]],
+        floor: free_spot(model, workspace, &at, size, centre),
         yaw: if flat > 1e-4 {
             (-look[0]).atan2(-look[2])
         } else {
@@ -129,6 +135,71 @@ pub(crate) fn choose(
         },
         protection: protection.max(0.0),
     }
+}
+
+/// The root parts of the characters under `Workspace`.
+fn standing(model: &DataModel, workspace: InstanceId) -> Vec<[f32; 3]> {
+    let mut found = Vec::new();
+    for id in model.descendants(workspace).unwrap_or_default() {
+        if !model.is_a(id, HUMANOID).unwrap_or(false) {
+            continue;
+        }
+        let Ok(Some(character)) = model.parent(id) else {
+            continue;
+        };
+        if let Ok(Some(root)) = model.find_first_child(character, ROOT_PART_NAME) {
+            if let Ok(Value::CFrame(at)) = model.get(root, "CFrame") {
+                found.push(at.position);
+            }
+        }
+    }
+    found
+}
+
+/// The point on top of the pad to stand a character on: its centre, or, if another
+/// character stands there, the nearest point on the pad that none stands near, tried
+/// in rings [`SPAWN_CLEARANCE`] apart. A pad with no room left gives its centre.
+fn free_spot(
+    model: &DataModel,
+    workspace: InstanceId,
+    pad: &CFrame,
+    size: [f32; 3],
+    centre: [f32; 3],
+) -> [f32; 3] {
+    let others = standing(model, workspace);
+    let free = |point: [f32; 3]| {
+        others.iter().all(|other| {
+            let (dx, dz) = (other[0] - point[0], other[2] - point[2]);
+            (dx * dx + dz * dz).sqrt() >= SPAWN_CLEARANCE
+        })
+    };
+    if free(centre) {
+        return centre;
+    }
+    let (right, back) = (pad.right_vector(), pad.back_vector());
+    let (half_x, half_z) = (size[0] / 2.0, size[2] / 2.0);
+    for ring in 1..=8 {
+        let radius = SPAWN_CLEARANCE * ring as f32;
+        let around = 8 * ring;
+        for step in 0..around {
+            let angle = std::f32::consts::TAU * step as f32 / around as f32;
+            // From the right of the pad round, so that the first is beside the
+            // character at the centre rather than ahead of it.
+            let (x, z) = (radius * angle.cos(), radius * angle.sin());
+            if x.abs() > half_x || z.abs() > half_z {
+                continue;
+            }
+            let point = [
+                centre[0] + right[0] * x + back[0] * z,
+                centre[1] + right[1] * x + back[1] * z,
+                centre[2] + right[2] * x + back[2] * z,
+            ];
+            if free(point) {
+                return point;
+            }
+        }
+    }
+    centre
 }
 
 /// The upright frame at `position` turned by `yaw`.

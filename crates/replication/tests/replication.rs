@@ -9,10 +9,10 @@ use placewright_core::value::{
 };
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
-    Applied, Change, ClientView, EncodeOther, Mirror, Movement, MovementLimits, NetId, Replicator,
-    ToClient, ToServer, TrackReport, Verdict, WireValue, MAX_CHANGES,
+    Applied, Change, ClientView, EncodeOther, Mirror, Movement, MovementLimits, NetId,
+    RemoteMovement, Replicator, ToClient, ToServer, TrackReport, Verdict, WireValue, MAX_CHANGES,
 };
-use placewright_transport::{decode, encode, FrameError, LOOPBACK_MAX_DATAGRAM};
+use placewright_transport::{decode, encode, Channel, FrameError, LOOPBACK_MAX_DATAGRAM};
 
 fn model() -> DataModel {
     DataModel::new(Rc::new(placewright_classdata::class_db()))
@@ -237,6 +237,33 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             root: NetId(8),
             cframe: CFrame::from_position([4.0, 5.0, 6.0]),
         },
+        ToClient::Moved(RemoteMovement {
+            sequence: 11,
+            time: 12.25,
+            root: NetId(9),
+            cframe: CFrame::from_position([7.0, 8.0, 9.0]),
+            velocity: [16.0, 0.0, -2.0],
+            rest: false,
+        }),
+        ToClient::States {
+            humanoid: NetId(10),
+            states: vec![HumanoidState::Landed.number()],
+        },
+        ToClient::Animation {
+            animator: NetId(11),
+            tracks: vec![TrackReport {
+                key: 3,
+                animation: "placewright://animations/idle".to_owned(),
+                playing: false,
+                looped: true,
+                priority: 0,
+                time: 1.0,
+                speed: 1.0,
+                weight: 0.25,
+                target: 0.0,
+                fade_rate: 10.0,
+            }],
+        },
     ];
     for message in &to_client {
         assert_eq!(
@@ -292,6 +319,10 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
     let movement = encode(&to_server[1]).unwrap();
     assert_eq!(movement.len(), 98);
     assert!(movement.len() <= LOOPBACK_MAX_DATAGRAM);
+    // So is the movement of another player's character the server tells.
+    let remote = encode(&to_client[3]).unwrap();
+    assert_eq!(remote.len(), 91);
+    assert_eq!(to_client[3].channel(), Channel::Unreliable);
 
     let mut bytes = movement;
     bytes[10] ^= 0x40;
@@ -1029,12 +1060,49 @@ fn a_client_is_not_told_where_its_own_character_is_after_it_is_made() {
         ["CFrame", "Transparency"]
     );
     assert!(replicator.changes(&server, &mut owner).is_empty());
-    // Anyone else is told that too.
+    // Anyone else is not told either: they are told of the root part alone, in a
+    // stream of its own.
     let changes = replicator.changes(&server, &mut watcher);
     assert_eq!(
-        told(changes, root, &mut replicator),
-        ["CFrame", "Transparency"]
+        told(changes.clone(), root, &mut replicator),
+        ["Transparency"]
     );
+    assert_eq!(told(changes, head, &mut replicator), ["Transparency"]);
+    let streamed = replicator.remote(&server, &mut watcher, 2.5);
+    let root_name = replicator.name(root);
+    assert!(
+        matches!(
+            &streamed[..],
+            [ToClient::Moved(movement)] if movement.root == root_name
+                && movement.time == 2.5
+                && movement.cframe.position == [9.0, 9.0, 9.0]
+                && movement.rest
+        ),
+        "{streamed:?}"
+    );
+    // The owner is told nothing of its own.
+    assert!(replicator.remote(&server, &mut owner, 2.5).is_empty());
+    // Nothing more while it stands; a datagram when it moves; the same again,
+    // reliably, once it has stood still for a quarter of a second.
+    assert!(replicator.remote(&server, &mut watcher, 2.6).is_empty());
+    let moved = Value::CFrame(CFrame::from_position([10.0, 9.0, 9.0]));
+    server.set(root, "CFrame", moved).unwrap();
+    let streamed = replicator.remote(&server, &mut watcher, 2.7);
+    let [ToClient::Moved(walking)] = &streamed[..] else {
+        panic!("{streamed:?}");
+    };
+    assert_eq!((walking.sequence, walking.rest), (2, false));
+    assert_eq!(streamed[0].channel(), Channel::Unreliable);
+    assert!(replicator.remote(&server, &mut watcher, 2.8).is_empty());
+    let streamed = replicator.remote(&server, &mut watcher, 2.95);
+    assert_eq!(
+        streamed,
+        [ToClient::Moved(RemoteMovement {
+            rest: true,
+            ..*walking
+        })]
+    );
+    assert_eq!(streamed[0].channel(), Channel::Reliable);
 }
 
 #[test]
@@ -1055,14 +1123,22 @@ fn death_is_the_servers_word_and_a_state_is_not_told_back() {
     let changes = view.accept_states(&mut server, humanoid, &numbers(&[Running]));
     assert_eq!(changes, [(HumanoidState::None, Running)]);
     assert_eq!(humanoid::state(&server, humanoid), Running);
-    // The client that said so is not told back; another is told.
+    // The client that said so is not told back; another is told, in the stream of
+    // the character.
+    replicator.states_entered(humanoid, &[Running]);
     replicator.gather(&mut server, [&mut view, &mut watcher]);
     assert!(replicator.changes(&server, &mut view).is_empty());
-    let heard = replicator.changes(&server, &mut watcher);
+    assert!(replicator.changes(&server, &mut watcher).is_empty());
+    let heard = replicator.remote(&server, &mut watcher, 0.0);
+    let name = replicator.name(humanoid);
     assert!(
-        matches!(&heard[..], [Change::Set { property, .. }] if property == humanoid::STATE),
+        heard.contains(&ToClient::States {
+            humanoid: name,
+            states: numbers(&[Running])
+        }),
         "{heard:?}"
     );
+    assert!(replicator.remote(&server, &mut view, 0.0).is_empty());
 
     // Every state entered is taken, in order; death and what is no state are not.
     let said = [Jumping.number(), Dead.number(), 9999, Freefall.number()];

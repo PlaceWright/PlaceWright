@@ -85,6 +85,26 @@ fn mirror(track: &TrackReport) -> TrackMirror {
     }
 }
 
+/// What a track plays on this side's copy of a player's character, as the other
+/// clients are told it.
+fn report(track: &TrackMirror) -> TrackReport {
+    TrackReport {
+        key: track.key,
+        animation: track.animation.clone(),
+        playing: track.playing,
+        looped: track.looped,
+        priority: Priority::ALL
+            .iter()
+            .position(|p| *p == track.priority)
+            .unwrap_or_default() as u8,
+        time: track.time as f32,
+        speed: track.speed as f32,
+        weight: track.weight as f32,
+        target: track.target as f32,
+        fade_rate: track.fade_rate as f32,
+    }
+}
+
 fn warn(text: &str) {
     eprintln!("warning: game server: {text}");
 }
@@ -284,9 +304,12 @@ impl GameServer {
                 let mut model = self.runtime.model().borrow_mut();
                 let view = &mut self.clients[index].view;
                 if view.accept_humanoid(&mut model, humanoid, floor_material, jump) {
-                    for (old, new) in view.accept_states(&mut model, humanoid, &states) {
-                        self.followers.entered(&mut model, humanoid, old, new);
+                    let entered = view.accept_states(&mut model, humanoid, &states);
+                    for (old, new) in &entered {
+                        self.followers.entered(&mut model, humanoid, *old, *new);
                     }
+                    let entered: Vec<_> = entered.into_iter().map(|(_, new)| new).collect();
+                    self.replicator.states_entered(humanoid, &entered);
                 }
             }
             ToServer::Animation { animator, tracks } => {
@@ -307,7 +330,15 @@ impl GameServer {
 
     fn send_to(&mut self, index: usize, message: &ToClient) {
         let connection = &mut self.clients[index].connection;
-        if let Err(error) = connection.send_message(Channel::Reliable, message) {
+        let mut channel = message.channel();
+        let fits = || {
+            placewright_transport::encode(message)
+                .is_ok_and(|frame| frame.len() <= connection.max_datagram_size())
+        };
+        if channel == Channel::Unreliable && !fits() {
+            channel = Channel::Reliable;
+        }
+        if let Err(error) = connection.send_message(channel, message) {
             if !connection.is_closed() {
                 warn(&format!("a message could not be sent: {error}"));
             }
@@ -322,6 +353,14 @@ impl GameServer {
             let views = self.clients.iter_mut().map(|client| &mut client.view);
             self.replicator.gather(&mut model, views);
         }
+        // What plays on each player's character, as this side plays it, for the
+        // other clients.
+        for animator in self.replicator.streamed_animators() {
+            let tracks = self.runtime.animator_tracks(animator);
+            self.replicator
+                .set_tracks(animator, tracks.iter().map(report).collect());
+        }
+        let now = self.runtime.time();
         for index in 0..self.clients.len() {
             if self.clients[index].view.player().is_none() {
                 continue;
@@ -332,6 +371,14 @@ impl GameServer {
                     .changes(&model, &mut self.clients[index].view)
             };
             for message in ToClient::batches(changes) {
+                self.send_to(index, &message);
+            }
+            let streamed = {
+                let model = self.runtime.model().borrow();
+                self.replicator
+                    .remote(&model, &mut self.clients[index].view, now)
+            };
+            for message in streamed {
                 self.send_to(index, &message);
             }
             self.correct(index);

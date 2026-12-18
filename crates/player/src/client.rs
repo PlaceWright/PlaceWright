@@ -6,13 +6,16 @@
 //! on everything it knows of the game arrived on it as a message.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
+use placewright_character::Follower;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
 use placewright_replication::{
-    Applied, Change, Mirror, Movement, NetId, ToClient, ToServer, TrackReport,
+    tracks_differ, Applied, Change, Interpolator, Mirror, Movement, NetId, ToClient, ToServer,
+    TrackReport,
 };
 use placewright_roles::Ticket;
 use placewright_script::{OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT};
@@ -43,6 +46,11 @@ pub struct Client {
     told_floor: Option<(NetId, u32)>,
     /// The tracks last told, with the `Animator` they play on.
     told_tracks: Option<(NetId, Vec<TrackReport>)>,
+    /// The movements of the other players' characters, by root part.
+    remotes: HashMap<NetId, Interpolator>,
+    /// The other players' characters: the signals of their `Humanoid`s fire here from
+    /// what the server says.
+    followers: Follower,
 }
 
 /// The number of a priority on the wire: its place among them, lowest first.
@@ -69,18 +77,24 @@ fn report(track: &TrackMirror) -> TrackReport {
     }
 }
 
-/// Whether two lists of tracks differ in more than time passing: a track started,
-/// stopped, changed speed or began a fade. The time and the weight move every step
-/// and are told only with such a change.
-fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
-    told.len() != now.len()
-        || told.iter().zip(now).any(|(a, b)| {
-            (a.key, &a.animation, a.playing, a.looped, a.priority)
-                != (b.key, &b.animation, b.playing, b.looped, b.priority)
-                || a.speed != b.speed
-                || a.target != b.target
-                || a.fade_rate != b.fade_rate
-        })
+/// A track the server said plays on another player's character, as this side's
+/// `Animator` plays it.
+fn mirror(track: &TrackReport) -> TrackMirror {
+    TrackMirror {
+        key: track.key,
+        animation: track.animation.clone(),
+        playing: track.playing,
+        looped: track.looped,
+        priority: Priority::ALL
+            .get(usize::from(track.priority))
+            .copied()
+            .unwrap_or_default(),
+        time: f64::from(track.time),
+        speed: f64::from(track.speed),
+        weight: f64::from(track.weight),
+        target: f64::from(track.target),
+        fade_rate: f64::from(track.fade_rate),
+    }
 }
 
 /// What the client says of its own character in one frame.
@@ -140,6 +154,8 @@ impl Client {
             told_movement: None,
             told_floor: None,
             told_tracks: None,
+            remotes: HashMap::new(),
+            followers: Follower::new(),
         })
     }
 
@@ -170,12 +186,31 @@ impl Client {
     /// the scripts hear of it. Fails once the connection has closed.
     pub fn receive(&mut self) -> Result<(), String> {
         let mut applied = false;
-        while let Some(message) = self.connection.recv_message::<ToClient>(Channel::Reliable) {
+        let now = self.runtime.time();
+        while let Some(message) = self
+            .connection
+            .recv_message::<ToClient>(Channel::Reliable)
+            .or_else(|| {
+                self.connection
+                    .recv_message::<ToClient>(Channel::Unreliable)
+            })
+        {
             match message {
                 Ok(ToClient::Changes { changes, last }) => {
                     self.waiting.extend(changes);
                     if last {
-                        self.apply();
+                        let later = self.apply();
+                        if !later.is_empty() {
+                            // The scripts hear of the new players before their
+                            // characters, as on Roblox, where a character is added
+                            // after its player: a `CharacterAdded` connected in
+                            // `PlayerAdded` hears the first.
+                            self.runtime.deliver();
+                            let mut model = self.runtime.model().borrow_mut();
+                            for (player, old) in later {
+                                remote::property_set(&mut model, player, "Character", &old);
+                            }
+                        }
                         applied = true;
                     }
                 }
@@ -204,9 +239,27 @@ impl Client {
                     }
                     applied = true;
                 }
+                Ok(ToClient::Moved(movement)) => {
+                    let remote = self.remotes.entry(movement.root).or_default();
+                    remote.push(&movement, now);
+                }
+                Ok(ToClient::States { humanoid, states }) => {
+                    if let Some(humanoid) = self.mirror.instance(humanoid) {
+                        self.follow_states(humanoid, &states);
+                    }
+                    applied = true;
+                }
+                Ok(ToClient::Animation { animator, tracks }) => {
+                    if let Some(animator) = self.mirror.instance(animator) {
+                        let tracks: Vec<TrackMirror> = tracks.iter().map(mirror).collect();
+                        self.runtime.mirror_tracks(animator, &tracks);
+                    }
+                    applied = true;
+                }
                 Err(error) => warn(&format!("a message was dropped: {error}")),
             }
         }
+        applied |= self.pose_remotes(now);
         if applied {
             self.runtime.deliver();
         }
@@ -226,10 +279,71 @@ impl Client {
         }
     }
 
-    /// Applies a whole list of changes, and fires the signals of players and
-    /// characters that the tree itself does not.
-    fn apply(&mut self) {
+    /// Puts the `Humanoid` of another player's character through the states the
+    /// server said it entered, in order, firing what its controller would. Death is
+    /// this side's to see from the health it is told.
+    fn follow_states(&mut self, humanoid: InstanceId, states: &[u32]) {
         let mut model = self.runtime.model().borrow_mut();
+        for state in states.iter().filter_map(|n| HumanoidState::from_number(*n)) {
+            let old = humanoid::state(&model, humanoid);
+            if old == HumanoidState::Dead {
+                break;
+            }
+            if state == HumanoidState::Dead || state == old {
+                continue;
+            }
+            humanoid::set_state(&mut model, humanoid, state);
+            self.followers.entered(&mut model, humanoid, old, state);
+        }
+    }
+
+    /// Puts the root part of each other player's living character where its
+    /// movements say it was a moment ago, by the server's clock, at the client's
+    /// clock `now`; the rest of it follows from its joints and the tracks that play.
+    /// Forgets the characters that are gone or dead. Returns whether any was put.
+    fn pose_remotes(&mut self, now: f64) -> bool {
+        if self.remotes.is_empty() {
+            return false;
+        }
+        let mut model = self.runtime.model().borrow_mut();
+        let (mirror, followers) = (&self.mirror, &mut self.followers);
+        self.remotes.retain(|root, remote| {
+            let Some(root) = mirror.instance(*root) else {
+                return false;
+            };
+            let Ok(Some(character)) = model.parent(root) else {
+                return false;
+            };
+            let humanoid = model
+                .find_first_child_of_class(character, HUMANOID)
+                .ok()
+                .flatten();
+            if humanoid.is_some_and(|h| humanoid::state(&model, h) == HumanoidState::Dead) {
+                return false;
+            }
+            if let Some((cframe, velocity)) = remote.at(now) {
+                // As the simulation moves a part: no event.
+                let _ = model.set_quietly(root, "CFrame", Value::CFrame(cframe));
+                let velocity_value = Value::Vector3(velocity);
+                let _ = model.set_quietly(root, humanoid::ROOT_VELOCITY, velocity_value);
+                if let Some(humanoid) = humanoid {
+                    followers.moved(&mut model, humanoid, velocity);
+                }
+            }
+            true
+        });
+        followers.forget_gone(&model);
+        !self.remotes.is_empty()
+    }
+
+    /// Applies a whole list of changes, and fires the signals of players and
+    /// characters that the tree itself does not. The character of a player made in
+    /// this list is not announced: it is returned, with what `Character` read before,
+    /// for the caller to announce once `PlayerAdded` has been heard.
+    fn apply(&mut self) -> Vec<(InstanceId, Value)> {
+        let mut model = self.runtime.model().borrow_mut();
+        let mut made = std::collections::HashSet::new();
+        let mut later = Vec::new();
         for change in std::mem::take(&mut self.waiting) {
             if let Change::Remove { id } = &change {
                 if let Some(instance) = self.mirror.instance(*id) {
@@ -239,12 +353,20 @@ impl Client {
             match self.mirror.apply(&mut model, change) {
                 Ok(Applied::Parented { id, parent }) => remote::parented(&mut model, id, parent),
                 Ok(Applied::Set { id, property, old }) => {
-                    remote::property_set(&mut model, id, &property, &old);
+                    if property == "Character" && made.contains(&id) {
+                        later.push((id, old));
+                    } else {
+                        remote::property_set(&mut model, id, &property, &old);
+                    }
                 }
-                Ok(Applied::Created(_) | Applied::Removed(_)) => {}
+                Ok(Applied::Created(id)) => {
+                    made.insert(id);
+                }
+                Ok(Applied::Removed(_)) => {}
                 Err(error) => warn(&error.to_string()),
             }
         }
+        later
     }
 
     /// Puts this build's copy of the wanted default scripts into the place and into

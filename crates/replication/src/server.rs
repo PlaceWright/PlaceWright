@@ -14,6 +14,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 
 use crate::message::{Change, Movement};
+use crate::remote::{Streams, ViewStreams};
 use crate::wire::{EncodeOther, NetId, WireValue};
 
 /// The services a client is never told of.
@@ -104,6 +105,8 @@ pub struct Replicator {
     given: u64,
     skip: Option<Skip>,
     encode_other: Option<EncodeOther>,
+    /// The players' characters, which are streamed rather than told as changes.
+    pub(crate) streams: Streams,
 }
 
 /// What one client was told of one instance.
@@ -145,6 +148,8 @@ pub struct ClientView {
     placed: Option<(InstanceId, CFrame)>,
     /// Whether a movement was refused since the client was last put back.
     refused: bool,
+    /// What it was told of the characters it does not own.
+    pub(crate) streams: ViewStreams,
 }
 
 /// The changes of one list, in the groups they are sent in.
@@ -195,6 +200,7 @@ impl Replicator {
             given: 0,
             skip: None,
             encode_other: None,
+            streams: Streams::default(),
         }
     }
 
@@ -277,6 +283,7 @@ impl Replicator {
         views: impl IntoIterator<Item = &'a mut ClientView>,
     ) {
         let journal = model.take_changes();
+        self.streams.refresh(model);
         if journal.is_empty() {
             return;
         }
@@ -299,6 +306,13 @@ impl Replicator {
                     }
                 }
                 TreeChange::Property { id, property } => {
+                    // Where a player's living character is, and its pose, are told
+                    // otherwise; see `remote`.
+                    let streamed =
+                        SIMULATED.contains(&&*property) && self.streams.parts.contains(&id);
+                    if streamed || &*property == POSE {
+                        continue;
+                    }
                     for view in &mut views {
                         view.note_set(id, &property);
                     }
@@ -539,6 +553,13 @@ impl Replicator {
                 return None;
             }
         }
+        // The state of another player's living character crosses with its stream.
+        if !fresh && property == humanoid::STATE {
+            let owner = self.streams.humanoids.get(&id);
+            if owner.is_some_and(|owner| Some(*owner) != view.player) {
+                return None;
+            }
+        }
         if !view.echo.is_empty() {
             let said = view.echo.remove(&(id, Rc::from(property)));
             if said.as_ref() == Some(value) {
@@ -596,6 +617,11 @@ impl ClientView {
     /// Whether the client has been told of that instance and still has it.
     pub fn knows(&self, id: InstanceId) -> bool {
         self.told.contains_key(&id)
+    }
+
+    /// The wire name the client knows an instance by, if it has it.
+    pub(crate) fn net(&self, id: InstanceId) -> Option<NetId> {
+        self.told.get(&id).map(|told| told.net)
     }
 
     /// Notes that a property of an instance the client has was set.

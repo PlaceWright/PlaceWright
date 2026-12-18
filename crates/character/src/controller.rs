@@ -9,13 +9,17 @@
 //! capsule about the root part. The capsule does not stand on the floor: it is held
 //! `HipHeight` above it, as the root part of a character is, so the legs are no part of
 //! what collides and a low step is walked up.
+//!
+//! A living character another side moves has the same capsule, held where its root
+//! part is: solid to the characters moved here, as Roblox's characters are to each
+//! other, and moved only by that side's word.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_physics::{BodyId, CapsuleDesc, GroundHit, Physics, PhysicsWorld, Surface};
+use placewright_physics::{BodyId, CapsuleDesc, GroundHit, Motion, Physics, PhysicsWorld, Surface};
 
 /// How far the capsule reaches above the root part, in studs: room for a head.
 pub const HEAD_ROOM: f32 = 1.0;
@@ -111,6 +115,9 @@ struct Floor {
 #[derive(Default)]
 pub struct Characters {
     bodies: BTreeMap<InstanceId, Body>,
+    /// The living characters another side moves, by root part: each is held as a
+    /// fixed capsule where its root part is.
+    held: BTreeMap<InstanceId, Shape>,
     /// Says whether a character is this controller's to move, if not all are.
     only: Option<Only>,
 }
@@ -322,8 +329,13 @@ impl Characters {
             }
         }
         physics.set_claimed(claimed);
+        let mut others = Vec::new();
         if let Some(mine) = &self.only {
-            found.retain(|(_, character, _)| mine(model, *character));
+            let (ours, theirs): (Vec<_>, Vec<_>) = found
+                .into_iter()
+                .partition(|(_, character, _)| mine(model, *character));
+            found = ours;
+            others = theirs;
         }
 
         let alive: BTreeSet<InstanceId> = found.iter().map(|(humanoid, _, _)| *humanoid).collect();
@@ -334,6 +346,7 @@ impl Characters {
             }
             keep
         });
+        self.hold(model, physics.world_mut(), &others);
 
         let gravity = model.service("Workspace").map_or(196.2, |workspace| {
             number(model, workspace, "Gravity", 196.2)
@@ -349,6 +362,47 @@ impl Characters {
                 drive_one(model, physics.world_mut(), humanoid, body, gravity, dt);
             }
         }
+    }
+
+    /// Holds each living character another side moves as a fixed capsule where its
+    /// root part is, and lets go of those that are gone or dead.
+    fn hold<W: PhysicsWorld>(
+        &mut self,
+        model: &DataModel,
+        world: &mut W,
+        others: &[(InstanceId, InstanceId, InstanceId)],
+    ) {
+        let mut living = BTreeSet::new();
+        for (humanoid, character, root) in others {
+            if humanoid::state(model, *humanoid) == HumanoidState::Dead {
+                continue;
+            }
+            let Some(cframe) = cframe_of(model, *root) else {
+                continue;
+            };
+            living.insert(*root);
+            let shape = shape_of(model, *character, *humanoid, *root);
+            let [x, y, z] = cframe.position;
+            let centre = [x, y - shape.root_offset, z];
+            let id = BodyId::Instance(*root);
+            if self.held.get(root) == Some(&shape) && world.contains(id) {
+                world.set_transform(id, CFrame::from_position(centre));
+            } else {
+                let mut desc = CapsuleDesc::new(centre, shape.radius, shape.height);
+                desc.motion = Motion::Fixed;
+                world.set_capsule(id, &desc);
+                self.held.insert(*root, shape);
+            }
+        }
+        let moved: BTreeSet<InstanceId> = self.bodies.values().map(|body| body.root).collect();
+        self.held.retain(|root, _| {
+            let keep = living.contains(root);
+            // One that is now moved here keeps the body it was given.
+            if !keep && !moved.contains(root) {
+                world.remove(BodyId::Instance(*root));
+            }
+            keep
+        });
     }
 
     /// Stops moving a character whose `Humanoid` is dead: the change of state is

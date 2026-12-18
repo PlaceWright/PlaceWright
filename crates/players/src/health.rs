@@ -163,7 +163,10 @@ impl Health {
             humanoid::set_walk_direction(model, humanoid, [0.0; 3]);
             fire(model, humanoid, "Died", &[]);
             if let Some((character, root)) = root {
-                if model.get(humanoid, "BreakJointsOnDeath") != Ok(Value::Bool(false)) {
+                // A copy hears of the joints breaking, and where the parts go, from
+                // the server.
+                let breaks = model.get(humanoid, "BreakJointsOnDeath") != Ok(Value::Bool(false));
+                if breaks && !self.follows {
                     break_joints(model, character, root);
                 }
             }

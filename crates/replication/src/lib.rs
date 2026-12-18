@@ -8,6 +8,9 @@
 //! - [`message`] holds the messages: [`ToClient`] and [`ToServer`].
 //! - [`Replicator`] and [`ClientView`] are the server's end: what each client is
 //!   told, and what a client's word may change.
+//! - [`remote`] is the server's end of other players' characters, and
+//!   [`Interpolator`] the client's: a character the client does not own is drawn
+//!   from a stream of where its root part is.
 //! - [`Mirror`] is the client's end: the copy, built from changes alone.
 //! - [`close`] holds the codes a game server closes a connection with.
 //!
@@ -18,13 +21,18 @@
 
 pub mod client;
 pub mod close;
+pub mod interpolate;
 pub mod message;
+pub mod remote;
 pub mod server;
 pub mod wire;
 
 pub use client::{Applied, ApplyError, Mirror};
+pub use interpolate::Interpolator;
 pub use message::{
-    Change, Movement, ToClient, ToServer, TrackReport, MAX_CHANGES, MAX_STATES, MAX_TRACKS,
+    Change, Movement, RemoteMovement, ToClient, ToServer, TrackReport, MAX_CHANGES, MAX_STATES,
+    MAX_TRACKS,
 };
+pub use remote::tracks_differ;
 pub use server::{ClientView, MovementLimits, Replicator, Skip, Verdict};
 pub use wire::{DecodeOther, EncodeOther, NetId, WireValue};

@@ -82,6 +82,11 @@ pub struct CapsuleDesc {
     /// What it is made of. A capsule never bounces off what it lands on unless its own
     /// elasticity is above zero, and one with no friction slides on anything.
     pub surface: Surface,
+    /// Whether it moves. A fixed capsule is held where it is put: nothing pushes it
+    /// and gravity does not pull it, and [`PhysicsWorld::set_transform`] moves it
+    /// there over the next step, pushing what is in its way. A character another
+    /// side simulates is one.
+    pub motion: Motion,
 }
 
 impl CapsuleDesc {
@@ -96,6 +101,7 @@ impl CapsuleDesc {
                 elasticity: 0.0,
                 ..Surface::PLASTIC
             },
+            motion: Motion::Dynamic,
         }
     }
 }
@@ -165,7 +171,8 @@ pub trait PhysicsWorld {
     /// Where a body is and how it is turned.
     fn transform(&self, id: BodyId) -> Option<CFrame>;
 
-    /// Moves a body there at once, keeping its velocity. False if there is none.
+    /// Moves a body there at once, keeping its velocity; a fixed capsule moves there
+    /// over the next step. False if there is none.
     fn set_transform(&mut self, id: BodyId, cframe: CFrame) -> bool;
 
     /// A body's velocity in studs per second.

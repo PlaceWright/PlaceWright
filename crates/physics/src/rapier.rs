@@ -25,6 +25,13 @@ const MIN_HALF_EXTENT: f32 = 0.0005;
 /// How far above itself, in studs, a body's downward sweep starts.
 const GROUND_LIFT: f32 = 0.1;
 
+/// The upward part of a normal below which a body the ground sweep touches at once
+/// is beside the swept body rather than under it.
+const SIDE_NORMAL: f32 = 0.3;
+
+/// The most bodies the ground sweep looks past.
+const MOST_BESIDE: usize = 8;
+
 /// The gravity of a new world, in studs per second squared: the default of
 /// `Workspace.Gravity`.
 const DEFAULT_GRAVITY: f32 = 196.2;
@@ -212,11 +219,15 @@ impl PhysicsWorld for RapierWorld {
         .restitution_combine_rule(CoefficientCombineRule::Min)
         .friction_combine_rule(CoefficientCombineRule::Min)
         .build();
-        let body = RigidBodyBuilder::dynamic()
-            .translation(vector(desc.position))
-            .locked_axes(LockedAxes::ROTATION_LOCKED)
-            // A falling character moves far in one step; do not let it pass through.
-            .ccd_enabled(true);
+        let body = match desc.motion {
+            Motion::Dynamic => RigidBodyBuilder::dynamic()
+                .locked_axes(LockedAxes::ROTATION_LOCKED)
+                // A falling character moves far in one step; do not let it pass
+                // through.
+                .ccd_enabled(true),
+            Motion::Fixed => RigidBodyBuilder::kinematic_position_based(),
+        }
+        .translation(vector(desc.position));
         self.insert(id, body, collider);
     }
 
@@ -263,7 +274,12 @@ impl PhysicsWorld for RapierWorld {
         else {
             return false;
         };
-        body.set_position(pose(&cframe), true);
+        if body.is_kinematic() {
+            // Moved over the step, so what it meets is pushed as by a moving body.
+            body.set_next_kinematic_position(pose(&cframe));
+        } else {
+            body.set_position(pose(&cframe), true);
+        }
         true
     }
 
@@ -383,17 +399,29 @@ impl PhysicsWorld for RapierWorld {
             stop_at_penetration: true,
             compute_impact_geometry_on_penetration: true,
         };
-        let (hit_collider, hit) = self.world.cast_shape(
-            &start,
-            Vector::new(0.0, -1.0, 0.0),
-            collider.shape(),
-            options,
-            self.filter(Some(id)),
-        )?;
-        Some(GroundHit {
-            body: self.id_of(hit_collider)?,
-            distance: (hit.time_of_impact - GROUND_LIFT).max(0.0),
-            normal: array(hit.normal1),
-        })
+        // A body the capsule already presses on from the side, such as another
+        // character it walks into, is not under it: the sweep looks past it.
+        let mut beside: Vec<ColliderHandle> = Vec::new();
+        loop {
+            let past = |handle: ColliderHandle, _: &Collider| !beside.contains(&handle);
+            let filter = self.filter(Some(id)).predicate(&past);
+            let (hit_collider, hit) = self.world.cast_shape(
+                &start,
+                Vector::new(0.0, -1.0, 0.0),
+                collider.shape(),
+                options,
+                filter,
+            )?;
+            let side = hit.time_of_impact <= GROUND_LIFT && hit.normal1.y < SIDE_NORMAL;
+            if side && beside.len() < MOST_BESIDE {
+                beside.push(hit_collider);
+                continue;
+            }
+            return Some(GroundHit {
+                body: self.id_of(hit_collider)?,
+                distance: (hit.time_of_impact - GROUND_LIFT).max(0.0),
+                normal: array(hit.normal1),
+            });
+        }
     }
 }
