@@ -62,6 +62,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--save <folder>]
+                          [--animation <id>=<file.rbxm>]...
 
   <place>              a place file, .rbxl or .rbxlx
   --script <file>      run this script on the client once its scripts have started
@@ -78,6 +79,10 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        draw every frame and can take screenshots
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
+  --animation <id>=<file>
+                       play this animation file, made in Studio, wherever the
+                       client loads an animation with this id, such as
+                       rbxassetid://1=walk.rbxm
 
   Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
   mouse button and move the mouse to turn the camera; the wheel zooms.
@@ -89,6 +94,8 @@ struct Options {
     place: String,
     scripts: Vec<String>,
     server_scripts: Vec<String>,
+    /// Animation files the client plays, each with the id it answers to.
+    animations: Vec<(String, String)>,
     frames: Option<u64>,
     screenshot: Option<String>,
     input: Option<String>,
@@ -104,6 +111,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut frames = None;
     let mut scripts = Vec::new();
     let mut server_scripts = Vec::new();
+    let mut animations = Vec::new();
     let mut screenshot = None;
     let mut input = None;
     let mut fly = false;
@@ -121,6 +129,13 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
+            "--animation" => {
+                let (id, file) = rest
+                    .next()
+                    .and_then(|pair| pair.split_once('='))
+                    .ok_or("`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm")?;
+                animations.push((id.to_owned(), file.to_owned()));
+            }
             "--hidden" => hidden = true,
             "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
             "--frames" => {
@@ -145,6 +160,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         place: place.ok_or("a place file is needed")?,
         scripts,
         server_scripts,
+        animations,
         frames,
         screenshot,
         input,
@@ -601,6 +617,14 @@ fn run(options: &Options) -> Result<(), String> {
             .map_err(|error| format!("cannot read `{path}`: {error}"))?;
         sources.push((path, source));
     }
+    let mut clips = Vec::new();
+    for (id, path) in &options.animations {
+        let bytes =
+            std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
+        let clip = placewright_place::read_animation(&bytes)
+            .map_err(|error| format!("cannot read the animation `{path}`: {error}"))?;
+        clips.push((id, clip));
+    }
 
     let replay = match &options.input {
         Some(path) => {
@@ -692,6 +716,9 @@ fn run(options: &Options) -> Result<(), String> {
         animate: true,
     })?;
     let runtime = &client.runtime;
+    for (id, clip) in clips {
+        runtime.add_animation(id, clip);
+    }
     for (path, source) in &sources {
         if runtime.run_source(path, source) == Outcome::Failed {
             failed.set(true);
