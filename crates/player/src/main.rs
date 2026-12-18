@@ -165,12 +165,16 @@ impl Player {
         let now = self.started.elapsed().as_secs_f64();
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
         let (mut shots, mut close) = self.replay_due();
-        // Input and the render step come first, then the simulation, then the picture.
-        self.runtime.render_step(passed);
+        // The simulation steps that are due, then input and the render step, then the
+        // picture. The picture must show the tree as the render step saw it, or the
+        // camera a script places there trails a moving character by a frame's steps.
+        // It is the same cycle as input, render step, picture, simulation: the
+        // simulation only falls at the start of the next frame, not the end of this.
         let steps = self.pace.steps_due(now);
         for _ in 0..steps {
             self.runtime.step(Pace::step_length());
         }
+        self.runtime.render_step(passed);
         self.camera.advance(passed as f32);
         self.apply_pointer_mode();
 

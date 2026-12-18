@@ -164,11 +164,11 @@ impl World {
         }
     }
 
-    /// One frame as the window runs it: input and the render step, then one step.
+    /// One frame as the window runs it: one step, then input and the render step.
     pub fn frames(&self, count: usize) {
         for _ in 0..count {
-            self.runtime.render_step(STEP);
             self.runtime.step(STEP);
+            self.runtime.render_step(STEP);
         }
         self.no_errors();
     }

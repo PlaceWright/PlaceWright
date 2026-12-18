@@ -582,10 +582,13 @@ fn drive_one<W: PhysicsWorld>(
         floor_under(model, world, humanoid, body, reach).filter(|floor| floor.above <= reach)
     };
 
-    // A jump asked for through the `Jump` property starts from the floor only. The
-    // property is taken back either way.
+    // A jump asked for through the `Jump` property starts from the floor only, and
+    // only once the character stands on it: one still falling is caught by the floor
+    // up to a step's fall above its standing height, and a jump from there would rise
+    // that much higher each time the key is held. The property is taken back either
+    // way.
     if flag(model, humanoid, "Jump", false) {
-        jump = jump || floor.is_some();
+        jump = jump || (floor.is_some() && on_floor);
         let _ = model.set(humanoid, "Jump", Value::Bool(false));
     }
     let leap = jump_speed(model, humanoid, gravity);

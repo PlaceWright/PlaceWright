@@ -172,6 +172,12 @@ fn space_jumps_and_keeps_jumping_while_it_is_held() {
     }
     let held = world.eval("print(_G.jumps)")[0].parse::<u32>().unwrap();
     assert!(held >= 3, "{held} jumps in three seconds");
+    // Every jump of a held key starts from the floor, so none goes higher than the first.
+    assert!(
+        (highest - standing - 7.2).abs() < 0.1,
+        "{}",
+        highest - standing
+    );
 
     // Once it is released the character lands and stays down.
     world.key(Key::Space, false);
