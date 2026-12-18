@@ -10,7 +10,7 @@ use crate::math;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
 use crate::shadow::{self, CASCADES};
 use crate::sky::{self, Small};
-use crate::{Frame, Image, Presented, RenderError, Renderer, Sky};
+use crate::{Frame, Image, Pointer, Presented, RenderError, Renderer, Sky};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How many samples each pixel of the picture has, to smooth the edges of blocks.
@@ -54,6 +54,10 @@ pub struct WgpuRenderer {
     sky: wgpu::RenderPipeline,
     /// Draws the depth of blocks into a shadow map.
     shadow: wgpu::RenderPipeline,
+    /// Draws the mouse pointer over the picture, and where it tells the shader to.
+    pointer: wgpu::RenderPipeline,
+    pointer_place: wgpu::Buffer,
+    pointer_group: wgpu::BindGroup,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     /// One layer of the shadow maps, and what tells the shadow pass where it lies.
@@ -369,6 +373,68 @@ impl WgpuRenderer {
         let solid = pipeline("solid", true);
         let overlay = pipeline("overlay", false);
 
+        let pointer_place = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pointer"),
+            size: POINTER_FLOATS as u64 * 4,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let pointer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pointer"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: uniform,
+                count: None,
+            }],
+        });
+        let pointer_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pointer"),
+            layout: &pointer_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: pointer_place.as_entire_binding(),
+            }],
+        });
+        let pointer_shader = module("pointer", POINTER_SOURCE.to_owned());
+        let pointer = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pointer"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("pointer"),
+                    bind_group_layouts: &[Some(&pointer_layout), Some(&image_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &pointer_shader,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            // Over everything, whatever its depth.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &pointer_shader,
+                entry_point: Some("fragment"),
+                compilation_options: Default::default(),
+                targets: &color_targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky"),
             // The same layout as a block's, so the sky's images stay bound.
@@ -456,6 +522,9 @@ impl WgpuRenderer {
             solid,
             overlay,
             sky,
+            pointer,
+            pointer_place,
+            pointer_group,
             shadow,
             globals,
             globals_group,
@@ -614,6 +683,23 @@ impl WgpuRenderer {
                 pass.set_bind_group(1, &image.group, &[]);
                 pass.draw(draw.vertices, draw.instances);
             }
+            let pointer = frame
+                .pointer
+                .as_ref()
+                .and_then(|pointer| Some((pointer, self.images.get(&*pointer.image)?)));
+            if let Some((pointer, image)) = pointer {
+                let place = pointer_place(
+                    pointer,
+                    [self.config.width as f32, self.config.height as f32],
+                    encodes,
+                );
+                self.queue
+                    .write_buffer(&self.pointer_place, 0, &bytes(&place));
+                pass.set_pipeline(&self.pointer);
+                pass.set_bind_group(0, &self.pointer_group, &[]);
+                pass.set_bind_group(1, &image.group, &[]);
+                pass.draw(0..4, 0..1);
+            }
         }
         self.queue.submit([encoder.finish()]);
     }
@@ -637,6 +723,30 @@ fn sky_source() -> String {
 
 /// The shader that draws a shadow map.
 const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
+const POINTER_SOURCE: &str = include_str!("pointer.wgsl");
+
+/// How many floats the pointer's shader is told.
+const POINTER_FLOATS: usize = 8;
+
+/// What the pointer's shader is told: the pointer's left, top, right and bottom edges
+/// in clip space, on whole pixels of a picture of `size`, then whether the shader must
+/// encode sRGB.
+fn pointer_place(pointer: &Pointer, size: [f32; 2], encodes: bool) -> [f32; POINTER_FLOATS] {
+    let left = pointer.position[0].round();
+    let top = pointer.position[1].round();
+    let across = |x: f32| x / size[0] * 2.0 - 1.0;
+    let down = |y: f32| 1.0 - y / size[1] * 2.0;
+    [
+        across(left),
+        down(top),
+        across(left + pointer.size[0]),
+        down(top + pointer.size[1]),
+        if encodes { 1.0 } else { 0.0 },
+        0.0,
+        0.0,
+        0.0,
+    ]
+}
 
 /// How many images the sky shader reads: six round the eye, the sun and the moon.
 const SKY_IMAGES: usize = 8;
@@ -1045,6 +1155,21 @@ mod tests {
         check("block", &block_source());
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
+        check("pointer", POINTER_SOURCE);
+    }
+
+    #[test]
+    fn the_pointer_covers_its_own_pixels() {
+        let pointer = Pointer {
+            image: "pointer".into(),
+            position: [47.6, 10.2],
+            size: [32.0, 20.0],
+        };
+        let place = pointer_place(&pointer, [200.0, 100.0], true);
+        // Left 48, top 10, right 80, bottom 30, with up positive.
+        for (got, wanted) in place.iter().zip([-0.52, 0.8, -0.2, 0.4, 1.0]) {
+            assert!((got - wanted).abs() < 1e-6, "{place:?}");
+        }
     }
 
     #[test]

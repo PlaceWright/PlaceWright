@@ -123,6 +123,19 @@ pub(crate) fn mouse_icon_enabled(shared: &Shared) -> bool {
     value != Some(Value::Bool(false))
 }
 
+/// The image scripts want as the mouse pointer; empty for the usual one.
+pub(crate) fn mouse_icon(shared: &Shared) -> String {
+    let model = shared.model.borrow();
+    let value = model
+        .service(SERVICE)
+        .and_then(|service| model.get(service, "MouseIcon").ok());
+    match value {
+        Some(Value::Content(Some(name))) => name.to_string(),
+        Some(Value::String(name)) => name.to_string(),
+        _ => String::new(),
+    }
+}
+
 /// What one `InputObject` holds after an event.
 struct Report {
     source: Source,

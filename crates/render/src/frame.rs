@@ -312,6 +312,19 @@ pub struct Frame {
     pub camera: Camera,
     pub lighting: Lighting,
     pub blocks: Vec<Block>,
+    /// The mouse pointer, if the picture is to hold one.
+    pub pointer: Option<Pointer>,
+}
+
+/// The mouse pointer as part of the picture: an image drawn flat over everything.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pointer {
+    /// The name the image was given to the renderer under.
+    pub image: Rc<str>,
+    /// Its left and top edges, in pixels from the picture's top left.
+    pub position: [f32; 2],
+    /// Its width and height in pixels.
+    pub size: [f32; 2],
 }
 
 #[cfg(test)]

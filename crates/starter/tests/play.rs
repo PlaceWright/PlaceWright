@@ -263,6 +263,8 @@ fn the_wheel_zooms_between_the_limits_and_all_the_way_in_is_first_person() {
     assert!((world.camera_distance() - 0.5).abs() < 0.01);
     // First person: the mouse is held and the character is not drawn.
     assert_eq!(world.runtime.mouse_behavior(), MouseBehavior::LockCenter);
+    // First person holds the mouse but keeps the usual pointer.
+    assert_eq!(world.runtime.mouse_icon(), "");
     for part in ["Head", "UpperTorso", "LeftFoot", "HumanoidRootPart"] {
         assert_eq!(local_modifier(&world, part), Value::Number(1.0), "{part}");
     }
@@ -418,6 +420,11 @@ fn shift_holds_the_mouse_and_turns_the_character_with_the_camera() {
     world.key(Key::LeftShift, false);
     world.frames(2);
     assert_eq!(world.runtime.mouse_behavior(), MouseBehavior::LockCenter);
+    // The pointer becomes the mouse lock one, which the scene crate draws.
+    assert_eq!(
+        world.runtime.mouse_icon(),
+        "placewright://cursors/mouse-lock"
+    );
     // The camera sits over the right shoulder.
     let camera = world.camera();
     assert!(
@@ -447,6 +454,7 @@ fn shift_holds_the_mouse_and_turns_the_character_with_the_camera() {
     world.key(Key::RightShift, false);
     world.frames(2);
     assert_eq!(world.runtime.mouse_behavior(), MouseBehavior::Default);
+    assert_eq!(world.runtime.mouse_icon(), "");
     world.key(Key::S, true);
     world.frames(60);
     let facing = world.cframe(world.root()).look_vector();

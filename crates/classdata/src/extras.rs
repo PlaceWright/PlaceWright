@@ -23,6 +23,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             Value::enum_item("MouseBehavior", 0),
         )
         .add_default(service, "MouseIconEnabled", Value::Bool(true))
+        .add_default(service, "MouseIcon", Value::Content(None))
         .add_default(service, "MouseEnabled", Value::Bool(true))
         .add_default(service, "KeyboardEnabled", Value::Bool(true))
         .add_default(service, "MouseDeltaSensitivity", Value::Number(1.0))

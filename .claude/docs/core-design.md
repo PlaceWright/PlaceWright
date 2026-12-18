@@ -105,7 +105,7 @@ The database has no methods or events. Those are listed by hand in the script cr
 
 Two more things are listed by hand in the classdata crate, from observed behaviour:
 
-- **Defaults of properties files do not store.** The database learns defaults from saved files, so it has none for `UserInputService.MouseBehavior` (Default), `MouseIconEnabled`, `MouseEnabled` and `KeyboardEnabled` (true), `MouseDeltaSensitivity` (1) and `Camera.ViewportSize` (1, 1), nor for `Humanoid.Health` (100), `Jump`, `Sit` and `PlatformStand` (false), `MoveDirection` and `WalkToPoint` (zero) and `FloorMaterial` (Air), nor for `Motor6D.Transform` (no turn and no move) and `Animation.AnimationId` (empty).
+- **Defaults of properties files do not store.** The database learns defaults from saved files, so it has none for `UserInputService.MouseBehavior` (Default), `MouseIconEnabled`, `MouseEnabled` and `KeyboardEnabled` (true), `MouseIcon` (empty), `MouseDeltaSensitivity` (1) and `Camera.ViewportSize` (1, 1), nor for `Humanoid.Health` (100), `Jump`, `Sit` and `PlatformStand` (false), `MoveDirection` and `WalkToPoint` (zero) and `FloorMaterial` (Air), nor for `Motor6D.Transform` (no turn and no move) and `Animation.AnimationId` (empty).
 - **Older names of enum items.** The database lists an item under its current name only. `Enum.KeyCode.Unknown` finds the item numbered 0, which reads back as `Enum.KeyCode.None`, as in Studio.
 
 ## The instance tree
@@ -263,6 +263,7 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 | The lighting's `sky` | The names of the six face images and of the sun and moon images, the angular sizes in degrees, `StarCount` and `CelestialBodiesShown` |
 | `blocks` | Each a `Transform` for the centre and turn, a size, a colour, a transparency, whether it casts a shadow, and its surfaces |
 | A block's `surfaces` | Each a `Face`, the name of an image, a `Tiling`, a tint and a transparency |
+| `pointer` | The mouse pointer, if the picture holds one: the name of an image, where its top left is in pixels from the picture's top left, and its size in pixels. Drawn last, flat, unlit |
 
 - A `Transform` is a position and a row-major rotation, the same layout as the core's `CFrame`.
 - `Face` is Right, Top, Back, Left, Bottom, Front: the block's +X, +Y, +Z, -X, -Y, -Z, numbered as the `NormalId` enum.
@@ -317,7 +318,7 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 
 `placewright-player <place> [--script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly]` opens the place in a window. To start, it loads the place, starts its scripts, has [the player join](#joining), and [starts the client](#starting-a-client); then it runs the `--script` files.
 
-Each frame it reads the real clock, runs the scheduler steps that are due with the simulation inside each, delivers the window's input and runs the render step, reads the blocks from the tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+Each frame it reads the real clock, runs the scheduler steps that are due with the simulation inside each, delivers the window's input and runs the render step, reads the blocks from the tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
 - `--script` runs a file once the place's own scripts and the client's have started.
 - `--frames` closes the window after N frames, for checks. `--screenshot` writes the last frame to a PNG file and needs `--frames` or an `--input` file that closes the window.
@@ -847,7 +848,7 @@ Bound to the render step at priority 200. When it starts it sets the current cam
 - **Turning.** The mouse turns it while the right button is down, and the left and right arrows turn it. While the button is down `MouseBehavior` is `LockCurrentPosition`.
 - **Zoom.** The wheel, or I and O, change the wanted distance, between `Player.CameraMinZoomDistance` and `CameraMaxZoomDistance`; the distance closes on it at a rate. `CameraMode` `LockFirstPerson` holds it at the nearest.
 - **First person.** A wanted distance under 1 stud goes to the nearest allowed. Then `MouseBehavior` is `LockCenter`, the mouse turns the view with no button, and the character is turned the way the camera faces: the script sets `Humanoid.AutoRotate` false and writes the root part's `CFrame`.
-- **Mouse lock.** Either Shift key switches it, unless `Player.DevEnableMouseLock` is false. It holds the mouse and turns the character as first person does, from 1.75 studs to the right of the followed point.
+- **Mouse lock.** Either Shift key switches it, unless `Player.DevEnableMouseLock` is false. It holds the mouse and turns the character as first person does, from 1.75 studs to the right of the followed point. While it is on, `UserInputService.MouseIcon` is `placewright://cursors/mouse-lock`, a white ring and dot edged in dark that `placewright-scene` draws in `cursors`; first person alone keeps the arrow.
 - **Hiding.** In first person, and whenever the camera is nearer than 1.5 studs, every part of the character gets `LocalTransparencyModifier` 1; 0 again afterwards.
 - **What is in the way.** Unless `Player.DevCameraOcclusionMode` is `Invisicam`, one ray is cast with `Workspace:Raycast` from the followed point to 2 studs past the camera, through the character. A hit pulls the camera in at once, to 0.7 studs off the surface and no nearer the point than 0.5; it moves back out at the zoom's rate.
 
@@ -1006,6 +1007,6 @@ These are not built. Each is needed by the milestone named.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.
 43. **The default camera is the classic one only.** `DevComputerCameraMode` is not read, and every `CameraType` but `Custom` leaves the camera where it is. `Invisicam` only turns the pulling in off. One thin ray finds what is in the way, so the edge of the view can still cut into a wall or the ground. A part added to a character while it is hidden is drawn.
-44. **The pointer is confined, not held.** While a script asks for `LockCenter` or `LockCurrentPosition` the player keeps the pointer inside the window, where it still moves and shows.
+44. **`MouseIcon` takes only the pointers this repo draws**, not an image a place names. A pointer is drawn at its image's size in pixels whatever the display's scale.
 45. **`Workspace:Raycast` is small.** `RaycastParams` and its result are plain tables, so `typeof` says `table`, and only `FilterDescendantsInstances` and `FilterType` are read. It sees what physics holds: parts that do not collide are passed through, `CanQuery` is not read, and a character is its capsule. No `Blockcast`, `Spherecast` or `Shapecast`.
 46. **The picture is not interpolated between steps.** The camera script places the camera before the frame's steps and the frame is drawn after them, so a moving character is drawn ahead of where the camera followed it to, by as many steps as the frame ran.

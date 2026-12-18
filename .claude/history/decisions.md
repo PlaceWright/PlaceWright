@@ -51,3 +51,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-18: the seven images are made in this repo too, not by the owner. The owner asked for commits as work goes; pushing still needs an explicit ask.
 - 2026-12-18: M4 slices 3 and 5 built, and the default rig with its four animations. New crates `placewright-character` and `placewright-rig`. Lighting constants are fitted to Studio captures of the Baseplate.
 - 2026-12-18: M4 slices 7, 8 and 9 built. New crates `placewright-players` and `placewright-starter`; original default control, camera and animation scripts in `assets/scripts/`.
+- 2026-12-18: Mouse lock shows its own pointer, a ring and dot drawn in this repo, through `UserInputService.MouseIcon`. A held pointer is drawn in the picture, not by the window system, so it cannot run ahead of the camera; a free one is the window system's wearing our arrow. Owner asked for the shift lock cursor.

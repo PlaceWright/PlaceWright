@@ -6,6 +6,7 @@
 //!
 //! This crate is client-safe: no files, threads or clocks.
 
+pub mod cursors;
 mod lighting;
 pub mod placeholders;
 

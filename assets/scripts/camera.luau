@@ -44,6 +44,8 @@ local HIDE_BELOW = 1.5
 local HEAD_HEIGHT = 1.5
 -- How far to the right the camera sits while Shift holds the mouse.
 local SHOULDER_OFFSET = 1.75
+-- The pointer shown while mouse lock is on.
+local MOUSE_LOCK_ICON = "placewright://cursors/mouse-lock"
 -- The camera keeps this far from a surface behind it, and never comes nearer to the
 -- followed point than NEAREST because of one.
 local CLEARANCE = 0.7
@@ -61,6 +63,7 @@ local turn = Vector2.zero -- mouse movement not yet applied, in pixels
 local rightHeld = false
 local mouseLock = false
 local behaviour = nil -- the MouseBehavior last asked for
+local lockIcon = false -- whether the mouse lock pointer is asked for
 local hidden = nil -- the character that is not drawn, if one is
 local facing = nil -- the Humanoid that is turned with the camera, if one is
 local placed = false -- whether the camera has been put behind a character yet
@@ -155,11 +158,19 @@ local function setBehaviour(wantedBehaviour)
 	end
 end
 
+local function setLockIcon(shown)
+	if lockIcon ~= shown then
+		lockIcon = shown
+		UserInputService.MouseIcon = if shown then MOUSE_LOCK_ICON else ""
+	end
+end
+
 local function update(dt)
 	local camera = workspace.CurrentCamera
 	if not camera or camera.CameraType ~= Enum.CameraType.Custom then
 		turn = Vector2.zero
 		setBehaviour(Enum.MouseBehavior.Default)
+		setLockIcon(false)
 		setHidden(nil)
 		setFacing(nil)
 		followed = nil
@@ -169,7 +180,9 @@ local function update(dt)
 	local nearest, farthest = zoomLimits()
 	wanted = math.clamp(wanted, nearest, farthest)
 	local firstPerson = wanted < FIRST_PERSON_BELOW
-	local locked = firstPerson or (mouseLock and player.DevEnableMouseLock ~= false)
+	local lockOn = mouseLock and player.DevEnableMouseLock ~= false
+	local locked = firstPerson or lockOn
+	setLockIcon(lockOn)
 	if locked then
 		setBehaviour(Enum.MouseBehavior.LockCenter)
 	elseif rightHeld then

@@ -18,19 +18,20 @@ use std::time::Instant;
 use placewright_character::Characters;
 use placewright_core::Value;
 use placewright_physics::Physics;
-use placewright_render::{Color, Frame, Image, Renderer, WgpuRenderer};
+use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
+use placewright_scene::cursors::ARROW;
 use placewright_script::{
     InputEvent, MouseBehavior, Outcome, OutputLevel, RaycastHit, Runtime, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::Wanted;
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
+use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::CursorGrabMode;
+use winit::window::{CursorGrabMode, CursorIcon, CustomCursor};
 use winit::window::{Window, WindowId};
 
 use fly_camera::{Control, FlyCamera};
@@ -137,6 +138,19 @@ fn load(path: &str, failed: &Rc<Cell<bool>>) -> Result<Runtime, String> {
 struct View {
     renderer: Box<dyn Renderer>,
     window: Arc<Window>,
+    /// The pointers a script may ask for.
+    cursors: Vec<Cursor>,
+}
+
+/// One pointer: as the window system shows it, and what the picture needs to draw it.
+struct Cursor {
+    /// Its content name.
+    name: &'static str,
+    system: CustomCursor,
+    /// The pixel that is the point, from the image's top left.
+    hot: [f32; 2],
+    /// The image's width and height in pixels.
+    size: [f32; 2],
 }
 
 struct Player {
@@ -153,7 +167,13 @@ struct Player {
     /// Where the pointer was last seen, in pixels from the window's top left.
     pointer: [f32; 2],
     /// What the pointer was last made to do, so the window is told only of changes.
-    pointer_mode: (MouseBehavior, bool),
+    pointer_mode: (MouseBehavior, bool, String),
+    /// Where the pointer is held while scripts ask for it to be.
+    held_at: Option<[f32; 2]>,
+    /// The pointer now shown: its name, its point and its size.
+    pointer_image: Option<(&'static str, [f32; 2], [f32; 2])>,
+    /// Whether the window has the keyboard, so the pointer is its to hold.
+    focused: bool,
     view: Option<View>,
     frames_left: Option<u64>,
     screenshot: Option<String>,
@@ -176,7 +196,7 @@ impl Player {
         }
         self.runtime.render_step(passed);
         self.camera.advance(passed as f32);
-        self.apply_pointer_mode();
+        let pointer = self.apply_pointer_mode();
 
         let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
         let Some(view) = self.view.as_mut() else {
@@ -187,6 +207,7 @@ impl Player {
             camera,
             lighting: placewright_scene::lighting(&self.runtime.model().borrow()),
             blocks: placewright_scene::blocks(&self.runtime.model().borrow()),
+            pointer,
         };
         view.renderer.render(&frame);
         if let Some(left) = self.frames_left.as_mut() {
@@ -262,28 +283,68 @@ impl Player {
         }
     }
 
-    /// Holds, frees, hides or shows the pointer as scripts last asked.
-    fn apply_pointer_mode(&mut self) {
+    /// Holds, frees, hides or shows the pointer as scripts last asked, and says what
+    /// pointer the picture is to hold.
+    ///
+    /// A free pointer is the window system's, wearing our image. A held one is hidden
+    /// and drawn in the picture instead, where it stays exactly still and moves with
+    /// the camera's own frame; the real one is put back under it every frame, and what
+    /// the mouse did in between still arrives as movement of the device.
+    fn apply_pointer_mode(&mut self) -> Option<Pointer> {
         let wanted = (
             self.runtime.mouse_behavior(),
             self.runtime.mouse_icon_enabled(),
+            self.runtime.mouse_icon(),
         );
-        let Some(view) = self.view.as_ref() else {
-            return;
-        };
-        if wanted == self.pointer_mode {
-            return;
-        }
-        self.pointer_mode = wanted;
-        let grab = match wanted.0 {
-            MouseBehavior::Default => CursorGrabMode::None,
-            MouseBehavior::LockCenter | MouseBehavior::LockCurrentPosition => {
-                CursorGrabMode::Confined
+        let view = self.view.as_ref()?;
+        if wanted != self.pointer_mode {
+            let size = view.window.inner_size();
+            self.held_at = match wanted.0 {
+                MouseBehavior::Default => None,
+                MouseBehavior::LockCenter => {
+                    Some([size.width as f32 / 2.0, size.height as f32 / 2.0])
+                }
+                // Where it was when it was first held.
+                MouseBehavior::LockCurrentPosition => Some(self.held_at.unwrap_or(self.pointer)),
+            };
+            // A platform that cannot hold the pointer leaves it free.
+            let _ = view.window.set_cursor_grab(match self.held_at {
+                Some(_) => CursorGrabMode::Confined,
+                None => CursorGrabMode::None,
+            });
+            view.window
+                .set_cursor_visible(wanted.1 && self.held_at.is_none());
+            // A name no pointer was made for shows the usual one.
+            let cursor = view
+                .cursors
+                .iter()
+                .find(|cursor| cursor.name == wanted.2)
+                .or_else(|| view.cursors.iter().find(|cursor| cursor.name == ARROW));
+            match cursor {
+                Some(cursor) => view.window.set_cursor(cursor.system.clone()),
+                None => view.window.set_cursor(CursorIcon::Default),
             }
-        };
-        // A platform that cannot hold the pointer leaves it free; nothing else to do.
-        let _ = view.window.set_cursor_grab(grab);
-        view.window.set_cursor_visible(wanted.1);
+            self.pointer_image = cursor.map(|cursor| (cursor.name, cursor.hot, cursor.size));
+            self.pointer_mode = wanted;
+        }
+        if self.pointer_mode.0 == MouseBehavior::LockCenter {
+            // The window may have changed size.
+            let size = view.window.inner_size();
+            self.held_at = Some([size.width as f32 / 2.0, size.height as f32 / 2.0]);
+        }
+        let at = self.held_at?;
+        self.pointer = at;
+        if self.focused {
+            let _ = view
+                .window
+                .set_cursor_position(PhysicalPosition::new(f64::from(at[0]), f64::from(at[1])));
+        }
+        let (name, hot, size) = self.pointer_image?;
+        self.pointer_mode.1.then(|| Pointer {
+            image: name.into(),
+            position: [at[0] - hot[0], at[1] - hot[1]],
+            size,
+        })
     }
 
     fn locked(&self) -> bool {
@@ -343,9 +404,30 @@ impl ApplicationHandler for Player {
                 for (reference, image) in placewright_scene::placeholders::all() {
                     renderer.set_image(reference, &image);
                 }
+                let cursors = placewright_scene::cursors::all()
+                    .into_iter()
+                    .filter_map(|(name, image, hot)| {
+                        renderer.set_image(name, &image);
+                        let source = CustomCursor::from_rgba(
+                            image.rgba().to_vec(),
+                            u16::try_from(image.width()).ok()?,
+                            u16::try_from(image.height()).ok()?,
+                            u16::try_from(hot[0]).ok()?,
+                            u16::try_from(hot[1]).ok()?,
+                        )
+                        .ok()?;
+                        Some(Cursor {
+                            name,
+                            system: event_loop.create_custom_cursor(source),
+                            hot: [hot[0] as f32, hot[1] as f32],
+                            size: [image.width() as f32, image.height() as f32],
+                        })
+                    })
+                    .collect();
                 Ok(View {
                     renderer: Box::new(renderer),
                     window,
+                    cursors,
                 })
             });
         match made {
@@ -409,11 +491,12 @@ impl ApplicationHandler for Player {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let position = [position.x as f32, position.y as f32];
-                let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
-                self.pointer = position;
-                // While the pointer is held, movement comes from the device instead.
+                // While the pointer is held it stays where it is held, and movement
+                // comes from the device instead.
                 if !self.locked() {
+                    let position = [position.x as f32, position.y as f32];
+                    let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
+                    self.pointer = position;
                     self.runtime
                         .push_input(InputEvent::MouseMove { position, delta });
                 }
@@ -426,6 +509,7 @@ impl ApplicationHandler for Player {
                 self.runtime.push_input(InputEvent::MouseWheel(notches));
             }
             WindowEvent::Focused(focused) => {
+                self.focused = focused;
                 if !focused {
                     self.camera.release_all();
                 }
@@ -539,7 +623,11 @@ fn run(options: &Options) -> Result<(), String> {
         replay,
         last_frame: None,
         pointer: [0.0, 0.0],
-        pointer_mode: (MouseBehavior::Default, true),
+        // Not what a runtime starts with, so the first frame sets the pointer up.
+        pointer_mode: (MouseBehavior::Default, false, String::new()),
+        held_at: None,
+        pointer_image: None,
+        focused: false,
         view: None,
         frames_left: options.frames,
         screenshot: options.screenshot.clone(),

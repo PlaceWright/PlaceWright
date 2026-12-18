@@ -323,6 +323,7 @@ mod tests {
             camera: Camera::default(),
             lighting: crate::Lighting::default(),
             blocks,
+            pointer: None,
         }
     }
 

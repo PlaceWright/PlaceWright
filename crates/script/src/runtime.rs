@@ -791,6 +791,12 @@ impl Runtime {
         input::mouse_icon_enabled(&self.shared)
     }
 
+    /// The image scripts want as the mouse pointer: `UserInputService.MouseIcon`. Empty
+    /// for the usual pointer.
+    pub fn mouse_icon(&self) -> String {
+        input::mouse_icon(&self.shared)
+    }
+
     /// Tells scripts the size of what the host draws into, in pixels: the current
     /// camera's `ViewportSize`. If the workspace has no current camera, its first
     /// `Camera` becomes the current one, or a new one is made. The property's change

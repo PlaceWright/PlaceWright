@@ -19,7 +19,8 @@ pub mod sky;
 mod wgpu_renderer;
 
 pub use frame::{
-    Atmosphere, Block, Camera, Color, Face, Frame, Lighting, Sky, Surface, Tiling, Transform,
+    Atmosphere, Block, Camera, Color, Face, Frame, Lighting, Pointer, Sky, Surface, Tiling,
+    Transform,
 };
 pub use image::Image;
 pub use plan::uv_rows;
