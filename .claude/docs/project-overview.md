@@ -297,7 +297,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-cli` | The headless command, `placewright`, which also writes a pack and serves a folder | No |
 | `placewright-simulation` | The simulation each side of a game steps, physics and the characters that side moves, and the `Pace` that turns real time into steps | Yes |
 | `placewright-client` | The client: its own runtime over a tree the game server fills, on a connection it is handed, and its frame | Yes |
-| `placewright-browser` | The browser client: the client in a WebAssembly module, and the page that starts it and draws it to a canvas | Yes |
+| `placewright-browser` | The browser client: the client in a WebAssembly module, and the page that starts it and draws it to a canvas, with a place and its assets from a pack | Yes |
 | `placewright-server` | The game server, the loop that gives it turns, and the headless server executable, `placewright-server`. Links no renderer and no window | No |
 | `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the wiring that runs a game server on its own thread and joins it or joins a coordinator elsewhere (`--join`), and the free camera for development | No |
 

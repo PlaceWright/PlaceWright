@@ -718,6 +718,13 @@ impl WgpuRenderer {
     }
 }
 
+/// Put first in a shader that takes derivatives where WGSL's uniformity analysis
+/// cannot prove every pixel of a quad takes the same branch. Naga does not run that
+/// analysis and a browser's WebGPU does, so without it the shader compiles natively
+/// and is refused in the browser. The derivatives are taken where the quad's pixels
+/// do agree, as they always have been natively.
+const UNIFORMITY_OFF: &str = "diagnostic(off, derivative_uniformity);";
+
 /// What the shaders that draw to the picture share: the globals and the sky's images.
 const SHARED_SOURCE: [&str; 2] = [
     include_str!("globals.wgsl"),
@@ -734,6 +741,7 @@ fn block_source() -> String {
         SHADOW_GAP
     );
     [
+        UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         &behind,
         &crate::material::shader_constants(),
@@ -745,7 +753,13 @@ fn block_source() -> String {
 
 /// The shader that draws the sky, with what it shares put first.
 fn sky_source() -> String {
-    [SHARED_SOURCE[0], SHARED_SOURCE[1], include_str!("sky.wgsl")].join("\n")
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        SHARED_SOURCE[1],
+        include_str!("sky.wgsl"),
+    ]
+    .join("\n")
 }
 
 /// The shader that draws a shadow map.

@@ -33,3 +33,16 @@ fi
 
 bash scripts/build-web.sh "$@"
 node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome"
+
+# The static scene from a pack: a client pack of the engine's assets and the Baseplate's
+# view, written under the target folder. Skipped without the saved Baseplate, which is
+# not in the repo; BASEPLATE names it if it is not in places/01-baseplate.
+baseplate="${BASEPLATE:-places/01-baseplate/Baseplate.rbxl}"
+if [[ -f "$baseplate" ]]; then
+    cargo build -p placewright-cli
+    rm -rf "$target/web-check/pack"
+    "$target/debug/placewright" pack "$target/web-check/pack" --side client --place "$baseplate" > /dev/null
+    node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome" "$target/web-check/pack"
+else
+    echo "check-web: no Baseplate at $baseplate, skipping the check of the scene from a pack" >&2
+fi

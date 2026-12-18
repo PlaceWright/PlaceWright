@@ -195,15 +195,15 @@ The server pack is the rig and clips alone, 4,806 bytes. The sky faces are large
 
 ## The browser client's part
 
-To finish M7 slice 2's check, the browser client:
+The browser client reads a pack when the page's address holds `?pack=<url>`:
 
-1. Implements `Fetch` over the page's `fetch`: start a request with a `Range` header when given a span, and on completion call `reply.send` with the body, `FetchError::NotFound` for 404, `FetchError::Status(code)` for another failure status, `FetchError::Failed` for a rejected promise. If the body is shorter than `Content-Length`, send `Truncated`.
-2. Makes a `Loader` over the pack's URL with `expect_build(BUILD_ID)` and `expect_side(Side::Client)`, and polls it each frame with `performance.now() / 1000`.
-3. Asks for `placewright://places/0/view` and fills its empty tree with `snapshot::apply`, through a `Mirror` with `placewright_classdata::wire::decode_other`.
-4. Asks for `placewright://rigs/default`, parses it with `Rig::parse`, builds it with `Rig::build` and stands it on the spawn location.
+1. `PageFetch`, in `crates/browser/src/fetch.rs`, implements `Fetch` over the page's `fetch`. A span becomes a `Range` header. A 404 answers `FetchError::NotFound`, another failure status `FetchError::Status(code)`, a rejected promise `FetchError::Failed`, and a body shorter than its `Content-Length` `FetchError::Truncated`.
+2. `PackScene`, in `crates/browser/src/scene.rs`, makes a `Loader` over the URL with `expect_build(BUILD_ID)` and `expect_side(Side::Client)` and polls it each frame with the page's clock in seconds.
+3. It asks for `placewright://places/0/view` and sends its frames from the loopback's far end, so they reach the client's tree through its normal receive path.
+4. It asks for `placewright://rigs/default`, parses it with `Rig::parse`, builds it with `Rig::build`, anchored and standing on the spawn location, and sets the camera behind it.
 5. Each frame, as the player does: `ImageFeed::want(&blocks, &lighting)`, `poll(now)`, `deliver(renderer)`, then draw.
 
-A pack for the page is made with `placewright pack <folder>/pack --side client --place <Baseplate>`, and the folder served with `placewright serve <folder>`.
+The scene is a development aid until the client joins a server. `scripts/check-web.sh` makes a pack with `placewright pack <folder>/pack --side client --place <Baseplate>` and checks the page draws it; by hand, the folder is served with `placewright serve <folder>`.
 
 ## Where M8 picks up
 

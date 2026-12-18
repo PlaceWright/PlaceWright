@@ -82,6 +82,11 @@ impl ImageFeed {
         }
     }
 
+    /// How many images have come and wait for [`deliver`](Self::deliver).
+    pub fn ready(&self) -> usize {
+        self.ready.len()
+    }
+
     /// How many images are asked for and have not yet come.
     pub fn pending(&self) -> usize {
         self.loader.pending()

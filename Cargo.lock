@@ -2362,8 +2362,13 @@ dependencies = [
 name = "placewright-browser"
 version = "0.0.0"
 dependencies = [
+ "js-sys",
  "placewright-client",
+ "placewright-core",
+ "placewright-pack",
  "placewright-render",
+ "placewright-rig",
+ "placewright-roles",
  "placewright-scene",
  "placewright-script",
  "placewright-simulation",

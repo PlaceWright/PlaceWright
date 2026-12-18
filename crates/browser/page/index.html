@@ -16,7 +16,9 @@
 <script type="module">
   // `window.placewright` says how the client is doing, for whoever watches the page:
   // a person in the console, or the automated browser check.
-  const status = (window.placewright = { started: false, frames: 0, firstFrameMs: null, error: null });
+  const status = (window.placewright = { started: false, frames: 0, firstFrameMs: null, error: null, shown: false });
+  // `?pack=<url>` names a client pack to show the static scene of, for development.
+  const pack = new URLSearchParams(location.search).get("pack") ?? undefined;
   const fail = (error) => {
     status.error = String(error?.message ?? error);
     console.error("placewright-browser:", error);
@@ -38,7 +40,7 @@
     const wasm = await init();
     bind(wasm.memory);
     status.moduleMs = performance.now();
-    const client = await start(canvas);
+    const client = await start(canvas, pack);
     status.started = true;
     status.startedMs = performance.now();
     status.renderer = client.renderer();
@@ -47,6 +49,7 @@
         if (fit()) client.resize(canvas.width, canvas.height);
         client.frame(now);
         status.frames = client.frames();
+        status.shown = client.shown();
         if (status.firstFrameMs === null) {
           status.firstFrameMs = performance.now();
           console.log(`placewright-browser: first frame at ${status.firstFrameMs.toFixed(0)} ms`);
