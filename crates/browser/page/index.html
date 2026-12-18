@@ -10,10 +10,30 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
   canvas { width: 100%; height: 100%; display: block; outline: none; }
   canvas.hidden-pointer { cursor: none; }
+  /* The loading screen: over the canvas until the game can be seen. */
+  #loading {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; background: #14171c; color: #e8eaee;
+    font: 16px/1.4 system-ui, "Segoe UI", sans-serif; transition: opacity 0.4s ease;
+  }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: 0.02em; }
+  #loading .bar { width: min(320px, 60vw); height: 6px; border-radius: 3px; background: #2a2f38; overflow: hidden; }
+  #loading .fill { height: 100%; width: 0; border-radius: 3px; background: #4aa3df; transition: width 0.25s ease; }
+  #loading .bar.busy .fill { width: 35%; animation: slide 1.2s ease-in-out infinite; }
+  @keyframes slide { from { margin-left: -35%; } to { margin-left: 100%; } }
+  #loading p { margin: 0; min-height: 1.4em; color: #aab2bf; text-align: center; max-width: 80vw; }
+  #loading.failed .fill { background: #d9534f; width: 100%; animation: none; margin: 0; }
+  #loading.failed p { color: #f0b4b2; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
+<div id="loading" role="status" aria-live="polite">
+  <h1 id="loading-title"></h1>
+  <div class="bar" id="loading-bar"><div class="fill" id="loading-fill"></div></div>
+  <p id="loading-text">Loading…</p>
+</div>
 <script type="module">
   // `window.placewright` says how the client is doing, for whoever watches the page:
   // a person in the console, or the automated browser check.
@@ -28,9 +48,62 @@
   // `?pack=<url>` alone shows the static scene of that pack, for development.
   const coordinator = params.has("join") ? params.get("join") : undefined;
   const pack = params.get("pack") ?? (coordinator === undefined ? undefined : "pack");
+  // The loading screen says what the page is waiting for, so the wait never looks
+  // like a fault, and shows a fault in words when there is one.
+  const loading = {
+    box: document.getElementById("loading"),
+    bar: document.getElementById("loading-bar"),
+    fill: document.getElementById("loading-fill"),
+    text: document.getElementById("loading-text"),
+    // `part` is how far along, 0 to 1; without it the bar only shows that work goes on.
+    say(text, part) {
+      this.text.textContent = text;
+      this.bar.classList.toggle("busy", part === undefined);
+      this.fill.style.width = part === undefined ? "" : `${Math.round(part * 100)}%`;
+    },
+    done() {
+      if (status.loaded) return;
+      status.loaded = true;
+      this.box.classList.add("done");
+      setTimeout(() => this.box.remove(), 500);
+    },
+    failed(text) {
+      this.box.classList.remove("done");
+      this.box.classList.add("failed");
+      this.bar.classList.remove("busy");
+      this.text.textContent = text;
+      if (!this.box.isConnected) document.body.append(this.box);
+    },
+  };
+  document.getElementById("loading-title").textContent = document.title;
   const fail = (error) => {
     status.error = String(error?.message ?? error);
     console.error("placewright-browser:", error);
+    loading.failed(status.error);
+  };
+  // The module, fetched with its progress shown. The whole of it is held before it is
+  // compiled, which costs a little against compiling as it arrives.
+  const fetchModule = async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`cannot load the game: ${url} answered ${response.status}`);
+    const total = Number(response.headers.get("content-length")) || 0;
+    // A length is of the bytes sent, so it says nothing of a compressed body's size.
+    const counted = total > 0 && !response.headers.get("content-encoding");
+    if (!response.body) return new Uint8Array(await response.arrayBuffer());
+    const reader = response.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      loading.say("Downloading the game…", counted ? Math.min(got / total, 1) : undefined);
+    }
+    const bytes = new Uint8Array(got);
+    let at = 0;
+    for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
+    return bytes;
   };
   // The page's keyboard, mouse and focus, handed to the client as they come. Keys are
   // heard on the whole window; the mouse on the canvas, in its pixels.
@@ -100,10 +173,15 @@
       return changed;
     };
     fit();
-    const wasm = await init();
+    loading.say("Downloading the game…");
+    const module = await fetchModule(new URL("./pkg/placewright_browser_bg.wasm", import.meta.url));
+    loading.say("Starting…");
+    const wasm = await init({ module_or_path: module });
     bind(wasm.memory);
     status.moduleMs = performance.now();
+    loading.say(coordinator === undefined ? "Starting…" : "Joining the game…");
     const client = await start(canvas, pack, coordinator);
+    loading.say("Loading the world…");
     status.leave = () => client.leave();
     status.characters = () => JSON.parse(client.characters());
     status.camera = () => JSON.parse(client.camera());
@@ -123,6 +201,25 @@
         status.images = client.images();
         status.imagesPending = client.images_pending();
         holdPointer(canvas, client);
+        // The loading screen goes when there is something to see: the world and its
+        // images when joined, the static scene when only a pack was named, and the
+        // first frame otherwise.
+        if (!status.loaded) {
+          if (coordinator !== undefined) {
+            const images = pack === undefined || (status.images > 0 && status.imagesPending === 0);
+            if (status.joined && status.replicated > 0) {
+              // An image that never comes does not hold the game back for ever.
+              status.joinedMs ??= performance.now();
+              if (images || performance.now() - status.joinedMs > 15000) loading.done();
+              else {
+                const all = status.images + status.imagesPending;
+                loading.say("Loading the world…", all > 0 ? status.images / all : undefined);
+              }
+            }
+          } else if (pack === undefined || status.shown) {
+            loading.done();
+          }
+        }
         // A WebGPU canvas can be read only in the task that drew it.
         if (status.snapshot === "wanted") status.snapshot = canvas.toDataURL("image/png");
         if (status.firstFrameMs === null) {
