@@ -265,7 +265,7 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states. The names are in one place, the rig file, so a change is cheap.
 10. **Proposed: the default rig's joints are `Motor6D`,** not the AnimationConstraint joints new Roblox places use. See [parts and joints](#parts-and-joints).
 11. **Is the rig's look good enough for version 1?** Its colours, face, clothes and the four animations are a first pass, judged from still pictures only. It has no hair yet.
-12. **Proposed: a `SpecialMesh` of type `Torso` bevels a part.** The default rig's parts are bevelled that way, and its head rounded by one of type `Head`. Roblox's documentation names both types and describes neither; see [core-design.md](core-design.md#the-scene).
+12. **A `SpecialMesh` of type `Torso` bevels a part.** The default rig's parts are bevelled that way, and its head rounded by one of type `Head`. Roblox's documentation names both types and describes neither; see [core-design.md](core-design.md#the-scene).
 
 [decal]: https://create.roblox.com/docs/reference/engine/classes/Decal
 [texture]: https://create.roblox.com/docs/reference/engine/classes/Texture

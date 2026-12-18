@@ -280,7 +280,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 
 Only `placewright-cli` and `placewright-player` touch the disk, and `placewright-store`, which touches only the database file it is given.
 
-**Proposed:** a game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
+A game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
 
 A client-safe crate must build for WebAssembly and must not use files, threads, sockets, processes or the wall clock. Its own `clippy.toml` rejects those, and CI builds it for `wasm32-unknown-unknown`.
 
