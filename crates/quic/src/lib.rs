@@ -22,7 +22,7 @@
 //!   [`CERTIFICATE_RENEWAL`]; a client checks it against the SHA-256 hash its address
 //!   carries. See [`ServerIdentity`].
 //!
-//! The design is in `.claude/docs/core-design.md`, section "The transport".
+//! The design is in `.claude/docs/design/quic-and-webtransport.md`.
 
 mod certificate;
 mod connection;

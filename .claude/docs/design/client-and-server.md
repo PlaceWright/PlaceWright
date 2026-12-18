@@ -1,0 +1,161 @@
+# Client and server
+
+Part of the [headless core design](../core-design.md): which side does what, the replication messages, joining, leaving and a frame of both sides. Characters across the boundary are in [characters-over-the-wire.md](characters-over-the-wire.md).
+
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the `server` module of `placewright-server` holds `GameServer`, and `placewright-client` holds `Client`, which the native player and the [browser client](browser-client.md) both run. The simulation each side steps and the step counter, `Pace`, are in `placewright-simulation`, which both link; `placewright-server` re-exports them as its `simulation` and `pace` modules. The player runs the server on a [thread of its own](roles.md#the-players-wiring), which compiles only while the two share no tree and no runtime.
+
+What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. The server does not search its tree for changes: it reads the tree's [journal](instance-tree.md#the-instance-tree).
+
+## Which side does what
+
+| | Game server | Client |
+|---|---|---|
+| Tree at the start | The place, loaded from its file, and the [default scripts](client-scripts.md#the-default-scripts) | The root, the `Workspace` its runtime makes for the `workspace` global, and its own `Camera` in it |
+| `Workspace.CurrentCamera` | The place's own, which no client is told of | Its own, made when the client is; nothing of it is sent |
+| Scripts | Every `Script` that [starts with the place](scheduler-and-luau.md#setting-a-property-from-a-script) | [Client scripts](client-scripts.md), the default control, camera and animation scripts among them |
+| Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
+| `Players.LocalPlayer` | Nil | The `Player` the server named |
+| Characters it moves | Those that are no player's. A player's it [follows](characters-over-the-wire.md#the-character-across-the-wire), and may move by [correction](characters-over-the-wire.md#the-character-across-the-wire) | Its own player's, and no other. [Other players'](characters-over-the-wire.md#other-players-characters) it draws where the server says they were |
+| Physics | Its own world, which moves every unanchored part | Its own world, in which every unanchored part is [held where the server puts it](characters-over-the-wire.md#loose-parts) |
+| Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](players.md#health-and-death) |
+| Animation | Plays on each player's character the tracks its client says play | Plays on its copy |
+| Input, the camera, drawing | None | All of it |
+
+This is as on Roblox, from its public documentation: a `Script` runs on the server and a `LocalScript` on the client, `LocalPlayer` is nil on the server, and a player's client simulates that player's character ([character ownership](../project-overview.md#character-ownership)).
+
+## The messages
+
+A connection carries `ToClient` one way and `ToServer` the other, each a [frame](transport.md#the-frame). Every message is on the reliable channel but the two `Moved`, which go as datagrams while the character moves.
+
+| Message | Kind | Channel | Holds |
+|---|---|---|---|
+| `ToClient::Changes` | 1 | Reliable | Whether it is the last of its list, and up to 1024 changes |
+| `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own |
+| `ToClient::Correct` | 3 | Reliable | A correction number, the root part of the client's character and the `CFrame` to put it at |
+| `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](characters-over-the-wire.md#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
+| `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
+| `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
+| `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none. Who is joining is what the ticket says. The build id is first and stays first |
+| `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
+| `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
+| `ToServer::Animation` | 4 | Reliable | The `Animator` and, for each track that plays or fades out (at most 64): a key, the `AnimationId`, whether it plays and loops, its priority, time, speed, weight, the weight it fades to and how fast |
+
+A change is one of:
+
+| Change | Holds | The client |
+|---|---|---|
+| `Service` | A wire name and a class | Finds its service of that class, or makes it |
+| `Create` | A wire name and a class | Makes an instance with no parent |
+| `Set` | A wire name, a property and a value | Sets the property, whatever its tags. `Name` is a property here |
+| `Parent` | Two wire names | Puts the first under the second |
+| `Remove` | A wire name | Destroys the instance and everything under it |
+
+- An instance crosses as a **wire name**, a `NetId`: a number the server gives out once and never again. An `InstanceId` never crosses. The client's `Mirror` keeps which of its instances stands for each name.
+- A **value** is a tag byte and its fields, little-endian. Every variant of [`Value`](values-and-class-data.md#values) has one. A reference to an instance the client was not told of crosses as a reference to none, and is [told again](#what-a-client-is-told) once the client has the instance.
+- An **`Other`** crosses as its type name and bytes that the replication crate does not read. The host gives the sending end a coder and the receiving end its reverse; the player gives `placewright_classdata::wire`, which knows the `rbx_types` value inside. A value the coder turns down is not told, and the rest of the instance still is.
+
+| `Other` | Types |
+|---|---|
+| Cross | `Attributes`, `Axes`, `BrickColor` (`TeamColor`), `Faces`, `MaterialColors`, `OptionalCFrame`, `Ray`, `Region3`, `Region3int16`, `SecurityCapabilities`, `Tags`, `UniqueId`, `Vector2int16`, `Vector3int16`; and, held undecoded because the class data does not know the property, `BinaryString`, `Bool`, `Enum`, `Float32`, `Float64`, `Int32`, `Int64`, `SharedString`, `String` |
+| Do not cross | `Ref` held undecoded, which names an instance of the file it came from; `NetAssetRef`; `AssetContentMap`; and any other type held undecoded because the class data does not know the property: the vectors, colours, `CFrame`, `Content`, `ContentId`, `EnumItem`, `Font`, the ranges and sequences, `PhysicalProperties`, `Rect`, `UDim`, `UDim2` |
+
+- A list of changes is cut into messages of at most 1024. The client applies none of a list until its last message has arrived, and then all of it before any script runs.
+
+## What a client is told
+
+`Replicator::attach(&mut DataModel)` turns the tree's [journal](instance-tree.md#the-instance-tree) on. Once a turn the host calls `gather(&mut DataModel, views)`, which takes the journal and notes in each client's `ClientView` the instances that moved and the properties that were set, each once however often it changed; then `changes(&DataModel, &mut ClientView)` for each client, which turns that client's notes into changes by reading the tree as it is. So a change is told however it was made, with a signal or quietly, and one undone within the turn is not told. A view remembers, for each instance its client has, the wire name and the parent it was told; it does not remember values. A client that has been told nothing is given everything by a walk, once.
+
+- **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services.
+- **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
+- **Not told:** a `Camera` that is a child of `Workspace`, anything under it, and `Workspace.CurrentCamera`. Each client has its own; Roblox's reference pages label the class and the property "Not Replicated". A `Camera` anywhere else, as in a `ViewportFrame`, is told.
+- **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so it is kept from them as the other two are.
+- **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](client-scripts.md#the-default-scripts) crosses.
+- **Not told to its owner:** the `CFrame` and `AssemblyLinearVelocity` of a part under the character of the client's own player, once the part has been made, while its `Humanoid` is not dead. That client moves it; a move the server makes reaches it as a [correction](characters-over-the-wire.md#the-character-across-the-wire). Once it is dead, the parts its broken joints let go are the server's and are told.
+- **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
+- **Not told as changes:** the `CFrame` and `AssemblyLinearVelocity` of any part of a player's living character once the part has been made, and its `Humanoid`'s `State`. Each other client is sent them as [a stream](characters-over-the-wire.md#other-players-characters) instead.
+
+An instance that comes into what a client is told of is made there with all it holds, as at joining; one that leaves it is removed there. That covers a move to or from `ServerStorage`, into or out of another player's `Backpack`, and a destruction.
+
+The changes of one call are in this order:
+
+1. Every new instance is made.
+2. The new instances get their properties.
+3. New instances go under their new parents, so a new subtree is whole before it is attached, in whatever order the server built it.
+4. New subtrees go under parents the client already has, and instances that moved are moved.
+5. Instances the client already has get their changed properties.
+6. Instances that are gone are removed: one `Remove` for the top of each subtree that left.
+
+So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
+
+**References.** A property that refers to an instance the client lacks is told as a reference to none, and the view notes it. When the client is given that instance, the property is told again in the same list, though nothing set it.
+
+## What a client fires
+
+The signals of players are not part of the tree, so the client fires them as it applies changes, through `placewright_players::remote`:
+
+- A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player)`.
+- A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`. For a `Player` that arrived in the same list these fire after the resumption point that runs the listeners of `PlayerAdded`, so a listener that connects to `CharacterAdded` there hears of the first character, as on Roblox.
+- `ToClient::LocalPlayer` sets `Players.LocalPlayer`.
+
+Every other signal is the tree's own: applying a change queues `ChildAdded`, `Changed` and the rest as any change does. Once everything that arrived is applied, `Runtime::deliver()` runs one resumption point.
+
+## What a client's word may change
+
+A client's own changes to its copy stay on the client, as on Roblox. What it says of its own character is taken, each part checked by the `ClientView` of its connection; see [the character across the wire](characters-over-the-wire.md#the-character-across-the-wire). A word about anything else is dropped. What a client said is not told back to it; any other client is told it.
+
+## Joining a server
+
+1. The client connects and sends `Join` with its build id and the ticket the coordinator answered its join with.
+2. A build id that is not the server's closes the connection with `BUILD_MISMATCH` and the [words for the player](tickets-and-build-id.md#the-build-id). So does a first message the server cannot read, as a `Join` of an older layout, or a frame of another protocol version: a client of the same build never sends one. After a client has joined, a message that does not read is dropped, as before.
+3. The server's `Door` holds its `TicketGate`. A ticket it refuses closes the connection with the refusal's code and a reason the player can read. A good one gives the seat: the user id, `Name` and `DisplayName` the coordinator signed.
+4. The server [adds the player](players.md#joining), which spawns its character, and [gives it](client-scripts.md#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
+5. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
+6. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](client-scripts.md#starting-a-client).
+
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives.
+
+| Close code | Name in `placewright_replication::close` | Why |
+|---|---|---|
+| 0 | | A normal close |
+| 1 | `JOIN_FAILED` | The ticket was good but the player could not be added |
+| 2 | `TICKET_MISSING` | The join carried no ticket |
+| 3 | `TICKET_MALFORMED` | The ticket cannot be read |
+| 4 | `TICKET_ALTERED` | Its signature does not match: it was changed, or another key made it |
+| 5 | `TICKET_EXPIRED` | Its time is up |
+| 6 | `TICKET_ELSEWHERE` | It is for another game, place or server |
+| 7 | `TICKET_USED` | It has already admitted a connection |
+| 8 | `BUILD_MISMATCH` | The client is of another build, or its join could not be read |
+
+## Leaving
+
+When a client's connection closes, its server removes that player and, if a ticket had let it in, tells the coordinator through its `Door` that the user has left. A connection its transport reports closed because the peer stopped answering is the same. The other clients are told the `Player` and its character are gone, and fire `PlayerRemoving`; the server plays on for whoever remains. The coordinator frees the seat and, as on Roblox, has the launcher stop a server that is now empty; the launcher's next look sees the thread end and reports it.
+
+When the window closes, the player drops the client, which closes its connection, and polls the coordinator, 5 milliseconds apart and at most 600 times, until the coordinator has heard that the user left and the server it was alone in has stopped and been reported. Then it drops the roles. A coordinator that has not heard by then fails the run with `the game server did not hear the player leave`.
+
+## One frame of both sides
+
+The server's turn is on its own thread, as the [wiring](roles.md#the-players-wiring) gives it. A frame of the client:
+
+1. The client takes what arrived and applies it, with a resumption point.
+2. The client runs its steps that are due.
+3. The client [says what its character did](characters-over-the-wire.md#the-character-across-the-wire).
+4. The client's [render step](input-and-camera.md#one-frame), and the picture.
+
+Each side counts its own steps from the real clock. What either side sends reaches the other at its next turn or frame.
+
+## What is left for the next slices
+
+Nothing of the game is shared: the two sides are on different threads and have no `Rc` in common. What the process shares is its wiring, the channel that carries the server's word to the coordinator, and standard output.
+
+What is left, for the next slices of [M5](../roadmap.md#m5-all-roles-in-process-l) and after:
+
+1. **A respawned character on its own client starts about 5 studs high** and drops, after a death by `Health`. The others see it come down.
+2. **The server knows only the clips it was given.** The developer's own clips beside a place and from `--animation` are given to the client alone, so the server plays the bundled clip under the same id, or an empty track.
+3. **No prediction or ownership of loose parts near a player,** which Roblox gives the nearest client. A character cannot push a loose part on either side, and a part the server moves is seen a turn late.
+4. **`Humanoid:MoveTo` and `Sit` do nothing,** on either side; see the [gaps](known-gaps.md).
+5. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
+6. **Only the movement is a datagram.** Changes, loose parts included, are all reliable.
+7. **No remote events or functions,** and no `Instance` a client makes reaches the server.
+8. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
+9. **A gap in the stream is crossed at once.** When no datagram arrives for longer than the delay and the extrapolation together, another player's character holds still and then catches up in a step or two: about a stud, with three in ten lost.
+10. **The server does not cull.** Every client is sent every other character, however far.

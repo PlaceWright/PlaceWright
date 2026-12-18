@@ -11,7 +11,7 @@
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that. The
 //! scripts are compiled in from `assets/scripts/`.
 //!
-//! The design is in `.claude/docs/core-design.md`, "Client scripts and the defaults".
+//! The design is in `.claude/docs/design/client-scripts.md`.
 
 pub mod defaults;
 pub mod starter;

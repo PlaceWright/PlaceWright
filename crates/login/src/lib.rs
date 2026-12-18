@@ -13,7 +13,7 @@
 //! threads, sockets, randomness of its own or the wall clock. `clippy.toml` in this
 //! crate enforces that. A key's seed is drawn by the platform and handed in.
 //!
-//! The design is in `.claude/docs/core-design.md`, "Identity".
+//! The design is in `.claude/docs/design/identity.md`.
 
 mod key;
 pub mod wire;

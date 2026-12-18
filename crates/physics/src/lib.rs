@@ -9,7 +9,7 @@
 //! - [`Physics`] mirrors the parts under `Workspace` into a world, steps it, and writes
 //!   the simulated transforms back.
 //!
-//! Lengths are studs, times are seconds. The design is in `.claude/docs/core-design.md`.
+//! Lengths are studs, times are seconds. The design is in `.claude/docs/design/physics.md`.
 
 mod rapier;
 mod sync;

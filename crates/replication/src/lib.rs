@@ -18,7 +18,7 @@
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
 //!
-//! The design is in `.claude/docs/core-design.md`, "Client and server".
+//! The design is in `.claude/docs/design/client-and-server.md`.
 
 pub mod client;
 pub mod close;

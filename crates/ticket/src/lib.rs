@@ -11,7 +11,7 @@
 //!
 //! The client links none of this. It carries a ticket as bytes it does not read.
 //!
-//! The design is in `.claude/docs/core-design.md`, "Tickets".
+//! The design is in `.claude/docs/design/tickets-and-build-id.md`, "Tickets".
 
 use std::fmt;
 

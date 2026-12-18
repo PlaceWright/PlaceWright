@@ -12,7 +12,7 @@
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
 //! Assets arrive as text; the bundled ones are compiled in.
 //!
-//! The design is in `.claude/docs/core-design.md`, "The rig and animation".
+//! The design is in `.claude/docs/design/rig-and-animation.md`.
 
 mod animator;
 pub mod bundled;

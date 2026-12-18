@@ -16,7 +16,7 @@
 //! The controller needs only a `Model` holding a `Humanoid` and a part named
 //! `HumanoidRootPart`, so a full rig can be put in the model without changing it.
 //!
-//! The design is in `.claude/docs/core-design.md`, "The character".
+//! The design is in `.claude/docs/design/character.md`.
 
 pub mod build;
 pub mod controller;

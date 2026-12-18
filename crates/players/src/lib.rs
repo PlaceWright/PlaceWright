@@ -17,7 +17,7 @@
 //! - [`remote`] is the client's side: the signals of players and characters that
 //!   arrive in a copy of the server's tree.
 //!
-//! The design is in `.claude/docs/core-design.md`, "Players, spawning and respawning".
+//! The design is in `.claude/docs/design/players.md`.
 
 mod clone;
 mod health;

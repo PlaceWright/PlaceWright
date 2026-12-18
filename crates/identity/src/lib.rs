@@ -5,7 +5,7 @@
 //! This crate is not client-safe: it draws challenges from the operating system's
 //! randomness. It reads no clock of its own; startup hands it a [`Clock`].
 //!
-//! The design is in `.claude/docs/core-design.md`, "Identity".
+//! The design is in `.claude/docs/design/identity.md`.
 
 use std::collections::HashMap;
 

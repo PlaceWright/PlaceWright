@@ -27,7 +27,7 @@
 //! no method waits on anything, and none needs `Send`. What takes time, as a data
 //! store's answer does, is asked for in one call and collected by a later one.
 //!
-//! The design is in `.claude/docs/core-design.md`, "The roles".
+//! The design is in `.claude/docs/design/roles.md`.
 
 pub mod build;
 mod client_join;
