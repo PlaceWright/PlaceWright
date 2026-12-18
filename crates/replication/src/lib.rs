@@ -9,6 +9,7 @@
 //! - [`Replicator`] and [`ClientView`] are the server's end: what each client is
 //!   told, and what a client's word may change.
 //! - [`Mirror`] is the client's end: the copy, built from changes alone.
+//! - [`close`] holds the codes a game server closes a connection with.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
@@ -16,6 +17,7 @@
 //! The design is in `.claude/docs/core-design.md`, "Client and server".
 
 pub mod client;
+pub mod close;
 pub mod message;
 pub mod server;
 pub mod wire;

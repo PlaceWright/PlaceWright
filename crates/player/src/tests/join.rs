@@ -1,0 +1,359 @@
+//! Joining with a ticket, leaving, and the game server on a thread of its own.
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use placewright_replication::close;
+use placewright_roles::{
+    Exit, InProcessLauncher, JoinRequest, Launcher, Login, ServerAddress, ServerNotice,
+    ServerReport, ServerSpec, TicketKey,
+};
+use placewright_ticket::TICKET_LIFETIME_MS;
+
+use super::*;
+use crate::host::{ServerThread, Turns};
+use crate::roles::{self, Roles, ServerSetup};
+
+/// A server with a [`door`] whose word of who left goes to the returned channel, and
+/// a client connected to it.
+fn connected() -> (GameServer, Client, mpsc::Receiver<ServerNotice>) {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let (tell, told) = mpsc::channel();
+    let door = Door {
+        notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
+        ..door()
+    };
+    let server = GameServer::start(place(), Box::new(listener), door, quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    (server, client, told)
+}
+
+/// Joins with the ticket and gives the server a turn. Returns what the client made of
+/// the answer.
+fn join_with(server: &mut GameServer, client: &mut Client, ticket: &Ticket) -> Result<(), String> {
+    client.join(ticket).unwrap();
+    server.pump_steps(0);
+    client.receive()
+}
+
+/// Joins with the ticket and expects the server to refuse it with the code.
+fn refused(ticket: &Ticket, code: u32) -> String {
+    let (mut server, mut client, _) = connected();
+    let error = join_with(&mut server, &mut client, ticket).unwrap_err();
+    assert!(client.local_player().is_none());
+    assert!(error.contains("refused the join"), "{error}");
+    assert!(error.contains(&format!("(code {code})")), "{error}");
+    let model = server.runtime().model().borrow();
+    let players = model.children(model.service("Players").unwrap()).unwrap();
+    assert!(players.is_empty(), "nobody was let in");
+    error
+}
+
+#[test]
+fn a_good_ticket_admits_the_user_it_names() {
+    let (mut server, mut client, _) = connected();
+    let ada = user();
+    join_with(&mut server, &mut client, &ticket(&ada)).unwrap();
+    let player = client.local_player().expect("the server named a player");
+    let model = client.runtime.model().borrow();
+    assert_eq!(model.get(player, "Name"), Ok(Value::string("Ada")));
+    assert_eq!(model.get(player, "DisplayName"), Ok(Value::string("Ada L")));
+    assert_eq!(model.get(player, "UserId"), Ok(Value::Int(42)));
+}
+
+#[test]
+fn a_missing_ticket_is_refused() {
+    let error = refused(&Ticket::default(), close::TICKET_MISSING);
+    assert!(error.contains("no ticket"), "{error}");
+}
+
+#[test]
+fn an_unreadable_ticket_is_refused() {
+    refused(&Ticket(vec![1, 2, 3]), close::TICKET_MALFORMED);
+}
+
+#[test]
+fn an_altered_ticket_is_refused() {
+    let mut altered = ticket(&user());
+    // The user id: the ticket now names someone else.
+    altered.0[1 + 3 * 8] ^= 0x01;
+    let error = refused(&altered, close::TICKET_ALTERED);
+    assert!(error.contains("signature"), "{error}");
+}
+
+#[test]
+fn an_expired_ticket_is_refused() {
+    let mut early = TicketSigner::from_seed(SEED, clock_at(NOW - TICKET_LIFETIME_MS));
+    let error = refused(&early.issue(&seat(&user())), close::TICKET_EXPIRED);
+    assert!(error.contains("expired"), "{error}");
+    // One a moment younger still admits.
+    let mut later = TicketSigner::from_seed(SEED, clock_at(NOW - TICKET_LIFETIME_MS + 1));
+    let (mut server, mut client, _) = connected();
+    join_with(&mut server, &mut client, &later.issue(&seat(&user()))).unwrap();
+    assert!(client.local_player().is_some());
+}
+
+#[test]
+fn a_ticket_for_another_game_place_or_server_is_refused() {
+    for elsewhere in [
+        Seat {
+            game: GameId(1),
+            ..seat(&user())
+        },
+        Seat {
+            place: PlaceId(1),
+            ..seat(&user())
+        },
+        Seat {
+            server: ServerId(1),
+            ..seat(&user())
+        },
+    ] {
+        let ticket = SIGNER.with(|signer| signer.borrow_mut().issue(&elsewhere));
+        refused(&ticket, close::TICKET_ELSEWHERE);
+    }
+}
+
+#[test]
+fn a_ticket_from_another_coordinator_is_refused() {
+    let mut stranger = TicketSigner::from_seed([6; 32], clock_at(NOW));
+    refused(&stranger.issue(&seat(&user())), close::TICKET_ALTERED);
+}
+
+#[test]
+fn a_ticket_admits_one_connection() {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server = GameServer::start(place(), Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let once = ticket(&user());
+    let mut clients = Vec::new();
+    for _ in 0..2 {
+        let connection = network.connect("game").unwrap();
+        let client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+        clients.push(client);
+    }
+    join_with(&mut server, &mut clients[0], &once).unwrap();
+    let error = join_with(&mut server, &mut clients[1], &once).unwrap_err();
+    assert!(
+        error.contains(&format!("(code {})", close::TICKET_USED)),
+        "{error}"
+    );
+    assert!(clients[0].local_player().is_some());
+    // The first is still in.
+    server.pump_steps(1);
+    clients[0].receive().unwrap();
+}
+
+#[test]
+fn a_client_that_goes_is_told_to_the_coordinator_once() {
+    let (mut server, mut client, told) = connected();
+    join_with(&mut server, &mut client, &ticket(&user())).unwrap();
+    assert!(told.try_recv().is_err());
+    drop(client);
+    server.pump_steps(1);
+    assert_eq!(
+        told.try_recv(),
+        Ok(ServerNotice::Left {
+            game: GAME,
+            server: SERVER,
+            user: UserId(42),
+        })
+    );
+    server.pump_steps(1);
+    assert!(told.try_recv().is_err());
+    let model = server.runtime().model().borrow();
+    let players = model.children(model.service("Players").unwrap()).unwrap();
+    assert!(players.is_empty());
+}
+
+#[test]
+fn a_refused_client_is_not_told_as_leaving() {
+    let (mut server, mut client, told) = connected();
+    join_with(&mut server, &mut client, &Ticket::default()).unwrap_err();
+    drop(client);
+    server.pump_steps(1);
+    assert!(told.try_recv().is_err());
+}
+
+/// A server thread's turns, for the launcher's view of them.
+struct Panics {
+    turns: u32,
+}
+
+impl Turns for Panics {
+    fn turn(&mut self) -> f64 {
+        self.turns += 1;
+        assert!(self.turns < 3, "the server fell over");
+        0.001
+    }
+}
+
+struct Idles;
+
+impl Turns for Idles {
+    fn turn(&mut self) -> f64 {
+        0.001
+    }
+}
+
+fn spec() -> ServerSpec {
+    ServerSpec {
+        game: GAME,
+        place: PLACE,
+        server: SERVER,
+        ticket_key: TicketKey([0; 32]),
+    }
+}
+
+/// Polls the launcher until it reports an exit, for up to five seconds.
+fn exit_of(launcher: &mut InProcessLauncher) -> Vec<ServerReport> {
+    let started = Instant::now();
+    while started.elapsed().as_secs() < 5 {
+        let reports = launcher.poll().unwrap();
+        if !reports.is_empty() {
+            return reports;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("the server thread did not exit");
+}
+
+#[test]
+fn a_server_thread_that_panics_is_reported_as_failed() {
+    let mut launcher = InProcessLauncher::new(|_| {
+        let address = ServerAddress("panics".to_owned());
+        let thread = ServerThread::spawn(address, || Ok(Panics { turns: 0 }))?;
+        Ok(Box::new(thread))
+    });
+    launcher.start(&spec()).unwrap();
+    let reports = exit_of(&mut launcher);
+    let Exit::Failed(error) = &reports[0].exit else {
+        panic!("{reports:?}");
+    };
+    assert!(error.contains("panicked: the server fell over"), "{error}");
+}
+
+#[test]
+fn a_server_thread_that_cannot_start_or_panics_starting_is_an_error_of_start() {
+    let error = ServerThread::spawn(ServerAddress("x".to_owned()), || {
+        Err::<Idles, _>("no place".to_owned())
+    })
+    .err();
+    assert_eq!(error.as_deref(), Some("no place"));
+    let error = ServerThread::spawn(
+        ServerAddress("x".to_owned()),
+        || -> Result<Idles, String> { panic!("at once") },
+    )
+    .err()
+    .unwrap();
+    assert!(error.contains("panicked: at once"), "{error}");
+}
+
+#[test]
+fn a_stopped_server_thread_is_reported_as_stopped() {
+    let mut launcher = InProcessLauncher::new(|_| {
+        let thread = ServerThread::spawn(ServerAddress("idles".to_owned()), || Ok(Idles))?;
+        Ok(Box::new(thread))
+    });
+    launcher.start(&spec()).unwrap();
+    assert!(launcher.poll().unwrap().is_empty());
+    launcher.stop(GAME, SERVER).unwrap();
+    assert_eq!(exit_of(&mut launcher)[0].exit, Exit::Stopped);
+}
+
+/// A place file of a few lines, and a save folder, under `target/`, for one test.
+fn files(name: &str) -> (String, PathBuf) {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-files")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let place = folder.join("place.rbxlx");
+    std::fs::write(
+        &place,
+        r#"<roblox version="4">
+  <Item class="Workspace" referent="RBX1">
+    <Properties><string name="Name">Workspace</string></Properties>
+  </Item>
+  <Item class="Players" referent="RBX2">
+    <Properties><string name="Name">Players</string></Properties>
+  </Item>
+</roblox>"#,
+    )
+    .unwrap();
+    (place.to_string_lossy().into_owned(), folder.join("save"))
+}
+
+/// The whole path as the player takes it: the coordinator answers a join with a
+/// ticket, the launcher starts the server on its own thread, the client is let in;
+/// when the client goes, the server tells the coordinator, which has the launcher
+/// stop the server, whose exit comes back to it.
+#[test]
+fn a_join_through_the_roles_and_a_clean_leave() {
+    let (place, save) = files("join-and-leave");
+    let failed = Arc::new(AtomicBool::new(false));
+    let setup = ServerSetup {
+        place,
+        scripts: vec![("hello".to_owned(), "print('hello')".to_owned())],
+        failed: Arc::clone(&failed),
+    };
+    let mut roles = Roles::single_player(setup, &save).unwrap();
+    let user = roles.identity.login(&Login::Local).unwrap();
+    let request = JoinRequest {
+        game: roles::GAME,
+        place: roles::PLACE,
+        user: user.clone(),
+    };
+    let answer = roles.coordinator.join(&request).unwrap();
+    assert!(
+        save.join("data.sqlite").exists(),
+        "the server opened its store"
+    );
+
+    // A connection with no ticket is turned away; the real ticket is let in.
+    let mut stray = {
+        let connection = roles.connector.connect(&answer.address.0).unwrap();
+        Client::new(connection, quiet, || 0.0).unwrap()
+    };
+    stray.join(&Ticket::default()).unwrap();
+    let connection = roles.connector.connect(&answer.address.0).unwrap();
+    let mut client = Client::new(connection, quiet, || 0.0).unwrap();
+    client.join(&answer.ticket).unwrap();
+    let started = Instant::now();
+    while client.local_player().is_none() && started.elapsed().as_secs() < 5 {
+        client.receive().unwrap();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let player = client.local_player().expect("the server let the player in");
+    let name = client.runtime.model().borrow().get(player, "Name");
+    assert_eq!(name, Ok(Value::string("Player")));
+    let refusal = loop {
+        if let Err(error) = stray.receive() {
+            break error;
+        }
+        assert!(started.elapsed().as_secs() < 5, "the stray was not refused");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(refusal.contains("no ticket"), "{refusal}");
+
+    drop(client);
+    let left = Instant::now();
+    crate::leave(
+        &mut *roles.coordinator,
+        roles::GAME,
+        answer.server,
+        user.user,
+    )
+    .unwrap();
+    assert!(
+        roles.coordinator.servers(roles::GAME).is_empty(),
+        "the server was stopped and its exit heard"
+    );
+    assert!(left.elapsed().as_secs() < 2, "{:?}", left.elapsed());
+    assert!(!failed.load(Ordering::Relaxed));
+    drop(roles);
+    let _ = std::fs::remove_dir_all(save.parent().unwrap());
+}

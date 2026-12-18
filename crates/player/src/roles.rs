@@ -1,27 +1,30 @@
 //! The roles of a game played alone, all in this process. This is the one place the
 //! player decides how the roles are wired; everything after it calls the interfaces.
 //!
-//! The launcher's game server is a [`GameServer`] that listens on an in-memory
-//! network, and a client reaches it through that network's connector. The server
-//! runs in this thread for now, so whoever drives the frames also gives the hosted
-//! servers their turn, through [`Hosted`].
+//! The coordinator signs tickets with a key made at startup. The launcher starts
+//! each game server on a thread of its own, listening on an in-memory network, with
+//! its own handle on the SQLite file in the save folder; a client reaches it through
+//! that network's connector. A server's word that a user has left comes back to the
+//! coordinator on a channel, which the coordinator hears whenever it is called.
 
-use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{mpsc, Arc};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use placewright_roles::{
-    Coordinator, DataStore, GameId, Identity, InProcessCoordinator, InProcessLauncher,
-    LocalIdentity, PlaceId, RunningServer, ServerAddress, ServerSpec,
+    Coordinator, GameId, Identity, InProcessCoordinator, InProcessLauncher, JoinAnswer, JoinError,
+    JoinRequest, LocalIdentity, PlaceId, RunningServer, ServerAddress, ServerId, ServerNotice,
+    ServerRecord, ServerReport, ServerSpec, UserId,
 };
 use placewright_script::{Outcome, OutputLevel};
 use placewright_store::SqliteDataStore;
-use placewright_transport::{Connector, LoopbackNetwork};
+use placewright_ticket::{Clock, TicketGate, TicketSigner};
+use placewright_transport::{Connector, LoopbackListener, LoopbackNetwork};
 
-use crate::server::GameServer;
+use crate::host::{Served, ServerThread};
+use crate::server::{Door, GameServer};
 
 /// The game a place opened from a file belongs to. A place that was never published
 /// has the game id and the place id 0.
@@ -36,32 +39,8 @@ pub struct ServerSetup {
     /// Scripts to run on the server once the place's own have started: each a name
     /// and its source.
     pub scripts: Vec<(String, String)>,
-    /// Set when a script of the server writes an error.
+    /// Set when a script of the server writes an error, or the server fails.
     pub failed: Arc<AtomicBool>,
-}
-
-/// One game server that runs in this thread, and whether it was asked to stop.
-struct HostedServer {
-    server: GameServer,
-    stopped: Rc<Cell<bool>>,
-}
-
-/// The game servers that run in this thread. They get no time of their own, so
-/// whoever drives the frames pumps them. With no server hosted here, a pump does
-/// nothing.
-#[derive(Clone, Default)]
-pub struct Hosted(Rc<RefCell<Vec<HostedServer>>>);
-
-impl Hosted {
-    /// Gives every hosted server a turn at the clock's reading `now`, in seconds,
-    /// and lets go of the ones that were asked to stop.
-    pub fn pump(&self, now: f64) {
-        let mut servers = self.0.borrow_mut();
-        servers.retain(|hosted| !hosted.stopped.get());
-        for hosted in servers.iter_mut() {
-            hosted.server.pump(now);
-        }
-    }
 }
 
 pub struct Roles {
@@ -69,66 +48,127 @@ pub struct Roles {
     pub identity: Box<dyn Identity>,
     /// Reaches the address a join is answered with.
     pub connector: Box<dyn Connector>,
-    pub hosted: Hosted,
+}
+
+/// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
+fn wall_clock() -> Clock {
+    Box::new(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64)
+    })
 }
 
 impl Roles {
     /// The roles for one player and one place file, which a server reads when the
     /// launcher starts it; the data store is the SQLite file in the `save` folder.
     pub fn single_player(setup: ServerSetup, save: &Path) -> Result<Roles, String> {
-        let store = SqliteDataStore::open_in(save).map_err(|error| error.to_string())?;
-        let data: Rc<RefCell<dyn DataStore>> = Rc::new(RefCell::new(store));
         let network = LoopbackNetwork::new();
-        let hosted = Hosted::default();
+        let (tell, notices) = mpsc::channel();
         let launcher = {
-            let (network, hosted) = (network.clone(), hosted.clone());
+            let network = network.clone();
+            let save = save.to_owned();
             InProcessLauncher::new(move |spec| {
                 let address = ServerAddress(format!("local:{}", spec.server));
-                let server = start_server(spec, &setup, &network, &address)?;
-                let stopped = Rc::new(Cell::new(false));
-                hosted.0.borrow_mut().push(HostedServer {
-                    server,
-                    stopped: Rc::clone(&stopped),
-                });
+                // The address is taken here, so a client can connect the moment the
+                // join is answered.
+                let listener = network
+                    .listen(&address.0)
+                    .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
+                let start = {
+                    let (spec, setup, save, tell) =
+                        (spec.clone(), setup.clone(), save.clone(), tell.clone());
+                    move || start_server(&spec, &setup, listener, &save, tell)
+                };
                 Ok(Box::new(LocalServer {
-                    address,
-                    stopped,
-                    data: Rc::clone(&data),
+                    thread: ServerThread::spawn(address, start)?,
+                    failed: Arc::clone(&setup.failed),
                 }))
             })
         };
-        let mut coordinator = InProcessCoordinator::new();
+        let signer = TicketSigner::generate(wall_clock())?;
+        let mut coordinator = InProcessCoordinator::new(Box::new(signer));
         coordinator.add_launcher(Box::new(launcher));
         coordinator.add_place(GAME, PLACE, 1);
         Ok(Roles {
-            coordinator: Box::new(coordinator),
+            coordinator: Box::new(Hearing {
+                coordinator,
+                notices,
+            }),
             identity: Box::new(LocalIdentity::default()),
             connector: Box::new(network.connector()),
-            hosted,
         })
     }
 }
 
-/// What the launcher holds of a game server that runs in this thread.
+/// The coordinator, and the channel its servers' word arrives on. It hears that word
+/// at the start of every call that can change anything.
+struct Hearing {
+    coordinator: InProcessCoordinator,
+    notices: mpsc::Receiver<ServerNotice>,
+}
+
+impl Hearing {
+    fn hear(&mut self) {
+        while let Ok(notice) = self.notices.try_recv() {
+            match notice {
+                ServerNotice::Left { game, server, user } => {
+                    self.coordinator.leave(game, server, user);
+                }
+                other => eprintln!("warning: the coordinator does not know {other:?}"),
+            }
+        }
+    }
+}
+
+impl Coordinator for Hearing {
+    fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError> {
+        self.hear();
+        self.coordinator.join(request)
+    }
+
+    fn leave(&mut self, game: GameId, server: ServerId, user: UserId) {
+        self.hear();
+        self.coordinator.leave(game, server, user);
+    }
+
+    fn servers(&self, game: GameId) -> Vec<ServerRecord> {
+        self.coordinator.servers(game)
+    }
+
+    fn report(&mut self, report: &ServerReport) {
+        self.hear();
+        self.coordinator.report(report);
+    }
+
+    fn poll(&mut self) {
+        self.hear();
+        self.coordinator.poll();
+    }
+}
+
+/// What the launcher holds of a game server: its thread. A server that fails marks
+/// the run failed, as a script error does.
 struct LocalServer {
-    address: ServerAddress,
-    stopped: Rc<Cell<bool>>,
-    /// Where the server's lasting state goes.
-    #[expect(dead_code, reason = "nothing a script can call stores data yet")]
-    data: Rc<RefCell<dyn DataStore>>,
+    thread: ServerThread,
+    failed: Arc<AtomicBool>,
 }
 
 impl RunningServer for LocalServer {
     fn address(&self) -> ServerAddress {
-        self.address.clone()
+        self.thread.address()
     }
 
     fn stop(&mut self) {
-        self.stopped.set(true);
+        self.thread.stop();
     }
 
     fn exited(&mut self) -> Option<Result<(), String>> {
-        self.stopped.get().then_some(Ok(()))
+        let exit = self.thread.exited();
+        if let Some(Err(_)) = &exit {
+            self.failed.store(true, Ordering::Relaxed);
+        }
+        exit
     }
 }
 
@@ -145,14 +185,16 @@ pub fn output(failed: impl Fn() + 'static) -> impl Fn(OutputLevel, &str) + 'stat
     }
 }
 
-/// Starts a game server: loads the place into a tree of its own, listens at the
-/// address, and runs the scripts it was set up with.
+/// Starts a game server, on its own thread: loads the place into a tree of its own,
+/// opens its own handle on the game's data, lets in the holders of the coordinator's
+/// tickets, and runs the scripts it was set up with.
 fn start_server(
     spec: &ServerSpec,
     setup: &ServerSetup,
-    network: &LoopbackNetwork,
-    address: &ServerAddress,
-) -> Result<GameServer, String> {
+    listener: LoopbackListener,
+    save: &Path,
+    tell: mpsc::Sender<ServerNotice>,
+) -> Result<Served, String> {
     if (spec.game, spec.place) != (GAME, PLACE) {
         return Err(format!(
             "place {} of game {} is not the one opened",
@@ -164,18 +206,34 @@ fn start_server(
     let classes = Rc::new(placewright_classdata::class_db());
     let model = placewright_place::load(&bytes, &classes)
         .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-    let listener = network
-        .listen(&address.0)
-        .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
+    let data = SqliteDataStore::open_in(save).map_err(|error| error.to_string())?;
+    let gate = TicketGate::new(
+        &spec.ticket_key,
+        spec.game,
+        spec.place,
+        spec.server,
+        wall_clock(),
+    )?;
+    let door = Door {
+        gate,
+        notices: Box::new(move |notice| {
+            // A coordinator that is gone has nobody left to tell.
+            let _ = tell.send(notice.clone());
+        }),
+    };
     let failed = Arc::clone(&setup.failed);
     let sink = output(move || failed.store(true, Ordering::Relaxed));
     let started = Instant::now();
     let clock = move || started.elapsed().as_secs_f64();
-    let server = GameServer::start(model, Box::new(listener), sink, clock)?;
+    let server = GameServer::start(model, Box::new(listener), door, sink, clock)?;
     for (name, source) in &setup.scripts {
         if server.run_source(name, source) == Outcome::Failed {
             setup.failed.store(true, Ordering::Relaxed);
         }
     }
-    Ok(server)
+    Ok(Served {
+        server,
+        data: Box::new(data),
+        started,
+    })
 }

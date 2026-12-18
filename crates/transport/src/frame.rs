@@ -170,12 +170,22 @@ pub fn frame_len(bytes: &[u8]) -> Result<Option<usize>, FrameError> {
 
 /// Writes a payload. Numbers are little-endian; a string or byte run is its length as
 /// a `u32`, then its bytes.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Writer {
     bytes: Vec<u8>,
 }
 
 impl Writer {
+    /// An empty writer, for bytes that are not a frame's payload, such as a ticket.
+    pub fn new() -> Writer {
+        Writer { bytes: Vec::new() }
+    }
+
+    /// The bytes written.
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
     pub fn u8(&mut self, value: u8) {
         self.bytes.push(value);
     }
@@ -214,6 +224,21 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// Reads bytes that are not a frame's payload, such as a ticket.
+    pub fn new(bytes: &'a [u8]) -> Reader<'a> {
+        Reader { bytes }
+    }
+
+    /// How many bytes are left to read.
+    pub fn remaining(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// Takes the next `n` bytes as they are.
+    pub fn fixed<const N: usize>(&mut self) -> Result<[u8; N], FrameError> {
+        self.array()
+    }
+
     fn take(&mut self, n: usize) -> Result<&'a [u8], FrameError> {
         if self.bytes.len() < n {
             return Err(FrameError::Payload(format!(

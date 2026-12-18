@@ -1,0 +1,17 @@
+//! The codes a game server closes a client's connection with. The connection carries
+//! the code and a reason the player can read; 0 is a normal close.
+
+/// The ticket was good but the server could not add the player.
+pub const JOIN_FAILED: u32 = 1;
+/// The join carried no ticket.
+pub const TICKET_MISSING: u32 = 2;
+/// The ticket cannot be read: too short, too long, or of another version.
+pub const TICKET_MALFORMED: u32 = 3;
+/// The ticket's signature does not match it: it was changed, or another key made it.
+pub const TICKET_ALTERED: u32 = 4;
+/// The ticket's time is up.
+pub const TICKET_EXPIRED: u32 = 5;
+/// The ticket is for another game, place or server.
+pub const TICKET_ELSEWHERE: u32 = 6;
+/// The ticket has already admitted a connection.
+pub const TICKET_USED: u32 = 7;

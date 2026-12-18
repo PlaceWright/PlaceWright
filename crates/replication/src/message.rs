@@ -98,12 +98,10 @@ pub struct TrackReport {
 /// From a client to its game server.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToServer {
-    /// The first message: who is joining.
-    Join {
-        name: String,
-        display_name: String,
-        user_id: i64,
-    },
+    /// The first message: the ticket the coordinator gave, as bytes the client does
+    /// not read. Empty if it has none. The server takes who is joining from the
+    /// ticket alone.
+    Join { ticket: Vec<u8> },
     /// Where the client's simulation has put its own character. Sent as a datagram
     /// while it moves, and once more on the reliable channel when it comes to rest.
     Moved(Movement),
@@ -285,15 +283,7 @@ impl Message for ToServer {
 
     fn encode_payload(&self, out: &mut Writer) {
         match self {
-            ToServer::Join {
-                name,
-                display_name,
-                user_id,
-            } => {
-                out.str(name);
-                out.str(display_name);
-                out.u64(*user_id as u64);
-            }
+            ToServer::Join { ticket } => out.bytes(ticket),
             ToServer::Moved(movement) => {
                 out.u32(movement.sequence);
                 out.u32(movement.correction);
@@ -349,9 +339,7 @@ impl Message for ToServer {
         };
         Ok(match kind {
             JOIN => ToServer::Join {
-                name: payload.str()?.to_owned(),
-                display_name: payload.str()?.to_owned(),
-                user_id: payload.u64()? as i64,
+                ticket: payload.bytes()?.to_vec(),
             },
             MOVED => ToServer::Moved(Movement {
                 sequence: payload.u32()?,

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::{GameId, PlaceId, ServerAddress, ServerId};
+use crate::{GameId, PlaceId, ServerAddress, ServerId, TicketKey};
 
 /// The server a coordinator asks a launcher for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -11,6 +11,8 @@ pub struct ServerSpec {
     pub place: PlaceId,
     /// The id the coordinator has given the new server.
     pub server: ServerId,
+    /// What the server checks the coordinator's tickets with.
+    pub ticket_key: TicketKey,
 }
 
 /// How a server a launcher runs is doing.
@@ -319,6 +321,7 @@ mod tests {
             game: GAME,
             place: PlaceId(1),
             server: ServerId(server),
+            ticket_key: TicketKey([0; 32]),
         }
     }
 

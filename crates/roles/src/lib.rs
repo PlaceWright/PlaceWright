@@ -15,6 +15,8 @@
 //! - [`DataStore`] keeps what must outlive a game server, under keys that carry the
 //!   game id.
 //! - [`Identity`] turns a login into a stable user id.
+//! - [`TicketIssuer`] makes the tickets the coordinator answers a join with. A
+//!   client carries a [`Ticket`] as bytes; the game server checks it.
 //!
 //! The interfaces are synchronous and single-threaded, like the rest of the engine:
 //! no method waits on anything, and none needs `Send`. What takes time, as a data
@@ -29,10 +31,11 @@ mod data;
 mod identity;
 mod ids;
 mod launcher;
+mod ticket;
 
 pub use coordinator::{
-    Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, ServerRecord, Ticket,
-    WhenEmpty,
+    Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, NoticeSink,
+    ServerNotice, ServerRecord, WhenEmpty,
 };
 pub use data::{
     Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
@@ -44,3 +47,4 @@ pub use launcher::{
     Exit, InProcessLauncher, LaunchError, Launcher, ReportSink, RunningServer, ServerReport,
     ServerSpec, ServerState, ServerStatus, Unreachable,
 };
+pub use ticket::{Seat, Ticket, TicketIssuer, TicketKey};

@@ -246,9 +246,7 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
     }
     let to_server = [
         ToServer::Join {
-            name: "Ada".to_owned(),
-            display_name: "Ada L".to_owned(),
-            user_id: -5,
+            ticket: vec![1, 2, 3, 250],
         },
         ToServer::Moved(Movement {
             sequence: 9,

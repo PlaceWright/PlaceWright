@@ -46,12 +46,13 @@ This is the design of the headless core, built in [M3](roadmap.md#m3-headless-co
 | `placewright-replication` | core, transport | Yes |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-store` | roles, `sqlx` with SQLite, `tokio` | No |
+| `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, `winit`, `png` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
-Everything is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`. A game server and a client share none of it; see [client and server](#client-and-server).
+Each game and each side of it is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`. A game server and a client share none of it, and the player runs each server on a thread of its own; see [client and server](#client-and-server).
 
 ## Values
 
@@ -352,9 +353,9 @@ The images the Baseplate names are not ours and are never fetched. `placewright_
 ### The player
 
 
-`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden] [--save <folder>] [--animation <id>=<file.rbxm>]...` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server, and connects a [client](#client-and-server) to that server's address. The client [joins](#joining-a-server), which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files.
+`placewright-player <place> [--script <file.luau>]... [--server-script <file.luau>]... [--frames N] [--screenshot <file.png>] [--input <file>] [--fly] [--hidden] [--save <folder>] [--animation <id>=<file.rbxm>]...` opens the place in a window. To start, it [wires the roles](#the-players-wiring), logs in, asks the coordinator to join the place, which has the launcher start the game server on a thread of its own and answers with its address and a [ticket](#tickets), and connects a [client](#client-and-server) to that address. The client [joins](#joining-a-server) with the ticket, which fills its empty tree, [starts its scripts](#starting-a-client), and runs the `--script` files. When the window closes, the client [leaves](#leaving) and the run waits for the server to stop.
 
-Each frame it reads the real clock and goes through [one frame of both sides](#one-frame-of-both-sides): the server's turn, then the client's scheduler steps that are due with the simulation inside each, the window's input and the render step. Then it reads the blocks from the client's tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
+Each frame it reads the real clock and goes through [one frame of the client](#one-frame-of-both-sides): what the server sent, the scheduler steps that are due with the simulation inside each, the window's input and the render step. Then it reads the blocks from the client's tree and draws, so the camera is placed from the positions the picture shows. It holds, frees, hides and shows the pointer as `UserInputService.MouseBehavior` and `MouseIconEnabled` ask. The pointer is the one `MouseIcon` names if that is one of the scene crate's `cursors`, and its arrow otherwise. A free pointer is the window system's, wearing that image. A held one is hidden and drawn in the picture instead, as the frame's `pointer`: at the middle under `LockCenter`, where it was first held under `LockCurrentPosition`. So it stays exactly still and is never a frame ahead of the camera. The real pointer is put back under it every frame while the window has the keyboard, and the mouse is read as movement of the device. The picture comes from `Workspace.CurrentCamera`, which the [camera script](#the-camera-script) moves. Steps are fixed at 1/60 of a second of simulated time, the same as the headless command; a frame feeds in at most a quarter of a second, so a stall is not caught up.
 
 - `--script` runs a file on the client once its scripts have started.
 - `--server-script` runs a file on the game server once the place's own scripts have started, before the player joins.
@@ -1013,15 +1014,14 @@ trait Coordinator {
 }
 ```
 
-- A `JoinRequest` is a game, a place and a user. A `JoinAnswer` is the server's id, its address and a `Ticket`.
-- `Ticket` is a placeholder that holds no meaningful bytes: nothing signs it and no server checks it.
+- A `JoinRequest` is a game, a place and the user's `UserRecord`, as the [identity role](#identity) gave it. A `JoinAnswer` is the server's id, its address and a [ticket](#tickets) for the user's seat there, new with every answer.
 - `join` answers, in order: the server of that place the user already has a seat in; the first server of that place with room, where the user gets a seat; a new server, started by a launcher. It fails with `UnknownPlace`, `NoLauncher` or `Launch`.
 - `leave` is a game server's word that a user has left it. A server that empties is asked to stop and is marked `closing`, and takes no more players, as Roblox closes a server once it is empty. A developer can have a place keep its empty servers instead: `WhenEmpty::Keep`, set per place with `set_when_empty`, leaves the server running for the next players.
 - `servers` lists one game's `ServerRecord`s: game, place, server, address, the users seated, the most it takes, and `closing`.
 - `report` is a launcher's word that a server has exited, and the server is forgotten. Word of a server it does not know changes nothing, so the same exit may be told twice.
 - `poll` asks every launcher what has exited, in case one could not say so itself, and forgets the servers of a launcher that does not answer. `join` polls first, so a server that has exited is never given out.
 
-`InProcessCoordinator` holds its launchers directly. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
+`InProcessCoordinator::new(issuer)` holds its launchers directly and signs tickets with the `TicketIssuer` it is given. `add_launcher` gives it one; `add_place` makes a place of a game known, with the most players one server takes. A new server goes to the launcher running the fewest.
 
 ### Launcher
 
@@ -1036,7 +1036,7 @@ trait Launcher {
 }
 ```
 
-- A `ServerSpec` is the game, the place and the id the coordinator has given the new server.
+- A `ServerSpec` is the game, the place, the id the coordinator has given the new server and the `TicketKey` the server checks tickets with.
 - `servers` lists every server the launcher runs, as a `ServerStatus`: game, place, server, address and a state, `Running` or `Stopping`.
 - `stop` asks a server to stop. It stays listed as `Stopping` until it is seen to have exited.
 - An exit reaches the coordinator two ways. The launcher calls back: `watch`, its own look at its servers, forgets the ones that have exited and tells each to the sink given by `report_to`, as a `ServerReport`: game, server, and `Stopped` (it was asked to), `Finished` (it ended by itself) or `Failed` with the error. And the coordinator polls, in case the launcher has died: `poll` looks as `watch` does and returns every report not yet returned, or `Unreachable`.
@@ -1045,6 +1045,41 @@ trait Launcher {
 A server that still runs but has stopped answering is not told apart from a healthy one yet.
 
 `InProcessLauncher::new(start)` starts a server by calling `start` with the spec. What comes back is a `RunningServer`, which is what a server is to this launcher: its `address`, `stop`, and `exited`, which is `None` while it runs. So the caller's wiring says what a server is: a game in the same thread, a thread, a child process.
+
+### Tickets
+
+A ticket is what lets a user into the server a join was answered with: signed by the coordinator, checked by the game server itself with no call back to the coordinator. The roles crate holds what every side shares: `Ticket`, bytes; `Seat`, what a ticket gives (game, place, server, user id, `Name` and `DisplayName`); `TicketKey`, a 32-byte public key; and the trait the coordinator signs through:
+
+```rust
+trait TicketIssuer {
+    fn issue(&mut self, seat: &Seat) -> Ticket;
+    fn key(&self) -> TicketKey;
+}
+```
+
+`placewright-ticket` holds the one scheme, and it is not client-safe. A client carries a ticket as bytes it does not read and links none of it.
+
+- **Scheme.** Ed25519 through `ed25519-dalek`. `TicketSigner` holds the private key and implements `TicketIssuer`; `TicketSigner::generate` draws the key from the operating system's randomness through `getrandom`. `TicketGate` holds the public key and the game, place and server it guards. **Proposed:** a signature with a key pair, so that a server, on whatever machine it runs, can check tickets and cannot make one; a shared secret (HMAC) would be simpler but would let any server mint tickets for every other.
+- **Time.** Neither side reads the wall clock. Each is handed a `Clock`, milliseconds since the Unix epoch, at startup; the player's reads the machine's clock, and tests hand in one they move. **Proposed:** a ticket admits for `TICKET_LIFETIME_MS`, 30 seconds, from when it is issued.
+- **Nonce.** 16 bytes: 8 drawn at random when the signer is made, then a count of the tickets it has issued. No two tickets share one.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | Version, `TICKET_VERSION`, 1 |
+| 1 | 8 | Game id |
+| 9 | 8 | Place id |
+| 17 | 8 | Server id |
+| 25 | 8 | User id, as the `i64`'s bits |
+| 33 | 4 + n | `Name`: a `u32` length, then UTF-8 |
+| | 4 + m | `DisplayName`, the same way |
+| | 8 | Issued at, in milliseconds |
+| | 8 | Expires at: the first moment it no longer admits |
+| | 16 | Nonce |
+| | 64 | Ed25519 signature of every byte before it |
+
+Numbers are little-endian, written with the transport's `Writer` and read with its `Reader`, as a payload is.
+
+`TicketGate::admit(bytes)` returns the seat or a `Refusal`, checking in this order: empty is `Missing`; bytes that do not read as a whole ticket of this version are `Malformed`; a signature that does not match (`verify_strict`) is `Altered`; a clock at or past the expiry is `Expired`; another game, place or server is `Elsewhere`; a nonce it has admitted before is `Used`. It keeps the nonce of each ticket it admits until that ticket expires, so one ticket admits one connection.
 
 ### Data store
 
@@ -1110,7 +1145,7 @@ Each store has a thread of its own, `placewright-store`, which owns a current-th
 - **Dropping** the store carries out every request already made, then stops the thread and closes the file. The drop waits for that, so a write asked for just before it is in the file, even if its reply was never polled. At worst that is the busy wait of each queued write.
 - `SqliteDataStore` is `Send`. The trait does not require it.
 
-**Proposed:** a game server that runs on a thread of its own holds its own `SqliteDataStore`, opened on the game's file, and polls it once a frame; servers of one game are kept apart by the file's write lock and the version check, as two processes would be.
+**Proposed:** each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it once a turn; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Nothing asks it for anything yet.
 
 ### Identity
 
@@ -1124,11 +1159,17 @@ A `Login` is what a user shows; the one kind is `Local`, whoever is at the machi
 
 ### The player's wiring
 
-The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `SqliteDataStore` in the save folder, a `LocalIdentity`, an `InProcessLauncher`, an `InProcessCoordinator` that knows the one place, with room for one player, and a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`.
+The player's `roles` module is the one place that chooses implementations. `Roles::single_player` builds a `TicketSigner` with a new key, a `LocalIdentity`, an `InProcessLauncher`, an `InProcessCoordinator` that signs with that signer and knows the one place, with room for one player, and a `LoopbackNetwork`, whose connector it hands out as a `dyn Connector`.
 
-The launcher's game server is a [`GameServer`](#client-and-server): starting one reads the place file into a tree of its own and listens on the network at `local:` and the server's id, which is the address the coordinator answers a join with. The server is handed the data store, which nothing reads yet.
+The launcher starts each game server on a thread of its own:
 
-**Proposed:** the server runs in the player's thread until [slice 6](roadmap.md#m5-all-roles-in-process-l) gives it one. A server has no time of its own there, so the roles also hand out `Hosted`, the servers that run in this thread, and the frame loop calls `Hosted::pump(now)` once a frame. With no server hosted it does nothing; the loop does not know which it is.
+1. It listens on the network at `local:` and the server's id, the address the coordinator answers a join with, so a client can connect the moment the join is answered.
+2. `host::ServerThread::spawn` starts the thread, named `game server` and the address, with a start function that captures only what is `Send`: the spec, the setup, the listener, the save folder and a channel back to the coordinator. On the thread it reads the place file into a tree of its own, opens its own `SqliteDataStore` in the save folder, makes a `TicketGate` from the spec's key, starts the [`GameServer`](#client-and-server) and runs the `--server-script` files. `spawn` returns once the start function has: a server that cannot start, or that panics starting, is an error of `start`, and the join fails with it.
+3. The thread then gives the server turns until it is asked to stop: takes what its clients sent, runs the steps its own `Pace` on the machine's clock says are due, tells each client what changed, polls the data store, and sleeps until the next step is due, at least 1 and at most 50 milliseconds.
+
+`ServerThread` is what the launcher holds as a `RunningServer`. `stop` sets a flag the thread reads before every turn. `exited` is `None` while the thread runs; once it has ended it is `Ok` if it was stopped, and `Err` with the panic's message if it panicked, which the launcher reports as `Exit::Failed`. A failed server also marks the run failed, as a script error does. Dropping a `ServerThread` stops it and waits for its thread, so the server's data store is closed before the process goes on.
+
+A server reaches the coordinator through the `NoticeSink` in its [`Door`](#joining-a-server): a `ServerNotice` such as `Left { game, server, user }`. Here the sink puts the notice on a channel to the main thread, and the coordinator the roles hand out wraps the `InProcessCoordinator` and hears the channel at the start of every call that can change anything, `poll` among them, as `leave`. Over a network the sink would be a message to the coordinator's address.
 
 ### The tier check guard
 
@@ -1144,13 +1185,13 @@ The test reads every manifest, build script and file under a crate's `src` and f
 | `downcast` | `downcast`, `downcast_ref`, `as_any`, `type_id` and their kin |
 | `env-read` | Reading an environment variable through `std::env` |
 
-Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs` and a caught panic in `place/src/lib.rs`; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
+Startup is `crates/player/src/roles.rs`, and `main`, `parse`, `Options` and `run` in the player's `main.rs`. A rule may allow more, each with its reason: the crates that define the implementations (`roles`, `transport`, `store`) may name them; `downcast` allows the place reader's value in `classdata/src/convert.rs`, a caught panic in `place/src/lib.rs`, and a server thread's panic in `ended` in the player's `host.rs`; `env-read` allows `save_folder` in the store, which finds the user's application data. Another test fails if an allowed file or item is gone.
 
 It is a token scan, not a parser. Comments, doc text and string literals with a space are prose and are not read; a string with no space is a name (a flag, a feature, a `cfg` value, a variable's name) and is. Code only tests build is not read: `tests/`, and what `#[cfg(test)]` leaves out, with the files of its modules. It cannot see a check under a name it does not list, a value that carries the tier under an innocent name (a `bool` passed down from startup), names a macro builds, `#[path]` modules, Luau scripts, or a `cfg` on the target (`windows`, `wasm32`), which is a platform and not a tier.
 
 ## Client and server
 
-A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree and a `Listener`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. A test makes and runs the server in a thread of its own with only the `LoopbackNetwork` crossing into it, which compiles only while the two share no tree and no runtime.
+A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree, a `Listener` and a `Door`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. The player runs the server on a [thread of its own](#the-players-wiring), which compiles only while the two share no tree and no runtime.
 
 What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. The server does not search its tree for changes: it reads the tree's [journal](#the-instance-tree).
 
@@ -1179,7 +1220,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 |---|---|---|
 | `ToClient::Changes` | 1 | Whether it is the last of its list, and up to 1024 changes |
 | `ToClient::LocalPlayer` | 2 | The `Player` that is the client's own |
-| `ToServer::Join` | 1 | `Name`, `DisplayName` and `UserId` of who is joining |
+| `ToServer::Join` | 1 | The [ticket](#tickets)'s bytes, empty for none. Who is joining is what the ticket says |
 | `ToServer::Moved` | 2 | A part and the `CFrame` the client's simulation gave it |
 | `ToServer::HumanoidState` | 3 | A `Humanoid` and the number of the state the client's simulation put it in |
 
@@ -1251,26 +1292,45 @@ A client sends each only when it differs from what it last sent, once a frame af
 
 ### Joining a server
 
-1. The client connects and sends `Join` with the user its [identity role](#identity) gave.
-2. The server [adds the player](#joining), which spawns its character, and [gives it](#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
-3. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
-4. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
+1. The client connects and sends `Join` with the ticket the coordinator answered its join with.
+2. The server's `Door` holds its `TicketGate`. A ticket it refuses closes the connection with the refusal's code and a reason the player can read. A good one gives the seat: the user id, `Name` and `DisplayName` the coordinator signed.
+3. The server [adds the player](#joining), which spawns its character, and [gives it](#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
+4. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
+5. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
 
-The player gives the server turns and reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A client whose connection closes fails with `the game server closed the connection`; a server whose client's connection closes removes that player.
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`.
+
+| Close code | Name in `placewright_replication::close` | Why |
+|---|---|---|
+| 0 | | A normal close |
+| 1 | `JOIN_FAILED` | The ticket was good but the player could not be added |
+| 2 | `TICKET_MISSING` | The join carried no ticket |
+| 3 | `TICKET_MALFORMED` | The ticket cannot be read |
+| 4 | `TICKET_ALTERED` | Its signature does not match: it was changed, or another key made it |
+| 5 | `TICKET_EXPIRED` | Its time is up |
+| 6 | `TICKET_ELSEWHERE` | It is for another game, place or server |
+| 7 | `TICKET_USED` | It has already admitted a connection |
+
+### Leaving
+
+When a client's connection closes, its server removes that player and, if a ticket had let it in, tells the coordinator through its `Door` that the user has left. The coordinator frees the seat and, as on Roblox, has the launcher stop a server that is now empty; the launcher's next look sees the thread end and reports it.
+
+When the window closes, the player drops the client, which closes its connection, and polls the coordinator, 5 milliseconds apart and at most 600 times, until the coordinator has heard that the user left and the server it was alone in has stopped and been reported. Then it drops the roles. A coordinator that has not heard by then fails the run with `the game server did not hear the player leave`.
 
 ### One frame of both sides
 
-1. `Hosted::pump(now)`: each server in this thread takes what its clients sent, runs the steps its own clock says are due, and sends each client its changes.
-2. The client takes what arrived and applies it, with a resumption point.
-3. The client runs its steps that are due.
-4. The client sends where its character is.
-5. The client's [render step](#one-frame), and the picture.
+The server's turn is on its own thread, as the [wiring](#the-players-wiring) gives it. A frame of the client:
 
-Each side counts its own steps from the real clock. What the server decides in a frame reaches the client in the same frame; what the client's steps did reaches the server in the next.
+1. The client takes what arrived and applies it, with a resumption point.
+2. The client runs its steps that are due.
+3. The client sends where its character is.
+4. The client's [render step](#one-frame), and the picture.
+
+Each side counts its own steps from the real clock. What either side sends reaches the other at its next turn or frame.
 
 ### What is left for the next slices
 
-Nothing of the game is shared: the two sides have no `Rc` in common. What the process does share is its wiring: the `Hosted` list through which the frame loop gives the server its turns, and standard output.
+Nothing of the game is shared: the two sides are on different threads and have no `Rc` in common. What the process shares is its wiring, the channel that carries the server's word to the coordinator, and standard output.
 
 What is left, for slice 5 of [M5](roadmap.md#m5-all-roles-in-process-l) and after:
 
@@ -1278,8 +1338,9 @@ What is left, for slice 5 of [M5](roadmap.md#m5-all-roles-in-process-l) and afte
 2. **A server script cannot move a player's character:** a `CFrame` it writes to a part of one is not told to the owner. Nor does the server check a `Moved` for speed or distance.
 3. **Both sides simulate unanchored parts** that are no character's. The client's copy is put where the server's is whenever the server's moves. The parts of a dead character whose joints broke fall on each side by itself.
 4. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
-5. **Everything is on the reliable channel,** and a `Join` is believed: the ticket is slice 6.
+5. **Everything is on the reliable channel.**
 6. **No remote events or functions,** and no `Instance` a client makes reaches the server.
+7. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
 
 ## To verify
 
