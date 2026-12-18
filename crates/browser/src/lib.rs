@@ -24,11 +24,14 @@
 mod c_runtime;
 mod coordinator;
 mod fetch;
+mod input;
 mod scene;
+mod storage;
 
 use coordinator::FetchCoordinator;
 use placewright_client::Client;
-use placewright_login::GuestKey;
+use placewright_core::Value;
+use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, GameId, PlaceId};
 use placewright_scene::images::ImageFeed;
@@ -39,7 +42,9 @@ use placewright_transport::{Connection, Connector, Listener};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
+use input::Pointer;
 use scene::PackScene;
+use storage::LocalKeyStore;
 
 /// The game and place a join asks for: a place that was never published has the game
 /// id and the place id 0, as the native player's does.
@@ -90,6 +95,12 @@ pub struct BrowserClient {
     images: Option<ImageFeed>,
     /// How many images the feed has given the renderer.
     images_given: usize,
+    /// The user the coordinator logged the page in as, once joined.
+    user: Option<i64>,
+    /// The canvas's size in pixels.
+    size: [u32; 2],
+    /// Where the pointer is and what scripts asked of it.
+    pointer: Pointer,
 }
 
 /// The page's clock, in seconds: `performance.now()`, the clock `requestAnimationFrame`
@@ -115,13 +126,26 @@ fn log(text: &str) {
     web_sys::console::log_1(&JsValue::from_str(text));
 }
 
-/// A new guest key for this page. It lives as long as the page: a guest who loads the
-/// page again is a new user.
+/// The guest key kept in the origin's storage, or a new one kept there: a guest who
+/// loads the page again is the same user. A page with no storage it may use plays as
+/// a guest who lasts as long as the page, and says so.
 fn guest_key() -> Result<GuestKey, JsError> {
-    let mut seed = [0u8; 32];
-    getrandom::fill(&mut seed)
-        .map_err(|error| JsError::new(&format!("the page has no randomness: {error}")))?;
-    Ok(GuestKey::from_seed(&seed))
+    let random = || {
+        let mut seed = [0u8; SEED_LEN];
+        getrandom::fill(&mut seed)
+            .map_err(|error| format!("the page has no randomness: {error}"))?;
+        Ok(seed)
+    };
+    let mut store: Box<dyn KeyStore> = match LocalKeyStore::open() {
+        Ok(store) => Box::new(store),
+        Err(why) => {
+            web_sys::console::warn_1(&JsValue::from_str(&format!(
+                "placewright-browser: {why}, so this guest lasts as long as the page"
+            )));
+            Box::new(MemoryKeyStore::default())
+        }
+    };
+    GuestKey::load_or_make(store.as_mut(), random).map_err(|error| JsError::new(&error))
 }
 
 /// Startup: makes the client and the renderer for `canvas`, and runs [`GREETING`].
@@ -143,6 +167,7 @@ pub async fn start(
     }));
 
     let joining = coordinator.is_some();
+    let mut user_id = None;
     let (connection, ticket, far_end) = match coordinator {
         Some(coordinator) => {
             let mut link = FetchCoordinator::new(&coordinator, guest_key()?);
@@ -162,6 +187,7 @@ pub async fn start(
                 "placewright-browser: user {} given a ticket to game server {} at {}",
                 user.user, answer.server, answer.address.0
             ));
+            user_id = Some(user.user.0);
             let connection = placewright_transport::web::WebTransportConnector::new()
                 .connect(&answer.address.0)
                 .map_err(|error| {
@@ -216,6 +242,9 @@ pub async fn start(
         scene,
         images,
         images_given: 0,
+        user: user_id,
+        size: [width, height],
+        pointer: Pointer::default(),
     })
 }
 
@@ -245,6 +274,10 @@ impl BrowserClient {
         client
             .frame(steps, passed)
             .map_err(|error| JsError::new(&error))?;
+        self.hold_pointer();
+        let Some(client) = &mut self.client else {
+            return Ok(());
+        };
         if !self.scripts_started && client.local_player().is_some() {
             self.scripts_started = true;
             log(&format!(
@@ -304,6 +337,7 @@ impl BrowserClient {
             return;
         }
         self.renderer.resize(width, height);
+        self.size = [width, height];
         if let Some(client) = &self.client {
             client
                 .runtime
@@ -345,6 +379,64 @@ impl BrowserClient {
     /// coordinator. Frames after it draw nothing new.
     pub fn leave(&mut self) {
         self.client = None;
+    }
+
+    /// The user the coordinator logged the page in as, or 0 before a join.
+    pub fn user(&self) -> f64 {
+        self.user.map_or(0.0, |user| user as f64)
+    }
+
+    /// Each player's name and where its character's `HumanoidRootPart` is, as JSON:
+    /// `[{"name": "Guest1", "local": true, "position": [x, y, z]}]`. A player with no
+    /// character yet has no position. For checks that watch the page.
+    pub fn characters(&self) -> String {
+        let Some(client) = &self.client else {
+            return "[]".to_owned();
+        };
+        let model = client.runtime.model().borrow();
+        let local = client.local_player();
+        let players = model
+            .service("Players")
+            .and_then(|players| model.children(players).ok())
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for player in players {
+            let name = model
+                .name(player)
+                .map(|name| name.to_string())
+                .unwrap_or_default();
+            let root = match model.get(player, "Character") {
+                Ok(Value::Instance(Some(character))) => model
+                    .find_first_child(character, "HumanoidRootPart")
+                    .ok()
+                    .flatten(),
+                _ => None,
+            };
+            let position = match root.map(|root| model.get(root, "CFrame")) {
+                Some(Ok(Value::CFrame(frame))) => format!("{:?}", frame.position),
+                _ => "null".to_owned(),
+            };
+            out.push(format!(
+                r#"{{"name":{name:?},"local":{},"position":{position}}}"#,
+                Some(player) == local
+            ));
+        }
+        format!("[{}]", out.join(","))
+    }
+
+    /// The camera as the picture is drawn: its position, its rotation's rows (whose
+    /// columns are its right, up and back) and its vertical field of view in degrees,
+    /// as JSON. For checks that watch the page.
+    pub fn camera(&self) -> String {
+        let Some(client) = &self.client else {
+            return "null".to_owned();
+        };
+        let model = client.runtime.model().borrow();
+        let camera = placewright_scene::camera(&model).unwrap_or_default();
+        format!(
+            r#"{{"position":{:?},"rotation":{:?},"fieldOfView":{}}}"#,
+            camera.transform.position, camera.transform.rotation, camera.field_of_view
+        )
     }
 
     /// How many frames have been drawn.

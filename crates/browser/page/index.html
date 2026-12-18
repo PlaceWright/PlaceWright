@@ -8,17 +8,18 @@
 <script type="importmap">{ "imports": { "wasi_snapshot_preview1": "./wasi-shim.js" } }</script>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
-  canvas { width: 100%; height: 100%; display: block; }
+  canvas { width: 100%; height: 100%; display: block; outline: none; }
+  canvas.hidden-pointer { cursor: none; }
 </style>
 </head>
 <body>
-<canvas id="canvas"></canvas>
+<canvas id="canvas" tabindex="0"></canvas>
 <script type="module">
   // `window.placewright` says how the client is doing, for whoever watches the page:
   // a person in the console, or the automated browser check.
   const status = (window.placewright = {
     started: false, frames: 0, firstFrameMs: null, error: null, shown: false,
-    joined: false, replicated: 0, images: 0, imagesPending: 0,
+    joined: false, replicated: 0, images: 0, imagesPending: 0, user: 0,
   });
   const params = new URLSearchParams(location.search);
   // `?join` joins the game through the coordinator that served the page; `?join=<url>`
@@ -30,6 +31,60 @@
   const fail = (error) => {
     status.error = String(error?.message ?? error);
     console.error("placewright-browser:", error);
+  };
+  // The page's keyboard, mouse and focus, handed to the client as they come. Keys are
+  // heard on the whole window; the mouse on the canvas, in its pixels.
+  const listen = (canvas, client) => {
+    const scale = () => window.devicePixelRatio || 1;
+    const locked = () => document.pointerLockElement === canvas;
+    const key = (down) => (event) => {
+      if (event.repeat && down) return event.preventDefault();
+      // The browser keeps its own shortcuts: with Control or Meta held, and F5 and F12.
+      const own = event.ctrlKey || event.metaKey || event.code === "F5" || event.code === "F12";
+      if (client.key(event.code, down) && !own) event.preventDefault();
+    };
+    window.addEventListener("keydown", key(true));
+    window.addEventListener("keyup", key(false));
+    canvas.addEventListener("mousedown", (event) => {
+      canvas.focus();
+      client.button(event.button, true);
+      event.preventDefault();
+    });
+    // A button let go outside the canvas still comes up.
+    window.addEventListener("mouseup", (event) => client.button(event.button, false));
+    window.addEventListener("mousemove", (event) => {
+      const box = canvas.getBoundingClientRect();
+      const s = scale();
+      client.pointer_moved(
+        (event.clientX - box.left) * s, (event.clientY - box.top) * s,
+        event.movementX * s, event.movementY * s, locked(),
+      );
+    });
+    canvas.addEventListener("wheel", (event) => {
+      client.wheel(event.deltaY, event.deltaMode);
+      event.preventDefault();
+    }, { passive: false });
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+    window.addEventListener("blur", () => client.focus(false));
+    window.addEventListener("focus", () => client.focus(true));
+  };
+  // Asks for pointer lock while scripts hold the pointer, and lets it go when they
+  // free it; hides the pointer as they ask. The browser may refuse the lock, such as
+  // without a click first, and the pointer then stays free and its movement still
+  // counts.
+  let lockAsked = false;
+  const holdPointer = (canvas, client) => {
+    const held = client.pointer_held();
+    if (held && !lockAsked && document.pointerLockElement !== canvas) {
+      lockAsked = true;
+      try {
+        Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+      } catch {}
+    } else if (!held && lockAsked) {
+      lockAsked = false;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+    }
+    canvas.classList.toggle("hidden-pointer", !client.pointer_shown());
   };
   try {
     const { default: init, start } = await import("./pkg/placewright_browser.js");
@@ -50,6 +105,10 @@
     status.moduleMs = performance.now();
     const client = await start(canvas, pack, coordinator);
     status.leave = () => client.leave();
+    status.characters = () => JSON.parse(client.characters());
+    status.camera = () => JSON.parse(client.camera());
+    status.user = client.user();
+    listen(canvas, client);
     status.started = true;
     status.startedMs = performance.now();
     status.renderer = client.renderer();
@@ -63,6 +122,7 @@
         status.replicated = client.replicated();
         status.images = client.images();
         status.imagesPending = client.images_pending();
+        holdPointer(canvas, client);
         // A WebGPU canvas can be read only in the task that drew it.
         if (status.snapshot === "wanted") status.snapshot = canvas.toDataURL("image/png");
         if (status.firstFrameMs === null) {
