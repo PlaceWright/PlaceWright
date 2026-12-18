@@ -8,21 +8,19 @@ mod fly_camera;
 mod input;
 mod pace;
 mod replay;
+mod roles;
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use placewright_character::Characters;
 use placewright_core::Value;
-use placewright_physics::Physics;
 use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
+use placewright_roles::{JoinRequest, Login};
 use placewright_scene::cursors::ARROW;
-use placewright_script::{
-    InputEvent, MouseBehavior, Outcome, OutputLevel, RaycastHit, Runtime, DEFAULT_SCRIPT_TIMEOUT,
-};
+use placewright_script::{InputEvent, MouseBehavior, Outcome, Runtime, User};
 use placewright_starter::defaults::Wanted;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -37,6 +35,7 @@ use winit::window::{Window, WindowId};
 use fly_camera::{Control, FlyCamera};
 use pace::Pace;
 use replay::{Action, Replay};
+use roles::{Game, Roles};
 
 /// What the window shows until there is a sky to draw.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
@@ -122,23 +121,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
         fly,
         hidden,
     })
-}
-
-fn load(path: &str, failed: &Rc<Cell<bool>>) -> Result<Runtime, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
-    let classes = Rc::new(placewright_classdata::class_db());
-    let model = placewright_place::load(&bytes, &classes)
-        .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-    let failed = Rc::clone(failed);
-    let sink = move |level: OutputLevel, text: &str| match level {
-        OutputLevel::Print => println!("{text}"),
-        OutputLevel::Warn => eprintln!("warning: {text}"),
-        OutputLevel::Error => {
-            failed.set(true);
-            eprintln!("error: {text}");
-        }
-    };
-    Runtime::new(Rc::new(RefCell::new(model)), sink).map_err(|error| error.to_string())
 }
 
 /// The window and what draws to it. The renderer is declared first so that it is
@@ -584,33 +566,30 @@ fn run(options: &Options) -> Result<(), String> {
         None => None,
     };
 
+    // The roles are wired here and nowhere else. The game starts the same way in
+    // every wiring: log in, ask the coordinator to join, connect to the server.
     let failed = Rc::new(Cell::new(false));
-    let runtime = load(&options.place, &failed)?;
-    let started = Instant::now();
-    runtime.set_clock(move || started.elapsed().as_secs_f64());
-    runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
-    // Physics runs inside each step, where the runtime says the simulation goes.
-    let physics = Rc::new(RefCell::new(Physics::new()));
-    let mut characters = Characters::new();
-    let world = Rc::clone(&physics);
-    runtime.set_simulation(move |model, dt| {
-        characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
-    });
-    // A script's ray is cast through the same world.
-    runtime.set_raycast(move |query| {
-        let physics = physics.borrow();
-        let hit = physics.cast_ray(query.origin, query.direction, query.skip)?;
-        Some(RaycastHit {
-            instance: hit.part,
-            position: hit.point,
-            normal: hit.normal,
-            distance: hit.distance,
+    let mut roles = Roles::single_player(&options.place, &failed);
+    let user = roles
+        .identity
+        .login(&Login::Local)
+        .map_err(|error| error.to_string())?;
+    let answer = roles
+        .coordinator
+        .join(&JoinRequest {
+            game: roles::GAME,
+            place: roles::PLACE,
+            user: user.user,
         })
-    });
-    runtime.start_scripts();
+        .map_err(|error| error.to_string())?;
+    let Game { runtime, started } = roles.connect(&answer.address)?;
     // The one player of the place joins once its own scripts have started.
     let local_player = runtime
-        .add_local_player(&placewright_script::User::default())
+        .add_local_player(&User {
+            name: user.name,
+            display_name: user.display_name,
+            user_id: user.user.0,
+        })
         .map_err(|error| format!("the player cannot join: {error}"))?;
     // The window is a client: the player's own scripts run here. The free camera
     // takes the place of the default control and camera scripts.

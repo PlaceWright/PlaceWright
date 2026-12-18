@@ -1719,6 +1719,7 @@ dependencies = [
  "placewright-place",
  "placewright-render",
  "placewright-rig",
+ "placewright-roles",
  "placewright-scene",
  "placewright-script",
  "placewright-starter",
@@ -1754,6 +1755,10 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
 ]
+
+[[package]]
+name = "placewright-roles"
+version = "0.0.0"
 
 [[package]]
 name = "placewright-scene"
