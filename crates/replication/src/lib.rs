@@ -22,5 +22,5 @@ pub mod wire;
 
 pub use client::{Applied, ApplyError, Mirror};
 pub use message::{Change, ToClient, ToServer, MAX_CHANGES};
-pub use server::{ClientView, Replicator};
-pub use wire::{NetId, WireValue};
+pub use server::{ClientView, Replicator, Skip};
+pub use wire::{DecodeOther, EncodeOther, NetId, WireValue};

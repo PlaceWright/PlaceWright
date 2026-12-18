@@ -9,8 +9,8 @@ use placewright_core::value::{
 };
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
-    Applied, Change, ClientView, Mirror, NetId, Replicator, ToClient, ToServer, WireValue,
-    MAX_CHANGES,
+    Applied, Change, ClientView, EncodeOther, Mirror, NetId, Replicator, ToClient, ToServer,
+    WireValue, MAX_CHANGES,
 };
 use placewright_transport::{decode, encode, FrameError};
 
@@ -38,19 +38,63 @@ fn across(changes: Vec<Change>) -> Vec<Change> {
     arrived
 }
 
+/// What the server would tell one client now.
+fn told(replicator: &mut Replicator, view: &mut ClientView, server: &mut DataModel) -> Vec<Change> {
+    replicator.gather(server, [&mut *view]);
+    replicator.changes(server, view)
+}
+
 /// One round: what the server would tell the client is applied to the copy.
 fn sync(
     replicator: &mut Replicator,
     view: &mut ClientView,
-    server: &DataModel,
+    server: &mut DataModel,
     mirror: &mut Mirror,
     client: &mut DataModel,
 ) -> Vec<Applied> {
-    let changes = across(replicator.changes(server, view));
+    let changes = across(told(replicator, view, server));
     let applied = changes
         .into_iter()
         .map(|change| mirror.apply(client, change));
     applied.collect::<Result<_, _>>().unwrap()
+}
+
+/// A server tree's replicator and one client: its view, its mirror and its tree.
+struct Link {
+    replicator: Replicator,
+    view: ClientView,
+    mirror: Mirror,
+    client: DataModel,
+}
+
+impl Link {
+    fn new(server: &mut DataModel) -> Link {
+        let mut replicator = Replicator::attach(server);
+        replicator.set_other_coder(placewright_classdata::wire::encode_other);
+        let mut mirror = Mirror::new();
+        mirror.set_other_coder(placewright_classdata::wire::decode_other);
+        Link {
+            replicator,
+            view: ClientView::new(),
+            mirror,
+            client: model(),
+        }
+    }
+
+    fn sync(&mut self, server: &mut DataModel) -> Vec<Applied> {
+        sync(
+            &mut self.replicator,
+            &mut self.view,
+            server,
+            &mut self.mirror,
+            &mut self.client,
+        )
+    }
+
+    /// The client's instance for one of the server's.
+    fn copy(&mut self, id: InstanceId) -> Option<InstanceId> {
+        self.mirror.instance(self.replicator.name(id))
+    }
 }
 
 /// The tree under an instance as text: class, name and every stored property.
@@ -143,7 +187,7 @@ fn every_kind_of_value_crosses_unchanged() {
         .map(|value| Change::Set {
             id: NetId(9),
             property: "P".to_owned(),
-            value: WireValue::from_value(value, |_| None).unwrap(),
+            value: WireValue::from_value(value, |_| None, None).unwrap(),
         })
         .collect();
     for target in [None, Some(NetId(u64::MAX))] {
@@ -155,12 +199,15 @@ fn every_kind_of_value_crosses_unchanged() {
     }
     assert_eq!(across(changes.clone()), changes);
 
-    // A value the core does not decode cannot cross.
+    // A value the core does not decode cannot cross without a coder, nor with one
+    // that does not know what is in it.
     let opaque = Value::Other(OtherValue {
         type_name: Rc::from("BrickColor"),
         payload: Rc::new(194u16),
     });
-    assert_eq!(WireValue::from_value(&opaque, |_| None), None);
+    assert_eq!(WireValue::from_value(&opaque, |_| None, None), None);
+    let coder = Some(placewright_classdata::wire::encode_other as EncodeOther);
+    assert_eq!(WireValue::from_value(&opaque, |_| None, coder), None);
 }
 
 #[test]
@@ -308,21 +355,14 @@ fn a_tree_is_copied_and_then_kept_up_to_date() {
             .unwrap();
     }
 
-    let mut client = model();
-    let (mut replicator, mut view, mut mirror) =
-        (Replicator::new(), ClientView::new(), Mirror::new());
-    sync(
-        &mut replicator,
-        &mut view,
-        &server,
-        &mut mirror,
-        &mut client,
-    );
+    let mut link = Link::new(&mut server);
+    link.sync(&mut server);
+    let client = &link.client;
 
     assert!(client.service("ServerStorage").is_none());
     assert!(client.service("ServerScriptService").is_none());
     assert_eq!(
-        described(&client, "Lighting"),
+        described(client, "Lighting"),
         described(&server, "Lighting")
     );
     let as_told = |server: &DataModel| {
@@ -331,10 +371,10 @@ fn a_tree_is_copied_and_then_kept_up_to_date() {
             .replace("Script Server Source=String(\"print(1)\")", "Script Server")
     };
     let expected = as_told(&server);
-    assert_eq!(described(&client, "Workspace"), expected);
+    assert_eq!(described(client, "Workspace"), expected);
 
     // Nothing changed: nothing is told.
-    assert!(replicator.changes(&server, &mut view).is_empty());
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
 
     // A property, a move, a new subtree and a removal.
     server
@@ -347,13 +387,8 @@ fn a_tree_is_copied_and_then_kept_up_to_date() {
         .set(group, "PrimaryPart", Value::Instance(Some(inner)))
         .unwrap();
     server.set_parent(group, Some(workspace)).unwrap();
-    let applied = sync(
-        &mut replicator,
-        &mut view,
-        &server,
-        &mut mirror,
-        &mut client,
-    );
+    let applied = link.sync(&mut server);
+    let client = &link.client;
     // The new subtree was whole before it went under `Workspace`.
     let client_workspace = client.service("Workspace").unwrap();
     let attached = applied.iter().position(|applied| {
@@ -368,19 +403,369 @@ fn a_tree_is_copied_and_then_kept_up_to_date() {
             && client.name(*parent).unwrap().as_ref() == "Model")
     });
     assert!(inner_at < attached);
+    assert_eq!(described(client, "Workspace"), as_told(&server));
 
+    // Destroying a subtree is told as one removal, and the copy forgets all of it.
+    let before = link.mirror.len();
     server.destroy(folder).unwrap();
-    sync(
-        &mut replicator,
-        &mut view,
-        &server,
-        &mut mirror,
-        &mut client,
+    let changes = told(&mut link.replicator, &mut link.view, &mut server);
+    assert!(
+        matches!(&changes[..], [Change::Remove { .. }]),
+        "{changes:?}"
     );
-    let got = described(&client, "Workspace");
+    for change in changes {
+        link.mirror.apply(&mut link.client, change).unwrap();
+    }
+    assert_eq!(link.mirror.len(), before - 3);
+    assert_eq!(link.view.len(), link.mirror.len());
+    let got = described(&link.client, "Workspace");
     assert!(!got.contains("Thing") && got.contains("Inner"), "{got}");
     assert_eq!(got, as_told(&server));
-    assert!(replicator.changes(&server, &mut view).is_empty());
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
+}
+
+#[test]
+fn a_change_is_told_however_it_was_made_and_only_as_it_ended() {
+    let mut server = model();
+    let workspace = server.create_service("Workspace").unwrap();
+    let part = child(&mut server, "Part", "Block", workspace);
+    let mut link = Link::new(&mut server);
+    link.sync(&mut server);
+    let name = link.replicator.name(part);
+
+    // A quiet set, as a simulation makes, queues no event and is told all the same.
+    let there = Value::CFrame(CFrame::from_position([1.0, 2.0, 3.0]));
+    server.set_quietly(part, "CFrame", there.clone()).unwrap();
+    assert!(!server.has_pending());
+    // Set many times in a turn, a property is told once, as it is at the end.
+    for step in 0..5 {
+        let value = Value::Number(f64::from(step) / 10.0);
+        server.set(part, "Transparency", value).unwrap();
+    }
+    server.set(part, "Name", Value::string("Renamed")).unwrap();
+    let changes = told(&mut link.replicator, &mut link.view, &mut server);
+    let set = |property: &str, value: Value| Change::Set {
+        id: name,
+        property: property.to_owned(),
+        value: WireValue::Plain(value),
+    };
+    let expected = [
+        set("CFrame", there),
+        set("Transparency", Value::Number(0.4)),
+        set("Name", Value::string("Renamed")),
+    ];
+    assert_eq!(changes, expected);
+
+    // Moved away and back within a turn, an instance has not moved; one made and
+    // destroyed within a turn was never there.
+    let folder = child(&mut server, "Folder", "Short", workspace);
+    server.set_parent(part, Some(folder)).unwrap();
+    server.set_parent(part, Some(workspace)).unwrap();
+    server.destroy(folder).unwrap();
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
+
+    // Out of what clients are told of and back: removed, and then made again.
+    let storage = server.create_service("ServerStorage").unwrap();
+    server.set_parent(part, Some(storage)).unwrap();
+    link.sync(&mut server);
+    assert_eq!(link.copy(part), None);
+    assert!(!described(&link.client, "Workspace").contains("Renamed"));
+    server
+        .set(part, "Transparency", Value::Number(0.9))
+        .unwrap();
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
+    server.set_parent(part, Some(workspace)).unwrap();
+    link.sync(&mut server);
+    assert_eq!(
+        described(&link.client, "Workspace"),
+        described(&server, "Workspace")
+    );
+}
+
+#[test]
+fn a_subtree_built_from_the_bottom_up_arrives_whole() {
+    let mut server = model();
+    let workspace = server.create_service("Workspace").unwrap();
+    let mut link = Link::new(&mut server);
+    link.sync(&mut server);
+
+    // The child goes under its parent before the parent goes under `Workspace`,
+    // and the grandparent last: the journal has the deepest first.
+    let (top, middle) = (
+        server.create("Model").unwrap(),
+        server.create("Model").unwrap(),
+    );
+    let leaf = child(&mut server, "Part", "Leaf", middle);
+    server.set_parent(middle, Some(top)).unwrap();
+    server
+        .set(top, "PrimaryPart", Value::Instance(Some(leaf)))
+        .unwrap();
+    server.set_parent(top, Some(workspace)).unwrap();
+
+    let applied = link.sync(&mut server);
+    let kinds: Vec<&str> = applied
+        .iter()
+        .map(|applied| match applied {
+            Applied::Created(_) => "made",
+            Applied::Set { .. } => "set",
+            Applied::Parented { .. } => "parent",
+            Applied::Removed(_) => "removed",
+        })
+        .collect();
+    // Three made, the leaf's name and the reference to it, and then the parents:
+    // the two inside first, `Workspace` last.
+    let expected = [
+        "made", "made", "made", "set", "set", "parent", "parent", "parent",
+    ];
+    assert_eq!(kinds, expected);
+    let client_workspace = link.client.service("Workspace").unwrap();
+    let last = applied.last().unwrap();
+    assert!(
+        matches!(last, Applied::Parented { parent, .. } if *parent == client_workspace),
+        "{last:?}"
+    );
+    assert_eq!(
+        described(&link.client, "Workspace"),
+        described(&server, "Workspace")
+    );
+}
+
+#[test]
+fn a_reference_to_an_instance_that_is_told_later_is_told_again() {
+    let mut server = model();
+    let workspace = server.create_service("Workspace").unwrap();
+    let storage = server.create_service("ServerStorage").unwrap();
+    let hidden = child(&mut server, "Part", "Hidden", storage);
+    let pointer = child(&mut server, "ObjectValue", "Pointer", workspace);
+    let value = Value::Instance(Some(hidden));
+    server.set(pointer, "Value", value).unwrap();
+
+    let mut link = Link::new(&mut server);
+    link.sync(&mut server);
+    let copy = link.copy(pointer).unwrap();
+    let none = Value::Instance(None);
+    assert_eq!(link.client.get(copy, "Value").unwrap(), none);
+
+    // The instance comes into what the client is told of. The property was not
+    // set again, and the client hears what it refers to all the same.
+    server.set_parent(hidden, Some(workspace)).unwrap();
+    link.sync(&mut server);
+    let target = link.copy(hidden);
+    assert!(target.is_some());
+    let now = link.client.get(copy, "Value").unwrap();
+    assert_eq!(now, Value::Instance(target));
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
+}
+
+#[test]
+fn each_client_has_its_own_camera() {
+    let mut server = model();
+    let workspace = server.create_service("Workspace").unwrap();
+    let camera = child(&mut server, "Camera", "Camera", workspace);
+    child(&mut server, "Part", "UnderTheCamera", camera);
+    let current = Value::Instance(Some(camera));
+    server.set(workspace, "CurrentCamera", current).unwrap();
+    server
+        .set(workspace, "Gravity", Value::Number(50.0))
+        .unwrap();
+    // A camera anywhere else is an instance like any other.
+    let gui = server.create_service("StarterGui").unwrap();
+    let frame = child(&mut server, "ViewportFrame", "View", gui);
+    let inner = child(&mut server, "Camera", "ViewCamera", frame);
+    let value = Value::Instance(Some(inner));
+    server.set(frame, "CurrentCamera", value).unwrap();
+
+    let mut link = Link::new(&mut server);
+    // The client has made its own before anything arrives.
+    let client_workspace = link.client.create_service("Workspace").unwrap();
+    let own = child(&mut link.client, "Camera", "Camera", client_workspace);
+    let own_value = Value::Instance(Some(own));
+    let set = link
+        .client
+        .set(client_workspace, "CurrentCamera", own_value.clone());
+    set.unwrap();
+
+    link.sync(&mut server);
+    assert_eq!(link.copy(camera), None);
+    let children = link.client.children(client_workspace).unwrap();
+    assert_eq!(children, [own]);
+    let current = link.client.get(client_workspace, "CurrentCamera").unwrap();
+    assert_eq!(current, own_value);
+    let gravity = link.client.get(client_workspace, "Gravity").unwrap();
+    assert_eq!(gravity, Value::Number(50.0));
+    assert_eq!(
+        described(&link.client, "StarterGui"),
+        described(&server, "StarterGui")
+    );
+
+    // Whatever the server does with its camera stays there.
+    let moved = Value::CFrame(CFrame::from_position([5.0, 5.0, 5.0]));
+    server.set(camera, "CFrame", moved).unwrap();
+    let second = child(&mut server, "Camera", "Second", workspace);
+    let value = Value::Instance(Some(second));
+    server.set(workspace, "CurrentCamera", value).unwrap();
+    server.destroy(camera).unwrap();
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
+}
+
+#[test]
+fn what_is_one_players_alone_is_told_to_that_player_alone() {
+    let mut server = model();
+    let players = server.create_service("Players").unwrap();
+    let workspace = server.create_service("Workspace").unwrap();
+    let mut made = Vec::new();
+    for name in ["Ada", "Bob"] {
+        let player = child(&mut server, "Player", name, players);
+        for class in ["PlayerGui", "PlayerScripts", "Backpack"] {
+            let container = child(&mut server, class, class, player);
+            child(&mut server, "Folder", "Inside", container);
+        }
+        made.push(player);
+    }
+    let (ada, bob) = (made[0], made[1]);
+    let backpack = server.find_first_child(ada, "Backpack").unwrap().unwrap();
+
+    let mut replicator = Replicator::attach(&mut server);
+    let (mut hers, mut his) = (ClientView::new(), ClientView::new());
+    hers.set_player(ada);
+    his.set_player(bob);
+    let (mut her_mirror, mut his_mirror) = (Mirror::new(), Mirror::new());
+    let (mut her_tree, mut his_tree) = (model(), model());
+    let mut round = |server: &mut DataModel, replicator: &mut Replicator| {
+        replicator.gather(server, [&mut hers, &mut his]);
+        let mut counts = Vec::new();
+        for (view, mirror, tree) in [
+            (&mut hers, &mut her_mirror, &mut her_tree),
+            (&mut his, &mut his_mirror, &mut his_tree),
+        ] {
+            let changes = across(replicator.changes(server, view));
+            counts.push(changes.len());
+            for change in changes {
+                mirror.apply(tree, change).unwrap();
+            }
+        }
+        (
+            counts,
+            described(&her_tree, "Players"),
+            described(&his_tree, "Players"),
+        )
+    };
+
+    let (_, her_players, his_players) = round(&mut server, &mut replicator);
+    let whole = "  Player Ada\n    PlayerGui PlayerGui\n      Folder Inside\n    \
+                 PlayerScripts PlayerScripts\n      Folder Inside\n    Backpack Backpack\n      \
+                 Folder Inside\n";
+    let her_expected = format!("Players Players\n{whole}  Player Bob\n");
+    assert_eq!(her_players, her_expected);
+    let his_expected = format!(
+        "Players Players\n  Player Ada\n{}",
+        whole.replace("Ada", "Bob")
+    );
+    assert_eq!(his_players, his_expected);
+
+    // A tool comes into her backpack, is changed there, and leaves for `Workspace`:
+    // he hears of it only once it is out.
+    let tool = child(&mut server, "Tool", "Sword", backpack);
+    let (counts, hers_now, his_now) = round(&mut server, &mut replicator);
+    assert!(counts[0] > 0 && counts[1] == 0, "{counts:?}");
+    assert!(hers_now.contains("Tool Sword") && his_now == his_expected);
+    server.set(tool, "Enabled", Value::Bool(false)).unwrap();
+    let (counts, _, _) = round(&mut server, &mut replicator);
+    assert_eq!(counts, [1, 0]);
+    server.set_parent(tool, Some(workspace)).unwrap();
+    let (counts, hers_now, his_now) = round(&mut server, &mut replicator);
+    // One move for her; for him the tool is made: created, named, set and put.
+    assert_eq!(counts, [1, 4]);
+    assert!(!hers_now.contains("Sword") && his_now == his_expected);
+    assert_eq!(
+        described(&his_tree, "Workspace"),
+        described(&her_tree, "Workspace")
+    );
+    assert_eq!(
+        described(&his_tree, "Workspace"),
+        described(&server, "Workspace")
+    );
+}
+
+#[test]
+fn what_the_host_skips_is_told_to_nobody() {
+    fn skipped(model: &DataModel, id: InstanceId) -> bool {
+        model.name(id).is_ok_and(|name| &*name == "Skipped")
+    }
+    let mut server = model();
+    let workspace = server.create_service("Workspace").unwrap();
+    let skip = child(&mut server, "Folder", "Skipped", workspace);
+    let under = child(&mut server, "Part", "Under", skip);
+    child(&mut server, "Folder", "Kept", workspace);
+
+    let mut link = Link::new(&mut server);
+    link.replicator.set_skip(skipped);
+    link.sync(&mut server);
+    let expected = "Workspace Workspace\n  Folder Kept\n";
+    assert_eq!(described(&link.client, "Workspace"), expected);
+
+    // Nothing done to it or under it is told, and a later one is not either.
+    server.set(under, "Anchored", Value::Bool(true)).unwrap();
+    child(&mut server, "Part", "More", skip);
+    let later = child(&mut server, "Folder", "Skipped", workspace);
+    child(&mut server, "Part", "Under", later);
+    server.destroy(skip).unwrap();
+    assert!(told(&mut link.replicator, &mut link.view, &mut server).is_empty());
+}
+
+#[test]
+fn a_value_the_core_does_not_decode_crosses_through_the_hosts_coder() {
+    use rbx_types::{BrickColor, Tags, Variant, Vector3int16};
+    let mut server = model();
+    let teams = server.create_service("Teams").unwrap();
+    let team = child(&mut server, "Team", "Red", teams);
+    let colour = Variant::BrickColor(BrickColor::from_number(21).unwrap());
+    let mut tags = Tags::new();
+    tags.push("lava");
+    let values = [
+        ("TeamColor", colour),
+        ("Tags", Variant::Tags(tags)),
+        (
+            "NotAProperty",
+            Variant::Vector3int16(Vector3int16::new(1, -2, 3)),
+        ),
+    ];
+    for (property, variant) in &values {
+        let value = placewright_classdata::opaque(variant);
+        assert!(matches!(value, Value::Other(_)));
+        server.set_unchecked(team, property, value).unwrap();
+    }
+    // One no coder writes: a reference kept undecoded, which names an instance of
+    // the file it came from.
+    let lost = placewright_classdata::opaque(&Variant::Ref(rbx_types::Ref::new()));
+    server.set_unchecked(team, "AlsoNot", lost).unwrap();
+
+    let mut link = Link::new(&mut server);
+    link.sync(&mut server);
+    let copy = link.copy(team).unwrap();
+    let arrived: Vec<(&str, Variant)> = link
+        .client
+        .properties(copy)
+        .unwrap()
+        .map(|(name, value)| {
+            let Value::Other(other) = value else {
+                panic!("{name} is {value:?}");
+            };
+            let variant = placewright_classdata::other_variant(other).unwrap();
+            (name, variant.clone())
+        })
+        .collect();
+    let mut expected = values.to_vec();
+    expected.sort_by_key(|(name, _)| *name);
+    assert_eq!(arrived, expected);
+
+    // Without a coder none of them is told, and the rest of the instance still is.
+    let mut bare = Replicator::attach(&mut server);
+    let changes = bare.changes(&server, &mut ClientView::new());
+    let sets = changes
+        .iter()
+        .filter(|change| matches!(change, Change::Set { .. }));
+    assert_eq!(sets.count(), 1);
 }
 
 /// A server tree with one player and its character: the player, the root part, a
@@ -434,7 +819,7 @@ fn a_client_is_not_told_where_its_own_character_is_after_it_is_made() {
     server.set(root, "CFrame", Value::CFrame(start)).unwrap();
 
     let mut client = model();
-    let (mut replicator, mut mirror) = (Replicator::new(), Mirror::new());
+    let (mut replicator, mut mirror) = (Replicator::attach(&mut server), Mirror::new());
     let mut owner = ClientView::new();
     owner.set_player(player);
     let mut watcher = ClientView::new();
@@ -442,7 +827,7 @@ fn a_client_is_not_told_where_its_own_character_is_after_it_is_made() {
     sync(
         &mut replicator,
         &mut owner,
-        &server,
+        &mut server,
         &mut mirror,
         &mut client,
     );
@@ -460,6 +845,7 @@ fn a_client_is_not_told_where_its_own_character_is_after_it_is_made() {
             .set(part, "Transparency", Value::Number(1.0))
             .unwrap();
     }
+    replicator.gather(&mut server, [&mut owner, &mut watcher]);
     let told = |changes: Vec<Change>, part: InstanceId, replicator: &mut Replicator| {
         let name = replicator.name(part);
         let mut properties: Vec<String> = changes
@@ -499,15 +885,24 @@ fn a_client_is_not_told_where_its_own_character_is_after_it_is_made() {
 fn death_is_the_servers_word_and_a_state_is_not_told_back() {
     let mut server = model();
     let (player, _, _, humanoid) = with_character(&mut server);
-    let mut replicator = Replicator::new();
+    let mut replicator = Replicator::attach(&mut server);
     let mut view = ClientView::new();
     view.set_player(player);
+    let mut watcher = ClientView::new();
     replicator.changes(&server, &mut view);
+    replicator.changes(&server, &mut watcher);
 
     let number = |state: HumanoidState| state.number();
     assert!(view.accept_state(&mut server, humanoid, number(HumanoidState::Running)));
     assert_eq!(humanoid::state(&server, humanoid), HumanoidState::Running);
+    // The client that said so is not told back; another is told.
+    replicator.gather(&mut server, [&mut view, &mut watcher]);
     assert!(replicator.changes(&server, &mut view).is_empty());
+    let heard = replicator.changes(&server, &mut watcher);
+    assert!(
+        matches!(&heard[..], [Change::Set { property, .. }] if property == humanoid::STATE),
+        "{heard:?}"
+    );
 
     assert!(!view.accept_state(&mut server, humanoid, number(HumanoidState::Dead)));
     assert!(!view.accept_state(&mut server, humanoid, 9999));
@@ -515,7 +910,7 @@ fn death_is_the_servers_word_and_a_state_is_not_told_back() {
 
     // The server kills it: the client is told, and has no more say.
     humanoid::set_state(&mut server, humanoid, HumanoidState::Dead);
-    let changes = replicator.changes(&server, &mut view);
+    let changes = told(&mut replicator, &mut view, &mut server);
     assert!(
         matches!(&changes[..], [Change::Set { property, .. }] if property == humanoid::STATE),
         "{changes:?}"

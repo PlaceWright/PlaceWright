@@ -50,7 +50,7 @@ use roles::{Hosted, Roles, ServerSetup};
 /// What the window shows until there is a sky to draw.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
-/// Where the camera starts in a place that has none: above the ground, back from the
+/// Where the free camera starts: above the ground, back from the
 /// middle and looking at it.
 const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
@@ -755,10 +755,9 @@ fn run(options: &Options) -> Result<(), String> {
         }
     }
 
-    // Start where the place's own camera was left, if it has one.
-    let camera = placewright_scene::camera(&runtime.model().borrow())
-        .and_then(|camera| FlyCamera::from_camera(&camera))
-        .unwrap_or_else(|| FlyCamera::looking_at(START.0, START.1));
+    // The client's own camera starts with nothing to look at, so the free one starts
+    // above the middle of the place.
+    let camera = FlyCamera::looking_at(START.0, START.1);
 
     let event_loop = EventLoop::new().map_err(|error| format!("cannot start: {error}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);

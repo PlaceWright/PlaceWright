@@ -8,6 +8,8 @@
 use placewright_core::DataModel;
 use placewright_replication::{ClientView, Replicator, ToClient, ToServer};
 use placewright_script::{Outcome, OutputSink, Runtime, User, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_starter::defaults::{self, Wanted};
+use placewright_starter::starter;
 use placewright_transport::{Channel, Connection, Listener, MessageConnection};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -38,11 +40,18 @@ impl GameServer {
     /// and the place's scripts. `clock` is the machine's clock in seconds, for the
     /// script timeout. Clients are accepted from `listener` each time it is pumped.
     pub fn start(
-        model: DataModel,
+        mut model: DataModel,
         listener: Box<dyn Listener>,
         sink: impl OutputSink + 'static,
         clock: impl Fn() -> f64 + 'static,
     ) -> Result<GameServer, String> {
+        // The default scripts are in the place's starter containers, where a
+        // developer finds them. They never run here and are never sent: each client
+        // has its own copy.
+        defaults::install(&mut model, Wanted::ALL).map_err(|error| error.to_string())?;
+        let mut replicator = Replicator::attach(&mut model);
+        replicator.set_skip(defaults::is_default);
+        replicator.set_other_coder(placewright_classdata::wire::encode_other);
         let runtime =
             Runtime::new(Rc::new(RefCell::new(model)), sink).map_err(|error| error.to_string())?;
         runtime.set_clock(clock);
@@ -57,7 +66,7 @@ impl GameServer {
             runtime,
             listener,
             clients: Vec::new(),
-            replicator: Replicator::new(),
+            replicator,
             pace: Pace::default(),
         })
     }
@@ -135,12 +144,24 @@ impl GameServer {
                     display_name,
                     user_id,
                 };
-                match self.runtime.add_player(&user) {
+                let joined = self
+                    .runtime
+                    .add_player(&user)
+                    .map_err(|error| error.to_string())
+                    .and_then(|player| {
+                        // The player's settings, and the starter scripts into its
+                        // `PlayerScripts` and its characters.
+                        starter::attach(self.runtime.model(), player)
+                            .map_err(|error| error.to_string())?;
+                        Ok(player)
+                    });
+                match joined {
                     Ok(player) => {
                         self.clients[index].view.set_player(player);
-                        // The whole replicated tree, the new player and its
-                        // character included, and then which player is the client's.
-                        self.send_changes(index);
+                        // Everything the client is told of the tree, the new player
+                        // and its character included, and then which player is the
+                        // client's. The others hear of the new player now too.
+                        self.send();
                         let player = self.replicator.name(player);
                         self.send_to(index, &ToClient::LocalPlayer { player });
                     }
@@ -178,22 +199,25 @@ impl GameServer {
         }
     }
 
-    fn send_changes(&mut self, index: usize) {
-        let changes = {
-            let model = self.runtime.model().borrow();
-            self.replicator
-                .changes(&model, &mut self.clients[index].view)
-        };
-        for message in ToClient::batches(changes) {
-            self.send_to(index, &message);
-        }
-    }
-
-    /// Tells each client that has joined what changed since it was last told.
+    /// Tells each client that has joined what changed since it was last told, and
+    /// one that has been told nothing everything.
     pub fn send(&mut self) {
+        {
+            let mut model = self.runtime.model().borrow_mut();
+            let views = self.clients.iter_mut().map(|client| &mut client.view);
+            self.replicator.gather(&mut model, views);
+        }
         for index in 0..self.clients.len() {
-            if self.clients[index].view.player().is_some() {
-                self.send_changes(index);
+            if self.clients[index].view.player().is_none() {
+                continue;
+            }
+            let changes = {
+                let model = self.runtime.model().borrow();
+                self.replicator
+                    .changes(&model, &mut self.clients[index].view)
+            };
+            for message in ToClient::batches(changes) {
+                self.send_to(index, &message);
             }
         }
     }

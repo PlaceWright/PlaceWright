@@ -50,26 +50,6 @@ impl FlyCamera {
         Self::along(position, look, Camera::default().field_of_view)
     }
 
-    /// A camera where `camera` is, looking the way it looks. Any roll is dropped: this
-    /// camera stays level. `None` if the camera's numbers are not usable.
-    pub fn from_camera(camera: &Camera) -> Option<Self> {
-        let numbers = camera
-            .transform
-            .position
-            .iter()
-            .chain(camera.transform.rotation.iter().flatten());
-        let usable = numbers
-            .chain([&camera.field_of_view])
-            .all(|n| n.is_finite());
-        usable.then(|| {
-            Self::along(
-                camera.transform.position,
-                camera.transform.look(),
-                camera.field_of_view,
-            )
-        })
-    }
-
     fn along(position: [f32; 3], look: [f32; 3], field_of_view: f32) -> Self {
         let flat = (look[0] * look[0] + look[2] * look[2]).sqrt();
         // Straight up or down has no heading; keep the default one.
@@ -178,23 +158,6 @@ mod tests {
         // Level: its right has no height, and its up points up.
         assert!(close(camera.transform.axis(0), [1.0, 0.0, 0.0]));
         assert!(camera.transform.axis(1)[1] > 0.0);
-    }
-
-    #[test]
-    fn it_starts_where_a_camera_is_and_looks_the_same_way() {
-        for target in [[5.0, 0.0, 3.0], [-4.0, 9.0, -1.0], [2.0, 2.0, 40.0]] {
-            let first = FlyCamera::looking_at([1.0, 2.0, 3.0], target).camera();
-            let second = FlyCamera::from_camera(&first).unwrap().camera();
-            assert_eq!(second.transform.position, [1.0, 2.0, 3.0]);
-            assert!(close(second.transform.look(), first.transform.look()));
-        }
-    }
-
-    #[test]
-    fn a_camera_with_unusable_numbers_is_refused() {
-        let mut camera = Camera::default();
-        camera.transform.position[1] = f32::NAN;
-        assert!(FlyCamera::from_camera(&camera).is_none());
     }
 
     #[test]

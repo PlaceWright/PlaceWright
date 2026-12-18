@@ -16,5 +16,5 @@ pub mod value;
 pub use classdb::{ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey};
 pub use classdb::{PropertyInfo, PropertyLink, PropertyTags, PropertyView};
 pub use datamodel::{flush, flush_with_limit, ConnectionId, DataModel, Error, InstanceId};
-pub use datamodel::{Listener, PendingCall, Signal, FLUSH_DEPTH_LIMIT};
+pub use datamodel::{Listener, PendingCall, Signal, TreeChange, FLUSH_DEPTH_LIMIT};
 pub use value::{Value, ValueType};

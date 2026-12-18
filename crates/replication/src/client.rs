@@ -7,7 +7,7 @@ use std::fmt;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::message::Change;
-use crate::wire::NetId;
+use crate::wire::{DecodeOther, NetId};
 
 /// A change could not be applied. The copy is left as it was for that change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,12 +47,19 @@ pub enum Applied {
 pub struct Mirror {
     instances: HashMap<NetId, InstanceId>,
     names: HashMap<InstanceId, NetId>,
+    decode_other: Option<DecodeOther>,
 }
 
 impl Mirror {
     /// A mirror of nothing yet.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Gives the coder for values the core does not decode. Without one, a property
+    /// that arrives holding such a value is not set.
+    pub fn set_other_coder(&mut self, decode: DecodeOther) {
+        self.decode_other = Some(decode);
     }
 
     /// The client's instance for a wire name.
@@ -110,7 +117,9 @@ impl Mirror {
             } => {
                 let id = self.known(id)?;
                 let old = model.get(id, &property).unwrap_or(Value::Nil);
-                let value = value.into_value(|target| self.instance(target));
+                let value = value
+                    .into_value(|target| self.instance(target), self.decode_other)
+                    .ok_or_else(|| ApplyError(format!("the value of {property} cannot be read")))?;
                 model.set_unchecked(id, &property, value).map_err(tree)?;
                 Ok(Applied::Set { id, property, old })
             }
@@ -121,8 +130,13 @@ impl Mirror {
             }
             Change::Remove { id } => {
                 let instance = self.known(id)?;
-                self.instances.remove(&id);
-                self.names.remove(&instance);
+                let mut gone = vec![instance];
+                gone.extend(model.descendants(instance).unwrap_or_default());
+                for instance in gone {
+                    if let Some(name) = self.names.remove(&instance) {
+                        self.instances.remove(&name);
+                    }
+                }
                 // Already destroyed if something above it went first.
                 model.destroy(instance).map_err(tree)?;
                 Ok(Applied::Removed(instance))

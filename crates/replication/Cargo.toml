@@ -12,6 +12,7 @@ placewright-transport.workspace = true
 
 [dev-dependencies]
 placewright-classdata.workspace = true
+rbx_types.workspace = true
 
 [lints]
 workspace = true

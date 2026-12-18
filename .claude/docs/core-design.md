@@ -135,6 +135,8 @@ The root is the `DataModel` instance itself (`game`). It cannot be destroyed or 
 
 `Name` and `Parent` are handled as properties by `get` and `set` too, so the binding has one path.
 
+**The journal.** After `record_changes()` the tree keeps a list of what changed, in order, until `take_changes()` empties it: `Property { id, property }` for each stored property that took another value, `Name` among them, and `Parent { id }` for each instance that went under another parent or under none. Destroying records every instance of the subtree. An entry says what changed and not what to; whoever takes the journal reads the tree as it is by then. It is below signals: a change is recorded however it was made, [quietly](#keeping-it-in-step-with-the-tree) too, and no listener runs. A tree that was never asked keeps none. [Replication](#what-a-client-is-told) is its one user. `set_value(id, property)` reads a stored value by the name the journal gives.
+
 ## Signals
 
 The core never calls a listener. A change **queues** events; the host takes them out and calls the listeners while holding no borrow of the `DataModel`. That is what lets a listener written in Luau read and change the tree.
@@ -364,7 +366,7 @@ Each frame it reads the real clock and goes through [one frame of both sides](#o
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
 - The command fails if anything was written as an error, on either side.
 
-The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts where `Workspace.CurrentCamera` was saved, levelled, or above the origin if the place has none. Scripts neither see it nor move it.
+The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts 14 studs above the ground and 28 back from the origin, looking at it: the camera a place saved [stays on the server](#what-a-client-is-told). Scripts neither see it nor move it.
 
 ### Recorded input
 
@@ -865,9 +867,13 @@ An enabled client script runs when it is under the local player's `PlayerScripts
 
 A copy is the whole subtree, and a reference inside it to an instance inside it points at the copy. A child is left out if the target already holds one of its name and class, so copying twice adds nothing. `copy_player_settings`, `copy_player_scripts` and `copy_character_scripts` do each part alone, as plain functions of the tree.
 
+Whoever decides the tree calls `attach`: a game server, for each player that joins. A client holds a copy of the server's tree, and what `attach` made there arrives with the rest. It calls `attach_defaults(model, player)` instead, which does steps 2 and 3 for the [default scripts](#the-default-scripts) alone, the one thing a server does not send.
+
+**Proposed:** the server fills each player's `PlayerScripts` and tells it to that player alone, so that one rule covers every starter container. Roblox's reference pages label `PlayerScripts` "Not Replicated", which suggests that there the client fills it.
+
 ### The default scripts
 
-Three `LocalScript`s, original Luau written against the script API above, in `assets/scripts/` and compiled into the starter crate. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before the player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Three `LocalScript`s, original Luau written against the script API above, in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
@@ -877,12 +883,14 @@ Three `LocalScript`s, original Luau written against the script API above, in `as
 
 So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of the three out.
 
+**Both sides carry a copy, and none crosses.** A game server installs all three when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: a `LocalScript` with a default's name and exactly its source. The server's replicator [skips](#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
+
 ### Starting a client
 
-The player's `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player. It works on the client's copy of the tree, so the default scripts, the copies in `PlayerScripts` and the copies in the character exist on the client alone. **Proposed:** Studio shows its own default scripts in the server's tree too; ours are client content, which a server need not carry.
+The player's `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
 
-1. `defaults::install`, with all three scripts, or the animation script alone under `--fly`.
-2. `starter::attach`.
+1. `defaults::install` on its copy of the tree, with all three scripts, or the animation script alone under `--fly`.
+2. `starter::attach_defaults`.
 3. `Runtime::start_client_scripts`.
 
 ### The control script
@@ -1144,13 +1152,14 @@ It is a token scan, not a parser. Comments, doc text and string literals with a 
 
 A game server and a client each have their own `DataModel`, class data, Luau state, scheduler and physics world, in one process as in two. They share nothing: a `GameServer` is made from a tree and a `Listener`, a `Client` from a `Connection`, and whatever one knows of the other arrived as a message of bytes. `placewright-replication` holds the messages and both ends of them; the player's `server` and `client` modules hold `GameServer` and `Client`. A test makes and runs the server in a thread of its own with only the `LoopbackNetwork` crossing into it, which compiles only while the two share no tree and no runtime.
 
-What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. This is the first, plain version of replication: the server compares; it does not listen to the tree.
+What is told to clients and the order of a frame follow Roblox and are decided; the messages themselves are **Proposed**, since the next slices add to them and reshape them. The server does not search its tree for changes: it reads the tree's [journal](#the-instance-tree).
 
 ### Which side does what
 
 | | Game server | Client |
 |---|---|---|
-| Tree at the start | The place, loaded from its file | The root, and the empty `Workspace` its runtime makes for the `workspace` global |
+| Tree at the start | The place, loaded from its file, and the [default scripts](#the-default-scripts) | The root, the `Workspace` its runtime makes for the `workspace` global, and its own `Camera` in it |
+| `Workspace.CurrentCamera` | The place's own, which no client is told of | Its own, made when the client is; nothing of it is sent |
 | Scripts | Every `Script` that [starts with the place](#setting-a-property-from-a-script) | [Client scripts](#client-scripts-and-the-defaults), the default control, camera and animation scripts among them |
 | Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
 | `Players.LocalPlayer` | Nil | The `Player` the server named |
@@ -1185,27 +1194,41 @@ A change is one of:
 | `Remove` | A wire name | Destroys the instance and everything under it |
 
 - An instance crosses as a **wire name**, a `NetId`: a number the server gives out once and never again. An `InstanceId` never crosses. The client's `Mirror` keeps which of its instances stands for each name.
-- A **value** is a tag byte and its fields, little-endian. Every variant of [`Value`](#values) has one but `Other`, which cannot cross: a property holding one is not told. A reference to an instance the client was not told of crosses as a reference to none.
+- A **value** is a tag byte and its fields, little-endian. Every variant of [`Value`](#values) has one. A reference to an instance the client was not told of crosses as a reference to none, and is [told again](#what-a-client-is-told) once the client has the instance.
+- An **`Other`** crosses as its type name and bytes that the replication crate does not read. The host gives the sending end a coder and the receiving end its reverse; the player gives `placewright_classdata::wire`, which knows the `rbx_types` value inside. A value the coder turns down is not told, and the rest of the instance still is.
+
+| `Other` | Types |
+|---|---|
+| Cross | `Attributes`, `Axes`, `BrickColor` (`TeamColor`), `Faces`, `MaterialColors`, `OptionalCFrame`, `Ray`, `Region3`, `Region3int16`, `SecurityCapabilities`, `Tags`, `UniqueId`, `Vector2int16`, `Vector3int16`; and, held undecoded because the class data does not know the property, `BinaryString`, `Bool`, `Enum`, `Float32`, `Float64`, `Int32`, `Int64`, `SharedString`, `String` |
+| Do not cross | `Ref` held undecoded, which names an instance of the file it came from; `NetAssetRef`; `AssetContentMap`; and any other type held undecoded because the class data does not know the property: the vectors, colours, `CFrame`, `Content`, `ContentId`, `EnumItem`, `Font`, the ranges and sequences, `PhysicalProperties`, `Rect`, `UDim`, `UDim2` |
+
 - A list of changes is cut into messages of at most 1024. The client applies none of a list until its last message has arrived, and then all of it before any script runs.
 
 ### What a client is told
 
-`Replicator::changes(&DataModel, &mut ClientView)` gives the changes that bring one client's copy up to date. A `ClientView` remembers what that client was last told of each instance: its parent, its name and each property set. The replicated part of the tree is walked and compared with it, so a change is told however it was made, with a signal or quietly. The first call for a client gives everything.
+`Replicator::attach(&mut DataModel)` turns the tree's [journal](#the-instance-tree) on. Once a turn the host calls `gather(&mut DataModel, views)`, which takes the journal and notes in each client's `ClientView` the instances that moved and the properties that were set, each once however often it changed; then `changes(&DataModel, &mut ClientView)` for each client, which turns that client's notes into changes by reading the tree as it is. So a change is told however it was made, with a signal or quietly, and one undone within the turn is not told. A view remembers, for each instance its client has, the wire name and the parent it was told; it does not remember values. A client that has been told nothing is given everything by a walk, once.
 
 - **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services.
 - **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
+- **Not told:** a `Camera` that is a child of `Workspace`, anything under it, and `Workspace.CurrentCamera`. Each client has its own; Roblox's reference pages label the class and the property "Not Replicated". A `Camera` anywhere else, as in a `ViewportFrame`, is told.
+- **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so **Proposed:** it is kept from them as the other two are.
+- **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](#the-default-scripts) crosses.
 - **Not told to its owner:** the `CFrame` of a part under the character of the client's own player, once the part has been made. That client moves it.
+
+An instance that comes into what a client is told of is made there with all it holds, as at joining; one that leaves it is removed there. That covers a move to or from `ServerStorage`, into or out of another player's `Backpack`, and a destruction.
 
 The changes of one call are in this order:
 
 1. Every new instance is made.
 2. The new instances get their properties.
-3. New instances go under their new parents, so a new subtree is whole before it is attached.
+3. New instances go under their new parents, so a new subtree is whole before it is attached, in whatever order the server built it.
 4. New subtrees go under parents the client already has, and instances that moved are moved.
 5. Instances the client already has get their changed properties.
-6. Instances that are gone are removed.
+6. Instances that are gone are removed: one `Remove` for the top of each subtree that left.
 
 So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
+
+**References.** A property that refers to an instance the client lacks is told as a reference to none, and the view notes it. When the client is given that instance, the property is told again in the same list, though nothing set it.
 
 ### What a client fires
 
@@ -1229,8 +1252,8 @@ A client sends each only when it differs from what it last sent, once a frame af
 ### Joining a server
 
 1. The client connects and sends `Join` with the user its [identity role](#identity) gave.
-2. The server [adds the player](#joining), which spawns its character.
-3. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`.
+2. The server [adds the player](#joining), which spawns its character, and [gives it](#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
+3. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
 4. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](#starting-a-client).
 
 The player gives the server turns and reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A client whose connection closes fails with `the game server closed the connection`; a server whose client's connection closes removes that player.
@@ -1249,18 +1272,14 @@ Each side counts its own steps from the real clock. What the server decides in a
 
 Nothing of the game is shared: the two sides have no `Rc` in common. What the process does share is its wiring: the `Hosted` list through which the frame loop gives the server its turns, and standard output.
 
-What the first version leaves, for slices 4 and 5 of [M5](roadmap.md#m5-all-roles-in-process-l):
+What is left, for slice 5 of [M5](roadmap.md#m5-all-roles-in-process-l) and after:
 
-1. **The server finds changes by walking** every replicated instance and comparing every property, for each client, each turn. It moves to change signals.
-2. **A place's `Camera` is replicated** like any instance, and the client then moves its copy. Roblox gives each client a camera of its own.
-3. **Only the root part and the state cross back.** The server's copy of a character has no animation: its other parts stand at rest round the root. `MoveDirection`, `FloorMaterial`, `Jump` and the `Humanoid`'s signals (`Running`, `Jumping`, `StateChanged`) stay on the client.
-4. **A server script cannot move a player's character:** a `CFrame` it writes to a part of one is not told to the owner. Nor does the server check a `Moved` for speed or distance.
-5. **Both sides simulate unanchored parts** that are no character's. The client's copy is put where the server's is whenever the server's moves. The parts of a dead character whose joints broke fall on each side by itself.
-6. **Every client is told of every player's `PlayerGui`, `PlayerScripts` and `Backpack`.** Roblox tells a client only of its own.
-7. **`StarterPlayer`'s settings reach a `Player` on the client only**, where [the starter containers](#the-starter-containers) copy them.
-8. **A reference to an instance that becomes replicated later** stays a reference to none on the client until the property is set again.
-9. **Everything is on the reliable channel,** and a `Join` is believed: the ticket is slice 6.
-10. **No remote events or functions,** and no `Instance` a client makes reaches the server.
+1. **Only the root part and the state cross back.** The server's copy of a character has no animation: its other parts stand at rest round the root. `MoveDirection`, `FloorMaterial`, `Jump` and the `Humanoid`'s signals (`Running`, `Jumping`, `StateChanged`) stay on the client.
+2. **A server script cannot move a player's character:** a `CFrame` it writes to a part of one is not told to the owner. Nor does the server check a `Moved` for speed or distance.
+3. **Both sides simulate unanchored parts** that are no character's. The client's copy is put where the server's is whenever the server's moves. The parts of a dead character whose joints broke fall on each side by itself.
+4. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
+5. **Everything is on the reliable channel,** and a `Join` is believed: the ticket is slice 6.
+6. **No remote events or functions,** and no `Instance` a client makes reaches the server.
 
 ## To verify
 

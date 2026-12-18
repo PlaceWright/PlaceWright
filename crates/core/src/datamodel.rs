@@ -69,6 +69,27 @@ impl Signal {
     }
 }
 
+/// One change to the tree, as the journal records it; see
+/// [`DataModel::record_changes`]. It says what changed and not what to: whoever reads
+/// the journal reads the tree as it is by then.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TreeChange {
+    /// A stored property took another value, under exactly this name: the name
+    /// [`DataModel::properties`] lists it by. `Name` is recorded too.
+    Property {
+        /// The instance.
+        id: InstanceId,
+        /// The stored property.
+        property: Rc<str>,
+    },
+    /// An instance went under another parent, or under none. A destroyed instance
+    /// and each of its descendants is recorded as going under none.
+    Parent {
+        /// The instance.
+        id: InstanceId,
+    },
+}
+
 /// What a connection calls.
 pub type Listener = Rc<dyn Fn(&[Value])>;
 
@@ -278,6 +299,8 @@ pub struct DataModel {
     next_connection: u64,
     pending: Vec<PendingCall>,
     next_seq: u64,
+    /// The changes made since the journal was last taken, if it is kept.
+    journal: Option<Vec<TreeChange>>,
 }
 
 impl fmt::Debug for DataModel {
@@ -305,6 +328,7 @@ impl DataModel {
             next_connection: 0,
             pending: Vec::new(),
             next_seq: 0,
+            journal: None,
         };
         model.root = model.allocate(ROOT_CLASS.into(), "Game".into());
         if let Some(root) = model.slots.first_mut().and_then(|s| s.instance.as_mut()) {
@@ -464,6 +488,13 @@ impl DataModel {
                 _ => continue,
             }
             self.queue(current, &Signal::Destroying, &[]);
+            // One with no parent does not move, and is recorded all the same.
+            if self
+                .inst(current)
+                .is_ok_and(|instance| instance.parent.is_none())
+            {
+                self.note(|| TreeChange::Parent { id: current });
+            }
             self.reparent(current, None);
             if let Ok(instance) = self.inst_mut(current) {
                 instance.parent_locked = true;
@@ -594,6 +625,12 @@ impl DataModel {
             .map(|(name, value)| (&**name, value)))
     }
 
+    /// The value that was explicitly set under exactly this name, as
+    /// [`properties`](Self::properties) lists it; `None` if none was.
+    pub fn set_value(&self, id: InstanceId, property: &str) -> Result<Option<&Value>, Error> {
+        Ok(self.inst(id)?.properties.get(property))
+    }
+
     /// Sets a property and queues `Changed` and its `PropertyChanged`. Setting an equal
     /// value changes nothing and queues nothing. Fails for a property the class does
     /// not have, a read-only one, or a value of the wrong type; see
@@ -611,6 +648,10 @@ impl DataModel {
                 };
                 if instance.name != name {
                     self.inst_mut(id)?.name = name;
+                    self.note(|| TreeChange::Property {
+                        id,
+                        property: "Name".into(),
+                    });
                     self.queue_changed(id, property);
                 }
                 Ok(())
@@ -722,6 +763,10 @@ impl DataModel {
             None => self.classes.default(&instance.class, &property) == Some(&value),
         };
         if !unchanged {
+            self.note(|| TreeChange::Property {
+                id,
+                property: property.clone(),
+            });
             self.inst_mut(id)?.properties.insert(property, value);
             for name in fires {
                 self.queue_changed(id, name);
@@ -841,6 +886,7 @@ impl DataModel {
         if let Ok(instance) = self.inst_mut(id) {
             instance.parent = new_parent;
         }
+        self.note(|| TreeChange::Parent { id });
         if let Some(new) = new_parent {
             if let Ok(parent) = self.inst_mut(new) {
                 parent.children.push(id);
@@ -1000,6 +1046,37 @@ impl DataModel {
                 });
                 self.next_seq += 1;
             }
+        }
+    }
+
+    // ----- The journal -----
+
+    /// Starts keeping a journal of every change to the tree: each stored property
+    /// that takes another value and each instance that moves, in the order they
+    /// happen. A change is recorded however it was made, with its events or
+    /// [quietly](Self::set_quietly). Whoever asked for the journal empties it with
+    /// [`take_changes`](Self::take_changes); it grows until then.
+    pub fn record_changes(&mut self) {
+        self.journal.get_or_insert_with(Vec::new);
+    }
+
+    /// Whether a journal is kept.
+    pub fn records_changes(&self) -> bool {
+        self.journal.is_some()
+    }
+
+    /// Empties the journal: the changes since it was last taken, oldest first.
+    /// Empty if no journal is kept.
+    pub fn take_changes(&mut self) -> Vec<TreeChange> {
+        self.journal
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    fn note(&mut self, change: impl FnOnce() -> TreeChange) {
+        if let Some(journal) = &mut self.journal {
+            journal.push(change());
         }
     }
 

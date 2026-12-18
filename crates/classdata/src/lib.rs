@@ -13,6 +13,7 @@ mod convert;
 mod extras;
 mod links;
 pub mod names;
+pub mod wire;
 
 use std::collections::BTreeMap;
 

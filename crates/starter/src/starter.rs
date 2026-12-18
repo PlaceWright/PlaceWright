@@ -9,6 +9,17 @@ use std::rc::Rc;
 
 use placewright_core::{DataModel, Error, InstanceId, Listener, Signal, Value};
 
+use crate::defaults::is_default;
+
+/// Which children of a starter container are copied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    /// Every child.
+    All,
+    /// The default scripts alone.
+    Defaults,
+}
+
 /// The properties a joining player takes from `StarterPlayer`: the name there, and
 /// the name on the `Player`.
 pub const PLAYER_SETTINGS: [(&str, &str); 7] = [
@@ -67,9 +78,17 @@ fn starter_container(model: &DataModel, class: &str) -> Option<InstanceId> {
 
 /// Copies each child of `from` into `to`, in order. A child is left out if `to`
 /// already holds one of its name and class, so copying twice adds nothing.
-fn copy_children(model: &mut DataModel, from: InstanceId, to: InstanceId) -> Result<usize, Error> {
+fn copy_children(
+    model: &mut DataModel,
+    from: InstanceId,
+    to: InstanceId,
+    which: Which,
+) -> Result<usize, Error> {
     let mut copied = 0;
     for child in model.children(from)? {
+        if which == Which::Defaults && !is_default(model, child) {
+            continue;
+        }
         let name = model.name(child)?;
         let class = model.class_name(child)?;
         let present = model.children(to)?.into_iter().any(|other| {
@@ -113,9 +132,17 @@ pub fn player_scripts(model: &mut DataModel, player: InstanceId) -> Result<Insta
 /// Copies the children of `StarterPlayerScripts` into the player's `PlayerScripts`.
 /// Returns how many were copied.
 pub fn copy_player_scripts(model: &mut DataModel, player: InstanceId) -> Result<usize, Error> {
+    player_scripts_of(model, player, Which::All)
+}
+
+fn player_scripts_of(
+    model: &mut DataModel,
+    player: InstanceId,
+    which: Which,
+) -> Result<usize, Error> {
     let to = player_scripts(model, player)?;
     match starter_container(model, "StarterPlayerScripts") {
-        Some(from) => copy_children(model, from, to),
+        Some(from) => copy_children(model, from, to, which),
         None => Ok(0),
     }
 }
@@ -126,8 +153,16 @@ pub fn copy_character_scripts(
     model: &mut DataModel,
     character: InstanceId,
 ) -> Result<usize, Error> {
+    character_scripts_of(model, character, Which::All)
+}
+
+fn character_scripts_of(
+    model: &mut DataModel,
+    character: InstanceId,
+    which: Which,
+) -> Result<usize, Error> {
     match starter_container(model, "StarterCharacterScripts") {
-        Some(from) => copy_children(model, from, character),
+        Some(from) => copy_children(model, from, character, which),
         None => Ok(0),
     }
 }
@@ -148,15 +183,34 @@ fn character_of(model: &DataModel, player: InstanceId) -> Option<InstanceId> {
 ///    has one, and into every later one: whenever the player's `CharacterAdded`
 ///    fires or its `Character` property changes.
 ///
-/// The host calls it once for each player, after the player is in the tree and before
-/// its client scripts start. The listeners run when the host delivers the tree's
-/// events, as every listener does.
+/// Whoever decides the tree calls it once for each player, after the player is in the
+/// tree and before its client scripts start: a game server, or a host with one tree
+/// for everything. The listeners run when the host delivers the tree's events, as
+/// every listener does.
 pub fn attach(model: &Rc<RefCell<DataModel>>, player: InstanceId) -> Result<(), Error> {
+    copy_player_settings(&mut model.borrow_mut(), player)?;
+    attach_scripts(model, player, Which::All)
+}
+
+/// As [`attach`], for a tree that is a copy of a game server's, which a client
+/// holds. The server gave the player its settings and its copies of the place's own
+/// starter scripts, and they arrive with the rest of the tree. The
+/// [default scripts](crate::defaults) are the one thing it does not send, so here
+/// they alone are copied: into the player's `PlayerScripts`, and into its character
+/// and every later one.
+pub fn attach_defaults(model: &Rc<RefCell<DataModel>>, player: InstanceId) -> Result<(), Error> {
+    attach_scripts(model, player, Which::Defaults)
+}
+
+fn attach_scripts(
+    model: &Rc<RefCell<DataModel>>,
+    player: InstanceId,
+    which: Which,
+) -> Result<(), Error> {
     let mut tree = model.borrow_mut();
-    copy_player_settings(&mut tree, player)?;
-    copy_player_scripts(&mut tree, player)?;
+    player_scripts_of(&mut tree, player, which)?;
     if let Some(character) = character_of(&tree, player) {
-        copy_character_scripts(&mut tree, character)?;
+        character_scripts_of(&mut tree, character, which)?;
     }
 
     let weak = Rc::downgrade(model);
@@ -167,7 +221,7 @@ pub fn attach(model: &Rc<RefCell<DataModel>>, player: InstanceId) -> Result<(), 
         let mut tree = model.borrow_mut();
         if let Some(character) = character_of(&tree, player) {
             // A character that is already gone has nothing to copy into.
-            let _ = copy_character_scripts(&mut tree, character);
+            let _ = character_scripts_of(&mut tree, character, which);
         }
     });
     for signal in [

@@ -1,0 +1,195 @@
+//! The bytes of a value the core does not decode, for sending it from a game server
+//! to a client. Each side's tree holds such a value as the `rbx_types` value inside a
+//! `Value::Other`; see [`opaque`](crate::opaque).
+//!
+//! The type name crosses beside the bytes, so the bytes hold the fields alone,
+//! little-endian. [`ENCODED`] lists the types written; any other is turned down.
+
+use placewright_core::value::OtherValue;
+use placewright_core::Value;
+use rbx_types::{
+    Attributes, Axes, BinaryString, BrickColor, CFrame, Enum, Faces, MaterialColors, Matrix3, Ray,
+    Region3, Region3int16, SecurityCapabilities, SharedString, Tags, UniqueId, Variant,
+    Vector2int16, Vector3, Vector3int16,
+};
+
+use crate::convert::{opaque, other_variant};
+
+/// The type names [`encode_other`] writes and [`decode_other`] reads.
+pub const ENCODED: [&str; 23] = [
+    "Attributes",
+    "Axes",
+    "BinaryString",
+    "Bool",
+    "BrickColor",
+    "Enum",
+    "Faces",
+    "Float32",
+    "Float64",
+    "Int32",
+    "Int64",
+    "MaterialColors",
+    "OptionalCFrame",
+    "Ray",
+    "Region3",
+    "Region3int16",
+    "SecurityCapabilities",
+    "SharedString",
+    "String",
+    "Tags",
+    "UniqueId",
+    "Vector2int16",
+    "Vector3int16",
+];
+
+fn floats(out: &mut Vec<u8>, values: &[f32]) {
+    for value in values {
+        out.extend(value.to_le_bytes());
+    }
+}
+
+fn shorts(out: &mut Vec<u8>, values: &[i16]) {
+    for value in values {
+        out.extend(value.to_le_bytes());
+    }
+}
+
+fn v3(v: Vector3) -> [f32; 3] {
+    [v.x, v.y, v.z]
+}
+
+/// The bytes of a value the core does not decode, or `None` for one that is not an
+/// `rbx_types` value or is of a type not in [`ENCODED`].
+pub fn encode_other(value: &OtherValue) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    match other_variant(value)? {
+        Variant::Attributes(attributes) => attributes.to_writer(&mut out).ok()?,
+        Variant::Axes(axes) => out.push(axes.bits()),
+        Variant::BinaryString(bytes) => out.extend_from_slice(bytes.as_ref()),
+        Variant::Bool(flag) => out.push(u8::from(*flag)),
+        Variant::BrickColor(colour) => out.extend((*colour as u16).to_le_bytes()),
+        Variant::Enum(item) => out.extend(item.to_u32().to_le_bytes()),
+        Variant::Faces(faces) => out.push(faces.bits()),
+        Variant::Float32(number) => out.extend(number.to_le_bytes()),
+        Variant::Float64(number) => out.extend(number.to_le_bytes()),
+        Variant::Int32(number) => out.extend(number.to_le_bytes()),
+        Variant::Int64(number) => out.extend(number.to_le_bytes()),
+        Variant::MaterialColors(colours) => out = colours.encode(),
+        Variant::OptionalCFrame(cframe) => {
+            if let Some(cframe) = cframe {
+                floats(&mut out, &v3(cframe.position));
+                for row in [
+                    cframe.orientation.x,
+                    cframe.orientation.y,
+                    cframe.orientation.z,
+                ] {
+                    floats(&mut out, &v3(row));
+                }
+            }
+        }
+        Variant::Ray(ray) => {
+            floats(&mut out, &v3(ray.origin));
+            floats(&mut out, &v3(ray.direction));
+        }
+        Variant::Region3(region) => {
+            floats(&mut out, &v3(region.min));
+            floats(&mut out, &v3(region.max));
+        }
+        Variant::Region3int16(region) => {
+            let (min, max) = (region.min, region.max);
+            shorts(&mut out, &[min.x, min.y, min.z, max.x, max.y, max.z]);
+        }
+        Variant::SecurityCapabilities(capabilities) => {
+            out.extend(capabilities.bits().to_le_bytes());
+        }
+        Variant::SharedString(shared) => out.extend_from_slice(shared.data()),
+        Variant::String(text) => out.extend_from_slice(text.as_bytes()),
+        Variant::Tags(tags) => out = tags.encode(),
+        Variant::UniqueId(id) => {
+            out.extend(id.index().to_le_bytes());
+            out.extend(id.time().to_le_bytes());
+            out.extend(id.random().to_le_bytes());
+        }
+        Variant::Vector2int16(vector) => shorts(&mut out, &[vector.x, vector.y]),
+        Variant::Vector3int16(vector) => shorts(&mut out, &[vector.x, vector.y, vector.z]),
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// Reads fixed-size fields off the front of the bytes.
+struct Fields<'a>(&'a [u8]);
+
+impl Fields<'_> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (head, rest) = self.0.split_first_chunk::<N>()?;
+        self.0 = rest;
+        Some(*head)
+    }
+
+    fn f32(&mut self) -> Option<f32> {
+        self.take().map(f32::from_le_bytes)
+    }
+
+    fn i16(&mut self) -> Option<i16> {
+        self.take().map(i16::from_le_bytes)
+    }
+
+    fn v3(&mut self) -> Option<Vector3> {
+        Some(Vector3::new(self.f32()?, self.f32()?, self.f32()?))
+    }
+
+    fn v3i16(&mut self) -> Option<Vector3int16> {
+        Some(Vector3int16::new(self.i16()?, self.i16()?, self.i16()?))
+    }
+}
+
+/// The value of that type name from the bytes [`encode_other`] wrote: a
+/// `Value::Other` holding the same `rbx_types` value. `None` for a type not in
+/// [`ENCODED`] or for bytes that do not fit it.
+pub fn decode_other(type_name: &str, bytes: &[u8]) -> Option<Value> {
+    let mut fields = Fields(bytes);
+    let variant = match type_name {
+        "Attributes" => Variant::Attributes(Attributes::from_reader(bytes).ok()?),
+        "Axes" => Variant::Axes(Axes::from_bits(fields.take::<1>()?[0])?),
+        "BinaryString" => Variant::BinaryString(BinaryString::from(bytes)),
+        "Bool" => Variant::Bool(fields.take::<1>()?[0] != 0),
+        "BrickColor" => {
+            Variant::BrickColor(BrickColor::from_number(u16::from_le_bytes(fields.take()?))?)
+        }
+        "Enum" => Variant::Enum(Enum::from_u32(u32::from_le_bytes(fields.take()?))),
+        "Faces" => Variant::Faces(Faces::from_bits(fields.take::<1>()?[0])?),
+        "Float32" => Variant::Float32(fields.f32()?),
+        "Float64" => Variant::Float64(f64::from_le_bytes(fields.take()?)),
+        "Int32" => Variant::Int32(i32::from_le_bytes(fields.take()?)),
+        "Int64" => Variant::Int64(i64::from_le_bytes(fields.take()?)),
+        "MaterialColors" => Variant::MaterialColors(MaterialColors::decode(bytes).ok()?),
+        "OptionalCFrame" => Variant::OptionalCFrame(if bytes.is_empty() {
+            None
+        } else {
+            let position = fields.v3()?;
+            let orientation = Matrix3::new(fields.v3()?, fields.v3()?, fields.v3()?);
+            Some(CFrame::new(position, orientation))
+        }),
+        "Ray" => Variant::Ray(Ray::new(fields.v3()?, fields.v3()?)),
+        "Region3" => Variant::Region3(Region3::new(fields.v3()?, fields.v3()?)),
+        "Region3int16" => {
+            Variant::Region3int16(Region3int16::new(fields.v3i16()?, fields.v3i16()?))
+        }
+        "SecurityCapabilities" => Variant::SecurityCapabilities(SecurityCapabilities::from_bits(
+            u64::from_le_bytes(fields.take()?),
+        )),
+        "SharedString" => Variant::SharedString(SharedString::new(bytes.to_vec())),
+        "String" => Variant::String(String::from_utf8(bytes.to_vec()).ok()?),
+        "Tags" => Variant::Tags(Tags::decode(bytes).ok()?),
+        "UniqueId" => Variant::UniqueId(UniqueId::new(
+            u32::from_le_bytes(fields.take()?),
+            u32::from_le_bytes(fields.take()?),
+            i64::from_le_bytes(fields.take()?),
+        )),
+        "Vector2int16" => Variant::Vector2int16(Vector2int16::new(fields.i16()?, fields.i16()?)),
+        "Vector3int16" => Variant::Vector3int16(fields.v3i16()?),
+        _ => return None,
+    };
+    Some(opaque(&variant))
+}
