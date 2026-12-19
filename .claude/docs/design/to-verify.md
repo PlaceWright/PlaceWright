@@ -67,7 +67,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 63. When `Died` and `HealthChanged` fire after a script sets `Health`. The design looks once a step, after the simulation, so they fire in the step that follows the change; a `Health` set and set back within one step is not noticed.
 64. The order of `HealthChanged`, `Died` and `StateChanged` at a death. The design fires `HealthChanged`, then `Died`, and `StateChanged` in the next step.
 65. What `Health` and the `Humanoid` do when a character falls below `FallenPartsDestroyHeight`, and whether its parts go one at a time. The design destroys every part in one step, sets `Health` to 0 and fires `Died`.
-66. What the parts of a dead character do. Public documentation says body parts collide in the `Dead` state as the avatar settings decide. The design makes every part but the root collide and tips each a little.
+66. What the parts of a dead R6 character do, and how a dead R15 character's parts are thrown about. Studio shows an R15 character's limbs dropping through the floor, which the design does for every rig; it tips each part 20 degrees and gives it no push.
 67. Whether a character that a script destroys, or whose `Humanoid` is removed, is respawned. The design respawns only after the `Humanoid` has died.
 68. Whether `RespawnTime` is read at the death or when it is up. The design reads it at the death.
 69. What `Humanoid:TakeDamage` does to a dead `Humanoid`, and its errors for a wrong argument. The design does nothing to the dead.
@@ -79,7 +79,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 75. Which `StarterPlayer` properties a `Player` takes on joining. The design copies the seven in [the starter containers](client-scripts.md#the-starter-containers).
 76. The default keys other than W, A, S, D and Space: the up and down arrows walking, the left and right arrows turning the camera, I and O zooming, Shift for mouse lock. They are as public help pages describe the default controls, and were not measured.
 77. Every number of the default camera, and whether it follows its subject rigidly. The design trails a moving subject a little; see [the camera script](client-scripts.md#the-camera-script).
-78. Whether the camera turns back behind a respawned character. The design keeps its direction.
+78. Whether the zoom is kept across a respawn, and when the red of a death comes and goes. The design keeps the zoom, and brings the red in over 0.3 seconds and out over 0.6.
 79. The `CameraType` of the camera a player gets. The place file's camera says `Fixed`; the design's camera script sets `Custom` once when it starts.
 80. Who turns the character with the camera in first person and under mouse lock. The design's camera script does, through `AutoRotate` and the root part's `CFrame`.
 81. How much of a first-person character is hidden, and from what distance a near camera hides it. The design hides every part, in first person and under 1.5 studs.

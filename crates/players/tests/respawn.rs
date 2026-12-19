@@ -147,7 +147,7 @@ fn health_at_zero_kills_and_respawns() {
     assert_eq!(world.printed(), ["health 0", "died 0 Dead"]);
     world.clear_output();
 
-    // Its joints are gone and its parts lie on the floor.
+    // Its joints are gone and its parts drop through the floor.
     world.steps(60);
     let model = world.model.borrow();
     let joints = model.descendants(first).unwrap();
@@ -155,7 +155,7 @@ fn health_at_zero_kills_and_respawns() {
     drop(model);
     let head = world.child(first, "Head").unwrap();
     let head_y = world.cframe(head).position[1];
-    assert!((0.0..STANDING).contains(&head_y), "{head_y}");
+    assert!(head_y < 0.0, "{head_y}");
     // Dead stays dead.
     world.run(r#"game:GetService("Players").LocalPlayer.Character.Humanoid.Health = 50"#);
     world.steps(1);

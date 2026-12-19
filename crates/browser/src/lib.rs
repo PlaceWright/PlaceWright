@@ -366,6 +366,7 @@ impl BrowserClient {
                 camera: placewright_scene::camera(&model).unwrap_or_default(),
                 lighting: placewright_scene::lighting(&model),
                 blocks: placewright_scene::blocks(&model),
+                vignette: placewright_scene::death_vignette(client.dying()),
                 pointer: None,
             }
         };

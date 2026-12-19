@@ -174,20 +174,21 @@ impl Health {
     }
 }
 
-/// How far each part of a character is tipped when its joints break, in degrees. A
-/// rig at rest is a stack of boxes that would stay standing; tipped, it falls down.
+/// How far each part of a character is tipped when its joints break, in degrees, so
+/// that the rig is seen to come apart and not to drop as one.
 const TIP_DEGREES: f32 = 20.0;
 
 /// Takes a character apart: every joint under it is destroyed, and every part but the
-/// root collides from now on and is tipped a little, each another way, so the parts
-/// fall and lie on the floor.
+/// root is tipped a little, each another way. The parts are then the world's own.
+/// Those of a rig collide with nothing, so they drop through the floor and are gone
+/// once they pass `Workspace.FallenPartsDestroyHeight`, as a dead character's limbs
+/// do in Studio.
 fn break_joints(model: &mut DataModel, character: InstanceId, root: InstanceId) {
     let mut loose = 0;
     for id in model.descendants(character).unwrap_or_default() {
         if model.is_a(id, JOINT_CLASS).unwrap_or(false) {
             let _ = model.destroy(id);
         } else if id != root && model.is_a(id, PART_CLASS).unwrap_or(false) {
-            let _ = model.set(id, "CanCollide", Value::Bool(true));
             if let Ok(Value::CFrame(at)) = model.get(id, "CFrame") {
                 let x = if loose % 2 == 0 {
                     TIP_DEGREES

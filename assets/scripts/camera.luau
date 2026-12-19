@@ -66,7 +66,6 @@ local behaviour = nil -- the MouseBehavior last asked for
 local lockIcon = false -- whether the mouse lock pointer is asked for
 local hidden = nil -- the character that is not drawn, if one is
 local facing = nil -- the Humanoid that is turned with the camera, if one is
-local placed = false -- whether the camera has been put behind a character yet
 
 local rayParams = RaycastParams.new()
 
@@ -100,6 +99,13 @@ local function subjectPoint(camera)
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		if not root then
 			return nil
+		end
+		if subject.Health <= 0 then
+			-- A dead character has come apart: its head is followed as it drops,
+			-- and what is left of it once the head is gone.
+			local head = character:FindFirstChild("Head")
+			local part = if head and head:IsA("BasePart") then head else root
+			return part.Position, character, subject, root
 		end
 		local offset = subject.CameraOffset or Vector3.zero
 		return root.CFrame * (Vector3.new(0, HEAD_HEIGHT, 0) + offset), character, subject, root
@@ -267,14 +273,12 @@ local function onCharacter(character)
 	followed = nil
 	hidden = nil
 	facing = nil
-	if not placed then
-		-- The first character is looked at from behind.
-		local root = character:FindFirstChild("HumanoidRootPart")
-		if root then
-			local look = root.CFrame.LookVector
-			yaw = math.atan2(-look.X, -look.Z)
-			placed = true
-		end
+	-- Every character is looked at from behind, at the angle the camera starts with.
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local look = root.CFrame.LookVector
+		yaw = math.atan2(-look.X, -look.Z)
+		pitch = START_PITCH
 	end
 end
 

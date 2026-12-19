@@ -17,7 +17,7 @@ pub use lighting::{lighting, moon_direction, sun_direction};
 
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{
-    Block, Camera, Color, Face, Finish, Material, Shape, Surface, Tiling, Transform,
+    Block, Camera, Color, Face, Finish, Material, Shape, Surface, Tiling, Transform, Vignette,
 };
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
@@ -27,7 +27,8 @@ use placewright_render::{
 /// `SpecialMesh` whose `MeshType` is `Head` or `Torso`: that is drawn as a head, or
 /// as a block with bevelled edges, as large as the part times the mesh's `Scale` and
 /// moved by its `Offset`. Its `Decal` and `Texture` children that name an image
-/// become the block's surfaces.
+/// become the block's surfaces. A `ForceField` that shows is drawn as a
+/// [glowing ball](FORCE_FIELD_SIZE) round what it protects.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
     let Some(workspace) = model.service("Workspace") else {
         return Vec::new();
@@ -36,8 +37,70 @@ pub fn blocks(model: &DataModel) -> Vec<Block> {
         .descendants(workspace)
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|id| block(model, id))
+        .filter_map(|id| block(model, id).or_else(|| force_field(model, id)))
         .collect()
+}
+
+/// The red laid over the edges of the picture while the local player's character is
+/// dead. `dying` is how far the death has taken hold, from 0 to 1; at 0 there is none.
+pub fn death_vignette(dying: f32) -> Option<Vignette> {
+    (dying > 0.0).then(|| Vignette {
+        color: DEATH_RED,
+        strength: DEATH_STRENGTH * dying.min(1.0),
+    })
+}
+
+const DEATH_RED: Color = Color::new(0.78, 0.08, 0.1);
+/// How much of the red a corner of the picture takes once the death has taken hold.
+const DEATH_STRENGTH: f32 = 0.65;
+
+/// How wide the glow of a `ForceField` round a character is, in studs, and its colour.
+pub const FORCE_FIELD_SIZE: f32 = 7.0;
+const FORCE_FIELD_COLOR: Color = Color::new(0.3, 0.5, 1.0);
+/// How much wider than a lone part's longest side the glow round it is.
+const FORCE_FIELD_MARGIN: f32 = 1.5;
+
+/// The glow of a `ForceField` whose `Visible` is true: a pale blue ball round what it
+/// protects. In a model that is the part named `HumanoidRootPart`, or failing that
+/// its first part; in a part, the part itself, with a ball wide enough to hold it.
+fn force_field(model: &DataModel, id: InstanceId) -> Option<Block> {
+    if !model.is_a(id, "ForceField").unwrap_or(false)
+        || model.get(id, "Visible") == Ok(Value::Bool(false))
+    {
+        return None;
+    }
+    let is_part = |id: InstanceId| model.is_a(id, "BasePart").unwrap_or(false);
+    let parent = model.parent(id).ok()??;
+    let (part, width) = if is_part(parent) {
+        let Value::Vector3(size) = model.get(parent, "Size").ok()? else {
+            return None;
+        };
+        let longest = size.iter().fold(0.0_f32, |a, b| a.max(b.abs()));
+        (parent, longest * FORCE_FIELD_MARGIN)
+    } else {
+        let root = model.find_first_child(parent, "HumanoidRootPart").ok()?;
+        let part = root.filter(|root| is_part(*root)).or_else(|| {
+            let children = model.children(parent).unwrap_or_default();
+            children.into_iter().find(|child| is_part(*child))
+        })?;
+        (part, FORCE_FIELD_SIZE)
+    };
+    Some(Block {
+        transform: Transform {
+            rotation: Transform::IDENTITY.rotation,
+            ..transform(model, part)?
+        },
+        size: [width; 3],
+        shape: Shape::Bevelled,
+        // A cube rounded by half its side is a ball.
+        bevel: width / 2.0,
+        color: FORCE_FIELD_COLOR,
+        transparency: 0.0,
+        cast_shadow: false,
+        material: Material::ForceField,
+        finish: [Finish::Smooth; 6],
+        surfaces: Vec::new(),
+    })
 }
 
 /// The camera `Workspace.CurrentCamera` names, if there is one.

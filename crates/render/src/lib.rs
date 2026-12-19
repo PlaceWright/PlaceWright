@@ -25,7 +25,7 @@ mod wgpu_renderer;
 
 pub use frame::{
     Atmosphere, Block, Camera, Color, Face, Finish, Frame, Lighting, Material, Pointer, Shape, Sky,
-    Surface, Tiling, Transform,
+    Surface, Tiling, Transform, Vignette,
 };
 pub use image::Image;
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};

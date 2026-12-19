@@ -5,7 +5,10 @@ use std::rc::Rc;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Color, Face, Finish, Material, Shape, Tiling, Transform};
-use placewright_scene::{blocks, camera, face_of, finish_named, lighting, sun_direction};
+use placewright_scene::{
+    blocks, camera, death_vignette, face_of, finish_named, lighting, sun_direction,
+    FORCE_FIELD_SIZE,
+};
 
 fn model() -> (DataModel, InstanceId) {
     let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
@@ -469,4 +472,51 @@ fn lighting_is_read_from_the_service_and_its_children() {
     assert_eq!(sky.sun_angular_size, 11.0);
     assert_eq!(sky.star_count, 1234);
     assert!(!sky.celestial_bodies_shown);
+}
+
+#[test]
+fn a_force_field_that_shows_is_a_glowing_ball_round_what_it_protects() {
+    let (mut model, workspace) = model();
+    let character = child(&mut model, "Model", workspace);
+    let _arm = child(&mut model, "Part", character);
+    let root = child(&mut model, "Part", character);
+    model
+        .set(root, "Name", Value::String("HumanoidRootPart".into()))
+        .unwrap();
+    let turned = CFrame::from_orientation([0.0, 90.0, 0.0]).with_position([1.0, 4.0, 3.0]);
+    model.set(root, "CFrame", Value::CFrame(turned)).unwrap();
+    assert_eq!(blocks(&model).len(), 2);
+
+    let field = child(&mut model, "ForceField", character);
+    let drawn = blocks(&model);
+    assert_eq!(drawn.len(), 3);
+    let ball = &drawn[2];
+    assert_eq!(ball.transform, Transform::at([1.0, 4.0, 3.0]));
+    assert_eq!(ball.size, [FORCE_FIELD_SIZE; 3]);
+    assert_eq!(ball.shape, Shape::Bevelled);
+    assert_eq!(ball.bevel, FORCE_FIELD_SIZE / 2.0);
+    assert_eq!(ball.material, Material::ForceField);
+    assert!(!ball.cast_shadow);
+
+    // One that does not show is not drawn, and one in a part is as wide as holds it.
+    model.set(field, "Visible", Value::Bool(false)).unwrap();
+    assert_eq!(blocks(&model).len(), 2);
+    model.set(field, "Visible", Value::Bool(true)).unwrap();
+    model
+        .set(root, "Size", Value::Vector3([2.0, 4.0, 1.0]))
+        .unwrap();
+    model.set_parent(field, Some(root)).unwrap();
+    let drawn = blocks(&model);
+    assert_eq!(drawn[2].size, [6.0; 3]);
+    assert_eq!(drawn[2].transform.position, [1.0, 4.0, 3.0]);
+}
+
+#[test]
+fn the_red_of_a_death_grows_as_it_takes_hold() {
+    assert_eq!(death_vignette(0.0), None);
+    let half = death_vignette(0.5).unwrap();
+    let whole = death_vignette(1.0).unwrap();
+    assert!(half.strength > 0.0 && half.strength < whole.strength);
+    assert_eq!(death_vignette(2.0), Some(whole));
+    assert!(whole.color.r > whole.color.g + whole.color.b);
 }

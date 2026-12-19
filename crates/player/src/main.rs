@@ -430,6 +430,7 @@ fn empty_frame() -> Frame {
         camera: Default::default(),
         lighting: Default::default(),
         blocks: Vec::new(),
+        vignette: None,
         pointer: None,
     }
 }
@@ -799,6 +800,7 @@ impl Game {
             camera,
             lighting: placewright_scene::lighting(&model),
             blocks: placewright_scene::blocks(&model),
+            vignette: placewright_scene::death_vignette(self.client.dying()),
             pointer,
         }
     }

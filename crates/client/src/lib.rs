@@ -68,7 +68,14 @@ pub struct Client {
     /// When the join was sent, by `clock`, until the server has said which player is
     /// the client's.
     join_sent: Option<f64>,
+    /// How far the death of the client's own character has taken hold, from 0 to 1.
+    dying: f32,
 }
+
+/// How many seconds the death of the client's own character takes to take hold, and
+/// to let go once a new character stands.
+const DYING_SECONDS: f64 = 0.3;
+const REVIVING_SECONDS: f64 = 0.6;
 
 /// The number of a priority on the wire: its place among them, lowest first.
 fn priority_number(priority: Priority) -> u8 {
@@ -184,6 +191,7 @@ impl Client {
             followers: Follower::new(),
             clock,
             join_sent: None,
+            dying: 0.0,
         })
     }
 
@@ -234,7 +242,36 @@ impl Client {
         }
         talked.and_then(|()| self.send())?;
         self.runtime.render_step(passed);
+        let change = if self.is_dead() {
+            passed / DYING_SECONDS
+        } else {
+            -passed / REVIVING_SECONDS
+        };
+        self.dying = (self.dying + change as f32).clamp(0.0, 1.0);
         Ok(())
+    }
+
+    /// How far the death of the client's own character has taken hold, from 0, alive,
+    /// to 1: it rises while the character's `Humanoid` is dead and falls away once a
+    /// new character stands. The host lays its red over the picture by it.
+    pub fn dying(&self) -> f32 {
+        self.dying
+    }
+
+    /// Whether the client's own player has a character whose `Humanoid` is dead.
+    fn is_dead(&self) -> bool {
+        let model = self.runtime.model().borrow();
+        let Some(player) = self.player else {
+            return false;
+        };
+        let Ok(Value::Instance(Some(character))) = model.get(player, "Character") else {
+            return false;
+        };
+        let humanoid = model.find_first_child_of_class(character, HUMANOID);
+        humanoid.ok().flatten().is_some_and(|humanoid| {
+            humanoid::state(&model, humanoid) == HumanoidState::Dead
+                || matches!(model.get(humanoid, "Health"), Ok(Value::Number(health)) if health <= 0.0)
+        })
     }
 
     fn warn(&self, text: &str) {

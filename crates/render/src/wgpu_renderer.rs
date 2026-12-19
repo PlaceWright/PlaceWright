@@ -12,7 +12,7 @@ use crate::overlay::OverlayPainter;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
 use crate::shadow::{self, CASCADES};
 use crate::sky::{self, Small};
-use crate::{Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky};
+use crate::{Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky, Vignette};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How many samples each pixel of the picture has, to smooth the edges of blocks.
@@ -239,6 +239,10 @@ pub struct WgpuRenderer {
     pointer: wgpu::RenderPipeline,
     pointer_place: wgpu::Buffer,
     pointer_group: wgpu::BindGroup,
+    /// Draws the vignette over the picture, and the colour it tells the shader.
+    vignette: wgpu::RenderPipeline,
+    vignette_colour: wgpu::Buffer,
+    vignette_group: wgpu::BindGroup,
     /// Draws the overlay over the finished picture.
     overlay: OverlayPainter,
     globals: wgpu::Buffer,
@@ -591,6 +595,60 @@ impl WgpuRenderer {
             cache: None,
         });
 
+        // The vignette is told four floats, in a group laid out as the pointer's is.
+        let vignette_colour = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vignette"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let vignette_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vignette"),
+            layout: &pointer_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: vignette_colour.as_entire_binding(),
+            }],
+        });
+        let vignette_shader = module("vignette", VIGNETTE_SOURCE.to_owned());
+        let vignette = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("vignette"),
+            layout: Some(
+                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("vignette"),
+                    bind_group_layouts: &[Some(&pointer_layout)],
+                    immediate_size: 0,
+                }),
+            ),
+            vertex: wgpu::VertexState {
+                module: &vignette_shader,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            // Over everything, whatever its depth.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &vignette_shader,
+                entry_point: Some("fragment"),
+                compilation_options: Default::default(),
+                targets: &color_targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
         let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky"),
             // The same layout as a block's, so the sky's images stay bound.
@@ -684,6 +742,9 @@ impl WgpuRenderer {
             pointer,
             pointer_place,
             pointer_group,
+            vignette,
+            vignette_colour,
+            vignette_group,
             overlay,
             shadow,
             globals,
@@ -875,6 +936,14 @@ impl WgpuRenderer {
                 pass.set_bind_group(1, &image.group, &[]);
                 pass.draw(draw.vertices, draw.instances);
             }
+            if let Some(vignette) = frame.vignette.filter(|vignette| vignette.strength > 0.0) {
+                let colour = vignette_colour(&vignette, encodes);
+                self.queue
+                    .write_buffer(&self.vignette_colour, 0, &bytes(&colour));
+                pass.set_pipeline(&self.vignette);
+                pass.set_bind_group(0, &self.vignette_group, &[]);
+                pass.draw(0..4, 0..1);
+            }
             let pointer = frame
                 .pointer
                 .as_ref()
@@ -953,6 +1022,30 @@ fn sky_source() -> String {
 /// The shader that draws a shadow map.
 const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
 const POINTER_SOURCE: &str = include_str!("pointer.wgsl");
+
+const VIGNETTE_SOURCE: &str = include_str!("vignette.wgsl");
+
+/// What the vignette's shader is told: its colour as the target takes it, which is
+/// linear light where the target encodes sRGB itself and sRGB where it does not, and its strength.
+fn vignette_colour(vignette: &Vignette, encodes: bool) -> [f32; 4] {
+    let linear = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        if !encodes {
+            c
+        } else if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let color = vignette.color;
+    [
+        linear(color.r),
+        linear(color.g),
+        linear(color.b),
+        vignette.strength.clamp(0.0, 1.0),
+    ]
+}
 
 /// How many floats the pointer's shader is told.
 const POINTER_FLOATS: usize = 8;
@@ -1397,6 +1490,7 @@ mod tests {
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
         check("pointer", POINTER_SOURCE);
+        check("vignette", VIGNETTE_SOURCE);
         check("overlay", crate::overlay::SOURCE);
     }
 

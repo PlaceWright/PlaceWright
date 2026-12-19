@@ -142,7 +142,7 @@ The server's turn is on its own thread, as the [wiring](roles.md#the-players-wir
 1. The client takes what arrived and applies it, with a resumption point.
 2. The client runs its steps that are due.
 3. The client [says what its character did](characters-over-the-wire.md#the-character-across-the-wire).
-4. The client's [render step](input-and-camera.md#one-frame), and the picture.
+4. The client's [render step](input-and-camera.md#one-frame), and the picture. After the render step `Client::dying` moves: from 0 to 1 over 0.3 seconds while the `Humanoid` of the client's own character is dead, and back over 0.6 seconds once it is not. The host [lays a red over the picture](rendering.md#the-scene) by it.
 
 Each side counts its own steps from the real clock. What either side sends reaches the other at its next turn or frame.
 

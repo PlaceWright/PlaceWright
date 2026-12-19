@@ -472,8 +472,19 @@ pub struct Frame {
     pub camera: Camera,
     pub lighting: Lighting,
     pub blocks: Vec<Block>,
+    /// The colour laid over the picture's edges, if there is one.
+    pub vignette: Option<Vignette>,
     /// The mouse pointer, if the picture is to hold one.
     pub pointer: Option<Pointer>,
+}
+
+/// A colour laid over the finished picture and under the pointer: none of it in the
+/// middle, growing towards the edges and strongest in the corners.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vignette {
+    pub color: Color,
+    /// How much of the colour a corner takes, from 0, none, to 1.
+    pub strength: f32,
 }
 
 /// The mouse pointer as part of the picture: an image drawn flat over everything.

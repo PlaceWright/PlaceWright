@@ -365,6 +365,7 @@ mod tests {
             camera: Camera::default(),
             lighting: crate::Lighting::default(),
             blocks,
+            vignette: None,
             pointer: None,
         }
     }

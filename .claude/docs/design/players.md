@@ -30,7 +30,7 @@ The server copies nothing into the containers. The scripts of `StarterPlayerScri
 4. The character is built: a copy of the `Model` named `StarterCharacter` under `StarterPlayer` if there is one, else the default rig. The rig's `Humanoid` is a copy of the `Humanoid` named `StarterHumanoid` under `StarterPlayer` if there is one, keeping the rig's `HipHeight`, `RigType` and `Animator`; otherwise it takes `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower` and `MaxSlopeAngle` from `StarterPlayer`'s `Character` properties.
 5. The model is named after the player, its `Humanoid.DisplayName` is the player's, and its `Health` is its `MaxHealth`.
 6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, which is where it stands, and turned the way the spawn faces along the ground. The jointed parts are placed from it.
-7. If the spawn's `Duration` is above zero, the character gets a `ForceField`, destroyed that many seconds later. It is data only: nothing draws it.
+7. If the spawn's `Duration` is above zero, the character gets a `ForceField`, destroyed that many seconds later. The scene [draws it](rendering.md#the-scene). The Baseplate's spawn has a `Duration` of 0, so a character there gets none; a `SpawnLocation` new from Studio has 10.
 8. The character is parented to `Workspace`, `Player.Character` is set, and `CharacterAdded(character)` and then `CharacterAppearanceLoaded(character)` fire.
 
 The call does not yield: the character is there when it returns.
@@ -53,7 +53,7 @@ The server's `health` module looks at every `Humanoid` under `Workspace` once a 
 - `Health` is held between 0 and `MaxHealth`. A change since the last step fires `HealthChanged(health)`.
 - A `Humanoid` dies when its `Health` is 0, when a script put it in the `Dead` state, or when its character had a root part and has none.
 - Dying sets `Health` to 0 and the state to `Dead`, stops the walk and fires `Died`. From then on `Health` is put back to 0 and the state to `Dead` every step.
-- With `BreakJointsOnDeath` true, every joint under the character is destroyed and every part but the root collides and is tipped 20 degrees, each another way, so that the rig does not stay standing as a stack of boxes. The parts are then the world's own: they fall and lie on the floor.
+- With `BreakJointsOnDeath` true, every joint under the character is destroyed and every part but the root is tipped 20 degrees, each another way, so that the rig is seen to come apart. The parts are then the world's own. A rig's parts collide with nothing, so they drop through the floor and are destroyed as they pass `Workspace.FallenPartsDestroyHeight`, a little over two seconds later on the Baseplate. This is what Studio shows of a dead R15 character: its limbs drop through the floor and only its root part lies there. The tip is ours.
 - A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
 - `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
 
