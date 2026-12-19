@@ -688,13 +688,13 @@ fn a_second_client_sees_the_first_player_but_not_what_is_only_that_players() {
     let mut server =
         GameServer::start(place(), Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let mut clients = Vec::new();
-    for name in ["Ada", "Bob"] {
+    for (user_id, name) in [(1, "Ada"), (2, "Bob")] {
         let connection = network.connect("game").unwrap();
         let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
         let user = User {
             name: name.to_owned(),
             display_name: name.to_owned(),
-            user_id: name.len() as i64,
+            user_id,
         };
         client.join(&ticket(&user)).unwrap();
         server.pump_steps(0);

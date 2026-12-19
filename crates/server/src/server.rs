@@ -70,6 +70,11 @@ pub struct GameServer {
 pub const SHUT_DOWN_REASON: &str =
     "the game has ended: its server shut down, or the player hosting it left";
 
+/// What a client is told when its user joins the same server again from elsewhere.
+pub const JOINED_ELSEWHERE_REASON: &str =
+    "You joined this game again from another window or device, so this one was \
+     disconnected. Join again here to play from this one instead.";
+
 impl Drop for GameServer {
     /// A server that stops tells each client why as it closes the connection.
     fn drop(&mut self) {
@@ -275,6 +280,23 @@ impl GameServer {
                         return;
                     }
                 };
+                // A user is in a server once. One who joins again, as from a second
+                // window, takes the place of the connection that was here: that one is
+                // told why and its player goes, and since the user still has the seat,
+                // the coordinator is not told of a leave.
+                for other in 0..self.clients.len() {
+                    if other == index || self.clients[other].user != Some(seat.user) {
+                        continue;
+                    }
+                    let replaced = &mut self.clients[other];
+                    replaced.user = None;
+                    replaced
+                        .connection
+                        .close(close::JOINED_ELSEWHERE, JOINED_ELSEWHERE_REASON);
+                    if let Some(player) = replaced.view.player() {
+                        self.runtime.remove_player(player);
+                    }
+                }
                 let user = User {
                     name: seat.name,
                     display_name: seat.display_name,

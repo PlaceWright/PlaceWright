@@ -108,11 +108,12 @@ A client's own changes to its copy stay on the client, as on Roblox. What it say
 1. The client connects and sends `Join` with its build id and the ticket the coordinator answered its join with.
 2. A build id that is not the server's closes the connection with `BUILD_MISMATCH` and the [words for the player](tickets-and-build-id.md#the-build-id). So does a first message the server cannot read, as a `Join` of an older layout, or a frame of another protocol version: a client of the same build never sends one. After a client has joined, a message that does not read is dropped, as before.
 3. The server's `Door` holds its `TicketGate`. A ticket it refuses closes the connection with the refusal's code and a reason the player can read. A good one gives the seat: the user id, `Name` and `DisplayName` the coordinator signed.
-4. The server [adds the player](players.md#joining), which spawns its character, and [gives it](client-scripts.md#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
-5. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
-6. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](client-scripts.md#starting-a-client).
+4. A user is in a server once, as on Roblox, where an account that joins from a second device takes the first one's place. If the seat's user already has a connection here, such as a second window on one machine, which is the same guest, that connection is closed with `JOINED_ELSEWHERE` and its player removed. The coordinator is not told of a leave, since the user still has the seat. **Proposed.**
+5. The server [adds the player](players.md#joining), which spawns its character, and [gives it](client-scripts.md#the-starter-containers) the settings of `StarterPlayer` and the starter scripts.
+6. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
+7. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](client-scripts.md#starting-a-client).
 
-The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN`.
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN` or `JOINED_ELSEWHERE`.
 
 | Close code | Name in `placewright_replication::close` | Why |
 |---|---|---|
@@ -126,6 +127,7 @@ The player reads its connection until `LocalPlayer` has arrived, and fails if it
 | 7 | `TICKET_USED` | It has already admitted a connection |
 | 8 | `BUILD_MISMATCH` | The client is of another build, or its join could not be read |
 | 9 | `SHUT_DOWN` | The server stopped: a `GameServer` that is dropped closes every connection with it and `the game has ended: its server shut down, or the player hosting it left`. **Proposed:** the words |
+| 10 | `JOINED_ELSEWHERE` | The user joined this server again from elsewhere, which took this connection's place: `You joined this game again from another window or device, so this one was disconnected. Join again here to play from this one instead.` **Proposed:** the words |
 
 ## Leaving
 

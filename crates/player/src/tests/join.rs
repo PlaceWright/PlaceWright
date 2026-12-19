@@ -173,6 +173,53 @@ fn a_client_that_goes_is_told_to_the_coordinator_once() {
 }
 
 #[test]
+fn a_user_who_joins_again_takes_the_place_of_the_first_connection() {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let (tell, told) = mpsc::channel();
+    let door = Door {
+        notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
+        ..door()
+    };
+    let mut server =
+        GameServer::start(place(), Box::new(listener), door, stores(), quiet, || 0.0).unwrap();
+    let mut join = || {
+        let connection = network.connect("game").unwrap();
+        let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+        join_with(&mut server, &mut client, &ticket(&user())).unwrap();
+        client
+    };
+    let mut first = join();
+    let mut second = join();
+
+    // The first is told why, in words for the player alone.
+    let error = first.receive().unwrap_err();
+    assert_eq!(error, crate::server::JOINED_ELSEWHERE_REASON);
+    drop(first);
+    server.pump_steps(1);
+    second.receive().unwrap();
+    {
+        let model = server.runtime().model().borrow();
+        let players = model.children(model.service("Players").unwrap()).unwrap();
+        assert_eq!(players.len(), 1, "the user is in the server once");
+    }
+    // The user still has the seat, so the coordinator hears nothing until the second
+    // goes.
+    assert!(told.try_recv().is_err());
+    drop(second);
+    server.pump_steps(1);
+    assert_eq!(
+        told.try_recv(),
+        Ok(ServerNotice::Left {
+            game: GAME,
+            server: SERVER,
+            user: UserId(42),
+        })
+    );
+    assert!(told.try_recv().is_err());
+}
+
+#[test]
 fn a_refused_client_is_not_told_as_leaving() {
     let (mut server, mut client, told) = connected();
     join_with(&mut server, &mut client, &Ticket::default()).unwrap_err();

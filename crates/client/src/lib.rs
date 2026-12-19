@@ -329,7 +329,10 @@ impl Client {
         match self.connection.state() {
             // Its reason says it all, in the same words the coordinator uses.
             ConnectionState::Closed(info)
-                if info.code == close::BUILD_MISMATCH || info.code == close::SHUT_DOWN =>
+                if matches!(
+                    info.code,
+                    close::BUILD_MISMATCH | close::SHUT_DOWN | close::JOINED_ELSEWHERE
+                ) =>
             {
                 Err(info.reason.clone())
             }

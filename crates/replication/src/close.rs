@@ -20,3 +20,6 @@ pub const TICKET_USED: u32 = 7;
 pub const BUILD_MISMATCH: u32 = 8;
 /// The game server has stopped: it was shut down, or the player hosting it left.
 pub const SHUT_DOWN: u32 = 9;
+/// The user joined the same server again from elsewhere, which took this connection's
+/// place.
+pub const JOINED_ELSEWHERE: u32 = 10;
