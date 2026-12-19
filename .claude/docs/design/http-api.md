@@ -8,6 +8,7 @@ The coordinator speaks HTTP/1.1, served through `axum` 0.8. It serves HTTPS itse
 |---|---|---|
 | `POST /v1/join` | A request of [the login wire](identity.md), `application/octet-stream`: a challenge request or a join with its proof | 200 and the coordinator's answer frame, a refusal among them |
 | `GET /v1/health` | | 200 `{"servers": [{"game": 0, "place": 0, "server": 1, "players": 1, "max_players": 50, "closing": false}]}` |
+| `POST /v1/agent/...` | JSON | The [agents' paths](#agents), served by the `coordinator` command alone |
 
 - Every path starts with its version. A body over 64 KiB is refused with 413, a path that is not there with 404, and a request while stopping with 503, each with a line of text.
 - A refusal of the login or the join, another build's included, is in the answer frame, as words for the player.
@@ -28,6 +29,25 @@ No credentials are involved: the guest's proof is in the body. A refused origin'
 The client's end, in `placewright-http`, is no HTTP library: `HttpsClient` speaks one request to a connection over `rustls`, with `Connection: close`, and reads an answer sized by `Content-Length`, sent in chunks, or ended by the close, with at most 16 KiB of head and 1 MiB of body. A connect waits 5 seconds and an answer 60. It reads a coordinator address as `https://<host>[:<port>]`, or `http://` only for a host on this machine (`localhost` or a loopback address). A general client (`ureq`, `reqwest`) would bring dozens of crates and a root store for one fixed exchange, and would hide the certificate check the game key needs.
 
 **Proposed:** the paths, the limits, the frames of the login wire as the join's body and JSON for health; a client of our own over a library.
+
+## Agents
+
+The [`coordinator` command](server-executable.md#the-coordinator-command) serves four more paths, for the [agents](server-executable.md#the-agent-command) that host its game servers. `placewright_http::agent` holds their bodies, JSON through `serde_json`, and `AgentClient`, the agent's end over an `HttpsClient` that trusts the game key; `placewright_server::agents` answers them.
+
+| Path | Body | Answer |
+|---|---|---|
+| `POST /v1/agent/challenge` | | 200 `{"challenge": "<64 hex>"}`: 32 random bytes, good once, for 30 seconds |
+| `POST /v1/agent/join` | `{"build", "challenge", "proof", "max_servers", "ports", "host"}` | 200 `{"agent": <n>, "token": "<32 hex>"}`; 403 for a proof that is not the secret's or a challenge not given, used or expired; 409 for another build; each with words |
+| `POST /v1/agent/orders` | `{"token", "taken_through"}` | 200 `{"orders": [{"number": 1, "order": {"start": {"game", "place", "server", "ticket_key"}}}, {"number": 2, "order": {"stop": {"game", "server"}}}]}`: the orders after `taken_through`, held up to 2 seconds when there are none |
+| `POST /v1/agent/news` | `{"token", "servers": [{"game", "place", "server", "address", "stopping"}], "events": [...]}` | 204 |
+
+- **The proof** is the HMAC-SHA256, through `ring`, of `placewright agent join` and a line break followed by the challenge's bytes, keyed by the agents' secret, as hex. The coordinator checks it in constant time. So the secret never crosses the network, inside TLS or out, and a proof seen is good for nothing else. The token that follows is 16 random bytes, sent inside the coordinator's HTTPS.
+- **Orders** are numbered. An agent says the last it has taken, so an answer that was lost is sent again and none is carried out twice. A coordinator that is given an order for an agent wakes the agent's held ask at once.
+- **News** carries the agent's servers as they are now, which the coordinator takes as its launcher's `servers`, and what has happened: `{"started": {"server", "address"}}`, `{"not_started": {"server", "full", "why"}}`, `{"left": {"game", "server", "user"}}` and `{"exited": {"game", "server", "exit", "why"}}`, `exit` being `stopped`, `finished` or `failed`. A news that cannot be sent is kept and sent again with the next.
+- **Heartbeat.** Every request of an agent is word that it is there; its ask for orders comes at least every 2 seconds. An agent not heard from in 10 seconds is gone: the coordinator's next `poll` of its launcher is `Unreachable`, and it forgets the agent and its servers. From then on the agent's token is answered with 410, and the agent stops its servers and joins again.
+- To the coordinator each agent is a `Launcher`: `start` gives the order and waits up to 75 seconds for the agent's word, `Full` at once when the agent runs as many servers as it said it can and `Unreachable` when it goes quiet meanwhile or the wait ends, and then it orders the server stopped too, should it start after all; `stop` gives the order; `watch` and `poll` hand on the exits it told; the lefts go on the channel `Hearing` hears.
+
+**Proposed:** the paths and bodies, HMAC-SHA256 of a challenge over a secret sent inside TLS, the 2-second hold and the 10-second limit, and numbered orders.
 
 ## The game key
 

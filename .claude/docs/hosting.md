@@ -1,6 +1,6 @@
 # Hosting a server on another machine
 
-How to run `placewright-server run` on a Linux machine and join it from players on other machines. The commands are those of [the `run` command](design/server-executable.md#the-run-command) and [the player](design/rendering.md#the-player); this page is how they fit together across a network.
+How to run `placewright-server run` on a Linux machine and join it from players on other machines, and how to spread the game servers over several machines with `coordinator` and `agent`. The commands are those of [the `run` command](design/server-executable.md#the-run-command) and [the player](design/rendering.md#the-player); this page is how they fit together across a network.
 
 ## Building on Linux
 
@@ -36,6 +36,39 @@ placewright-server run <place.rbxl> \
 - `--save` holds the game's SQLite file, the user records and the game key. Keep it between runs: the same folder keeps every guest the same user and the game key the same.
 
 The log, on standard error, has a line for each game server started and stopped, each ticket given (`user <id> given a ticket to game server <id>`) and each user who leaves. Ctrl+C or a line `stop` on standard input stops it cleanly.
+
+## Many machines
+
+One machine runs the coordinator alone; each host machine runs an agent that joins it and starts the game servers it is told to. Players reach the coordinator as before, and are sent to a server on whichever machine runs it.
+
+On the coordinator's machine:
+
+```sh
+placewright-server coordinator <server pack> --listen 0.0.0.0:<coordinator port> --save <folder>
+```
+
+The first start makes the agents' secret, `agent-secret` in the save folder (or `--agent-secret <file>`). Copy that file to each host machine over a channel you trust, as you would a password; it is never sent over the network by the server, and the log never shows it.
+
+On each host machine:
+
+```sh
+placewright-server agent <server pack> \
+  --coordinator https://<coordinator host>:<coordinator port> \
+  --game-key <game-key folder or game-key.pub> \
+  --agent-secret <copy of agent-secret> \
+  --server-bind 0.0.0.0 \
+  --server-ports <first port>-<last port> \
+  --server-host <host or address players reach this machine by> \
+  --save <folder>
+```
+
+- The agent trusts the coordinator by the game key, as a player does, and proves it holds the secret by answering a challenge. One with the wrong secret, or of another build, is refused and ends.
+- `--max-servers` is the most game servers it runs at once, by default the number of ports in `--server-ports`. A new server goes to the agent running the fewest that has room; a join when every agent is full is refused with `the game is full for now: try again in a moment`. Before any agent has joined, a join is refused with `no machine can host a server of the game yet: try again later`.
+- An agent not heard from in 10 seconds is dropped with its servers; an agent that cannot reach its coordinator for as long stops its servers and keeps trying to join again. Stopping the coordinator stops every agent's servers.
+- Each host's game servers keep the game's data in their own save folder. For players' data to follow them from one machine to another, give every agent the same `--data-url`, a Postgres database, and the coordinator `--users-url` if more than one coordinator shares the players.
+- `server.toml` serves all three commands: each takes the fields that are its flags. An agent's fields are `coordinator`, `agent-secret` and `max-servers`, besides the game servers' `server-bind`, `server-ports`, `server-host`, `data-url` and `save`.
+
+The coordinator's machine lets in TCP to the coordinator's port; each host machine lets in UDP to its `--server-ports` range, and needs only to reach out to the coordinator.
 
 ## Getting the game key to players
 

@@ -13,17 +13,23 @@ use placewright_roles::{
 };
 
 /// A coordinator, and the channel its servers' word arrives on.
-pub struct Hearing {
-    coordinator: Box<dyn Coordinator>,
+pub struct Hearing<C: Coordinator = Box<dyn Coordinator>> {
+    coordinator: C,
     notices: mpsc::Receiver<ServerNotice>,
 }
 
-impl Hearing {
-    pub fn new(coordinator: Box<dyn Coordinator>, notices: mpsc::Receiver<ServerNotice>) -> Self {
+impl<C: Coordinator> Hearing<C> {
+    pub fn new(coordinator: C, notices: mpsc::Receiver<ServerNotice>) -> Self {
         Hearing {
             coordinator,
             notices,
         }
+    }
+
+    /// The coordinator itself, as the wiring made it, such as to give it a launcher
+    /// that has just come.
+    pub fn inner(&mut self) -> &mut C {
+        &mut self.coordinator
     }
 
     fn hear(&mut self) {
@@ -42,7 +48,7 @@ impl Hearing {
     }
 }
 
-impl Coordinator for Hearing {
+impl<C: Coordinator> Coordinator for Hearing<C> {
     fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError> {
         self.hear();
         let answer = self.coordinator.join(request);
