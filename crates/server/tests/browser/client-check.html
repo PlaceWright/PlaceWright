@@ -17,6 +17,8 @@
   // `CHECK-SHOT <n> <base64>` lines, and a last `CHECK-DONE <json>`, which the test
   // reads from Chrome's log.
   const say = (text) => console.log(`CHECK ${text}`);
+  // How long after the player is let in the first whole frame may be presented.
+  const PRESENTED_LIMIT_MS = 3000;
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const frame = document.getElementById("game");
   const join = new URLSearchParams(location.search).get("join");
@@ -47,6 +49,21 @@
     say(`${status.images} images came from the pack`);
     result.replicated = status.replicated;
     result.images = status.images;
+
+    // The first whole frame of the world is presented soon after the player is let
+    // in: a stall here, such as the browser compiling a shader on the page's thread,
+    // is a black or frozen page to a player.
+    status = await waitFor("the loading screen to go", (s) => s.loaded, 30_000);
+    const { letIn, presented } = status.timings;
+    result.letInToPresented = presented - letIn;
+    result.pageToPlayable = presented;
+    say(
+      `the first whole frame was presented ${presented - letIn} ms after the player was let in, ` +
+        `${presented} ms after the page started: ${JSON.stringify(status.timings)}`,
+    );
+    if (!(presented - letIn <= PRESENTED_LIMIT_MS)) {
+      throw new Error(`the first whole frame came over ${PRESENTED_LIMIT_MS} ms after the player was let in`);
+    }
 
     status.snapshot = "wanted";
     await waitFor("the snapshot", (s) => typeof s.snapshot === "string" && s.snapshot !== "wanted", 5_000);

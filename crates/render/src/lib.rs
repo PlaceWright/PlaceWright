@@ -18,6 +18,8 @@ mod mesh;
 mod plan;
 pub mod shadow;
 pub mod sky;
+#[cfg(target_arch = "wasm32")]
+mod warm;
 mod wgpu_renderer;
 
 pub use frame::{

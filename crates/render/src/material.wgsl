@@ -446,50 +446,49 @@ fn shine(kind: u32) -> Shine {
     var rough = -1.0;
     var mirror = 1.0;
     var metal = 0.0;
-    var fine = 0.0;
     switch kind {
-        case M_WOOD { rough = 0.6; mirror = 0.5; fine = 12.0; }
-        case M_WOODPLANKS { rough = 0.6; mirror = 0.5; fine = 8.0; }
-        case M_MARBLE { rough = 0.18; mirror = 1.6; fine = 4.0; }
-        case M_BASALT { rough = 0.7; mirror = 0.4; fine = 6.0; }
-        case M_SLATE { rough = 0.6; mirror = 0.5; fine = 5.0; }
-        case M_CRACKEDLAVA { rough = 0.7; mirror = 0.4; fine = 5.0; }
-        case M_CONCRETE { rough = 0.8; mirror = 0.3; fine = 10.0; }
-        case M_LIMESTONE { rough = 0.8; mirror = 0.3; fine = 6.0; }
-        case M_GRANITE { rough = 0.3; mirror = 1.2; fine = 16.0; }
-        case M_PAVEMENT { rough = 0.7; mirror = 0.4; fine = 8.0; }
-        case M_BRICK { rough = 0.8; mirror = 0.3; fine = 8.0; }
-        case M_PEBBLE { rough = 0.6; mirror = 0.5; fine = 6.0; }
-        case M_COBBLESTONE { rough = 0.7; mirror = 0.4; fine = 5.0; }
-        case M_ROCK { rough = 0.7; mirror = 0.4; fine = 4.0; }
-        case M_SANDSTONE { rough = 0.8; mirror = 0.3; fine = 6.0; }
-        case M_CORRODEDMETAL { rough = 0.7; mirror = 0.6; metal = 0.15; fine = 5.0; }
-        case M_DIAMONDPLATE { rough = 0.3; metal = 1.0; fine = 6.0; }
-        case M_FOIL { rough = 0.2; metal = 1.0; fine = 4.0; }
-        case M_METAL { rough = 0.3; metal = 1.0; fine = 20.0; }
-        case M_GRASS { rough = 0.9; mirror = 0.2; fine = 16.0; }
-        case M_LEAFYGRASS { rough = 0.9; mirror = 0.2; fine = 12.0; }
-        case M_SAND { rough = 0.9; mirror = 0.2; fine = 4.0; }
-        case M_FABRIC { rough = 0.9; mirror = 0.2; fine = 40.0; }
-        case M_SNOW { rough = 0.7; mirror = 0.5; fine = 6.0; }
-        case M_MUD { rough = 0.35; mirror = 1.0; fine = 4.0; }
-        case M_GROUND { rough = 0.9; mirror = 0.2; fine = 12.0; }
-        case M_ASPHALT { rough = 0.8; mirror = 0.3; fine = 20.0; }
-        case M_SALT { rough = 0.7; mirror = 0.4; fine = 10.0; }
-        case M_ICE { rough = 0.15; mirror = 1.8; fine = 3.0; }
-        case M_GLACIER { rough = 0.3; mirror = 1.2; fine = 2.0; }
+        case M_WOOD { rough = 0.6; mirror = 0.5; }
+        case M_WOODPLANKS { rough = 0.6; mirror = 0.5; }
+        case M_MARBLE { rough = 0.18; mirror = 1.6; }
+        case M_BASALT { rough = 0.7; mirror = 0.4; }
+        case M_SLATE { rough = 0.6; mirror = 0.5; }
+        case M_CRACKEDLAVA { rough = 0.7; mirror = 0.4; }
+        case M_CONCRETE { rough = 0.8; mirror = 0.3; }
+        case M_LIMESTONE { rough = 0.8; mirror = 0.3; }
+        case M_GRANITE { rough = 0.3; mirror = 1.2; }
+        case M_PAVEMENT { rough = 0.7; mirror = 0.4; }
+        case M_BRICK { rough = 0.8; mirror = 0.3; }
+        case M_PEBBLE { rough = 0.6; mirror = 0.5; }
+        case M_COBBLESTONE { rough = 0.7; mirror = 0.4; }
+        case M_ROCK { rough = 0.7; mirror = 0.4; }
+        case M_SANDSTONE { rough = 0.8; mirror = 0.3; }
+        case M_CORRODEDMETAL { rough = 0.7; mirror = 0.6; metal = 0.15; }
+        case M_DIAMONDPLATE { rough = 0.3; metal = 1.0; }
+        case M_FOIL { rough = 0.2; metal = 1.0; }
+        case M_METAL { rough = 0.3; metal = 1.0; }
+        case M_GRASS { rough = 0.9; mirror = 0.2; }
+        case M_LEAFYGRASS { rough = 0.9; mirror = 0.2; }
+        case M_SAND { rough = 0.9; mirror = 0.2; }
+        case M_FABRIC { rough = 0.9; mirror = 0.2; }
+        case M_SNOW { rough = 0.7; mirror = 0.5; }
+        case M_MUD { rough = 0.35; mirror = 1.0; }
+        case M_GROUND { rough = 0.9; mirror = 0.2; }
+        case M_ASPHALT { rough = 0.8; mirror = 0.3; }
+        case M_SALT { rough = 0.7; mirror = 0.4; }
+        case M_ICE { rough = 0.15; mirror = 1.8; }
+        case M_GLACIER { rough = 0.3; mirror = 1.2; }
         case M_GLASS { rough = 0.08; mirror = 2.5; }
-        case M_CARDBOARD { rough = 0.9; mirror = 0.2; fine = 18.0; }
-        case M_CARPET { rough = 1.0; mirror = 0.1; fine = 24.0; }
-        case M_CERAMICTILES { rough = 0.15; mirror = 1.6; fine = 10.0; }
-        case M_CLAYROOFTILES { rough = 0.6; mirror = 0.5; fine = 3.0; }
-        case M_ROOFSHINGLES { rough = 0.8; mirror = 0.3; fine = 6.0; }
-        case M_LEATHER { rough = 0.45; mirror = 0.8; fine = 6.0; }
-        case M_PLASTER { rough = 0.9; mirror = 0.2; fine = 8.0; }
-        case M_RUBBER { rough = 0.8; mirror = 0.3; fine = 10.0; }
+        case M_CARDBOARD { rough = 0.9; mirror = 0.2; }
+        case M_CARPET { rough = 1.0; mirror = 0.1; }
+        case M_CERAMICTILES { rough = 0.15; mirror = 1.6; }
+        case M_CLAYROOFTILES { rough = 0.6; mirror = 0.5; }
+        case M_ROOFSHINGLES { rough = 0.8; mirror = 0.3; }
+        case M_LEATHER { rough = 0.45; mirror = 0.8; }
+        case M_PLASTER { rough = 0.9; mirror = 0.2; }
+        case M_RUBBER { rough = 0.8; mirror = 0.3; }
         default {}
     }
-    return Shine(rough, mirror, metal, fine, MATERIAL_TINT[kind]);
+    return Shine(rough, mirror, metal, MATERIAL_FINE[kind], MATERIAL_TINT[kind]);
 }
 
 // How far a point is outside a square with rounded corners, in the units of `at`;

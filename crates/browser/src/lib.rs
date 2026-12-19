@@ -177,6 +177,11 @@ pub async fn start(
         web_sys::console::error_1(&JsValue::from_str(&format!("placewright-browser: {info}")));
     }));
 
+    // The renderer first: in a browser it starts compiling the block shader away from
+    // the page, which goes on while the game is joined.
+    let (width, height) = (canvas.width().max(1), canvas.height().max(1));
+    let renderer = WgpuRenderer::new(wgpu::SurfaceTarget::Canvas(canvas), width, height).await?;
+
     let joining = coordinator.is_some();
     let mut user_id = None;
     let (connection, ticket, far_end) = match coordinator {
@@ -242,8 +247,6 @@ pub async fn start(
         client.join(ticket).map_err(|error| JsError::new(&error))?;
     }
 
-    let (width, height) = (canvas.width().max(1), canvas.height().max(1));
-    let renderer = WgpuRenderer::new(wgpu::SurfaceTarget::Canvas(canvas), width, height).await?;
     client
         .runtime
         .set_viewport_size([width as f32, height as f32]);
@@ -371,6 +374,12 @@ impl BrowserClient {
                 .runtime
                 .set_viewport_size([width as f32, height as f32]);
         }
+    }
+
+    /// Whether the last frame drew every block as it looks: not while the renderer's
+    /// block shaders are still being compiled.
+    pub fn whole(&self) -> bool {
+        self.renderer.whole()
     }
 
     /// Whether the static scene from a pack is drawn whole: the place, the rig and

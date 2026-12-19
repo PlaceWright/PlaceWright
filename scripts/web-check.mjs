@@ -24,6 +24,10 @@ if (!webDir || !workDir || !chrome) {
 }
 const FRAMES = 120;
 const TIMEOUT_MS = 60_000;
+// How long after the client started the first whole frame of the pack's scene may be
+// presented: a stall, such as the browser compiling a shader on the page's thread, is
+// a frozen page to a player.
+const PRESENTED_LIMIT_MS = 3000;
 const WANTED_OUTPUT = [
   "placewright-browser: Luau runs in the page",
   "placewright-browser: the scheduler resumed a script",
@@ -225,7 +229,8 @@ async function main() {
       });
       status = JSON.parse(result.value ?? "null");
       const heard = WANTED_OUTPUT.every((want) => output.some((line) => line.includes(want)));
-      const whole = !packDir || status?.shown;
+      // The loading screen has gone: the scene's first whole frame was presented.
+      const whole = status?.loaded && (!packDir || status?.shown);
       if (errors.length || status?.error || (status?.frames >= FRAMES && heard && whole)) break;
       await sleep(100);
     }
@@ -247,6 +252,14 @@ async function main() {
         `(module ready ${ms(status?.moduleMs)}, client started ${ms(status?.startedMs)})`,
     );
     console.log(`frames:      ${status?.frames ?? 0} in ${(loadedIn / 1000).toFixed(1)} s from navigation`);
+    const presented = status?.timings?.presented;
+    const started = status?.timings?.started;
+    if (packDir) {
+      console.log(
+        `presented:   the first whole frame ${ms(presented - started)} after the client started, ` +
+          `${ms(presented)} after the page started loading`,
+      );
+    }
     console.log(`screenshot:  ${screenshot}, middle pixel ${middle.join(", ")}`);
 
     const problems = [...errors.map((error) => `console error: ${error}`)];
@@ -255,6 +268,10 @@ async function main() {
     if (!(status?.frames >= FRAMES)) problems.push(`fewer than ${FRAMES} frames were drawn`);
     const empty = middle.every((value, i) => Math.abs(value - EMPTY_SCENE[i]) <= 6);
     if (packDir && !status?.shown) problems.push("the static scene from the pack was not drawn whole");
+    if (!status?.loaded) problems.push("the loading screen did not go");
+    if (packDir && !(presented - started <= PRESENTED_LIMIT_MS)) {
+      problems.push(`the first whole frame came over ${PRESENTED_LIMIT_MS} ms after the client started`);
+    }
     if (packDir && empty) problems.push(`the picture is the empty scene: ${middle}`);
     if (!packDir && !empty) {
       problems.push(`the picture is not the empty scene: ${middle} where ${EMPTY_SCENE} was wanted`);

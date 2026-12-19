@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::material::has_pattern;
 use crate::mesh::meshes;
 use crate::{Block, Color, Face, Frame, Material, Shape, Surface, Tiling, Transform};
 
@@ -117,6 +118,8 @@ pub(crate) struct Draw {
     pub instances: Range<u32>,
     /// Whether what is drawn hides what is drawn behind it later.
     pub writes_depth: bool,
+    /// Whether a block of a material with a pattern is among those drawn.
+    pub patterned: bool,
 }
 
 /// The instances and the draws of one frame, in the order to run them.
@@ -261,6 +264,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
             vertices: meshes.whole(same[0].shape),
             instances: start..plan.count(),
             writes_depth: true,
+            patterned: same.iter().any(|block| has_pattern(block.material)),
         });
     }
     plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
@@ -277,6 +281,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
     }
     for ((image, shape, face), group) in groups {
         let start = plan.count();
+        let patterned = group.iter().any(|(block, ..)| has_pattern(block.material));
         for (block, surface, alpha, uv) in group {
             plan.push(block, surface.tint, alpha, uv, Some(block.color));
         }
@@ -285,6 +290,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
             vertices: meshes.face(shape, face),
             instances: start..plan.count(),
             writes_depth: false,
+            patterned,
         });
     }
 
@@ -296,6 +302,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
     let mut clear: Vec<(f32, &Block)> = clear.into_iter().map(|b| (distance(b), b)).collect();
     clear.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (_, block) in clear {
+        let patterned = has_pattern(block.material);
         if alpha(block.transparency).is_some() {
             let start = plan.count();
             plan.push_block(block);
@@ -304,6 +311,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
                 vertices: meshes.whole(block.shape),
                 instances: start..plan.count(),
                 writes_depth: false,
+                patterned,
             });
         }
         for (surface, alpha, uv) in drawable(block, has_image) {
@@ -314,6 +322,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
                 vertices: meshes.face(block.shape, surface.face),
                 instances: start..plan.count(),
                 writes_depth: false,
+                patterned,
             });
         }
     }
@@ -475,7 +484,8 @@ mod tests {
                 image: None,
                 vertices: 0..36,
                 instances: 0..2,
-                writes_depth: true
+                writes_depth: true,
+                patterned: false,
             }]
         );
     }

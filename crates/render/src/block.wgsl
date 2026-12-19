@@ -268,15 +268,30 @@ fn made(in: VertexOut, flat_normal: vec3<f32>, fine: f32) -> Made {
     let pixel = max(length(dpdx(in.local.xyz)), length(dpdy(in.local.xyz)));
     var slope = vec2<f32>(0.0);
 
-    if fine > 0.0 {
+    // Left out of the shader the plain blocks are drawn with, which compiles in a
+    // fraction of the time; it never draws a material with a pattern.
+    if PATTERNED && fine > 0.0 {
         let shown = 1.0 - smoothstep(0.5, 2.5, pixel * fine);
         if shown > 0.0 {
             let salt = i32(face) * 31;
             let step = 0.3 / fine;
-            let here = pattern(kind, at, salt);
+            // The three points are taken in a loop, not written out, so the pattern's
+            // code is in the shader once: a browser's shader compiler on Windows takes
+            // seconds over each copy.
+            var taken: array<Pattern, 3>;
+            for (var i = 0; i < 3; i++) {
+                var point = at;
+                if i == 1 {
+                    point = at + vec2<f32>(step, 0.0);
+                } else if i == 2 {
+                    point = at + vec2<f32>(0.0, step);
+                }
+                taken[i] = pattern(kind, point, salt);
+            }
+            let here = taken[0];
             slope = vec2<f32>(
-                pattern(kind, at + vec2<f32>(step, 0.0), salt).height - here.height,
-                pattern(kind, at + vec2<f32>(0.0, step), salt).height - here.height,
+                taken[1].height - here.height,
+                taken[2].height - here.height,
             ) * (shown / step);
             out.tint = mix(vec3<f32>(1.0), here.tint, shown);
             out.glow = here.glow * shown;
