@@ -370,6 +370,8 @@ struct Game {
     pointer_mode: (MouseBehavior, bool, String),
     /// Where the pointer is held while scripts ask for it to be.
     held_at: Option<[f32; 2]>,
+    /// How far the mouse has moved while held, since the last frame told of it.
+    motion: [f32; 2],
     /// The pointer now shown: its name, its point and its size.
     pointer_image: Option<(&'static str, [f32; 2], [f32; 2])>,
     /// When the player was let in.
@@ -435,6 +437,9 @@ fn empty_frame() -> Frame {
     }
 }
 
+/// A frame of a shown window takes this long at least, when showing it did not wait.
+const SHORTEST_FRAME: std::time::Duration = std::time::Duration::from_millis(2);
+
 impl App {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         // A run that is ending draws no more.
@@ -465,11 +470,7 @@ impl App {
                 self.draw_failure(&fault, game.as_deref());
                 self.end_failed(words.clone(), false, event_loop);
                 self.phase = Phase::Failed { words, fault, game };
-                return;
             }
-        }
-        if let Some(view) = &self.view {
-            view.window.request_redraw();
         }
     }
 
@@ -579,6 +580,7 @@ impl App {
             // Not what a runtime starts with, so the first frame sets the pointer up.
             pointer_mode: (MouseBehavior::Default, false, String::new()),
             held_at: None,
+            motion: [0.0, 0.0],
             pointer_image: None,
             let_in: Instant::now(),
             shown: false,
@@ -777,6 +779,13 @@ impl Game {
         // Before any of it what the server sent is taken; after the steps it is told
         // where the client's simulation put the character.
         let steps = self.pace.steps_due(now);
+        let delta = std::mem::take(&mut self.motion);
+        if delta != [0.0, 0.0] {
+            self.client.runtime.push_input(InputEvent::MouseMove {
+                position: self.pointer,
+                delta,
+            });
+        }
         self.client.frame(steps, passed)?;
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode(view, focused);
@@ -1147,10 +1156,21 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        // A window that is not shown is never asked to redraw, so its frames are
-        // driven from here instead.
-        if self.setup.hidden && self.view.is_some() {
-            self.frame(event_loop);
+        // Every frame is driven from here, once the events that have come are taken.
+        // A frame drawn only when the window system asks for a repaint is held back
+        // for as long as input keeps coming, which a moving mouse does: the picture
+        // then stands still for several frames at a time while the camera turns.
+        if self.view.is_none() {
+            return;
+        }
+        let started = Instant::now();
+        self.frame(event_loop);
+        // Showing a picture waits for the display. Where it does not, as for a window
+        // that is minimised, the loop is kept from spinning.
+        if !self.setup.hidden {
+            if let Some(left) = SHORTEST_FRAME.checked_sub(started.elapsed()) {
+                std::thread::sleep(left);
+            }
         }
     }
 
@@ -1160,12 +1180,10 @@ impl ApplicationHandler for App {
         };
         if let DeviceEvent::MouseMotion { delta: (x, y) } = event {
             game.camera.mouse_moved(x as f32, y as f32);
+            // A mouse reports many times a frame: the movement is added up and told
+            // once, with the frame.
             if game.locked() {
-                let position = game.pointer;
-                game.client.runtime.push_input(InputEvent::MouseMove {
-                    position,
-                    delta: [x as f32, y as f32],
-                });
+                game.motion = [game.motion[0] + x as f32, game.motion[1] + y as f32];
             }
         }
     }
