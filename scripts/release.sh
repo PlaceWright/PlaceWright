@@ -122,9 +122,10 @@ for candidate in "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/c/Program File
 done
 if [[ -n "$iscc" ]]; then
     win() { cygpath -w "$1"; }
-    "$iscc" /Q "/DAppVersion=$version" "/DSourceDir=$(win "$folder")" \
+    # Git Bash would turn the compiler's /switches into paths.
+    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Q "/DAppVersion=$version" "/DSourceDir=$(win "$folder")" \
         "/DIconFile=$(win "$dist/placewright.ico")" "/DOutputDir=$(win "$dist")" \
-        "/DOutputName=PlaceWright-$version-setup" installer/placewright.iss
+        "/DOutputName=PlaceWright-$version-setup" "$(win "$PWD/installer/placewright.iss")"
     # Signing the installer goes here, or in placewright.iss's SignTool setting.
     echo "release: $dist/PlaceWright-$version-setup.exe" >&2
 else

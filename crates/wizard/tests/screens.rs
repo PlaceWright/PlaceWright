@@ -53,16 +53,30 @@ impl Dialogs for TestDialogs {
 
 type State = (Wizard, TestDialogs);
 
+/// Whether this machine has a graphics adapter to draw the pictures with. The test
+/// renderer panics when it is made without one, so that is tried once, apart.
+fn can_draw() -> bool {
+    static CAN_DRAW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CAN_DRAW.get_or_init(|| {
+        std::panic::catch_unwind(|| {
+            let _ = Harness::builder().wgpu().build_ui(|_ui| {});
+        })
+        .is_ok()
+    })
+}
+
 fn harness(state: State, theme: eframe::egui::Theme) -> Harness<'static, State> {
-    Harness::builder()
+    let mut builder = Harness::builder()
         .with_size([900.0, 640.0])
         .with_theme(theme)
-        .with_context_setup(style::apply)
-        .wgpu()
-        .build_ui_state(
-            |ui, (wizard, dialogs): &mut State| screens::show(ui, wizard, dialogs),
-            state,
-        )
+        .with_context_setup(style::apply);
+    if can_draw() {
+        builder = builder.wgpu();
+    }
+    builder.build_ui_state(
+        |ui, (wizard, dialogs): &mut State| screens::show(ui, wizard, dialogs),
+        state,
+    )
 }
 
 /// Draws the window as it is now to `target/tmp/wizard-steps/<name>.png`. A machine
