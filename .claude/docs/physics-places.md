@@ -47,7 +47,7 @@ The record was made with no character in the place, each station cloned alone in
 
 ## The tests
 
-`crates/physics/tests/studio_record.rs` has one test for each station. It plays the place in our physics for the same 20 seconds and holds each part to Studio's, sample by sample, until the part's `A` time. Our part may be half a stud from Studio's, plus 15 hundredths of how far Studio's has gone, plus how far it goes in a twentieth of a second. A part matches if it stays within that throughout; a part Studio agrees about for less than half a second is left out. The test names the share of parts that must match: what we reach now, less a little.
+`crates/physics/tests/studio_record.rs` has one test for each station but 23. It plays the place in our physics for the same 20 seconds and holds each part to Studio's, sample by sample, until the part's `A` time. Our part may be half a stud from Studio's, plus 15 hundredths of how far Studio's has gone, plus how far it goes in a twentieth of a second. A part matches if it stays within that throughout; a part Studio agrees about for less than half a second is left out. The test names the share of parts that must match: what we reach now, less a little.
 
 `cargo test -p placewright-physics --test studio_record report -- --ignored --nocapture` prints every station's score. With `STATION=07` it lists each part of the stations whose names start so, and with `PART=<path>` as well it prints where Studio and we have that part.
 
@@ -55,17 +55,19 @@ The record was made with no character in the place, each station cloned alone in
 
 | Stations | Share matching | Why |
 |---|---|---|
-| 04, 05, 13, 14, 27, 29 | 98 to 100% | |
-| 07, 08, 15, 16, 20, 26, 28 | 91 to 95% | The misses are sliding blocks that turn as they leave a ramp, and stacks that settle differently |
-| 01, 02, 03, 06, 09, 10, 17, 21 | 76 to 84% | A block that lands flat turns and wanders with us and stays square in Studio. A small cylinder at rest rolls away with us |
-| 11, 12, 18, 19, 25, 31 | 46 to 67% | Rolling: our cylinders gain speed on the flat, and Studio's round parts slow sooner. Blocks launched flat tumble on landing. Dominoes fall at another pace. Collision groups and welds are not built |
-| 23 | 24% | Studio lets a fast small part through a thin wall; ours stops at it or passes on another path |
+| 04, 05, 13, 14, 15, 16, 26, 27, 29 | 96 to 100% | |
+| 01, 02, 03, 07, 08, 09, 20, 28 | 90 to 97% | The misses are cylinders dropped from a height, which Studio tips onto an end, and sliding blocks that turn as they leave a ramp |
+| 06, 10, 17, 18, 19, 21 | 80 to 89% | Parts dropped on a corner or an edge tumble another way, and launched balls keep more of their speed along the ground than Studio's |
+| 11, 12, 25, 31 | 59 to 73% | Studio's round parts slow as they roll and stop; ours roll on. A round part comes back off a wall at another speed. Dominoes fall at another pace. Collision groups are not built |
+| 22 | 33% | Blocks that strike on a floor with no friction slide for the rest of the run, so a small difference in the blow becomes a large one. The balls are left out, see below |
 | 24 | 16% | An anchored part with a velocity carries nothing with us |
-| 30, 32 | 6 to 17% | Welds and constraints are not built |
-| 22 | 9% | See below |
+| 30, 32 | 4 to 22% | Welds and constraints are not built |
+| 23 | none | Left out, see below |
 
-Studio does these every time, and they do not look like physics:
+## Broken in Studio
 
-- **A resting ball that does not move when struck.** In station 22 a ball sliding without friction at 40 studs a second strikes an identical ball at rest. The first time, the ball at rest stays where it is and the moving one comes back off it as off a wall; struck again two seconds later, it moves. Blocks in the same lanes pass their speed on as they should.
-- **Stacks that sink and fall.** In station 15 a tower of 12 plastic cubes saved at rest sinks half a stud in the first tenth of a second, sways, and falls over within about four seconds. Towers of ice fall; towers of metal stand.
-- **Fast parts pass through thin walls.** In station 23, 55 of 90 parts end below the world.
+Studio does these every time and they are not physics, so we do not match them. The parts they reach are held to nothing: `BROKEN_IN_STUDIO` in `crates/physics/tests/studio/mod.rs` lists them.
+
+- **A resting ball that does not move when struck.** In station 22 a ball sliding without friction at 40 studs a second strikes an identical ball at rest. The first time, the ball at rest stays where it is and the moving one comes back off it as off a wall; struck again two seconds later, it moves. Blocks in the same lanes pass their speed on as they should. Every part named `Ball...` is left out.
+- **Stacks that sink and fall.** In station 15 a tower of 12 plastic cubes saved at rest sinks half a stud in the first tenth of a second, sways, and falls over within about four seconds. Towers of ice fall; towers of metal stand. Every part named `Tower...` or `DensityTower...` is left out.
+- **Fast parts pass through thin walls.** In station 23, 55 of 90 parts end below the world. The whole station is left out and has no test.

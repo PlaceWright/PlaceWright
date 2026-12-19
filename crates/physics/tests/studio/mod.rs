@@ -53,6 +53,26 @@ fn position(model: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
     }
 }
 
+/// What Studio does that is broken, and that we are not to match: the start of a
+/// station's file name, and the start of the names of its parts that nothing is held
+/// to. `.claude/docs/physics-places.md` says what Studio does with each.
+const BROKEN_IN_STUDIO: &[(&str, &str)] = &[
+    // Towers saved at rest sink, sway and fall over.
+    ("15-", "Tower"),
+    ("15-", "DensityTower"),
+    // A ball at rest stays where it is the first time another strikes it.
+    ("22-", "Ball"),
+    // Fast parts pass through thin walls and fall out of the world.
+    ("23-", ""),
+];
+
+/// Whether a part is one Studio's [broken behaviour](BROKEN_IN_STUDIO) reaches.
+fn broken_in_studio(station: &str, part: &str) -> bool {
+    BROKEN_IN_STUDIO
+        .iter()
+        .any(|(file, name)| station.starts_with(file) && part.starts_with(name))
+}
+
 /// Plays the station place of that file name, without its extension, for as long
 /// as Studio's record of it runs.
 pub fn run(station: &str) -> Run {
@@ -97,6 +117,11 @@ pub fn run(station: &str) -> Run {
     }
     for (track, at) in studio.iter_mut().zip(&now) {
         track.push(*at);
+    }
+    for (name, agreed) in names.iter().zip(&mut agreed) {
+        if broken_in_studio(station, name) {
+            *agreed = 0.0;
+        }
     }
 
     let classes = Rc::new(placewright_classdata::class_db());

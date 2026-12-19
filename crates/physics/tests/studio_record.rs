@@ -1,6 +1,8 @@
 //! Our physics against Studio's record of the physics places: each station is
 //! played for the 20 seconds Studio played it, and each loose part is held to
-//! Studio's for as long as Studio's own recordings agree about it.
+//! Studio's for as long as Studio's own recordings agree about it. Parts that
+//! Studio's own broken behaviour reaches are held to nothing; station 23 is all
+//! such parts and has no test.
 //!
 //! A station's test names the share of its parts that must match. The shares are
 //! what we reach now, less a little, so that physics cannot drift further from
@@ -29,38 +31,37 @@ macro_rules! station {
 }
 
 station! {
-    drop_by_material: "01-drop-by-material", 80;
-    drop_onto_the_same_material: "02-drop-onto-the-same-material", 82;
-    drop_heights_and_sizes: "03-drop-heights-and-sizes", 82;
+    drop_by_material: "01-drop-by-material", 87;
+    drop_onto_the_same_material: "02-drop-onto-the-same-material", 90;
+    drop_heights_and_sizes: "03-drop-heights-and-sizes", 90;
     elasticity: "04-elasticity", 98;
     elasticity_weight: "05-elasticity-weight", 98;
-    density: "06-density", 75;
-    friction_against_slope: "07-friction-against-slope", 91;
-    friction_weight: "08-friction-weight", 90;
-    shapes_down_slopes: "09-shapes-down-slopes", 80;
-    shapes_down_wedge_ramps: "10-shapes-down-wedge-ramps", 74;
-    rolling_by_material: "11-rolling-by-material", 63;
-    rolling_by_friction: "12-rolling-by-friction", 44;
-    roll_into_a_block: "13-roll-into-a-block", 96;
+    density: "06-density", 78;
+    friction_against_slope: "07-friction-against-slope", 94;
+    friction_weight: "08-friction-weight", 91;
+    shapes_down_slopes: "09-shapes-down-slopes", 89;
+    shapes_down_wedge_ramps: "10-shapes-down-wedge-ramps", 79;
+    rolling_by_material: "11-rolling-by-material", 70;
+    rolling_by_friction: "12-rolling-by-friction", 55;
+    roll_into_a_block: "13-roll-into-a-block", 93;
     material_on_material: "14-material-on-material", 97;
-    stacks: "15-stacks", 89;
+    stacks: "15-stacks", 95;
     tipping_and_overhang: "16-tipping-and-overhang", 93;
-    drop_orientation: "17-drop-orientation", 79;
-    scale_and_odd_sizes: "18-scale-and-odd-sizes", 55;
-    launches: "19-launches", 53;
-    slide_to_a_stop: "20-slide-to-a-stop", 91;
-    spin: "21-spin", 78;
-    collisions: "22-collisions", 8;
-    fast_parts_and_thin_walls: "23-fast-parts-and-thin-walls", 22;
+    drop_orientation: "17-drop-orientation", 77;
+    scale_and_odd_sizes: "18-scale-and-odd-sizes", 79;
+    launches: "19-launches", 76;
+    slide_to_a_stop: "20-slide-to-a-stop", 88;
+    spin: "21-spin", 86;
+    collisions: "22-collisions", 30;
     conveyors_and_turntables: "24-conveyors-and-turntables", 14;
-    dominoes: "25-dominoes", 58;
+    dominoes: "25-dominoes", 59;
     seesaws: "26-seesaws", 90;
     piles_and_a_pegboard: "27-piles-and-a-pegboard", 98;
     stairs: "28-stairs", 90;
     half_pipes: "29-half-pipes", 98;
-    welded_assemblies: "30-welded-assemblies", 15;
-    flags_and_odd_starts: "31-flags-and-odd-starts", 65;
-    constraints: "32-constraints", 5;
+    welded_assemblies: "30-welded-assemblies", 18;
+    flags_and_odd_starts: "31-flags-and-odd-starts", 66;
+    constraints: "32-constraints", 3;
 }
 
 /// Prints every station's score. With `STATION` set to the start of a file name it

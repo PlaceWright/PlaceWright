@@ -31,6 +31,10 @@ Queries see bodies where they were after the last step, and only bodies that col
 - `rapier3d` with `enhanced-determinism` and without `parallel` or SIMD: one thread, and the same numbers on every machine and in the browser. The cost is speed: software maths in place of the processor's, and 8-lane SIMD cannot be turned on with it.
 - Rapier's tolerances are in metres. A stud is 0.28 m, so the length unit is 1 / 0.28.
 - Touching bodies use the mean of their frictions and of their elasticities, each counted by its weight: (a × weight a + b × weight b) / (weight a + weight b), as Roblox documents. A capsule is the exception: the lower of the two is used for both, so a capsule with no elasticity never bounces and one with no friction slides on anything.
+- The bounce is ours, not Rapier's: Rapier is given no elasticity. After each step, every pair of surfaces that pressed on each other in it and were closing faster than 20 studs a second is pushed apart, once, to part at the pair's elasticity times the speed it closed at. Slower than that, surfaces meet and stay, as Studio's do. Rapier's own bounce pushes at each point of a contact in turn, once, and left a block that landed flat turning.
+  - The push goes through the point of what struck that is nearest under the lighter body's centre of mass.
+  - Where that centre is over what struck, the body landed flat. Its bodies first take back the velocities they had before the step, because Rapier's stop of such a landing also leaves it turning, and a cylinder dropped on its end fell over. Friction then takes from their slide across each other what it takes in a blow of that push, through the centres of mass, so nothing turns.
+- A cylinder's contacts on its round side are moved to under its axis before they are solved. Rapier keeps a contact point from step to step while a pair has hardly moved, so a rolling cylinder's point trailed behind its axis, where the floor's push turned it further: a cylinder set down at rest crept off and gathered speed.
 - A capsule has continuous collision detection on; parts do not.
 - A size is never less than 0.001 studs, and a body given a position or size that is not a number is not added.
 
@@ -71,7 +75,7 @@ Setting `Anchored` from a script makes the next `sync` replace the body: an anch
 |---|---|---|
 | Block | The box | A cuboid |
 | Ball | A sphere as wide as the part's shortest side | A ball |
-| Cylinder | Round about the part's X axis, as long as `Size.X` and as wide as the shorter of `Size.Y` and `Size.Z` | A cylinder, turned from Rapier's Y onto X |
+| Cylinder | Round about the part's X axis, as long as `Size.X` and as wide as the shorter of `Size.Y` and `Size.Z` | A cylinder, turned from Rapier's Y onto X. A prism of 128 sides in its place rests as well but loses speed at every side as it rolls, and stops in a third of the distance |
 | Wedge | The bottom and the back (+Z) face are whole; the slope runs from the bottom of the front (-Z) edge to the top of the back. Half the box | The convex hull of its six corners |
 | CornerWedge | A pyramid on the whole bottom whose peak stands over the corner at +X and -Z: its right and front faces are triangles. A third of the box | The convex hull of its five corners |
 
