@@ -99,7 +99,7 @@ What makes it playable on Roblox is not in the file. Roblox injects the characte
 **Not needed for the Baseplate, so after version 1:**
 
 - The GUI system, chat and player list
-- Terrain, particles, sound
+- Terrain, particles, and sound beyond the first cut: the death sound plays, unpositioned; see [sound](design/sound.md)
 - Instance streaming. The Baseplate has it switched on, as every new place does; version 1 reads the setting and replicates the whole place to every client
 - Datastores in real use (the interface exists; nothing in the Baseplate calls it)
 - Asset download from Roblox (the Baseplate references only Roblox defaults, which are replaced, not downloaded)
@@ -263,6 +263,7 @@ The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itse
 | The browser client's bindings to the page | `wasm-bindgen` 0.2, `wasm-bindgen-futures` 0.4 and `web-sys` 0.3 (MIT or Apache-2.0); the `wasm-bindgen` tool of the same version builds the module's JavaScript | The versions `wgpu` already links in the browser, so they add no crate |
 | Packs | `sha2` 0.11 (MIT or Apache-2.0) names each piece; `miniz_oxide` 0.8 (MIT, Zlib or Apache-2.0) compresses text pieces; `png` 0.18 (MIT or Apache-2.0) reads and writes images. **Proposed** | Pure Rust, so the browser client links them and decodes in the module with no browser API. `png` and `miniz_oxide` were already in the build through the player, `sha2` through other crates |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP; `redis` 1.8 (BSD-3-Clause) with only `tokio-comp`. **Proposed:** `redis` | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in and the Postgres driver added in `placewright-netstore`, which only the server executable links. `redis` is the maintained Redis client for Rust, runs on `tokio` and needs no system library |
+| Sound output | `cpal` 0.18 (Apache-2.0) in the native player, through WASAPI on Windows and ALSA on Linux; the page's Web Audio through `web-sys` in the browser. **Proposed** | `cpal` is the maintained cross-platform device layer, and `rodio`, the usual player library, is built on it; taken alone it brings no decoders the engine does not use, and the mixing is ours, in a client-safe crate tested with no device. Linked by the player alone |
 | The coordinator's HTTPS | `axum` 0.8 (MIT) without default features, `tokio-rustls` 0.26 (MIT or Apache-2.0) on `ring`, `serde` 1 and `serde_json` 1 (MIT or Apache-2.0) for its health; `rustls-webpki` 0.103 (ISC) to read the key in a certificate; `ctrlc` 3 (MIT or Apache-2.0) to stop cleanly. **Proposed:** the client's end is our own small HTTP/1.1 over `rustls`, not a client library | `axum` and `tokio-rustls` are linked by the server executable alone. A client library would bring dozens of crates and a root store for one fixed exchange and hide the game key's check |
 
 Luau's native code generation is used where the platform allows it and is never required for correctness.
@@ -289,7 +290,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-pack` | The [pack](packs.md): its layout and index, writing one, and the loader that reads one piece by piece through a host's fetch | Yes |
 | `placewright-assets` | The native side of packs: the engine's own assets as a pack, writing one to disk, reading one from disk or over plain HTTP, and a small static server for development | No |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
-| `placewright-sound` | A sound as plain samples, and the engine's own sounds made in code: the death sound | Yes |
+| `placewright-sound` | Sounds as plain samples: reading WAV files, the commands a runtime gives to play one, the output a host hears them through, and a mixer for a device's buffer; see [sound](design/sound.md) | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and its renewal, and WebTransport for browsers on the same endpoint through `wtransport` | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |

@@ -1,5 +1,5 @@
 //! The engine's own assets, as a pack's content: the images drawn in code, the
-//! default rig and its clips, under content ids of our own, and the references a
+//! default rig and its clips, the death sound, under content ids of our own, and the references a
 //! place uses for the defaults they stand for.
 
 use std::rc::Rc;
@@ -79,8 +79,8 @@ fn draw(id: &str) -> Image {
 }
 
 /// The engine's own assets: the default images under our ids, each place reference
-/// they stand for as an alias, the default character's images, the default rig and
-/// the default clips. Images are compressed as small as they go.
+/// they stand for as an alias, the default character's images, the default rig, the
+/// default clips and the death sound. Images are compressed as small as they go.
 pub fn engine() -> Result<PackBuilder, String> {
     engine_with(Effort::Small)
 }
@@ -105,6 +105,11 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     for (id, text) in bundled::CLIP_TEXTS {
         pack.add(id, Kind::Animation, text.as_bytes().to_vec());
     }
+    pack.add(
+        placewright_sound::DEATH,
+        Kind::Sound,
+        placewright_sound::DEATH_WAV.to_vec(),
+    );
     Ok(pack)
 }
 

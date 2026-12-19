@@ -20,7 +20,8 @@ const INFINITE_YIELD_SECONDS: f64 = 5.0;
 /// The signals a service fires itself, by the service's class: the per-step and
 /// per-frame signals of `RunService`, and the input signals of `UserInputService`.
 /// A `Humanoid`'s are here too: whoever simulates it fires them. So are those of
-/// `Players` and of a `Player`, which the server of the players fires.
+/// `Players` and of a `Player`, which the server of the players fires, and those of
+/// a `Sound`, which the runtime's sound step fires.
 const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (
         "RunService",
@@ -50,6 +51,7 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
         crate::animation::TRACK_SIGNALS,
     ),
     ("Players", crate::players::PLAYERS_SIGNALS),
+    (crate::sound::CLASS, crate::sound::SIGNALS),
     ("Player", crate::players::PLAYER_SIGNALS),
 ];
 
@@ -292,12 +294,12 @@ pub(crate) fn register(
             }
             let has_method = match (
                 crate::stores::method_classes(&key),
-                crate::input::method_class(&key),
+                crate::input::has_class_method(&model, id, &key),
             ) {
                 (Some(classes), _) => classes
                     .iter()
                     .any(|class| model.is_a(id, class).unwrap_or(false)),
-                (None, Some(class)) => model.is_a(id, class).unwrap_or(false),
+                (None, Some(has)) => has,
                 (None, None) => key != "GetService" || id == model.root(),
             };
             if has_method {

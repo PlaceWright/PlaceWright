@@ -33,7 +33,7 @@ const MAGIC: &str = "placewright-pack";
 pub enum Kind {
     /// A PNG image. Client only.
     Image,
-    /// A sound. Client only.
+    /// A sound: a WAV file. Client only.
     Sound,
     /// A rig in the rig format. Both sides: the server builds characters from it.
     Rig,
@@ -93,9 +93,9 @@ impl Kind {
     }
 
     /// Whether the stored bytes are already compressed, so compressing them again
-    /// gains nothing.
+    /// gains nothing. A sound is a WAV file of plain samples, which may still shrink.
     pub fn is_compressed(self) -> bool {
-        matches!(self, Kind::Image | Kind::Sound)
+        matches!(self, Kind::Image)
     }
 }
 

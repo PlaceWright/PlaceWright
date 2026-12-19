@@ -4,7 +4,7 @@
 mod support;
 
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_starter::defaults::{self, Wanted, ANIMATE, CAMERA, CONTROL};
+use placewright_starter::defaults::{self, Wanted, ANIMATE, CAMERA, CONTROL, SOUNDS};
 use placewright_starter::starter;
 use support::{add_script, place, starter_container, World};
 
@@ -17,18 +17,23 @@ fn names(model: &DataModel, parent: InstanceId) -> Vec<String> {
 }
 
 #[test]
-fn a_place_with_no_scripts_of_its_own_gets_all_three() {
+fn a_place_with_no_scripts_of_its_own_gets_all_four() {
     let mut model = place();
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
     assert_eq!(
         installed.scripts,
-        ["DefaultControl", "DefaultCamera", "DefaultAnimate"]
+        [
+            "DefaultControl",
+            "DefaultCamera",
+            "DefaultAnimate",
+            "DefaultSounds"
+        ]
     );
     let player_scripts = starter_container(&model, "StarterPlayerScripts");
     let character_scripts = starter_container(&model, "StarterCharacterScripts");
     assert_eq!(
         names(&model, player_scripts),
-        ["DefaultControl", "DefaultCamera"]
+        ["DefaultControl", "DefaultCamera", "DefaultSounds"]
     );
     assert_eq!(names(&model, character_scripts), ["DefaultAnimate"]);
     for child in model.children(player_scripts).unwrap() {
@@ -38,14 +43,14 @@ fn a_place_with_no_scripts_of_its_own_gets_all_three() {
     // A second time adds nothing.
     let again = defaults::install(&mut model, Wanted::ALL).unwrap();
     assert_eq!(again.scripts, Vec::<&str>::new());
-    assert_eq!(names(&model, player_scripts).len(), 2);
+    assert_eq!(names(&model, player_scripts).len(), 3);
 }
 
 #[test]
 fn a_place_with_no_starter_player_gets_the_containers_too() {
     let mut model = DataModel::new(std::rc::Rc::new(placewright_classdata::class_db()));
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts.len(), 3);
+    assert_eq!(installed.scripts.len(), 4);
     let character_scripts = starter_container(&model, "StarterCharacterScripts");
     assert_eq!(names(&model, character_scripts), ["DefaultAnimate"]);
 }
@@ -63,22 +68,33 @@ fn a_places_own_scripts_replace_the_defaults() {
         player_scripts,
     );
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts, ["DefaultAnimate"]);
+    assert_eq!(installed.scripts, ["DefaultAnimate", "DefaultSounds"]);
 
     // Its own animation script replaces ours.
     let mut model = place();
     let character_scripts = starter_container(&model, "StarterCharacterScripts");
     add_script(&mut model, "LocalScript", "Animate", "", character_scripts);
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts, ["DefaultControl", "DefaultCamera"]);
+    assert_eq!(
+        installed.scripts,
+        ["DefaultControl", "DefaultCamera", "DefaultSounds"]
+    );
     assert_eq!(names(&model, character_scripts), ["Animate"]);
+
+    // Its own character sounds script replaces ours.
+    let mut model = place();
+    let player_scripts = starter_container(&model, "StarterPlayerScripts");
+    let name = defaults::PLACE_CHARACTER_SOUNDS;
+    add_script(&mut model, "LocalScript", name, "", player_scripts);
+    let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
+    assert_eq!(installed.scripts, [CONTROL.name, CAMERA.name, ANIMATE.name]);
 
     // One of our own names replaces that script alone.
     let mut model = place();
     let player_scripts = starter_container(&model, "StarterPlayerScripts");
     add_script(&mut model, "LocalScript", CAMERA.name, "", player_scripts);
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts, [CONTROL.name, ANIMATE.name]);
+    assert_eq!(installed.scripts, [CONTROL.name, ANIMATE.name, SOUNDS.name]);
 
     // A place that asks for no player module gets no control and no camera.
     let mut model = place();
@@ -91,7 +107,7 @@ fn a_places_own_scripts_replace_the_defaults() {
         )
         .unwrap();
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts, ["DefaultAnimate"]);
+    assert_eq!(installed.scripts, ["DefaultAnimate", "DefaultSounds"]);
 }
 
 #[test]
@@ -101,6 +117,7 @@ fn the_host_chooses_which_defaults_it_wants() {
         control: false,
         camera: false,
         animate: true,
+        sounds: false,
     };
     let installed = defaults::install(&mut model, wanted).unwrap();
     assert_eq!(installed.scripts, ["DefaultAnimate"]);
@@ -209,12 +226,17 @@ fn a_joined_player_runs_the_defaults_and_a_respawned_character_animates() {
     let scripts = world.child(world.player, "PlayerScripts").unwrap();
     assert_eq!(
         names(&world.model.borrow(), scripts),
-        ["DefaultControl", "DefaultCamera"]
+        ["DefaultControl", "DefaultCamera", "DefaultSounds"]
     );
     let first = world.character();
     assert!(world.child(first, "DefaultAnimate").is_some());
     world.frames(30);
     assert_eq!(world.playing(), ["idle"]);
+    let died = |character| {
+        let root = world.child(character, "HumanoidRootPart")?;
+        world.child(root, "Died")
+    };
+    assert!(died(first).is_some());
 
     world.eval(r#"game:GetService("Players").LocalPlayer:LoadCharacter()"#);
     world.frames(30);
@@ -222,6 +244,7 @@ fn a_joined_player_runs_the_defaults_and_a_respawned_character_animates() {
     assert_ne!(first, second);
     assert!(world.child(second, "DefaultAnimate").is_some());
     assert_eq!(world.playing(), ["idle"]);
+    assert!(died(second).is_some());
     let subject = world.eval("print(workspace.CurrentCamera.CameraSubject:GetFullName())");
     assert_eq!(subject, ["Workspace.Player.Humanoid"]);
     let distance = world.camera_distance();

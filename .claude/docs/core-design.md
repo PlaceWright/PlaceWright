@@ -20,7 +20,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio or playback |
 | [players.md](design/players.md) | Working on joining, loading a character, spawn points, health, death or respawning |
 | [input-and-camera.md](design/input-and-camera.md) | Working on input, `UserInputService`, the host's side of a frame or value arithmetic |
-| [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera and animation scripts |
+| [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera, animation and sounds scripts |
+| [sound.md](design/sound.md) | Working on `Sound` in scripts, the sound commands, the native or browser audio output, or the death sound |
 | [transport.md](design/transport.md) | Working on the transport interface, the message frame, the loopback or the transport conformance checks |
 | [quic-and-webtransport.md](design/quic-and-webtransport.md) | Working on QUIC, WebTransport, certificates and server addresses, or the browser's transport and its checks |
 | [roles.md](design/roles.md) | Working on the role traits, ids, the coordinator, its link, the launcher or how the player wires the roles |
@@ -43,7 +44,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
-| `placewright-script` | core, rig, players, roles, `mlua` with the `luau` feature, `serde_json` | Yes |
+| `placewright-script` | core, rig, players, roles, sound, `mlua` with the `luau` feature, `serde_json` | Yes |
 | `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
 | `placewright-scene` | core, render, pack | Yes |
@@ -52,11 +53,12 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-rig` | core | Yes |
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
+| `placewright-sound` | Nothing | Yes |
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
 | `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png` | Yes |
-| `placewright-assets` | core, classdata, render, scene, rig, replication, pack | No |
+| `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-sound` | Nothing | Yes |
 | `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
@@ -66,10 +68,10 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
 | `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, script, physics, character | Yes |
-| `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation | Yes |
-| `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
+| `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
+| `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, pack, assets, `winit`, `png` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, pack, assets, sound, `winit`, `png`, `cpal` | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 

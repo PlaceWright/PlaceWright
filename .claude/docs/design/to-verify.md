@@ -96,3 +96,5 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
 93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
 94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
+95. What a `Sound` holds after it ends: the design sets `Playing` false and `TimePosition` back to 0. Also whether `Play` starts from a `TimePosition` a script set, which the design does not; `Play` always starts from 0.
+96. How `Volume` maps to loudness. The design takes it as the gain, so the default 0.5 plays a clip at half its amplitude.

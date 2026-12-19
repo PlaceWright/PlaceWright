@@ -36,7 +36,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | Integrity on load | The loader checks each piece's size and hash against the index before handing it over, and the index carries its own hash on its last line |
 | The build id tied in | The index names its build; a loader told its own build refuses another, but for a [game's build](packager.md#the-build-id) of it |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
-| Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text is raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
+| Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text and sounds are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
 | Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
 | Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
 
@@ -91,7 +91,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | Kind | Holds | Client pack | Server pack |
 |---|---|---|---|
 | `image` | A PNG | Yes | No |
-| `sound` | A sound | Yes | No |
+| `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
 | `client-script` | A client script's source; not used, as scripts travel inside their place | Yes | Yes |
@@ -172,6 +172,7 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 | The default character's images | Drawn in code by `placewright_scene::avatar` at startup | Images in the pack under their `placewright://avatar/...` ids, fed the same way |
 | The default clips | Compiled into the rig crate | The client loads them from the pack before its scripts start and adds each with `Runtime::add_animation`; one that cannot be had is warned of and the compiled clip plays |
 | The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
+| The death sound | Nothing played one | A sound in the pack under `placewright://sounds/death`, which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
 
 What stays compiled in, and why:
 
@@ -213,7 +214,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 21 assets in 21 pieces, 618,020 bytes:
+The engine's own pack with the Baseplate's view is 22 assets in 22 pieces, 649,511 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -223,7 +224,8 @@ The engine's own pack with the Baseplate's view is 21 assets in 21 pieces, 618,0
 | The eight avatar images | 866 to 3,827 each, 13,332 in all |
 | The rig | 1,381 (5,194 decoded) |
 | The four clips | 3,425 (24,927 decoded); the walk is 2,301 of it |
-| The Baseplate's view | 3,085 (8,428 decoded) |
+| The death sound | 31,465 (37,088 decoded) |
+| The Baseplate's view | 3,111 (8,494 decoded) |
 
 The server pack is the rig and clips alone, 4,806 bytes. The sky faces are large because their grain does not compress.
 

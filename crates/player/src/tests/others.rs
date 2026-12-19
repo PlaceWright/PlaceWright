@@ -299,6 +299,7 @@ impl Game {
                 client.runtime.step(Pace::step_length());
                 client.send().unwrap();
                 client.runtime.render_step(Pace::step_length());
+                client.play_sounds();
             }
         }
     }

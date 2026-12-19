@@ -31,16 +31,22 @@ const CLASS_METHODS: [(&str, &str); 8] = [
     ("UnbindFromRenderStep", "RunService"),
 ];
 
-/// The class a method belongs to, if it is not a method of every instance.
-pub(crate) fn method_class(method: &str) -> Option<&'static str> {
-    CLASS_METHODS
+/// Whether the instance has a method that only some classes have: `None` if it is a
+/// method of every instance. Two classes may each have a method of one name, as a
+/// `Sound` and an `AnimationTrack` both have `Play`.
+pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) -> Option<bool> {
+    let mut classes = CLASS_METHODS
         .iter()
         .chain(crate::humanoid::METHODS.iter())
         .chain(crate::animation::METHODS.iter())
         .chain(crate::players::METHODS.iter())
         .chain(crate::raycast::METHODS.iter())
-        .find(|(name, _)| *name == method)
+        .chain(crate::sound::METHODS.iter())
+        .filter(|(name, _)| *name == method)
         .map(|(_, class)| *class)
+        .peekable();
+    classes.peek()?;
+    Some(classes.any(|class| model.is_a(id, class).unwrap_or(false)))
 }
 
 /// What an `InputObject` stands for. There is one object for each.

@@ -224,6 +224,8 @@ pub(crate) struct Shared {
     pub(crate) client: crate::client::ClientState,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
+    /// Every `Sound` in the game and what the host's output was told of it.
+    pub(crate) sound: crate::sound::SoundState,
 }
 
 /// What the host runs to simulate one step: the tree and the step's length.
@@ -515,6 +517,7 @@ impl Runtime {
             raycast: crate::raycast::RaycastState::default(),
             client: crate::client::ClientState::default(),
             stores: crate::stores::StoreState::default(),
+            sound: crate::sound::SoundState::default(),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -537,6 +540,7 @@ impl Runtime {
         crate::humanoid::register(&lua, &shared, &raw)?;
         crate::players::register(&lua, &shared, &raw)?;
         crate::animation::register(&lua, &shared, &raw, &libraries)?;
+        crate::sound::register(&lua, &shared, &raw)?;
         crate::raycast::register(&lua, &shared, &raw, &libraries)?;
         crate::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
@@ -580,6 +584,7 @@ impl Runtime {
             globals.raw_set("workspace", shared.instance(&lua, workspace)?)?;
         }
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
+        crate::sound::watch(&shared);
 
         sandbox::seal(&lua)?;
         Ok(Runtime { lua, shared })
@@ -833,6 +838,30 @@ impl Runtime {
         crate::animation::mirror(&self.shared, animator, tracks);
     }
 
+    /// Says the host plays this runtime's sounds: from now on
+    /// [`take_sound_commands`](Self::take_sound_commands) gives what to play. A
+    /// runtime whose host never says so keeps no commands, and its sounds still keep
+    /// their state: `Playing`, `IsPlaying` and, once a clip's length is known, their
+    /// time and `Ended`. The host says so at startup.
+    pub fn hear_sounds(&self) {
+        crate::sound::hear(&self.shared);
+    }
+
+    /// What the host's output is to do since this was last called: load, play, change
+    /// and stop sounds, in order. Every `Sound` is looked at first, so a change a
+    /// script made in the render step is in it. The host calls it once a frame.
+    pub fn take_sound_commands(&self) -> Vec<placewright_sound::Command> {
+        crate::sound::take_commands(&self.shared)
+    }
+
+    /// Says the clip `content` names has loaded and is `seconds` long. From then on a
+    /// `Sound` that plays it keeps time and ends, and each that names it has its
+    /// `TimeLength` and `IsLoaded` set and fires `Loaded`.
+    pub fn sound_loaded(&self, content: &str, seconds: f64) {
+        crate::sound::loaded(&self.shared, content, seconds);
+        self.resumption_point();
+    }
+
     /// Reports something that happened to the keyboard, the mouse or the window.
     /// Scripts are told at the start of the next [`render_step`](Self::render_step),
     /// in the order the events were pushed.
@@ -960,6 +989,7 @@ impl StepHost<Task> for StepDriver<'_> {
         // Animation comes before the simulation: the joints get their poses here and
         // the parts are placed once the simulation has moved their roots.
         crate::animation::step(self.shared, seconds);
+        crate::sound::step(self.shared, seconds);
         let dt = Value::Number(dt);
         let moments: [(&str, &[Value]); 4] = [
             ("PreSimulation", std::slice::from_ref(&dt)),

@@ -31,6 +31,10 @@ jobs:
           curl -sSfL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/${archive}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
           echo "WASI_SDK_PATH=$RUNNER_TEMP/${archive}" >> "$GITHUB_ENV"
           echo "REQUIRE_WASI_SDK=1" >> "$GITHUB_ENV"
+      # The native player's sound output speaks ALSA on Linux, through `cpal`.
+      - name: Install the ALSA headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest

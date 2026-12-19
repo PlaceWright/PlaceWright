@@ -114,6 +114,9 @@ editpe = { version = "0.2.4", default-features = false, features = ["std"] }
 modern-egui = "0.3.0"
 # Runs the wizard's screens with no window, and renders each step to a picture.
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
+# The native player's sound output: the default audio device, through WASAPI on
+# Windows and ALSA on Linux. Apache-2.0. The player alone links it.
+cpal = "0.18.2"
 # Stops the server executable cleanly on Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
 

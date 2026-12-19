@@ -9,9 +9,10 @@
 //!
 //! Given a coordinator, the client logs in as a guest through the page's `fetch`,
 //! asks to join, and connects to the game server it is given over WebTransport with
-//! its ticket; the images its picture names come from the client pack through the
-//! pack loader over the page's [`fetch`](fetch::PageFetch), as they do for the
-//! native player.
+//! its ticket; the images its picture names and the sounds its scripts play come
+//! from the client pack through the pack loader over the page's
+//! [`fetch`](fetch::PageFetch), as they do for the native player. Sounds are heard
+//! through the page's [audio](audio::PageAudio).
 //!
 //! Given none, it is connected to a loopback whose far end a game server would hold.
 //! Started with no pack, its tree holds only its own camera and the picture is the
@@ -21,6 +22,7 @@
 //! runs [`GREETING`].
 #![cfg(target_arch = "wasm32")]
 
+mod audio;
 mod c_runtime;
 mod coordinator;
 mod fetch;
@@ -29,7 +31,7 @@ mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, Client};
+use placewright_client::{limits, Client, Sounds};
 use placewright_core::Value;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
@@ -101,6 +103,8 @@ pub struct BrowserClient {
     size: [u32; 2],
     /// Where the pointer is and what scripts asked of it.
     pointer: Pointer,
+    /// The page's audio, started at the first key or button.
+    audio: audio::PageAudio,
 }
 
 /// The page's clock, in seconds: `performance.now()`, the clock `requestAnimationFrame`
@@ -296,6 +300,11 @@ pub async fn start(
         (false, Some(pack)) => (Some(PackScene::open(pack)), None),
         (_, None) => (None, None),
     };
+    // A joined client's sounds come from its client pack.
+    let audio = audio::PageAudio::default();
+    if let (true, Some(pack)) = (joining, pack.as_deref()) {
+        client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
+    }
     Ok(BrowserClient {
         client: Some(client),
         scripts_started: false,
@@ -310,6 +319,7 @@ pub async fn start(
         user: user_id,
         size: [width, height],
         pointer: Pointer::default(),
+        audio,
     })
 }
 
@@ -358,6 +368,7 @@ impl BrowserClient {
                     control: true,
                     camera: true,
                     animate: true,
+                    sounds: true,
                 })
                 .map_err(|error| JsError::new(&error))?;
         }

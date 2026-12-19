@@ -23,6 +23,7 @@ placewright-render.workspace = true
 placewright-scene.workspace = true
 placewright-script.workspace = true
 placewright-simulation.workspace = true
+placewright-sound.workspace = true
 placewright-starter.workspace = true
 placewright-transport.workspace = true
 wgpu.workspace = true
@@ -31,7 +32,7 @@ wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
 # The guest key's seed, from the browser's `crypto.getRandomValues`.
 getrandom = { workspace = true, features = ["wasm_js"] }
-web-sys = { workspace = true, features = ["console", "Headers", "HtmlCanvasElement", "Location", "Performance", "Request", "RequestInit", "Response", "Storage", "Window"] }
+web-sys = { workspace = true, features = ["AudioBuffer", "AudioBufferSourceNode", "AudioContext", "AudioContextState", "AudioDestinationNode", "AudioNode", "AudioParam", "AudioScheduledSourceNode", "BaseAudioContext", "GainNode", "console", "Headers", "HtmlCanvasElement", "Location", "Performance", "Request", "RequestInit", "Response", "Storage", "Window"] }
 
 [lints]
 workspace = true

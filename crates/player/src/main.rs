@@ -17,6 +17,7 @@
 // started from a console writes to it all the same: see `notice::attach_console`.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod audio;
 mod fly_camera;
 mod input;
 mod join;
@@ -63,7 +64,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon, CustomCursor};
 use winit::window::{Window, WindowId};
 
-use client::Client;
+use client::{Client, Sounds};
 use fly_camera::{Control, FlyCamera};
 use join::{Fault, Join, Joined, Progress, Step};
 use pace::Pace;
@@ -536,17 +537,21 @@ impl App {
     /// player's own scripts.
     fn enter(&mut self, joined: Joined) -> Result<Game, String> {
         let Joined {
-            client,
+            mut client,
             server,
             user,
         } = joined;
         let images = ImageFeed::new(pack::open(self.setup.found.as_ref())?);
+        // A hidden window opens no audio device.
+        let sounds = pack::open(self.setup.found.as_ref())?;
+        client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
         client.start_scripts(Wanted {
             control: !fly,
             camera: !fly,
             animate: true,
+            sounds: true,
         })?;
         let runtime = &client.runtime;
         for (id, clip) in &self.setup.clips {

@@ -31,6 +31,7 @@ mod loading;
 mod network;
 mod others;
 mod packaged;
+mod sound;
 
 type Output = Rc<RefCell<Vec<(OutputLevel, String)>>>;
 
@@ -234,6 +235,7 @@ impl Pair {
             self.client.runtime.step(Pace::step_length());
             self.client.send().unwrap();
             self.client.runtime.render_step(Pace::step_length());
+            self.client.play_sounds();
         }
     }
 
@@ -298,8 +300,8 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
 
     // Every instance the server told of is in the client's tree, and nothing else
     // is but the root and the client's camera. The server keeps to itself its two
-    // services and what is in them, and its copy of the default scripts: three in
-    // the starter containers, two in the player's `PlayerScripts` and one in the
+    // services and what is in them, and its copy of the default scripts: four in
+    // the starter containers, three in the player's `PlayerScripts` and one in the
     // character.
     let count = |model: &DataModel, skip: &[&str]| {
         let services = model.children(model.root()).unwrap();
@@ -310,7 +312,7 @@ fn the_client_starts_empty_and_is_filled_through_the_connection() {
         kept.map(|service| 1 + model.descendants(service).unwrap().len())
             .sum::<usize>()
     };
-    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 6;
+    let told = count(&server, &["ServerScriptService", "ServerStorage"]) - 8;
     assert_eq!(pair.client.replicated(), told);
     assert_eq!(count(&client, &[]), told + 1);
 }
@@ -584,12 +586,14 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
     client.receive().unwrap();
     let player = client.local_player().unwrap();
 
-    const SERVER_HAS: [&str; 9] = [
+    const SERVER_HAS: [&str; 11] = [
         "StarterPlayer.StarterPlayerScripts.DefaultControl",
         "StarterPlayer.StarterPlayerScripts.DefaultCamera",
+        "StarterPlayer.StarterPlayerScripts.DefaultSounds",
         "StarterPlayer.StarterCharacterScripts.DefaultAnimate",
         "Players.Ada.PlayerScripts.DefaultControl",
         "Players.Ada.PlayerScripts.DefaultCamera",
+        "Players.Ada.PlayerScripts.DefaultSounds",
         "Workspace.Ada.DefaultAnimate",
         "StarterPlayer.StarterPlayerScripts.Own",
         "Players.Ada.PlayerScripts.Own",
@@ -602,7 +606,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
         let ours = client.runtime.model().borrow();
         for (index, path) in SERVER_HAS.iter().enumerate() {
             assert!(find(&theirs, path).is_some(), "{path}");
-            assert_eq!(find(&ours, path).is_some(), index >= 6, "{path}");
+            assert_eq!(find(&ours, path).is_some(), index >= 8, "{path}");
         }
         // The player's settings came from the server.
         let zoom = ours.get(player, "CameraMaxZoomDistance").unwrap();
@@ -617,7 +621,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
             assert!(find(&ours, path).is_some(), "{path}");
         }
         let scripts = find(&ours, "Players.Ada.PlayerScripts").unwrap();
-        assert_eq!(ours.children(scripts).unwrap().len(), 3);
+        assert_eq!(ours.children(scripts).unwrap().len(), 4);
     }
     let mut printed: Vec<String> = output.borrow().iter().map(|(_, t)| t.clone()).collect();
     printed.sort();
@@ -632,7 +636,7 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
     }
     let theirs = server.runtime().model().borrow();
     let scripts = find(&theirs, "Players.Ada.PlayerScripts").unwrap();
-    assert_eq!(theirs.children(scripts).unwrap().len(), 3);
+    assert_eq!(theirs.children(scripts).unwrap().len(), 4);
     assert!(output.borrow().len() == 2);
 }
 

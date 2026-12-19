@@ -1,6 +1,6 @@
 [package]
 name = "placewright-sound"
-description = "Sounds as plain samples, and the engine's own sounds, made in code."
+description = "Sounds as plain samples: reading WAV files, the commands that play them, the output they are heard through and a mixer."
 version.workspace = true
 license.workspace = true
 edition.workspace = true

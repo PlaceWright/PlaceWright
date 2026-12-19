@@ -69,7 +69,11 @@ impl BrowserClient {
 impl BrowserClient {
     /// A key went down or came up: `code` is the event's `KeyboardEvent.code`.
     /// Returns whether the engine has the key, so the page keeps it from the browser.
+    /// A key going down is when the browser lets the page's audio start.
     pub fn key(&mut self, code: &str, down: bool) -> bool {
+        if down {
+            self.audio.unlock();
+        }
         let Some(key) = Key::from_code(code) else {
             return false;
         };
@@ -82,7 +86,11 @@ impl BrowserClient {
     }
 
     /// A mouse button went down or came up: `index` is the event's `MouseEvent.button`.
+    /// A button going down is when the browser lets the page's audio start.
     pub fn button(&mut self, index: i16, down: bool) {
+        if down {
+            self.audio.unlock();
+        }
         if let Some(button) = MouseButton::from_index(index) {
             self.push(if down {
                 InputEvent::MouseButtonDown(button)

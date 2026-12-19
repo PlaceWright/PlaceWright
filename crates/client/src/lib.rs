@@ -35,6 +35,9 @@ use placewright_simulation::pace::Pace;
 use placewright_transport::close as transport_close;
 
 pub mod limits;
+pub mod sound;
+
+pub use sound::Sounds;
 
 pub struct Client {
     pub runtime: Runtime,
@@ -79,6 +82,8 @@ pub struct Client {
     /// The parts of the client's own character that are shown between two steps:
     /// each with where the simulation has it and where it is shown.
     shown_between: Vec<(InstanceId, CFrame, CFrame)>,
+    /// What the client's sounds are heard through, if the host gave it anything.
+    sounds: Option<Sounds>,
 }
 
 /// A character that moved further than this in one step, in studs, was put somewhere
@@ -208,6 +213,7 @@ impl Client {
             into_next: 1.0,
             before_step: None,
             shown_between: Vec::new(),
+            sounds: None,
         })
     }
 
@@ -248,7 +254,8 @@ impl Client {
 
     /// One frame of the client, the same in every host: takes what the server sent,
     /// runs `steps` simulation steps, tells the server where they put the client's
-    /// own character, then runs the render step for `passed` seconds of real time.
+    /// own character, runs the render step for `passed` seconds of real time, then
+    /// [plays the sounds](Self::play_sounds) that changed.
     /// The host draws after it, from the tree as the render step left it. Fails once
     /// the connection has closed.
     pub fn frame(&mut self, steps: u32, passed: f64) -> Result<(), String> {
@@ -261,12 +268,40 @@ impl Client {
         talked.and_then(|()| self.send())?;
         self.show_between();
         self.runtime.render_step(passed);
+        self.play_sounds();
         self.dead_for = match (self.is_dead(), self.dead_for) {
             (true, Some(seconds)) => Some(seconds + passed),
             (true, None) => Some(0.0),
             (false, _) => None,
         };
         Ok(())
+    }
+
+    /// Gives the client what its sounds are heard through: the clips come from the
+    /// game's pack and play on the host's output. The host does it at startup, before
+    /// the client's scripts start. A client given nothing keeps its sounds' state and
+    /// plays none.
+    pub fn set_sounds(&mut self, sounds: Sounds) {
+        self.runtime.hear_sounds();
+        self.sounds = Some(sounds);
+    }
+
+    /// Hands what the runtime asked of its sounds since the last frame to the output,
+    /// and tells the runtime of each clip that has come. [`frame`](Self::frame) does
+    /// it last; a host that runs a frame's parts itself calls it after the render
+    /// step.
+    pub fn play_sounds(&mut self) {
+        let Some(sounds) = self.sounds.as_mut() else {
+            return;
+        };
+        let commands = self.runtime.take_sound_commands();
+        let turn = sounds.run(commands, (self.clock)());
+        for (content, seconds) in turn.loaded {
+            self.runtime.sound_loaded(&content, seconds);
+        }
+        for warning in turn.warnings {
+            self.warn(&warning);
+        }
     }
 
     /// The flash at the death of the client's own character, from 0, none, to 1: it

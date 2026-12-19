@@ -30,13 +30,22 @@ pub const ANIMATE: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/animate.luau"),
 };
 
+/// Plays the local player's character's death sound.
+pub const SOUNDS: DefaultScript = DefaultScript {
+    name: "DefaultSounds",
+    source: include_str!("../../../assets/scripts/sounds.luau"),
+};
+
 /// The name of a place's own script that replaces the default control and camera.
 pub const PLACE_PLAYER_MODULE: &str = "PlayerModule";
 /// The name of a place's own script that replaces the default animation script.
 pub const PLACE_ANIMATE: &str = "Animate";
 
-/// The three default scripts.
-pub const ALL: [DefaultScript; 3] = [CONTROL, CAMERA, ANIMATE];
+/// The name of a place's own script that replaces the default sounds script.
+pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
+
+/// The four default scripts.
+pub const ALL: [DefaultScript; 4] = [CONTROL, CAMERA, ANIMATE, SOUNDS];
 
 /// Whether the instance is one of the default scripts, wherever it is: in a starter
 /// container, or a copy in a player's `PlayerScripts` or in a character. It is a
@@ -67,14 +76,17 @@ pub struct Wanted {
     pub camera: bool,
     /// The animation script.
     pub animate: bool,
+    /// The sounds script.
+    pub sounds: bool,
 }
 
 impl Wanted {
-    /// All three.
+    /// All four.
     pub const ALL: Wanted = Wanted {
         control: true,
         camera: true,
         animate: true,
+        sounds: true,
     };
 }
 
@@ -131,7 +143,9 @@ fn add(
 ///   child named `PlayerModule` or `StarterPlayer.CreateDefaultPlayerModule` is false.
 ///   Either is left out on its own if a child already has its name;
 /// - the animation script goes into `StarterCharacterScripts`, unless it holds a
-///   child named `Animate` or one of the script's own name.
+///   child named `Animate` or one of the script's own name;
+/// - the sounds script goes into `StarterPlayerScripts`, unless it holds a child
+///   named `RbxCharacterSounds` or one of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
 /// calls this once, before any player joins. A game server calls it on the place and
@@ -156,6 +170,10 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
     }
     if wanted.animate && !has_child(model, character_scripts, &[PLACE_ANIMATE, ANIMATE.name]) {
         add(model, character_scripts, ANIMATE, &mut installed)?;
+    }
+    let own_sounds = [PLACE_CHARACTER_SOUNDS, SOUNDS.name];
+    if wanted.sounds && !has_child(model, player_scripts, &own_sounds) {
+        add(model, player_scripts, SOUNDS, &mut installed)?;
     }
     Ok(installed)
 }

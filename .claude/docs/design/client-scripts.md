@@ -1,6 +1,6 @@
 # Client scripts and the defaults
 
-Part of the [headless core design](../core-design.md): where client scripts run, the starter containers and the default control, camera and animation scripts.
+Part of the [headless core design](../core-design.md): where client scripts run, the starter containers and the default control, camera, animation and sounds scripts.
 
 A client script is a `LocalScript`, or a `Script` whose `RunContext` is Client. It runs only in a runtime that has a local player, and only the host gives it one, at startup, with `Runtime::start_client_scripts(player)`. Nothing else asks which side a runtime is on: one that is never given a local player never starts a client script. The player gives its runtime one; the headless command does not.
 
@@ -29,23 +29,24 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Three `LocalScript`s, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Four `LocalScript`s, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
 | `DefaultControl` | `control.luau` | `StarterPlayerScripts` | It holds a child named `PlayerModule` or `DefaultControl`, or `StarterPlayer.CreateDefaultPlayerModule` is false |
 | `DefaultCamera` | `camera.luau` | `StarterPlayerScripts` | The same, with `DefaultCamera` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
+| `DefaultSounds` | `sounds.luau` | `StarterPlayerScripts` | It holds a child named `RbxCharacterSounds` or `DefaultSounds` |
 
-So a place's own `PlayerModule` or `Animate` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of the three out.
+So a place's own `PlayerModule`, `Animate` or `RbxCharacterSounds` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of the four out. The sounds script plays the [death sound](sound.md#the-death-sound).
 
-**Both sides carry a copy, and none crosses.** A game server installs all three when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: a `LocalScript` with a default's name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
+**Both sides carry a copy, and none crosses.** A game server installs all four when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: a `LocalScript` with a default's name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
 
 ## Starting a client
 
 The `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
 
-1. `defaults::install` on its copy of the tree, with all three scripts, or the animation script alone under `--fly`.
+1. `defaults::install` on its copy of the tree, with all four scripts, or the animation and sounds scripts alone under `--fly`.
 2. `starter::attach_defaults`.
 3. `Runtime::start_client_scripts`.
 

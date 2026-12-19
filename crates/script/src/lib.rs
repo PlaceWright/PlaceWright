@@ -23,6 +23,7 @@ mod require;
 mod runtime;
 mod sandbox;
 mod signal;
+mod sound;
 mod stores;
 mod task;
 mod value_methods;
