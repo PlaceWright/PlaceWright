@@ -26,6 +26,8 @@ pub fn apply(ctx: &egui::Context) {
     theme::apply_with(ctx, dark, light);
     // A debug build marks in orange each box whose edge is between pixels, and
     // `modern-egui`'s spacing is in fractions of a point.
+    // The field is only there in a debug build.
+    #[cfg(debug_assertions)]
     ctx.all_styles_mut(|style| style.debug.show_unaligned = false);
 }
 
