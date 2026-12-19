@@ -316,3 +316,127 @@ fn mode(zip: &[u8], name: &str) -> Option<u32> {
     }
     None
 }
+
+/// The game's icon is in the packs a client reads and, on Windows, on every game exe,
+/// beside its pack or with it attached; the exe still runs. The runtime here is this
+/// test program, a real executable, so the check runs only where it is a Windows one.
+#[cfg(windows)]
+#[test]
+fn the_games_exe_carries_its_name_and_icon() {
+    use placewright_packager::icon;
+
+    let dir = folder("icon");
+    let side = 300;
+    let rgba: Vec<u8> = (0..side * side)
+        .flat_map(|i| [(i % 251) as u8, 40, 200, 255])
+        .collect();
+    let png = placewright_pack::image::encode_png(side, side, &rgba).unwrap();
+    std::fs::write(dir.join("icon.png"), &png).unwrap();
+    let runtimes = dir.join("runtimes");
+    std::fs::create_dir_all(runtimes.join(outputs::WINDOWS)).unwrap();
+    let this = std::env::current_exe().unwrap();
+    std::fs::copy(
+        &this,
+        runtimes
+            .join(outputs::WINDOWS)
+            .join("placewright-player.exe"),
+    )
+    .unwrap();
+    let runtimes = Runtimes { folder: runtimes };
+
+    for attach in [false, true] {
+        let mut project = project(
+            &dir,
+            &format!(
+                "standalone = true\nattach = {attach}\nclient = true\n\
+                 coordinator = \"https://play.example.com:50000\""
+            ),
+            "4288914085",
+        );
+        project.icon = Some(PathBuf::from("icon.png"));
+        project.saves = Some("saved games".to_owned());
+        let built = bake(&project);
+        let made = built.icon.clone().expect("the icon is baked");
+        assert_eq!(
+            placewright_pack::image::decode_png(&made).unwrap().width,
+            icon::LARGEST
+        );
+        // In the packs a client reads, not in the server's.
+        for (pack, has) in [
+            (&built.game, true),
+            (&built.client, true),
+            (&built.server, false),
+        ] {
+            assert_eq!(pack.index.assets.contains_key(icon::ICON_ID), has);
+        }
+        assert_eq!(built.game.index.game.as_deref(), Some("Game"));
+
+        let out = dir.join(format!("build-{attach}"));
+        let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
+        assert!(written.skipped.is_empty(), "{:?}", written.skipped);
+        for exe in ["Game/Game.exe", "client/Game.exe"] {
+            let exe = out.join(exe);
+            let bytes = std::fs::read(&exe).unwrap();
+            assert_eq!(
+                icon::exe_icon(&bytes).unwrap().as_deref(),
+                Some(made.as_slice()),
+                "{}",
+                exe.display()
+            );
+            // It still runs: it is this test program, so it lists its tests.
+            let ran = std::process::Command::new(&exe)
+                .arg("--list")
+                .output()
+                .unwrap();
+            assert!(ran.status.success(), "{} does not run", exe.display());
+            assert!(String::from_utf8_lossy(&ran.stdout).contains("the_games_exe_carries"));
+        }
+        if attach {
+            // The pack attached after the icon is still found through the headers.
+            placewright_assets::FileFetch::attached(&out.join("Game/Game.exe")).unwrap();
+        }
+    }
+    // The runtime itself is not changed.
+    assert_eq!(
+        std::fs::read(
+            runtimes
+                .folder
+                .join(outputs::WINDOWS)
+                .join("placewright-player.exe")
+        )
+        .unwrap(),
+        std::fs::read(&this).unwrap()
+    );
+}
+
+#[test]
+fn the_server_keeps_saves_where_the_project_says() {
+    let dir = folder("saves");
+    let mut project = project(&dir, "standalone = false\nserver = true", "4288914085");
+    project.saves = Some("saved games".to_owned());
+    let built = bake(&project);
+    let out = dir.join("build");
+    outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap();
+    let config = std::fs::read_to_string(out.join("server/server.toml")).unwrap();
+    assert!(config.contains("save = \"saved games\""), "{config}");
+}
+
+#[test]
+fn an_icon_on_a_runtime_that_is_not_an_executable_stops_the_build() {
+    let dir = folder("icon-not-exe");
+    let png = placewright_pack::image::encode_png(16, 16, &[200; 16 * 16 * 4]).unwrap();
+    std::fs::write(dir.join("icon.png"), png).unwrap();
+    let mut project = project(&dir, "standalone = true", "4288914085");
+    project.icon = Some(PathBuf::from("icon.png"));
+    let why = outputs::write(
+        &project,
+        &bake(&project),
+        &runtimes(&dir, &ALL, false),
+        &dir.join("build"),
+    )
+    .unwrap_err();
+    assert!(
+        why.contains("cannot give") && why.contains("the game's icon"),
+        "{why}"
+    );
+}

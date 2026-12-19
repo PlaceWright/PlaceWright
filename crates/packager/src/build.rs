@@ -5,8 +5,9 @@
 
 use placewright_assets::content;
 use placewright_core::{DataModel, Value};
-use placewright_pack::{Hash, Index, Pack, Side, Sides};
+use placewright_pack::{Hash, Index, Kind, Pack, Side, Sides};
 
+use crate::icon;
 use crate::project::Project;
 use crate::report::{self, PlaceReport};
 
@@ -29,6 +30,8 @@ pub struct Built {
     pub server: Pack,
     /// What each place holds, in the project's order.
     pub places: Vec<PlaceReport>,
+    /// The game's icon as the packs hold it, a PNG, if the project gives one.
+    pub icon: Option<Vec<u8>>,
 }
 
 /// The id every content id the packager writes starts with. An asset under any
@@ -42,7 +45,8 @@ pub fn build(
     build_id: &str,
     progress: &mut dyn FnMut(Progress<'_>),
 ) -> Result<Built, String> {
-    let steps = 2 + 2 * project.places.len();
+    let icon_path = project.icon_path();
+    let steps = 2 + 2 * project.places.len() + usize::from(icon_path.is_some());
     let mut step = 0;
     let mut say = |what: &str| {
         step += 1;
@@ -51,6 +55,16 @@ pub fn build(
 
     say("the engine's own images, rig and animations");
     let mut builder = content::engine()?;
+
+    let icon = match &icon_path {
+        Some(path) => {
+            say("the game's icon");
+            let png = icon::read(path)?;
+            builder.add(icon::ICON_ID, Kind::Image, png.clone());
+            Some(png)
+        }
+        None => None,
+    };
 
     let mut places = Vec::new();
     for entry in &project.places {
@@ -93,6 +107,7 @@ pub fn build(
         client,
         server,
         places,
+        icon,
     })
 }
 

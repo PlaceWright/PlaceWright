@@ -321,6 +321,8 @@ struct Player {
     failure: Option<String>,
     /// The window's title.
     title: String,
+    /// The window's icon: the game's, from its pack, if it has one.
+    icon: Option<winit::window::Icon>,
 }
 
 impl Player {
@@ -543,6 +545,7 @@ impl ApplicationHandler for Player {
         }
         let attributes = Window::default_attributes()
             .with_title(self.title.clone())
+            .with_window_icon(self.icon.clone())
             .with_inner_size(LogicalSize::new(1280.0, 720.0))
             .with_visible(!self.hidden);
         let made = event_loop
@@ -940,6 +943,12 @@ fn run(options: &Options) -> Result<(), String> {
     // images the first picture names before it is drawn.
     let mut loader = pack::open(found.as_ref())?;
     let pack_clips = pack::clips(&mut loader, started)?;
+    let icon = match &found {
+        Some(_) => pack::icon(&mut loader, started).and_then(|(rgba, width, height)| {
+            winit::window::Icon::from_rgba(rgba, width, height).ok()
+        }),
+        None => None,
+    };
     let mut images = ImageFeed::new(loader);
     pack::first_images(&mut images, &client.runtime.model().borrow(), started);
 
@@ -987,6 +996,7 @@ fn run(options: &Options) -> Result<(), String> {
         screenshot: options.screenshot.clone(),
         failure: None,
         title,
+        icon,
     };
     let ran = event_loop
         .run_app(&mut player)

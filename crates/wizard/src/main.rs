@@ -3,7 +3,7 @@
 //! `placewright-wizard [placewright.toml]` opens the window, with the project file
 //! given open in it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use placewright_wizard::{screens, style, Dialogs, Wizard};
@@ -33,6 +33,37 @@ impl Dialogs for NativeDialogs {
             .add_filter("Project file", &["toml"])
             .set_file_name(placewright_packager::project::FILE_NAME)
             .save_file()
+    }
+
+    fn pick_icon(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose the game's icon")
+            .add_filter("PNG image", &["png"])
+            .pick_file()
+    }
+
+    fn pick_runtimes(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose the runtimes folder")
+            .pick_folder()
+    }
+
+    fn pick_out(&mut self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Choose where the outputs go")
+            .pick_folder()
+    }
+
+    fn open_folder(&mut self, folder: &Path) {
+        let program = if cfg!(windows) {
+            "explorer"
+        } else if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        // The file manager is left to run; if it cannot start there is nothing to show.
+        let _ = std::process::Command::new(program).arg(folder).spawn();
     }
 }
 

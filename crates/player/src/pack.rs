@@ -234,6 +234,28 @@ pub fn clips(loader: &mut Loader, started: Instant) -> Result<Vec<(String, Clip)
     Ok(clips)
 }
 
+/// The id of the game's icon in its pack, where the packager puts a project's
+/// `game.icon`.
+pub const GAME_ICON: &str = "placewright://game/icon";
+
+/// The game's icon from its pack, as RGBA pixels with its side, for the window. `None`
+/// if the pack holds none or it cannot be read; waits at most [`START_WAIT`].
+pub fn icon(loader: &mut Loader, started: Instant) -> Option<(Vec<u8>, u32, u32)> {
+    loader.request(GAME_ICON);
+    let until = started.elapsed() + START_WAIT;
+    while started.elapsed() < until && loader.failure().is_none() {
+        if let Some(loaded) = loader.poll(started.elapsed().as_secs_f64()).pop() {
+            let image = loaded
+                .result
+                .ok()
+                .and_then(|bytes| placewright_pack::image::decode_png(&bytes).ok())?;
+            return Some((image.rgba, image.width, image.height));
+        }
+        std::thread::sleep(START_TURN);
+    }
+    None
+}
+
 /// Asks for the images the client's first picture names and waits, at most
 /// [`START_WAIT`], for them to come, as a loading screen would.
 pub fn first_images(feed: &mut ImageFeed, model: &DataModel, started: Instant) {
@@ -250,5 +272,43 @@ pub fn first_images(feed: &mut ImageFeed, model: &DataModel, started: Instant) {
             break;
         }
         std::thread::sleep(START_TURN);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use placewright_pack::{Kind, MemoryFetch, PackBuilder, Sides};
+
+    fn loader(icon: Option<Vec<u8>>) -> Loader {
+        let mut builder = PackBuilder::new();
+        builder.add("placewright://other", Kind::Image, vec![1, 2, 3]);
+        if let Some(png) = icon {
+            builder.add(GAME_ICON, Kind::Image, png);
+        }
+        let pack = builder.build("b", Sides::BOTH).unwrap();
+        let mut fetch = MemoryFetch::new();
+        fetch.insert_folder("game", pack.folder());
+        Loader::new(Box::new(fetch), Location::Folder("game".to_owned()))
+    }
+
+    #[test]
+    fn the_window_takes_the_games_icon_from_its_pack() {
+        // Where the packager puts it.
+        assert_eq!(GAME_ICON, placewright_packager::icon::ICON_ID);
+        let rgba = [10, 20, 30, 255].repeat(16 * 16);
+        let png = placewright_pack::image::encode_png(16, 16, &rgba).unwrap();
+        let started = Instant::now();
+        assert_eq!(icon(&mut loader(Some(png)), started), Some((rgba, 16, 16)));
+        // A pack with none gives none, at once, and the loader still serves the rest.
+        let mut without = loader(None);
+        assert_eq!(icon(&mut without, started), None);
+        assert!(started.elapsed() < START_WAIT);
+        without.request("placewright://other");
+        let mut got = Vec::new();
+        while got.is_empty() && started.elapsed() < START_WAIT {
+            got = without.poll(started.elapsed().as_secs_f64());
+        }
+        assert_eq!(got[0].result.as_deref().ok(), Some(&[1u8, 2, 3][..]));
     }
 }

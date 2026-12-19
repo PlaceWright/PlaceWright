@@ -235,3 +235,91 @@ fn a_new_project_is_written_as_a_file_that_reads_back_the_same() {
     assert!(project::check_name("Fresh").is_ok());
     assert!(project::check_name("a/b").is_err());
 }
+
+#[test]
+fn the_icon_and_where_saves_go_are_read_written_and_cleared() {
+    let text = "[game]\nname = \"G\"\nicon = \"art/icon.png\"   # the game's icon\n\
+                saves = \"data\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n";
+    let mut project = parse(text).unwrap();
+    assert_eq!(project.icon, Some(PathBuf::from("art/icon.png")));
+    assert_eq!(project.saves.as_deref(), Some("data"));
+    assert_eq!(project.saves_folder(), "data");
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), text);
+    project.icon = Some(PathBuf::from("other.png"));
+    project.saves = None;
+    let changed = project.to_toml();
+    assert!(
+        changed.contains("icon = \"other.png\"   # the game's icon"),
+        "{changed}"
+    );
+    assert!(!changed.contains("saves"), "{changed}");
+    assert_eq!(parse(&changed).unwrap().saves_folder(), "save");
+    assert!(
+        error("[game]\nname = \"G\"\nicon = \"\"\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n")
+            .contains("game.icon is empty")
+    );
+}
+
+#[test]
+fn an_icon_that_is_not_there_is_named() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("project-icon");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("G.rbxlx"), "<roblox version=\"4\"></roblox>").unwrap();
+    let file = folder.join(project::FILE_NAME);
+    std::fs::write(
+        &file,
+        "[game]\nname = \"G\"\nicon = \"gone.png\"\n\n[[places]]\nid = 1\nfile = \"G.rbxlx\"\n",
+    )
+    .unwrap();
+    let why = project::read(&file).unwrap_err();
+    assert_eq!(why.line, Some(3));
+    assert!(
+        why.message.contains("the icon `gone.png` is not there"),
+        "{why}"
+    );
+}
+
+#[test]
+fn the_outputs_and_the_address_are_checked_by_the_same_rules_the_file_is() {
+    let all = Outputs {
+        standalone: false,
+        client: false,
+        server: true,
+        browser: true,
+        attach: false,
+    };
+    assert!(project::check_outputs(&all).is_ok());
+    let browser_alone = Outputs {
+        server: false,
+        ..all
+    };
+    assert!(project::check_outputs(&browser_alone)
+        .unwrap_err()
+        .1
+        .contains("browser = true needs server = true"));
+    assert_eq!(
+        project::check_outputs(&Outputs {
+            attach: true,
+            ..all
+        })
+        .unwrap_err()
+        .0,
+        Some("attach")
+    );
+    for good in [
+        "https://play.example.com:50000",
+        "http://127.0.0.1:50000",
+        "https://[::1]:9",
+    ] {
+        assert!(project::check_coordinator(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "play.example.com",
+        "https://",
+        "https://:50000",
+        "https://a b",
+    ] {
+        assert!(project::check_coordinator(bad).is_err(), "{bad}");
+    }
+}

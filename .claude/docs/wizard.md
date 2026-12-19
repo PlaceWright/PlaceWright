@@ -14,11 +14,11 @@ placewright-wizard [placewright.toml]
 |---|---|
 | 1. Project | New project, or open a project file made here or by hand |
 | 2. Places | One card for each place: its file, what `inspect` found (instances, scripts, asset references mapped, set aside and unresolved), its id, the players a server takes, and the start place. Add place files by dialog or by dropping them on the window |
-| 3. Outputs | A placeholder for slice 4: the outputs and the hosting; until then the file's `[outputs]` are kept as they are |
-| 4. Game | The game's name; a placeholder for slice 5's icon and saves |
-| 5. Build | A placeholder for slice 6: the build, its log, the report and the output folder |
+| 3. Outputs | The single-player game for Windows: not made, the exe with its pack beside it, or one exe with the pack attached. The hosted game: the client for Windows, the server (for each platform the runtimes hold) and the browser client, offered only with the server and dropped with it. Hosting, shown with the client or the server: one machine, and many machines shown as not available yet; where players join (`outputs.coordinator`) |
+| 4. Game | The game's name, its icon (`game.icon`, chosen by dialog and checked by the packager's own reading of it) and the hosted server's save folder (`game.saves`), with where the single-player game and the client keep saves said |
+| 5. Build | The runtimes folder and what it holds, the output folder (`build` beside the project file unless one is chosen), Build, its log line by line, the packager's report, and a button that opens the output folder |
 
-Back and Next move one step; a step's tab is reached only when every step before it has nothing stopping it: Places needs one place, Game a name the packager accepts. Save writes the project where it was opened or saved, and asks where the first time. A project file dropped on the window is opened; any other file is added as a place.
+Back and Next move one step; a step's tab is reached only when every step before it has nothing stopping it: Places needs one place, Outputs what the packager can build together (its own rules and words: something to build, the browser client with the server, a client with an address, an address that is one), Game a name the packager accepts and an icon it can read. `outputs.sign` is not shown and is kept as written. Save writes the project where it was opened or saved, and asks where the first time. A project file dropped on the window is opened; any other file is added as a place.
 
 ## State
 
@@ -27,7 +27,10 @@ Back and Next move one step; a step's tab is reached only when every step before
 - **Adding a place** runs `inspect` on it; a file that is not a place, or not there, is refused with `inspect`'s own message. The first place is the start place and, if the game has no name, names it. Each new place takes the next free id.
 - **Saving** writes each place's file from the project file's folder when it is inside it, and in full otherwise; the text is `Project::to_toml`, checked by `project::parse` before it is written. Comments, layout and every field the wizard does not know are kept.
 - **Opening** is `project::read` and `inspect` on each place; the notice names the fields kept as written that the wizard does not show.
-- The packager gained `Project::new`, a project with no file behind it, and `project::check_name`, its rule for a game's name.
+- **Building** is `build::run`, the three calls `placewright build` makes, `Runtimes::check`, `build` and `outputs::write`, with this program's build id (`placewright_roles::BUILD_ID`), run on a thread of its own. Build saves the project first, asking where if it has no file, and builds the file as saved, so it makes what the command makes from it. Each frame takes the lines the thread has said; at the end the packager's report (`outputs::report`, the command's lines) is shown, or why it failed. The runtimes are looked for in `runtimes` beside the wizard, as the command looks beside itself.
+- The packager gained `Project::new`, a project with no file behind it, `project::check_name`, its rule for a game's name, and `check_outputs`, `check_coordinator`, `outputs::report` and `Runtimes::beside` for the steps above.
+
+**Proposed:** many machines left out until [M10](roadmap.md#m10-many-machines-m) builds it; the server's platforms being those the runtimes hold rather than a choice; Build saving first; the file manager opened with `explorer`, `open` or `xdg-open`.
 
 ## The look
 
@@ -49,10 +52,13 @@ All styling is in one module, `style`: the colours for light and dark (the syste
 No test opens a window.
 
 - `tests/state.rs` drives `Wizard` directly: the steps, a file that is not a place refused with the packager's message, ids and the start place, a project saved and read back the same, and a hand-made file with fields the wizard does not know opened, changed, saved twice and still holding them.
-- `tests/screens.rs` runs the screens in `egui_kittest`, which runs `egui` with no window, with the dialogs replaced: it clicks New project, adds the Baseplate, drops a second place and a file that is not a place, makes each the start place, types the name, goes to Build and saves, and reads the file back the same. Each step is drawn through `wgpu`, offscreen, to `target/tmp/wizard-steps/<step>.png`, dark, with the places step in light too; a machine with no graphics adapter skips the pictures.
+- `tests/build.rs` builds every combination of outputs the Outputs step offers, 17 (the eighteenth, nothing, is refused with the packager's words), each on its own build thread at once, from runtimes of a few bytes, and finds every output made and nothing skipped; it takes about 2 seconds. It also checks the choices the packager cannot build are not offered, a build refused until the project is saved and failing with the packager's words for runtimes of another build, and the icon and saves kept in the file.
+- `tests/screens.rs` runs the screens in `egui_kittest`, which runs `egui` with no window, with the dialogs and the file manager replaced: it clicks New project, adds the Baseplate, drops a second place and a file that is not a place, makes each the start place, ticks every output and types where players join, types the name, chooses an icon of 512 pixels and the server's save folder, chooses the runtimes and the output folder, clicks Build, which asks where to save, waits for the report, opens the output folder (noted, not opened), and reads the file back the same. It then makes the outputs with the command's three calls from that file into another folder and finds the same files, byte for byte, and, on Windows, where the test program stands in for the player runtime, the game's exe carrying the icon made 256 pixels. Each step is drawn through `wgpu`, offscreen, to `target/tmp/wizard-steps/<step>.png`, dark, with the places step in light too; a machine with no graphics adapter skips the pictures.
 - Tests that use the Baseplate find it at `PLACEWRIGHT_BASEPLATE` or `places/`, and otherwise use a small place of our own.
 
 ## Not built yet
 
-- **Slices 4 to 6.** Outputs needs the packager's outputs (the folder, the attached exe, the client, the server files and the browser's) and offers only what it can build; Game needs the icon and saves fields acted on by the packager; Build needs `build` and `build::write` run off the window's thread, their progress shown as a log, the report shown, and the output folder opened. Each step's placeholder is where it goes.
-- Starting the real window has not been tried by an automated run; the owner starts it.
+- **Many machines** in Hosting, until M10.
+- **The single-player game's save folder** as a choice; see [the packager](packager.md#the-project-file).
+- **The exit test**, on a clean machine: the wizard and the packager shipped together with their runtimes, and a developer making the Baseplate's outputs with no command typed.
+- Starting the real window, its dialogs and the file manager has not been tried by an automated run; the owner starts it.

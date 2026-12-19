@@ -8,8 +8,24 @@
 
 use std::path::{Path, PathBuf};
 
-use placewright_packager::project::{self, PlaceEntry, Project, FILE_NAME, MOST_PLAYERS};
-use placewright_packager::{inspect, PlaceReport, Resolution};
+use placewright_packager::outputs::Runtimes;
+use placewright_packager::project::{
+    self, PlaceEntry, Project, CLIENT_NEEDS_COORDINATOR, FILE_NAME, MOST_PLAYERS,
+};
+use placewright_packager::{icon, inspect, PlaceReport, Resolution};
+
+use crate::build::{Report, Running};
+
+/// How the single-player game is made, if it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standalone {
+    /// Not made.
+    Off,
+    /// The exe with its pack beside it, in a folder and a zip.
+    Beside,
+    /// One exe with the pack attached.
+    Attached,
+}
 
 /// The wizard's steps, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +116,18 @@ pub struct Wizard {
     step: Step,
     changed: bool,
     pub notice: Option<Notice>,
+    /// Why the game's icon cannot be used, if it cannot.
+    icon_problem: Option<String>,
+    /// The prebuilt runtimes the outputs are made from.
+    runtimes: PathBuf,
+    /// Where the outputs go, if not `build` beside the project file.
+    out: Option<PathBuf>,
+    /// The build running now, if one is.
+    running: Option<Running>,
+    /// What the last build said, step by step.
+    log: Vec<String>,
+    /// How the last build ended.
+    report: Option<Result<Report, String>>,
 }
 
 impl Default for Wizard {
@@ -118,6 +146,12 @@ impl Wizard {
             step: Step::Start,
             changed: false,
             notice: None,
+            icon_problem: None,
+            runtimes: Runtimes::beside_this_program().folder,
+            out: None,
+            running: None,
+            log: Vec::new(),
+            report: None,
         }
     }
 
@@ -160,7 +194,9 @@ impl Wizard {
 
     /// Starts again with a new project.
     pub fn start_new(&mut self) {
+        let runtimes = std::mem::take(&mut self.runtimes);
         *self = Wizard::new();
+        self.runtimes = runtimes;
         self.step = Step::Places;
     }
 
@@ -184,11 +220,18 @@ impl Wizard {
             .iter()
             .map(|note| note.field.clone())
             .collect();
+        self.icon_problem = project
+            .icon_path()
+            .and_then(|path| icon::read(&path).err())
+            .map(|why| capitalise(&why));
         self.project = project;
         self.saved = Some(path.to_owned());
         self.summaries = summaries;
         self.step = Step::Places;
         self.changed = false;
+        self.out = None;
+        self.log.clear();
+        self.report = None;
         let mut message = format!("Opened {}.", path.display());
         if !notes.is_empty() {
             message.push_str(&format!(
@@ -313,15 +356,131 @@ impl Wizard {
         }
     }
 
+    /// How the single-player game is made, if it is.
+    pub fn standalone(&self) -> Standalone {
+        match (self.project.outputs.standalone, self.project.outputs.attach) {
+            (false, _) => Standalone::Off,
+            (true, false) => Standalone::Beside,
+            (true, true) => Standalone::Attached,
+        }
+    }
+
+    fn set_outputs(&mut self, change: impl FnOnce(&mut project::Outputs)) {
+        let mut outputs = self.project.outputs;
+        change(&mut outputs);
+        if outputs != self.project.outputs {
+            self.project.outputs = outputs;
+            self.changed = true;
+        }
+    }
+
+    pub fn set_standalone(&mut self, how: Standalone) {
+        self.set_outputs(|outputs| {
+            outputs.standalone = how != Standalone::Off;
+            outputs.attach = how == Standalone::Attached;
+        });
+    }
+
+    /// The client for players of a hosted game.
+    pub fn set_client(&mut self, on: bool) {
+        self.set_outputs(|outputs| outputs.client = on);
+    }
+
+    /// The server for a hosted game. Without it there is no browser client, which
+    /// it serves.
+    pub fn set_server(&mut self, on: bool) {
+        self.set_outputs(|outputs| {
+            outputs.server = on;
+            outputs.browser &= on;
+        });
+    }
+
+    /// The browser client, served by the server.
+    pub fn set_browser(&mut self, on: bool) {
+        self.set_outputs(|outputs| outputs.browser = on && outputs.server);
+    }
+
+    /// The address players join the hosted game at; empty for none.
+    pub fn set_coordinator(&mut self, address: &str) {
+        let address = address.trim();
+        let address = (!address.is_empty()).then(|| address.to_owned());
+        if self.project.coordinator != address {
+            self.project.coordinator = address;
+            self.changed = true;
+        }
+    }
+
+    /// Gives the game an icon, a square PNG, if the packager can use it; `None` takes
+    /// the icon away.
+    pub fn set_icon(&mut self, path: Option<&Path>) -> Result<(), String> {
+        let icon = match path {
+            None => None,
+            Some(path) => {
+                if let Err(why) = icon::read(path) {
+                    return self.refuse(capitalise(&why));
+                }
+                Some(self.relative(path))
+            }
+        };
+        if self.project.icon != icon {
+            self.project.icon = icon;
+            self.icon_problem = None;
+            self.changed = true;
+        }
+        Ok(())
+    }
+
+    /// Where the hosted game's server keeps its saved data; empty for the default.
+    pub fn set_saves(&mut self, folder: &str) {
+        let folder = (!folder.trim().is_empty()).then(|| folder.to_owned());
+        if self.project.saves != folder {
+            self.project.saves = folder;
+            self.changed = true;
+        }
+    }
+
+    /// The runtimes folder the outputs are made from.
+    pub fn runtimes(&self) -> &Path {
+        &self.runtimes
+    }
+
+    pub fn set_runtimes(&mut self, folder: &Path) {
+        self.runtimes = folder.to_owned();
+    }
+
+    /// Where the outputs go: the folder chosen, or `build` beside the project file
+    /// as the command has it.
+    pub fn out_folder(&self) -> PathBuf {
+        self.out
+            .clone()
+            .unwrap_or_else(|| self.project.out_folder())
+    }
+
+    pub fn set_out_folder(&mut self, folder: &Path) {
+        self.out = Some(folder.to_owned());
+    }
+
     /// What stops a step from going on, in the packager's words where it has them.
     pub fn problem(&self, step: Step) -> Option<String> {
         match step {
             Step::Places if self.project.places.is_empty() => {
                 Some("Add the place files that make up the game.".to_owned())
             }
+            Step::Outputs => {
+                let outputs = &self.project.outputs;
+                if let Err((_, why)) = project::check_outputs(outputs) {
+                    return Some(capitalise(why));
+                }
+                match &self.project.coordinator {
+                    None if outputs.client => Some(capitalise(CLIENT_NEEDS_COORDINATOR)),
+                    Some(address) => project::check_coordinator(address).err().map(capitalise),
+                    None => None,
+                }
+            }
             Step::Game => project::check_name(&self.project.name)
                 .err()
-                .map(capitalise),
+                .map(capitalise)
+                .or_else(|| self.icon_problem.clone()),
             _ => None,
         }
     }
@@ -331,6 +490,65 @@ impl Wizard {
         Step::ALL[..step.index()]
             .iter()
             .all(|&before| self.problem(before).is_none())
+    }
+
+    /// Starts the build of the project as it is saved, on a thread of its own, so
+    /// that it builds what `placewright build` would from the same file.
+    pub fn start_build(&mut self) -> Result<(), String> {
+        if self.running.is_some() {
+            return self.refuse("a build is running already".to_owned());
+        }
+        if !self.can_reach(Step::Build) {
+            return self.refuse("finish the steps before Build first".to_owned());
+        }
+        if self.saved.is_none() || self.changed {
+            return self.refuse("save the project before building it".to_owned());
+        }
+        self.log.clear();
+        self.report = None;
+        self.notice = None;
+        self.running = Some(Running::start(
+            self.project.clone(),
+            self.runtimes.clone(),
+            self.out_folder(),
+        ));
+        Ok(())
+    }
+
+    /// Takes what the running build has said; called each frame. Whether a build is
+    /// still running.
+    pub fn poll_build(&mut self) -> bool {
+        let Some(running) = &mut self.running else {
+            return false;
+        };
+        let (lines, done) = running.poll();
+        self.log.extend(lines);
+        match done {
+            None => true,
+            Some(result) => {
+                self.running = None;
+                match &result {
+                    Ok(report) => self.done(format!("Built into {}.", report.out.display())),
+                    Err(why) => self.notice = Some(Notice::Refused(capitalise(why))),
+                }
+                self.report = Some(result);
+                false
+            }
+        }
+    }
+
+    pub fn is_building(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// What the last or the running build has said, step by step.
+    pub fn build_log(&self) -> &[String] {
+        &self.log
+    }
+
+    /// How the last build ended, if one has.
+    pub fn build_report(&self) -> Option<&Result<Report, String>> {
+        self.report.as_ref()
     }
 
     pub fn can_next(&self) -> bool {
@@ -392,12 +610,14 @@ impl Wizard {
             .iter()
             .map(|place| self.project.place_path(place))
             .collect();
+        let icon = self.project.icon_path();
         let mut project = self.project.clone();
         project.path = path.to_owned();
         let folder = project.folder().to_owned();
         for (place, file) in project.places.iter_mut().zip(files) {
             place.file = relative_to(&folder, &file);
         }
+        project.icon = icon.map(|icon| relative_to(&folder, &icon));
         let text = project.to_toml();
         let checked = match project::parse(path, &text) {
             Ok(checked) => checked,

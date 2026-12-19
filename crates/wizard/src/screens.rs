@@ -1,15 +1,18 @@
 //! The wizard's screens: the step tabs on top, the step's page, and back, next and
-//! save below. They draw a [`Wizard`] and call its functions; the file dialogs are
-//! behind [`Dialogs`], so the screens run in a test with no window.
+//! save below. They draw a [`Wizard`] and call its functions; the file dialogs and
+//! the system's file manager are behind [`Dialogs`], so the screens run in a test
+//! with no window.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use eframe::egui::{self, Ui};
+use placewright_packager::outputs::Runtimes;
 
-use crate::state::{Notice, Step, Wizard};
+use crate::state::{Notice, Standalone, Step, Wizard};
 use crate::style;
 
-/// The native file dialogs, or a test's stand-in for them.
+/// The native file dialogs and file manager, or a test's stand-in for them.
 pub trait Dialogs {
     /// Place files to add.
     fn pick_places(&mut self) -> Vec<PathBuf>;
@@ -17,6 +20,14 @@ pub trait Dialogs {
     fn pick_project(&mut self) -> Option<PathBuf>;
     /// Where to save the project file.
     fn save_project(&mut self) -> Option<PathBuf>;
+    /// The game's icon, a PNG.
+    fn pick_icon(&mut self) -> Option<PathBuf>;
+    /// The folder of prebuilt runtimes.
+    fn pick_runtimes(&mut self) -> Option<PathBuf>;
+    /// Where the outputs go.
+    fn pick_out(&mut self) -> Option<PathBuf>;
+    /// Shows a folder in the system's file manager.
+    fn open_folder(&mut self, folder: &Path);
 }
 
 /// Draws the wizard, and does what was clicked or dropped.
@@ -31,6 +42,9 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     });
     if !dropped.is_empty() {
         wizard.dropped(&dropped);
+    }
+    if wizard.poll_build() {
+        ui.ctx().request_repaint_after(Duration::from_millis(50));
     }
 
     egui::Panel::top("steps").exact_size(56.0).show(ui, |ui| {
@@ -97,9 +111,9 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
         egui::ScrollArea::vertical().show(ui, |ui| match wizard.step() {
             Step::Start => start(ui, wizard, dialogs),
             Step::Places => places(ui, wizard, dialogs),
-            Step::Outputs => outputs(ui),
-            Step::Game => game(ui, wizard),
-            Step::Build => build(ui),
+            Step::Outputs => outputs(ui, wizard),
+            Step::Game => game(ui, wizard, dialogs),
+            Step::Build => build(ui, wizard, dialogs),
         });
     });
 }
@@ -247,17 +261,99 @@ fn places(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     }
 }
 
-fn outputs(ui: &mut Ui) {
+fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
     style::page_title(ui, "Outputs");
     style::muted(
         ui,
-        "Coming in a later version of this window: what to build (the single-player game, \
-         the client and server for a hosted game, the browser client) and how the game is \
-         hosted. Until then the project file's [outputs] are kept as they are.",
+        "What to build: the game for one player, and the client and server of a game \
+         you host for players to join.",
     );
+    style::space_section(ui);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Single-player game for Windows");
+        let mut how = wizard.standalone();
+        let before = how;
+        ui.radio_value(&mut how, Standalone::Off, "Do not make it");
+        ui.radio_value(
+            &mut how,
+            Standalone::Beside,
+            "The game's exe with its pack beside it, in a folder and a zip",
+        );
+        ui.radio_value(
+            &mut how,
+            Standalone::Attached,
+            "One exe, the pack attached to it",
+        );
+        if how != before {
+            wizard.set_standalone(how);
+        }
+    });
+    style::space_group(ui);
+    let outputs = wizard.project().outputs;
+    style::card(ui, |ui| {
+        style::card_title(ui, "Hosted game");
+        let mut client = outputs.client;
+        if ui
+            .checkbox(&mut client, "Client for players, for Windows")
+            .changed()
+        {
+            wizard.set_client(client);
+        }
+        let mut server = outputs.server;
+        if ui
+            .checkbox(
+                &mut server,
+                "Server, for each platform the runtimes hold: Windows and Linux",
+            )
+            .changed()
+        {
+            wizard.set_server(server);
+        }
+        let mut browser = outputs.browser;
+        let check = ui.add_enabled(
+            outputs.server,
+            egui::Checkbox::new(&mut browser, "Browser client, served by the server"),
+        );
+        if check.changed() {
+            wizard.set_browser(browser);
+        }
+    });
+    if outputs.client || outputs.server {
+        style::space_group(ui);
+        style::card(ui, |ui| {
+            style::card_title(ui, "Hosting");
+            let mut one = true;
+            ui.radio_value(
+                &mut one,
+                true,
+                "One machine: the server program runs the game's coordinator and its servers",
+            );
+            ui.add_enabled_ui(false, |ui| {
+                ui.radio_value(&mut one, false, "Many machines: not available yet");
+            });
+            style::space_group(ui);
+            let label = ui.label("Where players join");
+            let mut address = wizard.project().coordinator.clone().unwrap_or_default();
+            let field = ui
+                .add(
+                    egui::TextEdit::singleline(&mut address)
+                        .hint_text("https://play.example.com:50000")
+                        .desired_width(360.0),
+                )
+                .labelled_by(label.id);
+            if field.changed() {
+                wizard.set_coordinator(&address);
+            }
+            style::muted(
+                ui,
+                "https:// with the host and port players reach this machine by, or \
+                 http://127.0.0.1:50000 to play on this machine alone.",
+            );
+        });
+    }
 }
 
-fn game(ui: &mut Ui, wizard: &mut Wizard) {
+fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Game");
     style::muted(ui, "The game's name names the files built.");
     style::space_section(ui);
@@ -276,20 +372,141 @@ fn game(ui: &mut Ui, wizard: &mut Wizard) {
     });
     style::space_group(ui);
     style::card(ui, |ui| {
-        style::card_title(ui, "Icon and saves");
+        style::card_title(ui, "Icon");
         style::muted(
             ui,
-            "Coming in a later version of this window: the game's icon, and where its saves go.",
+            "A square PNG, as 256 by 256 pixels; a larger one is made 256. It is the \
+             icon of the game's exe and of its window.",
         );
+        style::space_group(ui);
+        let icon = wizard.project().icon.clone();
+        match &icon {
+            Some(path) => ui.label(path.display().to_string()),
+            None => style::muted(ui, "No icon: the exe has the system's own."),
+        };
+        ui.horizontal(|ui| {
+            if style::secondary_button(ui, "Choose icon...", true).clicked() {
+                if let Some(path) = dialogs.pick_icon() {
+                    // A refusal is shown by the notice it sets.
+                    let _ = wizard.set_icon(Some(&path));
+                }
+            }
+            if icon.is_some() && style::ghost_button(ui, "Remove icon").clicked() {
+                let _ = wizard.set_icon(None);
+            }
+        });
+    });
+    style::space_group(ui);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Saves");
+        style::muted(
+            ui,
+            "The single-player game and the client keep a player's saves in that \
+             player's own application data, in a folder named for the game.",
+        );
+        style::space_group(ui);
+        let label = ui.label("The hosted server's save folder, from the server's folder");
+        let mut saves = wizard.project().saves.clone().unwrap_or_default();
+        let field = ui
+            .add(
+                egui::TextEdit::singleline(&mut saves)
+                    .hint_text(placewright_packager::project::DEFAULT_SAVES)
+                    .desired_width(320.0),
+            )
+            .labelled_by(label.id);
+        if field.changed() {
+            wizard.set_saves(&saves);
+        }
     });
 }
 
-fn build(ui: &mut Ui) {
+fn build(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Build");
     style::muted(
         ui,
-        "Coming in a later version of this window: the build, with its progress, the \
-         packager's report and the output folder. Until then save the project and run \
-         placewright build with it.",
+        "Builds what the project file asks for, as placewright build does. The project \
+         is saved first.",
     );
+    style::space_section(ui);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Runtimes");
+        ui.label(wizard.runtimes().display().to_string());
+        let runtimes = Runtimes {
+            folder: wizard.runtimes().to_owned(),
+        };
+        let (programs, web) = runtimes.present();
+        let mut held = programs.join(", ");
+        if web {
+            held.push_str(if held.is_empty() { "" } else { ", " });
+            held.push_str("the browser client");
+        }
+        if held.is_empty() {
+            held = "nothing: every output would be skipped".to_owned();
+        }
+        style::muted(ui, &format!("Holds {held}."));
+        if style::secondary_button(ui, "Change runtimes...", !wizard.is_building()).clicked() {
+            if let Some(folder) = dialogs.pick_runtimes() {
+                wizard.set_runtimes(&folder);
+            }
+        }
+    });
+    style::space_group(ui);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Output folder");
+        ui.label(wizard.out_folder().display().to_string());
+        if style::secondary_button(ui, "Change output folder...", !wizard.is_building()).clicked() {
+            if let Some(folder) = dialogs.pick_out() {
+                wizard.set_out_folder(&folder);
+            }
+        }
+    });
+    style::space_group(ui);
+    let building = wizard.is_building();
+    if style::primary_button(
+        ui,
+        if building { "Building..." } else { "Build" },
+        !building,
+    )
+    .clicked()
+    {
+        save_project(wizard, dialogs);
+        if wizard.saved_path().is_some() && !wizard.changed() {
+            // A refusal is shown by the notice it sets.
+            let _ = wizard.start_build();
+        }
+    }
+    if !wizard.build_log().is_empty() {
+        style::space_group(ui);
+        style::card(ui, |ui| {
+            style::card_title(ui, "Progress");
+            for line in wizard.build_log() {
+                ui.monospace(line);
+            }
+        });
+    }
+    let finished = wizard.build_report().cloned();
+    match finished {
+        None => {}
+        Some(Err(why)) => {
+            style::space_group(ui);
+            style::card(ui, |ui| {
+                style::card_title(ui, "The build failed");
+                style::error_text(ui, &why);
+            });
+        }
+        Some(Ok(report)) => {
+            style::space_group(ui);
+            style::card(ui, |ui| {
+                style::card_title(ui, "Report");
+                style::muted(ui, &format!("Build {}.", report.build));
+                for line in &report.lines {
+                    ui.monospace(line);
+                }
+                style::space_group(ui);
+                if style::primary_button(ui, "Open output folder", true).clicked() {
+                    dialogs.open_folder(&report.out);
+                }
+            });
+        }
+    }
 }
