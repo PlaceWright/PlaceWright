@@ -32,6 +32,11 @@ pub fn build_of(folder: &Path) -> Result<String, String> {
     }
 }
 
+/// The game's name the server pack in `folder` was made for, if it names one.
+pub fn game_of(folder: &Path) -> Option<String> {
+    read_index(folder).ok()?.game
+}
+
 fn read_index(folder: &Path) -> Result<Index, String> {
     let path = folder.join(INDEX_PATH);
     let bytes = std::fs::read(&path)

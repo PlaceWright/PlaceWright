@@ -4,15 +4,16 @@
 //! on request, a pack attached to one.
 //!
 //! ```text
-//! <out>/<Game>/<Game>.exe        the player, renamed       (single player)
-//! <out>/<Game>/<Game>.pwpack     both sides' pack
-//! <out>/<Game>.zip               that folder, zipped
+//! <out>/single-player/<Game>.exe     the player, renamed  (single player)
+//! <out>/single-player/<Game>.pwpack  both sides' pack
+//! <out>/<Game>.zip               that folder, zipped, as <Game>/
 //! <out>/client/<Game>.exe        the player, renamed       (client)
 //! <out>/client/<Game>.pwpack     the client pack
 //! <out>/client/join.toml         where to join, and the game key's public half
 //! <out>/<Game> client.zip        that folder, zipped, as <Game>/
-//! <out>/server/placewright-server.exe, placewright-server   (server, per platform)
-//! <out>/server/server.toml       the `run` command's settings
+//! <out>/server/placewright-server.exe, placewright-server-linux   (server, per platform)
+//! <out>/server/server.toml       the `run` command's settings, and the command
+//! <out>/server/README.txt        how to start it
 //! <out>/server/server-pack/      the server pack
 //! <out>/server/game-key/         the game key, both halves
 //! <out>/server/web/              the browser client's files and its pack (browser)
@@ -54,6 +55,12 @@ pub const BUILD_FILE: &str = "build";
 /// The player's runtime, the server's, without `.exe`.
 pub const PLAYER: &str = "placewright-player";
 pub const SERVER: &str = "placewright-server";
+/// What a Linux runtime's name ends with in the outputs, so that it is told from the
+/// Windows one beside it: `placewright-server-linux`.
+pub const LINUX_SUFFIX: &str = "-linux";
+/// The single-player game's folder in the outputs. Its zip holds it under the
+/// game's name, as a player is given it.
+pub const STANDALONE_FOLDER: &str = "single-player";
 
 /// The client output's file of where to join, beside the exe.
 pub const JOIN_FILE: &str = "join.toml";
@@ -294,10 +301,10 @@ fn server_folder(
     halves: &[&str],
 ) -> Result<(), String> {
     fresh_folder(folder)?;
-    for (_, program) in programs {
+    for (platform, program) in programs {
         if let Some(program) = program {
-            let file = program.file_name().unwrap_or_default();
-            copy(program, &folder.join(file))?;
+            let file = program.file_name().unwrap_or_default().to_string_lossy();
+            copy(program, &folder.join(packaged_name(platform, &file)))?;
         }
     }
     placewright_assets::write_folder(&built.server, &folder.join(SERVER_PACK))?;
@@ -309,6 +316,16 @@ fn server_folder(
         }
     }
     Ok(())
+}
+
+/// A runtime's file name in the outputs: a Linux one's ends with [`LINUX_SUFFIX`], as
+/// `placewright-server-linux`, so it is not taken for the Windows one beside it.
+pub fn packaged_name(platform: &str, file: &str) -> String {
+    if platform == LINUX {
+        format!("{file}{LINUX_SUFFIX}")
+    } else {
+        file.to_owned()
+    }
 }
 
 /// The browser client's files and the client pack in a server's folder, if the
@@ -343,8 +360,8 @@ fn browser_files(
     Ok(true)
 }
 
-/// The server for one machine: `placewright-server run` in its folder serves the
-/// game.
+/// The server for one machine: `placewright-server` in its folder, double-clicked or
+/// run with no arguments, serves the game, as `run` with its server.toml.
 fn run_folder(
     project: &Project,
     built: &Built,
@@ -360,10 +377,14 @@ fn run_folder(
     let browser = browser_files(project, built, runtimes, &folder, written)?;
     let config = server_config(project, &built.server, browser);
     write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    written.made.push((
-        folder.clone(),
-        format!("the server, build {}", built.server.index.build),
-    ));
+    let build = &built.server.index.build;
+    write_file(
+        &folder.join(README),
+        server_readme(project, build, programs).as_bytes(),
+    )?;
+    written
+        .made
+        .push((folder.clone(), format!("the server, build {build}")));
     let zip = out.join(format!("{name} server.zip"));
     zip_folder(&folder, &format!("{name} server"), &zip)?;
     written.made.push((
@@ -403,7 +424,7 @@ fn agents_folders(
     write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
     write_file(
         &folder.join(README),
-        coordinator_readme(project, build).as_bytes(),
+        coordinator_readme(project, build, programs).as_bytes(),
     )?;
     written.made.push((
         folder.clone(),
@@ -420,7 +441,10 @@ fn agents_folders(
     server_folder(&folder, programs, built, key, &[PUBLIC_FILE])?;
     let config = host_config(project, &built.server);
     write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    write_file(&folder.join(README), host_readme(project, build).as_bytes())?;
+    write_file(
+        &folder.join(README),
+        host_readme(project, build, programs).as_bytes(),
+    )?;
     written.made.push((
         folder.clone(),
         format!("the host, for each machine that runs game servers, build {build}"),
@@ -445,7 +469,7 @@ fn standalone(
     written: &mut Written,
 ) -> Result<(), String> {
     let name = &project.name;
-    let folder = out.join(name);
+    let folder = out.join(STANDALONE_FOLDER);
     fresh_folder(&folder)?;
     let exe = folder.join(format!("{name}.exe"));
     let build = &built.game.index.build;
@@ -593,9 +617,14 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
     } = joined(project);
     let all = if here { "127.0.0.1" } else { "0.0.0.0" };
     let mut text = format!(
-        "# The server of {}, build {}. `placewright-server run` in this folder serves it.\n\
-         # Paths are from this file's folder. A flag given to `run` replaces its field.\n\n",
+        "# The server of {}, build {}. `placewright-server` in this folder, double-clicked\n\
+         # or run with no arguments, serves it as `run`. Paths are from this file's folder.\n\
+         # A flag given to `run` replaces its field.\n\n",
         project.name, server.index.build
+    );
+    let _ = writeln!(
+        text,
+        "command = \"run\"              # what placewright-server does with no arguments"
     );
     let most = project.start_place().max_players;
     let _ = writeln!(
@@ -716,13 +745,16 @@ pub fn coordinator_config(project: &Project, server: &Pack, browser: bool) -> St
     let all = if here { "127.0.0.1" } else { "0.0.0.0" };
     let saves = project.saves_folder().replace('\\', "/");
     let mut text = format!(
-        "# The coordinator of {}, build {}. `placewright-server coordinator` in this folder\n\
-         # serves it; the game servers run on the host machines. Paths are from this\n\
-         # file's folder. A flag given to `coordinator` replaces its field.\n\n",
+        "# The coordinator of {}, build {}. `placewright-server` in this folder, double-clicked\n\
+         # or run with no arguments, serves it as `coordinator`; the game servers run on the\n\
+         # host machines. Paths are from this file's folder. A flag given to `coordinator`\n\
+         # replaces its field.\n\n",
         project.name, server.index.build
     );
     let most = project.start_place().max_players;
     let lines = [
+        "command = \"coordinator\"      # what placewright-server does with no arguments"
+            .to_owned(),
         format!("pack = \"{SERVER_PACK}\"            # the server pack: the game's build"),
         format!("game-key = \"{KEY_FOLDER}\"           # the game key's folder: keep it private"),
         format!("save = \"{saves}\"                 # the players, and the agents' secret"),
@@ -772,12 +804,15 @@ pub fn host_config(project: &Project, server: &Pack) -> String {
     let coordinator = project.hosts_join().unwrap_or_default();
     let saves = project.saves_folder().replace('\\', "/");
     let mut text = format!(
-        "# A host machine of {}, build {}. `placewright-server agent` in this folder joins\n\
-         # the coordinator and runs the game servers it asks for. Paths are from this\n\
-         # file's folder. A flag given to `agent` replaces its field.\n\n",
+        "# A host machine of {}, build {}. `placewright-server` in this folder, double-clicked\n\
+         # or run with no arguments, joins the coordinator as `agent` and runs the game\n\
+         # servers it asks for. Paths are from this file's folder. A flag given to `agent`\n\
+         # replaces its field.\n\n",
         project.name, server.index.build
     );
     let lines = [
+        "command = \"agent\"            # what placewright-server does with no arguments"
+            .to_owned(),
         format!("pack = \"{SERVER_PACK}\"            # the server pack"),
         format!(
             "game-key = \"{KEY_FOLDER}\"           # the game key's public half: the coordinator \
@@ -824,30 +859,98 @@ pub fn host_config(project: &Project, server: &Pack) -> String {
     text
 }
 
+/// How to start a server's folder, for each server runtime in it: by double-click or
+/// with no arguments, which does what its server.toml's `command` says.
+fn start_lines(programs: &Programs, command: &str) -> String {
+    let mut text = String::new();
+    for (platform, program) in programs {
+        if program.is_none() {
+            continue;
+        }
+        let file = format!("{SERVER}{}", if *platform == WINDOWS { ".exe" } else { "" });
+        let file = packaged_name(platform, &file);
+        if *platform == WINDOWS {
+            let _ = writeln!(
+                text,
+                "On Windows, double-click {file}, or run it in a terminal in this\nfolder.\n"
+            );
+        } else {
+            let _ = writeln!(
+                text,
+                "On Linux, run it in a terminal in this folder:\n\n\x20   ./{file}\n"
+            );
+        }
+    }
+    let says = if command == "agent" {
+        "which coordinator it serves"
+    } else {
+        "where players join"
+    };
+    let _ = writeln!(
+        text,
+        "With no arguments it does what server.toml's `command` says, here\n\
+         `placewright-server {command}`, with the settings in server.toml. Once it\n\
+         serves it says {says}. Close its window or press Ctrl+C to stop it."
+    );
+    text
+}
+
+/// How to start the server's folder for one machine.
+fn server_readme(project: &Project, build: &str, programs: &Programs) -> String {
+    let Joined { port, here, .. } = joined(project);
+    let reach = if here {
+        format!(
+            "As built, it serves this machine alone: listen and server-bind are 127.0.0.1.\n\
+             To host for players on other machines, set listen to 0.0.0.0:{port}, server-bind\n\
+             to 0.0.0.0, and server-host to the host or address players reach this machine by.\n"
+        )
+    } else {
+        format!(
+            "This machine lets in TCP to port {port}, for players joining, and UDP to the\n\
+             game servers' ports: set server-ports in server.toml to the ones the firewall\n\
+             lets in.\n"
+        )
+    };
+    format!(
+        "{name}: the server, build {build}\n\
+         \n\
+         {start}\n\
+         server.toml holds its settings, one a line, each explained beside it: where it\n\
+         listens, the game servers' addresses and ports, where saves are kept. A flag\n\
+         given to `placewright-server run` replaces its field.\n\
+         \n\
+         {reach}\n\
+         game-key/ holds the game key. game-key.pem, its private half, proves to players\n\
+         that this server is the game's: keep it private, and never share it or this\n\
+         folder's zip. The client is given game-key.pub alone.\n",
+        name = project.name,
+        start = start_lines(programs, "run"),
+    )
+}
+
 /// How to start the coordinator's folder of a server for many machines.
-fn coordinator_readme(project: &Project, build: &str) -> String {
+fn coordinator_readme(project: &Project, build: &str, programs: &Programs) -> String {
     let Joined { port, .. } = joined(project);
     let saves = project.saves_folder().replace('\\', "/");
     format!(
         "{name}: the coordinator, build {build}\n\
          \n\
          Players join this machine, and their game servers run on the host machines.\n\
-         Start it in this folder, with the settings in server.toml:\n\
          \n\
-         \x20   ./placewright-server coordinator        (on Windows: placewright-server.exe coordinator)\n\
-         \n\
+         {start}\n\
          The first start makes the agents' secret, {saves}/{AGENT_SECRET}. Copy that file by\n\
          hand, as you would a password, into each host machine's folder, beside its\n\
          server.toml. It is never sent over the network. game-key/game-key.pem stays on\n\
-         this machine.\n\
+         this machine: keep it private.\n\
          \n\
          This machine lets in TCP to port {port}.\n",
-        name = project.name
+        name = project.name,
+        start = start_lines(programs, "coordinator"),
     )
 }
 
 /// How to start a host machine's folder of a server for many machines.
-fn host_readme(project: &Project, build: &str) -> String {
+fn host_readme(project: &Project, build: &str, programs: &Programs) -> String {
     let coordinator = project.hosts_join().unwrap_or_default();
     let saves = project.saves_folder().replace('\\', "/");
     format!(
@@ -860,14 +963,14 @@ fn host_readme(project: &Project, build: &str) -> String {
          - in server.toml, set server-host to the host or address players reach this\n\
          \x20 machine by, and server-ports to the UDP ports the firewall lets in.\n\
          \n\
-         Then start it in this folder:\n\
+         Then start it:\n\
          \n\
-         \x20   ./placewright-server agent        (on Windows: placewright-server.exe agent)\n\
-         \n\
+         {start}\n\
          It joins the coordinator at {coordinator} and runs the game servers it is\n\
          told to. This machine lets in UDP to its server-ports, and needs only to\n\
          reach the coordinator.\n",
-        name = project.name
+        name = project.name,
+        start = start_lines(programs, "agent"),
     )
 }
 

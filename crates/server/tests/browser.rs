@@ -720,7 +720,7 @@ fn a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds() {
     let program = server.join(if cfg!(windows) {
         "placewright-server.exe"
     } else {
-        "placewright-server"
+        "placewright-server-linux"
     });
     let mut process = Command::new(program)
         .args([

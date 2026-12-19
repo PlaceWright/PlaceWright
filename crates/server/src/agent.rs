@@ -69,6 +69,7 @@ pub fn serve(
         client.url(),
         capacity.max_servers
     );
+    crate::start::joining(&client.url());
     let session = Session::default();
     let quit = Arc::new(AtomicBool::new(false));
     let (hear, heard) = mpsc::channel();

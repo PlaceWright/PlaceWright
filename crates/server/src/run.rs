@@ -229,6 +229,8 @@ fn config_args(command: Command, path: &Path) -> Result<Vec<String>, String> {
                     args.push(flag);
                 }
             }
+            // What the program does started with no command; see `start`.
+            "command" => {}
             other => {
                 return Err(format!(
                     "`{shown}`: `{other}` is not a setting of `run`, `coordinator` or \
@@ -557,6 +559,7 @@ fn answer_until_stopped<C: Coordinator>(
     for origin in &options.allowed_origins {
         eprintln!("placewright-server: pages from {origin} may use the API");
     }
+    crate::start::serving(&url);
     each_turn(coordinator);
     while !stop.asked() {
         match asks.recv_timeout(POLL_EVERY) {

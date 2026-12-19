@@ -92,21 +92,28 @@ fn every_combination_of_outputs_offered_builds() {
         let out = &report.out;
         let has = |file: &str| out.join(file).is_file();
         assert_eq!(
-            has("Game/Game.exe"),
+            has("single-player/Game.exe"),
             single != Standalone::Off,
             "{choice:?}"
         );
-        assert_eq!(has("Game/Game.pwpack"), single == Standalone::Beside);
+        assert_eq!(
+            has("single-player/Game.pwpack"),
+            single == Standalone::Beside
+        );
         assert_eq!(has("Game.zip"), single == Standalone::Beside);
         assert_eq!(has("client/join.toml"), client);
         assert_eq!(has("Game client.zip"), client);
         assert_eq!(has("server/server.toml"), one);
-        assert_eq!(has("server/placewright-server"), one);
+        assert_eq!(has("server/placewright-server-linux"), one);
+        assert_eq!(has("server/README.txt"), one);
         assert_eq!(has("server/web/index.html"), browser && one);
         assert_eq!(has("Game server.zip"), one);
         for folder in ["coordinator", "host"] {
             assert_eq!(has(&format!("server/{folder}/server.toml")), many);
-            assert_eq!(has(&format!("server/{folder}/placewright-server")), many);
+            assert_eq!(
+                has(&format!("server/{folder}/placewright-server-linux")),
+                many
+            );
             assert_eq!(has(&format!("server/{folder}/README.txt")), many);
             assert_eq!(has(&format!("Game {folder}.zip")), many);
         }

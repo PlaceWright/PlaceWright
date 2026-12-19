@@ -16,6 +16,7 @@ mod pack;
 mod place;
 mod ports;
 mod run;
+mod start;
 mod stop;
 
 use std::process::ExitCode;
@@ -56,6 +57,10 @@ commands:
                        join a coordinator from a host machine and start the
                        game servers it asks for as processes, until stopped
   help                 print this text
+
+  With no command, as a double-click starts it: the command server.toml beside it
+  names in `command` (run without one), with its settings; without server.toml,
+  this text.
 
 place:
   <place>              a place file, .rbxl or .rbxlx, or a server pack's folder,
@@ -157,8 +162,8 @@ agent:
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, rest)) = args.split_first() else {
-        eprintln!("placewright-server: no command given\n\n{USAGE}");
-        return ExitCode::from(2);
+        // Double-clicked, or run with nothing: what server.toml beside it says.
+        return start::start(USAGE);
     };
     let result = match command.as_str() {
         "place" => match place::parse(rest) {
