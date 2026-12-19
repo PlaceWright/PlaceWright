@@ -47,6 +47,8 @@ pub struct Options {
     place_id: PlaceId,
     max_players: usize,
     keep_empty: bool,
+    ready_server: bool,
+    allowed_origins: Vec<String>,
     server_bind: IpAddr,
     server_ports: Option<PortRange>,
     server_host: Option<String>,
@@ -67,6 +69,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut place_id = 0;
     let mut max_players = MAX_PLAYERS;
     let mut keep_empty = false;
+    let mut ready_server = false;
+    let mut allowed_origins = Vec::new();
     let mut server_bind = "127.0.0.1".to_owned();
     let mut server_ports = None;
     let mut server_host = None;
@@ -95,6 +99,10 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 }
             }
             "--keep-empty-servers" => keep_empty = true,
+            "--ready-server" => ready_server = true,
+            "--allow-origin" => {
+                allowed_origins.push(placewright_http::cors::origin(&value("an origin")?)?);
+            }
             "--server-bind" => server_bind = value("an address")?,
             "--server-ports" => server_ports = Some(PortRange::parse(&value("ports")?)?),
             "--server-host" => server_host = Some(value("a host")?),
@@ -130,6 +138,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         place_id: PlaceId(place_id),
         max_players,
         keep_empty,
+        ready_server,
+        allowed_origins,
         server_bind,
         server_ports,
         server_host,
@@ -246,8 +256,9 @@ pub fn run(options: &Options) -> Result<(), String> {
     coordinator.add_place(options.game, options.place_id, options.max_players);
     if options.keep_empty {
         coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::Keep);
+    } else if options.ready_server {
+        coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::KeepOne);
     }
-    let mut coordinator = Hearing::new(Box::new(coordinator), notices);
     // Guests log in beside the coordinator, their records in the save folder.
     let records = SqliteUserRecords::open_in(&save_records)?;
     let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
@@ -263,7 +274,13 @@ pub fn run(options: &Options) -> Result<(), String> {
         .local_addr()
         .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
     let (ask, asks) = mpsc::channel();
-    let mut face = Face::start(listener, tls.clone(), ask, web_root.clone())?;
+    let mut face = Face::serve(
+        listener,
+        tls.clone(),
+        ask,
+        web_root.clone(),
+        options.allowed_origins.clone(),
+    )?;
     let scheme = if tls.is_some() { "https" } else { "http" };
     let url = format!("{scheme}://{bound}");
     // The one line on standard output: where the coordinator is.
@@ -278,6 +295,19 @@ pub fn run(options: &Options) -> Result<(), String> {
             root.display()
         );
     }
+    for origin in &options.allowed_origins {
+        eprintln!("placewright-server: pages from {origin} may use the API");
+    }
+    // A server for the start place, started now so the first player waits for none;
+    // joins asked meanwhile wait on the channel.
+    if options.ready_server {
+        match coordinator.start_ready(options.game, options.place_id) {
+            Ok(Some(server)) => eprintln!("placewright-server: game server {server} is ready"),
+            Ok(None) => {}
+            Err(why) => eprintln!("warning: no game server could be made ready: {why}"),
+        }
+    }
+    let mut coordinator = Hearing::new(Box::new(coordinator), notices);
 
     while !stop.asked() {
         match asks.recv_timeout(POLL_EVERY) {

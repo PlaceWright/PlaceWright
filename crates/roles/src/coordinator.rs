@@ -19,6 +19,9 @@ pub enum WhenEmpty {
     Stop,
     /// It keeps running and takes the next players who join.
     Keep,
+    /// It keeps running if it is the place's last server that takes players, ready for
+    /// the next player, who then waits for no server to start; any other stops.
+    KeepOne,
 }
 
 /// A user asking to play a place. A teleport is the same request, made by a game
@@ -183,6 +186,71 @@ impl InProcessCoordinator {
         self.when_empty.insert((game, place), when_empty);
     }
 
+    /// Starts a server of a known place with no players, unless one that takes players
+    /// is running, so that the next player to join waits for none to start. Returns
+    /// the server started, if any.
+    pub fn start_ready(
+        &mut self,
+        game: GameId,
+        place: PlaceId,
+    ) -> Result<Option<ServerId>, JoinError> {
+        self.poll();
+        let &max_players = self
+            .places
+            .get(&(game, place))
+            .ok_or(JoinError::UnknownPlace)?;
+        let open = |entry: &Entry| {
+            let record = &entry.record;
+            record.game == game && record.place == place && !record.closing
+        };
+        if self.registry.iter().any(open) {
+            return Ok(None);
+        }
+        let entry = self.start_server(game, place, max_players, Vec::new())?;
+        let server = entry.record.server;
+        self.registry.push(entry);
+        Ok(Some(server))
+    }
+
+    /// Starts a server of the place on the launcher running the fewest, seating
+    /// `players` in it.
+    fn start_server(
+        &mut self,
+        game: GameId,
+        place: PlaceId,
+        max_players: usize,
+        players: Vec<UserId>,
+    ) -> Result<Entry, JoinError> {
+        let (index, launcher) = self
+            .launchers
+            .iter_mut()
+            .enumerate()
+            .min_by_key(|(_, launcher)| launcher.servers().len())
+            .ok_or(JoinError::NoLauncher)?;
+        let server = ServerId(self.last_server + 1);
+        let address = launcher
+            .start(&ServerSpec {
+                game,
+                place,
+                server,
+                ticket_key: self.issuer.key(),
+            })
+            .map_err(JoinError::Launch)?;
+        self.last_server = server.0;
+        Ok(Entry {
+            record: ServerRecord {
+                game,
+                place,
+                server,
+                address,
+                players,
+                max_players,
+                closing: false,
+            },
+            launcher: index,
+        })
+    }
+
     /// The answer to a join: the server, and a new ticket for the user's seat in it.
     fn answer(
         issuer: &mut dyn TicketIssuer,
@@ -237,50 +305,34 @@ impl Coordinator for InProcessCoordinator {
         }
 
         // The launcher running the fewest servers starts the new one.
-        let (index, launcher) = self
-            .launchers
-            .iter_mut()
-            .enumerate()
-            .min_by_key(|(_, launcher)| launcher.servers().len())
-            .ok_or(JoinError::NoLauncher)?;
-        let server = ServerId(self.last_server + 1);
-        let address = launcher
-            .start(&ServerSpec {
-                game: request.game,
-                place: request.place,
-                server,
-                ticket_key: self.issuer.key(),
-            })
-            .map_err(JoinError::Launch)?;
-        self.last_server = server.0;
-        let entry = Entry {
-            record: ServerRecord {
-                game: request.game,
-                place: request.place,
-                server,
-                address,
-                players: vec![user],
-                max_players,
-                closing: false,
-            },
-            launcher: index,
-        };
+        let entry = self.start_server(request.game, request.place, max_players, vec![user])?;
         let answer = Self::answer(&mut *self.issuer, &entry.record, &request.user);
         self.registry.push(entry);
         Ok(answer)
     }
 
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId) {
-        let Some(entry) = self
+        let Some(at) = self
             .registry
-            .iter_mut()
-            .find(|entry| entry.record.game == game && entry.record.server == server)
+            .iter()
+            .position(|entry| entry.record.game == game && entry.record.server == server)
         else {
             return;
         };
-        entry.record.players.retain(|&player| player != user);
-        let place = (game, entry.record.place);
-        let stops = self.when_empty.get(&place).copied().unwrap_or_default() == WhenEmpty::Stop;
+        self.registry[at]
+            .record
+            .players
+            .retain(|&player| player != user);
+        let place = (game, self.registry[at].record.place);
+        let others_open = self.registry.iter().enumerate().any(|(other, entry)| {
+            other != at && (entry.record.game, entry.record.place) == place && !entry.record.closing
+        });
+        let stops = match self.when_empty.get(&place).copied().unwrap_or_default() {
+            WhenEmpty::Stop => true,
+            WhenEmpty::Keep => false,
+            WhenEmpty::KeepOne => others_open,
+        };
+        let entry = &mut self.registry[at];
         if stops && entry.record.players.is_empty() && !entry.record.closing {
             entry.record.closing = true;
             // A launcher that no longer runs it reports that at the next poll.
@@ -539,6 +591,30 @@ mod tests {
         // The next player is given the server that was kept.
         assert_eq!(join(&mut coordinator, 2).server, first.server);
         assert_eq!(started.specs().len(), 1);
+    }
+
+    #[test]
+    fn a_place_can_keep_one_server_ready() {
+        let (mut coordinator, started) = coordinator(1);
+        coordinator.set_when_empty(GAME, PLACE, WhenEmpty::KeepOne);
+        let ready = coordinator.start_ready(GAME, PLACE).unwrap().unwrap();
+        assert!(coordinator.servers(GAME)[0].players.is_empty());
+        // One is running, so no other is started.
+        assert_eq!(coordinator.start_ready(GAME, PLACE), Ok(None));
+        // The first player is given the ready server and waits for none to start.
+        assert_eq!(join(&mut coordinator, 1).server, ready);
+        let second = join(&mut coordinator, 2).server;
+        assert_eq!(started.specs().len(), 2);
+        // A server that empties while another takes players stops; the last is kept.
+        coordinator.leave(GAME, ready, UserId(1));
+        assert!(coordinator.servers(GAME)[0].closing);
+        coordinator.leave(GAME, second, UserId(2));
+        let kept = &coordinator.servers(GAME)[1];
+        assert!(kept.server == second && !kept.closing);
+        assert_eq!(
+            coordinator.start_ready(GAME, PlaceId(9)),
+            Err(JoinError::UnknownPlace)
+        );
     }
 
     #[test]

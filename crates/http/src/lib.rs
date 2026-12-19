@@ -10,6 +10,7 @@
 //!   public key and whose handshake that key signed ([`trust`]).
 //! - [`JoinCode`] is what a player hosting on the local network shows a friend: the
 //!   coordinator's address and its key's [fingerprint](KeyFingerprint).
+//! - [`cors`] is which pages from other origins may use the API.
 //! - [`api`] is the paths and what each carries: the login and join frames of
 //!   `placewright_login::wire`, and the coordinator's health as JSON.
 //! - [`HttpsCoordinator`] is a client's [`CoordinatorLink`](placewright_roles::CoordinatorLink)
@@ -19,6 +20,7 @@
 
 pub mod api;
 mod client;
+pub mod cors;
 mod game_key;
 mod join_code;
 pub mod trust;
