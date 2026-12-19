@@ -14,6 +14,8 @@
 //!   them, keeps track of each one and reports the ones that have exited.
 //! - [`DataStore`] keeps what must outlive a game server, under keys that carry the
 //!   game id.
+//! - [`MemoryStore`] keeps quick, short-lived values a game's servers share, each
+//!   until it expires; [`Messaging`] carries messages by topic between them.
 //! - [`Identity`] turns a login into a stable user id, keeping its [`UserRecords`].
 //! - [`admit`] takes a client's own [`ClientJoin`]: its build, then its login, then
 //!   the coordinator's join.
@@ -39,6 +41,8 @@ mod identity;
 mod ids;
 mod launcher;
 mod link;
+mod memory;
+mod messaging;
 mod ticket;
 
 pub use build::BUILD_ID;
@@ -61,4 +65,12 @@ pub use launcher::{
     ServerSpec, ServerState, ServerStatus, Unreachable,
 };
 pub use link::{CoordinatorLink, InProcessLink, Joined};
+pub use memory::{
+    check_expiry, InProcessMemoryHub, InProcessMemoryStore, MemoryClock, MemoryKey, MemoryRequest,
+    MemoryStore, MAX_EXPIRY,
+};
+pub use messaging::{
+    check_request, InProcessMessageHub, InProcessMessaging, Message, Messaging, MessagingError,
+    MessagingEvent, MessagingRequest, Topic, MAX_MESSAGE_LEN, MAX_TOPIC_LEN,
+};
 pub use ticket::{Seat, Ticket, TicketIssuer, TicketKey};

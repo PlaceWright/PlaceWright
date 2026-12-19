@@ -17,9 +17,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use placewright_http::{trust, GameKey};
 use placewright_identity::GuestIdentity;
+use placewright_netstore::PostgresUserRecords;
 use placewright_roles::{
     Coordinator, GameId, InProcessCoordinator, InProcessLauncher, LaunchError, PlaceId,
-    RunningServer, WhenEmpty,
+    RunningServer, UserRecords, WhenEmpty,
 };
 use placewright_server::hearing::Hearing;
 use placewright_store::SqliteUserRecords;
@@ -36,6 +37,14 @@ const MAX_PLAYERS: usize = 50;
 /// How often the coordinator looks at its servers when nobody asks anything.
 const POLL_EVERY: Duration = Duration::from_millis(20);
 
+/// The environment variable the user records' URL may be given in instead of
+/// `--users-url`.
+const USERS_URL_VAR: &str = "PLACEWRIGHT_USERS_URL";
+
+fn from_env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
 /// What the `run` command was asked for.
 pub struct Options {
     place: String,
@@ -51,6 +60,8 @@ pub struct Options {
     server_ports: Option<PortRange>,
     server_host: Option<String>,
     save: Option<String>,
+    data_url: Option<String>,
+    users_url: Option<String>,
     server_scripts: Vec<String>,
     web_root: Option<String>,
 }
@@ -71,6 +82,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut server_ports = None;
     let mut server_host = None;
     let mut save = None;
+    let mut data_url = None;
+    let mut users_url = None;
     let mut server_scripts = Vec::new();
     let mut web_root = None;
     let mut rest = args.iter();
@@ -99,6 +112,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--server-ports" => server_ports = Some(PortRange::parse(&value("ports")?)?),
             "--server-host" => server_host = Some(value("a host")?),
             "--save" => save = Some(value("a folder")?),
+            "--data-url" => data_url = Some(value("a URL")?),
+            "--users-url" => users_url = Some(value("a URL")?),
             "--server-script" => server_scripts.push(value("a file")?),
             "--web-root" => web_root = Some(value("a folder")?),
             flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
@@ -134,6 +149,9 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         server_ports,
         server_host,
         save,
+        // URLs may come from the environment instead, out of the list of processes.
+        data_url: data_url.or_else(|| from_env(crate::place::DATA_URL_VAR)),
+        users_url: users_url.or_else(|| from_env(USERS_URL_VAR)),
         server_scripts,
         web_root,
     })
@@ -219,6 +237,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         bind: bracketed(options.server_bind),
         host: options.server_host.clone(),
         server_scripts: options.server_scripts.clone(),
+        data_url: options.data_url.clone(),
     };
     let (tell, notices) = mpsc::channel();
     // With a range each server is given a port of it, and the port is taken back
@@ -249,8 +268,12 @@ pub fn run(options: &Options) -> Result<(), String> {
     }
     let mut coordinator = Hearing::new(Box::new(coordinator), notices);
     // Guests log in beside the coordinator, their records in the save folder.
-    let records = SqliteUserRecords::open_in(&save_records)?;
-    let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
+    // or in a database shared with coordinators and agents on other machines.
+    let records: Box<dyn UserRecords> = match &options.users_url {
+        Some(url) => Box::new(PostgresUserRecords::connect(url)?),
+        None => Box::new(SqliteUserRecords::open_in(&save_records)?),
+    };
+    let mut identity = GuestIdentity::new(records, wall_clock());
 
     let web_root = match &options.web_root {
         Some(folder) if Path::new(folder).is_dir() => Some(PathBuf::from(folder)),

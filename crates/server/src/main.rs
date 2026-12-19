@@ -22,7 +22,8 @@ const USAGE: &str = "usage: placewright-server <command> [arguments]
 commands:
   place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>]
         [--game-id N] [--place-id N] [--server-id N] [--save <folder>]
-        [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]
+        [--data-url <url>] [--server-script <file.luau>]... [--steps N]
+        [--seconds S] [--launched]
                        run one game server for a place file, with no client
                        needed, until stopped (Ctrl+C, or a line `stop` on its
                        input) or a limit is reached
@@ -31,7 +32,7 @@ commands:
         [--place-id N] [--max-players N] [--keep-empty-servers]
         [--server-bind <ip>] [--server-ports <first>-<last>]
         [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...
-        [--web-root <folder>]
+        [--data-url <url>] [--users-url <url>] [--web-root <folder>]
                        a coordinator that clients join, starting a game server
                        process for them, until stopped (Ctrl+C, or a line `stop`
                        on its input)
@@ -51,6 +52,11 @@ place:
                        the ids the coordinator gave this server (default 0, 0, 0)
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
+  --data-url <url>     keep the game's saved data in a Postgres database shared
+                       with other machines, postgres://user:password@host/db,
+                       instead of the save folder. PLACEWRIGHT_DATA_URL in the
+                       environment does the same and keeps the password out of
+                       the list of processes
   --server-script <file>
                        run this script on the server once the place's own
                        scripts have started
@@ -83,6 +89,12 @@ run:
   --server-host <host> the host clients reach game servers by, if not that
   --save <folder>      keep the game's key and saved data in this folder instead
                        of the user's own application data folder
+  --data-url <url>     the game servers keep saved data in this Postgres
+                       database, handed to them in the environment; or
+                       PLACEWRIGHT_DATA_URL
+  --users-url <url>    keep guests' user records in this Postgres database,
+                       shared with coordinators on other machines, instead of
+                       the save folder; or PLACEWRIGHT_USERS_URL
   --server-script <file>
                        run this script on every game server";
 

@@ -36,6 +36,7 @@ placewright-client = { path = "crates/client" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
 placewright-packager = { path = "crates/packager" }
+placewright-netstore = { path = "crates/netstore" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled
@@ -62,6 +63,11 @@ miniz_oxide = "0.8.9"
 # Server side only: nothing the client links may depend on these.
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled"] }
 tokio = { version = "1.54", features = ["rt"] }
+# Postgres and Redis, for the stores shared by many machines. Linked only by
+# `placewright-netstore`, which the server executable alone links. Redis is
+# BSD-3-Clause; its async half runs on `tokio` and needs no system library.
+redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"] }
+futures-util = { version = "0.3", default-features = false }
 # Signs and checks join tickets, and a guest's proof at login. The client links it only
 # through `placewright-login`, without `rand_core`; it carries a ticket as bytes.
 ed25519-dalek = "3.0.0"

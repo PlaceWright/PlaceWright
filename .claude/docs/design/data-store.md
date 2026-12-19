@@ -1,6 +1,6 @@
 # Data store
 
-Part of the [headless core design](../core-design.md): the data store role and the SQLite store.
+Part of the [headless core design](../core-design.md): the data store role, the SQLite store and the Postgres store.
 
 ```rust
 trait DataStore {
@@ -39,7 +39,7 @@ The store is asked and polled, as a connection is sent on and received from: `re
 
 `MemoryDataStore` keeps the entries in a map and is gone when it is dropped. It carries a request out at the next `poll`, never inside `request`, so code written against it cannot come to need an answer at once.
 
-`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too. `conformance::Blocking` wraps a store and waits for a reply by polling with a short sleep. It is for tests and tools only: nothing in a game waits for a store.
+`placewright_roles::conformance` holds the checks every data store must pass; `data_store_conformance!(fresh store)` makes a test of each, and `data_store_conformance!(maybe fresh store)` takes an `Option` and passes a test given `None`, saying it was skipped, for a store that needs a server the machine may not have. The roles crate runs them against `MemoryDataStore`; a crate with another store turns on the `conformance` feature for its tests and runs them too. `conformance::Blocking` wraps a store and waits for a reply by polling with a short sleep. It is for tests and tools only: nothing in a game waits for a store.
 
 ## The SQLite store
 
@@ -65,3 +65,27 @@ Each store has a thread of its own, `placewright-store`, which owns a current-th
 - `SqliteDataStore` is `Send`. The trait does not require it.
 
 Each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it once a turn; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Nothing asks it for anything yet.
+
+## The Postgres store
+
+`placewright-netstore` holds the stores reached over the network: `PostgresDataStore` and `PostgresUserRecords` here, and the [Redis memory store and messaging](messaging-and-memory-store.md). It is a crate of its own, not part of `placewright-store`, so that the player, which links the SQLite store, links no Postgres or Redis client; only the server executable links it. `PostgresDataStore::connect(url)` connects to `postgres://user:password@host:port/database`, makes or updates the schema, and returns once that is done, so a database that cannot be reached is an error of `connect`. The URL may carry Postgres options, such as `options[search_path]=<schema>` to keep the tables in a schema of their own. It passes the conformance checks unchanged.
+
+| Table | Columns | Holds |
+|---|---|---|
+| `entries` | `game` bigint, `store` text, `scope` text, `key` text, `value` bytea, `version` bigint; the first four are the primary key | One row for each key that has a value |
+| `entry_versions` | A sequence | The versions. A sequence never gives a number twice, even to a transaction that is undone, so a version is never given twice, to any key, even after a removal |
+| `placewright_schema` | `part` text, `version` integer | How many steps of each part's schema have run: `data` here, `users` for the user records |
+
+- **Migrations:** each part's schema is a list of steps; opening runs the steps the database has not, in one transaction that first takes an advisory lock, so servers that start at once take turns. A database at a step this program does not know is refused. The data store is at step 1.
+- **Writes** are one statement each, at Postgres's default isolation, read committed. `Set` is an insert that updates on conflict; `Remove` a delete that returns what it removed.
+- **A checked write** names the expected version in the statement's own condition: an update `WHERE … AND version = expected`, a delete likewise, and, for a key expected absent, an insert that does nothing on conflict. When two servers write one key at once, the second waits on the row the first has locked; once the first commits, Postgres checks the condition again against the row as it now is, finds another version, and writes nothing. So of two checked writes from the same version, on any machines, one wins. One that writes nothing reads what is there for its `Conflict`.
+- A game id is kept as the signed 64-bit number with the same bits, as in SQLite. Text in Postgres cannot hold a zero character, so a store name, scope or key with one is a `Failed` reply.
+- `sqlx` has the `postgres` driver added, again without default features or build-time checked macros. It has no TLS: the connection is plain, for a database on a private network.
+
+The store has a thread of its own, `placewright-postgres`, with a current-thread runtime and a pool of at most 2 connections, and carries requests out one at a time in the order made, as the SQLite store does.
+
+- **When the database drops** mid-run, the request in flight is a `Failed` reply; the pool tests a connection before handing it out and makes a new one, so the next request goes through once the database is back. A request waits at most 5 seconds (`NETWORK_TIMEOUT`) for a connection or an answer, so with the database down each fails after that; `request` and `poll` never wait.
+- Errors name the database, host and port, never the user or the password.
+
+**Wiring.** The server executable's `place --data-url <url>` opens a `PostgresDataStore` instead of the SQLite file; `PLACEWRIGHT_DATA_URL` in the environment does the same, keeping the password out of the list of processes. `run --data-url` hands it on to the game servers it starts in their environment. **Proposed:** the separate crate, the schema, the pool of 2, the 5-second timeout, the flag and variable names, and no TLS.
+

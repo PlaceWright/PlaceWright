@@ -24,7 +24,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [quic-and-webtransport.md](design/quic-and-webtransport.md) | Working on QUIC, WebTransport, certificates and server addresses, or the browser's transport and its checks |
 | [roles.md](design/roles.md) | Working on the role traits, ids, the coordinator, its link, the launcher or how the player wires the roles |
 | [tickets-and-build-id.md](design/tickets-and-build-id.md) | Working on join tickets or the build id |
-| [data-store.md](design/data-store.md) | Working on the data store or the SQLite store |
+| [data-store.md](design/data-store.md) | Working on the data store, the SQLite store or the Postgres store |
+| [messaging-and-memory-store.md](design/messaging-and-memory-store.md) | Working on `MessagingService`, `MemoryStoreService` or Redis |
 | [identity.md](design/identity.md) | Working on guests, guest keys, login or the login wire |
 | [server-executable.md](design/server-executable.md) | Working on `placewright-server`, its `run` command or the launcher's control lines |
 | [http-api.md](design/http-api.md) | Working on the coordinator's HTTP API or the game key |

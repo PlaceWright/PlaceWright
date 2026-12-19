@@ -30,6 +30,8 @@ pub struct ChildSetup {
     /// The host clients reach the servers by, if not the address bound.
     pub host: Option<String>,
     pub server_scripts: Vec<String>,
+    /// The data store's URL, handed on in the environment, not the command line.
+    pub data_url: Option<String>,
 }
 
 /// A game server running as a child process.
@@ -71,6 +73,9 @@ pub fn start(
         .args(["--server-id", &spec.server.to_string()])
         .arg("--save")
         .arg(&setup.save);
+    if let Some(url) = &setup.data_url {
+        command.env(crate::place::DATA_URL_VAR, url);
+    }
     if let Some(host) = &setup.host {
         command.args(["--host", host]);
     }

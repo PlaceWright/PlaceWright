@@ -134,6 +134,12 @@ const RULES: &[Rule] = &[
                 why: "defines the SQLite data store and user records",
             },
             Allow {
+                path: "crates/netstore/",
+                item: None,
+                why: "defines the Postgres data store and user records, and the Redis memory \
+                      store and messaging",
+            },
+            Allow {
                 path: "crates/quic/",
                 item: None,
                 why: "defines the QUIC transport",

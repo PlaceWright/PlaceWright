@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): the role traits, their ids, the coordinator, its link, the launcher and the player's wiring. The other roles' parts have files of their own; see the [index](../core-design.md#topic-files).
 
-`placewright-roles` holds four of the [roles](../project-overview.md#roles) as traits, the plain data they exchange, and an implementation of each that lives in the caller's process. The transport is its own crate. A tier is a wiring of the roles made once at startup; code after startup holds a `dyn` role and cannot tell which implementation it has.
+`placewright-roles` holds four of the [roles](../project-overview.md#roles) as traits, the plain data they exchange, and an implementation of each that lives in the caller's process. It also holds [messaging and the memory store](messaging-and-memory-store.md), which stand behind two of the services. The transport is its own crate. A tier is a wiring of the roles made once at startup; code after startup holds a `dyn` role and cannot tell which implementation it has.
 
 The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
 
