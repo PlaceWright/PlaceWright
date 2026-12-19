@@ -1,0 +1,38 @@
+# The native player's loading screen
+
+Part of the [headless core design](../core-design.md): what the [player](rendering.md#the-player)'s window shows from when it opens until the world can be seen, and when a join fails or a connection is lost. It mirrors the [browser's loading screen](browser-client.md#the-loading-screen).
+
+## The window opens first
+
+`run` reads the files it was given, finds the pack, [wires the roles](roles.md#the-players-wiring) and loads the game's icon and default clips, all on this machine. Then the window opens, with the game's name as its title and its icon, and the first frame it draws is the loading screen. Only after that frame does the join start, so a player who starts the game always sees a window at once, never a busy pointer with nothing to show.
+
+The join is `join::Join`, polled once a frame on the window's thread. Nothing in it waits: the coordinator link already answers on a thread of its own, a connector's connection opens on its own, and the client is polled as it is in a game. The window stays responsive throughout, and closing it drops the join, which drops its connection and ends the run cleanly. A failure before there can be a window, such as no graphics adapter or a missing pack, is still shown in the message box of `notice.rs` when the game was started from its icon.
+
+## What it shows
+
+A dark screen (`#14171c`) with the game's name, or `PlaceWright` for a place file, a bar along which a part slides in the wizard's accent blue (`#4d74ff`), and the step in words, the browser's own:
+
+| While | It says |
+|---|---|
+| The coordinator is reached, the player logged in and the join asked | Joining the game… |
+| Its answer takes over `SLOW_ANSWER` (3 s), as when it starts a game server | Starting the game's server… The first player in waits a little longer. |
+| The game server is connected to | Connecting to the game server… |
+| The connection is open; the world and its images arrive | Loading the world… |
+
+The browser's `Preparing the graphics…` never shows: natively the renderer compiles its shaders before the first frame and every frame is whole. A game played on this machine, alone or taking in friends, goes through the same steps, which pass within a frame or two, so it shows `Loading the world…`.
+
+The screen goes once a whole frame of the world can be presented: the player is let in, instances have arrived, and no image the picture names is awaited, or 15 seconds have passed since the player was let in. The client's frames run under the screen meanwhile, so the world and its images arrive as they would in the game; recorded input and `--frames` count from when it goes.
+
+## Faults
+
+A join that fails, or a connection lost in the game, turns the screen into a fault: the bar turns red (`#d9534f`), and under it a heading, what the player can do, the technical detail small beneath, and two buttons, **Retry**, which joins again from the start, and **Close**, which ends the run. Enter is **Retry** and Escape **Close**; closing the window is **Close**. A lost connection leaves the game in sight behind the screen, as the browser's **Disconnected** does; **Retry** gives up its seat first.
+
+The words are those of [the time limits](browser-client.md#time-limits) and the coordinator's and server's refusals, which stay whole on standard error. `join::Fault` splits them: the bracketed end is the detail, the first sentence the heading (what follows a colon in it goes to the detail, and `Cannot` reads `Can't`), the rest what to do. A coordinator that cannot be reached is told in the browser's words, `limits::cannot_reach`; a lost connection is headed `Lost the connection to the game`; a different build `A different version of the game`, with its words whole beneath. So a refused connection reads **Can't reach the game's server**, then *Check your internet connection and try again; if it keeps happening, the server may be down.*, then the address and the system's error.
+
+A run with `--hidden` has no one to press a button: a fault ends it at once, the words on standard error and a failing exit, after writing the fault screen to `--screenshot` if one was given. `--loading-screenshot` writes the loading screen as it last looked, when it gives way to the world or a fault, so one hidden run joining a closed port gives a picture of each.
+
+## Drawing
+
+The screen is laid out with `egui` alone (the `egui` crate with its default fonts, Ubuntu Light under the Ubuntu Font Licence), which needs no window or graphics of its own: `ui::Ui` turns the window's pointer events into `egui`'s, runs a frame, and hands the triangles and the font image to the renderer as its overlay. The renderer's `Overlay`, `set_overlay` and `set_overlay_image` are plain data and know nothing of `egui`: meshes in the picture's pixels, each with a clip and an overlay image, colours in sRGB with alpha premultiplied. `WgpuRenderer` draws them in a pass of their own over the finished picture, pointer included, in screenshots too. The same layer can draw a game's own screens later. `screen.rs` holds the loading and fault screens themselves.
+
+**Proposed:** all of it: the window opened before the join, the join polled on the window's thread, the look and the words, the fault's heading and detail made from its words, **Retry** and **Close** with Enter and Escape, a lost connection shown over the game, the 15 seconds, `--frames` counted from when the screen goes, `--loading-screenshot`, and `egui` laid out by the player and drawn by the renderer.

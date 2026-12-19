@@ -56,7 +56,7 @@ const STARTUP: &[Allow] = &[
     Allow {
         path: "crates/player/src/main.rs",
         item: Some("fn run"),
-        why: "startup: wires the roles, joins through them and hands the client to the window",
+        why: "startup: wires the roles and hands them to the window, which joins through them",
     },
     Allow {
         path: "crates/server/src/place.rs",

@@ -101,6 +101,10 @@ toml_edit = "0.25.22"
 # dialogs. The wizard alone links them. MIT or Apache-2.0; `rfd` MIT.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
 rfd = "0.18.0"
+# The native player lays out its loading screen with `egui` alone, with no window or
+# `wgpu` of its own: the player's renderer draws the triangles. MIT or Apache-2.0; its
+# default fonts are under the Ubuntu Font Licence and the OFL.
+egui = { version = "0.38.1", default-features = false, features = ["default_fonts"] }
 # Puts a game's icon into the Windows executables the packager writes, in pure Rust.
 # BSD-2-Clause. Without `images`, so it links no image library: the packager hands it
 # an icon file it makes itself.

@@ -33,6 +33,7 @@ placewright-quic.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
 winit.workspace = true
+egui.workspace = true
 pollster.workspace = true
 png.workspace = true
 toml_edit.workspace = true

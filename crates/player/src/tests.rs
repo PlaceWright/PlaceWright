@@ -24,6 +24,7 @@ use crate::server::{Door, GameServer};
 
 mod friends;
 mod join;
+mod loading;
 mod network;
 mod others;
 mod packaged;

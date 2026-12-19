@@ -19,12 +19,15 @@
 
 mod fly_camera;
 mod input;
+mod join;
 mod notice;
 mod pack;
 mod replay;
 mod roles;
+mod screen;
 #[cfg(test)]
 mod tests;
+mod ui;
 
 // The game server and what both sides share, from the crate the server executable
 // is built from, under the names the rest of the player uses.
@@ -49,6 +52,7 @@ use placewright_scene::cursors::ARROW;
 use placewright_scene::images::ImageFeed;
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
+use placewright_transport::{Connection, Connector};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{
@@ -61,19 +65,23 @@ use winit::window::{Window, WindowId};
 
 use client::Client;
 use fly_camera::{Control, FlyCamera};
+use join::{Fault, Join, Joined, Progress, Step};
 use pace::Pace;
 use replay::{Action, Replay};
 use roles::{Roles, ServerSetup};
+use screen::{Choice, Shown};
+use ui::Ui;
 
-/// What the window shows until there is a sky to draw.
+/// What the window shows until there is a sky to draw, and behind the loading
+/// screen.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
 /// Where the free camera starts: above the ground, back from the
 /// middle and looking at it.
 const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
-/// How long the client waits between two looks for the coordinator's or the server's
-/// answer to its join; how long it looks is `placewright_client::limits`.
+/// How long a run with no window on the screen waits between two frames of its
+/// loading screen; how long a join may take is `placewright_client::limits`.
 const JOIN_TURN: std::time::Duration = std::time::Duration::from_millis(5);
 
 /// How many times the run asks the coordinator, once the client has gone, whether it
@@ -85,6 +93,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--save <folder>]
+                          [--loading-screenshot <file.png>]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
                           [--host [--host-address <ip>]]
        placewright-player --join <coordinator> --game-key <file or hex>
@@ -112,9 +121,14 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   --server-script <file>
                        run this script on the game server once the place's own
                        scripts have started, before the player joins
-  --frames N           close by itself after N frames, for automated checks
+  --frames N           close by itself after N frames of the game, counted once
+                       the loading screen has gone, for automated checks
   --screenshot <file>  write the last frame to this PNG file; needs --frames, or
-                       an --input file that closes the window
+                       an --input file that closes the window. With --hidden, a
+                       run that cannot join writes its fault screen there
+  --loading-screenshot <file>
+                       write the loading screen, as it last looked, to this PNG
+                       file when it goes: when the game is shown or a fault is
   --input <file>       deliver the timed keyboard and mouse events in this file
   --fly                for development: leave out the default control and camera
                        scripts and look through a free camera instead
@@ -155,6 +169,7 @@ struct Options {
     animations: Vec<(String, String)>,
     frames: Option<u64>,
     screenshot: Option<String>,
+    loading_screenshot: Option<String>,
     input: Option<String>,
     fly: bool,
     /// Whether the window is kept off the screen.
@@ -176,6 +191,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut server_scripts = Vec::new();
     let mut animations = Vec::new();
     let mut screenshot = None;
+    let mut loading_screenshot = None;
     let mut input = None;
     let mut fly = false;
     let mut hidden = false;
@@ -190,6 +206,13 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--screenshot" => {
                 screenshot = Some(rest.next().ok_or("`--screenshot` needs a file")?.clone());
+            }
+            "--loading-screenshot" => {
+                loading_screenshot = Some(
+                    rest.next()
+                        .ok_or("`--loading-screenshot` needs a file")?
+                        .clone(),
+                );
             }
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
@@ -262,6 +285,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         animations,
         frames,
         screenshot,
+        loading_screenshot,
         input,
         fly,
         hidden,
@@ -269,7 +293,6 @@ fn parse(args: &[String]) -> Result<Options, String> {
         pack,
     })
 }
-
 /// The window and what draws to it. The renderer is declared first so that it is
 /// dropped before the window it draws to.
 struct View {
@@ -277,6 +300,15 @@ struct View {
     window: Arc<Window>,
     /// The pointers a script may ask for.
     cursors: Vec<Cursor>,
+    /// Lays out the screens drawn over the picture.
+    ui: Ui,
+}
+
+impl View {
+    fn size(&self) -> [u32; 2] {
+        let size = self.window.inner_size();
+        [size.width, size.height]
+    }
 }
 
 /// One pointer: as the window system shows it, and what the picture needs to draw it.
@@ -290,17 +322,44 @@ struct Cursor {
     size: [f32; 2],
 }
 
-struct Player {
-    client: Client,
-    /// The images the pictures name, from the game's pack.
-    images: ImageFeed,
-    started: Instant,
-    pace: Pace,
-    camera: FlyCamera,
+/// What every join of the game starts from, set at startup.
+struct Setup {
+    /// The game's name, which the loading screen shows.
+    name: String,
+    /// The window's title.
+    title: String,
+    /// The window's icon: the game's, from its pack, if it has one.
+    icon: Option<winit::window::Icon>,
+    /// The pack the game's images come from, if not the engine's own.
+    found: Option<pack::Found>,
+    /// The animations the client plays, each with the id it answers to.
+    clips: Vec<(String, Clip)>,
+    /// The player's own scripts: each file's name and its source.
+    sources: Vec<(String, String)>,
     /// Whether the picture comes from the free camera: only with `--fly`.
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// Recorded input to deliver to the first game, if a file of it was given.
+    replay: Option<Replay>,
+    screenshot: Option<String>,
+    /// Where the loading screen is written as it last looked, once it goes.
+    loading_screenshot: Option<String>,
+}
+
+/// One game the window is in: the client, let in, and what its frames need.
+struct Game {
+    client: Client,
+    /// Whose seat it holds, given up when it is left.
+    server: ServerId,
+    user: UserId,
+    /// The images the pictures name, from the game's pack.
+    images: ImageFeed,
+    /// The client's clock started here.
+    started: Instant,
+    pace: Pace,
+    camera: FlyCamera,
+    fly: bool,
     /// Recorded input still to deliver, if a file of it was given.
     replay: Option<Replay>,
     /// The clock's reading at the last frame.
@@ -313,23 +372,402 @@ struct Player {
     held_at: Option<[f32; 2]>,
     /// The pointer now shown: its name, its point and its size.
     pointer_image: Option<(&'static str, [f32; 2], [f32; 2])>,
-    /// Whether the window has the keyboard, so the pointer is its to hold.
-    focused: bool,
-    view: Option<View>,
-    frames_left: Option<u64>,
-    screenshot: Option<String>,
-    failure: Option<String>,
-    /// The window's title.
-    title: String,
-    /// The window's icon: the game's, from its pack, if it has one.
-    icon: Option<winit::window::Icon>,
+    /// When the player was let in.
+    let_in: Instant,
+    /// Whether the loading screen has gone and the world is shown.
+    shown: bool,
 }
 
-impl Player {
+/// What the window shows.
+enum Phase {
+    /// The window has just opened: the join is asked once the loading screen has
+    /// been drawn, so the window is never late.
+    Opening,
+    /// A join is going on.
+    Joining(Box<Join>),
+    /// In the game; the loading screen covers it until [`Game::shown`].
+    Playing(Box<Game>),
+    /// A fault, in words, shown with **Retry** and **Close**, over the game if there
+    /// was one.
+    Failed {
+        words: String,
+        fault: Fault,
+        game: Option<Box<Game>>,
+    },
+}
+
+/// The player's window: the game in it, and the join that leads there.
+struct App {
+    setup: Setup,
+    coordinator: Box<dyn CoordinatorLink>,
+    connector: Box<dyn Connector>,
+    /// Set when a script of the client writes an error.
+    failed: Rc<Cell<bool>>,
+    view: Option<View>,
+    phase: Phase,
+    /// The window's own clock, for what moves on the loading screen.
+    opened: Instant,
+    /// When the client being joined started its clock.
+    client_started: Instant,
+    /// Whether the window has the keyboard, so the pointer is the game's to hold.
+    focused: bool,
+    frames_left: Option<u64>,
+    /// Why the run failed, if it did, and whether the player was shown it in the
+    /// window.
+    failure: Option<(String, bool)>,
+    /// Whether the seat of a game given up after a lost connection was not freed.
+    left: Result<(), String>,
+}
+
+/// How long the loading screen waits for the images the world names before it shows
+/// the world without them, from when the player is let in.
+const IMAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// What the window shows behind the loading screen.
+fn empty_frame() -> Frame {
+    Frame {
+        clear: BACKGROUND,
+        camera: Default::default(),
+        lighting: Default::default(),
+        blocks: Vec::new(),
+        pointer: None,
+    }
+}
+
+impl App {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
+        // A run that is ending draws no more.
+        if self.view.is_none() || self.failure.is_some() || event_loop.exiting() {
+            return;
+        }
+        let phase = std::mem::replace(&mut self.phase, Phase::Opening);
+        self.phase = match phase {
+            Phase::Opening => {
+                self.draw_loading(Step::Joining, &empty_frame());
+                let now = self.opened.elapsed().as_secs_f64();
+                let join = Join::start(&mut *self.coordinator, roles::GAME, roles::PLACE, now);
+                Phase::Joining(Box::new(join))
+            }
+            Phase::Joining(join) => self.joining(join),
+            Phase::Playing(game) => self.playing(game, event_loop),
+            Phase::Failed { words, fault, game } => {
+                let choice = self.draw_failure(&fault, game.as_deref());
+                self.chosen(choice, words, fault, game, event_loop)
+            }
+        };
+        // A run with no one to see the window ends at a fault, with its picture
+        // taken if one was asked for.
+        if self.setup.hidden && matches!(self.phase, Phase::Failed { .. }) {
+            if let Phase::Failed { words, fault, game } =
+                std::mem::replace(&mut self.phase, Phase::Opening)
+            {
+                self.draw_failure(&fault, game.as_deref());
+                self.end_failed(words.clone(), false, event_loop);
+                self.phase = Phase::Failed { words, fault, game };
+                return;
+            }
+        }
+        if let Some(view) = &self.view {
+            view.window.request_redraw();
+        }
+    }
+
+    /// Takes the join one step on, and shows where it is.
+    fn joining(&mut self, mut join: Box<Join>) -> Phase {
+        let now = self.opened.elapsed().as_secs_f64();
+        let progress = {
+            let App {
+                coordinator,
+                connector,
+                failed,
+                client_started,
+                ..
+            } = self;
+            let mut make = |connection: Box<dyn Connection>| {
+                let started = Instant::now();
+                *client_started = started;
+                let failed = Rc::clone(failed);
+                Client::new(
+                    connection,
+                    roles::output(move || failed.set(true)),
+                    move || started.elapsed().as_secs_f64(),
+                )
+            };
+            join.poll(&mut **coordinator, &mut **connector, &mut make, now)
+        };
+        match progress {
+            Progress::Going(step) => {
+                self.draw_loading(step, &empty_frame());
+                if self.setup.hidden {
+                    std::thread::sleep(JOIN_TURN);
+                }
+                Phase::Joining(join)
+            }
+            Progress::Joined(joined) => match self.enter(*joined) {
+                Ok(game) => {
+                    self.draw_loading(Step::LoadingWorld, &empty_frame());
+                    Phase::Playing(Box::new(game))
+                }
+                Err(words) => self.failed(words, None),
+            },
+            Progress::Failed(words) => self.failed(words, None),
+        }
+    }
+
+    /// The fault screen, after the loading screen's picture is taken if one was
+    /// asked for.
+    fn failed(&mut self, words: String, game: Option<Box<Game>>) -> Phase {
+        // Standard error has the words of every fault the window shows; a run with
+        // no window on the screen has them once, as it ends.
+        if !self.setup.hidden {
+            eprintln!("placewright-player: {words}");
+        }
+        self.take_loading_screenshot(&empty_frame());
+        Phase::Failed {
+            fault: Fault::from_words(&words),
+            words,
+            game,
+        }
+    }
+
+    /// Starts the game a join let the player into: its pack, its animations and the
+    /// player's own scripts.
+    fn enter(&mut self, joined: Joined) -> Result<Game, String> {
+        let Joined {
+            client,
+            server,
+            user,
+        } = joined;
+        let images = ImageFeed::new(pack::open(self.setup.found.as_ref())?);
+        // The free camera takes the place of the default control and camera scripts.
+        let fly = self.setup.fly;
+        client.start_scripts(Wanted {
+            control: !fly,
+            camera: !fly,
+            animate: true,
+        })?;
+        let runtime = &client.runtime;
+        for (id, clip) in &self.setup.clips {
+            runtime.add_animation(id, clip.clone());
+        }
+        for (path, source) in &self.setup.sources {
+            if runtime.run_source(path, source) == Outcome::Failed {
+                self.failed.set(true);
+            }
+        }
+        if let Some(view) = &self.view {
+            let [width, height] = view.size();
+            if width > 0 && height > 0 {
+                runtime.set_viewport_size([width as f32, height as f32]);
+            }
+        }
+        Ok(Game {
+            client,
+            server,
+            user,
+            images,
+            started: self.client_started,
+            pace: Pace::default(),
+            // The client's own camera starts with nothing to look at, so the free one
+            // starts above the middle of the place.
+            camera: FlyCamera::looking_at(START.0, START.1),
+            fly,
+            replay: self.setup.replay.take(),
+            last_frame: None,
+            pointer: [0.0, 0.0],
+            // Not what a runtime starts with, so the first frame sets the pointer up.
+            pointer_mode: (MouseBehavior::Default, false, String::new()),
+            held_at: None,
+            pointer_image: None,
+            let_in: Instant::now(),
+            shown: false,
+        })
+    }
+
+    /// One frame of the game, under the loading screen until the world can be seen.
+    fn playing(&mut self, mut game: Box<Game>, event_loop: &ActiveEventLoop) -> Phase {
+        let Some(view) = self.view.as_mut() else {
+            return Phase::Playing(game);
+        };
+        let (mut shots, mut close) = if game.shown {
+            game.replay_due()
+        } else {
+            (Vec::new(), false)
+        };
+        let frame = match game.step(view, self.focused) {
+            Ok(frame) => frame,
+            Err(words) => return self.failed(words, Some(game)),
+        };
+        if !game.shown {
+            // The screen goes once a whole frame of the world can be presented: the
+            // player is let in, the world has come, and so have its images, or they
+            // have been waited for long enough. Natively every frame is whole.
+            let images = game.images.pending() == 0 || game.let_in.elapsed() > IMAGE_WAIT;
+            if game.client.replicated() > 0 && images {
+                self.take_loading_screenshot(&frame);
+                game.shown = true;
+                if let Some(view) = self.view.as_mut() {
+                    view.renderer.set_overlay(Default::default());
+                }
+            } else {
+                self.draw_loading(Step::LoadingWorld, &frame);
+                if self.setup.hidden {
+                    std::thread::sleep(JOIN_TURN);
+                }
+                return Phase::Playing(game);
+            }
+        }
+        let Some(view) = self.view.as_mut() else {
+            return Phase::Playing(game);
+        };
+        view.renderer.render(&frame);
+        if let Some(left) = self.frames_left.as_mut() {
+            *left = left.saturating_sub(1);
+            close |= *left == 0;
+        }
+        if close {
+            shots.extend(self.setup.screenshot.clone());
+        }
+        for path in &shots {
+            if let Err(error) = capture(view.renderer.as_mut(), &frame, path) {
+                self.failure = Some((error, false));
+                close = true;
+            }
+        }
+        if close {
+            event_loop.exit();
+        }
+        Phase::Playing(game)
+    }
+
+    /// Draws the loading screen on `step` over `frame`.
+    fn draw_loading(&mut self, step: Step, frame: &Frame) {
+        let time = self.opened.elapsed().as_secs_f64();
+        let Some(view) = self.view.as_mut() else {
+            return;
+        };
+        let size = view.size();
+        let name = &self.setup.name;
+        view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
+            screen::draw(ui, name, &Shown::Loading(step.words()), time)
+        });
+        view.renderer.render(frame);
+    }
+
+    /// Draws the fault screen, over the game if there is one. Returns the player's
+    /// choice, if one was made.
+    fn draw_failure(&mut self, fault: &Fault, game: Option<&Game>) -> Option<Choice> {
+        let time = self.opened.elapsed().as_secs_f64();
+        let view = self.view.as_mut()?;
+        let size = view.size();
+        let name = &self.setup.name;
+        let shown = Shown::Failed(fault, game.is_some());
+        let choice = view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
+            screen::draw(ui, name, &shown, time)
+        });
+        let frame = game.map_or_else(empty_frame, |game| game.picture(None));
+        view.renderer.render(&frame);
+        if self.setup.hidden {
+            if let Some(path) = &self.setup.screenshot {
+                if let Err(error) = capture(view.renderer.as_mut(), &frame, path) {
+                    eprintln!("placewright-player: {error}");
+                }
+            }
+        }
+        choice
+    }
+
+    /// Acts on the player's choice on the fault screen.
+    fn chosen(
+        &mut self,
+        choice: Option<Choice>,
+        words: String,
+        fault: Fault,
+        game: Option<Box<Game>>,
+        event_loop: &ActiveEventLoop,
+    ) -> Phase {
+        match choice {
+            None => Phase::Failed { words, fault, game },
+            Some(Choice::Retry) => {
+                if let Some(game) = game {
+                    self.leave(*game);
+                }
+                Phase::Opening
+            }
+            Some(Choice::Close) => {
+                self.end_failed(words.clone(), true, event_loop);
+                Phase::Failed { words, fault, game }
+            }
+        }
+    }
+
+    /// Ends the run at a fault, which the player was shown or not.
+    fn end_failed(&mut self, words: String, shown: bool, event_loop: &ActiveEventLoop) {
+        self.failure = Some((words, shown));
+        event_loop.exit();
+    }
+
+    /// Writes the loading screen as it is drawn over `frame`, if its picture was
+    /// asked for and not yet taken.
+    fn take_loading_screenshot(&mut self, frame: &Frame) {
+        let (Some(path), Some(view)) = (self.setup.loading_screenshot.take(), self.view.as_mut())
+        else {
+            return;
+        };
+        if let Err(error) = capture(view.renderer.as_mut(), frame, &path) {
+            eprintln!("placewright-player: {error}");
+        }
+    }
+
+    /// Closes a game's connection and waits until its seat is given up.
+    fn leave(&mut self, game: Game) {
+        let Game {
+            client,
+            server,
+            user,
+            ..
+        } = game;
+        drop(client);
+        self.left = self
+            .left
+            .clone()
+            .and(leave(&mut *self.coordinator, roles::GAME, server, user));
+    }
+
+    /// The game being played or shown behind a fault, if there is one.
+    fn game_mut(&mut self) -> Option<&mut Game> {
+        match &mut self.phase {
+            Phase::Playing(game) => Some(game.as_mut()),
+            Phase::Failed {
+                game: Some(game), ..
+            } => Some(game.as_mut()),
+            _ => None,
+        }
+    }
+
+    /// The game being played, once the world is shown: the one input goes to.
+    fn shown_game(&mut self) -> Option<&mut Game> {
+        match &mut self.phase {
+            Phase::Playing(game) if game.shown => Some(game.as_mut()),
+            _ => None,
+        }
+    }
+}
+
+/// Draws `frame` off screen, with the overlay, and writes it to `path`.
+fn capture(renderer: &mut dyn Renderer, frame: &Frame, path: &str) -> Result<(), String> {
+    renderer
+        .capture(frame)
+        .map_err(|error| error.to_string())
+        .and_then(|picture| save_png(path, &picture))
+        .map_err(|error| format!("cannot save `{path}`: {error}"))
+}
+
+impl Game {
+    /// Runs the client's frame and the steps that are due, and says what to draw.
+    fn step(&mut self, view: &mut View, focused: bool) -> Result<Frame, String> {
         let now = self.started.elapsed().as_secs_f64();
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
-        let (mut shots, mut close) = self.replay_due();
         // The simulation steps that are due, then input and the render step, then the
         // picture. The picture must show the tree as the render step saw it, or the
         // camera a script places there trails a moving character by a frame's steps.
@@ -338,25 +776,10 @@ impl Player {
         // Before any of it what the server sent is taken; after the steps it is told
         // where the client's simulation put the character.
         let steps = self.pace.steps_due(now);
-        if let Err(error) = self.client.frame(steps, passed) {
-            self.failure = Some(error);
-            event_loop.exit();
-            return;
-        }
+        self.client.frame(steps, passed)?;
         self.camera.advance(passed as f32);
-        let pointer = self.apply_pointer_mode();
-
-        let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
-        let Some(view) = self.view.as_mut() else {
-            return;
-        };
-        let frame = Frame {
-            clear: BACKGROUND,
-            camera,
-            lighting: placewright_scene::lighting(&self.client.runtime.model().borrow()),
-            blocks: placewright_scene::blocks(&self.client.runtime.model().borrow()),
-            pointer,
-        };
+        let pointer = self.apply_pointer_mode(view, focused);
+        let frame = self.picture(pointer);
         // An image asked for now is drawn once it has come; until then its surface is
         // not drawn.
         self.images.want(&frame.blocks, &frame.lighting);
@@ -364,30 +787,20 @@ impl Player {
             eprintln!("placewright-player: {warning}");
         }
         self.images.deliver(view.renderer.as_mut());
-        view.renderer.render(&frame);
-        if let Some(left) = self.frames_left.as_mut() {
-            *left = left.saturating_sub(1);
-            close |= *left == 0;
+        Ok(frame)
+    }
+
+    /// What the client's tree looks like now.
+    fn picture(&self, pointer: Option<Pointer>) -> Frame {
+        let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
+        let model = self.client.runtime.model().borrow();
+        Frame {
+            clear: BACKGROUND,
+            camera,
+            lighting: placewright_scene::lighting(&model),
+            blocks: placewright_scene::blocks(&model),
+            pointer,
         }
-        if close {
-            shots.extend(self.screenshot.clone());
-        }
-        for path in &shots {
-            let saved = view
-                .renderer
-                .capture(&frame)
-                .map_err(|error| error.to_string())
-                .and_then(|picture| save_png(path, &picture));
-            if let Err(error) = saved {
-                self.failure = Some(format!("cannot save `{path}`: {error}"));
-                close = true;
-            }
-        }
-        if close {
-            event_loop.exit();
-            return;
-        }
-        view.window.request_redraw();
     }
 
     /// Delivers the recorded input that is due. Returns the pictures to write of
@@ -416,9 +829,7 @@ impl Player {
         }
         (shots, close)
     }
-}
 
-impl Player {
     /// The place's camera, which the camera scripts move. With `--fly` it is used
     /// only once a script has taken it over by making it `Scriptable`; until then
     /// the picture comes from the free camera.
@@ -445,13 +856,12 @@ impl Player {
     /// and drawn in the picture instead, where it stays exactly still and moves with
     /// the camera's own frame; the real one is put back under it every frame, and what
     /// the mouse did in between still arrives as movement of the device.
-    fn apply_pointer_mode(&mut self) -> Option<Pointer> {
+    fn apply_pointer_mode(&mut self, view: &View, focused: bool) -> Option<Pointer> {
         let wanted = (
             self.client.runtime.mouse_behavior(),
             self.client.runtime.mouse_icon_enabled(),
             self.client.runtime.mouse_icon(),
         );
-        let view = self.view.as_ref()?;
         if wanted != self.pointer_mode {
             let size = view.window.inner_size();
             self.held_at = match wanted.0 {
@@ -489,7 +899,7 @@ impl Player {
         }
         let at = self.held_at?;
         self.pointer = at;
-        if self.focused {
+        if focused {
             let _ = view
                 .window
                 .set_cursor_position(PhysicalPosition::new(f64::from(at[0]), f64::from(at[1])));
@@ -504,6 +914,71 @@ impl Player {
 
     fn locked(&self) -> bool {
         self.pointer_mode.0 != MouseBehavior::Default
+    }
+
+    /// Takes in what the window says, as input for the game.
+    fn window_event(&mut self, event: &WindowEvent) {
+        match event {
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(key) = event.physical_key {
+                    if let Some(control) = control_of(key) {
+                        self.camera.hold(control, event.state.is_pressed());
+                    }
+                    if let Some(key) = input::key(key) {
+                        self.client.runtime.push_input(if event.state.is_pressed() {
+                            InputEvent::KeyDown(key)
+                        } else {
+                            InputEvent::KeyUp(key)
+                        });
+                    }
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = *state == ElementState::Pressed;
+                if *button == MouseButton::Right {
+                    self.camera.hold(Control::Look, pressed);
+                }
+                if let Some(button) = input::button(*button) {
+                    self.client.runtime.push_input(if pressed {
+                        InputEvent::MouseButtonDown(button)
+                    } else {
+                        InputEvent::MouseButtonUp(button)
+                    });
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // While the pointer is held it stays where it is held, and movement
+                // comes from the device instead.
+                if !self.locked() {
+                    let position = [position.x as f32, position.y as f32];
+                    let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
+                    self.pointer = position;
+                    self.client
+                        .runtime
+                        .push_input(InputEvent::MouseMove { position, delta });
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(_, lines) => *lines,
+                    MouseScrollDelta::PixelDelta(pixels) => pixels.y as f32 / 120.0,
+                };
+                self.client
+                    .runtime
+                    .push_input(InputEvent::MouseWheel(notches));
+            }
+            WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.camera.release_all();
+                }
+                self.client.runtime.push_input(if *focused {
+                    InputEvent::FocusGained
+                } else {
+                    InputEvent::FocusLost
+                });
+            }
+            _ => {}
+        }
     }
 }
 
@@ -538,16 +1013,16 @@ fn control_of(key: KeyCode) -> Option<Control> {
     })
 }
 
-impl ApplicationHandler for Player {
+impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.view.is_some() {
             return;
         }
         let attributes = Window::default_attributes()
-            .with_title(self.title.clone())
-            .with_window_icon(self.icon.clone())
+            .with_title(self.setup.title.clone())
+            .with_window_icon(self.setup.icon.clone())
             .with_inner_size(LogicalSize::new(1280.0, 720.0))
-            .with_visible(!self.hidden);
+            .with_visible(!self.setup.hidden);
         let made = event_loop
             .create_window(attributes)
             .map_err(|error| format!("cannot open a window: {error}"))
@@ -557,8 +1032,6 @@ impl ApplicationHandler for Player {
                 let mut renderer =
                     pollster::block_on(WgpuRenderer::new(window.clone(), size.width, size.height))
                         .map_err(|error| error.to_string())?;
-                // The images that came while the player started.
-                self.images.deliver(&mut renderer);
                 let cursors = placewright_scene::cursors::all()
                     .into_iter()
                     .filter_map(|(name, image, hot)| {
@@ -579,18 +1052,16 @@ impl ApplicationHandler for Player {
                         })
                     })
                     .collect();
+                let ui = Ui::new(window.scale_factor() as f32);
                 Ok(View {
                     renderer: Box::new(renderer),
                     window,
                     cursors,
+                    ui,
                 })
             });
         match made {
             Ok(view) => {
-                let size = view.window.inner_size();
-                self.client
-                    .runtime
-                    .set_viewport_size([size.width as f32, size.height as f32]);
                 eprintln!(
                     "placewright-player: drawing with {}",
                     view.renderer.description()
@@ -599,104 +1070,89 @@ impl ApplicationHandler for Player {
                 self.view = Some(view);
             }
             Err(error) => {
-                self.failure = Some(error);
+                // No window to show it in: the message box shows it instead.
+                self.failure = Some((error, false));
                 event_loop.exit();
             }
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+        if let Some(view) = self.view.as_mut() {
+            view.ui.window_event(&event);
+        }
+        match &event {
+            WindowEvent::CloseRequested => {
+                // Closing the window at a fault is the same as **Close**; at any other
+                // time it ends the game, or the join, which is dropped.
+                if let Phase::Failed { words, .. } = &self.phase {
+                    let words = words.clone();
+                    self.end_failed(words, true, event_loop);
+                } else {
+                    event_loop.exit();
+                }
+                return;
+            }
             WindowEvent::Resized(size) => {
                 if let Some(view) = self.view.as_mut() {
                     view.renderer.resize(size.width, size.height);
                     view.window.request_redraw();
                 }
                 if size.width > 0 && size.height > 0 {
-                    self.client
-                        .runtime
-                        .set_viewport_size([size.width as f32, size.height as f32]);
-                }
-            }
-            WindowEvent::RedrawRequested => self.frame(event_loop),
-            WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(key) = event.physical_key {
-                    if let Some(control) = control_of(key) {
-                        self.camera.hold(control, event.state.is_pressed());
-                    }
-                    if let Some(key) = input::key(key) {
-                        self.client.runtime.push_input(if event.state.is_pressed() {
-                            InputEvent::KeyDown(key)
-                        } else {
-                            InputEvent::KeyUp(key)
-                        });
+                    if let Some(game) = self.game_mut() {
+                        game.client
+                            .runtime
+                            .set_viewport_size([size.width as f32, size.height as f32]);
                     }
                 }
+                return;
             }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let pressed = state == ElementState::Pressed;
-                if button == MouseButton::Right {
-                    self.camera.hold(Control::Look, pressed);
-                }
-                if let Some(button) = input::button(button) {
-                    self.client.runtime.push_input(if pressed {
-                        InputEvent::MouseButtonDown(button)
-                    } else {
-                        InputEvent::MouseButtonUp(button)
-                    });
-                }
+            WindowEvent::RedrawRequested => {
+                self.frame(event_loop);
+                return;
             }
-            WindowEvent::CursorMoved { position, .. } => {
-                // While the pointer is held it stays where it is held, and movement
-                // comes from the device instead.
-                if !self.locked() {
-                    let position = [position.x as f32, position.y as f32];
-                    let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
-                    self.pointer = position;
-                    self.client
-                        .runtime
-                        .push_input(InputEvent::MouseMove { position, delta });
-                }
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let notches = match delta {
-                    MouseScrollDelta::LineDelta(_, lines) => lines,
-                    MouseScrollDelta::PixelDelta(pixels) => pixels.y as f32 / 120.0,
+            WindowEvent::Focused(focused) => self.focused = *focused,
+            WindowEvent::KeyboardInput { event: key, .. }
+                if key.state.is_pressed() && matches!(self.phase, Phase::Failed { .. }) =>
+            {
+                // Enter tries again and Escape closes, as the buttons do.
+                let choice = match key.physical_key {
+                    PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => Choice::Retry,
+                    PhysicalKey::Code(KeyCode::Escape) => Choice::Close,
+                    _ => return,
                 };
-                self.client
-                    .runtime
-                    .push_input(InputEvent::MouseWheel(notches));
-            }
-            WindowEvent::Focused(focused) => {
-                self.focused = focused;
-                if !focused {
-                    self.camera.release_all();
+                if let Phase::Failed { words, fault, game } =
+                    std::mem::replace(&mut self.phase, Phase::Opening)
+                {
+                    self.phase = self.chosen(Some(choice), words, fault, game, event_loop);
                 }
-                self.client.runtime.push_input(if focused {
-                    InputEvent::FocusGained
-                } else {
-                    InputEvent::FocusLost
-                });
+                return;
             }
             _ => {}
+        }
+        if let Some(game) = self.shown_game() {
+            game.window_event(&event);
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // A window that is not shown is never asked to redraw, so its frames are
         // driven from here instead.
-        if self.hidden && self.view.is_some() {
+        if self.setup.hidden && self.view.is_some() {
             self.frame(event_loop);
         }
     }
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        let Some(game) = self.shown_game() else {
+            return;
+        };
         if let DeviceEvent::MouseMotion { delta: (x, y) } = event {
-            self.camera.mouse_moved(x as f32, y as f32);
-            if self.locked() {
-                self.client.runtime.push_input(InputEvent::MouseMove {
-                    position: self.pointer,
+            game.camera.mouse_moved(x as f32, y as f32);
+            if game.locked() {
+                let position = game.pointer;
+                game.client.runtime.push_input(InputEvent::MouseMove {
+                    position,
                     delta: [x as f32, y as f32],
                 });
             }
@@ -737,13 +1193,34 @@ fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String> {
     Ok(clips)
 }
 
-fn run(options: &Options) -> Result<(), String> {
+/// Why a run failed: words for the player, and whether the window has shown them.
+struct Failure {
+    words: String,
+    shown: bool,
+}
+
+impl From<String> for Failure {
+    fn from(words: String) -> Failure {
+        Failure {
+            words,
+            shown: false,
+        }
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(words: &str) -> Failure {
+        Failure::from(words.to_owned())
+    }
+}
+
+fn run(options: &Options) -> Result<(), Failure> {
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
     for path in &options.scripts {
         let source = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read `{path}`: {error}"))?;
-        sources.push((path, source));
+        sources.push((path.clone(), source));
     }
     // A game with no place file and no coordinator to join is the one in this
     // program's pack; one joining may still find its client pack there.
@@ -770,7 +1247,7 @@ fn run(options: &Options) -> Result<(), String> {
         None => pack::find(options.pack.as_deref(), &program),
     };
     if options.place.is_none() && options.join.is_none() && found.is_none() {
-        return Err(pack::missing(&program));
+        return Err(pack::missing(&program).into());
     }
     // A game's pack gives the build it says and compares, so that a copy of another
     // build of the same game is refused.
@@ -802,9 +1279,9 @@ fn run(options: &Options) -> Result<(), String> {
                 .map_err(|error| format!("cannot read `{path}`: {error}"))?;
             let replay = Replay::parse(&text).map_err(|error| format!("`{path}`, {error}"))?;
             if options.screenshot.is_some() && options.frames.is_none() && !replay.closes() {
-                return Err(format!(
-                    "`--screenshot` needs `--frames`, or a `close` in `{path}`"
-                ));
+                return Err(
+                    format!("`--screenshot` needs `--frames`, or a `close` in `{path}`").into(),
+                );
             }
             Some(replay)
         }
@@ -840,7 +1317,7 @@ fn run(options: &Options) -> Result<(), String> {
         .clone()
         .unwrap_or_else(|| "PlaceWright".to_owned());
     let mut hosting = None;
-    let mut roles = match &options.join {
+    let roles = match &options.join {
         None => {
             let (place, save) = match (&options.place, &found) {
                 (Some(place), _) => (roles::PlaceFrom::File(place.clone()), save_folder(place)),
@@ -855,7 +1332,7 @@ fn run(options: &Options) -> Result<(), String> {
                         pack::save_folder(saves, &name, &program),
                     )
                 }
-                (None, None) => return Err(pack::missing(&program)),
+                (None, None) => return Err(pack::missing(&program).into()),
             };
             let save = match &options.save {
                 Some(folder) => PathBuf::from(folder),
@@ -912,44 +1389,10 @@ fn run(options: &Options) -> Result<(), String> {
             }
         }
     };
-    roles.coordinator.ask_join(roles::GAME, roles::PLACE);
-    let asked = Instant::now();
-    // An error here is words for the player.
-    let (answer, user) = loop {
-        if let Some(answer) = roles.coordinator.poll_join() {
-            break answer?;
-        }
-        if asked.elapsed() > client::limits::JOIN_ANSWER_LIMIT {
-            return Err(client::limits::NO_ANSWER.to_owned());
-        }
-        std::thread::sleep(JOIN_TURN);
-    };
-    let connection = roles
-        .connector
-        .connect(&answer.address.0)
-        .map_err(|error| format!("cannot connect to the game server: {error}"))?;
-
-    // The window is a client: its tree starts empty and is filled by the server.
-    let failed = Rc::new(Cell::new(false));
+    // The game's content that the window and every join need: its icon, and the
+    // default clips before any script asks for one. Images come while the loading
+    // screen is shown.
     let started = Instant::now();
-    let mut client = {
-        let failed = Rc::clone(&failed);
-        Client::new(
-            connection,
-            roles::output(move || failed.set(true)),
-            move || started.elapsed().as_secs_f64(),
-        )?
-    };
-    client.join(&answer.ticket)?;
-    // The server answers with the place and then with which player is the client's,
-    // or closes the connection if it refuses the ticket; the client gives up after
-    // its let-in limit.
-    while client.local_player().is_none() {
-        client.receive()?;
-        std::thread::sleep(JOIN_TURN);
-    }
-    // The game's content: the default clips before any script asks for one, and the
-    // images the first picture names before it is drawn.
     let mut loader = pack::open(found.as_ref())?;
     let pack_clips = pack::clips(&mut loader, started)?;
     let icon = match &found {
@@ -958,78 +1401,60 @@ fn run(options: &Options) -> Result<(), String> {
         }),
         None => None,
     };
-    let mut images = ImageFeed::new(loader);
-    pack::first_images(&mut images, &client.runtime.model().borrow(), started);
-
-    // The player's own scripts run here. The free camera takes the place of the
-    // default control and camera scripts.
-    client.start_scripts(Wanted {
-        control: !options.fly,
-        camera: !options.fly,
-        animate: true,
-    })?;
-    let runtime = &client.runtime;
-    for (id, clip) in pack_clips.into_iter().chain(clips) {
-        runtime.add_animation(&id, clip);
-    }
-    for (path, source) in &sources {
-        if runtime.run_source(path, source) == Outcome::Failed {
-            failed.set(true);
-        }
-    }
-
-    // The client's own camera starts with nothing to look at, so the free one starts
-    // above the middle of the place.
-    let camera = FlyCamera::looking_at(START.0, START.1);
+    drop(loader);
 
     let event_loop = EventLoop::new().map_err(|error| format!("cannot start: {error}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut player = Player {
-        client,
-        images,
-        started,
-        pace: Pace::default(),
-        camera,
-        fly: options.fly,
-        hidden: options.hidden,
-        replay,
-        last_frame: None,
-        pointer: [0.0, 0.0],
-        // Not what a runtime starts with, so the first frame sets the pointer up.
-        pointer_mode: (MouseBehavior::Default, false, String::new()),
-        held_at: None,
-        pointer_image: None,
-        focused: false,
+    let mut app = App {
+        setup: Setup {
+            name: game_name.unwrap_or_else(|| "PlaceWright".to_owned()),
+            title,
+            icon,
+            found,
+            clips: pack_clips.into_iter().chain(clips).collect(),
+            sources,
+            fly: options.fly,
+            hidden: options.hidden,
+            replay,
+            screenshot: options.screenshot.clone(),
+            loading_screenshot: options.loading_screenshot.clone(),
+        },
+        coordinator: roles.coordinator,
+        connector: roles.connector,
+        failed: Rc::new(Cell::new(false)),
         view: None,
+        phase: Phase::Opening,
+        opened: Instant::now(),
+        client_started: Instant::now(),
+        focused: false,
         frames_left: options.frames,
-        screenshot: options.screenshot.clone(),
         failure: None,
-        title,
-        icon,
+        left: Ok(()),
     };
     let ran = event_loop
-        .run_app(&mut player)
+        .run_app(&mut app)
         .map_err(|error| format!("the window failed: {error}"));
-    // Closing the window closes the client's connection.
-    let Player {
-        client, failure, ..
-    } = player;
-    drop(client);
-    let left = leave(
-        &mut *roles.coordinator,
-        roles::GAME,
-        answer.server,
-        user.user,
-    );
+    // Closing the window closes the client's connection, and the run waits until the
+    // coordinator is done with the seat.
+    if let Phase::Playing(game)
+    | Phase::Failed {
+        game: Some(game), ..
+    } = std::mem::replace(&mut app.phase, Phase::Opening)
+    {
+        app.leave(*game);
+    }
     // Then the friends' game stops, and each friend still in it is told why.
     drop(hosting);
     ran?;
-    match failure.or(left.err()) {
-        Some(error) => Err(error),
-        None if failed.get() || server_failed.load(Ordering::Relaxed) => {
-            Err("a script raised an error, or the game server failed".to_owned())
-        }
-        None => Ok(()),
+    match app.failure {
+        Some((words, shown)) => Err(Failure { words, shown }),
+        None => match app.left {
+            Err(error) => Err(error.into()),
+            Ok(()) if app.failed.get() || server_failed.load(Ordering::Relaxed) => {
+                Err("a script raised an error, or the game server failed".into())
+            }
+            Ok(()) => Ok(()),
+        },
     }
 }
 
@@ -1097,12 +1522,14 @@ fn main() -> ExitCode {
     };
     match run(&options) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("placewright-player: {error}");
+        Err(Failure { words, shown }) => {
+            if !shown {
+                eprintln!("placewright-player: {words}");
+            }
             // A game started with no arguments was opened by a player, who may see no
-            // console: the words are shown in a box as well.
-            if args.is_empty() {
-                notice::show(&error);
+            // console: words the window could not show are shown in a box.
+            if args.is_empty() && !shown {
+                notice::show(&words);
             }
             ExitCode::FAILURE
         }

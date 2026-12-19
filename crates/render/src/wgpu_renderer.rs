@@ -8,10 +8,11 @@ use wgpu::util::DeviceExt;
 use crate::light::{self, Lit};
 use crate::math;
 use crate::mesh::meshes;
+use crate::overlay::OverlayPainter;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
 use crate::shadow::{self, CASCADES};
 use crate::sky::{self, Small};
-use crate::{Frame, Image, Pointer, Presented, RenderError, Renderer, Sky};
+use crate::{Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How many samples each pixel of the picture has, to smooth the edges of blocks.
@@ -238,6 +239,8 @@ pub struct WgpuRenderer {
     pointer: wgpu::RenderPipeline,
     pointer_place: wgpu::Buffer,
     pointer_group: wgpu::BindGroup,
+    /// Draws the overlay over the finished picture.
+    overlay: OverlayPainter,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     /// One layer of the shadow maps, and what tells the shadow pass where it lies.
@@ -665,6 +668,8 @@ impl WgpuRenderer {
         let instance_room = 256;
         let instances = instance_buffer(&device, instance_room);
 
+        let overlay = OverlayPainter::new(&device, config.format);
+
         Ok(Self {
             surface,
             device,
@@ -679,6 +684,7 @@ impl WgpuRenderer {
             pointer,
             pointer_place,
             pointer_group,
+            overlay,
             shadow,
             globals,
             globals_group,
@@ -887,6 +893,14 @@ impl WgpuRenderer {
                 pass.draw(0..4, 0..1);
             }
         }
+        self.overlay.draw(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            target,
+            [self.config.width, self.config.height],
+            encodes,
+        );
         self.queue.submit([encoder.finish()]);
     }
 }
@@ -1081,6 +1095,15 @@ fn globals(
 }
 
 impl Renderer for WgpuRenderer {
+    fn set_overlay_image(&mut self, id: u64, at: Option<[u32; 2]>, image: &Image) {
+        self.overlay
+            .set_image(&self.device, &self.queue, id, at, image);
+    }
+
+    fn set_overlay(&mut self, overlay: Overlay) {
+        self.overlay.set(overlay);
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
@@ -1374,6 +1397,7 @@ mod tests {
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
         check("pointer", POINTER_SOURCE);
+        check("overlay", crate::overlay::SOURCE);
     }
 
     #[test]
