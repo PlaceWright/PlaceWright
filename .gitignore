@@ -1,6 +1,6 @@
 # Working place files, as Studio saves them and as they are edited while playing. The
 # places tests read are the XML fixtures in fixtures/places.
-places/
+/places/
 
 # Build output.
 target/
