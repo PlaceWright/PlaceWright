@@ -59,7 +59,7 @@ pub trait Output {
 
 ## Clips in a pack
 
-A `sound` asset is a WAV file: PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats, in any number of channels, at any rate. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about half a second. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
+A `sound` asset is a WAV file: PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats, in any number of channels, at any rate. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about a third of a second, made with a sound-effect model and trimmed. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
 
 ## The death sound
 
