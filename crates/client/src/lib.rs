@@ -68,14 +68,14 @@ pub struct Client {
     /// When the join was sent, by `clock`, until the server has said which player is
     /// the client's.
     join_sent: Option<f64>,
-    /// How far the death of the client's own character has taken hold, from 0 to 1.
-    dying: f32,
+    /// The seconds since the client's own character died, while it is dead.
+    dead_for: Option<f64>,
 }
 
-/// How many seconds the death of the client's own character takes to take hold, and
-/// to let go once a new character stands.
-const DYING_SECONDS: f64 = 0.3;
-const REVIVING_SECONDS: f64 = 0.6;
+/// How many seconds the flash at the death of the client's own character takes to
+/// come, and then to go.
+const FLASH_IN_SECONDS: f64 = 0.1;
+const FLASH_OUT_SECONDS: f64 = 0.5;
 
 /// The number of a priority on the wire: its place among them, lowest first.
 fn priority_number(priority: Priority) -> u8 {
@@ -191,7 +191,7 @@ impl Client {
             followers: Follower::new(),
             clock,
             join_sent: None,
-            dying: 0.0,
+            dead_for: None,
         })
     }
 
@@ -242,20 +242,24 @@ impl Client {
         }
         talked.and_then(|()| self.send())?;
         self.runtime.render_step(passed);
-        let change = if self.is_dead() {
-            passed / DYING_SECONDS
-        } else {
-            -passed / REVIVING_SECONDS
+        self.dead_for = match (self.is_dead(), self.dead_for) {
+            (true, Some(seconds)) => Some(seconds + passed),
+            (true, None) => Some(0.0),
+            (false, _) => None,
         };
-        self.dying = (self.dying + change as f32).clamp(0.0, 1.0);
         Ok(())
     }
 
-    /// How far the death of the client's own character has taken hold, from 0, alive,
-    /// to 1: it rises while the character's `Humanoid` is dead and falls away once a
-    /// new character stands. The host lays its red over the picture by it.
+    /// The flash at the death of the client's own character, from 0, none, to 1: it
+    /// comes as the character's `Humanoid` dies and is gone again a moment later. The
+    /// host lays its red over the picture by it.
     pub fn dying(&self) -> f32 {
-        self.dying
+        let Some(seconds) = self.dead_for else {
+            return 0.0;
+        };
+        let coming = seconds / FLASH_IN_SECONDS;
+        let going = 1.0 - (seconds - FLASH_IN_SECONDS) / FLASH_OUT_SECONDS;
+        coming.min(going).clamp(0.0, 1.0) as f32
     }
 
     /// Whether the client's own player has a character whose `Humanoid` is dead.
