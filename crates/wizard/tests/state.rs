@@ -222,6 +222,8 @@ fn a_bad_project_file_is_refused_with_the_packagers_message() {
     std::fs::write(&path, "[game]\nname = \"\"\n").unwrap();
     let expected = project::read(&path).unwrap_err().to_string();
     let mut wizard = Wizard::new();
-    assert_eq!(wizard.open(&path).unwrap_err(), expected);
+    // The folder's path may be spelt with either slash, as the build folder was named.
+    let slashes = |text: String| text.replace('\\', "/");
+    assert_eq!(slashes(wizard.open(&path).unwrap_err()), slashes(expected));
     assert_eq!(wizard.step(), Step::Start);
 }

@@ -59,6 +59,8 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         let (mut model, report) = crate::load_place(place)?;
         crate::note_skipped(&report);
         content::add_place_view(&mut builder, PLACE, &mut model).map_err(CliError::failed)?;
+        // Its view is the start place's, as the packager makes it.
+        builder.alias(content::START_VIEW, &content::place_view_id(PLACE));
     }
     let pack = builder
         .build(BUILD_ID, sides)

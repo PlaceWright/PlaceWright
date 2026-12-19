@@ -110,6 +110,5 @@ A test cuts both from a baked place and checks the server pack holds no `image` 
 
 - **Slices 5 and 6, the outputs:** the folder with the runtime renamed and the pack beside it and its zip; the attached exe; the client, the server executables with their config file, and the browser's files; stamping the build id (until then the packs carry `BUILD_ID`); making the game key at the first build of a hosted output.
 - **The server executable reading a pack's place:** its `place` command still takes a place file; the windowed player plays a pack's start place. Player limits are in the project file alone; the pack does not carry them yet.
-- **The browser** reads `placewright://places/0/view`; it is to read `placewright://places/start/view`.
 - **Assets that are not defaults:** downloading with the developer's credentials, converting to engine formats, sounds, and the extras list.
 - **Slice 8**, the clean machine run.

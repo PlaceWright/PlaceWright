@@ -28,7 +28,8 @@ commands:
                        input) or a limit is reached
   run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]]
         [--certificate <file.pem> --private-key <file.pem>] [--game-id N]
-        [--place-id N] [--max-players N] [--keep-empty-servers]
+        [--place-id N] [--max-players N] [--keep-empty-servers] [--ready-server]
+        [--allow-origin <origin>]...
         [--server-bind <ip>] [--server-ports <first>-<last>]
         [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...
         [--web-root <folder>]
@@ -75,6 +76,13 @@ run:
                        the ids of the game and of the place (default 0, 0)
   --max-players N      the most players one server takes (default 50)
   --keep-empty-servers keep a server running when its last player leaves
+  --ready-server       start a game server for the place at startup, and keep the
+                       last one running when it empties, so a player waits for
+                       none to start
+  --allow-origin <origin>
+                       let pages served from this origin, such as
+                       https://games.example.com, use the API (repeatable; none
+                       by default)
   --server-bind <ip>   the address game servers listen on (default 127.0.0.1)
   --server-ports <first>-<last>
                        the UDP ports game servers listen on, one each, lowest

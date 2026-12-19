@@ -6,9 +6,10 @@
 <link rel="icon" href="data:,">
 </head>
 <body>
-<!-- The browser client's own page, told to join through the coordinator that served it.
-     It takes its images from the pack beside it, its default. -->
-<iframe id="game" src="index.html?join" width="960" height="540"></iframe>
+<!-- The browser client's own page, told to join through the coordinator that served it,
+     or the one this page's own `?join=<url>` names. It takes its images from the pack
+     beside it, its default. -->
+<iframe id="game" width="960" height="540"></iframe>
 <script type="module">
   // Watches the page's `window.placewright` until the client has joined, has every
   // image its picture names and has had time to show its character, then reads the
@@ -18,6 +19,8 @@
   const say = (text) => console.log(`CHECK ${text}`);
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const frame = document.getElementById("game");
+  const join = new URLSearchParams(location.search).get("join");
+  frame.src = join ? `index.html?join=${encodeURIComponent(join)}` : "index.html?join";
   const result = { ok: false };
   const waitFor = async (what, done, ms) => {
     const began = performance.now();

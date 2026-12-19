@@ -65,13 +65,8 @@ const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 /// middle and looking at it.
 const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
 
-/// How long the player waits for the coordinator to answer its join: one elsewhere
-/// may start a server for it first.
-const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
-
-/// How many times the client asks for the server's answer to its join, and how long
-/// it waits between two.
-const JOIN_TURNS: u32 = 600;
+/// How long the client waits between two looks for the coordinator's or the server's
+/// answer to its join; how long it looks is `placewright_client::limits`.
 const JOIN_TURN: std::time::Duration = std::time::Duration::from_millis(5);
 
 /// How many times the run asks the coordinator, once the client has gone, whether it
@@ -883,8 +878,8 @@ fn run(options: &Options) -> Result<(), String> {
         if let Some(answer) = roles.coordinator.poll_join() {
             break answer?;
         }
-        if asked.elapsed() > ANSWER_WAIT {
-            return Err("the coordinator did not answer the join".to_owned());
+        if asked.elapsed() > client::limits::JOIN_ANSWER_LIMIT {
+            return Err(client::limits::NO_ANSWER.to_owned());
         }
         std::thread::sleep(JOIN_TURN);
     };
@@ -906,16 +901,11 @@ fn run(options: &Options) -> Result<(), String> {
     };
     client.join(&answer.ticket)?;
     // The server answers with the place and then with which player is the client's,
-    // or closes the connection if it refuses the ticket.
-    for _ in 0..JOIN_TURNS {
+    // or closes the connection if it refuses the ticket; the client gives up after
+    // its let-in limit.
+    while client.local_player().is_none() {
         client.receive()?;
-        if client.local_player().is_some() {
-            break;
-        }
         std::thread::sleep(JOIN_TURN);
-    }
-    if client.local_player().is_none() {
-        return Err("the game server did not let the player in".to_owned());
     }
     // The game's content: the default clips before any script asks for one, and the
     // images the first picture names before it is drawn.

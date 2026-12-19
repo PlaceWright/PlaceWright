@@ -30,7 +30,7 @@ wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
 # The guest key's seed, from the browser's `crypto.getRandomValues`.
 getrandom = { workspace = true, features = ["wasm_js"] }
-web-sys = { workspace = true, features = ["console", "Headers", "HtmlCanvasElement", "Performance", "Request", "RequestInit", "Response", "Storage", "Window"] }
+web-sys = { workspace = true, features = ["console", "Headers", "HtmlCanvasElement", "Location", "Performance", "Request", "RequestInit", "Response", "Storage", "Window"] }
 
 [lints]
 workspace = true

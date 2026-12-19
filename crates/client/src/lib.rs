@@ -31,6 +31,9 @@ use placewright_transport::{Channel, Connection, ConnectionState, MessageConnect
 
 use placewright_simulation as simulation;
 use placewright_simulation::pace::Pace;
+use placewright_transport::close as transport_close;
+
+pub mod limits;
 
 pub struct Client {
     pub runtime: Runtime,
@@ -60,6 +63,11 @@ pub struct Client {
     /// The other players' characters: the signals of their `Humanoid`s fire here from
     /// what the server says.
     followers: Follower,
+    /// The machine's clock, in seconds.
+    clock: Rc<dyn Fn() -> f64>,
+    /// When the join was sent, by `clock`, until the server has said which player is
+    /// the client's.
+    join_sent: Option<f64>,
 }
 
 /// The number of a priority on the wire: its place among them, lowest first.
@@ -145,7 +153,11 @@ impl Client {
         own_camera(&mut runtime.model().borrow_mut()).map_err(|error| error.to_string())?;
         let mut mirror = Mirror::new();
         mirror.set_other_coder(placewright_classdata::wire::decode_other);
-        runtime.set_clock(clock);
+        let clock: Rc<dyn Fn() -> f64> = Rc::new(clock);
+        {
+            let clock = Rc::clone(&clock);
+            runtime.set_clock(move || clock());
+        }
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
@@ -170,6 +182,8 @@ impl Client {
             told_tracks: None,
             remotes: HashMap::new(),
             followers: Follower::new(),
+            clock,
+            join_sent: None,
         })
     }
 
@@ -187,9 +201,15 @@ impl Client {
             build_id: build_id.to_owned(),
             ticket: ticket.0.clone(),
         };
+        self.join_sent = Some((self.clock)());
         self.connection
             .send_message(Channel::Reliable, &message)
             .map_err(|error| format!("cannot join the game server: {error}"))
+    }
+
+    /// Whether the connection to the game server is open.
+    pub fn connected(&self) -> bool {
+        matches!(self.connection.state(), ConnectionState::Open)
     }
 
     /// The client's own `Player`, once the server has said which it is.
@@ -303,6 +323,9 @@ impl Client {
         if applied {
             self.runtime.deliver();
         }
+        if self.player.is_some() {
+            self.join_sent = None;
+        }
         match self.connection.state() {
             // Its reason says it all, in the same words the coordinator uses.
             ConnectionState::Closed(info)
@@ -310,18 +333,38 @@ impl Client {
             {
                 Err(info.reason.clone())
             }
-            ConnectionState::Closed(info) if info.code == 0 => {
-                Err("the game server closed the connection".to_owned())
+            ConnectionState::Closed(info)
+                if self.player.is_none()
+                    && matches!(
+                        info.code,
+                        transport_close::UNREACHABLE
+                            | transport_close::HANDSHAKE_FAILED
+                            | transport_close::TIMED_OUT
+                    ) =>
+            {
+                Err(limits::cannot_connect(&info.reason))
             }
+            ConnectionState::Closed(info) if self.player.is_none() && info.code == 0 => Err(
+                "The game server closed the connection before letting you in. Try joining again."
+                    .to_owned(),
+            ),
             ConnectionState::Closed(info) if self.player.is_none() => Err(format!(
-                "the game server refused the join: {} (code {})",
+                "the game server refused the join: {} (code {}). Try joining again.",
                 info.reason, info.code
             )),
-            ConnectionState::Closed(info) => Err(format!(
-                "the game server closed the connection: {} (code {})",
+            ConnectionState::Closed(info) if info.code == 0 => {
+                Err(limits::lost("the game server closed the connection"))
+            }
+            ConnectionState::Closed(info) => Err(limits::lost(&format!(
+                "{} (code {})",
                 info.reason, info.code
-            )),
-            _ => Ok(()),
+            ))),
+            _ => match self.join_sent {
+                Some(sent) if (self.clock)() - sent > limits::LET_IN_LIMIT.as_secs_f64() => {
+                    Err(limits::NOT_LET_IN.to_owned())
+                }
+                _ => Ok(()),
+            },
         }
     }
 
@@ -592,4 +635,36 @@ impl Client {
 /// The bytes a message takes as a frame.
 fn encode_len(message: &ToServer) -> usize {
     placewright_transport::encode(message).map_or(usize::MAX, |frame| frame.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use placewright_transport::{Connector, Listener, LoopbackNetwork};
+
+    use super::*;
+
+    #[test]
+    fn a_server_that_never_lets_the_player_in_is_given_up_on() {
+        let network = LoopbackNetwork::new();
+        let mut listener = network.listen("game").unwrap();
+        let connection = network.connector().connect("game").unwrap();
+        // The far end is held open and never speaks.
+        let _far = listener.accept();
+        let now = Rc::new(Cell::new(0.0));
+        let clock = Rc::clone(&now);
+        let mut client = Client::new(
+            connection,
+            |_: OutputLevel, _: &str| {},
+            move || clock.get(),
+        )
+        .unwrap();
+        client.join(&Ticket(b"ticket".to_vec())).unwrap();
+        assert_eq!(client.receive(), Ok(()));
+        now.set(limits::LET_IN_LIMIT.as_secs_f64() - 1.0);
+        assert_eq!(client.receive(), Ok(()));
+        now.set(limits::LET_IN_LIMIT.as_secs_f64() + 1.0);
+        assert_eq!(client.receive(), Err(limits::NOT_LET_IN.to_owned()));
+    }
 }
