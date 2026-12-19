@@ -953,7 +953,7 @@ fn add_sources(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
 }
 
 /// The workspace's manifests, build scripts and `src` folders. `tests`, `benches`,
-/// `examples` and `spikes` are left out.
+/// and `examples` are left out.
 fn workspace_files() -> Vec<(String, String)> {
     let root = root();
     let mut files = Vec::new();

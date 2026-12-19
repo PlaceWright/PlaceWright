@@ -1,6 +1,6 @@
 # Spike results
 
-This is the output of [M2](roadmap.md#m2-spikes-s): what each spike proved, how to repeat it, and what it means for the real code. The spike code is in `spikes/` and is thrown away.
+This is the output of [M2](roadmap.md#m2-spikes-s): what each spike proved, how to repeat it, and what it means for the real code. The spike code was throwaway and is no longer in the repo; `scripts/` and `crates/` hold what grew out of it.
 
 ## Section map
 
@@ -37,7 +37,7 @@ The route is the one in `mlua`'s public `docs/wasm32.md`: Rust targets `wasm32-u
 4. Link the C runtime through Rust flags for the target: the SDK's `lib/wasm32-wasip1` and its `eh` folder as search paths, and static `c++abi`, `unwind`, `wasi-emulated-process-clocks` and `c`.
 5. `cargo build --target wasm32-unknown-unknown`, then run the `wasm-bindgen` tool on the output.
 
-`spikes/luau-web/build.sh` holds the exact lines.
+`scripts/wasm-env.sh` and `scripts/build-web.sh` hold the exact lines.
 
 ### Three rules for the client crate
 
@@ -113,7 +113,7 @@ This also suits a developer's self-hosted server with no domain name: the coordi
 
 ### Which WebTransport crate
 
-The crate is `wtransport`, with its `quinn` feature. The same echo test passes on both crates, for streams and datagrams, native and browser. `spikes/transport-wt/` holds the `wtransport` version.
+The crate is `wtransport`, with its `quinn` feature. The same echo test passes on both crates, for streams and datagrams, native and browser.
 
 | | `wtransport` 0.7.2 | `web-transport-quinn` 0.14.0 |
 |---|---|---|
@@ -159,6 +159,6 @@ Speed is not a concern: under 1 ms for the binary file and 4 ms for the XML file
 
 ## Not yet tested
 
-1. **The window resizing by hand.** The resize code is there and the build ran, but the run was automated and nobody dragged the window. Run `cargo run` in `spikes/triangle` and resize it.
+1. **The window resizing by hand.** The resize code is there and the build ran, but the run was automated and nobody dragged the window. Run `placewright-player` on a place and resize its window.
 2. **Browsers other than Chrome.** Firefox and Safari need checking for WebGPU, WebTransport with certificate hashes, and WebAssembly exceptions. Edge shares Chrome's engine.
 3. **A non-headless browser.** All browser runs were headless Chrome.

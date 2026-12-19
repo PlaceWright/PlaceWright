@@ -3,11 +3,11 @@
 # Luau is C++; for wasm32-unknown-unknown it is compiled with the WASI SDK against the
 # WASI preview 1 C runtime, with WebAssembly exceptions. See .claude/docs/spikes.md.
 #
-# Set WASI_SDK_PATH, or keep the SDK in spikes/tools/. Returns 1 if there is none.
+# Set WASI_SDK_PATH, or keep the SDK in tools/. Returns 1 if there is none.
 
 _root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ -z "${WASI_SDK_PATH:-}" ]]; then
-    for _dir in "$_root"/spikes/tools/wasi-sdk-*; do
+    for _dir in "$_root"/tools/wasi-sdk-*; do
         [[ -d "$_dir" ]] && WASI_SDK_PATH="$_dir"
     done
 fi
