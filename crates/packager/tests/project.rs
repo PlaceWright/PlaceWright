@@ -262,6 +262,49 @@ fn the_icon_and_where_saves_go_are_read_written_and_cleared() {
 }
 
 #[test]
+fn where_players_keep_saves_and_the_version_are_read_written_and_checked() {
+    use placewright_pack::Saves;
+
+    let text = "[game]\nname = \"G\"\nplayer-saves = \"./saves\"   # portable\n\
+                version = \"2.1\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n";
+    let mut project = parse(text).unwrap();
+    assert_eq!(project.player_saves, Some(Saves::Beside("saves".into())));
+    assert_eq!(project.version(), "2.1");
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), text);
+    project.player_saves = Some(Saves::Data("Studio/G".into()));
+    project.version = None;
+    let changed = project.to_toml();
+    assert!(
+        changed.contains("player-saves = \"Studio/G\"   # portable"),
+        "{changed}"
+    );
+    let back = parse(&changed).unwrap();
+    assert_eq!(back.player_saves, Some(Saves::Data("Studio/G".into())));
+    assert_eq!(back.version(), project::DEFAULT_VERSION);
+    project.player_saves = None;
+    assert!(!project.to_toml().contains("player-saves"));
+
+    for wrong in [
+        "", "./", "a//b", "../up", "./a/..", "C:/games", "a\\b", "what?",
+    ] {
+        assert!(project::check_player_saves(wrong).is_err(), "{wrong:?}");
+    }
+    assert_eq!(project::parse_version("1.2.3.4"), Ok([1, 2, 3, 4]),);
+    assert_eq!(project::parse_version("7"), Ok([7, 0, 0, 0]));
+    for wrong in ["", "1.", "1.2.3.4.5", "65536", "v1", "1.-2"] {
+        assert!(project::parse_version(wrong).is_err(), "{wrong:?}");
+    }
+    let file = |line: &str| {
+        format!("[game]\nname = \"G\"\n{line}\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n")
+    };
+    assert!(
+        error(&file("player-saves = \"a:b\"")).contains(":3: game.player-saves must be a folder")
+    );
+    assert!(error(&file("version = \"one\"")).contains(":3: game.version must be one to four"));
+}
+
+#[test]
 fn an_icon_that_is_not_there_is_named() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("project-icon");
     std::fs::create_dir_all(&folder).unwrap();

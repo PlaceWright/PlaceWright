@@ -160,11 +160,10 @@ pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
         )));
     }
     let project = read_project(&path)?;
-    let out = folders
-        .out
-        .unwrap_or_else(|| project.folder().join("build"));
-    let runtimes = Runtimes {
-        folder: folders.runtimes.unwrap_or_else(default_runtimes),
+    let out = folders.out.unwrap_or_else(|| project.out_folder());
+    let runtimes = match folders.runtimes {
+        Some(folder) => Runtimes { folder },
+        None => Runtimes::beside_this_program(),
     };
     runtimes.check(BUILD_ID).map_err(CliError::failed)?;
     let built = placewright_packager::build(&project, BUILD_ID, &mut |progress| {
@@ -173,30 +172,8 @@ pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
     .map_err(CliError::failed)?;
     let written = outputs::write(&project, &built, &runtimes, &out).map_err(CliError::failed)?;
     let mut text = String::new();
-    for place in &built.places {
-        for reference in place.unresolved() {
-            let _ = writeln!(
-                text,
-                "unresolved: {} (used by {}): nothing in the pack stands for it",
-                reference.reference,
-                reference.used_by.join(", ")
-            );
-        }
-    }
-    for (path, what) in &written.made {
-        let _ = writeln!(text, "made {}: {what}", path.display());
-    }
-    for why in &written.skipped {
-        let _ = writeln!(text, "skipped {why}");
+    for line in outputs::report(&built, &written) {
+        let _ = writeln!(text, "{line}");
     }
     crate::print(&text)
-}
-
-/// Where the prebuilt runtimes are when `--runtimes` does not say: `runtimes` beside
-/// this program, as a release of the packager lays them out.
-fn default_runtimes() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|program| program.parent().map(|folder| folder.join("runtimes")))
-        .unwrap_or_else(|| PathBuf::from("runtimes"))
 }

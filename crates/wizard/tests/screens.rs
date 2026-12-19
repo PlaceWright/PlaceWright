@@ -264,6 +264,29 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     saves.focus();
     saves.type_text("saved games");
     harness.run();
+    let version = labelled(&harness, Role::TextInput, "Version");
+    version.focus();
+    version.type_text("1.2");
+    harness.run();
+    // The page is longer than the window: the choice is scrolled to, then clicked.
+    let beside = "Beside the game's exe, in the folder named below, so the game keeps \
+                  everything in its own folder";
+    labelled(&harness, Role::RadioButton, beside).scroll_to_me();
+    harness.run();
+    labelled(&harness, Role::RadioButton, beside).click();
+    harness.run();
+    assert_eq!(
+        harness.state().0.project().player_saves,
+        Some(placewright_packager::project::Saves::Beside("saves".into()))
+    );
+    let player_saves = labelled(
+        &harness,
+        Role::TextInput,
+        "The save folder, its parts separated by /",
+    );
+    player_saves.focus();
+    player_saves.type_text("/mine");
+    harness.run();
     picture(&mut harness, "5-game");
 
     button(&harness, "Next").click();
@@ -314,6 +337,13 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert!(back.places[0].start);
     assert_eq!(back.outputs, outputs);
     assert_eq!(back.saves.as_deref(), Some("saved games"));
+    assert_eq!(
+        back.player_saves,
+        Some(placewright_packager::project::Saves::Beside(
+            "saves/mine".into()
+        ))
+    );
+    assert_eq!(back.version.as_deref(), Some("1.2"));
     assert_eq!(back.to_toml(), std::fs::read_to_string(&saved).unwrap());
 
     // The same outputs the command makes from that file: its three calls, into a
@@ -355,6 +385,13 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         assert_eq!(
             placewright_pack::image::decode_png(&carried).unwrap().width,
             256
+        );
+        let shown = placewright_packager::version::exe_version(exe)
+            .unwrap()
+            .expect("the exe has version information");
+        assert_eq!(
+            (shown.description.as_str(), shown.version.as_str()),
+            (name.as_str(), "1.2")
         );
     }
     let config = String::from_utf8(ours["server/server.toml"].clone()).unwrap();

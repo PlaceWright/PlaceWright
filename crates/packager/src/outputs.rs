@@ -1,7 +1,7 @@
 //! The outputs: what a developer hands to players and to hosts, made from a build's
 //! packs and the prebuilt runtimes, which are the same for every game and are never
-//! changed but for a copy renamed, given the game's icon if it has one, or, on
-//! request, a pack attached to one.
+//! changed but for a copy renamed and given the game's name, version and icon, and,
+//! on request, a pack attached to one.
 //!
 //! ```text
 //! <out>/<Game>/<Game>.exe        the player, renamed       (single player)
@@ -28,6 +28,7 @@ use placewright_pack::Pack;
 use crate::build::Built;
 use crate::icon;
 use crate::project::{Project, CLIENT_NEEDS_COORDINATOR};
+use crate::version;
 use crate::zip;
 
 /// The runtimes for Windows on x86-64, under the runtimes folder.
@@ -204,7 +205,7 @@ pub fn write(
                 let folder = out.join("client");
                 fresh_folder(&folder)?;
                 let exe = folder.join(format!("{name}.exe"));
-                write_file(&exe, &player_exe(player, built)?)?;
+                write_file(&exe, &player_exe(project, player, built)?)?;
                 let pack = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
                 placewright_assets::write_bundle(&built.client, &pack)?;
                 let public = key.as_ref().map(|(key, _)| key.public().to_string());
@@ -315,7 +316,7 @@ fn standalone(
     let exe = folder.join(format!("{name}.exe"));
     let build = &built.game.index.build;
     if project.outputs.attach {
-        let mut bytes = player_exe(player, built)?;
+        let mut bytes = player_exe(project, player, built)?;
         bytes.extend_from_slice(&built.game.bundle());
         write_file(&exe, &bytes)?;
         written.made.push((
@@ -330,7 +331,7 @@ fn standalone(
         }
         return Ok(());
     }
-    write_file(&exe, &player_exe(player, built)?)?;
+    write_file(&exe, &player_exe(project, player, built)?)?;
     let pack = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
     placewright_assets::write_bundle(&built.game, &pack)?;
     written.made.push((
@@ -345,16 +346,22 @@ fn standalone(
     Ok(())
 }
 
-/// The player runtime's bytes as a game's exe holds them: unchanged, or with the
-/// game's icon as its own.
-fn player_exe(player: &Path, built: &Built) -> Result<Vec<u8>, String> {
-    let bytes = std::fs::read(player)
+/// The player runtime's bytes as a game's exe holds them: with the game's icon, if
+/// it has one, and version information naming the game. A runtime that is not a
+/// Windows exe, as the tests' few bytes, is kept as it is, unless there is an icon
+/// to give it, which it cannot take.
+fn player_exe(project: &Project, player: &Path, built: &Built) -> Result<Vec<u8>, String> {
+    let mut bytes = std::fs::read(player)
         .map_err(|error| format!("cannot read `{}`: {error}", player.display()))?;
-    match &built.icon {
-        None => Ok(bytes),
-        Some(png) => icon::set_exe_icon(&bytes, png)
-            .map_err(|why| format!("cannot give `{}` the game's icon: {why}", player.display())),
+    if let Some(png) = &built.icon {
+        bytes = icon::set_exe_icon(&bytes, png)
+            .map_err(|why| format!("cannot give `{}` the game's icon: {why}", player.display()))?;
     }
+    if version::is_exe(&bytes) {
+        bytes = version::set_exe_version(&bytes, &project.name, project.version())
+            .map_err(|why| format!("cannot give `{}` the game's name: {why}", player.display()))?;
+    }
+    Ok(bytes)
 }
 
 /// What a build made, in the words `placewright build` prints: each reference

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{
-    self, PlaceEntry, Project, CLIENT_NEEDS_COORDINATOR, FILE_NAME, MOST_PLAYERS,
+    self, PlaceEntry, Project, Saves, CLIENT_NEEDS_COORDINATOR, FILE_NAME, MOST_PLAYERS,
 };
 use placewright_packager::{icon, inspect, PlaceReport, Resolution};
 
@@ -439,6 +439,27 @@ impl Wizard {
         }
     }
 
+    /// Where the single-player game and the client keep a player's saves: `None` for
+    /// the folder named for the game in the player's application data. A folder that
+    /// cannot be one is kept, and stops the step with the packager's words.
+    pub fn set_player_saves(&mut self, saves: Option<Saves>) {
+        if self.project.player_saves != saves {
+            self.project.player_saves = saves;
+            self.changed = true;
+        }
+    }
+
+    /// The game's version, as its exes carry it; empty for the default. One that
+    /// cannot be is kept, and stops the step with the packager's words.
+    pub fn set_version(&mut self, version: &str) {
+        let version = version.trim();
+        let version = (!version.is_empty()).then(|| version.to_owned());
+        if self.project.version != version {
+            self.project.version = version;
+            self.changed = true;
+        }
+    }
+
     /// The runtimes folder the outputs are made from.
     pub fn runtimes(&self) -> &Path {
         &self.runtimes
@@ -480,7 +501,17 @@ impl Wizard {
             Step::Game => project::check_name(&self.project.name)
                 .err()
                 .map(capitalise)
-                .or_else(|| self.icon_problem.clone()),
+                .or_else(|| self.icon_problem.clone())
+                .or_else(|| {
+                    let saves = self.project.player_saves.as_ref()?;
+                    project::check_player_saves(&project::player_saves_text(saves))
+                        .err()
+                        .map(capitalise)
+                })
+                .or_else(|| {
+                    let version = self.project.version.as_deref()?;
+                    project::check_version(version).err().map(capitalise)
+                }),
             _ => None,
         }
     }

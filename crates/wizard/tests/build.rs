@@ -182,3 +182,36 @@ fn an_icon_and_the_server_saves_are_kept_in_the_project() {
     again.open(&file).unwrap();
     assert!(again.problem(Step::Game).unwrap().contains("is not a PNG"));
 }
+
+#[test]
+fn where_players_keep_saves_and_the_version_are_checked_and_kept() {
+    use placewright_packager::project::Saves;
+
+    let folder = common::folder("player-saves");
+    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, false, false, false));
+    assert_eq!(wizard.problem(Step::Game), None);
+    // A folder that cannot be one stops the step in the packager's words.
+    wizard.set_player_saves(Some(Saves::Beside("a:b".into())));
+    let why = wizard.problem(Step::Game).unwrap();
+    assert!(why.contains("player-saves must be a folder"), "{why}");
+    wizard.set_player_saves(Some(Saves::Beside("saves".into())));
+    wizard.set_version("1.2.x");
+    let why = wizard.problem(Step::Game).unwrap();
+    assert!(why.contains("version must be one to four"), "{why}");
+    wizard.set_version("1.2.3");
+    assert_eq!(wizard.problem(Step::Game), None);
+    let file = folder.join(placewright_packager::project::FILE_NAME);
+    wizard.save_as(&file).unwrap();
+    let back = placewright_packager::project::read(&file).unwrap();
+    assert_eq!(back.player_saves, Some(Saves::Beside("saves".into())));
+    assert_eq!(back.version.as_deref(), Some("1.2.3"));
+    // Back to the default: the field goes.
+    wizard.set_player_saves(None);
+    wizard.set_version("");
+    wizard.save_as(&file).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        !text.contains("player-saves") && !text.contains("version"),
+        "{text}"
+    );
+}
