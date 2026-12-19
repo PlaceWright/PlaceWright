@@ -79,7 +79,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 75. Which `StarterPlayer` properties a `Player` takes on joining. The design copies the seven in [the starter containers](client-scripts.md#the-starter-containers).
 76. The default keys other than W, A, S, D and Space: the up and down arrows walking, the left and right arrows turning the camera, I and O zooming, Shift for mouse lock. They are as public help pages describe the default controls, and were not measured.
 77. Every number of the default camera, and whether it follows its subject rigidly. The design trails a moving subject a little; see [the camera script](client-scripts.md#the-camera-script).
-78. Whether the zoom is kept across a respawn, and when the red of a death comes and goes. The design keeps the zoom, and brings the red in over 0.3 seconds and out over 0.6.
+78. Whether the zoom is kept across a respawn, and how long the red flash of a death lasts. The design keeps the zoom, and brings the red in over 0.1 seconds and out over 0.5.
 79. The `CameraType` of the camera a player gets. The place file's camera says `Fixed`; the design's camera script sets `Custom` once when it starts.
 80. Who turns the character with the camera in first person and under mouse lock. The design's camera script does, through `AutoRotate` and the root part's `CFrame`.
 81. How much of a first-person character is hidden, and from what distance a near camera hides it. The design hides every part, in first person and under 1.5 studs.

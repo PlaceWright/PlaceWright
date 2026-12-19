@@ -43,8 +43,8 @@ pub fn blocks(model: &DataModel) -> Vec<Block> {
         .collect()
 }
 
-/// The red laid over the edges of the picture while the local player's character is
-/// dead. `dying` is how far the death has taken hold, from 0 to 1; at 0 there is none.
+/// The red that flashes over the edges of the picture as the local player's character
+/// dies. `dying` is how strong the flash is now, from 0 to 1; at 0 there is none.
 pub fn death_vignette(dying: f32) -> Option<Vignette> {
     (dying > 0.0).then(|| Vignette {
         color: DEATH_RED,
