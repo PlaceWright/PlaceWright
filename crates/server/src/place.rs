@@ -12,8 +12,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use placewright_netstore::PostgresDataStore;
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
-use placewright_roles::{GameId, PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey};
+use placewright_roles::{
+    DataStore, GameId, PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
+};
 use placewright_script::{Outcome, OutputLevel};
 use placewright_server::host::{self, Served};
 use placewright_server::server::{Door, GameServer};
@@ -23,6 +26,10 @@ use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 
 use crate::control;
 use crate::stop::Stop;
+
+/// The environment variable a data store's URL may be given in instead of
+/// `--data-url`, which keeps its password out of the list of processes.
+pub const DATA_URL_VAR: &str = "PLACEWRIGHT_DATA_URL";
 
 /// What the `place` command was asked for.
 pub struct Options {
@@ -35,6 +42,7 @@ pub struct Options {
     place_id: PlaceId,
     server: ServerId,
     save: Option<String>,
+    data_url: Option<String>,
     server_scripts: Vec<String>,
     steps: Option<u64>,
     seconds: Option<f64>,
@@ -51,6 +59,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut place_id = 0;
     let mut server = 0;
     let mut save = None;
+    let mut data_url = None;
     let mut server_scripts = Vec::new();
     let mut steps = None;
     let mut seconds = None;
@@ -70,6 +79,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--place-id" => place_id = number(arg, &value("a number")?)?,
             "--server-id" => server = number(arg, &value("a number")?)?,
             "--save" => save = Some(value("a folder")?),
+            "--data-url" => data_url = Some(value("a URL")?),
             "--server-script" => server_scripts.push(value("a file")?),
             "--steps" => {
                 let n: u64 = number(arg, &value("a number")?)?;
@@ -102,6 +112,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         place_id: PlaceId(place_id),
         server: ServerId(server),
         save,
+        // A URL kept out of the command line, where others on the machine see it.
+        data_url: data_url.or_else(|| {
+            std::env::var(DATA_URL_VAR)
+                .ok()
+                .filter(|url| !url.is_empty())
+        }),
         server_scripts,
         steps,
         seconds,
@@ -224,7 +240,11 @@ pub fn run(options: &Options) -> Result<(), String> {
         Some(folder) => PathBuf::from(folder),
         None => save_folder(path)?,
     };
-    let data = SqliteDataStore::open_in(&save).map_err(|error| error.to_string())?;
+    // A database shared by game servers on many machines, or the save folder's file.
+    let data: Box<dyn DataStore> = match &options.data_url {
+        Some(url) => Box::new(PostgresDataStore::connect(url).map_err(|error| error.to_string())?),
+        None => Box::new(SqliteDataStore::open_in(&save).map_err(|error| error.to_string())?),
+    };
     // With no key from a coordinator, the server checks tickets against a key whose
     // private half is thrown away, so it admits none.
     let key = match &options.ticket_key {
@@ -290,7 +310,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 
     let mut served = Served {
         server,
-        data: Box::new(data),
+        data,
         started,
     };
     let limit = options.seconds.map(Duration::from_secs_f64);

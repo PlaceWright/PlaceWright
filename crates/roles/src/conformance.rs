@@ -16,6 +16,12 @@ use crate::{
     RequestId, Update, Version,
 };
 
+pub mod memory;
+pub mod messaging;
+
+pub use memory::BlockingMemory;
+pub use messaging::Endpoint;
+
 /// A key of one game; the store, scope and key are the same for every game.
 pub fn key(game: u64) -> DataKey {
     DataKey::new(GameId(game), "coins", "global", "user_1")
@@ -334,9 +340,35 @@ impl<S: DataStore> DataStore for Raced<S> {
 }
 
 /// Makes one test of each conformance check, each given a store from `$new`, an
-/// expression that makes a fresh, empty store.
+/// expression that makes a fresh, empty store. With `maybe`, `$new` gives an
+/// `Option` of a store, and a test given `None` passes at once, saying so: for a
+/// store that needs a server the machine may not have.
 #[macro_export]
 macro_rules! data_store_conformance {
+    (maybe $new:expr) => {
+        $crate::data_store_conformance!(@maybe $new;
+            a_value_is_read_back_and_removed,
+            every_part_of_the_key_counts,
+            one_game_does_not_see_anothers_value,
+            a_checked_write_needs_the_version_that_is_there,
+            a_version_is_not_given_again_after_a_removal,
+            update_changes_the_value_or_leaves_it,
+            update_starts_again_when_the_key_was_written_meanwhile,
+            a_reply_comes_once_and_from_a_poll,
+            requests_queued_together_complete_in_order,
+        );
+    };
+    (@maybe $new:expr; $($check:ident,)*) => {
+        $(
+            #[test]
+            fn $check() {
+                match $new {
+                    Some(store) => $crate::conformance::$check(store),
+                    None => eprintln!("skipped: no server to test against"),
+                }
+            }
+        )*
+    };
     ($new:expr) => {
         $crate::data_store_conformance!(@tests $new;
             a_value_is_read_back_and_removed,

@@ -50,6 +50,8 @@ Reading a file:
 
 A new user is made in one `BEGIN IMMEDIATE` transaction: the row in `users`, its names from its id, and the credential. The schema's version is `user_version` 1, and the file has the data store's settings: WAL, full sync, a 5-second busy wait.
 
+`PostgresUserRecords` in `placewright-netstore` keeps them in Postgres, so a coordinator on one machine and agents on others share one set of users; `connect(url)`, as the [Postgres data store's](data-store.md#the-postgres-store), whose thread, timeouts and migrations it shares, as the `users` part. Its tables are `users` (`id` bigint primary key, `name`, `display_name`) and `credentials` (`kind`, `id` bytea, `user_id`), and ids come from the sequence `user_ids`, which never gives a number twice. Finding or making a credential's user is one transaction that first takes an advisory lock named by the credential, so two logins with the same new key, on any machines, take turns and the second finds the user the first made. `run --users-url <url>`, or `PLACEWRIGHT_USERS_URL`, opens it instead of `users.sqlite`. **Proposed**, as the Postgres store is.
+
 **Joining as a client.** A `JoinRequest` names its user and is trusted: in-process wiring and a game server asking on a player's behalf make it. A client makes a `ClientJoin` instead, which names nobody: its build id, the game, the place and its `Login`. `admit(identity, coordinator, &client_join)` takes it in this order, and returns the `JoinAnswer` and the user:
 
 1. Another build is refused, `AdmitError::WrongBuild`, before anything else, so no challenge is spent and no server started. See [the build id](tickets-and-build-id.md#the-build-id).
