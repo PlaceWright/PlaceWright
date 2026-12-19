@@ -31,6 +31,15 @@ for name, f in raw.methods do
 	methods[name] = wrap(f)
 end
 
+-- Methods that ask something of the host and yield until it answers: the host
+-- resumes the thread with `true` and the results, or `false` and a message.
+for name, start in raw.yielding do
+	methods[name] = function(...)
+		check(start(...))
+		return check(yield())
+	end
+end
+
 local wait_for_child = raw.wait_for_child
 methods.WaitForChild = function(self, name, timeout)
 	local found, child = check(wait_for_child(self, name, timeout))

@@ -12,7 +12,7 @@ use placewright_replication::{
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
-    Outcome, OutputSink, Priority, Runtime, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+    Outcome, OutputSink, Priority, Runtime, Stores, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -128,11 +128,15 @@ impl GameServer {
     /// Starts a game server on a loaded place: its own runtime, its own physics,
     /// and the place's scripts. `clock` is the machine's clock in seconds, for the
     /// script timeout. Clients are accepted from `listener` each time it is pumped,
-    /// and let in through `door`.
+    /// and let in through `door`. `stores` are the server's own handles on the
+    /// game's data store, memory store and messaging, which its scripts reach
+    /// through the store services and each step polls; dropping the server closes
+    /// them.
     pub fn start(
         mut model: DataModel,
         listener: Box<dyn Listener>,
         door: Door,
+        stores: Stores,
         sink: impl OutputSink + 'static,
         clock: impl Fn() -> f64 + 'static,
     ) -> Result<GameServer, String> {
@@ -147,6 +151,7 @@ impl GameServer {
             Runtime::new(Rc::new(RefCell::new(model)), sink).map_err(|error| error.to_string())?;
         runtime.set_clock(clock);
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
+        runtime.set_stores(stores);
         // A player's character is moved by that player's client. The server moves
         // the characters nobody else does.
         simulation::attach(&runtime, |model, character| {

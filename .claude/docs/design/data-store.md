@@ -64,7 +64,7 @@ Each store has a thread of its own, `placewright-store`, which owns a current-th
 - **Dropping** the store carries out every request already made, then stops the thread and closes the file. The drop waits for that, so a write asked for just before it is in the file, even if its reply was never polled. At worst that is the busy wait of each queued write.
 - `SqliteDataStore` is `Send`. The trait does not require it.
 
-Each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it once a turn; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Nothing asks it for anything yet.
+Each game server holds its own `SqliteDataStore`, opened on the game's file in its own thread, and polls it each step; servers of one game are kept apart by the file's write lock and the version check, as two processes would be. Scripts reach it through [`DataStoreService`](store-services.md).
 
 ## The Postgres store
 

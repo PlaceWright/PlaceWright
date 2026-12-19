@@ -821,6 +821,11 @@ pub fn host_config(project: &Project, server: &Pack) -> String {
         "# data-url = \"postgres://...\"  # a database every host shares, so players' data \
          follows them; or PLACEWRIGHT_DATA_URL"
     );
+    let _ = writeln!(
+        text,
+        "# redis-url = \"redis://...\"  # a Redis server every host shares, so game servers \
+         reach each other's messages and memory store; or PLACEWRIGHT_REDIS_URL"
+    );
     text
 }
 

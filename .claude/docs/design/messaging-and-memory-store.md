@@ -66,11 +66,11 @@ Only `MemoryStoreHashMap` is covered, as Roblox documents it: `GetAsync`, `SetAs
 
 `placewright-netstore`'s tests take their servers from `PLACEWRIGHT_TEST_POSTGRES` and `PLACEWRIGHT_TEST_REDIS`, and are skipped, saying so, without them. `scripts/db-check.sh` starts throwaway Postgres and Redis containers in Docker on ports of 127.0.0.1 the system picks, with a password made for the run, runs them, and removes the containers.
 
+Scripts reach both through [the store services](store-services.md), which also say which implementation each game server is given.
+
 ## Not built yet
 
-- `MessagingService:PublishAsync` and `SubscribeAsync` in Luau. They need the script crate to take a `Messaging` from the game server, `GetService` to give `MessagingService`, the two yielding calls resumed from the poll as the scheduler resumes `WaitForChild`, a connection object whose `Disconnect` unsubscribes once a topic's last callback goes, a JSON encoding of the Luau value for `Data`, and the game server's wiring, which nothing hands a messaging yet.
-- The memory store in Luau, its sorted maps and queues, `ListItemsAsync`, and an `Update` state machine like the data store's.
-- Wiring Redis into the server executable, and messaging between the game servers of one machine, which run as separate processes: the in-process hub reaches only the servers of one process.
+- The memory store's sorted maps and queues, and `ListItemsAsync`.
 - Roblox's rate, size and memory quotas, beyond the topic and message limits.
 - TLS to Redis (`rediss://`) and Redis Cluster: the scripts' two keys must be on one server.
 

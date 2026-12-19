@@ -10,7 +10,10 @@ publish.workspace = true
 placewright-core.workspace = true
 placewright-rig.workspace = true
 placewright-players.workspace = true
+placewright-roles.workspace = true
 mlua.workspace = true
+# The encoding of what the store services keep and send.
+serde_json.workspace = true
 
 [dev-dependencies]
 placewright-classdata.workspace = true

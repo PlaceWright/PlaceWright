@@ -222,6 +222,8 @@ pub(crate) struct Shared {
     pub(crate) raycast: crate::raycast::RaycastState,
     /// The local player, if the host named one, and its client scripts.
     pub(crate) client: crate::client::ClientState,
+    /// The data store, the memory store and messaging, if the host gave them.
+    pub(crate) stores: crate::stores::StoreState,
 }
 
 /// What the host runs to simulate one step: the tree and the step's length.
@@ -512,6 +514,7 @@ impl Runtime {
             players: RefCell::new(placewright_players::Server::new()),
             raycast: crate::raycast::RaycastState::default(),
             client: crate::client::ClientState::default(),
+            stores: crate::stores::StoreState::default(),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -541,6 +544,7 @@ impl Runtime {
         values::register(&lua, &shared, &raw, &libraries)?;
         sandbox::register_os(&lua, &shared, &libraries)?;
         crate::require::register(&lua, &shared, &raw)?;
+        crate::stores::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,
@@ -664,6 +668,16 @@ impl Runtime {
         started
     }
 
+    /// Gives a game server's runtime the roles behind `DataStoreService`,
+    /// `MemoryStoreService` and `MessagingService`. The host does it at startup,
+    /// before the place's scripts start. Each [`step`](Self::step) then polls them
+    /// and resumes the threads their answers are for. A runtime given none refuses
+    /// the services' calls, in a client's words if it [follows a
+    /// server](Self::follow_server).
+    pub fn set_stores(&self, stores: crate::Stores) {
+        self.shared.stores.set(stores);
+    }
+
     /// Gives the runtime the host's ray cast, which answers `Workspace:Raycast`.
     /// Without one a ray hits nothing. It is called while the tree is borrowed for
     /// reading, so it must not change the tree.
@@ -780,6 +794,8 @@ impl Runtime {
     /// that are due, runs deferred threads and signals, fires the per-step signals of
     /// `RunService`, and runs deferred threads and signals again.
     pub fn step(&self, dt: f64) -> StepReport {
+        // What the stores answered resumes its threads in this step.
+        crate::stores::poll(&self.shared, &self.lua);
         let mut host = StepDriver {
             shared: &self.shared,
         };

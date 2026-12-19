@@ -10,8 +10,11 @@ use std::time::Duration;
 use placewright_core::humanoid::ROOT_PART_NAME;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_roles::{GameId, PlaceId, Seat, ServerId, Ticket, TicketIssuer, UserId};
-use placewright_script::{InputEvent, Key, OutputLevel, User};
+use placewright_roles::{
+    GameId, InProcessMemoryHub, InProcessMessageHub, MemoryDataStore, PlaceId, Seat, ServerId,
+    Ticket, TicketIssuer, UserId,
+};
+use placewright_script::{InputEvent, Key, OutputLevel, Stores, User};
 use placewright_starter::defaults::Wanted;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{
@@ -120,6 +123,18 @@ fn door() -> Door {
     }
 }
 
+/// A test server's stores: a data store in memory, and a memory store and
+/// messaging of its own.
+fn stores() -> Stores {
+    Stores {
+        game: GAME,
+        data: Box::new(MemoryDataStore::new()),
+        messaging: Box::new(InProcessMessageHub::new().connect()),
+        memory: Box::new(InProcessMemoryHub::new(Box::new(|| 0)).connect()),
+        unix_ms: Box::new(|| NOW),
+    }
+}
+
 /// The seat a ticket for this user in the tests' server gives.
 fn seat(user: &User) -> Seat {
     Seat {
@@ -169,8 +184,15 @@ impl Pair {
         let network = LoopbackNetwork::new();
         let listener = network.listen("game").unwrap();
         let (server_output, server_sink) = recording();
-        let server =
-            GameServer::start(place, Box::new(listener), door(), server_sink, || 0.0).unwrap();
+        let server = GameServer::start(
+            place,
+            Box::new(listener),
+            door(),
+            stores(),
+            server_sink,
+            || 0.0,
+        )
+        .unwrap();
         let connection = network.connect("game").unwrap();
         let (output, sink) = recording();
         let client = Client::new(wrap(connection), sink, || 0.0).unwrap();
@@ -356,7 +378,8 @@ fn a_server_in_another_thread_follows_the_client_through_the_transport() {
         std::thread::spawn(move || {
             let listener = network.listen("game").unwrap();
             let mut server =
-                GameServer::start(place(), Box::new(listener), door(), quiet, || 0.0).unwrap();
+                GameServer::start(place(), Box::new(listener), door(), stores(), quiet, || 0.0)
+                    .unwrap();
             ready.send(()).unwrap();
             while !stop.load(Ordering::Relaxed) {
                 server.pump_steps(1);
@@ -429,7 +452,8 @@ fn the_cost_of_a_turn_on_the_baseplate() {
     };
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let mut server = GameServer::start(place, Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let connection = network.connect("game").unwrap();
     let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
     client.join(&ticket(&user())).unwrap();
@@ -493,7 +517,8 @@ fn the_client_draws_the_baseplate_from_replicated_data_alone() {
     };
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let mut server = GameServer::start(place, Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let connection = network.connect("game").unwrap();
     let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
     client.join(&ticket(&user())).unwrap();
@@ -548,7 +573,8 @@ fn the_default_scripts_are_on_both_sides_and_never_cross() {
 
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let mut server = GameServer::start(place, Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let connection = network.connect("game").unwrap();
     let (output, sink) = recording();
     let mut client = Client::new(Box::new(connection), sink, || 0.0).unwrap();
@@ -624,7 +650,8 @@ fn a_place_that_brings_its_own_scripts_gets_no_default_on_either_side() {
     }
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let mut server = GameServer::start(place, Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let connection = network.connect("game").unwrap();
     let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
     client.join(&ticket(&user())).unwrap();
@@ -657,7 +684,8 @@ fn a_place_that_brings_its_own_scripts_gets_no_default_on_either_side() {
 fn a_second_client_sees_the_first_player_but_not_what_is_only_that_players() {
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let mut server = GameServer::start(place(), Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let mut server =
+        GameServer::start(place(), Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let mut clients = Vec::new();
     for name in ["Ada", "Bob"] {
         let connection = network.connect("game").unwrap();
@@ -1268,4 +1296,59 @@ fn the_cost_of_walking() {
         reliable_bytes as f64 / seconds,
         server_time / f64::from(frames) * 1e6
     );
+}
+
+/// Two game servers of one process, as the player runs them, share its memory store
+/// and messaging hubs: a script on one publishes, and a script on the other hears it
+/// and reads what the first put in the memory store.
+#[test]
+fn game_servers_of_one_process_reach_each_other_through_its_hubs() {
+    let messaging = InProcessMessageHub::new();
+    let memory = InProcessMemoryHub::new(Box::new(|| 0));
+    let network = LoopbackNetwork::new();
+    let mut servers = Vec::new();
+    for name in ["one", "two"] {
+        let listener = network.listen(name).unwrap();
+        let (output, sink) = recording();
+        let stores = Stores {
+            messaging: Box::new(messaging.connect()),
+            memory: Box::new(memory.connect()),
+            ..stores()
+        };
+        let server =
+            GameServer::start(place(), Box::new(listener), door(), stores, sink, || 0.0).unwrap();
+        servers.push((server, output));
+    }
+    servers[1].0.run_source(
+        "listen",
+        r#"
+        game:GetService("MessagingService"):SubscribeAsync("news", function(message)
+            local map = game:GetService("MemoryStoreService"):GetHashMap("shared")
+            print(message.Data, map:GetAsync("note"))
+        end)
+        "#,
+    );
+    for _ in 0..3 {
+        servers[1].0.pump_steps(1);
+    }
+    servers[0].0.run_source(
+        "publish",
+        r#"
+        game:GetService("MemoryStoreService"):GetHashMap("shared"):SetAsync("note", "noted", 60)
+        game:GetService("MessagingService"):PublishAsync("news", "hello")
+        "#,
+    );
+    for _ in 0..10 {
+        for (server, _) in &mut servers {
+            server.pump_steps(1);
+        }
+    }
+    let heard: Vec<String> = servers[1]
+        .1
+        .borrow()
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect();
+    assert_eq!(heard, ["hello noted"]);
+    assert!(servers[0].1.borrow().is_empty());
 }

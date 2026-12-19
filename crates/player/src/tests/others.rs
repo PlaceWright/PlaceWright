@@ -248,7 +248,8 @@ impl Game {
             ..door()
         };
         let (server_output, sink) = recording();
-        let server = GameServer::start(place, Box::new(listener), door, sink, || 0.0).unwrap();
+        let server =
+            GameServer::start(place, Box::new(listener), door, stores(), sink, || 0.0).unwrap();
         server.run_source("watch", WATCH_PLAYERS);
         Game {
             server,

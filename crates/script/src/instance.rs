@@ -290,9 +290,15 @@ pub(crate) fn register(
                 drop(model);
                 return s.to_lua(lua, &value);
             }
-            let has_method = match crate::input::method_class(&key) {
-                Some(class) => model.is_a(id, class).unwrap_or(false),
-                None => key != "GetService" || id == model.root(),
+            let has_method = match (
+                crate::stores::method_classes(&key),
+                crate::input::method_class(&key),
+            ) {
+                (Some(classes), _) => classes
+                    .iter()
+                    .any(|class| model.is_a(id, class).unwrap_or(false)),
+                (None, Some(class)) => model.is_a(id, class).unwrap_or(false),
+                (None, None) => key != "GetService" || id == model.root(),
             };
             if has_method {
                 if let Some(methods) = s.methods.get() {

@@ -25,8 +25,8 @@ const USAGE: &str = "usage: placewright-server <command> [arguments]
 commands:
   place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>]
         [--game-id N] [--place-id N] [--server-id N] [--save <folder>]
-        [--data-url <url>] [--server-script <file.luau>]... [--steps N]
-        [--seconds S] [--launched]
+        [--data-url <url>] [--redis-url <url>] [--server-script <file.luau>]...
+        [--steps N] [--seconds S] [--launched]
                        run one game server for a place file, with no client
                        needed, until stopped (Ctrl+C, or a line `stop` on its
                        input) or a limit is reached
@@ -36,7 +36,8 @@ commands:
         [--allow-origin <origin>]...
         [--server-bind <ip>] [--server-ports <first>-<last>]
         [--server-host <host>] [--save <folder>] [--server-script <file.luau>]...
-        [--data-url <url>] [--users-url <url>] [--web-root <folder>]
+        [--data-url <url>] [--redis-url <url>] [--users-url <url>]
+        [--web-root <folder>]
                        a coordinator that clients join, starting a game server
                        process for them, until stopped (Ctrl+C, or a line `stop`
                        on its input)
@@ -52,7 +53,7 @@ commands:
   agent [<place>] [--config <file>] --coordinator <url> [--game-key <key>]
         --agent-secret <file> [--max-servers N] [--server-bind <ip>]
         [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>]
-        [--data-url <url>] [--server-script <file.luau>]...
+        [--data-url <url>] [--redis-url <url>] [--server-script <file.luau>]...
                        join a coordinator from a host machine and start the
                        game servers it asks for as processes, until stopped
   help                 print this text
@@ -77,6 +78,11 @@ place:
                        instead of the save folder. PLACEWRIGHT_DATA_URL in the
                        environment does the same and keeps the password out of
                        the list of processes
+  --redis-url <url>    reach the game's other servers through this Redis server,
+                       redis://[:password@]host:port, for MessagingService and
+                       MemoryStoreService. Without one they reach this server
+                       alone. PLACEWRIGHT_REDIS_URL in the environment does the
+                       same and keeps the password out of the list of processes
   --server-script <file>
                        run this script on the server once the place's own
                        scripts have started
@@ -125,6 +131,10 @@ run:
   --data-url <url>     the game servers keep saved data in this Postgres
                        database, handed to them in the environment; or
                        PLACEWRIGHT_DATA_URL
+  --redis-url <url>    the game servers share MessagingService and
+                       MemoryStoreService through this Redis server, handed to
+                       them in the environment; or PLACEWRIGHT_REDIS_URL.
+                       Without it each game server reaches only itself
   --users-url <url>    keep guests' user records in this Postgres database,
                        shared with coordinators on other machines, instead of
                        the save folder; or PLACEWRIGHT_USERS_URL
@@ -152,7 +162,8 @@ agent:
   --max-servers N      the most game servers it runs at once (default: the
                        number of --server-ports, or 20)
   --server-bind, --server-ports, --server-host, --save, --data-url,
-  --server-script      as for run, for the game servers it starts";
+  --redis-url, --server-script
+                       as for run, for the game servers it starts";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

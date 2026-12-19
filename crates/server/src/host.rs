@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use placewright_roles::{DataStore, RunningServer, ServerAddress};
+use placewright_roles::{RunningServer, ServerAddress};
 
 use crate::server::GameServer;
 
@@ -24,24 +24,19 @@ pub trait Turns {
     fn turn(&mut self) -> f64;
 }
 
-/// A game server and what it alone owns, as its thread runs it.
+/// A game server, as its thread runs it. The server holds its own handles on the
+/// game's stores, which are closed when it stops.
 pub struct Served {
     pub server: GameServer,
-    /// The server's own handle on the game's data. It is closed when the server
-    /// stops.
-    pub data: Box<dyn DataStore>,
     /// When the server started, for its clock.
     pub started: Instant,
 }
 
 impl Turns for Served {
-    /// Takes what the clients sent, runs the steps the real clock says are due, tells
-    /// each client what changed, and takes the data store's replies.
+    /// Takes what the clients sent, runs the steps the real clock says are due, each
+    /// polling the stores, and tells each client what changed.
     fn turn(&mut self) -> f64 {
         self.server.pump(self.started.elapsed().as_secs_f64());
-        // Nothing asks the store for anything yet; its replies are taken so it never
-        // holds them for an owner that does not look.
-        let _ = self.data.poll();
         self.server.until_next_step()
     }
 }

@@ -3764,6 +3764,8 @@ dependencies = [
  "placewright-core",
  "placewright-players",
  "placewright-rig",
+ "placewright-roles",
+ "serde_json",
 ]
 
 [[package]]
