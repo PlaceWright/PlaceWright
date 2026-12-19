@@ -2,6 +2,7 @@
 name = "placewright-starter"
 description = "The default control, camera and animation scripts, and how starter scripts reach a player and its character."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

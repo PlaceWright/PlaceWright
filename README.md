@@ -97,7 +97,21 @@ bash scripts/release.sh                      # the release folder and zip, in ta
 - Much of the engine API: text and GUIs are not drawn, and many services are missing.
 - Players log in as guests only.
 - macOS, and Linux players: the client and single-player game are for Windows; Linux runs the server.
-- Signed builds.
+- Signed builds: see the [code signing policy](#code-signing-policy).
+
+## Licence
+
+PlaceWright is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. That covers the runtime inside every game you build with it: you may ship those games on any terms you like. Unless you say otherwise, anything you contribute is licensed the same way.
+
+## Code signing policy
+
+The builds are not signed yet. Once they are: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Committers and reviewers:** the [members](https://github.com/orgs/PlaceWright/people) of the PlaceWright organisation on GitHub.
+- **Approvers:** its [owners](https://github.com/orgs/PlaceWright/people?query=role%3Aowner).
+- Every signed release is built by the [release workflow](.github/workflows/release.yml) on GitHub's own runners from a tagged commit of this repository, and each signing is approved by a person.
+
+**Privacy policy:** This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. A game you build talks only to the server its developer points it at.
 
 ## Clean room
 

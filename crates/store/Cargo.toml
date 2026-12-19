@@ -2,6 +2,7 @@
 name = "placewright-store"
 description = "The data store in a SQLite file, through sqlx."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

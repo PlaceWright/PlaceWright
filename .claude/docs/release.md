@@ -41,7 +41,51 @@ Inno Setup was chosen over WiX and NSIS as the one already on GitHub's Windows r
 
 ## Signing
 
-Nothing is signed, so Windows SmartScreen warns on the first run. Signing would go in `release.sh` after the exes are stamped (a signature does not survive the stamp), then on the installer through Inno Setup's `SignTool`; the certificate would come from a secret of the workflow, never the repo.
+Signing is through [SignPath](https://signpath.io), whose foundation signs open-source projects for free, and is done only by the release workflow. It is off until the repository has the settings below, and a release made without them is unsigned, so Windows SmartScreen warns on the first run. **Proposed:** all of this section; it has not run, since the project has no SignPath account yet.
+
+The workflow signs in two requests, each of which waits up to an hour for a person to approve it in SignPath:
+
+1. The laid-out folder is uploaded as a GitHub artifact and signed with the artifact configuration `release-folder`. The signed files are copied back over the folder and `release.sh --package-only` makes the zip and the installer again from them.
+2. The installer is uploaded and signed with the artifact configuration `installer`.
+
+The player runtime is left unsigned: the packager changes it into each game's exe (icon, name, version), which would break a signature on it, so a developer signs their own game. The installer's uninstaller is not signed either; that needs Inno Setup's `SignTool`, which SignPath's GitHub action does not offer.
+
+Settings on the GitHub repository:
+
+| Kind | Name | Holds |
+|---|---|---|
+| Variable | `SIGNPATH_ORGANIZATION_ID` | The SignPath organisation's id; setting it turns signing on |
+| Variable | `SIGNPATH_PROJECT_SLUG` | The SignPath project's slug |
+| Variable | `SIGNPATH_SIGNING_POLICY_SLUG` | The signing policy, such as `release-signing` |
+| Secret | `SIGNPATH_API_TOKEN` | An API token of a SignPath user who may submit to that policy |
+
+In SignPath: add the predefined trusted build system "GitHub.com" to the organisation and link it to the project, install the [SignPath GitHub app](https://github.com/apps/signpath) on the repository, and give the project these two artifact configurations.
+
+`release-folder`:
+
+```xml
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="PlaceWright.exe"><authenticode-sign/></pe-file>
+    <pe-file path="placewright-cli.exe"><authenticode-sign/></pe-file>
+    <directory path="runtimes/windows-x86_64">
+      <pe-file path="placewright-server.exe"><authenticode-sign/></pe-file>
+    </directory>
+  </zip-file>
+</artifact-configuration>
+```
+
+`installer`:
+
+```xml
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="PlaceWright-*-setup.exe"><authenticode-sign/></pe-file>
+  </zip-file>
+</artifact-configuration>
+```
+
+What the foundation asks of a project, from its [terms](https://signpath.org/terms): an open-source licence, a code signing policy on the project's page (it is in the [README](../../README.md#code-signing-policy)), multi-factor authentication for every team member on GitHub and SignPath, builds made by the automated workflow from this repository, and a person approving each release's signing.
 
 ## The workflow
 
@@ -49,6 +93,5 @@ Nothing is signed, so Windows SmartScreen warns on the first run. Signing would 
 
 ## Open decisions
 
-- **The licence.** The repo has none, so the release carries none.
-- **Signing**, and with what certificate.
+- **The SignPath account.** The owner applies at [signpath.org](https://signpath.org/apply) and sets the repository's variables and secret; until then releases are unsigned.
 - **The version.** The workspace's version is `0.0.0`; a first release needs one, and tags `v<version>` to match.

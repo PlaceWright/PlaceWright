@@ -2,6 +2,7 @@
 name = "placewright-netstore"
 description = "The stores reached over the network: the data store and user records in Postgres, the memory store and messaging in Redis."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

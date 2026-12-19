@@ -65,6 +65,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v5
       - run: rustup show active-toolchain || rustup toolchain install
@@ -75,11 +76,72 @@ jobs:
           path: linux-runtimes
       # Inno Setup 6 is on the windows-latest image; release.sh finds its ISCC.
       - name: Lay out the release, its zip and its installer
+        id: layout
         shell: bash
         run: |
           bash scripts/release.sh --web-from linux-runtimes/web \
             --linux-server linux-runtimes/placewright-server
           ls target/release/dist/*-setup.exe
+          echo "folder=$(ls -d target/release/dist/PlaceWright-*-windows-x86_64)" >> "$GITHUB_OUTPUT"
+      # Signing, through SignPath, once the repository's variables name its
+      # organisation there (.claude/docs/release.md). Without them the release is
+      # unsigned. The programs are signed first, the zip and the installer are made
+      # again from them, and the installer is signed last. Each request waits for a
+      # person to approve it.
+      - name: Upload the unsigned programs
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned-folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-folder
+          path: ${{ steps.layout.outputs.folder }}
+          if-no-files-found: error
+      - name: Sign the programs
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: release-folder
+          github-artifact-id: ${{ steps.unsigned-folder.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-folder
+      - name: Make the zip and the installer again from the signed programs
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: bash
+        run: |
+          cp -r signed-folder/. "${{ steps.layout.outputs.folder }}/"
+          bash scripts/release.sh --package-only
+          mkdir unsigned-installer
+          mv target/release/dist/*-setup.exe unsigned-installer/
+      - name: Upload the unsigned installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        id: unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: unsigned-installer
+          if-no-files-found: error
+      - name: Sign the installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-installer
+      - name: Take the signed installer
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: bash
+        run: cp signed-installer/*-setup.exe target/release/dist/
       - name: Make a draft release
         shell: bash
         env:
@@ -90,5 +152,5 @@ jobs:
             tag="v$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
           fi
           gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
-            --title "PlaceWright ${tag#v}" --notes "Unsigned development build." \
+            --title "PlaceWright ${tag#v}" --notes "Development build." \
             target/release/dist/*.zip target/release/dist/*-setup.exe

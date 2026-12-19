@@ -2,6 +2,7 @@
 name = "placewright-rig"
 description = "Rigs and animation: the rig and clip formats, joints, and animation playback."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

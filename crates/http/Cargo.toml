@@ -2,6 +2,7 @@
 name = "placewright-http"
 description = "The coordinator's HTTP API: its messages, the game key that secures it, and a client's end."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

@@ -2,6 +2,7 @@
 name = "placewright-scene"
 description = "Reads the instance tree into the plain data the renderer draws."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

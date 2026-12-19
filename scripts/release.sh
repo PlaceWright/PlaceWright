@@ -2,6 +2,7 @@
 # Lays out PlaceWright's release for Windows, zips it and, with Inno Setup, makes its
 # installer:
 #   bash scripts/release.sh [--no-web | --web-from <folder>] [--linux | --linux-server <file>]
+#   bash scripts/release.sh --package-only
 #
 # Writes, under <target>/release/dist (<target> is CARGO_TARGET_DIR or target):
 #   PlaceWright-<version>-windows-x86_64/        the release folder:
@@ -22,9 +23,10 @@
 # Inno Setup's compiler is looked for as ISCC (or ISCC_PATH), then where its installer
 # puts it. Without it the installer is skipped and said so; the zip is still made.
 #
-# Signing: the exes are not signed. A signature goes on PlaceWright.exe and
-# placewright-cli.exe after they are stamped below, then on the installer after ISCC
-# (its SignTool setting); see .claude/docs/release.md.
+# Signing happens outside this script, in the release workflow: the folder's programs
+# are signed after it is laid out, --package-only then makes the zip and the installer
+# again from the signed folder, and the installer is signed last; see
+# .claude/docs/release.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 target="${CARGO_TARGET_DIR:-target}"
@@ -33,11 +35,13 @@ web=1
 web_from=""
 linux=0
 linux_server=""
+package_only=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --no-web) web=0 ;;
         --web-from) shift; web=0; web_from="${1:?--web-from needs a folder}" ;;
         --linux) linux=1 ;;
+        --package-only) package_only=1 ;;
         --linux-server) shift; linux_server="${1:?--linux-server needs a file}" ;;
         *) echo "release: unknown option $1" >&2; exit 2 ;;
     esac
@@ -55,6 +59,12 @@ name="PlaceWright-$version-windows-x86_64"
 dist="$target/release/dist"
 folder="$dist/$name"
 
+# With --package-only the folder is taken as it is, signed perhaps, and only the zip
+# and the installer are made again.
+if [[ "$package_only" == 1 ]]; then
+    [[ -d "$folder" ]] || { echo "release: no $folder to package" >&2; exit 1; }
+    rm -f "$dist/$name.zip"
+else
 # The runtimes, then the two programs with the same flags, so nothing builds twice and
 # none needs the Visual C++ runtime installed.
 fill=()
@@ -81,7 +91,6 @@ fi
 # The mark and the version on both programs, and the mark as the installer's icon.
 "$target/release/examples/stamp.exe" "$version" \
     "$folder/PlaceWright.exe" "$folder/placewright-cli.exe" --ico "$dist/placewright.ico"
-# Signing PlaceWright.exe and placewright-cli.exe goes here.
 
 for licence in LICENSE LICENSE-MIT LICENSE-APACHE THIRD-PARTY-NOTICES.txt; do
     [[ -f "$licence" ]] && cp "$licence" "$folder/"
@@ -106,6 +115,7 @@ Not affiliated with Roblox Corporation.
 EOF
 # Windows line ends, for Notepad of old.
 sed -i 's/$/\r/' "$folder/README.txt"
+fi
 
 # The zip holds the folder under its name.
 (cd "$dist" && python -c "import sys, zipfile, pathlib
@@ -127,7 +137,6 @@ if [[ -n "$iscc" ]]; then
     MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$iscc" /Q "/DAppVersion=$version" "/DSourceDir=$(win "$folder")" \
         "/DIconFile=$(win "$dist/placewright.ico")" "/DOutputDir=$(win "$dist")" \
         "/DOutputName=PlaceWright-$version-setup" "$(win "$PWD/installer/placewright.iss")"
-    # Signing the installer goes here, or in placewright.iss's SignTool setting.
     echo "release: $dist/PlaceWright-$version-setup.exe" >&2
 else
     echo "release: Inno Setup's ISCC not found, so no installer; the zip is made" >&2

@@ -7,8 +7,9 @@
 ;   ISCC /DAppVersion=<version> /DSourceDir=<release folder> /DIconFile=<.ico>
 ;        /DOutputDir=<folder> /DOutputName=<file name> installer\placewright.iss
 ;
-; Unsigned. To sign the installer and its uninstaller, define a sign tool in ISCC
-; (/S"name=command") and add SignTool=name to [Setup].
+; The release workflow signs the finished installer; see .claude/docs/release.md.
+; Its uninstaller is not signed: that needs a sign tool in ISCC (/S"name=command")
+; and SignTool=name in [Setup].
 
 #ifndef AppVersion
   #error Compile with scripts/release.sh, which defines AppVersion and SourceDir

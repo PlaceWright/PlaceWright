@@ -2,6 +2,7 @@
 name = "placewright-place"
 description = "Loads place files into the core instance tree."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

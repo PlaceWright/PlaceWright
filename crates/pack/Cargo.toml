@@ -2,6 +2,7 @@
 name = "placewright-pack"
 description = "The pack: its layout, its index, writing one, and the loader that reads one piece by piece from disk or over HTTP."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

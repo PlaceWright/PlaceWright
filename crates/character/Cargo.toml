@@ -2,6 +2,7 @@
 name = "placewright-character"
 description = "The character: the minimal model a Humanoid moves, and the controller that moves it."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

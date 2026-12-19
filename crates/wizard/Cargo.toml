@@ -2,6 +2,7 @@
 name = "placewright-wizard"
 description = "The developer wizard: a window that writes a project file and runs the packager."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true

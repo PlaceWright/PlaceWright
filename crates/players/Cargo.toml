@@ -2,6 +2,7 @@
 name = "placewright-players"
 description = "The server's side of a player: joining, spawning a character, health, death and respawning."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
