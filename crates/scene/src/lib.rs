@@ -15,6 +15,7 @@ pub mod placeholders;
 
 pub use lighting::{lighting, moon_direction, sun_direction};
 
+use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{
     Block, Camera, Color, Face, Finish, Material, Shape, Surface, Tiling, Transform, Vignette,
@@ -23,10 +24,11 @@ use placewright_render::{
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///
 /// A part is any instance of a class derived from `BasePart`, however deep, except the
-/// terrain. Each is drawn as a block whatever its shape, but for one that holds a
-/// `SpecialMesh` whose `MeshType` is `Head` or `Torso`: that is drawn as a head, or
-/// as a block with bevelled edges, as large as the part times the mesh's `Scale` and
-/// moved by its `Offset`. Its `Decal` and `Texture` children that name an image
+/// terrain. Each is drawn as its [shape](PartShape): a block, a ball, a cylinder, a
+/// wedge or a corner wedge, a ball or a cylinder as wide as its shortest side allows.
+/// A ball and a cylinder show no surface types. One that holds a `SpecialMesh` whose
+/// `MeshType` is `Head` or `Torso` is drawn as a head, or as a block with bevelled
+/// edges, as large as the part times the mesh's `Scale` and moved by its `Offset`. Its `Decal` and `Texture` children that name an image
 /// become the block's surfaces. A `ForceField` that shows is drawn as a
 /// [glowing ball](FORCE_FIELD_SIZE) round what it protects.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
@@ -120,15 +122,24 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
     if !is("BasePart") || is("Terrain") {
         return None;
     }
-    let Value::Vector3(size) = model.get(id, "Size").ok()? else {
+    let Value::Vector3(whole) = model.get(id, "Size").ok()? else {
         return None;
     };
     let material = material(model, id);
     let mut transform = transform(model, id)?;
-    let mut size = size;
-    let mut shape = Shape::Block;
+    let part = PartShape::of(model, id);
+    let mut size = part.extent(whole);
+    let mut shape = match part {
+        PartShape::Block => Shape::Block,
+        PartShape::Ball => Shape::Ball,
+        PartShape::Cylinder => Shape::Cylinder,
+        PartShape::Wedge => Shape::Wedge,
+        PartShape::CornerWedge => Shape::CornerWedge,
+    };
     let mut bevel = 0.0;
     if let Some((mesh, shaped)) = shaping_mesh(model, id) {
+        // A mesh fills the part's whole box, whatever the part's own shape.
+        size = whole;
         shape = shaped;
         if let Ok(Value::Vector3(scale)) = model.get(mesh, "Scale") {
             size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
@@ -150,7 +161,11 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         transparency: transparency(model, id),
         cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
         material,
-        finish: finish(model, id, material),
+        finish: if matches!(shape, Shape::Ball | Shape::Cylinder) {
+            [Finish::Smooth; 6]
+        } else {
+            finish(model, id, material)
+        },
         surfaces: model
             .children(id)
             .unwrap_or_default()

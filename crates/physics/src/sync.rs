@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::rapier::RapierWorld;
@@ -33,11 +34,19 @@ pub struct PartHit {
     pub normal: [f32; 3],
 }
 
+/// The properties a moving part's velocities are read from and written to.
+const LINEAR_VELOCITY: &str = "AssemblyLinearVelocity";
+const ANGULAR_VELOCITY: &str = "AssemblyAngularVelocity";
+
 /// What was last mirrored of one part.
 struct Tracked {
     desc: BoxDesc,
     /// The sync pass that last saw the part.
     seen: u64,
+    /// The velocities last read from the tree or written to it: any other value
+    /// there is a script's.
+    linear: Option<[f32; 3]>,
+    angular: Option<[f32; 3]>,
 }
 
 /// A physics world kept in step with one `DataModel`.
@@ -198,17 +207,51 @@ impl<W: PhysicsWorld> Physics<W> {
                 if self.follows {
                     desc.motion = Motion::Fixed;
                 }
-                match self.tracked.get_mut(&id) {
+                let tracked = match self.tracked.get_mut(&id) {
                     Some(tracked) => {
                         tracked.seen = pass;
                         if tracked.desc != desc {
                             tracked.desc = desc;
                             self.world.set_box(id.into(), &desc);
                         }
+                        tracked
                     }
                     None => {
-                        self.tracked.insert(id, Tracked { desc, seen: pass });
                         self.world.set_box(id.into(), &desc);
+                        self.tracked.entry(id).or_insert(Tracked {
+                            desc,
+                            seen: pass,
+                            linear: None,
+                            angular: None,
+                        })
+                    }
+                };
+                // A velocity a script set is the body's from now on. One that was
+                // never read is taken only if it is not zero, so a part at rest that
+                // is replaced keeps what it was doing.
+                if desc.motion == Motion::Dynamic {
+                    let body = BodyId::Instance(id);
+                    let read = |name: &str| match model.get(id, name) {
+                        Ok(Value::Vector3(v)) if v.iter().all(|n| n.is_finite()) => Some(v),
+                        _ => None,
+                    };
+                    if let Some(linear) = read(LINEAR_VELOCITY) {
+                        if tracked
+                            .linear
+                            .map_or(linear != [0.0; 3], |last| last != linear)
+                        {
+                            self.world.set_linear_velocity(body, linear);
+                        }
+                        tracked.linear = Some(linear);
+                    }
+                    if let Some(angular) = read(ANGULAR_VELOCITY) {
+                        if tracked
+                            .angular
+                            .map_or(angular != [0.0; 3], |last| last != angular)
+                        {
+                            self.world.set_angular_velocity(body, angular);
+                        }
+                        tracked.angular = Some(angular);
                     }
                 }
             }
@@ -256,10 +299,35 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             if floor.is_some_and(|floor| now.position[1] < floor) {
                 fallen.push(*id);
-            } else if now != tracked.desc.cframe
+                continue;
+            }
+            if now != tracked.desc.cframe
                 && model.set_quietly(*id, "CFrame", Value::CFrame(now)).is_ok()
             {
                 tracked.desc.cframe = now;
+            }
+            // The velocities, for scripts to read: written when they change, so a
+            // part that has come to rest is written once more, with none.
+            let body = BodyId::Instance(*id);
+            let velocities = [
+                (
+                    LINEAR_VELOCITY,
+                    self.world.linear_velocity(body),
+                    &mut tracked.linear,
+                ),
+                (
+                    ANGULAR_VELOCITY,
+                    self.world.angular_velocity(body),
+                    &mut tracked.angular,
+                ),
+            ];
+            for (name, now, last) in velocities {
+                let Some(now) = now.filter(|v| v.iter().all(|n| n.is_finite())) else {
+                    continue;
+                };
+                if *last != Some(now) && model.set_quietly(*id, name, Value::Vector3(now)).is_ok() {
+                    *last = Some(now);
+                }
             }
         }
         for id in fallen {
@@ -313,6 +381,7 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<BoxDesc> {
     Some(BoxDesc {
         cframe,
         size,
+        shape: PartShape::of(model, id),
         motion: if flag("Anchored", false) {
             Motion::Fixed
         } else {

@@ -1,5 +1,9 @@
 //! The meshes blocks are drawn with: one for each [`Shape`], all in one run of corners.
 //!
+//! The round and sloped shapes (the head, the ball, the cylinder and the two wedges)
+//! are made the same way: a list of triangles, and for each face the triangles turned
+//! towards it.
+//!
 //! Every mesh fills the unit cube about the origin; an instance stretches it to its
 //! block's size. A corner is a position and the way the surface points there.
 //!
@@ -31,28 +35,35 @@ const BEVEL_STRIPS: usize = 3;
 pub(crate) struct Meshes {
     /// The corners of all the meshes, [`VERTEX_FLOATS`] floats each.
     pub vertices: Vec<f32>,
-    /// The whole head.
-    head: Range<u32>,
-    /// The part of the head turned towards each face, in the order of [`Face::ALL`].
-    head_faces: [Range<u32>; 6],
+    /// Each round or sloped shape: the whole of it, and the part of it turned towards
+    /// each face, in the order of [`Face::ALL`].
+    solids: Vec<(Shape, Range<u32>, [Range<u32>; 6])>,
     /// The bevelled block's faces, each with its half of the edges round it, in the
     /// order of [`Face::ALL`].
     bevelled_faces: [Range<u32>; 6],
 }
 
 impl Meshes {
+    fn solid(&self, shape: Shape) -> &(Shape, Range<u32>, [Range<u32>; 6]) {
+        self.solids
+            .iter()
+            .find(|solid| solid.0 == shape)
+            .expect("every shape but the block and the bevelled block is a solid")
+    }
+
     /// The corners that draw the whole of a shape.
     pub fn whole(&self, shape: Shape) -> Range<u32> {
         match shape {
             Shape::Block => 0..Face::ALL.len() as u32 * FACE_VERTICES,
-            Shape::Head => self.head.clone(),
             Shape::Bevelled => self.bevelled_faces[0].start..self.bevelled_faces[5].end,
+            _ => self.solid(shape).1.clone(),
         }
     }
 
     /// The corners that draw what an image on one face of a shape covers. On a block
-    /// that is the face. On a head it is every part of the surface turned towards the
-    /// face at all, so an image on the front wraps half way round. On a bevelled
+    /// that is the face. On a round or sloped shape it is every part of the surface
+    /// turned towards the face at all, so an image on the front of a head wraps half
+    /// way round, and one on the top of a wedge lies on its slope. On a bevelled
     /// block it is the face and the nearer half of each edge round it.
     pub fn face(&self, shape: Shape, face: Face) -> Range<u32> {
         match shape {
@@ -60,11 +71,14 @@ impl Meshes {
                 let start = face.index() as u32 * FACE_VERTICES;
                 start..start + FACE_VERTICES
             }
-            Shape::Head => self.head_faces[face.index()].clone(),
             Shape::Bevelled => self.bevelled_faces[face.index()].clone(),
+            _ => self.solid(shape).2[face.index()].clone(),
         }
     }
 }
+
+/// A triangle: three corners, each a place and the way the surface points there.
+type Triangle = [f32; 3 * VERTEX_FLOATS];
 
 /// The meshes, made once.
 pub(crate) fn meshes() -> &'static Meshes {
@@ -72,29 +86,38 @@ pub(crate) fn meshes() -> &'static Meshes {
     MESHES.get_or_init(|| {
         let mut vertices = block_mesh();
         let count = |vertices: &Vec<f32>| (vertices.len() / VERTEX_FLOATS) as u32;
-        let triangles = head_triangles();
-        let start = count(&vertices);
-        for triangle in &triangles {
-            vertices.extend_from_slice(triangle);
-        }
-        let head = start..count(&vertices);
-        let head_faces = Face::ALL.map(|face| {
+        let mut solids = Vec::new();
+        for (shape, triangles) in [
+            (Shape::Head, head_triangles()),
+            (Shape::Ball, ball_triangles()),
+            (Shape::Cylinder, cylinder_triangles()),
+            (Shape::Wedge, wedge_triangles()),
+            (Shape::CornerWedge, corner_wedge_triangles()),
+        ] {
             let start = count(&vertices);
-            let n = face.normal();
             for triangle in &triangles {
-                // The way the triangle points: the sum of its corners' normals.
-                let towards: f32 = (0..3)
-                    .map(|corner| {
-                        let at = corner * VERTEX_FLOATS + 3;
-                        triangle[at] * n[0] + triangle[at + 1] * n[1] + triangle[at + 2] * n[2]
-                    })
-                    .sum();
-                if towards > 0.01 {
-                    vertices.extend_from_slice(triangle);
-                }
+                vertices.extend_from_slice(triangle);
             }
-            start..count(&vertices)
-        });
+            let whole = start..count(&vertices);
+            let faces = Face::ALL.map(|face| {
+                let start = count(&vertices);
+                let n = face.normal();
+                for triangle in &triangles {
+                    // The way the triangle points: the sum of its corners' normals.
+                    let towards: f32 = (0..3)
+                        .map(|corner| {
+                            let at = corner * VERTEX_FLOATS + 3;
+                            triangle[at] * n[0] + triangle[at + 1] * n[1] + triangle[at + 2] * n[2]
+                        })
+                        .sum();
+                    if towards > 0.01 {
+                        vertices.extend_from_slice(triangle);
+                    }
+                }
+                start..count(&vertices)
+            });
+            solids.push((shape, whole, faces));
+        }
         let bevelled_faces = Face::ALL.map(|face| {
             let start = count(&vertices);
             for triangle in bevelled_face(face) {
@@ -104,11 +127,140 @@ pub(crate) fn meshes() -> &'static Meshes {
         });
         Meshes {
             vertices,
-            head,
-            head_faces,
+            solids,
             bevelled_faces,
         }
     })
+}
+
+/// A triangle from three corners, wound anticlockwise seen from outside: from the
+/// side the corners' normals point to.
+fn triangle(a: [f32; 6], b: [f32; 6], c: [f32; 6]) -> Triangle {
+    let side = |from: [f32; 6], to: [f32; 6]| [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let (u, v) = (side(a, b), side(a, c));
+    let cross = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let way: f32 = (0..3)
+        .map(|axis| cross[axis] * (a[3 + axis] + b[3 + axis] + c[3 + axis]))
+        .sum();
+    let (b, c) = if way < 0.0 { (c, b) } else { (b, c) };
+    let mut out = [0.0; 3 * VERTEX_FLOATS];
+    out[..6].copy_from_slice(&a);
+    out[6..12].copy_from_slice(&b);
+    out[12..].copy_from_slice(&c);
+    out
+}
+
+/// A flat face of the unit cube's corners, `points` in order round it, pointing
+/// `normal`, which need not be of length 1.
+fn flat(points: &[[f32; 3]], normal: [f32; 3]) -> Vec<Triangle> {
+    let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let n = normal.map(|axis| axis / length);
+    let corner = |p: [f32; 3]| [p[0], p[1], p[2], n[0], n[1], n[2]];
+    (1..points.len() - 1)
+        .map(|i| triangle(corner(points[0]), corner(points[i]), corner(points[i + 1])))
+        .collect()
+}
+
+/// How many flat sides the round of a ball or a cylinder is drawn with.
+const ROUND_SIDES: usize = 48;
+/// How many bands a ball is drawn with, from pole to pole.
+const BALL_BANDS: usize = 24;
+
+/// The ball that fills the unit cube, with smooth normals.
+fn ball_triangles() -> Vec<Triangle> {
+    let corner = |band: usize, side: usize| {
+        let down = std::f32::consts::PI * band as f32 / BALL_BANDS as f32;
+        let round = TAU * (side % ROUND_SIDES) as f32 / ROUND_SIDES as f32;
+        let n = [
+            down.sin() * round.cos(),
+            down.cos(),
+            down.sin() * round.sin(),
+        ];
+        [0.5 * n[0], 0.5 * n[1], 0.5 * n[2], n[0], n[1], n[2]]
+    };
+    let mut triangles = Vec::new();
+    for band in 0..BALL_BANDS {
+        for side in 0..ROUND_SIDES {
+            let (a, b) = (corner(band, side), corner(band, side + 1));
+            let (c, d) = (corner(band + 1, side), corner(band + 1, side + 1));
+            // The bands at the poles are fans of single triangles.
+            if band + 1 < BALL_BANDS {
+                triangles.push(triangle(a, c, d));
+            }
+            if band > 0 {
+                triangles.push(triangle(a, d, b));
+            }
+        }
+    }
+    triangles
+}
+
+/// The cylinder that fills the unit cube, round about X: a smooth wall and two flat
+/// ends.
+fn cylinder_triangles() -> Vec<Triangle> {
+    let at = |side: usize| {
+        let round = TAU * (side % ROUND_SIDES) as f32 / ROUND_SIDES as f32;
+        (round.cos(), round.sin())
+    };
+    let mut triangles = Vec::new();
+    for side in 0..ROUND_SIDES {
+        let ((y0, z0), (y1, z1)) = (at(side), at(side + 1));
+        let wall = |x: f32, y: f32, z: f32| [x, 0.5 * y, 0.5 * z, 0.0, y, z];
+        let (a, b) = (wall(-0.5, y0, z0), wall(0.5, y0, z0));
+        let (c, d) = (wall(-0.5, y1, z1), wall(0.5, y1, z1));
+        triangles.push(triangle(a, b, d));
+        triangles.push(triangle(a, d, c));
+        for end in [-0.5f32, 0.5] {
+            let way = end.signum();
+            let point = |y: f32, z: f32| [end, 0.5 * y, 0.5 * z, way, 0.0, 0.0];
+            triangles.push(triangle(point(0.0, 0.0), point(y0, z0), point(y1, z1)));
+        }
+    }
+    triangles
+}
+
+/// The wedge that fills the unit cube: whole bottom and back, the slope rising from
+/// the bottom of the front to the top of the back.
+fn wedge_triangles() -> Vec<Triangle> {
+    let h = 0.5;
+    let mut triangles = Vec::new();
+    triangles.extend(flat(
+        &[[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]],
+        [0.0, -1.0, 0.0],
+    ));
+    triangles.extend(flat(
+        &[[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]],
+        [0.0, 0.0, 1.0],
+    ));
+    triangles.extend(flat(
+        &[[-h, -h, -h], [h, -h, -h], [h, h, h], [-h, h, h]],
+        [0.0, 1.0, -1.0],
+    ));
+    for x in [-h, h] {
+        triangles.extend(flat(&[[x, -h, -h], [x, -h, h], [x, h, h]], [x, 0.0, 0.0]));
+    }
+    triangles
+}
+
+/// The corner wedge that fills the unit cube: a pyramid on the whole bottom whose
+/// peak stands over the corner at +X and -Z.
+fn corner_wedge_triangles() -> Vec<Triangle> {
+    let h = 0.5;
+    let peak = [h, h, -h];
+    let mut triangles = Vec::new();
+    triangles.extend(flat(
+        &[[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]],
+        [0.0, -1.0, 0.0],
+    ));
+    triangles.extend(flat(&[[h, -h, -h], [h, -h, h], peak], [1.0, 0.0, 0.0]));
+    triangles.extend(flat(&[[-h, -h, -h], [h, -h, -h], peak], [0.0, 0.0, -1.0]));
+    triangles.extend(flat(&[[-h, -h, -h], [-h, -h, h], peak], [-1.0, 1.0, 0.0]));
+    triangles.extend(flat(&[[-h, -h, h], [h, -h, h], peak], [0.0, 1.0, 1.0]));
+    triangles
 }
 
 /// The head: an upright cylinder whose top and bottom rims are rounded off, as wide,
@@ -241,32 +393,94 @@ mod tests {
     }
 
     #[test]
-    fn the_head_fills_its_box_and_is_wound_outwards() {
-        let head = corners(meshes().whole(Shape::Head));
-        assert_eq!(head.len() % 3, 0);
-        for axis in 0..3 {
-            let most = head.iter().map(|c| c[axis]).fold(f32::MIN, f32::max);
-            let least = head.iter().map(|c| c[axis]).fold(f32::MAX, f32::min);
-            assert!((most - 0.5).abs() < 1e-6 && (least + 0.5).abs() < 1e-6);
-        }
-        for triangle in head.chunks(3) {
-            let side = |a: [f32; 6], b: [f32; 6]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-            let (u, v) = (
-                side(triangle[0], triangle[1]),
-                side(triangle[0], triangle[2]),
-            );
-            let cross = [
-                u[1] * v[2] - u[2] * v[1],
-                u[2] * v[0] - u[0] * v[2],
-                u[0] * v[1] - u[1] * v[0],
-            ];
-            for corner in triangle {
-                let along = cross[0] * corner[3] + cross[1] * corner[4] + cross[2] * corner[5];
-                assert!(along > 0.0, "{triangle:?}");
-                let length = (corner[3].powi(2) + corner[4].powi(2) + corner[5].powi(2)).sqrt();
-                assert!((length - 1.0).abs() < 1e-5);
+    fn every_solid_fills_its_box_and_is_wound_outwards() {
+        for shape in [
+            Shape::Head,
+            Shape::Ball,
+            Shape::Cylinder,
+            Shape::Wedge,
+            Shape::CornerWedge,
+        ] {
+            let solid = corners(meshes().whole(shape));
+            assert_eq!(solid.len() % 3, 0);
+            for axis in 0..3 {
+                let most = solid.iter().map(|c| c[axis]).fold(f32::MIN, f32::max);
+                let least = solid.iter().map(|c| c[axis]).fold(f32::MAX, f32::min);
+                assert!(
+                    (most - 0.5).abs() < 1e-6 && (least + 0.5).abs() < 1e-6,
+                    "{shape:?}"
+                );
+            }
+            for triangle in solid.chunks(3) {
+                let side = |a: [f32; 6], b: [f32; 6]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+                let (u, v) = (
+                    side(triangle[0], triangle[1]),
+                    side(triangle[0], triangle[2]),
+                );
+                let cross = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                for corner in triangle {
+                    let along = cross[0] * corner[3] + cross[1] * corner[4] + cross[2] * corner[5];
+                    assert!(along > 0.0, "{shape:?} {triangle:?}");
+                    let length = (corner[3].powi(2) + corner[4].powi(2) + corner[5].powi(2)).sqrt();
+                    assert!((length - 1.0).abs() < 1e-5);
+                }
             }
         }
+    }
+
+    /// The volume a closed mesh wound outwards holds, from its triangles.
+    fn volume(shape: Shape) -> f32 {
+        corners(meshes().whole(shape))
+            .chunks(3)
+            .map(|t| {
+                let (a, b, c) = (t[0], t[1], t[2]);
+                (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                    + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                    / 6.0
+            })
+            .sum()
+    }
+
+    #[test]
+    fn each_solid_holds_its_share_of_the_box() {
+        use std::f32::consts::PI;
+        assert!((volume(Shape::Block) - 1.0).abs() < 1e-5);
+        assert!((volume(Shape::Wedge) - 0.5).abs() < 1e-5);
+        assert!((volume(Shape::CornerWedge) - 1.0 / 3.0).abs() < 1e-5);
+        // Round ones a little less than the true solid, by their flat sides.
+        let ball = volume(Shape::Ball) / (PI / 6.0);
+        assert!(ball > 0.98 && ball < 1.0, "{ball}");
+        let cylinder = volume(Shape::Cylinder) / (PI / 4.0);
+        assert!(cylinder > 0.99 && cylinder < 1.0, "{cylinder}");
+    }
+
+    #[test]
+    fn the_slopes_face_the_way_studio_shows_them() {
+        let normals = |shape: Shape| -> Vec<[f32; 3]> {
+            corners(meshes().whole(shape))
+                .iter()
+                .map(|c| [c[3], c[4], c[5]])
+                .collect()
+        };
+        let r = std::f32::consts::FRAC_1_SQRT_2;
+        let has = |all: &[[f32; 3]], n: [f32; 3]| {
+            all.iter()
+                .any(|m| (0..3).all(|axis| (m[axis] - n[axis]).abs() < 1e-5))
+        };
+        let wedge = normals(Shape::Wedge);
+        assert!(has(&wedge, [0.0, r, -r]));
+        assert!(!has(&wedge, [0.0, 1.0, 0.0]) && !has(&wedge, [0.0, 0.0, -1.0]));
+        let corner = normals(Shape::CornerWedge);
+        assert!(has(&corner, [-r, r, 0.0]) && has(&corner, [0.0, r, r]));
+        assert!(has(&corner, [1.0, 0.0, 0.0]) && has(&corner, [0.0, 0.0, -1.0]));
+        // The cylinder's ends are at its X, and its wall is round about that axis.
+        let cylinder = normals(Shape::Cylinder);
+        assert!(has(&cylinder, [1.0, 0.0, 0.0]) && has(&cylinder, [-1.0, 0.0, 0.0]));
+        assert!(cylinder.iter().all(|n| n[0] == 0.0 || n[0].abs() == 1.0));
     }
 
     /// Where the shader puts a corner of a bevelled block of the given size.

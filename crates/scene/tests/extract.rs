@@ -232,6 +232,57 @@ fn every_kind_of_part_is_found_however_deep_and_nothing_else() {
 }
 
 #[test]
+fn each_part_type_and_wedge_class_is_drawn_as_its_shape() {
+    let (mut model, workspace) = model();
+    let shaped = |model: &mut DataModel, class: &str, shape: Option<&str>| {
+        let part = child(model, class, workspace);
+        model
+            .set(part, "Size", Value::Vector3([6.0, 2.0, 4.0]))
+            .unwrap();
+        model
+            .set(part, "TopSurface", {
+                let item = model.class_db().enum_item("SurfaceType", "Studs").unwrap();
+                Value::enum_item("SurfaceType", item.value)
+            })
+            .unwrap();
+        if let Some(shape) = shape {
+            let item = model.class_db().enum_item("PartType", shape).unwrap();
+            model
+                .set(part, "Shape", Value::enum_item("PartType", item.value))
+                .unwrap();
+        }
+    };
+    shaped(&mut model, "Part", None);
+    shaped(&mut model, "Part", Some("Ball"));
+    shaped(&mut model, "Part", Some("Cylinder"));
+    shaped(&mut model, "Part", Some("Wedge"));
+    shaped(&mut model, "Part", Some("CornerWedge"));
+    shaped(&mut model, "WedgePart", None);
+    shaped(&mut model, "CornerWedgePart", None);
+    shaped(&mut model, "TrussPart", None);
+    let seen: Vec<_> = blocks(&model)
+        .iter()
+        .map(|block| (block.shape, block.size, block.finish[Face::Top.index()]))
+        .collect();
+    let (whole, studs, smooth) = ([6.0, 2.0, 4.0], Finish::Studs, Finish::Smooth);
+    assert_eq!(
+        seen,
+        vec![
+            (Shape::Block, whole, studs),
+            // A ball is as wide as the shortest side, and a cylinder round about X as
+            // wide as the shorter of the other two; neither shows a surface type.
+            (Shape::Ball, [2.0, 2.0, 2.0], smooth),
+            (Shape::Cylinder, [6.0, 2.0, 2.0], smooth),
+            (Shape::Wedge, whole, studs),
+            (Shape::CornerWedge, whole, studs),
+            (Shape::Wedge, whole, studs),
+            (Shape::CornerWedge, whole, studs),
+            (Shape::Block, whole, studs),
+        ]
+    );
+}
+
+#[test]
 fn a_decal_is_stretched_and_a_texture_repeats() {
     let (mut model, workspace) = model();
     let part = child(&mut model, "Part", workspace);

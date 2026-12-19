@@ -10,6 +10,7 @@ pub mod classdb;
 pub mod datamodel;
 pub mod humanoid;
 pub mod input;
+pub mod part;
 pub mod scheduler;
 pub mod value;
 

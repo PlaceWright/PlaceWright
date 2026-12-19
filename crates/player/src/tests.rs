@@ -1248,6 +1248,71 @@ fn loose_parts_are_the_servers_and_the_client_follows_them() {
     assert!((rest.position[1] - 1.0).abs() < 0.1, "{rest:?}");
 }
 
+#[test]
+fn a_player_walks_a_loose_ball_along_and_the_client_sees_it_roll() {
+    let mut place = place();
+    let workspace = place.service("Workspace").unwrap();
+    let ball = place.create("Part").unwrap();
+    place.set(ball, "Name", Value::string("Ball")).unwrap();
+    let item = place
+        .class_db()
+        .enum_item("PartType", "Ball")
+        .unwrap()
+        .value;
+    place
+        .set(ball, "Shape", Value::enum_item("PartType", item))
+        .unwrap();
+    place
+        .set(ball, "Size", Value::Vector3([3.0, 3.0, 3.0]))
+        .unwrap();
+    // On the ground ahead of the spawn location, which the character walks towards.
+    let start = Value::CFrame(CFrame::from_position([0.0, 1.5, -12.0]));
+    place.set(ball, "CFrame", start).unwrap();
+    place.set_parent(ball, Some(workspace)).unwrap();
+    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    pair.join();
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.frames(30);
+    let place_of = |model: &DataModel| {
+        let ball = find(model, "Workspace.Ball").unwrap();
+        match model.get(ball, "CFrame") {
+            Ok(Value::CFrame(cframe)) => cframe,
+            _ => panic!("a part has a place"),
+        }
+    };
+    let rest = place_of(&pair.server.runtime().model().borrow()).position;
+    assert!((rest[2] + 12.0).abs() < 0.01, "{rest:?}");
+
+    pair.client.runtime.push_input(InputEvent::KeyDown(Key::W));
+    for _ in 0..150 {
+        pair.frames(1);
+        // The client's copy is where the server last said.
+        let theirs = place_of(&pair.server.runtime().model().borrow());
+        let ours = place_of(&pair.client.runtime.model().borrow());
+        assert_eq!(ours, theirs);
+    }
+    pair.client.runtime.push_input(InputEvent::KeyUp(Key::W));
+    let server = pair.server.runtime().model();
+    let server = server.borrow();
+    let now = place_of(&server);
+    // Pushed well along the way the character walked, and turned as it rolled.
+    assert!(now.position[2] < -25.0, "{now:?}");
+    assert!(now.rotation[1][1] < 0.99, "{now:?}");
+    // The character went where the ball was.
+    let player = pair.client.local_player().unwrap();
+    let root = in_character(
+        &pair.client.runtime.model().borrow(),
+        player,
+        ROOT_PART_NAME,
+    )
+    .unwrap();
+    let at = match pair.client.runtime.model().borrow().get(root, "CFrame") {
+        Ok(Value::CFrame(cframe)) => cframe.position,
+        _ => panic!("a root part has a place"),
+    };
+    assert!(at[2] < -18.0, "{at:?}");
+}
+
 /// Not a check: prints what crosses from the client to the server while the
 /// character walks, and what a server turn costs then. Run it with `cargo test -p
 /// placewright-player --release -- --ignored --nocapture walking`.

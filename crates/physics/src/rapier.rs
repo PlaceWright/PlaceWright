@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
@@ -137,6 +138,42 @@ fn valid(cframe: &CFrame) -> bool {
     finite(cframe.position) && cframe.rotation.iter().all(|row| finite(*row))
 }
 
+/// The collider of a part's solid, from its half extents.
+fn solid(shape: PartShape, [x, y, z]: [f32; 3]) -> ColliderBuilder {
+    let hull = |points: &[[f32; 3]]| {
+        let points: Vec<Vector> = points
+            .iter()
+            .map(|p| Vector::new(p[0] * x, p[1] * y, p[2] * z))
+            .collect();
+        ColliderBuilder::convex_hull(&points).unwrap_or_else(|| ColliderBuilder::cuboid(x, y, z))
+    };
+    match shape {
+        PartShape::Block => ColliderBuilder::cuboid(x, y, z),
+        PartShape::Ball => ColliderBuilder::ball(x),
+        // The engine's cylinder is round about its Y axis; a part's is about X.
+        PartShape::Cylinder => ColliderBuilder::cylinder(x, y).rotation(Vector::new(
+            0.0,
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+        )),
+        PartShape::Wedge => hull(&[
+            [-1.0, -1.0, -1.0],
+            [1.0, -1.0, -1.0],
+            [-1.0, -1.0, 1.0],
+            [1.0, -1.0, 1.0],
+            [-1.0, 1.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ]),
+        PartShape::CornerWedge => hull(&[
+            [-1.0, -1.0, -1.0],
+            [1.0, -1.0, -1.0],
+            [-1.0, -1.0, 1.0],
+            [1.0, -1.0, 1.0],
+            [1.0, 1.0, -1.0],
+        ]),
+    }
+}
+
 fn with_surface(collider: ColliderBuilder, surface: &Surface) -> ColliderBuilder {
     let or = |n: f32, fallback: f32| if n.is_finite() { n } else { fallback };
     collider
@@ -177,13 +214,10 @@ impl PhysicsWorld for RapierWorld {
                 MIN_HALF_EXTENT
             }
         };
-        let [x, y, z] = desc.size;
-        let collider = with_surface(
-            ColliderBuilder::cuboid(half(x), half(y), half(z)),
-            &desc.surface,
-        )
-        .sensor(!desc.collides)
-        .build();
+        let [x, y, z] = desc.shape.extent(desc.size).map(half);
+        let collider = with_surface(solid(desc.shape, [x, y, z]), &desc.surface)
+            .sensor(!desc.collides)
+            .build();
         let mut body = match desc.motion {
             Motion::Fixed => RigidBodyBuilder::fixed(),
             Motion::Dynamic => RigidBodyBuilder::dynamic(),
@@ -306,6 +340,43 @@ impl PhysicsWorld for RapierWorld {
         true
     }
 
+    fn angular_velocity(&self, id: BodyId) -> Option<[f32; 3]> {
+        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        Some(array(body.angvel()))
+    }
+
+    fn set_angular_velocity(&mut self, id: BodyId, velocity: [f32; 3]) -> bool {
+        if !finite(velocity) {
+            return false;
+        }
+        let Some(body) = self
+            .bodies
+            .get(&id)
+            .and_then(|entry| self.world.bodies.get_mut(entry.body))
+        else {
+            return false;
+        };
+        if !body.is_dynamic() || body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
+            return false;
+        }
+        body.set_angvel(vector(velocity), true);
+        true
+    }
+
+    fn motion(&self, id: BodyId) -> Option<Motion> {
+        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        Some(if body.is_dynamic() {
+            Motion::Dynamic
+        } else {
+            Motion::Fixed
+        })
+    }
+
+    fn mass(&self, id: BodyId) -> Option<f32> {
+        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        body.is_dynamic().then(|| body.mass())
+    }
+
     fn set_gravity_scale(&mut self, id: BodyId, scale: f32) -> bool {
         if !scale.is_finite() {
             return false;
@@ -423,5 +494,40 @@ impl PhysicsWorld for RapierWorld {
                 normal: array(hit.normal1),
             });
         }
+    }
+    fn sweep(
+        &self,
+        id: BodyId,
+        offset: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        skip: &dyn Fn(BodyId) -> bool,
+    ) -> Option<GroundHit> {
+        if !finite(offset) || !finite(direction) || max_distance.is_nan() {
+            return None;
+        }
+        let direction = vector(direction).try_normalize()?;
+        let entry = self.bodies.get(&id)?;
+        let collider = self.world.colliders.get(entry.collider)?;
+        let options = ShapeCastOptions {
+            max_time_of_impact: max_distance.max(0.0),
+            target_distance: 0.0,
+            stop_at_penetration: true,
+            compute_impact_geometry_on_penetration: true,
+        };
+        let mut start = *collider.position();
+        start.translation += vector(offset);
+        let keep = |collider: ColliderHandle, _: &Collider| {
+            self.id_of(collider).is_some_and(|id| !skip(id))
+        };
+        let filter = self.filter(Some(id)).predicate(&keep);
+        let (hit_collider, hit) =
+            self.world
+                .cast_shape(&start, direction, collider.shape(), options, filter)?;
+        Some(GroundHit {
+            body: self.id_of(hit_collider)?,
+            distance: hit.time_of_impact,
+            normal: array(hit.normal1),
+        })
     }
 }

@@ -9,17 +9,20 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | Method | Behaviour |
 |---|---|
 | `set_gravity`, `gravity` | The downward acceleration. 196.2 in a new world |
-| `set_box(id, BoxDesc)` | Adds a box or replaces the body of that id: `CFrame`, size, fixed or dynamic, whether it collides, and its surface (density, friction, elasticity). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
+| `set_box(id, BoxDesc)` | Adds a part or replaces the body of that id: `CFrame`, size, [shape](#shapes), fixed or dynamic, whether it collides, and its surface (density, friction, elasticity). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
 | `set_capsule(id, CapsuleDesc)` | Adds an upright dynamic capsule that cannot rotate: position, radius, full height, surface. It replaces the body of that id, at rest |
 | `remove`, `contains`, `len` | As named |
 | `step(dt)` | Advances the simulation |
 | `transform`, `set_transform` | A body's `CFrame`. Setting it keeps the velocity |
 | `linear_velocity`, `set_linear_velocity` | In studs per second. Setting it wakes the body |
+| `angular_velocity`, `set_angular_velocity` | In radians per second about the world's axes. Setting it wakes the body |
+| `motion`, `mass` | Whether a body moves, and a moving one's mass: its volume times its density |
 | `set_gravity_scale(id, scale)` | How much of the world's gravity pulls the body: 1 in a new body, 0 for none |
 | `is_asleep` | Whether a body has come to rest and is no longer simulated |
 | `cast_ray(origin, direction, max_distance, ignore)` | The first body hit: which, how far, where, and the surface normal |
 | `cast_ray_where(origin, direction, max_distance, skip)` | The same, passing through every body `skip` says yes to |
 | `ground(id, max_distance)` | The body's own shape swept straight down: what it would land on, how far below, and the normal there. A body is grounded when the distance is near zero and the normal points mostly up |
+| `sweep(id, offset, direction, max_distance, skip)` | The body's own shape, moved by `offset`, swept along `direction`, passing through every body `skip` says yes to: what it meets first |
 
 Queries see bodies where they were after the last step, and only bodies that collide. A body that does not collide still has mass and still falls.
 
@@ -28,21 +31,22 @@ Queries see bodies where they were after the last step, and only bodies that col
 - `rapier3d` with `enhanced-determinism` and without `parallel` or SIMD: one thread, and the same numbers on every machine and in the browser. The cost is speed: software maths in place of the processor's, and 8-lane SIMD cannot be turned on with it.
 - Rapier's tolerances are in metres. A stud is 0.28 m, so the length unit is 1 / 0.28.
 - Touching bodies use the mean of their frictions and of their elasticities. A capsule is the exception: the lower of the two is used for both, so a capsule with no elasticity never bounces and one with no friction slides on anything.
-- A capsule has continuous collision detection on; boxes do not.
+- A capsule has continuous collision detection on; parts do not.
 - A size is never less than 0.001 studs, and a body given a position or size that is not a number is not added.
 
 ## Keeping it in step with the tree
 
-`Physics::sync(&DataModel)` walks `Workspace`. Every instance whose class derives from `BasePart`, other than `Terrain`, is a box, read from five properties:
+`Physics::sync(&DataModel)` walks `Workspace`. Every instance whose class derives from `BasePart`, other than `Terrain`, is a body, read from these properties:
 
 | Property | Becomes |
 |---|---|
-| `CFrame`, `Size` | The box |
+| `CFrame`, `Size` | Where the body is, and the box its [shape](#shapes) fills |
+| `Shape`, and the class | The [shape](#shapes) |
 | `Anchored` | Fixed if true, dynamic if false |
 | `CanCollide` | Whether it collides |
 | `CustomPhysicalProperties` | Density, friction and elasticity. Without it the part is Plastic: 0.7, 0.3 and 0.5 |
 
-A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](rig-and-animation.md#joints) puts it. A part is added when first seen, replaced when any of the five differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
+A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](rig-and-animation.md#joints) puts it. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
 
 `Physics::set_claimed(parts)` names the parts something else simulates. They are no boxes and their `CFrame` is not written; the box of a part claimed now is removed at once, so the claimer may use the part's `BodyId` for a body of its own. The [character controller](character.md) claims every part of a character.
 
@@ -50,10 +54,26 @@ A part that an enabled `Motor6D` names as its `Part1`, with another part as `Par
 
 1. `sync`.
 2. Step the world 4 times, each by a quarter of `dt`. At 60 scheduler steps a second that is 240 Hz.
-3. Write the transform of each unanchored part that moved to its `CFrame`. A part at rest is asleep and is not written.
+3. Write the transform of each unanchored part that moved to its `CFrame`, and its velocities to `AssemblyLinearVelocity` and `AssemblyAngularVelocity` when they changed. A part at rest is asleep and is not written, but for its velocities once, as zero.
 4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`. A body that is not a part is not looked at; a character's is the business of [health and death](players.md#health-and-death).
 
 It runs once per scheduler step, between `Stepped` and `PostSimulation`. The host hands the script runtime a function with `Runtime::set_simulation`, and the runtime calls it there with the tree and the step's length; the player gives it the physics step. A move made by the simulation is written with `DataModel::set_quietly`, which stores the value and queues no events, so `Changed` does not fire for a part that physics moves.
+
+Setting `Anchored` from a script makes the next `sync` replace the body: an anchored part stops where it is, and one let go falls from rest. A velocity a script writes to an unanchored part's `AssemblyLinearVelocity` or `AssemblyAngularVelocity`, one that is not what physics last wrote there, is given to its body.
+
+## Shapes
+
+`placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
+
+| Shape | Solid | Collider |
+|---|---|---|
+| Block | The box | A cuboid |
+| Ball | A sphere as wide as the part's shortest side | A ball |
+| Cylinder | Round about the part's X axis, as long as `Size.X` and as wide as the shorter of `Size.Y` and `Size.Z` | A cylinder, turned from Rapier's Y onto X |
+| Wedge | The bottom and the back (+Z) face are whole; the slope runs from the bottom of the front (-Z) edge to the top of the back. Half the box | The convex hull of its six corners |
+| CornerWedge | A pyramid on the whole bottom whose peak stands over the corner at +X and -Z: its right and front faces are triangles. A third of the box | The convex hull of its five corners |
+
+A body's mass is its own volume times the density, so plastic parts weigh what `GetMass` gives in Studio for every shape. Balls and cylinders roll: Rapier has no rolling resistance, so a ball on the flat rolls on until friction elsewhere stops it.
 
 ## Ray casts from scripts
 

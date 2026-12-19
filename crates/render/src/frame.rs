@@ -342,6 +342,16 @@ pub enum Shape {
     Head,
     /// The box with its edges and corners rounded off, by the block's `bevel`.
     Bevelled,
+    /// The ball that fills the box: a sphere in a cube, stretched in any other.
+    Ball,
+    /// The cylinder that fills the box, round about the block's X axis.
+    Cylinder,
+    /// Half the box, cut from the bottom of its front (-Z) edge to the top of its back
+    /// (+Z) edge: the slope faces up and to the front.
+    Wedge,
+    /// A third of the box: a pyramid on its bottom face whose peak stands over the
+    /// corner at +X and -Z.
+    CornerWedge,
 }
 
 /// One part: a box, or a shape that fills one.

@@ -1,5 +1,6 @@
 //! The physics interface. Nothing here names the engine behind it.
 
+use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::InstanceId;
 
@@ -54,13 +55,17 @@ impl Default for Surface {
     }
 }
 
-/// A box: a part.
+/// A part: a box, or the solid its [shape](PartShape) makes of the box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxDesc {
     /// Where its centre is and how it is turned.
     pub cframe: CFrame,
-    /// Its full extent along each of its own axes.
+    /// Its full extent along each of its own axes: the part's `Size`. A ball and a
+    /// cylinder take from it what [`PartShape::extent`] says.
     pub size: [f32; 3],
+    /// The solid: a box, a ball, a cylinder round about its X axis, or a wedge or a
+    /// corner wedge. Its mass is its own volume times the density.
+    pub shape: PartShape,
     /// Whether it moves.
     pub motion: Motion,
     /// Whether other bodies collide with it. One that does not still has mass and still
@@ -181,6 +186,19 @@ pub trait PhysicsWorld {
     /// Sets a body's velocity and wakes it. False if there is none, or it is fixed.
     fn set_linear_velocity(&mut self, id: BodyId, velocity: [f32; 3]) -> bool;
 
+    /// How fast a body turns, about each axis of the world, in radians per second.
+    fn angular_velocity(&self, id: BodyId) -> Option<[f32; 3]>;
+
+    /// Sets how fast a body turns and wakes it. False if there is none, or it is fixed
+    /// or cannot turn.
+    fn set_angular_velocity(&mut self, id: BodyId, velocity: [f32; 3]) -> bool;
+
+    /// Whether a body moves. A capsule held where it is put is [`Motion::Fixed`].
+    fn motion(&self, id: BodyId) -> Option<Motion>;
+
+    /// A moving body's mass: its volume times its density. `None` for a fixed one.
+    fn mass(&self, id: BodyId) -> Option<f32>;
+
     /// Sets how much of the world's gravity pulls a body: 1 for all of it, 0 for none.
     /// A new body has 1. False if there is none, or it is fixed.
     fn set_gravity_scale(&mut self, id: BodyId, scale: f32) -> bool;
@@ -213,4 +231,17 @@ pub trait PhysicsWorld {
     /// studs: its own shape swept downwards. A body is grounded when this gives a hit
     /// at a small distance with a normal that points mostly up.
     fn ground(&self, id: BodyId, max_distance: f32) -> Option<GroundHit>;
+
+    /// What a body would meet if it were moved by `offset` and then along `direction`
+    /// by up to `max_distance` studs: its own shape swept that way, passing through
+    /// every body `skip` says yes to. `direction` need not be of length 1. A body it
+    /// already touches is met at a distance of zero.
+    fn sweep(
+        &self,
+        id: BodyId,
+        offset: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+        skip: &dyn Fn(BodyId) -> bool,
+    ) -> Option<GroundHit>;
 }
