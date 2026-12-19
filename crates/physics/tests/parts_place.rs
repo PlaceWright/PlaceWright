@@ -2,8 +2,7 @@
 //! block with a loose rubber ball resting on it, an anchored rock wedge and a loose
 //! neon cylinder stood on end.
 //!
-//! The place file is kept out of git. It is read from `PLACEWRIGHT_PARTS`, or from
-//! `places/02-parts/Parts.rbxl`; where it is absent the test prints a note and passes.
+//! It reads the fixture `fixtures/places/02-parts/Parts.rbxlx`.
 #![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 
 use std::path::PathBuf;
@@ -22,17 +21,10 @@ fn cframe(model: &DataModel, id: InstanceId) -> placewright_core::value::CFrame 
 
 #[test]
 fn the_saved_parts_keep_their_shapes_and_their_places() {
-    let path = std::env::var_os("PLACEWRIGHT_PARTS").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/02-parts/Parts.rbxl"),
-        PathBuf::from,
-    );
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            println!("SKIPPED: cannot read {}: {error}", path.display());
-            return;
-        }
-    };
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/02-parts/Parts.rbxlx");
+    let bytes = std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
     let classes = Rc::new(placewright_classdata::class_db());
     let mut model = placewright_place::load(&bytes, &classes).unwrap();
     let workspace = model.service("Workspace").unwrap();

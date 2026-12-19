@@ -99,7 +99,7 @@ A developer's animations are made in Studio's Animation Editor for an R15 charac
 - Left out: `NumberPose`s, which drive the face's controls, and the `Folder`s that hold them; `AnimationRigData`; and any other class. Poses that name no part of the rig, such as the bones and attachments of a skinned body, are kept in the clip and move nothing.
 - A file with no `KeyframeSequence` but a `CurveAnimation` is refused as not supported yet.
 
-The default R15 animations of Roblox's avatar play on the default rig: the 15 joints are matched by name and the bodies agree on a `HipHeight` of 2. A test reads each from `places/animations/roblox-default/` when it is there, plays it for its length, and checks that every joint stays attached, no value is lost, looped ones loop and the others stop. The files are kept for that test only; [the decision log](../../history/decisions.md) has the rule.
+The default R15 animations of Roblox's avatar play on the default rig: the 15 joints are matched by name and the bodies agree on a `HipHeight` of 2. A test reads each from the folder `PLACEWRIGHT_ROBLOX_ANIMATIONS` names, when it names one, plays it for its length, and checks that every joint stays attached, no value is lost, looped ones loop and the others stop. The files are never in the repo and are kept for that test only; [the decision log](../../history/decisions.md) has the rule.
 
 The reader lives in `placewright-place`, which is not client-safe, so the browser client cannot read a model file. The packager is to turn each animation into our [clip format](#the-clip-format) when it packs a game, and ship that text under the asset's id; the client reads only text. That needs a writer for the clip format, and markers in it, which do not exist yet.
 

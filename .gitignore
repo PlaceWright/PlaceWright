@@ -1,6 +1,10 @@
-# Working place files, as Studio saves them and as they are edited while playing. The
-# places tests read are the XML fixtures in fixtures/places.
+# No place is kept outside fixtures/places. A places folder left on a machine holds
+# working copies, and may hold content that is not ours to publish.
 /places/
+
+# The lock Studio keeps beside a place file while it is open.
+*.rbxlx.lock
+*.rbxl.lock
 
 # Build output.
 target/

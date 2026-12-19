@@ -1,9 +1,8 @@
 //! Loads the Baseplate and checks it against `.claude/docs/baseplate-contents.md`.
 //!
-//! Every test but one reads the XML fixture in `fixtures/places/01-baseplate`. The one
-//! reads a binary file and the XML file Studio saved beside it, from `places/`, which
-//! is kept out of git, and checks that the two load as the same tree; where they are
-//! absent it prints a note and passes.
+//! Every test reads the XML fixture in `fixtures/places/01-baseplate`. One of them
+//! also writes the fixture out in the binary format and checks that the two load as
+//! the same tree.
 
 mod common;
 
@@ -28,21 +27,15 @@ fn fixture() -> (DataModel, Report) {
     load_with_report(&fixture_bytes(), &classes()).unwrap_or_else(|error| panic!("{error}"))
 }
 
-/// A file Studio saved, from `places/01-baseplate`, or `None` with a printed note if
-/// it is not there.
-fn saved(name: &str) -> Option<(DataModel, Report)> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../places/01-baseplate")
-        .join(name);
-    match std::fs::read(&path) {
-        Ok(bytes) => Some(
-            load_with_report(&bytes, &classes()).unwrap_or_else(|error| panic!("{name}: {error}")),
-        ),
-        Err(error) => {
-            println!("SKIPPED: cannot read {}: {error}", path.display());
-            None
-        }
-    }
+/// The fixture written out in the binary format, with every property it holds, and
+/// loaded from that.
+fn fixture_as_binary() -> (DataModel, Report) {
+    let options = rbx_xml::DecodeOptions::new()
+        .property_behavior(rbx_xml::DecodePropertyBehavior::ReadUnknown);
+    let dom = rbx_xml::from_reader(fixture_bytes().as_slice(), options).unwrap();
+    let mut bytes = Vec::new();
+    rbx_binary::to_writer(&mut bytes, &dom, dom.root().children()).unwrap();
+    load_with_report(&bytes, &classes()).unwrap_or_else(|error| panic!("binary: {error}"))
 }
 
 /// The tree both files must give, in the XML file's order. It is the 85 instances the
@@ -186,15 +179,11 @@ fn the_tree_is_the_documented_one() {
     assert_same("XML tree", &lines(&xml, false), &expected);
 }
 
-/// A binary file and the XML file saved beside it load as the same tree, whatever
-/// the place holds.
+/// The place in the binary format loads as the same tree as the XML it was written
+/// from.
 #[test]
 fn the_two_formats_give_the_same_tree() {
-    let (Some((binary, binary_report)), Some((xml, xml_report))) =
-        (saved("Baseplate.rbxl"), saved("Baseplate.rbxlx"))
-    else {
-        return;
-    };
+    let ((binary, binary_report), (xml, xml_report)) = (fixture_as_binary(), fixture());
     assert_eq!(binary_report.format, Format::Binary);
     assert_eq!(xml_report.format, Format::Xml);
     // Class, name, structure and every explicitly set property of every instance.

@@ -1,9 +1,9 @@
 //! Plays the default R15 animations of the Roblox avatar on our default rig, to check
 //! that animations made in Studio for an R15 character work on it.
 //!
-//! The files are Roblox's and stay out of git: they are looked for in
-//! `places/animations/roblox-default/`, kept for local testing only. Where the folder
-//! is absent the test prints a note and passes. Nothing about their contents is
+//! The files are Roblox's and are never in the repo: the test reads them from the
+//! folder `PLACEWRIGHT_ROBLOX_ANIMATIONS` names, and without it prints a note and
+//! passes. Nothing about their contents is
 //! written here.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,12 +203,10 @@ fn play(folder: &Path, name: &str) -> (String, Vec<String>) {
 
 #[test]
 fn the_default_r15_animations_play_on_our_rig() {
-    let folder =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/animations/roblox-default");
-    if !folder.is_dir() {
-        println!("SKIPPED: no {}", folder.display());
+    let Some(folder) = std::env::var_os("PLACEWRIGHT_ROBLOX_ANIMATIONS").map(PathBuf::from) else {
+        println!("SKIPPED: PLACEWRIGHT_ROBLOX_ANIMATIONS names no folder");
         return;
-    }
+    };
     // Each file is played on a thread of its own; what they say is kept in the files' order.
     let played: Vec<(String, Vec<String>)> = std::thread::scope(|scope| {
         let threads: Vec<_> = FILES
