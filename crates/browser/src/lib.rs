@@ -29,7 +29,7 @@ mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
-use placewright_client::Client;
+use placewright_client::{limits, Client};
 use placewright_core::Value;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
@@ -51,8 +51,8 @@ use storage::LocalKeyStore;
 const GAME: GameId = GameId(0);
 const PLACE: PlaceId = PlaceId(0);
 
-/// How long a join waits for the coordinator's answer, and how often it looks.
-const ANSWER_WAIT_MS: i32 = 60_000;
+/// How often a join looks for the coordinator's answer; how long it waits is
+/// `placewright_client::limits`, shared with the native player.
 const ANSWER_LOOK_MS: i32 = 20;
 
 /// What the canvas shows where there is no sky, as in the native player.
@@ -148,11 +148,21 @@ fn guest_key() -> Result<GuestKey, JsError> {
     GuestKey::load_or_make(store.as_mut(), random).map_err(|error| JsError::new(&error))
 }
 
+/// Tells the page how the join goes, if it asked: `step` is `waiting` once the
+/// coordinator has been reached, `slow` once its answer is taking long, as when it
+/// starts a game server, and `answered` once it has given one.
+fn tell(progress: Option<&js_sys::Function>, step: &str) {
+    if let Some(progress) = progress {
+        let _ = progress.call1(&JsValue::NULL, &JsValue::from_str(step));
+    }
+}
+
 /// Startup: makes the client and the renderer for `canvas`, and runs [`GREETING`].
 ///
 /// With `coordinator`, `https://host:port` or the empty string for the one that served
 /// the page, it first joins the game through it, and takes images from the client
-/// pack at `pack`. Without, `pack` names a client pack to show the static scene of.
+/// pack at `pack`; `progress`, if given, is told how the join goes. Without, `pack`
+/// names a client pack to show the static scene of.
 /// The one place the browser client chooses what stands behind the client's
 /// connection and its coordinator.
 #[wasm_bindgen]
@@ -160,6 +170,7 @@ pub async fn start(
     canvas: HtmlCanvasElement,
     pack: Option<String>,
     coordinator: Option<String>,
+    progress: Option<js_sys::Function>,
 ) -> Result<BrowserClient, JsError> {
     c_runtime::initialise();
     std::panic::set_hook(Box::new(|info| {
@@ -172,27 +183,44 @@ pub async fn start(
         Some(coordinator) => {
             let mut link = FetchCoordinator::new(&coordinator, guest_key()?);
             link.ask_join(GAME, PLACE);
-            let mut waited = 0;
+            let limit = |limit: std::time::Duration| limit.as_millis() as i32;
+            let (mut waited, mut told) = (0, "");
             let (answer, user) = loop {
                 if let Some(joined) = link.poll_join() {
                     break joined.map_err(|error| JsError::new(&error))?;
                 }
-                if waited > ANSWER_WAIT_MS {
-                    return Err(JsError::new("the coordinator did not answer the join"));
+                if !link.reached() && waited > limit(limits::REACH_LIMIT) {
+                    let why = format!(
+                        "{} did not answer within {} seconds",
+                        link.address(),
+                        limits::REACH_LIMIT.as_secs()
+                    );
+                    return Err(JsError::new(&limits::cannot_reach(&why)));
+                }
+                if waited > limit(limits::JOIN_ANSWER_LIMIT) {
+                    return Err(JsError::new(limits::NO_ANSWER));
+                }
+                let step = match (link.reached(), waited > limit(limits::SLOW_ANSWER)) {
+                    (false, _) => "",
+                    (true, false) => "waiting",
+                    (true, true) => "slow",
+                };
+                if step != told {
+                    tell(progress.as_ref(), step);
+                    told = step;
                 }
                 coordinator::sleep(ANSWER_LOOK_MS).await;
                 waited += ANSWER_LOOK_MS;
             };
+            tell(progress.as_ref(), "answered");
             log(&format!(
-                "placewright-browser: user {} given a ticket to game server {} at {}",
-                user.user, answer.server, answer.address.0
+                "placewright-browser: user {} given a ticket to game server {} at {} after {} ms",
+                user.user, answer.server, answer.address.0, waited
             ));
             user_id = Some(user.user.0);
             let connection = placewright_transport::web::WebTransportConnector::new()
                 .connect(&answer.address.0)
-                .map_err(|error| {
-                    JsError::new(&format!("cannot connect to the game server: {error}"))
-                })?;
+                .map_err(|error| JsError::new(&limits::cannot_connect(&error.to_string())))?;
             (connection, Some(answer.ticket), None)
         }
         None => {
@@ -357,6 +385,11 @@ impl BrowserClient {
         self.client
             .as_ref()
             .is_some_and(|client| client.local_player().is_some())
+    }
+
+    /// Whether the connection to the game server is open.
+    pub fn connected(&self) -> bool {
+        self.client.as_ref().is_some_and(Client::connected)
     }
 
     /// How many instances the game server has told of.
