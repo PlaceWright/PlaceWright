@@ -25,6 +25,13 @@
   #loading p { margin: 0; min-height: 1.4em; color: #aab2bf; text-align: center; max-width: 80vw; }
   #loading.failed .fill { background: #d9534f; width: 100%; animation: none; margin: 0; }
   #loading.failed p { color: #f0b4b2; }
+  /* A fault over a game already shown leaves the game in sight behind it. */
+  #loading.over { background: rgba(20, 23, 28, 0.82); }
+  #loading button {
+    display: none; font: inherit; padding: 8px 22px; border: 0; border-radius: 4px;
+    background: #4aa3df; color: #fff; cursor: pointer;
+  }
+  #loading.failed button { display: block; }
 </style>
 </head>
 <body>
@@ -33,14 +40,18 @@
   <h1 id="loading-title"></h1>
   <div class="bar" id="loading-bar"><div class="fill" id="loading-fill"></div></div>
   <p id="loading-text">Loading…</p>
+  <button id="loading-again" type="button">Try again</button>
 </div>
 <script type="module">
   // `window.placewright` says how the client is doing, for whoever watches the page:
   // a person in the console, or the automated browser check.
   const status = (window.placewright = {
     started: false, frames: 0, firstFrameMs: null, error: null, shown: false,
-    joined: false, replicated: 0, images: 0, imagesPending: 0, user: 0,
+    joined: false, connected: false, replicated: 0, images: 0, imagesPending: 0, user: 0,
+    // When each step of loading ended, in milliseconds from the page's start.
+    timings: {},
   });
+  const mark = (step) => { status.timings[step] ??= Math.round(performance.now()); };
   const params = new URLSearchParams(location.search);
   // `?join` joins the game through the coordinator that served the page; `?join=<url>`
   // through the one at that address. A joined client takes its images from the client
@@ -67,8 +78,10 @@
       this.box.classList.add("done");
       setTimeout(() => this.box.remove(), 500);
     },
-    failed(text) {
+    failed(text, title) {
       this.box.classList.remove("done");
+      this.box.classList.toggle("over", status.loaded === true);
+      if (title) document.getElementById("loading-title").textContent = title;
       this.box.classList.add("failed");
       this.bar.classList.remove("busy");
       this.text.textContent = text;
@@ -76,10 +89,23 @@
     },
   };
   document.getElementById("loading-title").textContent = document.title;
+  // Trying again is loading the page again.
+  document.getElementById("loading-again").addEventListener("click", () => location.reload());
   const fail = (error) => {
     status.error = String(error?.message ?? error);
     console.error("placewright-browser:", error);
-    loading.failed(status.error);
+    // Over a game already shown, the fault is the connection's.
+    loading.failed(status.error, status.loaded ? "Disconnected" : undefined);
+  };
+  // What the join says of itself while the coordinator is asked.
+  const joinSteps = {
+    waiting: "Joining the game…",
+    slow: "Starting the game's server… The first player in waits a little longer.",
+    answered: "Connecting to the game server…",
+  };
+  const progress = (step) => {
+    mark(step);
+    if (joinSteps[step]) loading.say(joinSteps[step]);
   };
   // The module, fetched with its progress shown. The whole of it is held before it is
   // compiled, which costs a little against compiling as it arrives.
@@ -175,13 +201,16 @@
     fit();
     loading.say("Downloading the game…");
     const module = await fetchModule(new URL("./pkg/placewright_browser_bg.wasm", import.meta.url));
+    mark("downloaded");
     loading.say("Starting…");
     const wasm = await init({ module_or_path: module });
     bind(wasm.memory);
     status.moduleMs = performance.now();
+    mark("compiled");
     loading.say(coordinator === undefined ? "Starting…" : "Joining the game…");
-    const client = await start(canvas, pack, coordinator);
-    loading.say("Loading the world…");
+    const client = await start(canvas, pack, coordinator, progress);
+    mark("started");
+    if (coordinator !== undefined) loading.say("Connecting to the game server…");
     status.leave = () => client.leave();
     status.characters = () => JSON.parse(client.characters());
     status.camera = () => JSON.parse(client.camera());
@@ -197,6 +226,7 @@
         status.frames = client.frames();
         status.shown = client.shown();
         status.joined = client.joined();
+        status.connected = client.connected();
         status.replicated = client.replicated();
         status.images = client.images();
         status.imagesPending = client.images_pending();
@@ -206,11 +236,20 @@
         // first frame otherwise.
         if (!status.loaded) {
           if (coordinator !== undefined) {
+            if (status.connected && status.timings.connected === undefined) {
+              mark("connected");
+              loading.say("Loading the world…");
+            }
+            if (status.joined) mark("letIn");
             const images = pack === undefined || (status.images > 0 && status.imagesPending === 0);
             if (status.joined && status.replicated > 0) {
               // An image that never comes does not hold the game back for ever.
               status.joinedMs ??= performance.now();
-              if (images || performance.now() - status.joinedMs > 15000) loading.done();
+              if (images || performance.now() - status.joinedMs > 15000) {
+                mark("loaded");
+                console.log(`placewright-browser: timings ${JSON.stringify(status.timings)}`);
+                loading.done();
+              }
               else {
                 const all = status.images + status.imagesPending;
                 loading.say("Loading the world…", all > 0 ? status.images / all : undefined);

@@ -9,11 +9,13 @@
 //! <out>/client/<Game>.exe        the player, renamed       (client)
 //! <out>/client/<Game>.pwpack     the client pack
 //! <out>/client/join.toml         where to join, and the game key's public half
+//! <out>/<Game> client.zip        that folder, zipped, as <Game>/
 //! <out>/server/placewright-server.exe, placewright-server   (server, per platform)
 //! <out>/server/server.toml       the `run` command's settings
 //! <out>/server/server-pack/      the server pack
 //! <out>/server/game-key/         the game key, both halves
 //! <out>/server/web/              the browser client's files and its pack (browser)
+//! <out>/<Game> server.zip        that folder, zipped, as <Game> server/
 //! ```
 
 use std::fmt::Write as _;
@@ -174,9 +176,14 @@ pub fn write(
                 let join = join_file(coordinator, public.as_deref().unwrap_or_default());
                 write_file(&folder.join(JOIN_FILE), join.as_bytes())?;
                 written.made.push((
-                    folder,
+                    folder.clone(),
                     format!("the client, build {}", built.client.index.build),
                 ));
+                let zip = out.join(format!("{name} client.zip"));
+                zip_folder(&folder, name, &zip)?;
+                written
+                    .made
+                    .push((zip, "the client's folder, zipped, for players".into()));
             }
         }
     }
@@ -244,8 +251,14 @@ pub fn write(
         let config = server_config(project, &built.server, browser);
         write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
         written.made.push((
-            folder,
+            folder.clone(),
             format!("the server, build {}", built.server.index.build),
+        ));
+        let zip = out.join(format!("{name} server.zip"));
+        zip_folder(&folder, &format!("{name} server"), &zip)?;
+        written.made.push((
+            zip,
+            "the server's folder, zipped, for the host: it holds the game key".into(),
         ));
     }
     Ok(written)
@@ -291,8 +304,7 @@ fn standalone(
         format!("the single-player game, build {build}"),
     ));
     let zip = out.join(format!("{name}.zip"));
-    let bytes = zip::write(&zip::entries(&folder, name)?)?;
-    write_file(&zip, &bytes)?;
+    zip_folder(&folder, name, &zip)?;
     written
         .made
         .push((zip, "the single-player game's folder, zipped".into()));
@@ -427,6 +439,14 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
         "max-players = {most}              # the most players one game server takes"
     );
     let _ = writeln!(text, "keep-empty-servers = false");
+    let _ = writeln!(
+        text,
+        "ready-server = false           # keep one game server started before anyone joins"
+    );
+    let _ = writeln!(
+        text,
+        "# allow-origin = [\"https://play.example.com\"]   # pages elsewhere that may call the API"
+    );
     if plain {
         let _ = writeln!(
             text,
@@ -446,6 +466,13 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
         );
     }
     text
+}
+
+/// Zips `folder` into `zip`, its files under `prefix`. A Linux program keeps its
+/// mode, so it runs where the zip is unpacked.
+fn zip_folder(folder: &Path, prefix: &str, zip: &Path) -> Result<(), String> {
+    let bytes = zip::write(&zip::entries(folder, prefix)?)?;
+    write_file(zip, &bytes)
 }
 
 fn make_folder(folder: &Path) -> Result<(), String> {

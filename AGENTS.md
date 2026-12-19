@@ -2,7 +2,7 @@
 
 PlaceWright turns a Roblox game into a standalone game the developer owns and hosts: place files and assets go in, a single-player exe or a client exe plus self-hosted server files come out.
 
-**Status: M3, the headless core, is built; M4 is under way: slices 1 to 9 are built; the feel pass and the exit test remain. M5, all roles in-process, is built. M6 is under way: slices 1 to 6 are built; slice 7 has run against a Linux virtual machine on one computer, and the exit test on separate machines remains. M7, the browser client, is built. M8 is under way: slices 1 to 4 and 7 are built.** The real code is the Cargo workspace in `crates/`; `spikes/` is throwaway. Work one roadmap slice at a time and do not start a later milestone until the owner asks. Run `bash scripts/check.sh` before calling a slice done.
+**Status: M3, the headless core, is built; M4 is under way: slices 1 to 9 are built; the feel pass and the exit test remain. M5, all roles in-process, is built. M6 is under way: slices 1 to 6 are built; slice 7 has run against a Linux virtual machine on one computer, and the exit test on separate machines remains. M7, the browser client, is built. M8 is under way: slices 1 to 4 and 7 are built. M9 is under way: slices 1 to 3 and 7 are built.** The real code is the Cargo workspace in `crates/`; `spikes/` is throwaway. Work one roadmap slice at a time and do not start a later milestone until the owner asks. Run `bash scripts/check.sh` before calling a slice done.
 
 ## Read what the task needs
 
@@ -13,6 +13,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [baseplate-contents.md](.claude/docs/baseplate-contents.md) | Working on loading, rendering, the character or assets: what the saved Baseplate contains, what it leaves out, and the version 1 requirement list. |
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
 | [packager.md](.claude/docs/packager.md) | Working on the packager or the project file: `placewright.toml`, `check` and `build`, baking, the defaults mapped to our originals, and what each side's pack holds. Proposed, not decided. |
+| [wizard.md](.claude/docs/wizard.md) | Working on the developer wizard: its steps, its state, the styling layer and how its screens are tested with no window. Proposed, not decided. |
 | [core-design.md](.claude/docs/core-design.md) and [design/](.claude/docs/design/) | Working in any crate. `core-design.md` is the index: the crate table, and one line for each topic file in `design/` saying when to read it. Read the index, then only the topic files the task needs. |
 | [packs.md](.claude/docs/packs.md) | Working on game content: the pack layout, the asset loader on disk and over HTTP, what reaches the client through it, and the `pack` command. Proposed, not decided. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |

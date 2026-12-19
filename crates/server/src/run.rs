@@ -52,6 +52,8 @@ pub struct Options {
     place_id: PlaceId,
     max_players: usize,
     keep_empty: bool,
+    ready_server: bool,
+    allowed_origins: Vec<String>,
     server_bind: IpAddr,
     server_ports: Option<PortRange>,
     server_host: Option<String>,
@@ -125,7 +127,21 @@ fn config_args(path: &Path) -> Result<Vec<String>, String> {
                 let n = item.as_integer().ok_or_else(|| wrong("a whole number"))?;
                 args.extend([flag, n.to_string()]);
             }
-            "plain-http" | "allow-plain-http-on-network" | "keep-empty-servers" => {
+            "allow-origin" => {
+                // One origin, or a list of them.
+                let origins: Option<Vec<String>> = match (item.as_str(), item.as_array()) {
+                    (Some(one), _) => Some(vec![one.to_owned()]),
+                    (_, Some(list)) => list.iter().map(|o| o.as_str().map(str::to_owned)).collect(),
+                    _ => None,
+                };
+                for origin in origins.ok_or_else(|| wrong("an origin, or a list of them"))? {
+                    args.extend([flag.clone(), origin]);
+                }
+            }
+            "plain-http"
+            | "allow-plain-http-on-network"
+            | "keep-empty-servers"
+            | "ready-server" => {
                 if item.as_bool().ok_or_else(|| wrong("true or false"))? {
                     args.push(flag);
                 }
@@ -159,6 +175,8 @@ fn parse_flags(args: &[String]) -> Result<Parsed, String> {
     let mut place_id = 0;
     let mut max_players = MAX_PLAYERS;
     let mut keep_empty = false;
+    let mut ready_server = false;
+    let mut allowed_origins = Vec::new();
     let mut server_bind = "127.0.0.1".to_owned();
     let mut server_ports = None;
     let mut server_host = None;
@@ -189,6 +207,10 @@ fn parse_flags(args: &[String]) -> Result<Parsed, String> {
                 }
             }
             "--keep-empty-servers" => keep_empty = true,
+            "--ready-server" => ready_server = true,
+            "--allow-origin" => {
+                allowed_origins.push(placewright_http::cors::origin(&value("an origin")?)?);
+            }
             "--server-bind" => server_bind = value("an address")?,
             "--server-ports" => server_ports = Some(PortRange::parse(&value("ports")?)?),
             "--server-host" => server_host = Some(value("a host")?),
@@ -228,6 +250,8 @@ fn parse_flags(args: &[String]) -> Result<Parsed, String> {
         place_id: PlaceId(place_id),
         max_players,
         keep_empty,
+        ready_server,
+        allowed_origins,
         server_bind,
         server_ports,
         server_host,
@@ -353,8 +377,9 @@ pub fn run(options: &Options) -> Result<(), String> {
     coordinator.add_place(options.game, options.place_id, options.max_players);
     if options.keep_empty {
         coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::Keep);
+    } else if options.ready_server {
+        coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::KeepOne);
     }
-    let mut coordinator = Hearing::new(Box::new(coordinator), notices);
     // Guests log in beside the coordinator, their records in the save folder.
     let records = SqliteUserRecords::open_in(&save_records)?;
     let mut identity = GuestIdentity::new(Box::new(records), wall_clock());
@@ -370,7 +395,13 @@ pub fn run(options: &Options) -> Result<(), String> {
         .local_addr()
         .map_err(|error| format!("cannot listen on {listen}: {error}"))?;
     let (ask, asks) = mpsc::channel();
-    let mut face = Face::start(listener, tls.clone(), ask, web_root.clone())?;
+    let mut face = Face::serve(
+        listener,
+        tls.clone(),
+        ask,
+        web_root.clone(),
+        options.allowed_origins.clone(),
+    )?;
     let scheme = if tls.is_some() { "https" } else { "http" };
     let url = format!("{scheme}://{bound}");
     // The one line on standard output: where the coordinator is.
@@ -385,6 +416,19 @@ pub fn run(options: &Options) -> Result<(), String> {
             root.display()
         );
     }
+    for origin in &options.allowed_origins {
+        eprintln!("placewright-server: pages from {origin} may use the API");
+    }
+    // A server for the start place, started now so the first player waits for none;
+    // joins asked meanwhile wait on the channel.
+    if options.ready_server {
+        match coordinator.start_ready(options.game, options.place_id) {
+            Ok(Some(server)) => eprintln!("placewright-server: game server {server} is ready"),
+            Ok(None) => {}
+            Err(why) => eprintln!("warning: no game server could be made ready: {why}"),
+        }
+    }
+    let mut coordinator = Hearing::new(Box::new(coordinator), notices);
 
     while !stop.asked() {
         match asks.recv_timeout(POLL_EVERY) {
@@ -432,7 +476,8 @@ mod tests {
         std::fs::write(
             &config,
             "pack = \"server-pack\"\ngame-key = \"game-key\"\nlisten = \"0.0.0.0:50000\"\n\
-             max-players = 8\nkeep-empty-servers = true\nplain-http = false\n",
+             max-players = 8\nkeep-empty-servers = true\nplain-http = false\n\
+             ready-server = true\nallow-origin = [\"https://a.example\"]\n",
         )
         .unwrap();
         let given = |more: &str| {
@@ -448,7 +493,8 @@ mod tests {
         );
         assert_eq!(options.listen, "0.0.0.0:50000");
         assert_eq!(options.max_players, 8);
-        assert!(options.keep_empty && !options.plain_http);
+        assert!(options.keep_empty && !options.plain_http && options.ready_server);
+        assert_eq!(options.allowed_origins.len(), 1);
         assert_eq!(given("--listen 127.0.0.1:9").unwrap().listen, "127.0.0.1:9");
         std::fs::write(&config, "pack = \"server-pack\"\nlistn = \"x\"\n").unwrap();
         assert!(given("")

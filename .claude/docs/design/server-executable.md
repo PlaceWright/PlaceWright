@@ -21,9 +21,11 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 
 ## The `run` command
 
-`placewright-server run [<place | server pack>] [--config <file>] [--game-key <folder>] [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
+`placewright-server run [<place | server pack>] [--config <file>] [--game-key <folder>] [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--ready-server] [--allow-origin <origin>]... [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
 
 - An `InProcessCoordinator` that knows the one place, with room for `--max-players` (50 by default) and `WhenEmpty::Keep` with `--keep-empty-servers`, signing tickets with a `TicketSigner` made at startup, wrapped in `Hearing` so it hears its servers' notices.
+- **A server kept ready**, with `--ready-server`: once the API listens, `InProcessCoordinator::start_ready` starts a game server for the place with no players, so the first player is given it and waits for none to start; joins asked meanwhile wait on the channel. The place's servers are then `WhenEmpty::KeepOne`: a server that empties stops unless it is the place's last that takes players, which is kept ready for the next. A ready server that exits is not started again; the next join starts one, as without the flag. `--keep-empty-servers`, which keeps every server, wins over it. **Proposed:** the flag, keeping one, and not starting one again.
+- With `--allow-origin`, pages from those origins may use the API; see [pages from another origin](http-api.md#pages-from-another-origin).
 - A `GuestIdentity` beside it, its records a `SqliteUserRecords` in the save folder, `users.sqlite`.
 - An `InProcessLauncher` whose `RunningServer` is a `child::ChildServer`: this same executable started as `place <place> --launched --listen <server-bind>:<port> --ticket-key <hex> --game-id --place-id --server-id --save <folder>`, with `--host` from `--server-host` and the `--server-script` files. It reads the server's standard output on a thread of its own and waits up to 60 seconds for its address; the server's standard error is the coordinator's. `exited` is the child's exit status: success is `Ok`, anything else, a kill among them, `Err`, which the launcher reports as `Exit::Failed`. Dropping it asks the server to stop and waits up to 10 seconds, then kills it.
 - The port is 0, for one the system chooses, unless `--server-ports` gives a range, which is how the machine's firewall can be opened for the game servers. Then `ports::PortPool`, plain data, holds which ports of the range are given to a live server and which were found held by another program. `ports::start_on_a_port` gives a new server the lowest free port: it first binds a UDP socket there and closes it (`probe`); a port that is in use or refused is set aside and the next tried, as is one a child reports `taken`. A port set aside is tried after every other for 60 seconds, and still tried when it is all that is left. The server is held as an `OnPort`, whose `Lease` gives the port back when the launcher drops it, once it has been seen to exit; a closed UDP port binds again at once, on Windows and Linux alike. With no free port, or every free port held by another program, `start` is `LaunchError::Full`, which the player is shown as `the game is full for now: try again in a moment`; nothing else changes, and the next join after a server exits is answered. Without the flag, the default for development, nothing is pooled.
@@ -47,6 +49,8 @@ server-ports = "50001-50020"
 server-host = "play.example.com"
 max-players = 50
 keep-empty-servers = false
+ready-server = false
+allow-origin = ["https://play.example.com"]
 plain-http = false
 allow-plain-http-on-network = false
 certificate = "cert.pem"
@@ -56,7 +60,7 @@ game-id = 0
 place-id = 0
 ```
 
-A flag given on the command line replaces its field; a field that is not one of these is an error naming it. A place file or pack given on the command line skips the file. **Proposed:** the file, its name and fields, and flags over fields.
+`allow-origin` is one origin or a list, each given as its own `--allow-origin`. A flag given on the command line replaces its field; a field that is not one of these is an error naming it. A place file or pack given on the command line skips the file. **Proposed:** the file, its name and fields, and flags over fields.
 
 It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`, `game server <id> is now at <address>`, `user <id> given a ticket to game server <id>` and `user <id> left game server <id>`. [Hosting](../hosting.md) is how to run it for players on other machines. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](http-api.md#the-game-key).
 

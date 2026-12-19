@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PlaceWright browser fault check</title>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<!-- The browser client's own page, told to join through the coordinator this page's
+     `?join=<url>` names, which it cannot reach. -->
+<iframe id="game" width="640" height="360"></iframe>
+<script type="module">
+  // Waits for the page to turn its loading screen into a fault, and reports the words
+  // and whether a way to try again is shown, as a last `CHECK-DONE <json>`.
+  const frame = document.getElementById("game");
+  const join = new URLSearchParams(location.search).get("join");
+  frame.src = `index.html?join=${encodeURIComponent(join)}`;
+  const result = { ok: false };
+  const began = performance.now();
+  try {
+    for (;;) {
+      const page = frame.contentWindow;
+      const status = page?.placewright;
+      if (status?.error) {
+        const box = page.document.getElementById("loading");
+        const again = page.document.getElementById("loading-again");
+        result.error = status.error;
+        result.shown = page.document.getElementById("loading-text").textContent;
+        result.failed = box.classList.contains("failed");
+        result.tryAgain = page.getComputedStyle(again).display !== "none";
+        result.ms = Math.round(performance.now() - began);
+        result.ok = result.failed && result.tryAgain && result.shown === status.error;
+        break;
+      }
+      if (performance.now() - began > 40_000) throw new Error("no fault was shown");
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+  } catch (error) {
+    result.error = String(error?.message ?? error);
+  }
+  console.log(`CHECK-DONE ${JSON.stringify(result)}`);
+</script>
+</body>
+</html>

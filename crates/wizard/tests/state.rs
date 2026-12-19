@@ -1,0 +1,229 @@
+//! The wizard's logic, with no window: steps, places, saving and opening.
+
+mod common;
+
+use placewright_packager::{inspect, project};
+use placewright_wizard::{Notice, Step, Wizard};
+
+#[test]
+fn the_steps_go_on_only_when_nothing_stops_them() {
+    let folder = common::folder("steps");
+    let mut wizard = Wizard::new();
+    assert_eq!(wizard.step(), Step::Start);
+    assert!(!wizard.can_back());
+    wizard.start_new();
+    assert_eq!(wizard.step(), Step::Places);
+    assert!(wizard.problem(Step::Places).is_some());
+    assert!(!wizard.can_next());
+    wizard.next();
+    assert_eq!(wizard.step(), Step::Places);
+    wizard.go(Step::Build);
+    assert_eq!(
+        wizard.step(),
+        Step::Places,
+        "a later step cannot be reached yet"
+    );
+
+    wizard
+        .add_place(&common::small_place(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    assert_eq!(
+        wizard.project().name,
+        "Lobby",
+        "the first place names the game"
+    );
+    assert!(wizard.can_next());
+    wizard.next();
+    assert_eq!(wizard.step(), Step::Outputs);
+    wizard.next();
+    assert_eq!(wizard.step(), Step::Game);
+    wizard.set_name("a/b");
+    assert!(wizard
+        .problem(Step::Game)
+        .unwrap()
+        .starts_with("The game's name"));
+    assert!(!wizard.can_next());
+    assert!(!wizard.can_reach(Step::Build));
+    wizard.set_name("Two Rooms");
+    wizard.next();
+    assert_eq!(wizard.step(), Step::Build);
+    assert!(!wizard.can_next());
+    wizard.back();
+    assert_eq!(wizard.step(), Step::Game);
+    wizard.go(Step::Start);
+    assert_eq!(wizard.step(), Step::Start);
+}
+
+#[test]
+fn a_file_that_is_not_a_place_is_refused_with_the_packagers_message() {
+    let folder = common::folder("not-a-place");
+    let path = folder.join("notes.rbxl");
+    std::fs::write(&path, "not a place").unwrap();
+    let expected = inspect(&path).unwrap_err();
+
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    assert_eq!(wizard.add_place(&path).unwrap_err(), expected);
+    assert_eq!(wizard.notice, Some(Notice::Refused(expected)));
+    assert!(wizard.project().places.is_empty());
+
+    let missing = folder.join("missing.rbxl");
+    let expected = inspect(&missing).unwrap_err();
+    assert_eq!(wizard.add_place(&missing).unwrap_err(), expected);
+}
+
+#[test]
+fn places_have_their_own_ids_and_one_start() {
+    let folder = common::folder("places");
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    let lobby = common::small_place(&folder, "Lobby.rbxlx");
+    wizard.add_place(&lobby).unwrap();
+    wizard
+        .add_place(&common::small_place(&folder, "Arena.rbxlx"))
+        .unwrap();
+    assert!(wizard.add_place(&lobby).is_err(), "a place is added once");
+    let places = &wizard.project().places;
+    assert_eq!((places[0].id, places[1].id), (1, 2));
+    assert!(places[0].start && !places[1].start);
+    let summary = &wizard.summaries()[0];
+    assert_eq!((summary.scripts, summary.unresolved), (0, 0));
+    assert!(summary.instances >= 2);
+
+    assert!(
+        wizard.set_place_id(1, 1).is_err(),
+        "ids are each the place's own"
+    );
+    wizard.set_place_id(1, 7).unwrap();
+    wizard.set_start(1);
+    wizard.set_max_players(1, 9000);
+    let places = &wizard.project().places;
+    assert!(!places[0].start && places[1].start);
+    assert_eq!(
+        (places[1].id, places[1].max_players),
+        (7, project::MOST_PLAYERS)
+    );
+
+    wizard.remove_place(1);
+    assert!(
+        wizard.project().places[0].start,
+        "the first place left is the start"
+    );
+    assert_eq!(wizard.summaries().len(), 1);
+}
+
+#[test]
+fn a_project_saved_from_the_wizard_reads_back_the_same() {
+    let folder = common::folder("save");
+    let place = match common::baseplate() {
+        Some(path) => path,
+        None => common::small_place(&folder, "Baseplate.rbxlx"),
+    };
+    let inner = common::small_place(&folder, "Arena.rbxlx");
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard.add_place(&place).unwrap();
+    wizard.add_place(&inner).unwrap();
+    wizard.set_start(0);
+    wizard.set_name("Baseplate Game");
+    wizard.set_max_players(1, 8);
+    assert!(wizard.changed());
+
+    let path = folder.join(project::FILE_NAME);
+    wizard.save_as(&path).unwrap();
+    assert!(!wizard.changed());
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text, wizard.to_toml());
+    let back = project::read(&path).unwrap();
+    assert_eq!(back.name, "Baseplate Game");
+    assert_eq!(back.places, wizard.project().places);
+    assert_eq!(
+        back.places[1].file,
+        std::path::PathBuf::from("Arena.rbxlx"),
+        "a place in the project's folder is written from it"
+    );
+    assert_eq!(
+        back.place_path(&back.places[0]),
+        std::path::absolute(&place).unwrap()
+    );
+    assert_eq!(back.to_toml(), text, "it reads back the same");
+}
+
+#[test]
+fn a_field_the_wizard_does_not_know_is_kept_when_it_saves() {
+    let folder = common::folder("edit");
+    common::small_place(&folder, "Lobby.rbxlx");
+    let arena = common::small_place(&folder, "Arena.rbxlx");
+    let path = folder.join(project::FILE_NAME);
+    let by_hand = r#"# Made by hand.
+[game]
+name = "Lobby Game"   # what the files are called
+flavour = "sweet"     # not a field the wizard knows
+
+[[places]]
+id = 1
+file = "Lobby.rbxlx"
+mood = "calm"
+
+[outputs]
+server = true
+sign = "signtool sign"
+
+[avatar]
+scale = 1
+"#;
+    std::fs::write(&path, by_hand).unwrap();
+
+    let mut wizard = Wizard::new();
+    wizard.open(&path).unwrap();
+    assert_eq!(wizard.step(), Step::Places);
+    let Some(Notice::Done(opened)) = &wizard.notice else {
+        panic!("no notice");
+    };
+    assert!(opened.contains("game.flavour"), "{opened}");
+    wizard.set_name("Two Rooms");
+    wizard.add_place(&arena).unwrap();
+    wizard.set_start(1);
+    wizard.save().unwrap();
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    for kept in [
+        "# Made by hand.",
+        "name = \"Two Rooms\"   # what the files are called",
+        "flavour = \"sweet\"     # not a field the wizard knows",
+        "mood = \"calm\"",
+        "sign = \"signtool sign\"",
+        "[avatar]\nscale = 1",
+        "server = true",
+    ] {
+        assert!(text.contains(kept), "`{kept}` is not kept in:\n{text}");
+    }
+    let back = project::read(&path).unwrap();
+    assert_eq!(back.name, "Two Rooms");
+    assert_eq!(back.places.len(), 2);
+    assert!(back.places[1].start && !back.places[0].start);
+    assert_eq!(back.places[1].file, std::path::PathBuf::from("Arena.rbxlx"));
+    assert!(back.outputs.server);
+
+    // Opened again, changed again and saved: still kept.
+    let mut again = Wizard::new();
+    again.open(&path).unwrap();
+    again.set_start(0);
+    again.save().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("flavour = \"sweet\"") && text.contains("mood = \"calm\""));
+    assert!(project::read(&path).unwrap().places[0].start);
+}
+
+#[test]
+fn a_bad_project_file_is_refused_with_the_packagers_message() {
+    let folder = common::folder("bad");
+    let path = folder.join(project::FILE_NAME);
+    std::fs::write(&path, "[game]\nname = \"\"\n").unwrap();
+    let expected = project::read(&path).unwrap_err().to_string();
+    let mut wizard = Wizard::new();
+    // The folder's path may be spelt with either slash, as the build folder was named.
+    let slashes = |text: String| text.replace('\\', "/");
+    assert_eq!(slashes(wizard.open(&path).unwrap_err()), slashes(expected));
+    assert_eq!(wizard.step(), Step::Start);
+}

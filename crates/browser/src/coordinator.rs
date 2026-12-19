@@ -5,7 +5,7 @@
 //! no frame waits on the network. The two exchanges of a join, the challenge and then
 //! the join with its proof, are `POST`s of the login's wire frames to `/v1/join`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -24,6 +24,8 @@ pub struct FetchCoordinator {
     base: String,
     key: Rc<GuestKey>,
     answers: Rc<RefCell<VecDeque<Joined>>>,
+    /// Whether the coordinator has answered the first exchange of the join under way.
+    reached: Rc<Cell<bool>>,
 }
 
 impl FetchCoordinator {
@@ -34,6 +36,24 @@ impl FetchCoordinator {
             base: base.trim_end_matches('/').to_owned(),
             key: Rc::new(key),
             answers: Rc::default(),
+            reached: Rc::default(),
+        }
+    }
+
+    /// Whether the coordinator has answered the join's first exchange, the challenge:
+    /// it can be reached, and what is left is its answer to the join itself.
+    pub fn reached(&self) -> bool {
+        self.reached.get()
+    }
+
+    /// The coordinator's address, or the page's own origin.
+    pub fn address(&self) -> String {
+        if self.base.is_empty() {
+            web_sys::window()
+                .and_then(|window| window.location().origin().ok())
+                .unwrap_or_default()
+        } else {
+            self.base.clone()
         }
     }
 }
@@ -43,8 +63,10 @@ impl CoordinatorLink for FetchCoordinator {
         let url = format!("{}{JOIN}", self.base);
         let key = Rc::clone(&self.key);
         let answers = Rc::clone(&self.answers);
+        let reached = Rc::clone(&self.reached);
+        reached.set(false);
         wasm_bindgen_futures::spawn_local(async move {
-            let joined = join(&url, &key, game, place).await;
+            let joined = join(&url, &key, game, place, &reached).await;
             answers.borrow_mut().push_back(joined);
         });
     }
@@ -62,11 +84,18 @@ impl CoordinatorLink for FetchCoordinator {
 
 /// Logs in and asks to join: a challenge, then the join with the proof. An error is
 /// words for the player.
-async fn join(url: &str, key: &GuestKey, game: GameId, place: PlaceId) -> Joined {
-    let unreachable = |why: String| format!("Cannot reach the game's server: {why}");
+async fn join(
+    url: &str,
+    key: &GuestKey,
+    game: GameId,
+    place: PlaceId,
+    reached: &Cell<bool>,
+) -> Joined {
+    let unreachable = |why: String| placewright_client::limits::cannot_reach(&why);
     let answer = exchange(url, &placewright_login::challenge_request(game))
         .await
         .map_err(unreachable)?;
+    reached.set(true);
     let challenge = placewright_login::read_challenge(&answer)?;
     let request = placewright_login::join_request(key, game, place, &challenge);
     let answer = exchange(url, &request).await.map_err(unreachable)?;

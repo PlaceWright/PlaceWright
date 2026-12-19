@@ -15,7 +15,15 @@ project file under <target>/outputs-check:
    its join file, and has a client of a second build, whose game has one more place,
    refused with the words for another version;
 5. with --web, opens the browser output's page in headless Chrome and checks it draws
-   the start place from its own client pack (scripts/web-check.mjs).
+   the start place from its own client pack (scripts/web-check.mjs); then starts the
+   server output's own executable again over plain HTTP, has its browser output join
+   it, and a browser output of the second build, from another origin, refused with
+   the words for another version on its loading screen (the ignored test
+   `a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds` in
+   crates/server/tests/browser.rs, given PLACEWRIGHT_OUTPUTS).
+
+The start place has id 5, not 0, so the page's `placewright://places/start/view`
+alias is what finds it.
 
 Needs the Baseplate (BASEPLATE, or places/01-baseplate/Baseplate.rbxl in the main
 checkout's places folder) and Windows. Every program it starts is stopped before it
@@ -165,10 +173,10 @@ def project_file(folder, place, port, extra_place=None):
     folder.mkdir(parents=True, exist_ok=True)
     text = (
         '[game]\nname = "Packed Baseplate"\n\n'
-        f'[[places]]\nid = 0\nfile = "{place.as_posix()}"\nstart = true\n'
+        f'[[places]]\nid = 5\nfile = "{place.as_posix()}"\nstart = true\n'
     )
     if extra_place:
-        text += f'\n[[places]]\nid = 1\nfile = "{extra_place.as_posix()}"\n'
+        text += f'\n[[places]]\nid = 6\nfile = "{extra_place.as_posix()}"\n'
     text += (
         "\n[outputs]\nstandalone = true\nclient = true\nserver = true\n"
         f"browser = {'true' if '--web' in sys.argv else 'false'}\n"
@@ -245,6 +253,16 @@ def main():
         fail(f"the attached game with a certificate table did not play:\n{done.stderr}")
     say("the single-player game played with its pack attached and a certificate table after it")
 
+    # The server's zip, as a Linux host unpacks it: the program keeps its mode.
+    tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+    listing = run([tar, "-tvf", first / "Packed Baseplate server.zip"]).stdout
+    say("the server's zip holds:\n" + listing.rstrip())
+    linux = [l for l in listing.splitlines() if l.rstrip().endswith("/placewright-server")]
+    if linux and not linux[0].startswith("-rwxr-xr-x"):
+        fail(f"the Linux server in the zip is not runnable: {linux[0]}")
+    if not run([tar, "-tf", first / "Packed Baseplate client.zip"]).stdout.strip():
+        fail("the client's zip is empty")
+
     # 4. The server output, and the client outputs of both builds.
     server_exe = first / "server" / "placewright-server.exe"
     server = subprocess.Popen([str(server_exe), "run", "--save", str(WORK / "save-server")],
@@ -291,6 +309,18 @@ def main():
         if done.returncode != 0:
             fail("the browser output did not draw its pack")
         say("the browser output drew the start place from its client pack")
+        env_test = dict(os.environ, PLACEWRIGHT_OUTPUTS=str(WORK))
+        done = subprocess.run(
+            ["cargo", "nextest", "run", "-p", "placewright-server", "--test", "browser",
+             "--run-ignored", "only", "--no-capture", "-E",
+             "test(a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds)"],
+            cwd=ROOT, env=env_test, capture_output=True, text=True, timeout=900)
+        shown = [l for l in done.stderr.splitlines() if "second build's page showed" in l]
+        if done.returncode != 0:
+            print(done.stdout[-4000:], done.stderr[-8000:])
+            fail("the browser output did not join the server output, or another build was let in")
+        say("the browser output joined the server output")
+        say(f"a browser output of the second build was refused: {shown[0] if shown else ''}")
     say("passed")
 
 

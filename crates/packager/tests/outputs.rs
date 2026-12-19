@@ -45,7 +45,13 @@ fn runtimes(dir: &Path, programs: &[(&str, &str)], web: bool) -> Runtimes {
     let folder = dir.join("runtimes");
     for (platform, file) in programs {
         std::fs::create_dir_all(folder.join(platform)).unwrap();
-        std::fs::write(folder.join(platform).join(file), b"MZ a runtime").unwrap();
+        // A Linux program starts as one does, so the zip marks it runnable.
+        let bytes: &[u8] = if *platform == outputs::LINUX {
+            b"\x7fELF a runtime"
+        } else {
+            b"MZ a runtime"
+        };
+        std::fs::write(folder.join(platform).join(file), bytes).unwrap();
     }
     if web {
         std::fs::create_dir_all(folder.join("web/pkg")).unwrap();
@@ -108,6 +114,8 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
         "Game/Game.exe",
         "Game/Game.pwpack",
         "Game.zip",
+        "Game client.zip",
+        "Game server.zip",
         "client/Game.exe",
         "client/Game.pwpack",
         "client/join.toml",
@@ -132,6 +140,19 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
     assert!(zip.starts_with(b"PK\x03\x04"));
     assert!(zip.windows(13).any(|name| name == b"Game/Game.exe"));
     assert_eq!(index(&out.join("server/web/pack/index")).build, *build);
+    // The server's zip keeps the Linux program runnable, and the client's holds the
+    // client under the game's name.
+    let server_zip = std::fs::read(out.join("Game server.zip")).unwrap();
+    assert_eq!(
+        mode(&server_zip, "Game server/placewright-server"),
+        Some(0o100_755)
+    );
+    assert_eq!(
+        mode(&server_zip, "Game server/server.toml"),
+        Some(0o100_644)
+    );
+    let client_zip = std::fs::read(out.join("Game client.zip")).unwrap();
+    assert!(mode(&client_zip, "Game/join.toml").is_some());
     assert_eq!(index(&out.join("server/server-pack/index")).build, *build);
 
     // The client joins where the project says, trusting the game key it was given;
@@ -275,4 +296,23 @@ fn project_with_sign(dir: &Path, sign: &str) -> project::Project {
         &format!("standalone = true\nattach = true\nsign = {sign}"),
         "4288914085",
     )
+}
+
+/// The Unix mode a zip's central directory gives the entry `name`.
+fn mode(zip: &[u8], name: &str) -> Option<u32> {
+    let mut at = 0;
+    while at + 46 <= zip.len() {
+        if zip[at..at + 4] == [0x50, 0x4b, 0x01, 0x02] {
+            let read16 = |i: usize| u16::from_le_bytes([zip[at + i], zip[at + i + 1]]) as usize;
+            let (name_len, extra, comment) = (read16(28), read16(30), read16(32));
+            let attributes = u32::from_le_bytes(zip[at + 38..at + 42].try_into().unwrap());
+            if &zip[at + 46..at + 46 + name_len] == name.as_bytes() {
+                return Some(attributes >> 16);
+            }
+            at += 46 + name_len + extra + comment;
+        } else {
+            at += 1;
+        }
+    }
+    None
 }

@@ -19,6 +19,17 @@
 //!   player in view, and reloads it to see the same user. The native client walks by
 //!   recorded input and prints where it sees the browser player.
 //!
+//! - In the fourth, the browser client's page is served from a second origin, a file
+//!   server of the test's own, and joins with `?join=<url>` a coordinator that allows
+//!   that origin and keeps a game server ready; in the fifth, one that does not allow
+//!   it, and an address where nothing listens, each turn into a fault in words.
+//!
+//! - In the sixth, the packager's outputs, as `scripts/outputs-check.py --web` builds
+//!   them under the folder `PLACEWRIGHT_OUTPUTS` names: the server output's own
+//!   executable serves its browser output, which joins; a browser output of a second
+//!   build of the game, from another origin, is refused with the words for another
+//!   version on its loading screen. Skipped without that folder.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -119,7 +130,7 @@ struct Running {
     process: Stopped,
 }
 
-fn run(dir: &Path, web: &Path, place: Option<&Path>) -> Running {
+fn run(dir: &Path, web: &Path, place: Option<&Path>, extra: &[&str]) -> Running {
     let place = match place {
         Some(place) => place.to_owned(),
         None => {
@@ -136,6 +147,7 @@ fn run(dir: &Path, web: &Path, place: Option<&Path>) -> Running {
         .arg(web)
         .arg("--save")
         .arg(dir.join("save"))
+        .args(extra)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -294,7 +306,7 @@ fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), include_str!("browser/index.html")).unwrap();
     std::fs::write(web.join("check.js"), include_str!("browser/check.js")).unwrap();
-    let running = run(&dir, &web, None);
+    let running = run(&dir, &web, None, &[]);
 
     let page = format!("{}/?build={}", running.url, placewright_roles::BUILD_ID);
     let Said { checks, done, .. } = open(&dir, &page, false);
@@ -332,7 +344,7 @@ fn the_browser_client_completes_a_ticketed_join() {
         include_str!("browser/client-check.html"),
     )
     .unwrap();
-    let running = run(&dir, &web, baseplate.as_deref());
+    let running = run(&dir, &web, baseplate.as_deref(), &[]);
 
     let page = format!("{}/client-check.html", running.url);
     let Said { checks, done, shot } = open(&dir, &page, true);
@@ -349,6 +361,145 @@ fn the_browser_client_completes_a_ticketed_join() {
         "the client failed: {checks:#?}"
     );
     assert_joined_and_left(&log, &[1]);
+}
+
+/// Serves the files of `root` over plain HTTP on 127.0.0.1, at a port the system
+/// chooses, from a thread of its own for as long as the test runs: a second origin
+/// for the page. Returns its origin.
+fn serve_files(root: &Path) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let root = root.to_owned();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let root = root.clone();
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                if reader.read_line(&mut line).is_err() {
+                    return;
+                }
+                // The rest of the head is not needed.
+                let mut header = String::new();
+                while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                    header.clear();
+                }
+                let path = line.split(' ').nth(1).unwrap_or("/");
+                let path = path.split('?').next().unwrap_or_default();
+                let mut file = root.clone();
+                for segment in path.split('/').filter(|s| !s.is_empty()) {
+                    assert!(!segment.starts_with('.'), "the page asked for {path}");
+                    file.push(segment);
+                }
+                if path.ends_with('/') {
+                    file.push("index.html");
+                }
+                let kind = match file.extension().and_then(|e| e.to_str()) {
+                    Some("html") => "text/html; charset=utf-8",
+                    Some("js") => "text/javascript; charset=utf-8",
+                    Some("wasm") => "application/wasm",
+                    _ => "application/octet-stream",
+                };
+                let answer = match std::fs::read(&file) {
+                    Ok(bytes) => {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+                             Cache-Control: no-cache\r\nConnection: close\r\n\r\n",
+                            bytes.len()
+                        );
+                        [head.into_bytes(), bytes].concat()
+                    }
+                    Err(_) => {
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_vec()
+                    }
+                };
+                let _ = stream.write_all(&answer);
+            });
+        }
+    });
+    origin
+}
+
+/// The browser client's page and its pack in a folder of `dir`, with the check pages.
+fn client_web(dir: &Path) -> PathBuf {
+    let given = |name: &str| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| panic!("{name} names no folder: run scripts/browser-check.sh"))
+    };
+    let web = dir.join("web");
+    copy_folder(&given("PLACEWRIGHT_WEB"), &web);
+    copy_folder(&given("PLACEWRIGHT_PACK"), &web.join("pack"));
+    std::fs::write(
+        web.join("client-check.html"),
+        include_str!("browser/client-check.html"),
+    )
+    .unwrap();
+    std::fs::write(
+        web.join("fault-check.html"),
+        include_str!("browser/fault-check.html"),
+    )
+    .unwrap();
+    web
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_page_from_another_origin_joins_a_ready_server() {
+    let dir = folder("cross-origin");
+    let web = client_web(&dir);
+    let origin = serve_files(&web);
+    let baseplate = std::env::var_os("PLACEWRIGHT_BASEPLATE").map(PathBuf::from);
+    let running = run(
+        &dir,
+        &web,
+        baseplate.as_deref(),
+        &["--allow-origin", &origin, "--ready-server"],
+    );
+    // The game server is ready before the page asks.
+    let waited = Instant::now();
+    let ready = |log: &[String]| log.iter().any(|line| line.contains("is ready"));
+    while !ready(&running.log.lock().unwrap()) && waited.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = format!("{origin}/client-check.html?join={}", running.url);
+    let Said { checks, done, .. } = open(&dir, &page, true);
+    let log = stop(running, 1);
+    let done = done.expect("the page did not finish");
+    assert!(
+        done.contains(r#""ok":true"#),
+        "the client failed: {checks:#?}"
+    );
+    assert_joined_and_left(&log, &[1]);
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_join_that_cannot_reach_its_coordinator_is_a_fault_in_words() {
+    let dir = folder("fault");
+    let web = client_web(&dir);
+    let origin = serve_files(&web);
+    // A coordinator that does not allow the page's origin, and an address where nothing
+    // listens.
+    let running = run(&dir, &web, None, &[]);
+    let nothing = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    for (name, coordinator) in [("refused", &running.url), ("nothing", &nothing)] {
+        let page = format!("{origin}/fault-check.html?join={coordinator}");
+        let Said { checks, done, .. } = open(&dir.join(name), &page, true);
+        let done = done.unwrap_or_else(|| panic!("the page did not finish: {checks:#?}"));
+        assert!(done.contains(r#""ok":true"#), "{name}: {done}");
+        assert!(done.contains("Cannot reach the game"), "{name}: {done}");
+    }
+    let log = stop(running, 0);
+    assert!(
+        !log.iter().any(|line| line.contains("given a ticket")),
+        "{log:#?}"
+    );
 }
 
 /// What a page wrote to its console, from a line of Chrome's log such as
@@ -424,7 +575,7 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
     let web = dir.join("web");
     copy_folder(&given("PLACEWRIGHT_WEB"), &web);
     copy_folder(&given("PLACEWRIGHT_PACK"), &web.join("pack"));
-    let running = run(&dir, &web, Some(&baseplate));
+    let running = run(&dir, &web, Some(&baseplate), &[]);
 
     let watch = dir.join("watch.luau");
     std::fs::write(&watch, WATCH).unwrap();
@@ -536,4 +687,93 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
     );
     let has = |text: &str| log.iter().any(|line| line.contains(text));
     assert!(has(&format!("user {user} joined")), "{log:#?}");
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/outputs-check.py --web"]
+fn a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds() {
+    let Some(outputs) = std::env::var_os("PLACEWRIGHT_OUTPUTS").map(PathBuf::from) else {
+        println!(
+            "SKIPPED: PLACEWRIGHT_OUTPUTS names no outputs: run scripts/outputs-check.py --web"
+        );
+        return;
+    };
+    let dir = folder("packaged");
+    let server = dir.join("server");
+    copy_folder(&outputs.join("first").join("server"), &server);
+    std::fs::write(
+        server.join("web").join("client-check.html"),
+        include_str!("browser/client-check.html"),
+    )
+    .unwrap();
+    let other = dir.join("other-web");
+    copy_folder(&outputs.join("second").join("server").join("web"), &other);
+    std::fs::write(
+        other.join("fault-check.html"),
+        include_str!("browser/fault-check.html"),
+    )
+    .unwrap();
+    let origin = serve_files(&other);
+
+    // The server output's own executable, its settings from its server.toml; plain
+    // HTTP on this machine, which a browser counts as a secure origin.
+    let program = server.join(if cfg!(windows) {
+        "placewright-server.exe"
+    } else {
+        "placewright-server"
+    });
+    let mut process = Command::new(program)
+        .args([
+            "run",
+            "--plain-http",
+            "--listen",
+            "127.0.0.1:0",
+            "--allow-origin",
+        ])
+        .arg(&origin)
+        .arg("--save")
+        .arg(dir.join("save"))
+        .current_dir(&server)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(process.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line.trim().strip_prefix("coordinator ").unwrap().to_owned();
+    let (log, _) = collect(process.stderr.take().unwrap());
+    let input = process.stdin.take().unwrap();
+    let running = Running {
+        url,
+        log,
+        input,
+        process: Stopped(process),
+    };
+
+    let page = format!("{}/client-check.html", running.url);
+    let Said { checks, done, .. } = open(&dir.join("own"), &page, true);
+    let done = done.expect("the page did not finish");
+    assert!(
+        done.contains(r#""ok":true"#),
+        "the client failed: {checks:#?}"
+    );
+
+    let page = format!("{origin}/fault-check.html?join={}", running.url);
+    let Said { checks, done, .. } = open(&dir.join("other"), &page, true);
+    let done = done.unwrap_or_else(|| panic!("the page did not finish: {checks:#?}"));
+    assert!(done.contains("different version"), "{done}");
+    eprintln!("the second build's page showed: {done}");
+
+    let log = stop(running, 1);
+    assert_joined_and_left(&log, &[1]);
+    assert!(
+        log.iter()
+            .filter(|line| line.contains("given a ticket"))
+            .count()
+            == 1,
+        "{log:#?}"
+    );
 }

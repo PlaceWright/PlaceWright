@@ -170,6 +170,7 @@ Slices:
 5. **Game details.** Name, icon and where saves go. **Check:** the built exe carries the name and the icon.
 6. **Build.** Run the build with a progress log, show any report from the packager, and open the output folder. **Check:** the exit test below.
 7. **Open and edit.** Open a project file made by hand or by the wizard, change it and build again. **Check:** a field the wizard does not know is kept when it saves.
+- **Progress:** slices 1 to 3 and 7 are built: [`placewright-wizard`](wizard.md) opens or starts a project, takes place files by dialog or by dropping them, refuses a file that is not a place with the packager's message, sets ids and the start place, and saves through the packager so a hand-made file keeps its comments and unknown fields. Its screens are tested without a window; the outputs, game details and build steps are placeholders.
 - **Exit test:** criterion 7. On a clean machine, with no command typed and no file edited by hand, a developer picks the saved Baseplate, answers the questions and gets the same outputs M8's command produces.
 
 ### M10: Many machines (M)

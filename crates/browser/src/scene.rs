@@ -20,8 +20,9 @@ use placewright_transport::{frame_len, Channel, Connection};
 
 use crate::fetch::PageFetch;
 
-/// The content id of the place shown: the game's one place.
-const PLACE_VIEW: &str = "placewright://places/0/view";
+/// The reference of the place shown: the view of the pack's start place, whatever its
+/// id, as `placewright_assets::content::START_VIEW` names it.
+const PLACE_VIEW: &str = "placewright://places/start/view";
 
 /// Where the camera looks from and at, from the top of the spawn location.
 const EYE: [f32; 3] = [0.0, 7.0, 13.0];
