@@ -1,6 +1,6 @@
 # The packager
 
-The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s; the outputs themselves (the folder, the attached exe, the server files) are not built yet.
+The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s.
 
 **Proposed:** everything in this doc but the file's name and format, `placewright.toml` in TOML.
 
@@ -12,7 +12,11 @@ The packager turns a project file and its place files into a game's [packs](pack
 4. [Baking](#baking)
 5. [Defaults from Roblox](#defaults-from-roblox)
 6. [What each pack holds](#what-each-pack-holds)
-7. [Not built yet](#not-built-yet)
+7. [The outputs](#the-outputs)
+8. [The runtimes](#the-runtimes)
+9. [The build id](#the-build-id)
+10. [Checks of the outputs](#checks-of-the-outputs)
+11. [Not built yet](#not-built-yet)
 
 ## The project file
 
@@ -36,11 +40,15 @@ client = false         # the client for a hosted game
 server = false         # the server executables and the server pack
 browser = false        # the browser client's files; needs server
 attach = false         # attach the pack into the single-player exe instead of beside it
+sign = ["signtool", "sign", "/a", "{file}"]   # run on the attached exe; no default
+coordinator = "https://play.example.com:50000" # where clients join; the client output needs it
 ```
 
 The single-player output's key is `standalone` because names that say single player are kept to startup by the [tier check guard](design/tier-guard.md).
 
-Fields kept for a later version, accepted and not acted on: `game.icon`, `game.saves`, `outputs.sign` (the developer's signing command), and the tables `[assets]` (the extras list for assets named only in code) and `[avatar]` (avatar settings). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
+`sign` is a command, as a list of words or as text split at spaces; `{file}` stands for the exe's whole path, which is added as the last word if no word holds it. It runs in the project file's folder, only when `attach` is true; one that fails, or cannot be started, stops the build with its output. `coordinator` is `https://` or, for this machine, `http://`, with a host and a port; it is written into the client's join file, and the server's config is made to match it.
+
+Fields kept for a later version, accepted and not acted on: `game.icon`, `game.saves`, and the tables `[assets]` (the extras list for assets named only in code) and `[avatar]` (avatar settings). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 
 **Reading and writing.** The file is read with [`toml_edit`](https://crates.io/crates/toml_edit) 0.25 (MIT or Apache-2.0), once with the position of every key and value, for the errors, and once as a document that can be changed. `Project::to_toml` writes the project back into that document: comments, layout, order and every field it does not know are kept; a known field the file gives keeps its place and comment with its new value; a default the file did not give is not added. A file read and written back unchanged is the same text. `toml_edit` was chosen over `toml` with `serde` because `serde` drops what it does not know, which the wizard must keep.
 
@@ -56,17 +64,19 @@ Fields kept for a later version, accepted and not acted on: `game.icon`, `game.s
 | `project::check_name(name)` | Whether a game's name can name the files built |
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
-| `build::write(project, built, out)` | Writes the packs the outputs need under `out`: `<game name>.pwpack`, one [bundle](packs.md#the-bundle), for single player, which the runtime renamed to the game's name [finds beside it](packs.md#how-a-packaged-game-finds-its-pack); the folders `client-pack` for the client and the browser and `server-pack` for the server, which a host serves piece by piece |
+| `outputs::write(project, built, runtimes, out)` | Makes every [output](#the-outputs) the project asks for under `out` from the packs and the [runtimes](#the-runtimes); gives `Written`, what it made and what it skipped, each with why |
+| `outputs::Runtimes::check(build)` | Fails if the runtimes folder's `build` file names another build than the packager's |
 | `build::check(index)` | What is wrong with a pack: `Index::misplaced`, and any asset not under `placewright://`. Empty for every pack `build` makes |
 
 ## The commands
 
 ```text
 placewright check <placewright.toml | place>
-placewright build <placewright.toml> [--out <folder>]
+placewright build <placewright.toml> [--out <folder>] [--runtimes <folder>]
+placewright build-id
 ```
 
-`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs, a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. `build` prints each step to standard error and each pack written with its build and size; `--out` defaults to `build` beside the project file. Both fail with the packager's words and exit 1.
+`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs, a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
 
 ## Baking
 
@@ -106,9 +116,79 @@ Nothing is ever fetched from Roblox, and every asset in a pack is under `placewr
 
 A test cuts both from a baked place and checks the server pack holds no `image` or `sound`, the client pack no `place` or `server-script`, the client's view has no `ServerScriptService` and no source but that of its client script and its replicated module, both bytecode, and that no piece of the client pack holds the server script's names. The `client-script` and `server-script` kinds are not used: scripts travel inside their place.
 
+## The outputs
+
+```text
+<out>/<Game>/<Game>.exe          the player runtime, renamed: single player
+<out>/<Game>/<Game>.pwpack       both sides' pack, as a bundle
+<out>/<Game>.zip                 that folder, zipped
+<out>/client/<Game>.exe          the player runtime, renamed: the client
+<out>/client/<Game>.pwpack       the client pack, as a bundle
+<out>/client/join.toml           where to join, and the game key's public half
+<out>/<Game> client.zip          that folder, zipped as <Game>/, for players
+<out>/server/placewright-server.exe, placewright-server
+                                 the server runtime for each platform there is one for
+<out>/server/server.toml         the settings of `run`
+<out>/server/server-pack/        the server pack, as a folder
+<out>/server/game-key/           the game key: game-key.pem and game-key.pub
+<out>/server/web/                the browser client's files, with the client pack in pack/
+<out>/<Game> server.zip          that folder, zipped as <Game> server/, for the host
+```
+
+Each output's folder is emptied before it is written, so nothing of an earlier build is left in it.
+
+- **Single player.** The runtime is copied unchanged, so one signature on it serves every game; the packaged game finds `<Game>.pwpack` [beside it](packs.md#how-a-packaged-game-finds-its-pack). The zip holds the folder under its name, DEFLATE, every entry dated 1980-01-01 so the same folder zips to the same bytes, written by `zip.rs` with `miniz_oxide` and `crc32fast`. With `attach = true` the exe is the runtime with the bundle appended, there is no `.pwpack` and no zip, and `sign` is then run on it; the runtime finds the pack through the exe's headers, so the certificate table signing appends does not hide it.
+- **The client.** The same player, renamed, with the client pack beside it and `join.toml`:
+
+  ```toml
+  coordinator = "https://play.example.com:50000"
+  game-key = "<hex of the public half>"
+  ```
+
+  Opened with no arguments, the player [joins](packs.md#how-a-packaged-game-finds-its-pack) the coordinator it names, trusting it only if its certificate holds that key.
+- **The server.** Each server runtime present, the server pack, the game key's two halves and `server.toml`, so `placewright-server run` in that folder with no arguments serves the game; see [the config file](design/server-executable.md#the-config-file). The packager writes the config from the project: the port of `coordinator` (50000 without one); `listen` and `server-bind` on every interface, and `server-host` the coordinator's host, unless that host is this machine's (`localhost`, `127.x`, `::1`), when both are `127.0.0.1`; `plain-http = true` for an `http://` coordinator; `max-players` of the start place; `ready-server = false`; `web-root = "web"` with the browser output. `server-ports`, `allow-origin`, `certificate` and `private-key` are written as comments to fill in. The zips mark a Linux program runnable (Unix mode 755 in the central directory, made by "Unix"), so the Linux server runs where the zip is unpacked; the server's zip holds the game key's private half and is for the host alone.
+- **The browser client.** In the server's folder, as `--web-root` expects: the page, the module and the client pack as `pack`, where the page looks for it.
+- **The game key** is made once, at the first build of a client or server output, in the project's key folder (`game.key`, by default `game-key` beside the project file), and every later build reuses it: the client output carries its public half, the server output both halves. A lost key means a new one, and both sides built again.
+
+An output whose runtime is not in the runtimes folder is skipped and said so; the others are made. The browser output is skipped with the server's.
+
+**A window program.** The player for Windows is built in release as a window program (`windows_subsystem = "windows"`), so a game opened from its icon opens no console; built with debug assertions, as `cargo run` and the tests build it, it is a console program and its output shows. A release player started from a console with nothing redirected attaches to that console (`AttachConsole`), so its output still shows there; with its output sent to a pipe or a file, as a test or a launcher sends it, it writes there. The [missing-files box](packs.md#how-a-packaged-game-finds-its-pack) is unchanged. The server stays a console program.
+
+## The runtimes
+
+The runtimes are prebuilt per platform and the same for every game, so a developer needs no compiler. The packager reads them from a folder:
+
+```text
+runtimes/build                              the build id they are: one line
+runtimes/windows-x86_64/placewright-player.exe, placewright-server.exe
+runtimes/linux-x86_64/placewright-player, placewright-server
+runtimes/web/                               what scripts/build-web.sh writes
+```
+
+`--runtimes` names it; by default it is `runtimes` beside the `placewright` program, as a release of the packager would lay it out. A `build` that is not the packager's own build id is refused, since a pack's bytecode is only for the Luau it was compiled with.
+
+`bash scripts/fill-runtimes.sh [--linux] [--web]` fills `<target>/release/runtimes` from release builds on this machine and writes `build` with `placewright build-id`. On Windows it links the C runtime into each program (`-C target-feature=+crt-static`, set for that build alone), so no Visual C++ runtime need be installed; with `--linux` it also builds the Linux server in WSL, offline as [hosting](hosting.md#building-on-linux) describes, in `PLACEWRIGHT_WSL_DIR` (default `~/placewright-linux`, holding the toolchain in `rust/`, the vendored crates in `vendor/` and the source in `src/`, into which the working tree is copied first); with `--web` it runs `build-web.sh` and copies its folder.
+
+What the Windows runtimes load, all shipped with Windows: the player `kernel32`, `ntdll`, `user32`, `gdi32`, `advapi32`, `bcrypt`, `bcryptprimitives`, `crypt32`, `dwmapi`, `imm32`, `ole32`, `oleaut32`, `opengl32`, `setupapi`, `shell32`, `uxtheme`, `ws2_32` and the API set `api-ms-win-core-synch`; the server `kernel32`, `ntdll`, `advapi32`, `bcrypt`, `bcryptprimitives`, `ws2_32` and the same API set. Direct3D 12 and Vulkan are loaded by `wgpu` when it starts, from Windows' own drivers.
+
+## The build id
+
+Every pack of one build carries the game's build id, `<runtime build>-game-<hex>`: the runtime's [build id](design/tickets-and-build-id.md#the-build-id), then the first 12 hex digits of the SHA-256 of the whole pack's index, written with the runtime's id, which names every piece by its hash, the game's name and every alias. The same project built from the same files gives the same id; any change to a place, an asset or the game's name gives another. The client and server packs, cut from that pack, carry the same id.
+
+The runtime is not changed, so the id lives in the pack and is read at startup: the player reads the index of the pack it found and the server that of its server pack, and each calls `placewright_roles::build::set_game` before anything joins or serves. From then on `build::id()` is that id, and it is what a client says and what a coordinator and a game server compare, with the same words for another build as before. A loader expecting a runtime's build takes a pack of that build or of a game's build of it (`placewright_pack::build_fits`), and `set_game` refuses an id that is not this runtime's or a game's build of it. A process given no pack, as in development, keeps the runtime's id.
+
+**Proposed:** the id's form and its 12 digits, the hash of the index as the game's content, the id kept in the pack and set at startup.
+
+## Checks of the outputs
+
+- `crates/packager/tests/outputs.rs`, with runtimes made up of a few bytes: every output's files where they belong, the runtime copied unchanged, one build id on every pack, a changed place another; the join file and config made from the project; the key made once and kept; an output whose runtime is missing skipped with its reason and the rest made; runtimes of another build refused; the attached exe being the runtime and the bundle, and the sign command run with its whole path.
+- `crates/player/tests/packaged.rs` plays the Baseplate's single-player output, made with the test's own player as the runtime, beside and attached with a certificate table after the pack, and finds the same as the place file.
+- `python scripts/outputs-check.py [--linux] [--web]` runs `fill-runtimes.sh`, builds every output from the Baseplate twice, the second build with one more place, under `<target>/outputs-check`, and checks: each Windows runtime loads only DLLs Windows ships; both single-player forms play from their folders with a bare environment (`PATH` only Windows' own folders, `--hidden --frames 150 --save`); the server output's `run`, given only `--save`, serves the game, the first build's client joins it from its join file, and the second build's client is refused with `This copy of the game is a different version from the server's`; the server's zip lists the Linux server as `-rwxr-xr-x`; with `--web`, the browser output's page draws the start place from its own pack in headless Chrome, and, with the server output's own executable serving over plain HTTP, its browser output joins and a browser output of the second build, from another origin, shows the words for another version on its loading screen (`a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds` in `crates/server/tests/browser.rs`). The start place's id is 5, so the page finds it through `placewright://places/start/view`.
+
 ## Not built yet
 
-- **Slices 5 and 6, the outputs:** the folder with the runtime renamed and the pack beside it and its zip; the attached exe; the client, the server executables with their config file, and the browser's files; stamping the build id (until then the packs carry `BUILD_ID`); making the game key at the first build of a hosted output.
-- **The server executable reading a pack's place:** its `place` command still takes a place file; the windowed player plays a pack's start place. Player limits are in the project file alone; the pack does not carry them yet.
+- **Places by id for joining:** clients ask for place 0 of game 0, so a game is served at place 0; the start place's own id names it within the packs.
+- **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
+- **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
 - **Assets that are not defaults:** downloading with the developer's credentials, converting to engine formats, sounds, and the extras list.
 - **Slice 8**, the clean machine run.

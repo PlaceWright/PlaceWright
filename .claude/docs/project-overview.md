@@ -139,7 +139,7 @@ All modes come from the same build. Host and play works on the local network; pl
 | **Client** | Client exe plus client pack, pointed at a coordinator address |
 | **Server** | One native executable per platform (Linux and Windows), the server pack, and a config file |
 
-The client pack contains no server scripts. The server pack contains no textures or sounds. Every output carries a build id, and a mismatched client and server refuse to connect, with words that tell the player to get the current version. **Proposed:** until the packager stamps one, the build id is made from the version and the wire's revision; see [the build id](design/tickets-and-build-id.md#the-build-id).
+The client pack contains no server scripts. The server pack contains no textures or sounds. Every output carries a build id, and a mismatched client and server refuse to connect, with words that tell the player to get the current version. **Proposed:** the build id is the runtime's, made from the version and the wire's revision, with the hash of the game's content after it, kept in the pack and read at startup; see [the build id](design/tickets-and-build-id.md#the-build-id).
 
 The server executable takes its role from a command:
 
@@ -150,7 +150,7 @@ agent          joins a coordinator and hosts game servers
 place <id>     one game server; normally started by the launcher
 ```
 
-The executable is `placewright-server`, built from the crate of the same name with no renderer and no window. It has `place` and `run` so far, and **Proposed:** until the server pack (M8) names places by id, each takes a place file. `run` starts each game server as a `place` child process and hears it over the child's standard input and output. See [the server executable](design/server-executable.md#the-server-executable) and [the `run` command](design/server-executable.md#the-run-command).
+The executable is `placewright-server`, built from the crate of the same name with no renderer and no window. It has `place` and `run` so far. Each takes a server pack's folder, whose start place it serves, or a place file for development, and `run` with neither reads the server output's config file. `run` starts each game server as a `place` child process and hears it over the child's standard input and output. See [the server executable](design/server-executable.md#the-server-executable) and [the `run` command](design/server-executable.md#the-run-command).
 
 ## Architecture: one codebase, four tiers
 
@@ -245,7 +245,7 @@ Each player's client simulates their own character and sends the result to the s
 
 ## Technology
 
-The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. Each game has a game key, made once by the packager and kept with the project, and reused by every later build: the client carries the public half, the server files the private half, and the coordinator makes its HTTPS certificate from it at startup, so a native client trusts the coordinator with no domain name and no bought certificate. A certificate from a public authority can be given in the server config in its place, and browser players need one. If the key leaks, a new one is made and both sides are rebuilt. Until the packager exists, the `run` command makes the key in its save folder and the client is given the public half by a flag. **Proposed:** the game key is the coordinator's own key, and the client pins it, accepting a certificate that holds that key whatever its name or dates; see [the game key](design/http-api.md#the-game-key). The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
+The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itself from certificate files, or speaks plain HTTP to a proxy on the same machine that holds the certificate. It accepts plain HTTP only on the local machine. Each game has a game key, made once by the packager and kept with the project, and reused by every later build: the client carries the public half, the server files the private half, and the coordinator makes its HTTPS certificate from it at startup, so a native client trusts the coordinator with no domain name and no bought certificate. A certificate from a public authority can be given in the server config in its place, and browser players need one. If the key leaks, a new one is made and both sides are rebuilt. The [packager](packager.md#the-outputs) writes the public half into the client's join file and both halves beside the server; `run` given no key makes one in its save folder, and a client can still be given the public half by a flag. **Proposed:** the game key is the coordinator's own key, and the client pins it, accepting a certificate that holds that key whatever its name or dates; see [the game key](design/http-api.md#the-game-key). The WebTransport crate is `wtransport`; see [the comparison](spikes.md#which-webtransport-crate). The spikes behind `mlua`, `wgpu` and the transport are in [spikes.md](spikes.md).
 
 | Piece | Choice | Why |
 |---|---|---|

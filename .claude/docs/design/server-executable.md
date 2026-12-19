@@ -6,7 +6,7 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 
 `placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](../project-overview.md#output-modes) list them; `place` and `run` are built.
 
-`placewright-server place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--data-url <url>] [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, opens a `SqliteDataStore` in the save folder, or a [`PostgresDataStore`](data-store.md#the-postgres-store) with `--data-url` or `PLACEWRIGHT_DATA_URL`, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
+`placewright-server place <place | server pack> [--listen <address>] [--host <host>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--data-url <url>] [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, or, given a server pack's folder (one holding `index`), its start place, `placewright://places/start`, checked as any pack is, after making the pack's build the one it compares ([the build id](../packager.md#the-build-id)); opens a `SqliteDataStore` in the save folder, or a [`PostgresDataStore`](data-store.md#the-postgres-store) with `--data-url` or `PLACEWRIGHT_DATA_URL`, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
 
 - `--listen` is where clients connect, by default `local:` and the server id. `listen` in `place.rs` is the seam where the transport is chosen: a `local:` address is a loopback network of the process's own, which nothing outside it reaches; an IP address and a port, such as `127.0.0.1:0` for a port the system chooses, is a `QuicListener` with a [certificate made now](quic-and-webtransport.md#certificates-and-addresses), and the address clients are given is `quic://` with its hash. `--host` names the host clients reach it by, for a server bound to every interface (`address_for`).
 - `--ticket-key` is the coordinator's public key for tickets, as 64 hex digits. With none the server checks against a key it makes and throws the private half of away, so it admits nobody.
@@ -17,11 +17,11 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 - **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, and dropping the server closes its data store, which carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
 - **Launched.** With `--launched` it is a launcher's child and speaks the [control lines](#the-launchers-control-lines): it writes where it listens and each `ServerNotice` on standard output, sends what scripts print to standard error instead, and stops too when its standard input ends, so a launcher that dies takes its servers with it.
 
-**Proposed:** the flags, and that `place` takes a place file until the server pack names places by id.
+**Proposed:** the flags, and a pack's start place as the place served.
 
 ## The `run` command
 
-`placewright-server run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--ready-server] [--allow-origin <origin>]... [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--data-url <url>] [--users-url <url>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
+`placewright-server run [<place | server pack>] [--config <file>] [--game-key <folder>] [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]] [--certificate <file> --private-key <file>] [--game-id N] [--place-id N] [--max-players N] [--keep-empty-servers] [--ready-server] [--allow-origin <origin>]... [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--data-url <url>] [--users-url <url>] [--server-script <file.luau>]... [--web-root <folder>]` is a coordinator and a launcher in one process, which starts each game server as a child process. `crates/server/src/run.rs` is its startup and the one place it chooses implementations:
 
 - An `InProcessCoordinator` that knows the one place, with room for `--max-players` (50 by default) and `WhenEmpty::Keep` with `--keep-empty-servers`, signing tickets with a `TicketSigner` made at startup, wrapped in `Hearing` so it hears its servers' notices.
 - **A server kept ready**, with `--ready-server`: once the API listens, `InProcessCoordinator::start_ready` starts a game server for the place with no players, so the first player is given it and waits for none to start; joins asked meanwhile wait on the channel. The place's servers are then `WhenEmpty::KeepOne`: a server that empties stops unless it is the place's last that takes players, which is kept ready for the next. A ready server that exits is not started again; the next join starts one, as without the flag. `--keep-empty-servers`, which keeps every server, wins over it. **Proposed:** the flag, keeping one, and not starting one again.
@@ -32,6 +32,35 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 - The [API](http-api.md), served by `face::Face` on a thread of its own with a current-thread `tokio` runtime, and with `--web-root` the browser client's files beside it.
 
 The main thread holds the coordinator and the identity role. Each request reaches it as an `Asked` on a channel, with a `tokio` oneshot for the answer: a client's frame goes to `placewright_login::wire::serve`, which may wait on the user records' file, here and not on the runtime. Between requests it polls the coordinator every 20 milliseconds, which takes in the servers' notices and has the launcher look at its children. A join that starts a server holds the requests behind it until the server says where it listens.
+
+Given a server pack, `run` makes the pack's build its own before it starts, and passes the pack to its servers in place of the place file. `--game-key` names the folder of the game key, by default the save folder.
+
+### The config file
+
+Given no place and no pack, `run` reads a config file: `--config <file>`, or `server.toml` beside the executable, which is what the packager's [server output](../packager.md#the-outputs) holds, so `placewright-server run` in that folder serves the game. Each field is a flag of `run` without its dashes, and `pack` is the server pack; every path is read from the file's folder:
+
+```toml
+pack = "server-pack"
+game-key = "game-key"
+save = "save"
+listen = "0.0.0.0:50000"
+server-bind = "0.0.0.0"
+server-ports = "50001-50020"
+server-host = "play.example.com"
+max-players = 50
+keep-empty-servers = false
+ready-server = false
+allow-origin = ["https://play.example.com"]
+plain-http = false
+allow-plain-http-on-network = false
+certificate = "cert.pem"
+private-key = "key.pem"
+web-root = "web"
+game-id = 0
+place-id = 0
+```
+
+`allow-origin` is one origin or a list, each given as its own `--allow-origin`. A flag given on the command line replaces its field; a field that is not one of these is an error naming it. A place file or pack given on the command line skips the file. **Proposed:** the file, its name and fields, and flags over fields.
 
 It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`, `game server <id> is now at <address>`, `user <id> given a ticket to game server <id>` and `user <id> left game server <id>`. [Hosting](../hosting.md) is how to run it for players on other machines. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](http-api.md#the-game-key).
 

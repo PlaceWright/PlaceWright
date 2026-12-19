@@ -4,7 +4,7 @@
 
 use crate::{
     admit, ClientJoin, Coordinator, GameId, Identity, JoinAnswer, Login, PlaceId, ServerId, UserId,
-    UserRecord, BUILD_ID,
+    UserRecord,
 };
 
 /// What a join is answered with: the server and its ticket, and who the login proved;
@@ -64,7 +64,7 @@ impl InProcessLink {
 impl CoordinatorLink for InProcessLink {
     fn ask_join(&mut self, game: GameId, place: PlaceId) {
         let request = ClientJoin {
-            build: BUILD_ID.to_owned(),
+            build: crate::build::id().to_owned(),
             game,
             place,
             login: self.login.clone(),

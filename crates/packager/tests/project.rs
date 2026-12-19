@@ -33,7 +33,7 @@ max-players = 8
 [outputs]
 standalone = true
 server = true
-sign = "signtool sign"     # read by a later version
+sign = "signtool sign"     # run on the attached exe
 
 [avatar]                   # a later version reads this table
 scale = 1
@@ -78,13 +78,10 @@ fn a_project_file_is_read_with_every_field() {
         .iter()
         .map(|note| (note.field.as_str(), note.line, note.later))
         .collect();
+    assert_eq!(notes, [("avatar", 23, true), ("game.flavour", 6, false),]);
     assert_eq!(
-        notes,
-        [
-            ("avatar", 23, true),
-            ("game.flavour", 6, false),
-            ("outputs.sign", 21, true)
-        ]
+        project.sign,
+        Some(vec!["signtool".to_owned(), "sign".to_owned()])
     );
 }
 
@@ -196,7 +193,7 @@ fn a_project_written_back_keeps_what_it_does_not_know() {
     for kept in [
         "# The game.",
         "flavour = \"sweet\"          # not a field: kept",
-        "sign = \"signtool sign\"     # read by a later version",
+        "sign = \"signtool sign\"     # run on the attached exe",
         "[avatar]                   # a later version reads this table",
         "scale = 1",
     ] {
@@ -206,7 +203,7 @@ fn a_project_written_back_keeps_what_it_does_not_know() {
     assert_eq!(again.name, "Three Rooms");
     assert_eq!(again.places, project.places);
     assert_eq!(again.outputs, project.outputs);
-    assert_eq!(again.notes.len(), 3);
+    assert_eq!(again.notes.len(), 2);
     // A field the file gave keeps its place with its new value; a default it did not
     // give is not written.
     assert!(text.contains("max-players = 50\n"), "{text}");

@@ -54,6 +54,13 @@ pub struct Project {
     pub places: Vec<PlaceEntry>,
     /// Which outputs to build.
     pub outputs: Outputs,
+    /// The address players' clients join the hosted game at, `https://host:port`:
+    /// written into the client output's join file. The client output needs it.
+    pub coordinator: Option<String>,
+    /// The developer's signing command, run on the exe with the pack attached: each
+    /// word, `{file}` standing for the exe, which is added at the end if no word
+    /// holds it.
+    pub sign: Option<Vec<String>>,
     /// What the file says that is not acted on: fields kept for a later version,
     /// and fields this version does not know, each with its line.
     pub notes: Vec<Note>,
@@ -146,13 +153,14 @@ const PLACE_FIELDS: [(&str, bool); 4] = [
     ("start", true),
     ("max-players", true),
 ];
-const OUTPUT_FIELDS: [(&str, bool); 6] = [
+const OUTPUT_FIELDS: [(&str, bool); 7] = [
     ("standalone", true),
     ("client", true),
     ("server", true),
     ("browser", true),
     ("attach", true),
-    ("sign", false),
+    ("sign", true),
+    ("coordinator", true),
 ];
 const TABLES: [(&str, bool); 5] = [
     ("game", true),
@@ -269,6 +277,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
     let places = checker.places(root, &mut notes)?;
 
     let mut outputs = Outputs::default();
+    let mut coordinator = None;
+    let mut sign = None;
     if let Some(table) = checker.table(root, "outputs", false)? {
         checker.note_fields(table, "outputs.", &OUTPUT_FIELDS, &mut notes);
         let flag = |field: &str, default: bool| {
@@ -283,6 +293,22 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
             browser: flag("browser", outputs.browser)?,
             attach: flag("attach", outputs.attach)?,
         };
+        coordinator = checker.string(
+            table,
+            "outputs",
+            "coordinator",
+            "the address players join at, as coordinator = \"https://play.example.com:50000\"",
+        )?;
+        if let Some(address) = &coordinator {
+            if !(address.starts_with("https://") || address.starts_with("http://")) {
+                return Err(checker.error(
+                    checker.value_line(table, "coordinator"),
+                    "outputs.coordinator must be the address players join at, starting \
+                     https://, as coordinator = \"https://play.example.com:50000\"",
+                ));
+            }
+        }
+        sign = checker.words(table, "outputs", "sign")?;
         if outputs.attach && !outputs.standalone {
             return Err(checker.error(
                 checker.value_line(table, "attach"),
@@ -313,6 +339,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         key: PathBuf::from(key),
         places,
         outputs,
+        coordinator,
+        sign,
         notes,
         document,
     })
@@ -341,6 +369,8 @@ impl Project {
             key: PathBuf::from(DEFAULT_KEY_FOLDER),
             places: Vec::new(),
             outputs: Outputs::default(),
+            coordinator: None,
+            sign: None,
             notes: Vec::new(),
             document: DocumentMut::new(),
         }
@@ -421,6 +451,9 @@ impl Project {
             if let Some(outputs) = outputs.as_table_like_mut() {
                 for (field, on, default) in flags {
                     put(outputs, field, on == default, on.into());
+                }
+                if let Some(address) = &self.coordinator {
+                    put(outputs, "coordinator", false, address.as_str().into());
                 }
             }
         }
@@ -558,6 +591,36 @@ impl Checker<'_> {
                     ),
                 )
             }),
+        }
+    }
+
+    /// A command: text, split at spaces, or an array of words.
+    fn words(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+    ) -> Result<Option<Vec<String>>, ProjectError> {
+        let Some(item) = table.get(field) else {
+            return Ok(None);
+        };
+        let words: Option<Vec<String>> = match (item.as_str(), item.as_array()) {
+            (Some(text), _) => Some(text.split_whitespace().map(str::to_owned).collect()),
+            (_, Some(array)) => array
+                .iter()
+                .map(|word| word.as_str().map(str::to_owned))
+                .collect(),
+            _ => None,
+        };
+        match words {
+            Some(words) if !words.is_empty() => Ok(Some(words)),
+            _ => Err(self.error(
+                self.value_line(table, field),
+                &format!(
+                    "{within}.{field} must be a command: text, or a list of words in quotes, \
+                     as {field} = [\"signtool\", \"sign\", \"/a\", \"{{file}}\"]"
+                ),
+            )),
         }
     }
 

@@ -24,6 +24,12 @@
 //!   that origin and keeps a game server ready; in the fifth, one that does not allow
 //!   it, and an address where nothing listens, each turn into a fault in words.
 //!
+//! - In the sixth, the packager's outputs, as `scripts/outputs-check.py --web` builds
+//!   them under the folder `PLACEWRIGHT_OUTPUTS` names: the server output's own
+//!   executable serves its browser output, which joins; a browser output of a second
+//!   build of the game, from another origin, is refused with the words for another
+//!   version on its loading screen. Skipped without that folder.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -681,4 +687,93 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
     );
     let has = |text: &str| log.iter().any(|line| line.contains(text));
     assert!(has(&format!("user {user} joined")), "{log:#?}");
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/outputs-check.py --web"]
+fn a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds() {
+    let Some(outputs) = std::env::var_os("PLACEWRIGHT_OUTPUTS").map(PathBuf::from) else {
+        println!(
+            "SKIPPED: PLACEWRIGHT_OUTPUTS names no outputs: run scripts/outputs-check.py --web"
+        );
+        return;
+    };
+    let dir = folder("packaged");
+    let server = dir.join("server");
+    copy_folder(&outputs.join("first").join("server"), &server);
+    std::fs::write(
+        server.join("web").join("client-check.html"),
+        include_str!("browser/client-check.html"),
+    )
+    .unwrap();
+    let other = dir.join("other-web");
+    copy_folder(&outputs.join("second").join("server").join("web"), &other);
+    std::fs::write(
+        other.join("fault-check.html"),
+        include_str!("browser/fault-check.html"),
+    )
+    .unwrap();
+    let origin = serve_files(&other);
+
+    // The server output's own executable, its settings from its server.toml; plain
+    // HTTP on this machine, which a browser counts as a secure origin.
+    let program = server.join(if cfg!(windows) {
+        "placewright-server.exe"
+    } else {
+        "placewright-server"
+    });
+    let mut process = Command::new(program)
+        .args([
+            "run",
+            "--plain-http",
+            "--listen",
+            "127.0.0.1:0",
+            "--allow-origin",
+        ])
+        .arg(&origin)
+        .arg("--save")
+        .arg(dir.join("save"))
+        .current_dir(&server)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(process.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line.trim().strip_prefix("coordinator ").unwrap().to_owned();
+    let (log, _) = collect(process.stderr.take().unwrap());
+    let input = process.stdin.take().unwrap();
+    let running = Running {
+        url,
+        log,
+        input,
+        process: Stopped(process),
+    };
+
+    let page = format!("{}/client-check.html", running.url);
+    let Said { checks, done, .. } = open(&dir.join("own"), &page, true);
+    let done = done.expect("the page did not finish");
+    assert!(
+        done.contains(r#""ok":true"#),
+        "the client failed: {checks:#?}"
+    );
+
+    let page = format!("{origin}/fault-check.html?join={}", running.url);
+    let Said { checks, done, .. } = open(&dir.join("other"), &page, true);
+    let done = done.unwrap_or_else(|| panic!("the page did not finish: {checks:#?}"));
+    assert!(done.contains("different version"), "{done}");
+    eprintln!("the second build's page showed: {done}");
+
+    let log = stop(running, 1);
+    assert_joined_and_left(&log, &[1]);
+    assert!(
+        log.iter()
+            .filter(|line| line.contains("given a ticket"))
+            .count()
+            == 1,
+        "{log:#?}"
+    );
 }

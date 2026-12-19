@@ -40,10 +40,16 @@ commands:
                                 file alone, and say what they hold: services,
                                 scripts, and each asset reference with what
                                 stands for it in a pack
-  build <placewright.toml> [--out <folder>]
+  build <placewright.toml> [--out <folder>] [--runtimes <folder>]
                                 bake the project's places and the engine's own
-                                assets into the packs its outputs need, under
-                                <folder> (default: build beside the project)
+                                assets into packs, and make the outputs it asks
+                                for from them and the prebuilt runtimes, under
+                                <folder> (default: build beside the project).
+                                The runtimes are looked for in runtimes beside
+                                this program unless --runtimes names a folder;
+                                an output whose runtime is missing is skipped
+  build-id                      print this build's id, which the runtimes and
+                                every pack this packager makes must match
   serve <folder> [--port N]     serve a folder over HTTP on 127.0.0.1 until
                                 stopped, for reading a pack from it
   help                          print this text
@@ -109,6 +115,7 @@ fn run(args: &[String]) -> Result<(), CliError> {
         "serve" => pack::serve(rest),
         "check" => project::check(rest),
         "build" => project::build(rest),
+        "build-id" => print(&format!("{}\n", placewright_roles::BUILD_ID)),
         "help" | "--help" | "-h" => print(&format!("{USAGE}\n")),
         "--version" | "-V" => print(&format!("placewright {}\n", env!("CARGO_PKG_VERSION"))),
         other => Err(CliError::usage(format!("unknown command `{other}`"))),

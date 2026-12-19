@@ -151,6 +151,32 @@ fn guest_key() -> Result<GuestKey, JsError> {
 /// Tells the page how the join goes, if it asked: `step` is `waiting` once the
 /// coordinator has been reached, `slow` once its answer is taking long, as when it
 /// starts a game server, and `answered` once it has given one.
+/// How long the page waits for its client pack's index before it joins.
+const INDEX_WAIT_MS: i32 = 30_000;
+
+/// The build id of the client pack at `pack`, from its index. `None` if the pack has
+/// no index there, as in development with no pack; the runtime's own id is kept.
+async fn game_build(pack: &str) -> Result<Option<String>, String> {
+    let mut loader = scene::loader(pack);
+    let mut waited = 0;
+    loop {
+        loader.poll(f64::from(waited) / 1000.0);
+        if let Some(index) = loader.index() {
+            return Ok(Some(index.build.clone()));
+        }
+        match loader.failure() {
+            Some(placewright_pack::LoadError::Missing { .. }) => return Ok(None),
+            Some(error) => return Err(format!("cannot read the game's files: {error}")),
+            None => {}
+        }
+        if waited > INDEX_WAIT_MS {
+            return Err("the game's files did not load in time".to_owned());
+        }
+        coordinator::sleep(ANSWER_LOOK_MS).await;
+        waited += ANSWER_LOOK_MS;
+    }
+}
+
 fn tell(progress: Option<&js_sys::Function>, step: &str) {
     if let Some(progress) = progress {
         let _ = progress.call1(&JsValue::NULL, &JsValue::from_str(step));
@@ -181,6 +207,14 @@ pub async fn start(
     let mut user_id = None;
     let (connection, ticket, far_end) = match coordinator {
         Some(coordinator) => {
+            // The game's build is in its client pack: read it before asking to join,
+            // so that a coordinator of another build of the game refuses this one.
+            if let Some(pack) = pack.as_deref() {
+                if let Some(build) = game_build(pack).await.map_err(|e| JsError::new(&e))? {
+                    placewright_roles::build::set_game(&build).map_err(|e| JsError::new(&e))?;
+                    log(&format!("placewright-browser: the game is build {build}"));
+                }
+            }
             let mut link = FetchCoordinator::new(&coordinator, guest_key()?);
             link.ask_join(GAME, PLACE);
             let limit = |limit: std::time::Duration| limit.as_millis() as i32;

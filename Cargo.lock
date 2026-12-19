@@ -3584,10 +3584,13 @@ dependencies = [
 name = "placewright-packager"
 version = "0.0.0"
 dependencies = [
+ "crc32fast",
+ "miniz_oxide 0.8.9",
  "placewright-assets",
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-http",
  "placewright-pack",
  "placewright-physics",
  "placewright-place",
@@ -3654,6 +3657,7 @@ dependencies = [
  "pollster",
  "rustls",
  "serde_json",
+ "toml_edit",
  "windows-sys 0.61.2",
  "winit",
 ]
@@ -3750,6 +3754,7 @@ dependencies = [
  "placewright-identity",
  "placewright-login",
  "placewright-netstore",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
  "placewright-quic",
@@ -3766,6 +3771,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-rustls",
+ "toml_edit",
 ]
 
 [[package]]

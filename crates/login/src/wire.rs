@@ -9,7 +9,7 @@
 use placewright_roles::{
     admit, build, AdmitError, Challenge, ClientJoin, Coordinator, GameId, GuestProof,
     GuestPublicKey, Identity, JoinAnswer, Login, PlaceId, ServerAddress, ServerId, Ticket, UserId,
-    UserRecord, BUILD_ID, CHALLENGE_LEN,
+    UserRecord, CHALLENGE_LEN,
 };
 use placewright_transport::{decode, encode, FrameError, Message, Reader, Writer};
 
@@ -186,7 +186,7 @@ fn frame(message: &impl Message) -> Vec<u8> {
 fn wrong_build(client: &str) -> FromCoordinator {
     FromCoordinator::Refused {
         code: refusal::WRONG_BUILD,
-        message: build::wrong_build(client, BUILD_ID),
+        message: build::wrong_build(client, build::id()),
     }
 }
 
@@ -201,9 +201,9 @@ pub fn serve(
     let answer = match decode::<ToCoordinator>(request) {
         Err(_) => FromCoordinator::Refused {
             code: refusal::WRONG_BUILD,
-            message: build::unreadable_build(BUILD_ID),
+            message: build::unreadable_build(build::id()),
         },
-        Ok(ToCoordinator::Challenge { build, .. }) if build != BUILD_ID => wrong_build(&build),
+        Ok(ToCoordinator::Challenge { build, .. }) if build != build::id() => wrong_build(&build),
         Ok(ToCoordinator::Challenge { game, .. }) => match identity.challenge(game) {
             Ok(challenge) => FromCoordinator::Challenge(challenge),
             Err(error) => FromCoordinator::Refused {
@@ -242,7 +242,7 @@ pub fn serve(
 /// A client's request for a challenge to log in to `game`.
 pub fn challenge_request(game: GameId) -> Vec<u8> {
     frame(&ToCoordinator::Challenge {
-        build: BUILD_ID.to_owned(),
+        build: build::id().to_owned(),
         game,
     })
 }
@@ -256,7 +256,7 @@ pub fn join_request(
     challenge: &Challenge,
 ) -> Vec<u8> {
     frame(&ToCoordinator::Join {
-        build: BUILD_ID.to_owned(),
+        build: build::id().to_owned(),
         game,
         place,
         proof: key.prove(game, challenge),

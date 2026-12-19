@@ -1,9 +1,14 @@
 //! A game the packager built from the Baseplate and a project file plays in the
 //! runtime as the Baseplate's own file does. Skipped where the Baseplate is absent,
-//! as it is kept out of git: `PLACEWRIGHT_BASEPLATE` names it, or `places/`.
+//! as it is kept out of git: `PLACEWRIGHT_BASEPLATE` names it, or `places/`. The
+//! game is the packager's single-player output, made with this build's player as its
+//! runtime: the player renamed to the game's name with the pack beside it, and the
+//! pack attached to the player with a certificate table after it, as signing leaves.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use placewright_packager::outputs;
 
 /// Says what the game server holds once its scripts have started.
 const SERVER: &str = r#"
@@ -33,12 +38,12 @@ fn folder(name: &str) -> PathBuf {
 }
 
 /// Plays for a while with the scripts above, and gives what the scripts printed.
-fn play(dir: &Path, game: &[&str]) -> Vec<String> {
+fn play(dir: &Path, program: &Path, game: &[&str]) -> Vec<String> {
     let server = dir.join("server.luau");
     let client = dir.join("client.luau");
     std::fs::write(&server, SERVER).unwrap();
     std::fs::write(&client, CLIENT).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_placewright-player"))
+    let output = Command::new(program)
         .args(game)
         .args(["--hidden", "--frames", "150", "--save"])
         .arg(dir.join("save"))
@@ -85,12 +90,62 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     let project = placewright_packager::read(&project).unwrap();
     let built =
         placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
-    let written = placewright_packager::build::write(&project, &built, &dir.join("out")).unwrap();
-    let pack = &written[0].0;
-    assert_eq!(pack.file_name().unwrap(), "Packed Baseplate.pwpack");
+    // The runtimes: this build's player, as the one for Windows.
+    let runtimes = dir.join("runtimes");
+    let windows = runtimes.join(outputs::WINDOWS);
+    std::fs::create_dir_all(&windows).unwrap();
+    let player = Path::new(env!("CARGO_BIN_EXE_placewright-player"));
+    std::fs::copy(player, windows.join("placewright-player.exe")).unwrap();
+    let runtimes = outputs::Runtimes { folder: runtimes };
+    let out = dir.join("out");
+    let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
+    assert!(written.skipped.is_empty(), "{:?}", written.skipped);
+    let beside = out.join("Packed Baseplate").join("Packed Baseplate.exe");
+    assert!(beside.with_extension("pwpack").is_file());
+    assert!(out.join("Packed Baseplate.zip").is_file());
 
-    let raw = play(&folder("raw"), &[place.to_str().unwrap()]);
-    let packed = play(&folder("packed"), &["--pack", pack.to_str().unwrap()]);
+    let raw = play(&folder("raw"), player, &[place.to_str().unwrap()]);
+    let packed = play(&folder("packed"), &beside, &[]);
     assert_eq!(raw.len(), 2, "{raw:?}");
     assert_eq!(raw, packed);
+
+    // The pack attached, and then a certificate table after it, as signing leaves.
+    let mut attached = project.clone();
+    attached.outputs.attach = true;
+    let out = dir.join("attached");
+    outputs::write(&attached, &built, &runtimes, &out).unwrap();
+    let exe = out.join("Packed Baseplate").join("Packed Baseplate.exe");
+    assert!(!exe.with_extension("pwpack").exists());
+    if cfg!(windows) {
+        add_certificate_table(&exe);
+    }
+    let attached = play(&folder("attached"), &exe, &[]);
+    assert_eq!(raw, attached);
+}
+
+/// Appends a made-up certificate table to a Windows exe and points its headers'
+/// security directory at it, as signing does: on an 8-byte boundary after
+/// everything in the file.
+fn add_certificate_table(exe: &Path) {
+    let mut bytes = std::fs::read(exe).unwrap();
+    let pe = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[pe..pe + 4], b"PE\0\0");
+    let optional = pe + 24;
+    let magic = u16::from_le_bytes(bytes[optional..optional + 2].try_into().unwrap());
+    // The data directories start at 96 bytes into a PE32 optional header, 112 into
+    // a PE32+ one; the security directory is the fifth, 8 bytes each.
+    let directories = optional + if magic == 0x20b { 112 } else { 96 };
+    let security = directories + 4 * 8;
+    while !bytes.len().is_multiple_of(8) {
+        bytes.push(0);
+    }
+    let offset = bytes.len() as u32;
+    let mut table = vec![0u8; 1024];
+    table[..4].copy_from_slice(&1024u32.to_le_bytes());
+    table[4..6].copy_from_slice(&0x0200u16.to_le_bytes());
+    table[6..8].copy_from_slice(&0x0002u16.to_le_bytes());
+    bytes.extend_from_slice(&table);
+    bytes[security..security + 4].copy_from_slice(&offset.to_le_bytes());
+    bytes[security + 4..security + 8].copy_from_slice(&1024u32.to_le_bytes());
+    std::fs::write(exe, bytes).unwrap();
 }

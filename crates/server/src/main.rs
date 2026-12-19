@@ -10,6 +10,7 @@
 
 mod child;
 mod control;
+mod pack;
 mod place;
 mod ports;
 mod run;
@@ -27,7 +28,7 @@ commands:
                        run one game server for a place file, with no client
                        needed, until stopped (Ctrl+C, or a line `stop` on its
                        input) or a limit is reached
-  run <place> [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]]
+  run [<place>] [--config <file>] [--game-key <folder>] [--listen <ip:port>] [--plain-http [--allow-plain-http-on-network]]
         [--certificate <file.pem> --private-key <file.pem>] [--game-id N]
         [--place-id N] [--max-players N] [--keep-empty-servers] [--ready-server]
         [--allow-origin <origin>]...
@@ -40,7 +41,8 @@ commands:
   help                 print this text
 
 place:
-  <place>              a place file, .rbxl or .rbxlx
+  <place>              a place file, .rbxl or .rbxlx, or a server pack's folder,
+                       whose start place is served
   --listen <address>   where clients connect: an IP address and a port for QUIC,
                        such as 127.0.0.1:0 for a port the system chooses, or a
                        local: name reachable from this process alone (default
@@ -68,7 +70,13 @@ place:
                        standard error, and stop when its input ends
 
 run:
-  <place>              a place file, .rbxl or .rbxlx
+  <place>              a place file, .rbxl or .rbxlx, or a server pack's folder.
+                       Without one, the config file gives it and every setting
+                       not given as a flag
+  --config <file>      the config file (default: server.toml beside this
+                       program), each field a flag below without its --, and
+                       pack, the server pack
+  --game-key <folder>  where the game key is kept (default: the save folder)
   --listen <ip:port>   where the coordinator serves (default 127.0.0.1:0, a port
                        the system chooses). Its address is the one line written
                        on standard output
@@ -132,7 +140,11 @@ fn main() -> ExitCode {
             Ok(())
         }
         "--version" | "-V" => {
-            println!("placewright-server {}", env!("CARGO_PKG_VERSION"));
+            println!(
+                "placewright-server {}, build {}",
+                env!("CARGO_PKG_VERSION"),
+                placewright_roles::BUILD_ID
+            );
             Ok(())
         }
         other => {

@@ -54,10 +54,10 @@ pub fn admit(
     coordinator: &mut dyn Coordinator,
     request: &ClientJoin,
 ) -> Result<(JoinAnswer, UserRecord), AdmitError> {
-    if request.build != build::BUILD_ID {
+    if request.build != build::id() {
         return Err(AdmitError::WrongBuild {
             client: request.build.clone(),
-            coordinator: build::BUILD_ID.to_owned(),
+            coordinator: build::id().to_owned(),
         });
     }
     // A guest's proof is made for one game; it is not good for another's places.

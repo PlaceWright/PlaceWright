@@ -35,9 +35,10 @@ placewright-assets.workspace = true
 winit.workspace = true
 pollster.workspace = true
 png.workspace = true
+toml_edit.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Console"] }
 
 [lints]
 workspace = true

@@ -7,13 +7,15 @@
 //!   one back with every field it does not know kept;
 //! - [`report::inspect`] says what a place holds, and what stands for each asset it
 //!   refers to;
-//! - [`build::build`] bakes the packs, saying each step through a callback, and
-//!   [`build::write`] puts the ones the outputs need on disk.
+//! - [`build::build`] bakes the packs, saying each step through a callback;
+//! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes.
 
 pub mod build;
+pub mod outputs;
 pub mod project;
 pub mod references;
 pub mod report;
+mod zip;
 
 pub use build::{build, Built, Progress};
 pub use project::{read, Outputs, PlaceEntry, Project, ProjectError};

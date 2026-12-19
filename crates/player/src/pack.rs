@@ -101,6 +101,56 @@ pub fn find(given: Option<&str>, program: &Path) -> Option<Found> {
     beside.is_file().then_some(Found::Beside(beside))
 }
 
+/// The client's file of where to join, beside its executable: a client made for a
+/// hosted game, opened with no arguments, joins the coordinator it names.
+pub const JOIN_FILE: &str = "join.toml";
+
+/// Where to join, as the join file beside `program` gives it: the coordinator's
+/// address and the game key's public half. `None` if there is no such file.
+pub fn join_file(program: &Path) -> Result<Option<(String, String)>, String> {
+    let path = program.with_file_name(JOIN_FILE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read `{}`: {error}", path.display())),
+    };
+    let wrong = |what: &str| {
+        format!(
+            "`{}` is damaged: {what}. Unpack the whole game again",
+            path.display()
+        )
+    };
+    let document: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|error: toml_edit::TomlError| wrong(error.message()))?;
+    let field = |name: &str| {
+        document
+            .get(name)
+            .and_then(toml_edit::Item::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| wrong(&format!("it has no `{name}`")))
+    };
+    Ok(Some((field("coordinator")?, field("game-key")?)))
+}
+
+/// The build id of the game's pack, which the game says and compares from startup
+/// on. Waits for the pack's index, at most [`PLACE_WAIT`].
+pub fn build_of(found: &Found) -> Result<String, String> {
+    let mut loader = found.loader(Side::Client)?;
+    let started = Instant::now();
+    while started.elapsed() < PLACE_WAIT {
+        loader.poll(started.elapsed().as_secs_f64());
+        if let Some(index) = loader.index() {
+            return Ok(index.build.clone());
+        }
+        if let Some(error) = loader.failure() {
+            return Err(format!("cannot read the game's files: {error}"));
+        }
+        std::thread::sleep(START_TURN);
+    }
+    Err("the game's files did not load in time".to_owned())
+}
+
 /// The words a player is shown when the game's pack is not there.
 pub fn missing(program: &Path) -> String {
     let name = program

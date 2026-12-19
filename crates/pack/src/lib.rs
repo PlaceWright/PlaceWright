@@ -33,6 +33,21 @@ pub use loader::{
 pub use memory::MemoryFetch;
 pub use write::{Pack, PackBuilder, WriteError};
 
+/// What a game's build id carries after the runtime's, as `placewright_roles::build`
+/// writes it: `<runtime build>-game-<hex>`.
+pub const GAME_MARK: &str = "-game-";
+
+/// Whether a pack of the build `pack` fits a reader expecting `ours`: the same build,
+/// or, for a reader expecting a runtime's build, a game's build of that runtime, as
+/// the packager stamps on every pack of one game's build.
+pub fn build_fits(pack: &str, ours: &str) -> bool {
+    pack == ours
+        || pack
+            .strip_prefix(ours)
+            .and_then(|rest| rest.strip_prefix(GAME_MARK))
+            .is_some_and(|hex| !hex.is_empty())
+}
+
 /// Where a pack laid out as a folder keeps its index, from the folder.
 pub const INDEX_PATH: &str = "index";
 
