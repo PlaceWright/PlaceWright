@@ -15,6 +15,7 @@ mod light;
 mod material;
 pub mod math;
 mod mesh;
+mod overlay;
 mod plan;
 pub mod shadow;
 pub mod sky;
@@ -27,6 +28,7 @@ pub use frame::{
     Surface, Tiling, Transform,
 };
 pub use image::Image;
+pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
 pub use wgpu_renderer::WgpuRenderer;
 
@@ -85,4 +87,18 @@ pub trait Renderer {
 
     /// The adapter and backend in use, for logs.
     fn description(&self) -> String;
+
+    /// Gives the renderer overlay image `id`, whose colour is sRGB with alpha
+    /// premultiplied: the whole image, replacing any held under that id, or with `at`,
+    /// a patch of the one held, whose top left is there. A renderer that draws no
+    /// overlay ignores it.
+    fn set_overlay_image(&mut self, id: u64, at: Option<[u32; 2]>, image: &Image) {
+        let _ = (id, at, image);
+    }
+
+    /// Draws `overlay` over every frame from now on, the pointer included, until it is
+    /// replaced. A renderer that draws no overlay ignores it.
+    fn set_overlay(&mut self, overlay: Overlay) {
+        let _ = overlay;
+    }
 }

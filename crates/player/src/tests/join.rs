@@ -268,7 +268,7 @@ fn a_stopped_server_thread_is_reported_as_stopped() {
 }
 
 /// A place file of a few lines, and a save folder, under `target/`, for one test.
-fn files(name: &str) -> (String, PathBuf) {
+pub(super) fn files(name: &str) -> (String, PathBuf) {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target/test-files")
         .join(name);

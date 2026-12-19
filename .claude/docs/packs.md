@@ -180,7 +180,7 @@ What stays compiled in, and why:
 - **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression; once the packager attaches a pack to the exe (M8), the player can stop linking it.
 - **The pointer images**: the window system needs them before anything is loaded, and they are the engine's own interface, not a game's content.
 
-The player's `--pack <folder | file.pwpack | http://...>` reads a pack; a packaged game finds its own, [as below](#how-a-packaged-game-finds-its-pack); without one, it reads the engine's own, made in memory. At startup it waits, at most `START_WAIT` (10 s), for the default clips and for the images its first picture names, as a loading screen would; everything later streams in.
+The player's `--pack <folder | file.pwpack | http://...>` reads a pack; a packaged game finds its own, [as below](#how-a-packaged-game-finds-its-pack); without one, it reads the engine's own, made in memory. Before its window opens it waits, at most `START_WAIT` (10 s), for the game's icon and the default clips; its [loading screen](design/loading-screen.md) waits for the images the first picture names, and everything later streams in.
 
 ## How a packaged game finds its pack
 

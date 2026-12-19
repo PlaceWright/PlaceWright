@@ -6,11 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use placewright_assets::{FileFetch, BUNDLE_EXTENSION};
-use placewright_core::DataModel;
 use placewright_pack::{Fetch, Index, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::BUILD_ID;
-use placewright_scene::images::ImageFeed;
 
 /// How long the player waits at startup for what its first picture and its scripts
 /// need, before it starts and lets the rest fill in.
@@ -273,25 +271,6 @@ pub fn icon(loader: &mut Loader, started: Instant) -> Option<(Vec<u8>, u32, u32)
         std::thread::sleep(START_TURN);
     }
     None
-}
-
-/// Asks for the images the client's first picture names and waits, at most
-/// [`START_WAIT`], for them to come, as a loading screen would.
-pub fn first_images(feed: &mut ImageFeed, model: &DataModel, started: Instant) {
-    feed.want(
-        &placewright_scene::blocks(model),
-        &placewright_scene::lighting(model),
-    );
-    let until = started.elapsed() + START_WAIT;
-    loop {
-        for warning in feed.poll(started.elapsed().as_secs_f64()) {
-            eprintln!("placewright-player: {warning}");
-        }
-        if feed.pending() == 0 || started.elapsed() >= until {
-            break;
-        }
-        std::thread::sleep(START_TURN);
-    }
 }
 
 #[cfg(test)]
