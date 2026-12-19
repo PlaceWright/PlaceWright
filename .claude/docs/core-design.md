@@ -58,6 +58,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png` | Yes |
 | `placewright-assets` | core, classdata, render, scene, rig, replication, pack | No |
 | `placewright-roles` | Nothing | Yes |
+| `placewright-sound` | Nothing | Yes |
 | `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |

@@ -3813,6 +3813,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-sound"
+version = "0.0.0"
+
+[[package]]
 name = "placewright-starter"
 version = "0.0.0"
 dependencies = [

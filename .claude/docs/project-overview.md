@@ -289,6 +289,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-pack` | The [pack](packs.md): its layout and index, writing one, and the loader that reads one piece by piece through a host's fetch | Yes |
 | `placewright-assets` | The native side of packs: the engine's own assets as a pack, writing one to disk, reading one from disk or over plain HTTP, and a small static server for development | No |
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
+| `placewright-sound` | A sound as plain samples, and the engine's own sounds made in code: the death sound | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and its renewal, and WebTransport for browsers on the same endpoint through `wtransport` | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
