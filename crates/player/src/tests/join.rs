@@ -26,7 +26,8 @@ fn connected() -> (GameServer, Client, mpsc::Receiver<ServerNotice>) {
         notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
         ..door()
     };
-    let server = GameServer::start(place(), Box::new(listener), door, quiet, || 0.0).unwrap();
+    let server =
+        GameServer::start(place(), Box::new(listener), door, stores(), quiet, || 0.0).unwrap();
     let connection = network.connect("game").unwrap();
     let client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
     (server, client, told)
@@ -128,7 +129,8 @@ fn a_ticket_from_another_coordinator_is_refused() {
 fn a_ticket_admits_one_connection() {
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let mut server = GameServer::start(place(), Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let mut server =
+        GameServer::start(place(), Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     let once = ticket(&user());
     let mut clients = Vec::new();
     for _ in 0..2 {
@@ -358,7 +360,8 @@ fn a_join_through_the_roles_and_a_clean_leave() {
 fn bare() -> (GameServer, LoopbackConnection) {
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
-    let server = GameServer::start(place(), Box::new(listener), door(), quiet, || 0.0).unwrap();
+    let server =
+        GameServer::start(place(), Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
     (server, network.connect("game").unwrap())
 }
 

@@ -54,8 +54,12 @@ fn signal_name(signal: &Signal) -> String {
     }
 }
 
-/// One connection of a listener.
-pub(crate) struct ConnectionRef(ConnectionId);
+/// One connection: of a listener to a signal, or of a callback to a messaging
+/// topic, which `SubscribeAsync` returns.
+pub(crate) enum ConnectionRef {
+    Signal(ConnectionId),
+    Subscription(u64),
+}
 
 impl UserData for ConnectionRef {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
@@ -191,7 +195,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     shared.call_in_thread(&lua, &function, values);
                 }
             });
-            lua.create_userdata(ConnectionRef(connect(&s, &args, listener)?))
+            lua.create_userdata(ConnectionRef::Signal(connect(&s, &args, listener)?))
         })?,
     )?;
 
@@ -218,7 +222,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             });
             let connection = connect(&s, &args, listener)?;
             own.set(Some(connection));
-            lua.create_userdata(ConnectionRef(connection))
+            lua.create_userdata(ConnectionRef::Signal(connection))
         })?,
     )?;
 
@@ -259,11 +263,11 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     raw.raw_set(
         "disconnect",
         guard(lua, "Disconnect", move |_, args| {
-            let connection = connection_of(args.get(0));
-            let Some(connection) = connection else {
-                return fail("Expected ':' not '.' calling member function Disconnect");
-            };
-            s.model.borrow_mut().disconnect(connection);
+            match connection_of(args.get(0)) {
+                Some(Connection::Signal(connection)) => s.model.borrow_mut().disconnect(connection),
+                Some(Connection::Subscription(id)) => crate::stores::unsubscribe(&s, id),
+                None => return fail("Expected ':' not '.' calling member function Disconnect"),
+            }
             Ok(())
         })?,
     )?;
@@ -273,14 +277,28 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "connected",
         lua.create_function(move |_, values: Variadic<LuaValue>| {
             let connection = values.first().and_then(connection_of);
-            Ok(connection.is_some_and(|c| s.model.borrow().is_connected(c)))
+            Ok(match connection {
+                Some(Connection::Signal(c)) => s.model.borrow().is_connected(c),
+                Some(Connection::Subscription(id)) => crate::stores::subscribed(&s, id),
+                None => false,
+            })
         })?,
     )
 }
 
-fn connection_of(value: &LuaValue) -> Option<ConnectionId> {
-    match value {
-        LuaValue::UserData(data) => data.borrow::<ConnectionRef>().ok().map(|c| c.0),
-        _ => None,
-    }
+/// What a connection value connects.
+enum Connection {
+    Signal(ConnectionId),
+    Subscription(u64),
+}
+
+fn connection_of(value: &LuaValue) -> Option<Connection> {
+    let LuaValue::UserData(data) = value else {
+        return None;
+    };
+    let connection = data.borrow::<ConnectionRef>().ok()?;
+    Some(match &*connection {
+        ConnectionRef::Signal(id) => Connection::Signal(*id),
+        ConnectionRef::Subscription(id) => Connection::Subscription(*id),
+    })
 }

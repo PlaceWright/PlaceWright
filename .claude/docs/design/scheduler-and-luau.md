@@ -18,7 +18,7 @@ Part of the [headless core design](../core-design.md): how scripts are resumed e
 
 One step, in order:
 
-1. Advance time by `dt`.
+1. Poll the [store services'](store-services.md) roles, which queues the threads their answers are for and the subscribed callbacks of each message; then advance time by `dt`.
 2. Resume every waiting task that is due, with the time it actually waited.
 3. Run the deferred queue, and flush deferred signals, until both are empty.
 4. Fire the per-step signals on `RunService`, in this order: `PreSimulation(dt)`, `Stepped(time, dt)`, `PostSimulation(dt)`, `Heartbeat(dt)`.
@@ -33,7 +33,7 @@ One Luau state per `DataModel`. Scripts see instances, values and signals, and n
 - **Globals:** `game`, `workspace`, `Instance.new`, `Enum`, `task` (`wait`, `spawn`, `defer`, `delay`, `cancel`), `wait`, `print`, `warn`, `typeof`, `require` for ModuleScripts only, and constructors for `Vector3`, `Vector2`, `Color3` (`new`, `fromRGB`), `CFrame`, `UDim`, `UDim2`, and `RaycastParams.new`. The arithmetic of vectors and frames is listed under [value arithmetic](input-and-camera.md#value-arithmetic).
 - **Removed:** `loadstring` and the built-in `require`.
 - **Instances** are userdata. Indexing tries, in order: a property, a method, a signal, a child by name; otherwise the "not a valid member" error. Two references to one instance are equal.
-- **Methods:** `FindFirstChild`, `FindFirstChildOfClass`, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Destroy`, `GetPropertyChangedSignal`, and `GetService` on `game`. A service's own methods and signals are found on that service only; see [input and the camera](input-and-camera.md). A `Humanoid`'s are under [the character](character.md#the-script-api-of-a-humanoid), and `Workspace:Raycast` is under [ray casts from scripts](physics.md#ray-casts-from-scripts).
+- **Methods:** `FindFirstChild`, `FindFirstChildOfClass`, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Destroy`, `GetPropertyChangedSignal`, and `GetService` on `game`. A service's own methods and signals are found on that service only; see [input and the camera](input-and-camera.md). A `Humanoid`'s are under [the character](character.md#the-script-api-of-a-humanoid), and `Workspace:Raycast` is under [ray casts from scripts](physics.md#ray-casts-from-scripts). The store services' are under [the store services](store-services.md).
 - **Signals** are userdata with `Connect`, `Once` and `Wait`. A connection has `Disconnect` and `Connected`.
 - **Output** goes to a sink the host supplies, so the command prints it and tests capture it.
 - **Sandbox:** Luau's sandbox mode is on, so the built-in libraries and globals are read-only. Each script runs in its own environment that reads through to them; `_G` is the one shared, writable table. A script's `Source` held as text is compiled when it starts; held as bytes it is the bytecode [the packager](../packager.md#baking) made, and is loaded as it is. Script code can load neither: `loadstring` and `load` are not there.

@@ -39,3 +39,5 @@ done
 export PLACEWRIGHT_TEST_POSTGRES="postgres://postgres:$password@127.0.0.1:$postgres_port/placewright"
 export PLACEWRIGHT_TEST_REDIS="redis://:$password@127.0.0.1:$redis_port"
 cargo nextest run -p placewright-netstore "$@"
+# Two game servers, each a process, through the Redis server.
+cargo nextest run -p placewright-server --test place through_redis

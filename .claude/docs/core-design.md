@@ -25,7 +25,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [roles.md](design/roles.md) | Working on the role traits, ids, the coordinator, its link, the launcher or how the player wires the roles |
 | [tickets-and-build-id.md](design/tickets-and-build-id.md) | Working on join tickets or the build id |
 | [data-store.md](design/data-store.md) | Working on the data store, the SQLite store or the Postgres store |
-| [messaging-and-memory-store.md](design/messaging-and-memory-store.md) | Working on `MessagingService`, `MemoryStoreService` or Redis |
+| [messaging-and-memory-store.md](design/messaging-and-memory-store.md) | Working on the messaging and memory store roles or Redis |
+| [store-services.md](design/store-services.md) | Working on `DataStoreService`, `MemoryStoreService` or `MessagingService` in Luau, the encoding of their values, or which stores a game server is given |
 | [identity.md](design/identity.md) | Working on guests, guest keys, login or the login wire |
 | [server-executable.md](design/server-executable.md) | Working on `placewright-server`, its `run` command or the launcher's control lines |
 | [http-api.md](design/http-api.md) | Working on the coordinator's HTTP API or the game key |
@@ -41,7 +42,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
-| `placewright-script` | core, rig, players, `mlua` with the `luau` feature | Yes |
+| `placewright-script` | core, rig, players, roles, `mlua` with the `luau` feature, `serde_json` | Yes |
 | `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
 | `placewright-scene` | core, render, pack | Yes |

@@ -16,12 +16,14 @@ mod client;
 mod humanoid;
 mod input;
 mod instance;
+mod json;
 mod players;
 mod raycast;
 mod require;
 mod runtime;
 mod sandbox;
 mod signal;
+mod stores;
 mod task;
 mod value_methods;
 mod values;
@@ -36,6 +38,7 @@ pub use raycast::{RaycastHit, RaycastQuery};
 pub use runtime::{
     compile, Error, Outcome, OutputLevel, OutputSink, Runtime, DEFAULT_SCRIPT_TIMEOUT,
 };
+pub use stores::Stores;
 
 /// The registry name under which the glue's metamethods are kept.
 const META_KEY: &str = "placewright.meta";

@@ -1,7 +1,8 @@
 //! The `place` command: one game server for one place, in this process's main
 //! thread. This is the server executable's startup, the one place it chooses what
 //! stands behind each interface the server calls: the listener, the data store, the
-//! ticket check and where the server's word for the coordinator goes.
+//! memory store and messaging, the ticket check and where the server's word for the
+//! coordinator goes.
 //!
 //! Started by a launcher, with `--launched`, it speaks the [`control`] lines on its
 //! standard input and output: it says where it listens and what it has for the
@@ -12,12 +13,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use placewright_netstore::PostgresDataStore;
+use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{
-    DataStore, GameId, PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
+    DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging, PlaceId,
+    ServerId, ServerNotice, TicketIssuer, TicketKey,
 };
-use placewright_script::{Outcome, OutputLevel};
+use placewright_script::{Outcome, OutputLevel, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::{Door, GameServer};
 use placewright_store::SqliteDataStore;
@@ -32,6 +34,10 @@ use crate::stop::Stop;
 /// `--data-url`, which keeps its password out of the list of processes.
 pub const DATA_URL_VAR: &str = "PLACEWRIGHT_DATA_URL";
 
+/// The environment variable the Redis server's URL may be given in instead of
+/// `--redis-url`, for the same reason.
+pub const REDIS_URL_VAR: &str = "PLACEWRIGHT_REDIS_URL";
+
 /// What the `place` command was asked for.
 pub struct Options {
     place: String,
@@ -44,6 +50,7 @@ pub struct Options {
     server: ServerId,
     save: Option<String>,
     data_url: Option<String>,
+    redis_url: Option<String>,
     server_scripts: Vec<String>,
     steps: Option<u64>,
     seconds: Option<f64>,
@@ -61,6 +68,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut server = 0;
     let mut save = None;
     let mut data_url = None;
+    let mut redis_url = None;
     let mut server_scripts = Vec::new();
     let mut steps = None;
     let mut seconds = None;
@@ -81,6 +89,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--server-id" => server = number(arg, &value("a number")?)?,
             "--save" => save = Some(value("a folder")?),
             "--data-url" => data_url = Some(value("a URL")?),
+            "--redis-url" => redis_url = Some(value("a URL")?),
             "--server-script" => server_scripts.push(value("a file")?),
             "--steps" => {
                 let n: u64 = number(arg, &value("a number")?)?;
@@ -119,6 +128,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 .ok()
                 .filter(|url| !url.is_empty())
         }),
+        redis_url: redis_url.or_else(|| {
+            std::env::var(REDIS_URL_VAR)
+                .ok()
+                .filter(|url| !url.is_empty())
+        }),
         server_scripts,
         steps,
         seconds,
@@ -146,11 +160,7 @@ fn parse_key(text: &str) -> Result<TicketKey, String> {
 
 /// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
 fn wall_clock() -> Clock {
-    Box::new(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64)
-    })
+    Box::new(unix_ms)
 }
 
 /// Where clients connect, and how to hear that it has changed.
@@ -215,6 +225,45 @@ fn listen(address: &str, host: Option<&str>, launched: bool) -> Result<Listening
     })
 }
 
+/// The milliseconds since the Unix epoch, for when a message was sent.
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// The server's stores: `data`, and the memory store and messaging, which are a
+/// Redis server every game server of the game shares, or, without one, hubs of this
+/// process's own, which reach this server alone. The URL is never written out.
+fn stores(
+    game: GameId,
+    data: Box<dyn DataStore>,
+    redis_url: Option<&str>,
+) -> Result<Stores, String> {
+    let (messaging, memory): (Box<dyn Messaging>, Box<dyn MemoryStore>) = match redis_url {
+        Some(url) => (
+            Box::new(RedisMessaging::connect(url, DEFAULT_PREFIX)?),
+            Box::new(RedisMemoryStore::connect(url, DEFAULT_PREFIX)?),
+        ),
+        None => {
+            let started = Instant::now();
+            let hub =
+                InProcessMemoryHub::new(Box::new(move || started.elapsed().as_millis() as u64));
+            (
+                Box::new(InProcessMessageHub::new().connect()),
+                Box::new(hub.connect()),
+            )
+        }
+    };
+    Ok(Stores {
+        game,
+        data,
+        messaging,
+        memory,
+        unix_ms: Box::new(unix_ms),
+    })
+}
+
 /// Where the game's saved data goes when no folder is given, as the player keeps it.
 fn save_folder(place: &str) -> Result<PathBuf, String> {
     let name = Path::new(place).file_stem().unwrap_or_default();
@@ -254,6 +303,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         Some(url) => Box::new(PostgresDataStore::connect(url).map_err(|error| error.to_string())?),
         None => Box::new(SqliteDataStore::open_in(&save).map_err(|error| error.to_string())?),
     };
+    let stores = stores(options.game, data, options.redis_url.as_deref())?;
     // With no key from a coordinator, the server checks tickets against a key whose
     // private half is thrown away, so it admits none.
     let key = match &options.ticket_key {
@@ -306,7 +356,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     };
     let started = Instant::now();
     let clock = move || started.elapsed().as_secs_f64();
-    let server = GameServer::start(model, listener, door, sink, clock)?;
+    let server = GameServer::start(model, listener, door, stores, sink, clock)?;
     for (name, source) in &scripts {
         if server.run_source(name, source) == Outcome::Failed {
             failed.set(true);
@@ -317,11 +367,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         println!("{} {address}", control::ADDRESS);
     }
 
-    let mut served = Served {
-        server,
-        data,
-        started,
-    };
+    let mut served = Served { server, started };
     let limit = options.seconds.map(Duration::from_secs_f64);
     host::serve(&mut served, |served| {
         // A new certificate is a new address, which new clients must be given.
@@ -337,7 +383,7 @@ pub fn run(options: &Options) -> Result<(), String> {
             || limit.is_some_and(|limit| served.started.elapsed() >= limit)
     });
     let steps = served.server.runtime().step_count();
-    // Dropping the server closes its data store, carrying out what it was asked.
+    // Dropping the server closes its stores, carrying out what they were asked.
     drop(served);
     eprintln!("placewright-server: stopped after {steps} steps");
     if failed.get() {

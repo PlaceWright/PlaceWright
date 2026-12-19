@@ -32,6 +32,9 @@ pub struct ChildSetup {
     pub server_scripts: Vec<String>,
     /// The data store's URL, handed on in the environment, not the command line.
     pub data_url: Option<String>,
+    /// The Redis server's URL, for the memory store and messaging, handed on the
+    /// same way.
+    pub redis_url: Option<String>,
 }
 
 /// A game server running as a child process.
@@ -75,6 +78,9 @@ pub fn start(
         .arg(&setup.save);
     if let Some(url) = &setup.data_url {
         command.env(crate::place::DATA_URL_VAR, url);
+    }
+    if let Some(url) = &setup.redis_url {
+        command.env(crate::place::REDIS_URL_VAR, url);
     }
     if let Some(host) = &setup.host {
         command.args(["--host", host]);

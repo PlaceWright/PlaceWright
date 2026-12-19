@@ -4,7 +4,9 @@
 //! A game played alone has every role in this process. The coordinator signs tickets
 //! with a key made at startup. The launcher starts each game server on a thread of
 //! its own, listening on an in-memory network, with its own handle on the SQLite file
-//! in the save folder; a client reaches it through that network's connector. A
+//! in the save folder and on the process's memory store and messaging hubs, which
+//! every server of the process shares; a client reaches it through that network's
+//! connector. A
 //! server's word that a user has left comes back to the coordinator on a channel,
 //! which the coordinator hears whenever it is called.
 //!
@@ -33,9 +35,10 @@ use placewright_identity::GuestIdentity;
 use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
     Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
-    LocalIdentity, Login, PlaceId, RunningServer, ServerAddress, ServerNotice, ServerSpec,
+    InProcessMemoryHub, InProcessMessageHub, LocalIdentity, Login, PlaceId, RunningServer,
+    ServerAddress, ServerNotice, ServerSpec,
 };
-use placewright_script::{Outcome, OutputLevel};
+use placewright_script::{Outcome, OutputLevel, Stores};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
@@ -86,13 +89,33 @@ pub struct Roles {
     pub connector: Box<dyn Connector>,
 }
 
+/// Milliseconds since the Unix epoch.
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
 /// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
 fn wall_clock() -> Clock {
-    Box::new(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64)
-    })
+    Box::new(unix_ms)
+}
+
+/// The memory store and messaging the game servers of this process share.
+#[derive(Clone)]
+struct Hubs {
+    messaging: InProcessMessageHub,
+    memory: InProcessMemoryHub,
+}
+
+impl Hubs {
+    fn new() -> Hubs {
+        let started = Instant::now();
+        Hubs {
+            messaging: InProcessMessageHub::new(),
+            memory: InProcessMemoryHub::new(Box::new(move || started.elapsed().as_millis() as u64)),
+        }
+    }
 }
 
 impl Roles {
@@ -101,6 +124,7 @@ impl Roles {
     pub fn single_player(setup: ServerSetup, save: &Path) -> Result<Roles, String> {
         let network = LoopbackNetwork::new();
         let (tell, notices) = mpsc::channel();
+        let hubs = Hubs::new();
         let launcher = {
             let network = network.clone();
             let save = save.to_owned();
@@ -112,9 +136,14 @@ impl Roles {
                     .listen(&address.0)
                     .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
                 let start = {
-                    let (spec, setup, save, tell) =
-                        (spec.clone(), setup.clone(), save.clone(), tell.clone());
-                    move || start_server(&spec, &setup, listener, &save, tell)
+                    let (spec, setup, save, tell, hubs) = (
+                        spec.clone(),
+                        setup.clone(),
+                        save.clone(),
+                        tell.clone(),
+                        hubs.clone(),
+                    );
+                    move || start_server(&spec, &setup, listener, &save, &hubs, tell)
                 };
                 Ok(Box::new(LocalServer {
                     thread: ServerThread::spawn(address, start)?,
@@ -266,6 +295,7 @@ fn coordinate(
     ready: &mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
     let (tell, notices) = mpsc::channel();
+    let hubs = Hubs::new();
     let launcher = {
         let save: PathBuf = save.to_owned();
         InProcessLauncher::new(move |spec| {
@@ -275,9 +305,14 @@ fn coordinate(
                 .map_err(|error| format!("cannot listen at {at}: {error}"))?;
             let address = ServerAddress(listener.address_for(&ip.to_string()));
             let start = {
-                let (spec, setup, save, tell) =
-                    (spec.clone(), setup.clone(), save.clone(), tell.clone());
-                move || start_server(&spec, &setup, listener, &save, tell)
+                let (spec, setup, save, tell, hubs) = (
+                    spec.clone(),
+                    setup.clone(),
+                    save.clone(),
+                    tell.clone(),
+                    hubs.clone(),
+                );
+                move || start_server(&spec, &setup, listener, &save, &hubs, tell)
             };
             Ok(Box::new(LocalServer {
                 thread: ServerThread::spawn(address, start)?,
@@ -356,13 +391,14 @@ pub fn output(failed: impl Fn() + 'static) -> impl Fn(OutputLevel, &str) + 'stat
 }
 
 /// Starts a game server, on its own thread: loads the place into a tree of its own,
-/// opens its own handle on the game's data, lets in the holders of the coordinator's
+/// opens its own handles on the game's data, memory store and messaging, lets in the holders of the coordinator's
 /// tickets, and runs the scripts it was set up with.
 fn start_server(
     spec: &ServerSpec,
     setup: &ServerSetup,
     listener: impl Listener + 'static,
     save: &Path,
+    hubs: &Hubs,
     tell: mpsc::Sender<ServerNotice>,
 ) -> Result<Served, String> {
     if (spec.game, spec.place) != (GAME, PLACE) {
@@ -384,7 +420,13 @@ fn start_server(
                 .map_err(|error| format!("{name}: {error}"))?
         }
     };
-    let data = SqliteDataStore::open_in(save).map_err(|error| error.to_string())?;
+    let stores = Stores {
+        game: spec.game,
+        data: Box::new(SqliteDataStore::open_in(save).map_err(|error| error.to_string())?),
+        messaging: Box::new(hubs.messaging.connect()),
+        memory: Box::new(hubs.memory.connect()),
+        unix_ms: Box::new(unix_ms),
+    };
     let gate = TicketGate::new(
         &spec.ticket_key,
         spec.game,
@@ -403,15 +445,11 @@ fn start_server(
     let sink = output(move || failed.store(true, Ordering::Relaxed));
     let started = Instant::now();
     let clock = move || started.elapsed().as_secs_f64();
-    let server = GameServer::start(model, Box::new(listener), door, sink, clock)?;
+    let server = GameServer::start(model, Box::new(listener), door, stores, sink, clock)?;
     for (name, source) in &setup.scripts {
         if server.run_source(name, source) == Outcome::Failed {
             setup.failed.store(true, Ordering::Relaxed);
         }
     }
-    Ok(Served {
-        server,
-        data: Box::new(data),
-        started,
-    })
+    Ok(Served { server, started })
 }

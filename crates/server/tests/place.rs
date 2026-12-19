@@ -378,3 +378,156 @@ fn bad_arguments_are_usage_errors() {
     assert_eq!(output.status.code(), Some(1));
     assert!(stderr(&output).contains("cannot read `missing.rbxl`"));
 }
+
+/// A script saves in one run of the server, and the next run reads what it saved.
+#[test]
+fn a_data_store_keeps_what_one_run_saves_for_the_next() {
+    let dir = folder("data-store");
+    let place = write(&dir, "small.rbxlx", SMALL_PLACE);
+    let save = dir.join("save");
+    let save = save.to_str().unwrap();
+    let saving = write(
+        &dir,
+        "save.luau",
+        r#"
+        local store = game:GetService("DataStoreService"):GetDataStore("Progress")
+        store:SetAsync("ann", {level = 3, items = {"lamp"}})
+        print("saved", store:IncrementAsync("visits"))
+        "#,
+    );
+    let reading = write(
+        &dir,
+        "read.luau",
+        r#"
+        local store = game:GetService("DataStoreService"):GetDataStore("Progress")
+        local saved = store:GetAsync("ann")
+        print("read", saved.level, saved.items[1], store:IncrementAsync("visits"))
+        "#,
+    );
+    for (script, said) in [(&saving, "saved 1\n"), (&reading, "read 3 lamp 2\n")] {
+        let output = run(&[
+            "place",
+            &place,
+            "--save",
+            save,
+            "--server-script",
+            script,
+            "--steps",
+            "20",
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), said);
+    }
+}
+
+/// Without Redis, a server's messaging reaches itself: its own subscription hears
+/// what it publishes.
+#[test]
+fn a_server_hears_its_own_messages_without_redis() {
+    let dir = folder("messaging-alone");
+    let place = write(&dir, "small.rbxlx", SMALL_PLACE);
+    let save = dir.join("save");
+    let script = write(
+        &dir,
+        "echo.luau",
+        r#"
+        local messaging = game:GetService("MessagingService")
+        messaging:SubscribeAsync("echo", function(message) print("heard", message.Data) end)
+        messaging:PublishAsync("echo", "hi")
+        local map = game:GetService("MemoryStoreService"):GetHashMap("m")
+        map:SetAsync("k", 5, 60)
+        print("kept", map:GetAsync("k"))
+        "#,
+    );
+    let output = run(&[
+        "place",
+        &place,
+        "--save",
+        save.to_str().unwrap(),
+        "--server-script",
+        &script,
+        "--steps",
+        "20",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let out = stdout(&output);
+    assert!(
+        out.contains("heard hi\n") && out.contains("kept 5\n"),
+        "{out}"
+    );
+}
+
+/// Two game servers, each a process, through a real Redis server: one subscribes,
+/// the other publishes, and a value one puts in the memory store the other reads.
+/// Needs `PLACEWRIGHT_TEST_REDIS`, which `scripts/db-check.sh` gives; skipped
+/// without it.
+#[test]
+fn messages_cross_between_servers_through_redis() {
+    let Some(url) = std::env::var("PLACEWRIGHT_TEST_REDIS")
+        .ok()
+        .filter(|url| !url.is_empty())
+    else {
+        println!("SKIPPED: no PLACEWRIGHT_TEST_REDIS");
+        return;
+    };
+    let dir = folder("messaging-redis");
+    let place = write(&dir, "small.rbxlx", SMALL_PLACE);
+    // A topic of this run's own, so runs sharing a server do not hear each other.
+    let topic = format!("news{}", std::process::id());
+    let listening = write(
+        &dir,
+        "listen.luau",
+        &format!(
+            r#"
+            game:GetService("MessagingService"):SubscribeAsync("{topic}", function(message)
+                print("got " .. message.Data.text)
+                local map = game:GetService("MemoryStoreService"):GetHashMap("{topic}")
+                print("map " .. tostring(map:GetAsync("shared")))
+            end)
+            print("listening")
+            "#
+        ),
+    );
+    let publishing = write(
+        &dir,
+        "publish.luau",
+        &format!(
+            r#"
+            local map = game:GetService("MemoryStoreService"):GetHashMap("{topic}")
+            map:SetAsync("shared", "from the other server", 60)
+            for _ = 1, 40 do
+                game:GetService("MessagingService"):PublishAsync("{topic}", {{text = "hello"}})
+                task.wait(0.1)
+            end
+            "#
+        ),
+    );
+    let server = |script: &str, name: &str| {
+        let save = dir.join(name);
+        Command::new(env!("CARGO_BIN_EXE_placewright-server"))
+            .args(["place", &place, "--save", save.to_str().unwrap()])
+            .args(["--server-script", script, "--seconds", "6"])
+            .env("PLACEWRIGHT_REDIS_URL", &url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the server should start")
+    };
+    let listener = server(&listening, "one");
+    std::thread::sleep(Duration::from_millis(1500));
+    let publisher = server(&publishing, "two");
+    let heard = listener.wait_with_output().unwrap();
+    let published = publisher.wait_with_output().unwrap();
+    assert_eq!(published.status.code(), Some(0), "{}", stderr(&published));
+    assert_eq!(heard.status.code(), Some(0), "{}", stderr(&heard));
+    let out = stdout(&heard);
+    assert!(out.contains("listening\n"), "{out}");
+    assert!(out.contains("got hello\n"), "{out}{}", stderr(&heard));
+    assert!(out.contains("map from the other server\n"), "{out}");
+    // The URL, which holds the password, is never written out.
+    let password = url.split('@').next().unwrap_or_default();
+    for output in [&heard, &published] {
+        assert!(!stderr(output).contains(password) || password.is_empty());
+    }
+}
