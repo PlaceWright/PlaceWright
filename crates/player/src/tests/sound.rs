@@ -74,3 +74,22 @@ fn the_death_sound_plays_once_for_each_death() {
     pair.frames(60);
     assert_eq!(recording.played(), [DEATH, DEATH]);
 }
+
+#[test]
+fn a_character_that_falls_off_the_world_is_heard_to_die() {
+    let mut pair = Pair::new();
+    pair.join();
+    let recording = Recording::new();
+    pair.client.set_sounds(sounds(&recording));
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.frames(10);
+
+    // Its parts are destroyed below the kill height, the root part and its sound
+    // among them.
+    pair.server.run_source(
+        "drop",
+        "game.Players.Ada.Character.HumanoidRootPart.CFrame = CFrame.new(0, -600, 0)",
+    );
+    pair.frames(30);
+    assert_eq!(recording.played(), [DEATH]);
+}

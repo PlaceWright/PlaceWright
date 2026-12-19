@@ -19,11 +19,20 @@ local function onCharacter(character)
 	given[character] = true
 	local humanoid = character:WaitForChild("Humanoid")
 	local root = character:WaitForChild("HumanoidRootPart")
-	local died = Instance.new("Sound")
-	died.Name = "Died"
-	died.SoundId = DIED_SOUND
-	died.Parent = root
+	local function sound(parent)
+		local died = Instance.new("Sound")
+		died.Name = "Died"
+		died.SoundId = DIED_SOUND
+		died.Parent = parent
+		return died
+	end
+	local died = sound(root)
 	humanoid.Died:Connect(function()
+		-- A character that fell off the world lost its root part, and the sound
+		-- with it: the character itself holds the one that plays.
+		if not died:IsDescendantOf(game) then
+			died = sound(character)
+		end
 		died:Play()
 	end)
 end
