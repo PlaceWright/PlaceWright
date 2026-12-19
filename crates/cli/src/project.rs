@@ -1,13 +1,15 @@
 //! `placewright check <placewright.toml | place>`: reads a project file, or a place
 //! file alone, and says what it found.
 //!
-//! `placewright build <placewright.toml> [--out <folder>]`: bakes the project's packs.
+//! `placewright build <placewright.toml> [--out <folder>] [--runtimes <folder>]`: bakes
+//! the project's packs and makes its outputs from them and the prebuilt runtimes.
 //!
 //! Both are faces on `placewright-packager`, which does the work.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::{project, Project};
 use placewright_roles::BUILD_ID;
 
@@ -19,21 +21,34 @@ fn is_project(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
 }
 
-/// Takes the one path a command needs, and `--out` where the command allows it.
+/// The folders `build` is given.
+#[derive(Default)]
+struct Folders {
+    out: Option<PathBuf>,
+    runtimes: Option<PathBuf>,
+}
+
+/// Takes the one path a command needs, and `--out` and `--runtimes` where the
+/// command allows them.
 fn arguments(
     command: &str,
     args: &[String],
     allow_out: bool,
-) -> Result<(PathBuf, Option<PathBuf>), CliError> {
+) -> Result<(PathBuf, Folders), CliError> {
     let mut path = None;
-    let mut out = None;
+    let mut folders = Folders::default();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
-            "--out" if allow_out => {
-                out = Some(PathBuf::from(rest.next().ok_or_else(|| {
-                    CliError::usage(format!("{command}: `--out` needs a folder"))
+            "--out" | "--runtimes" if allow_out => {
+                let folder = Some(PathBuf::from(rest.next().ok_or_else(|| {
+                    CliError::usage(format!("{command}: `{arg}` needs a folder"))
                 })?));
+                if arg == "--out" {
+                    folders.out = folder;
+                } else {
+                    folders.runtimes = folder;
+                }
             }
             flag if flag.starts_with('-') => {
                 return Err(CliError::usage(format!(
@@ -50,7 +65,7 @@ fn arguments(
     }
     let path =
         path.ok_or_else(|| CliError::usage(format!("{command}: give a {}", project::FILE_NAME)))?;
-    Ok((path, out))
+    Ok((path, folders))
 }
 
 fn read_project(path: &Path) -> Result<Project, CliError> {
@@ -136,7 +151,7 @@ fn describe(project: &Project) -> String {
 
 /// Runs `build`.
 pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
-    let (path, out) = arguments("build", args, true)?;
+    let (path, folders) = arguments("build", args, true)?;
     if !is_project(&path) {
         return Err(CliError::usage(format!(
             "build: `{}` is not a project file; give a {}",
@@ -145,13 +160,18 @@ pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
         )));
     }
     let project = read_project(&path)?;
-    let out = out.unwrap_or_else(|| project.folder().join("build"));
+    let out = folders
+        .out
+        .unwrap_or_else(|| project.folder().join("build"));
+    let runtimes = Runtimes {
+        folder: folders.runtimes.unwrap_or_else(default_runtimes),
+    };
+    runtimes.check(BUILD_ID).map_err(CliError::failed)?;
     let built = placewright_packager::build(&project, BUILD_ID, &mut |progress| {
         eprintln!("[{}/{}] {}", progress.step, progress.steps, progress.what);
     })
     .map_err(CliError::failed)?;
-    let written =
-        placewright_packager::build::write(&project, &built, &out).map_err(CliError::failed)?;
+    let written = outputs::write(&project, &built, &runtimes, &out).map_err(CliError::failed)?;
     let mut text = String::new();
     for place in &built.places {
         for reference in place.unresolved() {
@@ -163,15 +183,20 @@ pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
             );
         }
     }
-    for (folder, pack) in written {
-        let stored: u64 = pack.index.pieces.values().map(|p| p.stored_size).sum();
-        let _ = writeln!(
-            text,
-            "{}: build {}, {} assets, {stored} bytes",
-            folder.display(),
-            pack.index.build,
-            pack.index.assets.len()
-        );
+    for (path, what) in &written.made {
+        let _ = writeln!(text, "made {}: {what}", path.display());
+    }
+    for why in &written.skipped {
+        let _ = writeln!(text, "skipped {why}");
     }
     crate::print(&text)
+}
+
+/// Where the prebuilt runtimes are when `--runtimes` does not say: `runtimes` beside
+/// this program, as a release of the packager lays them out.
+fn default_runtimes() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|program| program.parent().map(|folder| folder.join("runtimes")))
+        .unwrap_or_else(|| PathBuf::from("runtimes"))
 }

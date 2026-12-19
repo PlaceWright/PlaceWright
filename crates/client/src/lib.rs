@@ -21,7 +21,7 @@ use placewright_replication::{
     tracks_differ, Applied, Change, Interpolator, Mirror, Movement, NetId, ToClient, ToServer,
     TrackReport,
 };
-use placewright_roles::{Ticket, BUILD_ID};
+use placewright_roles::Ticket;
 use placewright_script::{
     OutputLevel, OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT,
 };
@@ -177,7 +177,7 @@ impl Client {
     /// arrives with a later [`receive`](Self::receive): the place, and then the local
     /// player; or, for a ticket the server refuses, the connection's close.
     pub fn join(&mut self, ticket: &Ticket) -> Result<(), String> {
-        self.join_as_build(BUILD_ID, ticket)
+        self.join_as_build(placewright_roles::build::id(), ticket)
     }
 
     /// As [`join`](Self::join), saying the client is of the build `build_id`. For

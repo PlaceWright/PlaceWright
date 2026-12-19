@@ -22,6 +22,7 @@ use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 
 use crate::control;
+use crate::pack;
 use crate::stop::Stop;
 
 /// What the `place` command was asked for.
@@ -93,7 +94,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         }
     }
     Ok(Options {
-        place: place.ok_or("`place` needs a place file")?,
+        place: place.ok_or("`place` needs a place file or a server pack")?,
         listen,
         host,
         launched,
@@ -215,10 +216,18 @@ pub fn run(options: &Options) -> Result<(), String> {
         scripts.push((path, source));
     }
     let path = &options.place;
-    let bytes = std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
     let classes = Rc::new(placewright_classdata::class_db());
-    let model = placewright_place::load(&bytes, &classes)
-        .map_err(|error| format!("cannot load `{path}`: {error}"))?;
+    // A server pack gives its start place, and the game's build, which the server
+    // says and compares from now on; a place file is for development.
+    let model = if pack::is_pack(Path::new(path)) {
+        placewright_roles::build::set_game(&pack::build_of(Path::new(path))?)?;
+        pack::start_place(Path::new(path), &classes)?
+    } else {
+        let bytes =
+            std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
+        placewright_place::load(&bytes, &classes)
+            .map_err(|error| format!("cannot load `{path}`: {error}"))?
+    };
 
     let save = match &options.save {
         Some(folder) => PathBuf::from(folder),

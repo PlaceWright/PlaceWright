@@ -14,6 +14,9 @@ placewright-script.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
 toml_edit.workspace = true
+placewright-http.workspace = true
+miniz_oxide.workspace = true
+crc32fast.workspace = true
 
 [dev-dependencies]
 placewright-replication.workspace = true

@@ -10,7 +10,7 @@ use placewright_core::DataModel;
 use placewright_replication::{
     close, ClientView, MovementLimits, Replicator, ToClient, ToServer, TrackReport, Verdict,
 };
-use placewright_roles::{build, NoticeSink, ServerNotice, UserId, BUILD_ID};
+use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
     Outcome, OutputSink, Priority, Runtime, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
 };
@@ -222,7 +222,7 @@ impl GameServer {
                             if channel == Channel::Reliable
                                 && self.clients[index].user.is_none() =>
                         {
-                            let reason = build::unreadable_build(BUILD_ID);
+                            let reason = build::unreadable_build(build::id());
                             let connection = &mut self.clients[index].connection;
                             connection.close(close::BUILD_MISMATCH, &reason);
                         }
@@ -254,8 +254,8 @@ impl GameServer {
                 if self.clients[index].view.player().is_some() {
                     return;
                 }
-                if build_id != BUILD_ID {
-                    let reason = build::wrong_build(&build_id, BUILD_ID);
+                if build_id != build::id() {
+                    let reason = build::wrong_build(&build_id, build::id());
                     let connection = &mut self.clients[index].connection;
                     connection.close(close::BUILD_MISMATCH, &reason);
                     return;

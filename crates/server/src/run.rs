@@ -36,9 +36,14 @@ const MAX_PLAYERS: usize = 50;
 /// How often the coordinator looks at its servers when nobody asks anything.
 const POLL_EVERY: Duration = Duration::from_millis(20);
 
+/// The server output's config file, beside the executable, which `run` reads when
+/// it is given no place.
+pub const CONFIG_FILE: &str = "server.toml";
+
 /// What the `run` command was asked for.
 pub struct Options {
     place: String,
+    game_key: Option<String>,
     listen: String,
     plain_http: bool,
     plain_http_on_network: bool,
@@ -55,9 +60,96 @@ pub struct Options {
     web_root: Option<String>,
 }
 
-/// Turns the `run` command's arguments into options.
+/// Turns the `run` command's arguments into options. With no place or server pack
+/// among them, the config file gives one and the defaults of the rest: `--config`,
+/// or [`CONFIG_FILE`] beside this executable.
 pub fn parse(args: &[String]) -> Result<Options, String> {
+    match parse_flags(args)? {
+        Parsed::Done(options) => Ok(*options),
+        Parsed::NoPlace(config) => {
+            let config = match config {
+                Some(file) => PathBuf::from(file),
+                None => std::env::current_exe()
+                    .map_err(|error| format!("cannot find this program's own file: {error}"))?
+                    .with_file_name(CONFIG_FILE),
+            };
+            if !config.is_file() {
+                return Err(format!(
+                    "`run` needs a place file, a server pack or a config file, and there is no \
+                     `{}`",
+                    config.display()
+                ));
+            }
+            let mut all = config_args(&config)?;
+            all.extend(args.iter().cloned());
+            match parse_flags(&all)? {
+                Parsed::Done(options) => Ok(*options),
+                Parsed::NoPlace(_) => Err(format!(
+                    "`{}` names no pack: add pack = \"server-pack\"",
+                    config.display()
+                )),
+            }
+        }
+    }
+}
+
+/// The arguments a config file stands for, each path in it read from its folder.
+fn config_args(path: &Path) -> Result<Vec<String>, String> {
+    let shown = path.display();
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("cannot read `{shown}`: {error}"))?;
+    let document: toml_edit::DocumentMut =
+        text.parse().map_err(|error: toml_edit::TomlError| {
+            format!("`{shown}` is not TOML: {}", error.message())
+        })?;
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let mut args = Vec::new();
+    for (field, item) in document.iter() {
+        let wrong = |what: &str| format!("`{shown}`: `{field}` must be {what}");
+        let text = || {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| wrong("text in quotes"))
+        };
+        let file = || text().map(|text| folder.join(text).display().to_string());
+        let flag = format!("--{field}");
+        match field {
+            "pack" => args.push(file()?),
+            "game-key" | "save" | "certificate" | "private-key" | "web-root" => {
+                args.extend([flag, file()?]);
+            }
+            "listen" | "server-bind" | "server-ports" | "server-host" => {
+                args.extend([flag, text()?]);
+            }
+            "max-players" | "game-id" | "place-id" => {
+                let n = item.as_integer().ok_or_else(|| wrong("a whole number"))?;
+                args.extend([flag, n.to_string()]);
+            }
+            "plain-http" | "allow-plain-http-on-network" | "keep-empty-servers" => {
+                if item.as_bool().ok_or_else(|| wrong("true or false"))? {
+                    args.push(flag);
+                }
+            }
+            other => {
+                return Err(format!(
+                    "`{shown}`: `{other}` is not a setting of `run`; check its spelling"
+                ))
+            }
+        }
+    }
+    Ok(args)
+}
+
+/// The flags of `run`, read; or, with no place among them, the config file named.
+enum Parsed {
+    Done(Box<Options>),
+    NoPlace(Option<String>),
+}
+
+fn parse_flags(args: &[String]) -> Result<Parsed, String> {
     let mut place = None;
+    let mut config = None;
+    let mut game_key = None;
     let mut listen = "127.0.0.1:0".to_owned();
     let mut plain_http = false;
     let mut plain_http_on_network = false;
@@ -82,6 +174,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         };
         match arg.as_str() {
             "--listen" => listen = value("an address")?,
+            "--config" => config = Some(value("a file")?),
+            "--game-key" => game_key = Some(value("a folder")?),
             "--plain-http" => plain_http = true,
             "--allow-plain-http-on-network" => plain_http_on_network = true,
             "--certificate" => certificate = Some(value("a file")?),
@@ -120,8 +214,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let server_bind = server_bind
         .parse::<IpAddr>()
         .map_err(|_| format!("`--server-bind` needs an IP address, not `{server_bind}`"))?;
-    Ok(Options {
-        place: place.ok_or("`run` needs a place file")?,
+    let Some(place) = place else {
+        return Ok(Parsed::NoPlace(config));
+    };
+    Ok(Parsed::Done(Box::new(Options {
+        place,
+        game_key,
         listen,
         plain_http,
         plain_http_on_network,
@@ -136,7 +234,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         save,
         server_scripts,
         web_root,
-    })
+    })))
 }
 
 fn number<T: std::str::FromStr>(flag: &str, text: &str) -> Result<T, String> {
@@ -179,6 +277,11 @@ pub fn run(options: &Options) -> Result<(), String> {
     }
     std::fs::metadata(&options.place)
         .map_err(|error| format!("cannot read `{}`: {error}", options.place))?;
+    // A server pack gives the game's build, which the coordinator says and compares
+    // from now on, as its game servers do.
+    if crate::pack::is_pack(Path::new(&options.place)) {
+        placewright_roles::build::set_game(&crate::pack::build_of(Path::new(&options.place))?)?;
+    }
     let save = match &options.save {
         Some(folder) => PathBuf::from(folder),
         None => save_folder(&options.place)?,
@@ -196,12 +299,16 @@ pub fn run(options: &Options) -> Result<(), String> {
         let (chain, key) = trust::read_certificate_files(certificate, key)?;
         Some(trust::server_config(chain, key)?)
     } else {
-        let (key, made) = GameKey::load_or_make(&save)?;
-        let public = save.join(placewright_http::PUBLIC_FILE);
+        let folder = options
+            .game_key
+            .as_ref()
+            .map_or(save.clone(), PathBuf::from);
+        let (key, made) = GameKey::load_or_make(&folder)?;
+        let public = folder.join(placewright_http::PUBLIC_FILE);
         let how = if made { "made" } else { "kept" };
         eprintln!(
             "placewright-server: the game key is {how} in `{}`; clients are given `{}`",
-            save.display(),
+            folder.display(),
             public.display()
         );
         let (certificate, private) = key.certificate()?;
@@ -316,6 +423,41 @@ fn bracketed(ip: IpAddr) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_config_file_gives_the_flags_and_a_flag_given_replaces_its_field() {
+        let dir =
+            std::env::temp_dir().join(format!("placewright-run-config-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("server-pack")).unwrap();
+        let config = dir.join(CONFIG_FILE);
+        std::fs::write(
+            &config,
+            "pack = \"server-pack\"\ngame-key = \"game-key\"\nlisten = \"0.0.0.0:50000\"\n\
+             max-players = 8\nkeep-empty-servers = true\nplain-http = false\n",
+        )
+        .unwrap();
+        let given = |more: &str| {
+            let mut all = vec!["--config".to_owned(), config.display().to_string()];
+            all.extend(more.split(' ').filter(|a| !a.is_empty()).map(str::to_owned));
+            parse(&all)
+        };
+        let options = given("").unwrap();
+        assert_eq!(options.place, dir.join("server-pack").display().to_string());
+        assert_eq!(
+            options.game_key,
+            Some(dir.join("game-key").display().to_string())
+        );
+        assert_eq!(options.listen, "0.0.0.0:50000");
+        assert_eq!(options.max_players, 8);
+        assert!(options.keep_empty && !options.plain_http);
+        assert_eq!(given("--listen 127.0.0.1:9").unwrap().listen, "127.0.0.1:9");
+        std::fs::write(&config, "pack = \"server-pack\"\nlistn = \"x\"\n").unwrap();
+        assert!(given("")
+            .err()
+            .unwrap()
+            .contains("`listn` is not a setting"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn args(text: &str) -> Vec<String> {
         text.split(' ').map(str::to_owned).collect()
     }
@@ -328,7 +470,7 @@ mod tests {
         assert!(parse(&args("a.rbxl --allow-plain-http-on-network")).is_err());
         assert!(parse(&args("a.rbxl --max-players 0")).is_err());
         assert!(parse(&args("a.rbxl --server-bind somewhere")).is_err());
-        assert!(parse(&args("--plain-http")).is_err());
+        assert!(parse(&args("--plain-http --config nowhere.toml")).is_err());
         assert!(parse(&args("a.rbxl --server-ports 50000-50009")).is_ok());
         for wrong in ["x", "0", "0-5", "9-5", "5-", "70000"] {
             let why = parse(&args(&format!("a.rbxl --server-ports {wrong}"))).err();

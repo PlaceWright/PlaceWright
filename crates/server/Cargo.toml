@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 placewright-core.workspace = true
 placewright-classdata.workspace = true
+placewright-pack.workspace = true
 placewright-script.workspace = true
 placewright-place.workspace = true
 placewright-physics.workspace = true
@@ -33,6 +34,8 @@ tokio-rustls.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
 ctrlc.workspace = true
+# The server output's config file.
+toml_edit.workspace = true
 
 [dev-dependencies]
 rcgen = { workspace = true, features = ["pem"] }

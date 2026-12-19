@@ -6,7 +6,19 @@ How to run `placewright-server run` on a Linux machine and join it from players 
 
 `placewright-server` builds with the workspace's toolchain and a C compiler (`ring` and the bundled SQLite compile C): `cargo build --release -p placewright-server`. It links no renderer and needs no graphics libraries. On a machine with no network, run `cargo vendor` on one that has it, copy the vendored folder and the source across, point `[source.crates-io]` at the folder in `.cargo/config.toml`, and build with `--offline --locked`. Build on the machine's own disk, not a shared Windows folder, which is much slower.
 
-## Starting the server
+`bash scripts/fill-runtimes.sh --linux` does this from Windows in WSL, where the toolchain, the vendored crates and the source sit on the distribution's disk, and puts the Linux server among the packager's [runtimes](packager.md#the-runtimes). The vendored crates must hold every crate of `Cargo.lock`: `cargo vendor --locked <folder>` on a machine with the network, copied over the old folder.
+
+## The server output
+
+The packager's [server output](packager.md#the-outputs) is a folder holding the server executables, the server pack, the game key and `server.toml`; copy it to the server machine and, in it:
+
+```sh
+./placewright-server run
+```
+
+`server.toml` holds the settings below as fields, made from the project's `coordinator` address: the port, every interface, and the host players use. Fill in `server-ports` for a firewall, and `certificate` and `private-key` for browser players. A flag given to `run` replaces its field. The client output's `join.toml` names the same address and the game key's public half, so a player opens the client and joins with nothing typed. A client or a browser of another build of the game is refused with words that tell the player to get the current version.
+
+## Starting the server by hand
 
 ```sh
 placewright-server run <place.rbxl> \
@@ -27,7 +39,7 @@ The log, on standard error, has a line for each game server started and stopped,
 
 ## Getting the game key to players
 
-The first `run` on a save folder makes the game key there: `game-key.pem`, the private half, and `game-key.pub`, the public half. Only `game-key.pub` goes to players; `game-key.pem` never leaves the server machine. Until the packager builds the key into the client, a player is given the file or its hex with `--game-key`:
+The packager makes the game key once, keeps it with the project, puts both halves in the server output's `game-key` folder and the public half in the client's join file. Only `game-key.pub` goes to players; `game-key.pem` never leaves the server machine. Started by hand with no `--game-key` folder, the first `run` on a save folder makes a key there, and a player is given the file or its hex with `--game-key`:
 
 ```sh
 placewright-player --join https://<host>:<coordinator port> --game-key <game-key.pub>

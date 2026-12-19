@@ -3,11 +3,9 @@
 //! engine's own originals in place of Roblox's defaults, and the client's and the
 //! server's packs cut from one.
 
-use std::path::{Path, PathBuf};
-
 use placewright_assets::content;
 use placewright_core::{DataModel, Value};
-use placewright_pack::{Index, Pack, Side, Sides};
+use placewright_pack::{Hash, Index, Pack, Side, Sides};
 
 use crate::project::Project;
 use crate::report::{self, PlaceReport};
@@ -74,9 +72,14 @@ pub fn build(
     builder.set_game(&project.name);
 
     say("making the client's and the server's packs");
-    let game = builder
+    let mut game = builder
         .build(build_id, Sides::BOTH)
         .map_err(|error| error.to_string())?;
+    // Every pack of this build carries the game's build id: the runtime's, and the
+    // start of the hash of the game's whole index, which names every piece by its
+    // hash. Another build of the same game with any content changed has another id,
+    // and its outputs refuse this one's.
+    game.index.build = game_build(build_id, &game.index);
     let client = game.subset(Side::Client);
     let server = game.subset(Side::Server);
     for pack in [&game, &client, &server] {
@@ -91,6 +94,20 @@ pub fn build(
         server,
         places,
     })
+}
+
+/// How many hex digits of the content's hash a game's build id carries.
+pub const GAME_BUILD_DIGITS: usize = 12;
+
+/// The game's build id for a pack of the runtime build `runtime` whose index is
+/// `index`: `<runtime>-game-<the first 12 hex digits of the SHA-256 of the index>`.
+pub fn game_build(runtime: &str, index: &Index) -> String {
+    let hash = Hash::of(index.write().as_bytes()).to_string();
+    format!(
+        "{runtime}{}{}",
+        placewright_pack::GAME_MARK,
+        &hash[..GAME_BUILD_DIGITS]
+    )
 }
 
 /// What is wrong with a pack the packager made: an asset of a kind none of its
@@ -145,42 +162,4 @@ pub fn compile_scripts(model: &mut DataModel) -> Result<usize, String> {
     }
     model.take_pending();
     Ok(compiled)
-}
-
-/// Writes the packs the project's outputs need under `out`: for single player
-/// `<game name>.pwpack`, one file, which the runtime renamed to the game's name finds
-/// beside itself; for the client and the browser the folder `client-pack`, and for
-/// the server the folder `server-pack`, which a host serves piece by piece. Returns
-/// each file or folder written with its pack.
-pub fn write<'a>(
-    project: &Project,
-    built: &'a Built,
-    out: &Path,
-) -> Result<Vec<(PathBuf, &'a Pack)>, String> {
-    let outputs = project.outputs;
-    let mut written = Vec::new();
-    if outputs.standalone {
-        let file = out.join(format!(
-            "{}.{}",
-            project.name,
-            placewright_assets::BUNDLE_EXTENSION
-        ));
-        placewright_assets::write_bundle(&built.game, &file)?;
-        written.push((file, &built.game));
-    }
-    for (wanted, name, pack) in [
-        (
-            outputs.client || outputs.browser,
-            "client-pack",
-            &built.client,
-        ),
-        (outputs.server, "server-pack", &built.server),
-    ] {
-        if wanted {
-            let folder = out.join(name);
-            placewright_assets::write_folder(pack, &folder)?;
-            written.push((folder, pack));
-        }
-    }
-    Ok(written)
 }

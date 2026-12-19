@@ -1,6 +1,7 @@
 //! `placewright-player <place>`: open a place in a window.
 //! `placewright-player --join <coordinator>`: join a game served elsewhere.
-//! `placewright-player`: play the game whose pack is attached to it or beside it.
+//! `placewright-player`: play the game whose pack is attached to it or beside it, or,
+//! with a join file beside it, join the hosted game it names.
 //! `--host`: take in friends on the local network too.
 //!
 //! Wires the roles, joins the place through them and connects a client to the game
@@ -9,6 +10,12 @@
 //! the server sent, runs the client's simulation steps that are due, reads the parts
 //! out of the client's tree and draws them. When the window closes, the client's
 //! connection closes, and the run waits for the coordinator to hear that it left.
+
+// A packaged game is opened from its icon, so a release build for Windows is a
+// window program, which opens no console; `cargo run` builds with debug assertions,
+// as a console program, so its output shows where it was started. A release build
+// started from a console writes to it all the same: see `notice::attach_console`.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod fly_camera;
 mod input;
@@ -135,6 +142,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   With --fly: fly the camera with W, A, S and D, Q for down and E for up. Hold
   Shift to go faster. Hold the right mouse button and move the mouse to look round.";
 
+#[derive(Clone)]
 struct Options {
     /// The place file played alone, or `None` when joining or playing the game in
     /// the pack.
@@ -743,12 +751,33 @@ fn run(options: &Options) -> Result<(), String> {
     // program's pack; one joining may still find its client pack there.
     let program = std::env::current_exe()
         .map_err(|error| format!("cannot find this program's own file: {error}"))?;
+    // A client made for a hosted game joins the coordinator its join file names.
+    let from_file;
+    let options = match (&options.place, &options.join) {
+        (None, None) => match pack::join_file(&program)? {
+            Some((coordinator, key)) => {
+                from_file = Options {
+                    join: Some(coordinator),
+                    game_key: Some(key),
+                    ..options.clone()
+                };
+                &from_file
+            }
+            None => options,
+        },
+        _ => options,
+    };
     let found = match &options.place {
         Some(_) => options.pack.clone().map(pack::Found::Given),
         None => pack::find(options.pack.as_deref(), &program),
     };
     if options.place.is_none() && options.join.is_none() && found.is_none() {
         return Err(pack::missing(&program));
+    }
+    // A game's pack gives the build it says and compares, so that a copy of another
+    // build of the same game is refused.
+    if let Some(found) = &found {
+        placewright_roles::build::set_game(&pack::build_of(found)?)?;
     }
     let mut clips = Vec::new();
     for (id, path) in &options.animations {
@@ -1051,6 +1080,7 @@ fn save_folder(place: &str) -> Result<PathBuf, String> {
 }
 
 fn main() -> ExitCode {
+    notice::attach_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         println!("{USAGE}");

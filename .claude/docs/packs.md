@@ -34,7 +34,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | Cached for ever | A piece's name is its hash, so its bytes never change under it: a host can serve `pieces/` as immutable. Only `index` changes between builds and must not be cached long |
 | A changed build refetches only what changed | A changed asset is a new piece under a new name and a changed index; every other piece keeps its name and stays cached. A test checks this |
 | Integrity on load | The loader checks each piece's size and hash against the index before handing it over, and the index carries its own hash on its last line |
-| The build id tied in | The index names its build; a loader told its own build refuses another |
+| The build id tied in | The index names its build; a loader told its own build refuses another, but for a [game's build](packager.md#the-build-id) of it |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
 | Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text is raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
 | Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
@@ -190,11 +190,15 @@ The single-player game is the prebuilt player renamed to the game's name. Starte
 
 With none it fails with words for the player, "The game's files are missing: `MyGame.pwpack` should be in the same folder as `MyGame.exe`. Unpack the whole game again, keeping its files together.", on standard error and, when it was started with no arguments at all, as one would from its icon, in a Windows message box. A place file given on the command line is played as before, and the pack is then only `--pack`. Joining, the player still looks, for its client content. `crates/player/src/pack.rs` holds the order, `pack::find`.
 
+**A client of a hosted game** is the same player beside its client pack, with `join.toml` beside it naming the coordinator and the game key's public half (see [the client output](packager.md#the-outputs)). Started with no place file and no `--join`, the player reads that file first and joins as `--join <coordinator> --game-key <key>` would, its content from the pack beside it. A file that does not read, or lacks either field, is an error for the player.
+
+**The game's build.** Whatever pack it found, the player reads its index before anything else and makes the index's build the one it says and compares (`placewright_roles::build::set_game`), so that a copy of another build of the same game is refused; see [the build id](packager.md#the-build-id).
+
 From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go in a folder named for the game in the user's application data, `%APPDATA%\MyGame` on Windows, and its window is titled with the name: the index's `game`, else the executable's name.
 
 **The start place.** `pack::start_place` asks for `placewright://places/start` (`content::START_PLACE`), which the packager makes stand for the start place's [baked place](packager.md#baking), and the game server reads it with `placewright_assets::content::read_place` in `start_server` in `crates/player/src/roles.rs`, given as `PlaceFrom::Baked`. A test has the packager build the Baseplate from a project file and checks that `placewright-player --pack <it>` plays it as the place file plays: the same tree on the server and the same scene told to the client.
 
-**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; the words and the message box; the save folder and title named for the game, else for the executable; `placewright://places/start` for the start place.
+**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; `join.toml` and its two fields; the words and the message box; the save folder and title named for the game, else for the executable; `placewright://places/start` for the start place.
 
 ## Making a pack
 
@@ -235,9 +239,7 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 ## Where M8 picks up
 
-[The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, and cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`. Still to come:
+[The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`, stamps the [game's build id](packager.md#the-build-id) on all three, and writes the [outputs](packager.md#the-outputs). The server executable reads its server pack's start place. Still to come:
 
 - Content from the place beyond the defaults: each asset fetched and baked to an engine format, in place of the fixed list in `content::engine`.
-- A server executable that reads its server pack's `place`.
-- Writing the runtime beside the pack, or the pack attached to it, which the player [finds](#how-a-packaged-game-finds-its-pack), and dropping the drawing code from the player.
-- Stamping the build id the packs carry, as it stamps every output.
+- Dropping the drawing code from the player, now that the outputs carry a pack.

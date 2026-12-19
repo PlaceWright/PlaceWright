@@ -1,0 +1,278 @@
+//! The outputs: M8 slices 5 and 6, as files. Each output is laid out as players and
+//! hosts are given it, from runtimes made up here (the checks that they play and
+//! connect are `crates/player/tests/packaged.rs` and `scripts/outputs-check.sh`); an
+//! output whose runtime is missing is skipped and said so; every pack of one build
+//! carries one build id, and a changed place another; the game key is made once and
+//! kept.
+
+use std::path::{Path, PathBuf};
+
+use placewright_pack::Index;
+use placewright_packager::outputs::{self, Runtimes};
+use placewright_packager::{project, Built};
+
+const BUILD: &str = "test-build";
+
+fn place(colour: &str) -> String {
+    format!(
+        r#"<roblox version="4">
+  <Item class="Workspace" referent="W">
+    <Properties><string name="Name">Workspace</string></Properties>
+    <Item class="Part" referent="P">
+      <Properties>
+        <string name="Name">Floor</string>
+        <bool name="Anchored">true</bool>
+        <Color3uint8 name="Color3uint8">{colour}</Color3uint8>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>
+"#
+    )
+}
+
+fn folder(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("outputs")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+/// Runtimes made up of a few bytes each: which ones are there is what matters.
+fn runtimes(dir: &Path, programs: &[(&str, &str)], web: bool) -> Runtimes {
+    let folder = dir.join("runtimes");
+    for (platform, file) in programs {
+        std::fs::create_dir_all(folder.join(platform)).unwrap();
+        std::fs::write(folder.join(platform).join(file), b"MZ a runtime").unwrap();
+    }
+    if web {
+        std::fs::create_dir_all(folder.join("web/pkg")).unwrap();
+        std::fs::write(folder.join("web/index.html"), "<!doctype html>").unwrap();
+        std::fs::write(folder.join("web/pkg/module.wasm"), b"\0asm").unwrap();
+    }
+    std::fs::write(folder.join(outputs::BUILD_FILE), format!("{BUILD}\n")).unwrap();
+    Runtimes { folder }
+}
+
+const ALL: [(&str, &str); 3] = [
+    (outputs::WINDOWS, "placewright-player.exe"),
+    (outputs::WINDOWS, "placewright-server.exe"),
+    (outputs::LINUX, "placewright-server"),
+];
+
+fn project(dir: &Path, outputs: &str, colour: &str) -> project::Project {
+    std::fs::write(dir.join("Game.rbxlx"), place(colour)).unwrap();
+    let file = dir.join(project::FILE_NAME);
+    std::fs::write(
+        &file,
+        format!(
+            "[game]\nname = \"Game\"\n\n[[places]]\nid = 0\nfile = \"Game.rbxlx\"\n\n\
+             [outputs]\n{outputs}\n"
+        ),
+    )
+    .unwrap();
+    project::read(&file).unwrap()
+}
+
+fn bake(project: &project::Project) -> Built {
+    placewright_packager::build(project, BUILD, &mut |_| {}).unwrap()
+}
+
+fn index(path: &Path) -> Index {
+    Index::parse(&std::fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
+    let dir = folder("all");
+    let project = project(
+        &dir,
+        "standalone = true\nclient = true\nserver = true\nbrowser = true\n\
+         coordinator = \"https://play.example.com:50000\"",
+        "4288914085",
+    );
+    let built = bake(&project);
+    let out = dir.join("build");
+    let written = outputs::write(&project, &built, &runtimes(&dir, &ALL, true), &out).unwrap();
+    assert!(written.skipped.is_empty(), "{:?}", written.skipped);
+
+    // One build id on every pack: the runtime's and the game's content.
+    let build = &built.game.index.build;
+    assert!(build.starts_with("test-build-game-"), "{build}");
+    assert_eq!(&built.client.index.build, build);
+    assert_eq!(&built.server.index.build, build);
+
+    for file in [
+        "Game/Game.exe",
+        "Game/Game.pwpack",
+        "Game.zip",
+        "client/Game.exe",
+        "client/Game.pwpack",
+        "client/join.toml",
+        "server/placewright-server.exe",
+        "server/placewright-server",
+        "server/server.toml",
+        "server/server-pack/index",
+        "server/game-key/game-key.pem",
+        "server/game-key/game-key.pub",
+        "server/web/index.html",
+        "server/web/pkg/module.wasm",
+        "server/web/pack/index",
+    ] {
+        assert!(out.join(file).is_file(), "{file} is missing");
+    }
+    // The runtime is not changed: the copy is the same bytes.
+    assert_eq!(
+        std::fs::read(out.join("Game/Game.exe")).unwrap(),
+        b"MZ a runtime"
+    );
+    let zip = std::fs::read(out.join("Game.zip")).unwrap();
+    assert!(zip.starts_with(b"PK\x03\x04"));
+    assert!(zip.windows(13).any(|name| name == b"Game/Game.exe"));
+    assert_eq!(index(&out.join("server/web/pack/index")).build, *build);
+    assert_eq!(index(&out.join("server/server-pack/index")).build, *build);
+
+    // The client joins where the project says, trusting the game key it was given;
+    // the server's key is the one kept with the project.
+    let public = std::fs::read_to_string(dir.join("game-key/game-key.pub")).unwrap();
+    let join = std::fs::read_to_string(out.join("client/join.toml")).unwrap();
+    assert!(
+        join.contains("coordinator = \"https://play.example.com:50000\""),
+        "{join}"
+    );
+    assert!(
+        join.contains(&format!("game-key = \"{}\"", public.trim())),
+        "{join}"
+    );
+    assert_eq!(
+        std::fs::read(out.join("server/game-key/game-key.pem")).unwrap(),
+        std::fs::read(dir.join("game-key/game-key.pem")).unwrap()
+    );
+    let config = std::fs::read_to_string(out.join("server/server.toml")).unwrap();
+    for line in [
+        "pack = \"server-pack\"",
+        "game-key = \"game-key\"",
+        "listen = \"0.0.0.0:50000\"",
+        "server-host = \"play.example.com\"",
+        "max-players = 50",
+        "web-root = \"web\"",
+    ] {
+        assert!(config.contains(line), "`{line}` is not in:\n{config}");
+    }
+
+    // A second build keeps the key; one with a changed place has another build id.
+    let again =
+        outputs::write(&project, &bake(&project), &runtimes(&dir, &ALL, true), &out).unwrap();
+    assert!(!again.made.iter().any(|(_, what)| what.contains("made now")));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("game-key/game-key.pub")).unwrap(),
+        public
+    );
+    let changed = self::project(
+        &dir,
+        "standalone = true\nclient = true\nserver = true\ncoordinator = \"https://a:1\"",
+        "4278255360",
+    );
+    assert_ne!(bake(&changed).game.index.build, *build);
+}
+
+#[test]
+fn an_output_whose_runtime_is_missing_is_skipped_and_the_rest_are_made() {
+    let dir = folder("missing");
+    let project = project(
+        &dir,
+        "standalone = true\nclient = true\nserver = true\nbrowser = true\n\
+         coordinator = \"http://127.0.0.1:50000\"",
+        "4288914085",
+    );
+    let built = bake(&project);
+    let out = dir.join("build");
+    let only = [(outputs::WINDOWS, "placewright-server.exe")];
+    let written = outputs::write(&project, &built, &runtimes(&dir, &only, false), &out).unwrap();
+    let skipped = written.skipped.join("\n");
+    for what in [
+        "the single-player game: there is no placewright-player runtime for windows-x86_64",
+        "the client: there is no placewright-player runtime",
+        "the server: there is no placewright-server runtime for linux-x86_64",
+        "the browser client: there are no browser client files",
+    ] {
+        assert!(skipped.contains(what), "`{what}` is not in:\n{skipped}");
+    }
+    assert!(out.join("server/placewright-server.exe").is_file());
+    assert!(!out.join("Game").exists() && !out.join("client").exists());
+    // A coordinator on this machine: served on this machine alone, over plain HTTP.
+    let config = std::fs::read_to_string(out.join("server/server.toml")).unwrap();
+    assert!(config.contains("listen = \"127.0.0.1:50000\""), "{config}");
+    assert!(config.contains("plain-http = true"), "{config}");
+    assert!(!config.contains("web-root = "), "{config}");
+}
+
+#[test]
+fn runtimes_of_another_build_are_refused() {
+    let dir = folder("other-build");
+    let runtimes = runtimes(&dir, &ALL, false);
+    assert!(runtimes.check(BUILD).is_ok());
+    let why = runtimes.check("another").unwrap_err();
+    assert!(
+        why.contains("build test-build") && why.contains("build another"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_client_needs_the_address_it_joins() {
+    let dir = folder("no-address");
+    let project = project(&dir, "client = true", "4288914085");
+    let why = outputs::write(
+        &project,
+        &bake(&project),
+        &runtimes(&dir, &ALL, false),
+        &dir.join("build"),
+    )
+    .unwrap_err();
+    assert!(
+        why.contains("coordinator = \"https://<host>:<port>\""),
+        "{why}"
+    );
+}
+
+#[test]
+fn the_attached_exe_is_signed_by_the_projects_command() {
+    let dir = folder("sign");
+    let command = if cfg!(windows) {
+        r#"["cmd", "/C", "echo {file}>signed.txt"]"#
+    } else {
+        r#"["sh", "-c", "echo {file} > signed.txt"]"#
+    };
+    let project = project(
+        &dir,
+        &format!("standalone = true\nattach = true\nsign = {command}"),
+        "4288914085",
+    );
+    let built = bake(&project);
+    let out = dir.join("build");
+    outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap();
+    let exe = std::path::absolute(out.join("Game/Game.exe")).unwrap();
+    let bytes = std::fs::read(&exe).unwrap();
+    // The runtime, and the pack after it.
+    assert!(bytes.starts_with(b"MZ a runtime"));
+    assert_eq!(&bytes["MZ a runtime".len()..], built.game.bundle());
+    assert!(!out.join("Game.zip").exists());
+    let signed = std::fs::read_to_string(dir.join("signed.txt")).unwrap();
+    assert_eq!(signed.trim(), exe.display().to_string());
+
+    // A command that fails stops the build with its words.
+    let failing = project_with_sign(&dir, r#"["a-program-that-is-not-there"]"#);
+    let why = outputs::write(&failing, &built, &runtimes(&dir, &ALL, false), &out).unwrap_err();
+    assert!(why.contains("cannot run the sign command"), "{why}");
+}
+
+fn project_with_sign(dir: &Path, sign: &str) -> project::Project {
+    project(
+        dir,
+        &format!("standalone = true\nattach = true\nsign = {sign}"),
+        "4288914085",
+    )
+}

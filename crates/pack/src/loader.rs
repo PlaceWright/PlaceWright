@@ -234,7 +234,8 @@ impl Loader {
         }
     }
 
-    /// Refuses a pack made for another build.
+    /// Refuses a pack made for another build: one that is neither `build` nor a
+    /// game's build of it (see [`build_fits`](crate::build_fits)).
     pub fn expect_build(mut self, build: &str) -> Loader {
         self.build = Some(build.to_owned());
         self
@@ -438,7 +439,11 @@ impl Loader {
             },
             Target::Index(_) => match Index::parse(&bytes) {
                 Ok(index) => {
-                    if let Some(ours) = self.build.as_ref().filter(|ours| **ours != index.build) {
+                    if let Some(ours) = self
+                        .build
+                        .as_ref()
+                        .filter(|ours| !crate::build_fits(&index.build, ours))
+                    {
                         return Outcome::Fail(LoadError::WrongBuild {
                             pack: index.build,
                             ours: ours.clone(),
