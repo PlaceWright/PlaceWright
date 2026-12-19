@@ -17,6 +17,7 @@ pub mod outputs;
 pub mod project;
 pub mod references;
 pub mod report;
+pub mod version;
 mod zip;
 
 pub use build::{build, Built, Progress};

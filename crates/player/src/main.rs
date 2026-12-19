@@ -774,9 +774,16 @@ fn run(options: &Options) -> Result<(), String> {
     }
     // A game's pack gives the build it says and compares, so that a copy of another
     // build of the same game is refused.
-    if let Some(found) = &found {
-        placewright_roles::build::set_game(&pack::build_of(found)?)?;
-    }
+    // Its name and where it keeps saves are read here too, at startup only.
+    let index = match &found {
+        Some(found) => {
+            let index = pack::index_of(found)?;
+            placewright_roles::build::set_game(&index.build)?;
+            Some(index)
+        }
+        None => None,
+    };
+    let saves = index.as_ref().and_then(|index| index.saves.as_ref());
     let mut clips = Vec::new();
     for (id, path) in &options.animations {
         let bytes =
@@ -815,7 +822,8 @@ fn run(options: &Options) -> Result<(), String> {
     // every wiring: log in, ask the coordinator to join, connect to the server.
     let server_failed = Arc::new(AtomicBool::new(false));
     // A packaged game played here starts in its pack's start place, and keeps its
-    // saves under its own name: the one its pack gives, else the executable's.
+    // saves where its pack says, else under its own name: the one its pack gives,
+    // else the executable's.
     let mut start = match (&options.place, &options.join, &found) {
         (None, None, Some(found)) => Some(pack::start_place(found)?),
         _ => None,
@@ -825,6 +833,7 @@ fn run(options: &Options) -> Result<(), String> {
         None => start
             .as_ref()
             .and_then(|start| start.game.clone())
+            .or_else(|| index.as_ref().and_then(|index| index.game.clone()))
             .or_else(|| found.as_ref().map(pack::Found::game_name)),
     };
     let mut title = game_name
@@ -843,7 +852,7 @@ fn run(options: &Options) -> Result<(), String> {
                             name: name.clone(),
                             bytes: Arc::new(bytes),
                         },
-                        game_save_folder(&name),
+                        pack::save_folder(saves, &name, &program),
                     )
                 }
                 (None, None) => return Err(pack::missing(&program)),
@@ -884,7 +893,7 @@ fn run(options: &Options) -> Result<(), String> {
             // The guest's key is kept in the save folder.
             let save = match (&options.save, &game_name) {
                 (Some(folder), _) => PathBuf::from(folder),
-                (None, Some(name)) => game_save_folder(name)?,
+                (None, Some(name)) => pack::save_folder(saves, name, &program)?,
                 (None, None) => joined_save_folder(coordinator)?,
             };
             let code = (!coordinator.contains("://") && options.game_key.is_none())
@@ -1061,13 +1070,6 @@ fn joined_save_folder(coordinator: &str) -> Result<PathBuf, String> {
         })
         .collect();
     placewright_store::save_folder(Path::new("PlaceWright").join(name))
-        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
-}
-
-/// Where a packaged game saves when no folder is given: the user's own application
-/// data, in a folder named for the game.
-fn game_save_folder(name: &str) -> Result<PathBuf, String> {
-    placewright_store::save_folder(name)
         .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }
 

@@ -318,12 +318,13 @@ fn mode(zip: &[u8], name: &str) -> Option<u32> {
 }
 
 /// The game's icon is in the packs a client reads and, on Windows, on every game exe,
-/// beside its pack or with it attached; the exe still runs. The runtime here is this
+/// beside its pack or with it attached, with version information naming the game,
+/// which Windows itself reads back; the exe still runs. The runtime here is this
 /// test program, a real executable, so the check runs only where it is a Windows one.
 #[cfg(windows)]
 #[test]
 fn the_games_exe_carries_its_name_and_icon() {
-    use placewright_packager::icon;
+    use placewright_packager::{icon, version};
 
     let dir = folder("icon");
     let side = 300;
@@ -355,6 +356,8 @@ fn the_games_exe_carries_its_name_and_icon() {
         );
         project.icon = Some(PathBuf::from("icon.png"));
         project.saves = Some("saved games".to_owned());
+        // The version given once, and the default once.
+        project.version = attach.then(|| "2.5.1".to_owned());
         let built = bake(&project);
         let made = built.icon.clone().expect("the icon is baked");
         assert_eq!(
@@ -383,6 +386,31 @@ fn the_games_exe_carries_its_name_and_icon() {
                 "{}",
                 exe.display()
             );
+            let shown = if attach { "2.5.1" } else { "1.0" };
+            let numbers = if attach { [2, 5, 1, 0] } else { [1, 0, 0, 0] };
+            assert_eq!(
+                version::exe_version(&bytes).unwrap(),
+                Some(version::ExeVersion {
+                    product: "Game".into(),
+                    description: "Game".into(),
+                    version: shown.into(),
+                    numbers,
+                })
+            );
+            // Windows reads the same: what Task Manager and Properties show.
+            let script = format!(
+                "$v = (Get-Item -LiteralPath '{}').VersionInfo; \
+                 $v.FileDescription + '|' + $v.ProductName + '|' + $v.ProductVersion + '|' + \
+                 $v.FileMajorPart + '.' + $v.FileMinorPart + '.' + $v.FileBuildPart",
+                exe.display()
+            );
+            let read = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .output()
+                .unwrap();
+            let seen = String::from_utf8_lossy(&read.stdout).trim().to_owned();
+            let fixed = format!("{}.{}.{}", numbers[0], numbers[1], numbers[2]);
+            assert_eq!(seen, format!("Game|Game|{shown}|{fixed}"));
             // It still runs: it is this test program, so it lists its tests.
             let ran = std::process::Command::new(&exe)
                 .arg("--list")
@@ -439,4 +467,21 @@ fn an_icon_on_a_runtime_that_is_not_an_executable_stops_the_build() {
         why.contains("cannot give") && why.contains("the game's icon"),
         "{why}"
     );
+}
+
+#[test]
+fn where_players_keep_saves_goes_in_the_packs_players_read() {
+    let dir = folder("player-saves");
+    let mut project = project(&dir, "standalone = true", "4288914085");
+    assert_eq!(bake(&project).game.index.saves, None);
+    project.player_saves = Some(placewright_pack::Saves::Beside("saves".to_owned()));
+    let built = bake(&project);
+    let saves = Some(placewright_pack::Saves::Beside("saves".to_owned()));
+    assert_eq!(built.game.index.saves, saves);
+    assert_eq!(built.client.index.saves, saves);
+    assert_eq!(built.server.index.saves, None);
+    let out = dir.join("build");
+    outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap();
+    let pack = std::fs::read(out.join("Game/Game.pwpack")).unwrap();
+    assert!(String::from_utf8_lossy(&pack).contains("\nsaves beside saves\n"));
 }

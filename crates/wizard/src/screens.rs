@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Ui};
 use placewright_packager::outputs::Runtimes;
+use placewright_packager::project::Saves;
 
 use crate::state::{Notice, Standalone, Step, Wizard};
 use crate::style;
@@ -398,12 +399,29 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     });
     style::space_group(ui);
     style::card(ui, |ui| {
-        style::card_title(ui, "Saves");
+        let label = style::card_title(ui, "Version");
+        let mut version = wizard.project().version.clone().unwrap_or_default();
+        let field = ui
+            .add(
+                egui::TextEdit::singleline(&mut version)
+                    .hint_text(placewright_packager::project::DEFAULT_VERSION)
+                    .desired_width(160.0),
+            )
+            .labelled_by(label.id);
+        if field.changed() {
+            wizard.set_version(&version);
+        }
         style::muted(
             ui,
-            "The single-player game and the client keep a player's saves in that \
-             player's own application data, in a folder named for the game.",
+            "One to four numbers separated by dots, as 1.2.3. The exe's properties show \
+             it, and the game's name.",
         );
+    });
+    style::space_group(ui);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Saves");
+        ui.label("Where the single-player game and the client keep a player's saves");
+        player_saves(ui, wizard);
         style::space_group(ui);
         let label = ui.label("The hosted server's save folder, from the server's folder");
         let mut saves = wizard.project().saves.clone().unwrap_or_default();
@@ -418,6 +436,61 @@ fn game(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             wizard.set_saves(&saves);
         }
     });
+}
+
+/// Where the player's side keeps saves: in application data under the game's name,
+/// in a folder of application data named here, or in one beside the game's exe.
+fn player_saves(ui: &mut Ui, wizard: &mut Wizard) {
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Where {
+        Named,
+        Data,
+        Beside,
+    }
+    let saves = wizard.project().player_saves.clone();
+    let (now, mut folder) = match &saves {
+        None => (Where::Named, String::new()),
+        Some(Saves::Data(folder)) => (Where::Data, folder.clone()),
+        Some(Saves::Beside(folder)) => (Where::Beside, folder.clone()),
+    };
+    let mut chosen = now;
+    ui.radio_value(
+        &mut chosen,
+        Where::Named,
+        "In the player's application data, in a folder named for the game",
+    );
+    ui.radio_value(
+        &mut chosen,
+        Where::Data,
+        "In the player's application data, in the folder named below",
+    );
+    ui.radio_value(
+        &mut chosen,
+        Where::Beside,
+        "Beside the game's exe, in the folder named below, so the game keeps \
+         everything in its own folder",
+    );
+    let mut changed = chosen != now;
+    if changed && folder.is_empty() {
+        folder = match chosen {
+            Where::Beside => "saves".to_owned(),
+            _ => wizard.project().name.clone(),
+        };
+    }
+    if chosen != Where::Named {
+        let label = ui.label("The save folder, its parts separated by /");
+        changed |= ui
+            .add(egui::TextEdit::singleline(&mut folder).desired_width(320.0))
+            .labelled_by(label.id)
+            .changed();
+    }
+    if changed {
+        wizard.set_player_saves(match chosen {
+            Where::Named => None,
+            Where::Data => Some(Saves::Data(folder)),
+            Where::Beside => Some(Saves::Beside(folder)),
+        });
+    }
 }
 
 fn build(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {

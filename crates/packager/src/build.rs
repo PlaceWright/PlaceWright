@@ -84,6 +84,9 @@ pub fn build(
 
     content::set_start(&mut builder, project.start_place().id);
     builder.set_game(&project.name);
+    if let Some(saves) = &project.player_saves {
+        builder.set_saves(saves.clone());
+    }
 
     say("making the client's and the server's packs");
     let mut game = builder

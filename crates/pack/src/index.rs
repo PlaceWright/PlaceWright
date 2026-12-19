@@ -5,6 +5,8 @@
 //! placewright-pack 1
 //! build dev-0.0.0-wire1
 //! sides client server
+//! game <name>
+//! saves data|beside <folder>
 //! piece <hash> <stored size> <encoding> <size> [at <offset>]
 //! asset <kind> <hash> <content id>
 //! alias <content id> <reference>
@@ -169,6 +171,35 @@ impl Encoding {
     }
 }
 
+/// Where a game's player side, the single-player game and the client, keeps a
+/// player's saves, when its project chooses. Without one it keeps them in the
+/// player's application data, in a folder named for the game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Saves {
+    /// A folder in the player's own application data, its parts separated by `/`.
+    Data(String),
+    /// A folder beside the game's executable, its parts separated by `/`: a game
+    /// that keeps everything in its own folder.
+    Beside(String),
+}
+
+impl Saves {
+    /// The word an index gives for where the folder is.
+    fn word(&self) -> &'static str {
+        match self {
+            Saves::Data(_) => "data",
+            Saves::Beside(_) => "beside",
+        }
+    }
+
+    /// The folder, its parts separated by `/`.
+    pub fn folder(&self) -> &str {
+        match self {
+            Saves::Data(folder) | Saves::Beside(folder) => folder,
+        }
+    }
+}
+
 /// One piece: bytes stored once, however many assets name them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Piece {
@@ -203,6 +234,10 @@ pub struct Index {
     /// The game's name, as its project file gives it, if the pack was made for a
     /// game: a packaged game keeps its saves and titles its window by it.
     pub game: Option<String>,
+    /// Where the game's player side keeps a player's saves, if its project chose. A
+    /// client pack carries it and a server pack does not: a hosted server's saves
+    /// are set where it runs.
+    pub saves: Option<Saves>,
     pub pieces: BTreeMap<Hash, Piece>,
     /// Each content id and its asset.
     pub assets: BTreeMap<String, Asset>,
@@ -279,6 +314,9 @@ impl Index {
         if let Some(game) = &self.game {
             let _ = writeln!(out, "game {game}");
         }
+        if let Some(saves) = &self.saves {
+            let _ = writeln!(out, "saves {} {}", saves.word(), saves.folder());
+        }
         for piece in self.pieces.values() {
             let _ = write!(
                 out,
@@ -340,6 +378,7 @@ impl Index {
         let mut build = None;
         let mut sides = None;
         let mut game = None;
+        let mut saves = None;
         let mut pieces = BTreeMap::new();
         let mut assets = BTreeMap::new();
         let mut aliases = BTreeMap::new();
@@ -349,6 +388,22 @@ impl Index {
             match word {
                 "build" if !rest.is_empty() => build = Some(rest.to_owned()),
                 "game" if !rest.is_empty() => game = Some(rest.to_owned()),
+                "saves" => {
+                    saves = match rest.split_once(' ') {
+                        Some(("data", folder)) if !folder.is_empty() => {
+                            Some(Saves::Data(folder.to_owned()))
+                        }
+                        Some(("beside", folder)) if !folder.is_empty() => {
+                            Some(Saves::Beside(folder.to_owned()))
+                        }
+                        _ => {
+                            return Err(malformed(
+                                number,
+                                "saves are `saves data <folder>` or `saves beside <folder>`",
+                            ))
+                        }
+                    };
+                }
                 "sides" => {
                     let mut found = Sides {
                         client: false,
@@ -402,6 +457,7 @@ impl Index {
             build: build.ok_or_else(|| malformed(2, "the build is missing"))?,
             sides: sides.ok_or_else(|| malformed(3, "the sides are missing"))?,
             game,
+            saves,
             pieces,
             assets,
             aliases,
@@ -425,6 +481,10 @@ impl Index {
                 Side::Server => Sides::SERVER,
             },
             game: self.game.clone(),
+            saves: match side {
+                Side::Client => self.saves.clone(),
+                Side::Server => None,
+            },
             pieces: self
                 .pieces
                 .iter()

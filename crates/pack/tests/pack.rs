@@ -6,7 +6,7 @@ use std::rc::Rc;
 use placewright_pack::bundle::{Trailer, TRAILER_LEN};
 use placewright_pack::{
     image, Fetch, Hash, Index, IndexError, Kind, LoadError, Loaded, Loader, Location, MemoryFetch,
-    Pack, PackBuilder, Reply, Side, Sides, Span, INDEX_PATH, MAX_ATTEMPTS, RETRY_DELAYS,
+    Pack, PackBuilder, Reply, Saves, Side, Sides, Span, INDEX_PATH, MAX_ATTEMPTS, RETRY_DELAYS,
 };
 
 const BUILD: &str = "test-build";
@@ -482,4 +482,41 @@ fn a_pack_made_for_a_game_names_it_in_its_index() {
     assert_eq!(read.subset(Side::Client).game.as_deref(), Some("Two Rooms"));
     named.set_game("two\nlines");
     assert!(named.build(BUILD, Sides::BOTH).is_err());
+}
+
+#[test]
+fn where_a_game_saves_is_carried_to_the_client_and_not_the_server() {
+    assert_eq!(whole().index.saves, None);
+    for saves in [
+        Saves::Data("Studio/Two Rooms".to_owned()),
+        Saves::Beside("saves".to_owned()),
+    ] {
+        let mut chosen = builder();
+        chosen.set_game("Two Rooms");
+        chosen.set_saves(saves.clone());
+        let pack = chosen.build(BUILD, Sides::BOTH).unwrap();
+        let text = pack.index.write();
+        let line = format!(
+            "\nsaves {} {}\n",
+            if matches!(saves, Saves::Data(_)) {
+                "data"
+            } else {
+                "beside"
+            },
+            saves.folder()
+        );
+        assert!(text.contains(&line), "{text}");
+        let read = Index::parse(text.as_bytes()).unwrap();
+        assert_eq!(read.saves.as_ref(), Some(&saves));
+        assert_eq!(read.subset(Side::Client).saves, Some(saves));
+        assert_eq!(read.subset(Side::Server).saves, None);
+    }
+    let mut wrong = builder();
+    wrong.set_saves(Saves::Beside("two\nlines".to_owned()));
+    assert!(wrong.build(BUILD, Sides::BOTH).is_err());
+    // A malformed line is refused with the line's form.
+    let bad = "placewright-pack 1\nbuild b\nsides client\nsaves elsewhere x\n";
+    let bad = format!("{bad}end {}\n", Hash::of(bad.as_bytes()));
+    let error = Index::parse(bad.as_bytes()).unwrap_err().to_string();
+    assert!(error.contains("saves data <folder>"), "{error}");
 }

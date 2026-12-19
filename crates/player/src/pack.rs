@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use placewright_assets::{FileFetch, BUNDLE_EXTENSION};
 use placewright_core::DataModel;
-use placewright_pack::{Fetch, Loader, Location, Side};
+use placewright_pack::{Fetch, Index, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::BUILD_ID;
 use placewright_scene::images::ImageFeed;
@@ -133,15 +133,16 @@ pub fn join_file(program: &Path) -> Result<Option<(String, String)>, String> {
     Ok(Some((field("coordinator")?, field("game-key")?)))
 }
 
-/// The build id of the game's pack, which the game says and compares from startup
-/// on. Waits for the pack's index, at most [`PLACE_WAIT`].
-pub fn build_of(found: &Found) -> Result<String, String> {
+/// The index of the game's pack, as the player's side reads it: the build the game
+/// says and compares from startup on, the game's name and where it keeps saves.
+/// Waits for it, at most [`PLACE_WAIT`].
+pub fn index_of(found: &Found) -> Result<Index, String> {
     let mut loader = found.loader(Side::Client)?;
     let started = Instant::now();
     while started.elapsed() < PLACE_WAIT {
         loader.poll(started.elapsed().as_secs_f64());
         if let Some(index) = loader.index() {
-            return Ok(index.build.clone());
+            return Ok(index.clone());
         }
         if let Some(error) = loader.failure() {
             return Err(format!("cannot read the game's files: {error}"));
@@ -149,6 +150,24 @@ pub fn build_of(found: &Found) -> Result<String, String> {
         std::thread::sleep(START_TURN);
     }
     Err("the game's files did not load in time".to_owned())
+}
+
+/// Where a packaged game keeps a player's saves when no folder is given: where its
+/// pack says, in the player's application data or beside the executable `program`,
+/// else in the player's application data in a folder named for the game.
+pub fn save_folder(saves: Option<&Saves>, game: &str, program: &Path) -> Result<PathBuf, String> {
+    let nowhere = || "there is no folder to save in: give one with `--save`".to_owned();
+    let parts = |folder: &str| folder.split('/').collect::<PathBuf>();
+    match saves {
+        None => placewright_store::save_folder(game).ok_or_else(nowhere),
+        Some(Saves::Data(folder)) => {
+            placewright_store::save_folder(parts(folder)).ok_or_else(nowhere)
+        }
+        Some(Saves::Beside(folder)) => {
+            let beside = program.parent().ok_or_else(nowhere)?;
+            Ok(beside.join(parts(folder)))
+        }
+    }
 }
 
 /// The words a player is shown when the game's pack is not there.
@@ -290,6 +309,23 @@ mod tests {
         let mut fetch = MemoryFetch::new();
         fetch.insert_folder("game", pack.folder());
         Loader::new(Box::new(fetch), Location::Folder("game".to_owned()))
+    }
+
+    #[test]
+    fn a_game_saves_where_its_pack_says() {
+        let program = Path::new("games").join("My Game").join("My Game.exe");
+        assert_eq!(
+            save_folder(Some(&Saves::Beside("saves/one".into())), "G", &program).unwrap(),
+            Path::new("games").join("My Game").join("saves").join("one")
+        );
+        // In application data: the folder named, else the game's name.
+        if let Some(data) = placewright_store::save_folder("") {
+            assert_eq!(
+                save_folder(Some(&Saves::Data("Studio/G".into())), "G", &program).unwrap(),
+                data.join("Studio").join("G")
+            );
+            assert_eq!(save_folder(None, "G", &program).unwrap(), data.join("G"));
+        }
     }
 
     #[test]

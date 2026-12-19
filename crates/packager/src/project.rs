@@ -11,6 +11,7 @@ use std::fmt;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+pub use placewright_pack::Saves;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
 /// The project file's name.
@@ -29,6 +30,14 @@ pub const DEFAULT_KEY_FOLDER: &str = "game-key";
 /// Where the server output keeps the game's saved data when the project does not
 /// say, from the server's folder.
 pub const DEFAULT_SAVES: &str = "save";
+
+/// What `game.player-saves` starts with for a folder beside the game's exe rather
+/// than in the player's application data.
+pub const BESIDE: &str = "./";
+
+/// The game's version when the project does not say, as the exe's version
+/// information shows it.
+pub const DEFAULT_VERSION: &str = "1.0";
 
 /// What an example project file holds, given in the error for a file with none of
 /// it.
@@ -60,6 +69,13 @@ pub struct Project {
     /// Where the hosted game's server keeps its saved data, from the server's own
     /// folder; `save` when the project does not say.
     pub saves: Option<String>,
+    /// Where the single-player game and the client keep a player's saves: a folder
+    /// in the player's application data or beside the game's exe. Without one, the
+    /// folder named for the game in the player's application data.
+    pub player_saves: Option<Saves>,
+    /// The game's version, one to four whole numbers separated by dots, which its
+    /// exes' version information carries; [`DEFAULT_VERSION`] when not given.
+    pub version: Option<String>,
     /// The places, in the order the file gives them.
     pub places: Vec<PlaceEntry>,
     /// Which outputs to build.
@@ -150,12 +166,14 @@ impl std::error::Error for ProjectError {}
 
 /// Every field, by table: whether this version reads it (`true`) or keeps it for a
 /// later one (`false`).
-const GAME_FIELDS: [(&str, bool); 5] = [
+const GAME_FIELDS: [(&str, bool); 7] = [
     ("name", true),
     ("id", true),
     ("key", true),
     ("icon", true),
     ("saves", true),
+    ("player-saves", true),
+    ("version", true),
 ];
 const PLACE_FIELDS: [(&str, bool); 4] = [
     ("id", true),
@@ -329,6 +347,22 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
             "game.saves is empty. Give a folder, as saves = \"save\", or remove it",
         ));
     }
+    let player_saves = checker
+        .string(
+            game,
+            "game",
+            "player-saves",
+            "a folder, as player-saves = \"My Game\"",
+        )?
+        .map(|text| check_player_saves(&text))
+        .transpose()
+        .map_err(|message| checker.error(checker.value_line(game, "player-saves"), message))?;
+    let version = checker.string(game, "game", "version", "as version = \"1.2.3\"")?;
+    if let Some(version) = &version {
+        if let Err(message) = check_version(version) {
+            return Err(checker.error(checker.value_line(game, "version"), message));
+        }
+    }
 
     let places = checker.places(root, &mut notes)?;
 
@@ -377,6 +411,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         key: PathBuf::from(key),
         icon: icon.map(PathBuf::from),
         saves,
+        player_saves,
+        version,
         places,
         outputs,
         coordinator,
@@ -438,6 +474,70 @@ pub fn check_coordinator(address: &str) -> Result<(), &'static str> {
 pub const CLIENT_NEEDS_COORDINATOR: &str = "the client output needs the address players join \
      at: add to [outputs] coordinator = \"https://<host>:<port>\"";
 
+/// Where `game.player-saves` puts the player's saves: a folder beside the game's
+/// exe if it starts `./`, else one in the player's application data. Each part,
+/// separated by `/`, must name a folder on every system. Why not, if it cannot.
+pub fn check_player_saves(text: &str) -> Result<Saves, &'static str> {
+    let (beside, folder) = match text.strip_prefix(BESIDE) {
+        Some(folder) => (true, folder),
+        None => (false, text),
+    };
+    let fits = |part: &str| {
+        !part.trim().is_empty()
+            && part != "."
+            && part != ".."
+            && !part.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
+            && !part.contains(char::is_control)
+    };
+    if !folder.split('/').all(fits) {
+        return Err(
+            "game.player-saves must be a folder in the player's application data, as \
+             player-saves = \"My Game\", or one beside the game's exe, starting ./, as \
+             player-saves = \"./saves\". Its parts are separated by /, and none may be empty, \
+             . or .., or hold any of \\ : * ? \" < > |",
+        );
+    }
+    Ok(if beside {
+        Saves::Beside(folder.to_owned())
+    } else {
+        Saves::Data(folder.to_owned())
+    })
+}
+
+/// `game.player-saves` as a project file writes it: `./` and the folder for one
+/// beside the game's exe, the folder alone for one in application data.
+pub fn player_saves_text(saves: &Saves) -> String {
+    match saves {
+        Saves::Data(folder) => folder.clone(),
+        Saves::Beside(folder) => format!("{BESIDE}{folder}"),
+    }
+}
+
+/// A game's version as its exes' version information holds it: one to four whole
+/// numbers from 0 to 65535, separated by dots, the missing ones 0. Why not, if the
+/// text is not one.
+pub fn parse_version(text: &str) -> Result<[u16; 4], &'static str> {
+    let wrong = "game.version must be one to four whole numbers from 0 to 65535 separated by \
+                 dots, in quotes, as version = \"1.2.3\"";
+    let mut numbers = [0u16; 4];
+    let parts: Vec<&str> = text.split('.').collect();
+    if parts.len() > 4 {
+        return Err(wrong);
+    }
+    for (number, part) in numbers.iter_mut().zip(&parts) {
+        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(wrong);
+        }
+        *number = part.parse().map_err(|_| wrong)?;
+    }
+    Ok(numbers)
+}
+
+/// Whether a game's version is one its exes can carry; see [`parse_version`].
+pub fn check_version(text: &str) -> Result<(), &'static str> {
+    parse_version(text).map(|_| ())
+}
+
 /// Whether a game's name can name the files built: why not, if it cannot.
 pub fn check_name(name: &str) -> Result<(), &'static str> {
     if name.trim().is_empty() || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
@@ -461,6 +561,8 @@ impl Project {
             key: PathBuf::from(DEFAULT_KEY_FOLDER),
             icon: None,
             saves: None,
+            player_saves: None,
+            version: None,
             places: Vec::new(),
             outputs: Outputs::default(),
             coordinator: None,
@@ -493,6 +595,11 @@ impl Project {
     /// Where the server output keeps the game's saved data, from its own folder.
     pub fn saves_folder(&self) -> &str {
         self.saves.as_deref().unwrap_or(DEFAULT_SAVES)
+    }
+
+    /// The game's version, as its exes carry it.
+    pub fn version(&self) -> &str {
+        self.version.as_deref().unwrap_or(DEFAULT_VERSION)
     }
 
     /// Where `placewright build` writes the outputs when it is not told:
@@ -534,6 +641,21 @@ impl Project {
                 Some(saves) => put(game, "saves", false, saves.as_str().into()),
                 None => {
                     game.remove("saves");
+                }
+            }
+            match &self.player_saves {
+                Some(saves) => {
+                    let text = player_saves_text(saves);
+                    put(game, "player-saves", false, text.as_str().into());
+                }
+                None => {
+                    game.remove("player-saves");
+                }
+            }
+            match &self.version {
+                Some(version) => put(game, "version", false, version.as_str().into()),
+                None => {
+                    game.remove("version");
                 }
             }
         }

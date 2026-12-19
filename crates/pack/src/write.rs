@@ -6,7 +6,7 @@ use std::fmt;
 use crate::bundle::{Trailer, TRAILER_LEN};
 use crate::encoding;
 use crate::hash::Hash;
-use crate::index::{Asset, Index, Kind, Piece, Side, Sides, VERSION};
+use crate::index::{Asset, Index, Kind, Piece, Saves, Side, Sides, VERSION};
 use crate::{piece_path, INDEX_PATH};
 
 /// Gathers assets for a pack.
@@ -15,6 +15,7 @@ pub struct PackBuilder {
     assets: BTreeMap<String, (Kind, Vec<u8>)>,
     aliases: BTreeMap<String, String>,
     game: Option<String>,
+    saves: Option<Saves>,
 }
 
 /// Why a pack cannot be made.
@@ -61,6 +62,12 @@ impl PackBuilder {
         self.game = Some(name.to_owned());
     }
 
+    /// Says where the game's player side keeps a player's saves. The folder must be
+    /// one line.
+    pub fn set_saves(&mut self, saves: Saves) {
+        self.saves = Some(saves);
+    }
+
     /// Has `reference` stand for the asset `id`.
     pub fn alias(&mut self, reference: &str, id: &str) {
         self.aliases.insert(reference.to_owned(), id.to_owned());
@@ -74,6 +81,13 @@ impl PackBuilder {
         let mut assets = BTreeMap::new();
         if let Some(game) = self.game.as_ref().filter(|game| !writable(game)) {
             return Err(WriteError::Id(game.clone()));
+        }
+        if let Some(saves) = self
+            .saves
+            .as_ref()
+            .filter(|saves| !writable(saves.folder()))
+        {
+            return Err(WriteError::Id(saves.folder().to_owned()));
         }
         for (id, (kind, bytes)) in &self.assets {
             if !writable(id) {
@@ -127,6 +141,7 @@ impl PackBuilder {
                 build: build.to_owned(),
                 sides,
                 game: self.game.clone(),
+                saves: self.saves.clone(),
                 pieces,
                 assets,
                 aliases,

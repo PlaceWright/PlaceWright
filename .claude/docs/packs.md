@@ -53,6 +53,7 @@ placewright-pack 1
 build dev-0.0.0-wire1
 sides client server
 game <name>
+saves data|beside <folder>
 piece <hash> <stored size> <encoding> <size> [at <offset>]
 asset <kind> <hash> <content id>
 alias <content id> <reference>
@@ -60,6 +61,7 @@ end <hash>
 ```
 
 - `game`: the game's name, as its project file gives it. Only a pack the [packager](packager.md) made has one; a packaged game keeps its saves and titles its window by it. **Proposed.**
+- `saves`: where the game's player side, the single-player game and the client, keeps a player's saves, when its project chooses (`game.player-saves`): `data` and a folder in the player's application data, or `beside` and a folder beside the game's exe, its parts separated by `/`. A client pack carries it and a server pack does not. The browser client reads the index with the same parser and does not use it. **Proposed.**
 - `piece`: a piece's hash, how many bytes are stored, `none` or `deflate`, and how many bytes it holds decoded. `at` is its offset in a bundle; a folder has none. Pieces are sorted by hash.
 - `asset`: a content id, such as `placewright://sky/side`, its [kind](#kinds-and-sides) and its piece. Two assets with the same bytes share one piece. Sorted by id.
 - `alias`: a reference a place uses that stands for an asset, such as `rbxassetid://6444884337` for `placewright://sky/side`. A loader asked for either gets the asset. Sorted by reference.
@@ -194,11 +196,11 @@ With none it fails with words for the player, "The game's files are missing: `My
 
 **The game's build.** Whatever pack it found, the player reads its index before anything else and makes the index's build the one it says and compares (`placewright_roles::build::set_game`), so that a copy of another build of the same game is refused; see [the build id](packager.md#the-build-id).
 
-From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go in a folder named for the game in the user's application data, `%APPDATA%\MyGame` on Windows, and its window is titled with the name: the index's `game`, else the executable's name.
+From the pack it reads the place it starts in and gives it to the game server, and reads the client's content as any client pack. A packaged game's saves, its guest key among them, go where the index's `saves` line says, read once at startup: a folder in the user's application data, or one beside the executable. Without one they go in a folder named for the game in the user's application data, `%APPDATA%\MyGame` on Windows. `--save` overrides either. Its window is titled with the name: the index's `game`, else the executable's name. `pack::save_folder` holds the choice.
 
 **The start place.** `pack::start_place` asks for `placewright://places/start` (`content::START_PLACE`), which the packager makes stand for the start place's [baked place](packager.md#baking), and the game server reads it with `placewright_assets::content::read_place` in `start_server` in `crates/player/src/roles.rs`, given as `PlaceFrom::Baked`. A test has the packager build the Baseplate from a project file and checks that `placewright-player --pack <it>` plays it as the place file plays: the same tree on the server and the same scene told to the client.
 
-**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; `join.toml` and its two fields; the words and the message box; the save folder and title named for the game, else for the executable; `placewright://places/start` for the start place.
+**Proposed:** `.pwpack` as the extension of the pack beside the exe; the order; `join.toml` and its two fields; the words and the message box; the save folder from the index's `saves`, else named for the game, else for the executable; the title named the same way; `placewright://places/start` for the start place.
 
 ## Making a pack
 
