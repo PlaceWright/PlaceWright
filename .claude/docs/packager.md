@@ -1,6 +1,6 @@
 # The packager
 
-The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s.
+The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright-cli` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s.
 
 **Proposed:** everything in this doc but the file's name and format, `placewright.toml` in TOML.
 
@@ -75,7 +75,7 @@ Fields kept for a later version, accepted and not acted on: the tables `[assets]
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
 | `outputs::write(project, built, runtimes, out)` | Makes every [output](#the-outputs) the project asks for under `out` from the packs and the [runtimes](#the-runtimes); gives `Written`, what it made and what it skipped, each with why |
-| `outputs::report(built, written)` | What a build made, in the lines `placewright build` prints |
+| `outputs::report(built, written)` | What a build made, in the lines `placewright-cli build` prints |
 | `outputs::Runtimes::check(build)` | Fails if the runtimes folder's `build` file names another build than the packager's |
 | `outputs::Runtimes::beside(program)`, `present()` | The runtimes folder a release lays out beside a program, and which runtimes it holds |
 | `project::check_outputs(outputs)`, `project::check_coordinator(address)`, `project::check_coordinator_for_hosts(address)` | The file's rules for which outputs go together and for the addresses, for the wizard to check before it writes |
@@ -87,12 +87,12 @@ Fields kept for a later version, accepted and not acted on: the tables `[assets]
 ## The commands
 
 ```text
-placewright check <placewright.toml | place>
-placewright build <placewright.toml> [--out <folder>] [--runtimes <folder>]
-placewright build-id
+placewright-cli check <placewright.toml | place>
+placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]
+placewright-cli build-id
 ```
 
-`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
+`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
 
 ## Baking
 
@@ -108,7 +108,7 @@ A value the engine keeps undecoded crosses only if `placewright_classdata::wire`
 
 **Bytecode and the build.** Luau bytecode starts with its version byte, and a Luau reads only the versions it knows (3 to 14 in the Luau the engine builds). Luau does not check bytecode for safety, so it may only come from a pack the engine trusts: every pack carries the build id and the loader refuses another build's, and the packager and the runtimes of one release are built from the same source, so a pack's bytecode is always the runtime's own. A release's build id must therefore change whenever the Luau it builds changes. A client runs the bytecode a server sends it in a client script's `Source`, as Roblox's clients do; it joins only servers of its own game and build.
 
-**Checks.** A test bakes a place with a server script, a module, a client script and a falling part, and the Baseplate where it is present (`PLACEWRIGHT_BASEPLATE`, or `places/`), reads the baked place back through the loader from the server pack, and finds the same tree as the file loaded, every script bytecode; it then runs both for 90 steps with a player joining, as `placewright run` does, and finds the same output and the same tree.
+**Checks.** A test bakes a place with a server script, a module, a client script and a falling part, and the Baseplate where it is present (`PLACEWRIGHT_BASEPLATE`, or `places/`), reads the baked place back through the loader from the server pack, and finds the same tree as the file loaded, every script bytecode; it then runs both for 90 steps with a player joining, as `placewright-cli run` does, and finds the same output and the same tree.
 
 ## Defaults from Roblox
 
@@ -200,9 +200,9 @@ runtimes/linux-x86_64/placewright-player, placewright-server    (renamed with -l
 runtimes/web/                               what scripts/build-web.sh writes
 ```
 
-`--runtimes` names it; by default it is `runtimes` beside the `placewright` program, as a release of the packager would lay it out. A `build` that is not the packager's own build id is refused, since a pack's bytecode is only for the Luau it was compiled with.
+`--runtimes` names it; by default it is `runtimes` beside the `placewright-cli` program, as a release of the packager would lay it out. A `build` that is not the packager's own build id is refused, since a pack's bytecode is only for the Luau it was compiled with.
 
-`bash scripts/fill-runtimes.sh [--linux] [--web]` fills `<target>/release/runtimes` from release builds on this machine and writes `build` with `placewright build-id`. On Windows it links the C runtime into each program (`-C target-feature=+crt-static`, set for that build alone), so no Visual C++ runtime need be installed; with `--linux` it also builds the Linux server in WSL, offline as [hosting](hosting.md#building-on-linux) describes, in `PLACEWRIGHT_WSL_DIR` (default `~/placewright-linux`, holding the toolchain in `rust/`, the vendored crates in `vendor/` and the source in `src/`, into which the working tree is copied first); with `--web` it runs `build-web.sh` and copies its folder.
+`bash scripts/fill-runtimes.sh [--linux] [--web]` fills `<target>/release/runtimes` from release builds on this machine and writes `build` with `placewright-cli build-id`. On Windows it links the C runtime into each program (`-C target-feature=+crt-static`, set for that build alone), so no Visual C++ runtime need be installed; with `--linux` it also builds the Linux server in WSL, offline as [hosting](hosting.md#building-on-linux) describes, in `PLACEWRIGHT_WSL_DIR` (default `~/placewright-linux`, holding the toolchain in `rust/`, the vendored crates in `vendor/` and the source in `src/`, into which the working tree is copied first); with `--web` it runs `build-web.sh` and copies its folder.
 
 What the Windows runtimes load, all shipped with Windows: the player `kernel32`, `ntdll`, `user32`, `gdi32`, `advapi32`, `bcrypt`, `bcryptprimitives`, `crypt32`, `dwmapi`, `imm32`, `ole32`, `oleaut32`, `opengl32`, `setupapi`, `shell32`, `uxtheme`, `ws2_32` and the API set `api-ms-win-core-synch`; the server `kernel32`, `ntdll`, `advapi32`, `bcrypt`, `bcryptprimitives`, `combase`, `shell32`, `userenv`, `ws2_32` and the same API set. Direct3D 12 and Vulkan are loaded by `wgpu` when it starts, from Windows' own drivers.
 

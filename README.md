@@ -1,7 +1,104 @@
 # PlaceWright
 
-Turns a Roblox game into a standalone game you own and host.
-
-In development: the code is the Cargo workspace in `crates/`, and no release has been made. Start with the [project overview](.claude/docs/project-overview.md) and the [roadmap](.claude/docs/roadmap.md).
+PlaceWright turns your game's place files (`.rbxl` or `.rbxlx`, saved from Studio) into a standalone game that you own and host. It builds a single-player game for Windows, or a client for players plus server files you run on your own machines, and a browser client served by that server.
 
 Not affiliated with Roblox Corporation.
+
+## Status
+
+In development: there is no stable release, and what a game may use is still small. What works today:
+
+- **A single-player game** for Windows: an exe and its game pack, which plays your place with its scripts, physics and a character.
+- **A client and a self-hosted server:** the client for players on Windows, and the server for Windows or Linux, on one machine or spread over several.
+- **A browser client**, served by your server.
+- **The wizard**, a window that makes all of these with no command typed, and **the command**, `placewright-cli`, for terminals and scripts.
+
+## Install
+
+Download the latest build from the [Releases](https://github.com/PlaceWright/PlaceWright/releases) page. It runs on Windows 10 or 11, 64-bit.
+
+- **The installer**, `PlaceWright-<version>-setup.exe`, installs for you alone, needing no administrator, into `%LOCALAPPDATA%\Programs\PlaceWright`. It adds PlaceWright to the Start menu and that folder to your `PATH`, so `placewright-cli` works in a new terminal. Uninstall it from Settings, Apps.
+- **The zip**, `PlaceWright-<version>-windows-x86_64.zip`, holds the same folder. Unpack it anywhere and run `PlaceWright.exe` from it. Keep the `runtimes` folder beside the two programs: the games are built from it.
+
+The builds are not signed yet, so Windows SmartScreen may say it protected your PC the first time. Choose **More info**, then **Run anyway**.
+
+## Quick start with the wizard
+
+Open **PlaceWright** from the Start menu (or `PlaceWright.exe` in the zip's folder). Its five steps:
+
+1. **Project:** start a new project, or open a `placewright.toml` made earlier.
+2. **Places:** add your place files, by the button or by dropping them on the window. Each one is checked and shows what it holds; choose the start place.
+3. **Outputs:** the single-player game, and for a hosted game the client, the server and the browser client. For a hosted game, say where players join, as `https://play.example.com:50000`.
+4. **Game:** its name, an icon (a square PNG), a version, and where saves are kept.
+5. **Build:** saves the project file and builds, then opens the output folder.
+
+![The wizard's Outputs step](docs/wizard-outputs.png)
+
+## The command line
+
+`placewright-cli` does what the wizard does, from a project file. Write `placewright.toml` beside your place file:
+
+```toml
+[game]
+name = "My Game"
+
+[[places]]
+id = 1
+file = "My Game.rbxl"
+start = true
+
+[outputs]
+standalone = true        # the single-player game
+client = true            # the client, for a hosted game
+server = true            # the server files
+coordinator = "https://play.example.com:50000"   # where players join; the client needs it
+```
+
+Then, in that folder:
+
+```sh
+placewright-cli check placewright.toml    # what the project and each place hold
+placewright-cli build placewright.toml    # make the outputs, in build/ beside the file
+placewright-cli help                      # every command and option
+```
+
+`check` also takes a place file alone. `build --out <folder>` writes the outputs elsewhere. Every field of the project file is in [the packager's doc](.claude/docs/packager.md#the-project-file).
+
+## What you get
+
+`build/` holds one folder for each output, each also zipped beside it:
+
+| Folder | What it is | What to do with it |
+|---|---|---|
+| `single-player/` | The game's exe and its pack | Give it to players: they unpack it and open the exe |
+| `client/` | The client's exe, its pack and `join.toml`, which says where to join | Give it to players of your hosted game: opening the exe joins your server |
+| `server/` | The server for Windows, `placewright-server.exe`, and for Linux, `placewright-server-linux`; the server pack; the game key; `server.toml`; with the browser client, `web/` | Copy it to the server machine and start the server there. Its zip holds the game key's private half: keep it to yourself |
+
+On the server machine, open `placewright-server.exe` on Windows, or run `./placewright-server-linux run` in the folder on Linux. `server.toml` holds its settings, made from your project; fill in its ports for a firewall, and a certificate for browser players. [Hosting](.claude/docs/hosting.md) covers the ports, the firewall, the game key and spreading the servers over several machines.
+
+The project's `game-key` folder holds the key that ties your client to your server. Keep it with the project: every later build reuses it, and a new key means players need the new client.
+
+## Building from source
+
+You need [Rust](https://rustup.rs) (the version in `rust-toolchain.toml` is installed for you), Git and, on Windows, the Visual Studio C++ build tools. The browser client also needs the [WASI SDK](https://github.com/WebAssembly/wasi-sdk) in `WASI_SDK_PATH`; see `scripts/wasm-env.sh`.
+
+```sh
+cargo run -p placewright-wizard              # the wizard
+cargo run -p placewright-cli -- help         # the command
+bash scripts/check.sh                        # what CI runs: format, lint, build, tests
+bash scripts/release.sh                      # the release folder and zip, in target/release/dist
+```
+
+`scripts/release.sh` also makes the installer when [Inno Setup](https://jrsoftware.org/isinfo.php) 6 is installed; [the release doc](.claude/docs/release.md) says what it lays out. The design starts at the [project overview](.claude/docs/project-overview.md) and the [roadmap](.claude/docs/roadmap.md).
+
+## Not supported yet
+
+- Assets other than the default ones: images, meshes and sounds your place names by id are reported and left out, and nothing is downloaded.
+- Much of the engine API: text and GUIs are not drawn, and many services are missing.
+- Players log in as guests only.
+- macOS, and Linux players: the client and single-player game are for Windows; Linux runs the server.
+- Signed builds.
+
+## Clean room
+
+PlaceWright is written only from public documentation, the public API dump, observed behaviour and the reflection database bundled with `rbx-dom`. It holds no leaked, decompiled or reverse-engineered code, and none of Roblox's own scripts, avatars or assets: the images, rig and animations it ships are its own.

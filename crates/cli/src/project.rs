@@ -1,7 +1,7 @@
-//! `placewright check <placewright.toml | place>`: reads a project file, or a place
+//! `placewright-cli check <placewright.toml | place>`: reads a project file, or a place
 //! file alone, and says what it found.
 //!
-//! `placewright build <placewright.toml> [--out <folder>] [--runtimes <folder>]`: bakes
+//! `placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]`: bakes
 //! the project's packs and makes its outputs from them and the prebuilt runtimes.
 //!
 //! Both are faces on `placewright-packager`, which does the work.

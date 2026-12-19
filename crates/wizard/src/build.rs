@@ -1,4 +1,4 @@
-//! The build, off the window's thread: the same three calls `placewright build`
+//! The build, off the window's thread: the same three calls `placewright-cli build`
 //! makes (check the runtimes, bake the packs, write the outputs), each step said as
 //! a line of the log, and the packager's report at the end.
 

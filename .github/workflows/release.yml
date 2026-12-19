@@ -1,0 +1,94 @@
+name: Release
+
+# On a tag v*, or by hand: builds PlaceWright's release for Windows, its zip and its
+# installer, and attaches both to a draft GitHub release for the owner to look over
+# and publish. The Linux job builds the Linux server and the browser client, which
+# the Windows job puts in the release's runtimes folder.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WASI_SDK_VERSION: "34"
+  WASI_SDK_SHA256: "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+  # The version Cargo.lock holds; build-web.sh refuses any other.
+  WASM_BINDGEN_VERSION: "0.2.130"
+  WASM_BINDGEN_SHA256: "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Install the WASI SDK
+        shell: bash
+        run: |
+          archive="wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux"
+          curl -sSfL -o "$RUNNER_TEMP/wasi-sdk.tar.gz" \
+            "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/${archive}.tar.gz"
+          echo "${WASI_SDK_SHA256}  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/${archive}" >> "$GITHUB_ENV"
+      - name: Install wasm-bindgen
+        shell: bash
+        run: |
+          archive="wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl"
+          curl -sSfL -o "$RUNNER_TEMP/wasm-bindgen.tar.gz" \
+            "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/${archive}.tar.gz"
+          echo "${WASM_BINDGEN_SHA256}  $RUNNER_TEMP/wasm-bindgen.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/wasm-bindgen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/${archive}" >> "$GITHUB_PATH"
+      - name: Build the browser client
+        run: bash scripts/build-web.sh
+      - name: Build the Linux server
+        run: cargo build --release --locked -p placewright-server
+      - name: Gather
+        shell: bash
+        run: |
+          mkdir -p linux-runtimes
+          cp target/release/placewright-server linux-runtimes/
+          cp -r target/web linux-runtimes/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-runtimes
+          path: linux-runtimes
+          if-no-files-found: error
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+        shell: bash
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-runtimes
+          path: linux-runtimes
+      # Inno Setup 6 is on the windows-latest image; release.sh finds its ISCC.
+      - name: Lay out the release, its zip and its installer
+        shell: bash
+        run: |
+          bash scripts/release.sh --web-from linux-runtimes/web \
+            --linux-server linux-runtimes/placewright-server
+          ls target/release/dist/*-setup.exe
+      - name: Make a draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            tag="v$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          fi
+          gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "PlaceWright ${tag#v}" --notes "Unsigned development build." \
+            target/release/dist/*.zip target/release/dist/*-setup.exe

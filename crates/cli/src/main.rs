@@ -18,7 +18,7 @@ use placewright_core::DataModel;
 use placewright_place::{Report, SkipReason};
 
 const USAGE: &str = "\
-usage: placewright <command> [arguments]
+usage: placewright-cli <command> [arguments]
 
 commands:
   tree <place> [--properties]   print the instance tree of a place file

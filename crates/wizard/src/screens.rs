@@ -537,7 +537,7 @@ fn build(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Build");
     style::muted(
         ui,
-        "Builds what the project file asks for, as placewright build does. The project \
+        "Builds what the project file asks for, as placewright-cli build does. The project \
          is saved first.",
     );
     style::space_section(ui);

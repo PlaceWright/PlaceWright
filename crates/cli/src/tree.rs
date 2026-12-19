@@ -1,4 +1,4 @@
-//! `placewright tree <place> [--properties]`: prints the instance tree.
+//! `placewright-cli tree <place> [--properties]`: prints the instance tree.
 //!
 //! One instance per line as `[Class] Name`, indented two spaces per level; the
 //! services are at the left edge and the root is not printed. With `--properties`, each

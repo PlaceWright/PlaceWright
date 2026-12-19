@@ -296,7 +296,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-identity` | The identity role for guests: challenges, the check of a guest's proof, and the user records | No |
 | `placewright-http` | The coordinator's HTTP API: its paths, the game key that secures it, and a client's end of it, the `HttpsCoordinator` link | No |
 | `placewright-packager` | The [packager](packager.md): reads and checks a project file, reports what a place holds, and bakes a game's packs, as functions the command and the wizard both call | No |
-| `placewright-cli` | The headless command, `placewright`, which also writes a pack, serves a folder, and is the packager's face (`check`, `build`) | No |
+| `placewright-cli` | The headless command, `placewright-cli`, which also writes a pack, serves a folder, and is the packager's face (`check`, `build`) | No |
 | `placewright-simulation` | The simulation each side of a game steps, physics and the characters that side moves, and the `Pace` that turns real time into steps | Yes |
 | `placewright-client` | The client: its own runtime over a tree the game server fills, on a connection it is handed, and its frame | Yes |
 | `placewright-browser` | The browser client: the client in a WebAssembly module, and the page that starts it and draws it to a canvas, with a place and its assets from a pack | Yes |

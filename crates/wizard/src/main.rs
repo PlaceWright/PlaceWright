@@ -1,7 +1,13 @@
 //! The developer wizard's window.
 //!
-//! `placewright-wizard [placewright.toml]` opens the window, with the project file
-//! given open in it.
+//! `PlaceWright [placewright.toml]` opens the window, with the project file given open
+//! in it.
+//!
+//! On Windows a release build is a window program, so opening it from its icon opens
+//! no console; built with debug assertions, as `cargo run` builds it, it is a console
+//! program.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
 
@@ -67,6 +73,19 @@ impl Dialogs for NativeDialogs {
     }
 }
 
+/// The mark, as the window's and the taskbar's icon. `scripts/release.sh` puts the
+/// same image on the release's exe.
+const ICON: &[u8] = include_bytes!("../icon/placewright.png");
+
+fn icon() -> Option<egui::IconData> {
+    let image = placewright_pack::image::decode_png(ICON).ok()?;
+    Some(egui::IconData {
+        rgba: image.rgba,
+        width: image.width,
+        height: image.height,
+    })
+}
+
 struct App {
     wizard: Wizard,
 }
@@ -83,8 +102,12 @@ fn main() -> eframe::Result {
         // A refusal is shown in the window by the notice it sets.
         let _ = wizard.open(&PathBuf::from(path));
     }
+    let mut viewport = egui::ViewportBuilder::default();
+    if let Some(icon) = icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
+        viewport: viewport
             .with_title("PlaceWright")
             .with_inner_size([900.0, 640.0])
             .with_min_inner_size([640.0, 480.0])

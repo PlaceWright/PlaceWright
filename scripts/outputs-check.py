@@ -4,7 +4,7 @@ Builds the release runtimes (scripts/fill-runtimes.sh; pass --linux to build the
 server in WSL too, --web for the browser client), then, from the saved Baseplate and a
 project file under <target>/outputs-check:
 
-1. builds every output with `placewright build`;
+1. builds every output with `placewright-cli build`;
 2. lists the DLLs each Windows runtime loads, and fails on any that Windows does not
    ship, the Visual C++ runtime among them;
 3. plays the single-player game from its folder, and from one exe with the pack
@@ -332,7 +332,7 @@ def main():
     if subprocess.run(fill, cwd=ROOT).returncode != 0:
         fail("the runtimes did not build")
     runtimes = TARGET / "release" / "runtimes"
-    placewright = TARGET / "release" / "placewright.exe"
+    placewright = TARGET / "release" / "placewright-cli.exe"
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(parents=True)
     place = baseplate()

@@ -22,5 +22,5 @@ placewright-packager.workspace = true
 workspace = true
 
 [[bin]]
-name = "placewright"
+name = "placewright-cli"
 path = "src/main.rs"

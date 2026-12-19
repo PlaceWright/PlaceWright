@@ -26,7 +26,7 @@ bash scripts/build-web.sh
 cargo build -p placewright-server -p placewright-cli -p placewright-player
 rm -rf "$target/browser-check/pack"
 mkdir -p "$target/browser-check"
-"$target/debug/placewright" pack "$target/browser-check/pack" --side client > /dev/null
+"$target/debug/placewright-cli" pack "$target/browser-check/pack" --side client > /dev/null
 
 PLACEWRIGHT_WEB="$(native "$target/web")"
 PLACEWRIGHT_PACK="$(native "$target/browser-check/pack")"
