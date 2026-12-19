@@ -864,6 +864,7 @@ impl Game {
         );
         if wanted != self.pointer_mode {
             let size = view.window.inner_size();
+            let was_held_at = self.held_at;
             self.held_at = match wanted.0 {
                 MouseBehavior::Default => None,
                 MouseBehavior::LockCenter => {
@@ -877,6 +878,14 @@ impl Game {
                 Some(_) => CursorGrabMode::Confined,
                 None => CursorGrabMode::None,
             });
+            // A window system may keep a held, hidden pointer somewhere of its own:
+            // Windows keeps it at the middle of the window. Once it is let go it is put
+            // back where it was held, before it is shown.
+            if let (Some(at), None, true) = (was_held_at, self.held_at, focused) {
+                let _ = view
+                    .window
+                    .set_cursor_position(PhysicalPosition::new(f64::from(at[0]), f64::from(at[1])));
+            }
             view.window
                 .set_cursor_visible(wanted.1 && self.held_at.is_none());
             // A name no pointer was made for shows the usual one.
