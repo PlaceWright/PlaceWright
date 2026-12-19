@@ -9,7 +9,7 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | Method | Behaviour |
 |---|---|
 | `set_gravity`, `gravity` | The downward acceleration. 196.2 in a new world |
-| `set_box(id, BoxDesc)` | Adds a part or replaces the body of that id: `CFrame`, size, [shape](#shapes), fixed or dynamic, whether it collides, and its surface (density, friction, elasticity). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
+| `set_box(id, BoxDesc)` | Adds a part or replaces the body of that id: `CFrame`, size, [shape](#shapes), fixed or dynamic, whether it collides, and its surface (density, friction, elasticity and their weights). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
 | `set_capsule(id, CapsuleDesc)` | Adds an upright dynamic capsule that cannot rotate: position, radius, full height, surface. It replaces the body of that id, at rest |
 | `remove`, `contains`, `len` | As named |
 | `step(dt)` | Advances the simulation |
@@ -30,7 +30,7 @@ Queries see bodies where they were after the last step, and only bodies that col
 
 - `rapier3d` with `enhanced-determinism` and without `parallel` or SIMD: one thread, and the same numbers on every machine and in the browser. The cost is speed: software maths in place of the processor's, and 8-lane SIMD cannot be turned on with it.
 - Rapier's tolerances are in metres. A stud is 0.28 m, so the length unit is 1 / 0.28.
-- Touching bodies use the mean of their frictions and of their elasticities. A capsule is the exception: the lower of the two is used for both, so a capsule with no elasticity never bounces and one with no friction slides on anything.
+- Touching bodies use the mean of their frictions and of their elasticities, each counted by its weight: (a × weight a + b × weight b) / (weight a + weight b), as Roblox documents. A capsule is the exception: the lower of the two is used for both, so a capsule with no elasticity never bounces and one with no friction slides on anything.
 - A capsule has continuous collision detection on; parts do not.
 - A size is never less than 0.001 studs, and a body given a position or size that is not a number is not added.
 
@@ -44,7 +44,9 @@ Queries see bodies where they were after the last step, and only bodies that col
 | `Shape`, and the class | The [shape](#shapes) |
 | `Anchored` | Fixed if true, dynamic if false |
 | `CanCollide` | Whether it collides |
-| `CustomPhysicalProperties` | Density, friction and elasticity. Without it the part is Plastic: 0.7, 0.3 and 0.5 |
+| `CustomPhysicalProperties` | Density, friction, elasticity and the two weights |
+| `Material` | The same five numbers where there are no custom ones: what `PhysicalProperties.new(material)` gives in Studio, by the material's name. A material not in the table is Plastic: 0.7, 0.3, 0.5, 1 and 1 |
+| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | The velocities a part starts with. A file stores them as `Velocity` and `RotVelocity`, which are [views](values-and-class-data.md#linked-properties) of these |
 
 A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](rig-and-animation.md#joints) puts it. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
 
@@ -74,6 +76,10 @@ Setting `Anchored` from a script makes the next `sync` replace the body: an anch
 | CornerWedge | A pyramid on the whole bottom whose peak stands over the corner at +X and -Z: its right and front faces are triangles. A third of the box | The convex hull of its five corners |
 
 A body's mass is its own volume times the density, so plastic parts weigh what `GetMass` gives in Studio for every shape. Balls and cylinders roll: Rapier has no rolling resistance, so a ball on the flat rolls on until friction elsewhere stops it.
+
+## Against Studio
+
+`crates/physics/tests/studio_record.rs` plays each of [the physics places](../physics-places.md) and holds every loose part to Studio's record of it, for as long as Studio's own recordings agree about that part. Each station's test names the share of its parts that must match; raise a share when physics comes nearer.
 
 ## Ray casts from scripts
 

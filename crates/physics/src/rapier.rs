@@ -7,8 +7,9 @@ use placewright_core::value::CFrame;
 use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
-    CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle, LockedAxes, QueryFilter,
-    Ray, RigidBodyBuilder, RigidBodyHandle,
+    ActiveHooks, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
+    ContactModificationContext, LockedAxes, PairFilterContext, PhysicsHooks, QueryFilter, Ray,
+    RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
 use crate::world::{
@@ -174,12 +175,87 @@ fn solid(shape: PartShape, [x, y, z]: [f32; 3]) -> ColliderBuilder {
     }
 }
 
+/// The collider with the surface's density, friction and elasticity. Where a weight
+/// is not 1 the collider also carries both weights and asks for [`Weighted`], which
+/// the engine's own mean cannot stand in for.
 fn with_surface(collider: ColliderBuilder, surface: &Surface) -> ColliderBuilder {
     let or = |n: f32, fallback: f32| if n.is_finite() { n } else { fallback };
-    collider
+    let weight = |n: f32| or(n, 1.0).max(0.0);
+    let weights = [
+        weight(surface.friction_weight),
+        weight(surface.elasticity_weight),
+    ];
+    let collider = collider
         .density(or(surface.density, Surface::PLASTIC.density).max(0.0001))
         .friction(or(surface.friction, Surface::PLASTIC.friction).max(0.0))
         .restitution(or(surface.elasticity, 0.0).clamp(0.0, 1.0))
+        .user_data(pack(weights));
+    if weights == [1.0, 1.0] {
+        collider
+    } else {
+        collider.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+    }
+}
+
+/// A collider's friction weight and elasticity weight, as the number it carries.
+fn pack([friction, elasticity]: [f32; 2]) -> u128 {
+    u128::from(friction.to_bits()) | (u128::from(elasticity.to_bits()) << 32)
+}
+
+fn unpack(data: u128) -> [f32; 2] {
+    [
+        f32::from_bits(data as u32),
+        f32::from_bits((data >> 32) as u32),
+    ]
+}
+
+/// Gives each touching pair the mean of the two frictions and of the two
+/// elasticities, each counted by its weight. A pair with a capsule keeps the lower.
+struct Weighted;
+
+impl PhysicsHooks for Weighted {
+    fn filter_contact_pair(&self, _: &PairFilterContext) -> Option<SolverFlags> {
+        Some(SolverFlags::default())
+    }
+
+    fn filter_intersection_pair(&self, _: &PairFilterContext) -> bool {
+        true
+    }
+
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        let (Some(one), Some(two)) = (
+            context.colliders.get(context.collider1),
+            context.colliders.get(context.collider2),
+        ) else {
+            return;
+        };
+        if one.friction_combine_rule() != CoefficientCombineRule::Average
+            || two.friction_combine_rule() != CoefficientCombineRule::Average
+        {
+            return;
+        }
+        let ([friction1, elasticity1], [friction2, elasticity2]) =
+            (unpack(one.user_data), unpack(two.user_data));
+        let mean = |a: f32, weight_a: f32, b: f32, weight_b: f32| {
+            let total = weight_a + weight_b;
+            if total > 0.0 {
+                (a * weight_a + b * weight_b) / total
+            } else {
+                (a + b) * 0.5
+            }
+        };
+        let friction = mean(one.friction(), friction1, two.friction(), friction2);
+        let restitution = mean(
+            one.restitution(),
+            elasticity1,
+            two.restitution(),
+            elasticity2,
+        );
+        if let Some(manifold) = context.rigid_mut() {
+            *manifold.friction = friction;
+            *manifold.restitution = restitution;
+        }
+    }
 }
 
 impl PhysicsWorld for RapierWorld {
@@ -289,7 +365,7 @@ impl PhysicsWorld for RapierWorld {
             return;
         }
         self.world.integration_parameters.dt = dt;
-        self.world.step();
+        self.world.step_with_events(&Weighted, &());
     }
 
     fn transform(&self, id: BodyId) -> Option<CFrame> {

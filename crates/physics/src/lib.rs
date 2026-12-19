@@ -11,6 +11,7 @@
 //!
 //! Lengths are studs, times are seconds. The design is in `.claude/docs/design/physics.md`.
 
+mod material;
 mod rapier;
 mod sync;
 mod world;

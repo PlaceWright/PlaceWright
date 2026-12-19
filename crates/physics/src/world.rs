@@ -33,11 +33,16 @@ pub enum Motion {
 pub struct Surface {
     /// Mass per cubic stud.
     pub density: f32,
-    /// Friction coefficient. Two touching bodies use the mean of theirs; a capsule and
-    /// what it touches use the lower.
+    /// Friction coefficient. Two touching bodies use the mean of theirs, each counted
+    /// by its weight; a capsule and what it touches use the lower.
     pub friction: f32,
-    /// Bounciness, 0 to 1. Two touching bodies use the mean of theirs.
+    /// Bounciness, 0 to 1. Two touching bodies use the mean of theirs, each counted by
+    /// its weight.
     pub elasticity: f32,
+    /// How much this body's friction counts against the other's.
+    pub friction_weight: f32,
+    /// How much this body's elasticity counts against the other's.
+    pub elasticity_weight: f32,
 }
 
 impl Surface {
@@ -46,6 +51,8 @@ impl Surface {
         density: 0.7,
         friction: 0.3,
         elasticity: 0.5,
+        friction_weight: 1.0,
+        elasticity_weight: 1.0,
     };
 }
 

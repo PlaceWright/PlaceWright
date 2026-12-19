@@ -4,9 +4,11 @@
 //!   the `Content` property files store in its place. These come from the database's
 //!   migrations.
 //! - **Part placement.** `Position`, `Orientation` and `Rotation` are views of `CFrame`.
+//! - **Velocities.** `Velocity` and `RotVelocity`, the names files store, are views of
+//!   `AssemblyLinearVelocity` and `AssemblyAngularVelocity`.
 //! - **Time of day.** `ClockTime` is a view of `TimeOfDay`, the one files store.
 //!
-//! The database does not describe the last two, nor the order change signals fire in.
+//! The database does not describe the last three, nor the order change signals fire in.
 //! Both are listed here from observed behaviour.
 
 use std::collections::BTreeSet;
@@ -27,6 +29,19 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("Orientation", orientation, set_orientation)
             .with_view("Rotation", rotation, set_rotation)
             .with_fires(["CFrame", "Position", "Orientation", "Rotation"]),
+    );
+    // A file stores a part's velocities under their older names.
+    builder.add_link(
+        "BasePart",
+        PropertyLink::new("AssemblyLinearVelocity")
+            .with_view("Velocity", same, set_same)
+            .with_fires(["AssemblyLinearVelocity", "Velocity"]),
+    );
+    builder.add_link(
+        "BasePart",
+        PropertyLink::new("AssemblyAngularVelocity")
+            .with_view("RotVelocity", same, set_same)
+            .with_fires(["AssemblyAngularVelocity", "RotVelocity"]),
     );
     builder.add_link(
         "Lighting",
@@ -133,6 +148,16 @@ fn set_rotation(cframe: &Value, degrees: Value) -> Option<Value> {
     };
     let turned = CFrame::from_euler_xyz(degrees);
     Some(Value::CFrame(frame(cframe).with_rotation_of(turned)))
+}
+
+// ----- Velocities -----
+
+fn same(value: &Value) -> Value {
+    value.clone()
+}
+
+fn set_same(_: &Value, value: Value) -> Option<Value> {
+    matches!(value, Value::Vector3(_)).then_some(value)
 }
 
 // ----- Time of day -----

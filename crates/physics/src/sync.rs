@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
 
+use crate::material;
 use crate::rapier::RapierWorld;
 use crate::world::{BodyId, BoxDesc, Motion, PhysicsWorld, Surface};
 
@@ -375,8 +376,16 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<BoxDesc> {
             density: custom.density,
             friction: custom.friction,
             elasticity: custom.elasticity,
+            friction_weight: custom.friction_weight,
+            elasticity_weight: custom.elasticity_weight,
         },
-        _ => Surface::PLASTIC,
+        _ => match model.get(id, "Material") {
+            Ok(Value::Enum(item)) => model
+                .class_db()
+                .enum_item("Material", item.value)
+                .map_or(Surface::PLASTIC, |item| material::surface(&item.name)),
+            _ => Surface::PLASTIC,
+        },
     };
     Some(BoxDesc {
         cframe,

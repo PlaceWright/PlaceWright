@@ -46,10 +46,12 @@ The core only runs links; it names no class. The classdata crate registers them:
 | Class | Stored | Views | Fires, in order |
 |---|---|---|---|
 | `BasePart` | `CFrame` | `Position`, `Orientation`, `Rotation` | `CFrame`, `Position`, `Orientation`, `Rotation` |
+| `BasePart` | `AssemblyLinearVelocity` | `Velocity`, the name files store | `AssemblyLinearVelocity`, `Velocity` |
+| `BasePart` | `AssemblyAngularVelocity` | `RotVelocity`, the name files store | `AssemblyAngularVelocity`, `RotVelocity` |
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |
 | Any class with a content-id property that files store as a `Content` | The `Content` property (`TextureContent`, `SkyboxBackContent`) | The content id, as a string (`Texture`, `SkyboxBk`) | The `Content` property, then the content id |
 
-The content pairs come from the migrations in the reflection database, which is every pair it describes; the other two links and every firing order are listed by hand from observed behaviour, because the database does not describe them.
+The content pairs come from the migrations in the reflection database, which is every pair it describes; the other links and every firing order are listed by hand from observed behaviour, because the database does not describe them.
 
 - `Orientation` is the rotation's angles in degrees applied Z, then X, then Y; `Rotation` is its angles applied Z, then Y, then X. Setting either keeps the position; setting `Position` keeps the rotation. The maths is on the core's `CFrame`.
 - `ClockTime` is the hours after midnight as a 32-bit float; `TimeOfDay` is `HH:MM:SS`. A time is kept to the whole second. A `ClockTime` outside the day is midnight: 25.5, 24 and -1 read back as 0. A `TimeOfDay` past the day wraps round: `30:00:00` reads back as `06:00:00`. Text that is not a time changes nothing; Studio raises `bad lexical cast: source type value could not be interpreted as target`.

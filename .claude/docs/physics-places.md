@@ -31,4 +31,41 @@ A part's name gives what it tests, such as `Ball_e0.3_on_e0.5` or `Block_Ice_on_
 
 A part with no line at a time has not moved. Anchored parts are not recorded.
 
-`recorder.luau` makes a record and `extract.py` writes the files from Studio's log; each says how at its top. The record was made with no character in the place.
+| Line | Meaning |
+|---|---|
+| `A,<id>,<seconds>` | How long Studio agrees with itself about the part: three recordings of the station keep it within a quarter stud, a twentieth of how far it has gone and how far it goes in a fiftieth of a second. 20 if they never part |
+
+Studio does not play a place the same way twice. A part that tumbles, is struck or balances ends somewhere else each time, hundreds of studs away in the worst cases, so what a part does after its `A` time is chance and nothing is held to it.
+
+## Making a record
+
+1. `recorder.luau` records one play and prints it to Studio's output; it says how at its top.
+2. `extract.py <log file>` writes `record/` from Studio's log.
+3. `agree.py <second recording> <third recording>` writes the `A` lines from the same stations recorded again.
+
+The record was made with no character in the place, each station cloned alone into a play session that was already running. A place played from its file starts with a hitch: Studio drops frames while it loads, and the first samples are late.
+
+## The tests
+
+`crates/physics/tests/studio_record.rs` has one test for each station. It plays the place in our physics for the same 20 seconds and holds each part to Studio's, sample by sample, until the part's `A` time. Our part may be half a stud from Studio's, plus 15 hundredths of how far Studio's has gone, plus how far it goes in a twentieth of a second. A part matches if it stays within that throughout; a part Studio agrees about for less than half a second is left out. The test names the share of parts that must match: what we reach now, less a little.
+
+`cargo test -p placewright-physics --test studio_record report -- --ignored --nocapture` prints every station's score. With `STATION=07` it lists each part of the stations whose names start so, and with `PART=<path>` as well it prints where Studio and we have that part.
+
+## Where we differ
+
+| Stations | Share matching | Why |
+|---|---|---|
+| 04, 05, 13, 14, 27, 29 | 98 to 100% | |
+| 07, 08, 15, 16, 20, 26, 28 | 91 to 95% | The misses are sliding blocks that turn as they leave a ramp, and stacks that settle differently |
+| 01, 02, 03, 06, 09, 10, 17, 21 | 76 to 84% | A block that lands flat turns and wanders with us and stays square in Studio. A small cylinder at rest rolls away with us |
+| 11, 12, 18, 19, 25, 31 | 46 to 67% | Rolling: our cylinders gain speed on the flat, and Studio's round parts slow sooner. Blocks launched flat tumble on landing. Dominoes fall at another pace. Collision groups and welds are not built |
+| 23 | 24% | Studio lets a fast small part through a thin wall; ours stops at it or passes on another path |
+| 24 | 16% | An anchored part with a velocity carries nothing with us |
+| 30, 32 | 6 to 17% | Welds and constraints are not built |
+| 22 | 9% | See below |
+
+Studio does these every time, and they do not look like physics:
+
+- **A resting ball that does not move when struck.** In station 22 a ball sliding without friction at 40 studs a second strikes an identical ball at rest. The first time, the ball at rest stays where it is and the moving one comes back off it as off a wall; struck again two seconds later, it moves. Blocks in the same lanes pass their speed on as they should.
+- **Stacks that sink and fall.** In station 15 a tower of 12 plastic cubes saved at rest sinks half a stud in the first tenth of a second, sways, and falls over within about four seconds. Towers of ice fall; towers of metal stand.
+- **Fast parts pass through thin walls.** In station 23, 55 of 90 parts end below the world.
