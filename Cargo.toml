@@ -101,6 +101,10 @@ toml_edit = "0.25.22"
 # dialogs. The wizard alone links them. MIT or Apache-2.0; `rfd` MIT.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
 rfd = "0.18.0"
+# Puts a game's icon into the Windows executables the packager writes, in pure Rust.
+# BSD-2-Clause. Without `images`, so it links no image library: the packager hands it
+# an icon file it makes itself.
+editpe = { version = "0.2.4", default-features = false, features = ["std"] }
 # The wizard's look, used only inside its `style` module. MIT or Apache-2.0.
 modern-egui = "0.3.0"
 # Runs the wizard's screens with no window, and renders each step to a picture.

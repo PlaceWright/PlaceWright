@@ -26,6 +26,10 @@ pub const MOST_PLAYERS: u32 = 700;
 /// file's folder.
 pub const DEFAULT_KEY_FOLDER: &str = "game-key";
 
+/// Where the server output keeps the game's saved data when the project does not
+/// say, from the server's folder.
+pub const DEFAULT_SAVES: &str = "save";
+
 /// What an example project file holds, given in the error for a file with none of
 /// it.
 pub const EXAMPLE: &str = r#"[game]
@@ -50,6 +54,12 @@ pub struct Project {
     pub game_id: u64,
     /// The folder the game key is kept in, from the project file's folder.
     pub key: PathBuf,
+    /// The game's icon, a square PNG, from the project file's folder: on the
+    /// executables built and on the game's window.
+    pub icon: Option<PathBuf>,
+    /// Where the hosted game's server keeps its saved data, from the server's own
+    /// folder; `save` when the project does not say.
+    pub saves: Option<String>,
     /// The places, in the order the file gives them.
     pub places: Vec<PlaceEntry>,
     /// Which outputs to build.
@@ -144,8 +154,8 @@ const GAME_FIELDS: [(&str, bool); 5] = [
     ("name", true),
     ("id", true),
     ("key", true),
-    ("icon", false),
-    ("saves", false),
+    ("icon", true),
+    ("saves", true),
 ];
 const PLACE_FIELDS: [(&str, bool); 4] = [
     ("id", true),
@@ -181,6 +191,20 @@ pub fn read(path: &Path) -> Result<Project, ProjectError> {
         ),
     })?;
     let project = parse(path, &text)?;
+    if let Some(icon) = project.icon_path() {
+        if !icon.is_file() {
+            return Err(ProjectError {
+                file: path.to_owned(),
+                line: icon_line(&text),
+                message: format!(
+                    "the icon `{}` is not there (looked for {}). Give its path from the folder \
+                     the project file is in",
+                    project.icon.as_deref().unwrap_or(Path::new("")).display(),
+                    icon.display()
+                ),
+            });
+        }
+    }
     for (entry, line) in project.places.iter().zip(place_lines(&text)) {
         let file = project.place_path(entry);
         if !file.is_file() {
@@ -197,6 +221,16 @@ pub fn read(path: &Path) -> Result<Project, ProjectError> {
         }
     }
     Ok(project)
+}
+
+/// The line of `game.icon`, for the errors of [`read`].
+fn icon_line(text: &str) -> Option<usize> {
+    let document = toml_edit::Document::parse(text).ok()?;
+    let game = document.as_table().get("game")?.as_table_like()?;
+    let (key, item) = game.get_key_value("icon")?;
+    item.span()
+        .or_else(|| key.span())
+        .map(|span| line_of(text, span.start))
 }
 
 /// The line of each `[[places]]` entry, for the errors of [`read`].
@@ -273,6 +307,28 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
     let key = checker
         .string(game, "game", "key", "a folder, as key = \"game-key\"")?
         .unwrap_or_else(|| DEFAULT_KEY_FOLDER.to_owned());
+    let icon = checker.string(
+        game,
+        "game",
+        "icon",
+        "a square PNG image, as icon = \"icon.png\"",
+    )?;
+    if icon.as_deref().is_some_and(|icon| icon.trim().is_empty()) {
+        return Err(checker.error(
+            checker.value_line(game, "icon"),
+            "game.icon is empty. Give a square PNG image, as icon = \"icon.png\", or remove it",
+        ));
+    }
+    let saves = checker.string(game, "game", "saves", "a folder, as saves = \"save\"")?;
+    if saves
+        .as_deref()
+        .is_some_and(|saves| saves.trim().is_empty())
+    {
+        return Err(checker.error(
+            checker.value_line(game, "saves"),
+            "game.saves is empty. Give a folder, as saves = \"save\", or remove it",
+        ));
+    }
 
     let places = checker.places(root, &mut notes)?;
 
@@ -300,36 +356,18 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
             "the address players join at, as coordinator = \"https://play.example.com:50000\"",
         )?;
         if let Some(address) = &coordinator {
-            if !(address.starts_with("https://") || address.starts_with("http://")) {
-                return Err(checker.error(
-                    checker.value_line(table, "coordinator"),
-                    "outputs.coordinator must be the address players join at, starting \
-                     https://, as coordinator = \"https://play.example.com:50000\"",
-                ));
+            if let Err(message) = check_coordinator(address) {
+                return Err(checker.error(checker.value_line(table, "coordinator"), message));
             }
         }
         sign = checker.words(table, "outputs", "sign")?;
-        if outputs.attach && !outputs.standalone {
-            return Err(checker.error(
-                checker.value_line(table, "attach"),
-                "attach = true attaches the pack to the single-player exe, but standalone \
-                 is false. Set standalone = true, or remove attach",
-            ));
-        }
     }
-    if !(outputs.standalone || outputs.client || outputs.server || outputs.browser) {
-        return Err(checker.error(
-            checker.table_line(root, "outputs"),
-            "[outputs] asks for nothing to be built. Set at least one of standalone, \
-             client, server or browser to true",
-        ));
-    }
-    if outputs.browser && !outputs.server {
-        return Err(checker.error(
-            checker.table_line(root, "outputs"),
-            "the browser client joins a hosted server, so browser = true needs server = true \
-             as well",
-        ));
+    if let Err((field, message)) = check_outputs(&outputs) {
+        let line = match (field, checker.table(root, "outputs", false)?) {
+            (Some(field), Some(table)) => checker.value_line(table, field),
+            _ => checker.table_line(root, "outputs"),
+        };
+        return Err(checker.error(line, message));
     }
 
     Ok(Project {
@@ -337,6 +375,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         name,
         game_id,
         key: PathBuf::from(key),
+        icon: icon.map(PathBuf::from),
+        saves,
         places,
         outputs,
         coordinator,
@@ -345,6 +385,58 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         document,
     })
 }
+
+/// Whether the outputs asked for can be built together: why not, if they cannot,
+/// with the field to blame when there is one.
+pub fn check_outputs(outputs: &Outputs) -> Result<(), (Option<&'static str>, &'static str)> {
+    if outputs.attach && !outputs.standalone {
+        return Err((
+            Some("attach"),
+            "attach = true attaches the pack to the single-player exe, but standalone \
+             is false. Set standalone = true, or remove attach",
+        ));
+    }
+    if !(outputs.standalone || outputs.client || outputs.server || outputs.browser) {
+        return Err((
+            None,
+            "[outputs] asks for nothing to be built. Set at least one of standalone, \
+             client, server or browser to true",
+        ));
+    }
+    if outputs.browser && !outputs.server {
+        return Err((
+            None,
+            "the browser client joins a hosted server, so browser = true needs server = true \
+             as well",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a coordinator address is one players can join at: `https://`, or
+/// `http://` for this machine, with a host. Why not, if it is not.
+pub fn check_coordinator(address: &str) -> Result<(), &'static str> {
+    let rest = address
+        .strip_prefix("https://")
+        .or_else(|| address.strip_prefix("http://"));
+    match rest {
+        Some(rest)
+            if !rest.is_empty()
+                && !rest.starts_with([':', '/'])
+                && !rest.contains(char::is_whitespace) =>
+        {
+            Ok(())
+        }
+        _ => Err(
+            "outputs.coordinator must be the address players join at, starting \
+             https://, as coordinator = \"https://play.example.com:50000\"",
+        ),
+    }
+}
+
+/// Why the client output cannot be built without a coordinator address.
+pub const CLIENT_NEEDS_COORDINATOR: &str = "the client output needs the address players join \
+     at: add to [outputs] coordinator = \"https://<host>:<port>\"";
 
 /// Whether a game's name can name the files built: why not, if it cannot.
 pub fn check_name(name: &str) -> Result<(), &'static str> {
@@ -367,6 +459,8 @@ impl Project {
             name,
             game_id: 0,
             key: PathBuf::from(DEFAULT_KEY_FOLDER),
+            icon: None,
+            saves: None,
             places: Vec::new(),
             outputs: Outputs::default(),
             coordinator: None,
@@ -391,6 +485,22 @@ impl Project {
         self.folder().join(&self.key)
     }
 
+    /// Where the game's icon is, if it has one.
+    pub fn icon_path(&self) -> Option<PathBuf> {
+        self.icon.as_ref().map(|icon| self.folder().join(icon))
+    }
+
+    /// Where the server output keeps the game's saved data, from its own folder.
+    pub fn saves_folder(&self) -> &str {
+        self.saves.as_deref().unwrap_or(DEFAULT_SAVES)
+    }
+
+    /// Where `placewright build` writes the outputs when it is not told:
+    /// `build` beside the project file.
+    pub fn out_folder(&self) -> PathBuf {
+        self.folder().join("build")
+    }
+
     /// The place players start in.
     pub fn start_place(&self) -> &PlaceEntry {
         self.places
@@ -411,6 +521,21 @@ impl Project {
             put(game, "id", self.game_id == 0, (self.game_id as i64).into());
             let key = self.key.to_string_lossy().replace('\\', "/");
             put(game, "key", key == DEFAULT_KEY_FOLDER, key.as_str().into());
+            match &self.icon {
+                Some(icon) => {
+                    let icon = icon.to_string_lossy().replace('\\', "/");
+                    put(game, "icon", false, icon.as_str().into());
+                }
+                None => {
+                    game.remove("icon");
+                }
+            }
+            match &self.saves {
+                Some(saves) => put(game, "saves", false, saves.as_str().into()),
+                None => {
+                    game.remove("saves");
+                }
+            }
         }
         let places = root
             .entry("places")
@@ -452,8 +577,13 @@ impl Project {
                 for (field, on, default) in flags {
                     put(outputs, field, on == default, on.into());
                 }
-                if let Some(address) = &self.coordinator {
-                    put(outputs, "coordinator", false, address.as_str().into());
+                match &self.coordinator {
+                    Some(address) => {
+                        put(outputs, "coordinator", false, address.as_str().into());
+                    }
+                    None => {
+                        outputs.remove("coordinator");
+                    }
                 }
             }
         }

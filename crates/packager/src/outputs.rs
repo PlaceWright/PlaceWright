@@ -1,6 +1,7 @@
 //! The outputs: what a developer hands to players and to hosts, made from a build's
 //! packs and the prebuilt runtimes, which are the same for every game and are never
-//! changed but for a copy renamed or, on request, a pack attached to one.
+//! changed but for a copy renamed, given the game's icon if it has one, or, on
+//! request, a pack attached to one.
 //!
 //! ```text
 //! <out>/<Game>/<Game>.exe        the player, renamed       (single player)
@@ -25,7 +26,8 @@ use placewright_http::{GameKey, PRIVATE_FILE, PUBLIC_FILE};
 use placewright_pack::Pack;
 
 use crate::build::Built;
-use crate::project::Project;
+use crate::icon;
+use crate::project::{Project, CLIENT_NEEDS_COORDINATOR};
 use crate::zip;
 
 /// The runtimes for Windows on x86-64, under the runtimes folder.
@@ -72,6 +74,42 @@ pub struct Runtimes {
 }
 
 impl Runtimes {
+    /// The runtimes folder a release lays out beside a program: `runtimes` in the
+    /// program's folder. The `placewright` command and the wizard look there when
+    /// they are not told.
+    pub fn beside(program: &Path) -> Runtimes {
+        let folder = program.parent().map_or_else(
+            || PathBuf::from("runtimes"),
+            |folder| folder.join("runtimes"),
+        );
+        Runtimes { folder }
+    }
+
+    /// The runtimes beside the program running now; see [`Runtimes::beside`].
+    pub fn beside_this_program() -> Runtimes {
+        match std::env::current_exe() {
+            Ok(program) => Runtimes::beside(&program),
+            Err(_) => Runtimes {
+                folder: PathBuf::from("runtimes"),
+            },
+        }
+    }
+
+    /// Which runtimes the folder holds, each as `<platform>/<program>`, and whether it
+    /// holds the browser client's files.
+    pub fn present(&self) -> (Vec<String>, bool) {
+        let mut found = Vec::new();
+        for platform in [WINDOWS, LINUX] {
+            for program in [PLAYER, SERVER] {
+                if let Some(path) = self.program(platform, program) {
+                    let file = path.file_name().unwrap_or_default().to_string_lossy();
+                    found.push(format!("{platform}/{file}"));
+                }
+            }
+        }
+        (found, self.web().is_some())
+    }
+
     /// A runtime's program for a platform, if it is there.
     fn program(&self, platform: &str, name: &str) -> Option<PathBuf> {
         let file = if platform == WINDOWS {
@@ -156,20 +194,17 @@ pub fn write(
     };
 
     if outputs.client {
-        let coordinator = project.coordinator.as_deref().ok_or_else(|| {
-            format!(
-                "{}: the client output needs the address players join at: add to [outputs] \
-                 coordinator = \"https://<host>:<port>\"",
-                project.path.display()
-            )
-        })?;
+        let coordinator = project
+            .coordinator
+            .as_deref()
+            .ok_or_else(|| format!("{}: {CLIENT_NEEDS_COORDINATOR}", project.path.display()))?;
         match &player {
             None => written.skipped.push(missing("the client", WINDOWS, PLAYER)),
             Some(player) => {
                 let folder = out.join("client");
                 fresh_folder(&folder)?;
                 let exe = folder.join(format!("{name}.exe"));
-                copy(player, &exe)?;
+                write_file(&exe, &player_exe(player, built)?)?;
                 let pack = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
                 placewright_assets::write_bundle(&built.client, &pack)?;
                 let public = key.as_ref().map(|(key, _)| key.public().to_string());
@@ -280,8 +315,7 @@ fn standalone(
     let exe = folder.join(format!("{name}.exe"));
     let build = &built.game.index.build;
     if project.outputs.attach {
-        let mut bytes = std::fs::read(player)
-            .map_err(|error| format!("cannot read `{}`: {error}", player.display()))?;
+        let mut bytes = player_exe(player, built)?;
         bytes.extend_from_slice(&built.game.bundle());
         write_file(&exe, &bytes)?;
         written.made.push((
@@ -296,7 +330,7 @@ fn standalone(
         }
         return Ok(());
     }
-    copy(player, &exe)?;
+    write_file(&exe, &player_exe(player, built)?)?;
     let pack = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
     placewright_assets::write_bundle(&built.game, &pack)?;
     written.made.push((
@@ -309,6 +343,40 @@ fn standalone(
         .made
         .push((zip, "the single-player game's folder, zipped".into()));
     Ok(())
+}
+
+/// The player runtime's bytes as a game's exe holds them: unchanged, or with the
+/// game's icon as its own.
+fn player_exe(player: &Path, built: &Built) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(player)
+        .map_err(|error| format!("cannot read `{}`: {error}", player.display()))?;
+    match &built.icon {
+        None => Ok(bytes),
+        Some(png) => icon::set_exe_icon(&bytes, png)
+            .map_err(|why| format!("cannot give `{}` the game's icon: {why}", player.display())),
+    }
+}
+
+/// What a build made, in the words `placewright build` prints: each reference
+/// nothing stands for, each output made and each skipped, one a line.
+pub fn report(built: &Built, written: &Written) -> Vec<String> {
+    let mut lines = Vec::new();
+    for place in &built.places {
+        for reference in place.unresolved() {
+            lines.push(format!(
+                "unresolved: {} (used by {}): nothing in the pack stands for it",
+                reference.reference,
+                reference.used_by.join(", ")
+            ));
+        }
+    }
+    for (path, what) in &written.made {
+        lines.push(format!("made {}: {what}", path.display()));
+    }
+    for why in &written.skipped {
+        lines.push(format!("skipped {why}"));
+    }
+    lines
 }
 
 /// Runs the developer's signing command on `exe`, in the project's folder: each
@@ -407,7 +475,8 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
     );
     let _ = writeln!(
         text,
-        "save = \"save\"                 # the game's saved data and its players"
+        "save = \"{}\"                 # the game's saved data and its players",
+        project.saves_folder().replace('\\', "/")
     );
     let _ = writeln!(
         text,

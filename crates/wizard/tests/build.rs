@@ -1,0 +1,184 @@
+//! The outputs step and the build, with no window: every combination of outputs the
+//! wizard offers builds, on the build's own thread, with every output made.
+
+mod common;
+
+use std::path::Path;
+use std::time::Instant;
+
+use placewright_wizard::{Standalone, Step, Wizard};
+
+/// The outputs step's choices: the single-player game, the client, the server and
+/// the browser client (offered only with the server).
+type Choice = (Standalone, bool, bool, bool);
+
+fn offered() -> Vec<Choice> {
+    let mut all = Vec::new();
+    for single in [Standalone::Off, Standalone::Beside, Standalone::Attached] {
+        for client in [false, true] {
+            for (server, browser) in [(false, false), (true, false), (true, true)] {
+                all.push((single, client, server, browser));
+            }
+        }
+    }
+    all
+}
+
+fn wizard_for(folder: &Path, runtimes: &Path, choice: Choice) -> Wizard {
+    let (single, client, server, browser) = choice;
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard
+        .add_place(&common::small_place(folder, "Game.rbxlx"))
+        .unwrap();
+    wizard.set_standalone(single);
+    wizard.set_client(client);
+    wizard.set_server(server);
+    wizard.set_browser(browser);
+    wizard.set_coordinator("https://play.example.com:50000");
+    wizard.set_runtimes(runtimes);
+    wizard
+}
+
+#[test]
+fn every_combination_of_outputs_offered_builds() {
+    let root = common::folder("combinations");
+    let runtimes = common::runtimes(&root, false);
+    let started = Instant::now();
+    let mut builds = Vec::new();
+    for (n, choice) in offered().into_iter().enumerate() {
+        let folder = root.join(format!("{n}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut wizard = wizard_for(&folder, &runtimes, choice);
+        let (single, client, server, _) = choice;
+        if single == Standalone::Off && !client && !server {
+            // Nothing to build: the step says so, in the packager's words.
+            let problem = wizard.problem(Step::Outputs).unwrap();
+            assert!(
+                problem.contains("asks for nothing to be built"),
+                "{problem}"
+            );
+            continue;
+        }
+        assert_eq!(wizard.problem(Step::Outputs), None, "{choice:?}");
+        wizard
+            .save_as(&folder.join(placewright_packager::project::FILE_NAME))
+            .unwrap();
+        wizard.start_build().unwrap();
+        builds.push((choice, folder, wizard));
+    }
+    assert_eq!(builds.len(), 17);
+    for (choice, folder, wizard) in &mut builds {
+        common::wait_for_build(wizard);
+        let report = match wizard.build_report() {
+            Some(Ok(report)) => report.clone(),
+            other => panic!("{choice:?}: {other:?}"),
+        };
+        assert_eq!(report.skipped, 0, "{choice:?}: {:?}", report.lines);
+        assert_eq!(report.out, folder.join("build"));
+        let (single, client, server, browser) = *choice;
+        let out = &report.out;
+        let has = |file: &str| out.join(file).is_file();
+        assert_eq!(
+            has("Game/Game.exe"),
+            single != Standalone::Off,
+            "{choice:?}"
+        );
+        assert_eq!(has("Game/Game.pwpack"), single == Standalone::Beside);
+        assert_eq!(has("Game.zip"), single == Standalone::Beside);
+        assert_eq!(has("client/join.toml"), client);
+        assert_eq!(has("Game client.zip"), client);
+        assert_eq!(has("server/server.toml"), server);
+        assert_eq!(has("server/placewright-server"), server);
+        assert_eq!(has("server/web/index.html"), browser);
+        assert!(wizard
+            .build_log()
+            .iter()
+            .any(|line| line.starts_with("[1/")));
+    }
+    println!("17 builds in {:.1} s", started.elapsed().as_secs_f64());
+}
+
+#[test]
+fn a_choice_the_packager_cannot_build_is_not_offered() {
+    let folder = common::folder("not-offered");
+    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, true, false, false));
+    // The browser client is only with the server, and goes with it.
+    wizard.set_browser(true);
+    assert!(!wizard.project().outputs.browser);
+    wizard.set_server(true);
+    wizard.set_browser(true);
+    wizard.set_server(false);
+    assert!(!wizard.project().outputs.browser);
+    // The client needs where players join, and the address must be one.
+    wizard.set_coordinator("");
+    assert!(wizard
+        .problem(Step::Outputs)
+        .unwrap()
+        .contains("client output needs the address players join at"));
+    wizard.set_coordinator("play.example.com");
+    assert!(wizard
+        .problem(Step::Outputs)
+        .unwrap()
+        .contains("must be the address players join at"));
+    assert!(!wizard.can_reach(Step::Game));
+    wizard.set_coordinator("http://127.0.0.1:50000");
+    assert_eq!(wizard.problem(Step::Outputs), None);
+}
+
+#[test]
+fn a_build_needs_the_project_saved_and_says_why_it_fails() {
+    let folder = common::folder("build-refused");
+    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, false, false, false));
+    assert!(wizard
+        .start_build()
+        .unwrap_err()
+        .contains("save the project"));
+    wizard
+        .save_as(&folder.join(placewright_packager::project::FILE_NAME))
+        .unwrap();
+    // Runtimes of another build: refused with the packager's words.
+    let other = folder.join("other-runtimes");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("build"), "another-build\n").unwrap();
+    wizard.set_runtimes(&other);
+    wizard.start_build().unwrap();
+    common::wait_for_build(&mut wizard);
+    match wizard.build_report() {
+        Some(Err(why)) => assert!(why.contains("are build another-build"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_icon_and_the_server_saves_are_kept_in_the_project() {
+    let folder = common::folder("icon-saves");
+    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, false, true, false));
+    let bad = folder.join("wide.png");
+    std::fs::write(
+        &bad,
+        placewright_pack::image::encode_png(32, 16, &[0; 32 * 16 * 4]).unwrap(),
+    )
+    .unwrap();
+    let why = wizard.set_icon(Some(&bad)).unwrap_err();
+    assert!(why.contains("is 32 by 16 pixels"), "{why}");
+    assert_eq!(wizard.project().icon, None);
+    let good = folder.join("icon.png");
+    std::fs::write(
+        &good,
+        placewright_pack::image::encode_png(64, 64, &[90; 64 * 64 * 4]).unwrap(),
+    )
+    .unwrap();
+    wizard.set_icon(Some(&good)).unwrap();
+    wizard.set_saves("saved games");
+    let file = folder.join(placewright_packager::project::FILE_NAME);
+    wizard.save_as(&file).unwrap();
+    let back = placewright_packager::project::read(&file).unwrap();
+    assert_eq!(back.icon.as_deref(), Some(Path::new("icon.png")));
+    assert_eq!(back.saves.as_deref(), Some("saved games"));
+    // Opened again, the icon is checked again.
+    std::fs::write(&good, b"no longer a picture").unwrap();
+    let mut again = Wizard::new();
+    again.open(&file).unwrap();
+    assert!(again.problem(Step::Game).unwrap().contains("is not a PNG"));
+}

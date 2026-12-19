@@ -8,9 +8,11 @@
 //! - [`report::inspect`] says what a place holds, and what stands for each asset it
 //!   refers to;
 //! - [`build::build`] bakes the packs, saying each step through a callback;
-//! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes.
+//! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes,
+//!   and [`outputs::report`] says what it made in the command's words.
 
 pub mod build;
+pub mod icon;
 pub mod outputs;
 pub mod project;
 pub mod references;

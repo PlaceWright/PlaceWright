@@ -1,23 +1,30 @@
-//! The wizard's screens, run with no window: a test clicks through the steps, and
-//! each step is drawn to a picture under the build folder, `target/tmp/wizard-steps`,
-//! to be looked over.
+//! The wizard's screens, run with no window: a test clicks through the steps from
+//! picking a place to a finished build, and each step is drawn to a picture under
+//! the build folder, `target/tmp/wizard-steps`, to be looked over. No real dialog
+//! opens and no file manager is started: both are the test's stand-ins.
 
 mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::Harness;
-use placewright_packager::project;
+use placewright_packager::outputs::{self, Runtimes};
+use placewright_packager::{icon, project};
 use placewright_wizard::{screens, style, Dialogs, Notice, Step, Wizard};
 
-/// The test's stand-in for the file dialogs: each gives what it was set to.
+/// The test's stand-in for the file dialogs and the file manager: each dialog gives
+/// what it was set to, and each folder opened is noted.
 #[derive(Default)]
 struct TestDialogs {
     places: Vec<PathBuf>,
     project: Option<PathBuf>,
     save: Option<PathBuf>,
+    icon: Option<PathBuf>,
+    runtimes: Option<PathBuf>,
+    out: Option<PathBuf>,
+    opened: Vec<PathBuf>,
 }
 
 impl Dialogs for TestDialogs {
@@ -29,6 +36,18 @@ impl Dialogs for TestDialogs {
     }
     fn save_project(&mut self) -> Option<PathBuf> {
         self.save.clone()
+    }
+    fn pick_icon(&mut self) -> Option<PathBuf> {
+        self.icon.clone()
+    }
+    fn pick_runtimes(&mut self) -> Option<PathBuf> {
+        self.runtimes.clone()
+    }
+    fn pick_out(&mut self) -> Option<PathBuf> {
+        self.out.clone()
+    }
+    fn open_folder(&mut self, folder: &Path) {
+        self.opened.push(folder.to_owned());
     }
 }
 
@@ -83,8 +102,19 @@ impl eframe::egui::DroppedFile for Dropped {
     }
 }
 
+/// The check box, radio button or text field with a label.
+fn labelled<'h>(
+    harness: &'h Harness<'_, State>,
+    role: eframe::egui::accesskit::Role,
+    label: &'h str,
+) -> egui_kittest::Node<'h> {
+    harness.get_by_role_and_label(role, label)
+}
+
 #[test]
-fn a_developer_clicks_through_the_steps_and_saves() {
+fn a_developer_picks_a_place_answers_the_questions_and_builds() {
+    use eframe::egui::accesskit::Role;
+
     let folder = common::folder("screens");
     let place = match common::baseplate() {
         Some(path) => path,
@@ -92,9 +122,26 @@ fn a_developer_clicks_through_the_steps_and_saves() {
     };
     let arena = common::small_place(&folder, "Arena.rbxlx");
     let saved = folder.join(project::FILE_NAME);
+    // The game's icon, larger than an icon is kept, and the runtimes, with this test
+    // program as the player on Windows so the icon can be put on a real exe.
+    let icon_file = folder.join("icon.png");
+    let rgba: Vec<u8> = (0..512u32 * 512)
+        .flat_map(|i| [(i % 256) as u8, 90, 220, 255])
+        .collect();
+    std::fs::write(
+        &icon_file,
+        placewright_pack::image::encode_png(512, 512, &rgba).unwrap(),
+    )
+    .unwrap();
+    let with_icon = cfg!(windows);
+    let runtimes = common::runtimes(&folder, true);
+    let out = folder.join("outputs");
     let dialogs = TestDialogs {
         places: vec![place.clone()],
         save: Some(saved.clone()),
+        icon: Some(icon_file.clone()),
+        runtimes: Some(runtimes.clone()),
+        out: Some(out.clone()),
         ..TestDialogs::default()
     };
     let mut harness = harness((Wizard::new(), dialogs), eframe::egui::Theme::Dark);
@@ -152,31 +199,166 @@ fn a_developer_clicks_through_the_steps_and_saves() {
     assert_eq!(harness.state().0.step(), Step::Outputs);
     picture(&mut harness, "4-outputs");
 
+    // Every output: the single-player game beside its pack, the client, the server
+    // and the browser client, hosted on one machine; many machines is not offered.
+    labelled(&harness, Role::CheckBox, "Client for players, for Windows").click();
+    harness.run();
+    assert!(harness.state().0.problem(Step::Outputs).is_some());
+    assert!(
+        !harness.state().0.can_next(),
+        "the client needs where players join"
+    );
+    labelled(
+        &harness,
+        Role::CheckBox,
+        "Server, for each platform the runtimes hold: Windows and Linux",
+    )
+    .click();
+    harness.run();
+    labelled(
+        &harness,
+        Role::CheckBox,
+        "Browser client, served by the server",
+    )
+    .click();
+    harness.run();
+    assert!(labelled(
+        &harness,
+        Role::RadioButton,
+        "Many machines: not available yet"
+    )
+    .accesskit_node()
+    .is_disabled());
+    let address = labelled(&harness, Role::TextInput, "Where players join");
+    address.focus();
+    address.type_text("https://play.example.com:50000");
+    harness.run();
+    let outputs = harness.state().0.project().outputs;
+    assert!(outputs.standalone && outputs.client && outputs.server && outputs.browser);
+    assert!(!outputs.attach);
+    assert_eq!(harness.state().0.problem(Step::Outputs), None);
+    picture(&mut harness, "4-outputs-chosen");
+
     button(&harness, "Next").click();
     harness.run();
     assert_eq!(harness.state().0.step(), Step::Game);
-    let name = harness.get_by_role(eframe::egui::accesskit::Role::TextInput);
+    let name = labelled(&harness, Role::TextInput, "Name");
     name.focus();
     name.type_text(" Game");
     harness.run();
     let expected_name = format!("{} Game", place.file_stem().unwrap().to_string_lossy());
     assert_eq!(harness.state().0.project().name, expected_name);
+    if with_icon {
+        button(&harness, "Choose icon...").click();
+        harness.run();
+        assert_eq!(
+            harness.state().0.project().icon.as_deref(),
+            Some(icon_file.as_path())
+        );
+    }
+    let saves = labelled(
+        &harness,
+        Role::TextInput,
+        "The hosted server's save folder, from the server's folder",
+    );
+    saves.focus();
+    saves.type_text("saved games");
+    harness.run();
     picture(&mut harness, "5-game");
 
     button(&harness, "Next").click();
     harness.run();
     assert_eq!(harness.state().0.step(), Step::Build);
+    button(&harness, "Change runtimes...").click();
+    harness.run();
+    assert_eq!(harness.state().0.runtimes(), runtimes.as_path());
+    button(&harness, "Change output folder...").click();
+    harness.run();
+    assert_eq!(harness.state().0.out_folder(), out);
     picture(&mut harness, "6-build");
 
-    button(&harness, "Save as...").click();
+    // Build saves the project first, asking where, then builds off the window's
+    // thread, the log filling as it goes.
+    button(&harness, "Build").click();
     harness.run();
     assert_eq!(harness.state().0.saved_path(), Some(saved.as_path()));
+    let started = std::time::Instant::now();
+    while harness.state().0.is_building() {
+        assert!(started.elapsed().as_secs() < 300, "the build did not end");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        harness.run();
+    }
+    harness.run();
+    let report = match harness.state().0.build_report() {
+        Some(Ok(report)) => report.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(report.skipped, 0, "{:?}", report.lines);
+    assert!(harness.state().0.build_log()[0].starts_with("[1/"));
+    for line in &report.lines {
+        harness.get_by_label(line);
+    }
+    picture(&mut harness, "6-build-done");
+    // The report is longer than the window: the button is scrolled to, then clicked.
+    button(&harness, "Open output folder").scroll_to_me();
+    harness.run();
+    picture(&mut harness, "6-build-report");
+    button(&harness, "Open output folder").click();
+    harness.run();
+    assert_eq!(harness.state().1.opened, std::slice::from_ref(&out));
+
+    // The file saved reads back the same.
     let back = project::read(&saved).unwrap();
     assert_eq!(back.name, expected_name);
     assert_eq!(back.places, harness.state().0.project().places);
     assert!(back.places[0].start);
+    assert_eq!(back.outputs, outputs);
+    assert_eq!(back.saves.as_deref(), Some("saved games"));
     assert_eq!(back.to_toml(), std::fs::read_to_string(&saved).unwrap());
-    picture(&mut harness, "6-build-saved");
+
+    // The same outputs the command makes from that file: its three calls, into a
+    // folder of their own.
+    let by_command = folder.join("by-command");
+    let runtimes = Runtimes { folder: runtimes };
+    runtimes.check(placewright_wizard::build::BUILD_ID).unwrap();
+    let built =
+        placewright_packager::build(&back, placewright_wizard::build::BUILD_ID, &mut |_| {})
+            .unwrap();
+    let written = outputs::write(&back, &built, &runtimes, &by_command).unwrap();
+    assert!(written.skipped.is_empty());
+    let (ours, theirs) = (common::files(&out), common::files(&by_command));
+    assert_eq!(
+        ours.keys().collect::<Vec<_>>(),
+        theirs.keys().collect::<Vec<_>>()
+    );
+    for (file, bytes) in &ours {
+        assert!(theirs[file] == *bytes, "{file} differs from the command's");
+    }
+    assert_eq!(report.build, built.game.index.build);
+    let name = &expected_name;
+    for file in [
+        format!("{name}/{name}.exe"),
+        format!("{name}/{name}.pwpack"),
+        format!("{name}.zip"),
+        format!("client/{name}.exe"),
+        "client/join.toml".to_owned(),
+        "server/server.toml".to_owned(),
+        "server/web/index.html".to_owned(),
+    ] {
+        assert!(ours.contains_key(&file), "{file} is missing");
+    }
+    // The exe is named for the game and carries its icon, made 256 pixels.
+    if with_icon {
+        let exe = &ours[&format!("{name}/{name}.exe")];
+        let carried = icon::exe_icon(exe).unwrap().expect("the exe has an icon");
+        assert_eq!(Some(&carried), built.icon.as_ref());
+        assert_eq!(
+            placewright_pack::image::decode_png(&carried).unwrap().width,
+            256
+        );
+    }
+    let config = String::from_utf8(ours["server/server.toml"].clone()).unwrap();
+    assert!(config.contains("save = \"saved games\""), "{config}");
 }
 
 #[test]

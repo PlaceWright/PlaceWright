@@ -17,6 +17,7 @@ toml_edit.workspace = true
 placewright-http.workspace = true
 miniz_oxide.workspace = true
 crc32fast.workspace = true
+editpe.workspace = true
 
 [dev-dependencies]
 placewright-replication.workspace = true
