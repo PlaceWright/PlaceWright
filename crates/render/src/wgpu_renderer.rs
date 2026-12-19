@@ -46,6 +46,174 @@ struct Targets {
     depth: wgpu::TextureView,
 }
 
+/// The two pipelines that draw blocks.
+struct BlockPipelines {
+    /// Draws what hides the things behind it.
+    solid: wgpu::RenderPipeline,
+    /// Draws over what is there and hides nothing.
+    overlay: wgpu::RenderPipeline,
+}
+
+/// What the block pipelines are made from.
+struct BlockMaker {
+    layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    format: wgpu::TextureFormat,
+    /// Whether the shader draws the materials' patterns.
+    patterned: bool,
+    /// In a browser, whether the shader has been compiled away from the page; see
+    /// [`crate::warm`]. `None` makes the pipelines at once.
+    #[cfg(target_arch = "wasm32")]
+    warmed: Option<Rc<std::cell::Cell<bool>>>,
+}
+
+impl BlockMaker {
+    /// Whether making the pipelines now costs no wait.
+    fn ready(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(warmed) = &self.warmed {
+            return warmed.get();
+        }
+        true
+    }
+
+    /// Calls `with` with the descriptor of a block pipeline that does or does not
+    /// write depth.
+    fn with_descriptor<R>(
+        &self,
+        writes_depth: bool,
+        with: impl FnOnce(&wgpu::RenderPipelineDescriptor<'_>) -> R,
+    ) -> R {
+        let buffers = block_buffers();
+        let targets = [Some(wgpu::ColorTargetState {
+            format: self.format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        with(&wgpu::RenderPipelineDescriptor {
+            label: Some(match (self.patterned, writes_depth) {
+                (true, true) => "solid",
+                (true, false) => "overlay",
+                (false, true) => "plain solid",
+                (false, false) => "plain overlay",
+            }),
+            layout: Some(&self.layout),
+            vertex: wgpu::VertexState {
+                module: &self.shader,
+                entry_point: Some("vertex"),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(writes_depth),
+                // Depth runs from 1 near to 0 far. Equal passes, so a surface draws
+                // over the face it lies on.
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: SAMPLES,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &self.shader,
+                entry_point: Some("fragment"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    }
+
+    fn make(&self, device: &wgpu::Device) -> BlockPipelines {
+        let make = |writes_depth| {
+            self.with_descriptor(writes_depth, |descriptor| {
+                device.create_render_pipeline(descriptor)
+            })
+        };
+        BlockPipelines {
+            solid: make(true),
+            overlay: make(false),
+        }
+    }
+}
+
+/// A pair of block pipelines, made or, in a browser, waiting for their shader.
+enum Blocks {
+    Waiting(BlockMaker),
+    Made(BlockPipelines),
+}
+
+impl Blocks {
+    /// Starts making the pipelines from `maker`, whose shader is `code` and whose
+    /// layout's bind groups have the entries `groups`: at once, or in a browser once
+    /// the shader has been compiled away from the page.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
+    fn new(
+        device: &wgpu::Device,
+        maker: BlockMaker,
+        code: &str,
+        groups: &[&[wgpu::BindGroupLayoutEntry]],
+    ) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let maker = BlockMaker {
+            warmed: maker.with_descriptor(true, |descriptor| {
+                crate::warm::start(device, code, descriptor, groups)
+            }),
+            ..maker
+        };
+        let mut blocks = Blocks::Waiting(maker);
+        blocks.make(device);
+        blocks
+    }
+
+    /// Makes the pipelines if that costs no wait.
+    fn make(&mut self, device: &wgpu::Device) {
+        if let Blocks::Waiting(maker) = self {
+            if maker.ready() {
+                *self = Blocks::Made(maker.make(device));
+            }
+        }
+    }
+
+    fn made(&self) -> Option<&BlockPipelines> {
+        match self {
+            Blocks::Made(pipelines) => Some(pipelines),
+            Blocks::Waiting(_) => None,
+        }
+    }
+}
+
+/// The block mesh's vertex buffers: the corners, then each instance.
+fn block_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    const CORNER: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
+    const INSTANCE: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
+        2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
+        6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4,
+        10 => Float32x4
+    ];
+    [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: VERTEX_FLOATS as u64 * 4,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &CORNER,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: INSTANCE_FLOATS as u64 * 4,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE,
+        }),
+    ]
+}
+
 /// The `wgpu` renderer, drawing to one window or canvas.
 pub struct WgpuRenderer {
     surface: wgpu::Surface<'static>,
@@ -54,10 +222,14 @@ pub struct WgpuRenderer {
     config: wgpu::SurfaceConfiguration,
     description: String,
     targets: Targets,
-    /// Draws what hides the things behind it.
-    solid: wgpu::RenderPipeline,
-    /// Draws over what is there and hides nothing.
-    overlay: wgpu::RenderPipeline,
+    /// The pipelines that draw blocks of a material with no pattern, whose shader
+    /// leaves the patterns out and so compiles fast.
+    plain: Blocks,
+    /// The pipelines that draw every material, patterns and all.
+    patterned: Blocks,
+    /// Whether the last frame drew every block with the pipelines it is meant to be
+    /// drawn with.
+    whole: bool,
     /// Draws the sky behind everything.
     sky: wgpu::RenderPipeline,
     /// Draws the depth of blocks into a shadow map.
@@ -135,32 +307,33 @@ impl WgpuRenderer {
             has_dynamic_offset: false,
             min_binding_size: None,
         };
+        let globals_entries = [
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: uniform,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                count: None,
+            },
+        ];
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: uniform,
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                    count: None,
-                },
-            ],
+            entries: &globals_entries,
         });
 
         // The shadow maps: one texture, a layer for each.
@@ -263,9 +436,10 @@ impl WgpuRenderer {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         };
+        let image_entries = [image_entry(0), sampler_entry(1)];
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("image"),
-            entries: &[image_entry(0), sampler_entry(1)],
+            entries: &image_entries,
         });
         // The six sky images, the sun and the moon, then their sampler.
         let mut sky_entries: Vec<_> = (0..SKY_IMAGES as u32).map(image_entry).collect();
@@ -307,26 +481,10 @@ impl WgpuRenderer {
                 source: wgpu::ShaderSource::Wgsl(source.into()),
             })
         };
-        let block_shader = module("block", block_source());
         let sky_shader = module("sky", sky_source());
         let shadow_shader = module("shadow", SHADOW_SOURCE.to_owned());
 
-        let block_buffers = [
-            Some(wgpu::VertexBufferLayout {
-                array_stride: VERTEX_FLOATS as u64 * 4,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3],
-            }),
-            Some(wgpu::VertexBufferLayout {
-                array_stride: INSTANCE_FLOATS as u64 * 4,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &wgpu::vertex_attr_array![
-                    2 => Float32x4, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4,
-                    6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4,
-                    10 => Float32x4
-                ],
-            }),
-        ];
+        let block_buffers = block_buffers();
         let multisample = wgpu::MultisampleState {
             count: SAMPLES,
             ..Default::default()
@@ -345,42 +503,28 @@ impl WgpuRenderer {
             ],
             immediate_size: 0,
         });
-        let pipeline = |label: &str, writes_depth: bool| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &block_shader,
-                    entry_point: Some("vertex"),
-                    compilation_options: Default::default(),
-                    buffers: &block_buffers,
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(writes_depth),
-                    // Depth runs from 1 near to 0 far. Equal passes, so a surface
-                    // draws over the face it lies on.
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample,
-                fragment: Some(wgpu::FragmentState {
-                    module: &block_shader,
-                    entry_point: Some("fragment"),
-                    compilation_options: Default::default(),
-                    targets: &color_targets,
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+        // The plain shader first: in a browser it is compiled first, and most places
+        // need little else.
+        let blocks = |patterned: bool| {
+            let code = block_source(patterned);
+            let maker = BlockMaker {
+                layout: layout.clone(),
+                shader: module(
+                    if patterned { "block" } else { "plain block" },
+                    code.clone(),
+                ),
+                format: config.format,
+                patterned,
+                #[cfg(target_arch = "wasm32")]
+                warmed: None,
+            };
+            // The block layout's bind groups, written out for the browser.
+            let groups: [&[wgpu::BindGroupLayoutEntry]; 3] =
+                [&globals_entries, &image_entries, &sky_entries];
+            Blocks::new(&device, maker, &code, &groups)
         };
-        let solid = pipeline("solid", true);
-        let overlay = pipeline("overlay", false);
+        let plain = blocks(false);
+        let patterned = blocks(true);
 
         let pointer_place = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pointer"),
@@ -528,8 +672,9 @@ impl WgpuRenderer {
             config,
             description,
             targets,
-            solid,
-            overlay,
+            plain,
+            patterned,
+            whole: false,
             sky,
             pointer,
             pointer_place,
@@ -549,6 +694,21 @@ impl WgpuRenderer {
             instances,
             instance_room,
         })
+    }
+
+    /// Whether the last frame drew every block as it looks. In a browser the block
+    /// shaders are first compiled away from the page, the plain one in a fraction of
+    /// a second and the one with the materials' patterns in a few seconds on some
+    /// machines. Until the plain one is ready only the sky is drawn; until the other
+    /// is, a material with a pattern is drawn plain. Elsewhere every frame is whole.
+    pub fn whole(&self) -> bool {
+        self.whole
+    }
+
+    /// Makes the block pipelines whose shaders are ready.
+    fn make_ready(&mut self) {
+        self.plain.make(&self.device);
+        self.patterned.make(&self.device);
     }
 
     /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
@@ -683,11 +843,24 @@ impl WgpuRenderer {
             pass.draw(0..3, 0..1);
             pass.set_vertex_buffer(0, self.mesh.slice(..));
             pass.set_vertex_buffer(1, self.instances.slice(..));
+            // A draw with a pattern in it needs the patterned pipelines; one without
+            // is drawn the same by either. Until neither is made, only the sky is.
+            let (plain, patterned) = (self.plain.made(), self.patterned.made());
+            self.whole = true;
             for draw in draws {
-                pass.set_pipeline(if draw.writes_depth {
-                    &self.solid
+                let (wanted, other) = if draw.patterned {
+                    (patterned, plain)
                 } else {
-                    &self.overlay
+                    (plain, patterned)
+                };
+                self.whole &= wanted.is_some();
+                let Some(blocks) = wanted.or(other) else {
+                    continue;
+                };
+                pass.set_pipeline(if draw.writes_depth {
+                    &blocks.solid
+                } else {
+                    &blocks.overlay
                 });
                 let image = match &draw.image {
                     Some(name) => self.images.get(&**name).unwrap_or(&self.white),
@@ -731,12 +904,13 @@ const SHARED_SOURCE: [&str; 2] = [
     include_str!("sky_images.wgsl"),
 ];
 
-/// The shader that draws blocks, with what it shares put first.
-fn block_source() -> String {
+/// The shader that draws blocks, with what it shares put first; with the materials'
+/// patterns or without them.
+fn block_source(patterned: bool) -> String {
     // How far towards the light a shadow map sees beyond the view, which the shader
     // needs to turn studs into a map's depths.
     let behind = format!(
-        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};",
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst PATTERNED: bool = {patterned};",
         shadow::BEHIND,
         SHADOW_GAP
     );
@@ -939,6 +1113,7 @@ impl Renderer for WgpuRenderer {
                 return Presented::Skipped;
             }
         };
+        self.make_ready();
         let view = target.texture.create_view(&Default::default());
         self.draw(frame, &view);
         self.queue.present(target);
@@ -973,6 +1148,7 @@ impl Renderer for WgpuRenderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
+        self.make_ready();
         self.draw(frame, &texture.create_view(&Default::default()));
 
         // Rows in the buffer are padded to the alignment a copy needs.
@@ -1193,7 +1369,8 @@ mod tests {
 
     #[test]
     fn every_shader_is_valid() {
-        check("block", &block_source());
+        check("block", &block_source(true));
+        check("plain block", &block_source(false));
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
         check("pointer", POINTER_SOURCE);
@@ -1215,7 +1392,8 @@ mod tests {
 
     #[test]
     fn the_globals_are_as_long_as_the_shaders_expect() {
-        let module = check("block", &block_source());
+        let module = check("block", &block_source(true));
+        check("plain block", &block_source(false));
         let (_, globals) = module
             .global_variables
             .iter()

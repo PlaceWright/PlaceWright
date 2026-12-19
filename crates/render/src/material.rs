@@ -53,6 +53,55 @@ const TINT: [[f32; 3]; Material::ALL.len()] = [
     [0.51, 0.539, 0.56],   // Rubber
 ];
 
+/// How many of a material's finest marks there are to a stud, in the order of
+/// [`Material::ALL`]: where a pixel covers more than a few of them the pattern fades
+/// out. 0 for a material with no pattern.
+const FINE: [f32; Material::ALL.len()] = [
+    0.0,  // Plastic
+    0.0,  // SmoothPlastic
+    0.0,  // Neon
+    12.0, // Wood
+    8.0,  // WoodPlanks
+    4.0,  // Marble
+    6.0,  // Basalt
+    5.0,  // Slate
+    5.0,  // CrackedLava
+    10.0, // Concrete
+    6.0,  // Limestone
+    16.0, // Granite
+    8.0,  // Pavement
+    8.0,  // Brick
+    6.0,  // Pebble
+    5.0,  // Cobblestone
+    4.0,  // Rock
+    6.0,  // Sandstone
+    5.0,  // CorrodedMetal
+    6.0,  // DiamondPlate
+    4.0,  // Foil
+    20.0, // Metal
+    16.0, // Grass
+    12.0, // LeafyGrass
+    4.0,  // Sand
+    40.0, // Fabric
+    6.0,  // Snow
+    4.0,  // Mud
+    12.0, // Ground
+    20.0, // Asphalt
+    10.0, // Salt
+    3.0,  // Ice
+    2.0,  // Glacier
+    0.0,  // Glass
+    0.0,  // ForceField
+    18.0, // Cardboard
+    24.0, // Carpet
+    10.0, // CeramicTiles
+    3.0,  // ClayRoofTiles
+    6.0,  // RoofShingles
+    6.0,  // Leather
+    8.0,  // Plaster
+    10.0, // Rubber
+];
+
 const FINISHES: [Finish; 5] = [
     Finish::Smooth,
     Finish::Studs,
@@ -61,8 +110,15 @@ const FINISHES: [Finish; 5] = [
     Finish::Grooves,
 ];
 
-/// The numbers of the materials and the finishes and the materials' tints, as WGSL:
-/// `M_BRICK`, `F_STUDS`, `MATERIAL_TINT`.
+/// Whether the material has a pattern of its own, which only the block shader made
+/// with its patterns draws.
+pub(crate) fn has_pattern(material: Material) -> bool {
+    FINE[material.number() as usize] > 0.0
+}
+
+/// The numbers of the materials and the finishes and the materials' tints and
+/// patterns' fineness, as WGSL: `M_BRICK`, `F_STUDS`, `MATERIAL_TINT`,
+/// `MATERIAL_FINE`.
 pub(crate) fn shader_constants() -> String {
     let mut source = String::new();
     for material in Material::ALL {
@@ -81,6 +137,16 @@ pub(crate) fn shader_constants() -> String {
     );
     for [r, g, b] in TINT {
         let _ = writeln!(source, "    vec3<f32>({r:?}, {g:?}, {b:?}),");
+    }
+    source.push_str(");\n");
+    let _ = writeln!(
+        source,
+        "const MATERIAL_FINE: array<f32, {}> = array<f32, {}>(",
+        FINE.len(),
+        FINE.len()
+    );
+    for fine in FINE {
+        let _ = writeln!(source, "    {fine:?},");
     }
     source.push_str(");\n");
     source
@@ -105,6 +171,25 @@ mod tests {
         assert_eq!(
             source.matches("    vec3<f32>(").count(),
             Material::ALL.len()
+        );
+        assert!(source.contains("const MATERIAL_FINE: array<f32, 43>"));
+    }
+
+    #[test]
+    fn plastic_glass_neon_and_force_field_have_no_pattern() {
+        let plain: Vec<_> = Material::ALL
+            .into_iter()
+            .filter(|material| !has_pattern(*material))
+            .collect();
+        assert_eq!(
+            plain,
+            [
+                Material::Plastic,
+                Material::SmoothPlastic,
+                Material::Neon,
+                Material::Glass,
+                Material::ForceField,
+            ]
         );
     }
 

@@ -37,6 +37,8 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 - The picture is drawn with four samples a pixel and resolved to the target.
 - Images get mipmaps, made on the processor, and are sampled repeating with anisotropic filtering.
 - `capture` draws a frame off screen and returns its pixels as an `Image`. It waits on the device, which a browser cannot do; there it returns an error.
+- Blocks are drawn by two shaders made from the same source: one with the materials' patterns and a plain one without them, which compiles in a fraction of the time. A draw with a block of a material that has a pattern in it uses the first; any other uses the plain one, which draws it the same. `has_pattern` in `material.rs` says which materials have one, from the fineness of their patterns that the shader reads too. The pattern is worked out at three points, in a loop, so its code is in the shader once.
+- In a browser each block shader is first compiled away from the page: `warm` asks the page's WebGPU for the same pipeline with `createRenderPipelineAsync`, its layout written out as `wgpu`'s is, and `wgpu` makes its own once that is done, from what the browser kept. Until the plain shader is ready only the sky is drawn; until the patterned one is, a material with a pattern is drawn plain. `WgpuRenderer::whole` says whether the last frame drew every block as it looks. Natively both are made at once and every frame is whole. **Proposed.**
 - The block and sky shaders begin with `diagnostic(off, derivative_uniformity);`, because they take screen-space derivatives inside branches that differ between pixels, which Chrome's WebGPU refuses without it. **Proposed.**
 
 ## Light, shadow and sky
