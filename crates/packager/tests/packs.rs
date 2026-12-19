@@ -125,7 +125,8 @@ fn baseplate() -> Option<PathBuf> {
     let path = std::env::var_os("PLACEWRIGHT_BASEPLATE")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl")
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
         });
     if path.is_file() {
         Some(path)

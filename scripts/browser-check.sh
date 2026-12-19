@@ -6,8 +6,8 @@
 # browser player walking, jumping and turning its camera by DevTools input events.
 # Opt-in, since they need Chrome and, for the client, the WASI SDK
 # (scripts/wasm-env.sh); PLACEWRIGHT_CHROME names Chrome if it is not in a usual place.
-# The game server runs the saved Baseplate when it is at places/01-baseplate, or where
-# BASEPLATE names it, and a small place of its own otherwise; the mixed session needs
+# The game server runs the Baseplate fixture in fixtures/places/01-baseplate, or the
+# file BASEPLATE names, and a small place of its own otherwise; the mixed session needs
 # the Baseplate and is skipped without it. It also needs Node 22 or later. The client's
 # screenshot is <target>/tmp/browser/client/browser-client.png, and the mixed session's
 # <target>/tmp/browser/mixed/page/mixed-session.png.
@@ -32,7 +32,7 @@ PLACEWRIGHT_WEB="$(native "$target/web")"
 PLACEWRIGHT_PACK="$(native "$target/browser-check/pack")"
 PLACEWRIGHT_PLAYER="$(native "$target/debug/placewright-player")"
 export PLACEWRIGHT_WEB PLACEWRIGHT_PACK PLACEWRIGHT_PLAYER
-baseplate="${BASEPLATE:-places/01-baseplate/Baseplate.rbxl}"
+baseplate="${BASEPLATE:-fixtures/places/01-baseplate/Baseplate.rbxlx}"
 if [[ -f "$baseplate" ]]; then
     PLACEWRIGHT_BASEPLATE="$(native "$baseplate")"
     export PLACEWRIGHT_BASEPLATE

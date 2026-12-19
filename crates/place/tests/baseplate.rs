@@ -1,8 +1,9 @@
-//! Loads the saved Baseplate in both formats and checks it against
-//! `.claude/docs/baseplate-contents.md`.
+//! Loads the Baseplate and checks it against `.claude/docs/baseplate-contents.md`.
 //!
-//! The place files are kept out of git. Where they are absent each test prints a note
-//! and passes.
+//! Every test but one reads the XML fixture in `fixtures/places/01-baseplate`. The one
+//! reads a binary file and the XML file Studio saved beside it, from `places/`, which
+//! is kept out of git, and checks that the two load as the same tree; where they are
+//! absent it prints a note and passes.
 
 mod common;
 
@@ -15,28 +16,33 @@ use placewright_core::{DataModel, Value};
 use placewright_place::{load, load_with_report, Format, Report, SkipReason};
 use rbx_types::{BrickColor, Variant};
 
-/// The bytes of a Baseplate file, or `None` with a printed note if it is not there.
-fn file(name: &str) -> Option<Vec<u8>> {
+/// The bytes of the fixture.
+fn fixture_bytes() -> Vec<u8> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
+    std::fs::read(&path).unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
+}
+
+/// The fixture, loaded.
+fn fixture() -> (DataModel, Report) {
+    load_with_report(&fixture_bytes(), &classes()).unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// A file Studio saved, from `places/01-baseplate`, or `None` with a printed note if
+/// it is not there.
+fn saved(name: &str) -> Option<(DataModel, Report)> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../places/01-baseplate")
         .join(name);
     match std::fs::read(&path) {
-        Ok(bytes) => Some(bytes),
+        Ok(bytes) => Some(
+            load_with_report(&bytes, &classes()).unwrap_or_else(|error| panic!("{name}: {error}")),
+        ),
         Err(error) => {
             println!("SKIPPED: cannot read {}: {error}", path.display());
             None
         }
     }
-}
-
-fn loaded(name: &str) -> Option<(DataModel, Report)> {
-    let bytes = file(name)?;
-    Some(load_with_report(&bytes, &classes()).unwrap_or_else(|error| panic!("{name}: {error}")))
-}
-
-/// Both files, binary first.
-fn both() -> Option<[(DataModel, Report); 2]> {
-    Some([loaded("Baseplate.rbxl")?, loaded("Baseplate.rbxlx")?])
 }
 
 /// The tree both files must give, in the XML file's order. It is the 85 instances the
@@ -133,19 +139,6 @@ fn expected_lines() -> Vec<String> {
     EXPECTED.lines().map(str::to_owned).collect()
 }
 
-/// `lines`, with each top-level block moved so the blocks are in order of first line.
-fn by_service(lines: &[String]) -> Vec<String> {
-    let mut blocks: Vec<Vec<String>> = Vec::new();
-    for line in lines {
-        match blocks.last_mut() {
-            Some(block) if line.starts_with(' ') => block.push(line.clone()),
-            _ => blocks.push(vec![line.clone()]),
-        }
-    }
-    blocks.sort_by(|a, b| a[0].cmp(&b[0]));
-    blocks.concat()
-}
-
 fn assert_same(what: &str, left: &[String], right: &[String]) {
     let found = differences(left, right);
     assert!(
@@ -158,25 +151,18 @@ fn assert_same(what: &str, left: &[String], right: &[String]) {
 }
 
 #[test]
-fn both_formats_load() {
-    let Some([(binary, binary_report), (xml, xml_report)]) = both() else {
-        return;
-    };
-    assert_eq!(binary_report.format, Format::Binary);
-    assert_eq!(xml_report.format, Format::Xml);
-    for model in [&binary, &xml] {
-        assert_eq!(lines(model, false).len(), 84);
-        assert_eq!(model.children(model.root()).unwrap().len(), 55);
-        assert_eq!(model.descendants(model.root()).unwrap().len(), 84);
-        assert!(!model.has_pending());
-    }
+fn the_fixture_loads() {
+    let (model, report) = fixture();
+    assert_eq!(report.format, Format::Xml);
+    assert_eq!(lines(&model, false).len(), 84);
+    assert_eq!(model.children(model.root()).unwrap().len(), 55);
+    assert_eq!(model.descendants(model.root()).unwrap().len(), 84);
+    assert!(!model.has_pending());
 }
 
 #[test]
 fn what_is_skipped() {
-    let Some([(_, binary), (_, xml)]) = both() else {
-        return;
-    };
+    let (_, xml) = fixture();
     let skipped = |report: &Report| -> Vec<(String, String)> {
         let mut list: Vec<_> = report
             .skipped
@@ -188,37 +174,29 @@ fn what_is_skipped() {
         list
     };
     let toolbar = ("PluginToolbar".to_owned(), "Fireblade's Plugins".to_owned());
-    let selection = ("Instance".to_owned(), "FilteredSelection".to_owned());
-    assert_eq!(skipped(&xml), std::slice::from_ref(&toolbar));
-    // Studio wrote five empty `FilteredSelection` instances to the binary file only.
-    let mut expected = vec![selection; 5];
-    expected.push(toolbar);
-    assert_eq!(skipped(&binary), expected);
+    assert_eq!(skipped(&xml), [toolbar]);
 }
 
 #[test]
 fn the_tree_is_the_documented_one() {
-    let Some([(binary, _), (xml, _)]) = both() else {
-        return;
-    };
+    let (xml, _) = fixture();
     let expected = expected_lines();
     assert_eq!(expected.len(), 84);
     // Children keep file order, so the XML tree is the document's order exactly.
     assert_same("XML tree", &lines(&xml, false), &expected);
-    // The binary file lists one service at a different place among the services, so
-    // there the services are compared in a fixed order. Below a service, order holds.
-    assert_same(
-        "binary tree",
-        &lines_by_service(&binary, false),
-        &by_service(&expected),
-    );
 }
 
+/// A binary file and the XML file saved beside it load as the same tree, whatever
+/// the place holds.
 #[test]
 fn the_two_formats_give_the_same_tree() {
-    let Some([(binary, _), (xml, _)]) = both() else {
+    let (Some((binary, binary_report)), Some((xml, xml_report))) =
+        (saved("Baseplate.rbxl"), saved("Baseplate.rbxlx"))
+    else {
         return;
     };
+    assert_eq!(binary_report.format, Format::Binary);
+    assert_eq!(xml_report.format, Format::Xml);
     // Class, name, structure and every explicitly set property of every instance.
     let (left, right) = (
         lines_by_service(&binary, true),
@@ -252,10 +230,8 @@ fn the_two_formats_give_the_same_tree() {
 
 #[test]
 fn loading_twice_gives_the_same_tree() {
-    for name in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
-        let Some(bytes) = file(name) else {
-            return;
-        };
+    {
+        let (name, bytes) = ("Baseplate.rbxlx", fixture_bytes());
         let classes = classes();
         let first = load(&bytes, &classes).unwrap();
         let second = load(&bytes, &classes).unwrap();
@@ -401,7 +377,8 @@ fn check_documented_values(c: &mut Checker<'_>) {
 
     // Workspace.Baseplate
     let base = "Workspace.Baseplate";
-    c.vector(base, "Size", [2048.0, 16.0, 2048.0]);
+    // The fixture's baseplate is 100 studs wide, where Studio's template is 2048.
+    c.vector(base, "Size", [100.0, 16.0, 100.0]);
     c.is(
         base,
         "CFrame",
@@ -588,11 +565,10 @@ fn check_documented_values(c: &mut Checker<'_>) {
 
 #[test]
 fn documented_values_read_back() {
-    let Some([(binary, _), (xml, _)]) = both() else {
-        return;
-    };
+    let (xml, _) = fixture();
     let mut wrong = Vec::new();
-    for (format, model) in [("binary", &binary), ("XML", &xml)] {
+    {
+        let (format, model) = ("XML", &xml);
         let mut checker = Checker {
             model,
             format,
@@ -613,9 +589,7 @@ fn documented_values_read_back() {
 
 #[test]
 fn bookkeeping_is_dropped() {
-    let Some(models) = both() else {
-        return;
-    };
+    let models = [fixture()];
     for (model, _) in &models {
         for id in model.descendants(model.root()).unwrap() {
             for (name, value) in model.properties(id).unwrap() {
@@ -658,10 +632,8 @@ fn bookkeeping_is_dropped() {
 /// The file stores `CFrame` and `TimeOfDay`; `Position` and `ClockTime` are views of them.
 #[test]
 fn views_read_from_what_the_file_stores() {
-    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
-        let Some((model, _)) = loaded(file) else {
-            continue;
-        };
+    {
+        let (file, (model, _)) = ("Baseplate.rbxlx", fixture());
         let spawn = at(&model, "Workspace.SpawnLocation");
         assert_eq!(
             model.get(spawn, "Position").unwrap(),

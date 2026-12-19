@@ -13,7 +13,7 @@ version under <target>/release/dist) and:
 3. plays the single-player game it made, hidden, with a bare environment, for a few
    frames (--hidden --frames 150 --save).
 
-Needs the Baseplate (BASEPLATE, or places/01-baseplate/Baseplate.rbxl in this
+Needs the Baseplate (BASEPLATE, or fixtures/places/01-baseplate/Baseplate.rbxlx in this
 checkout or the main one) and Windows. Every file it writes is under
 <target>/release-check; the Baseplate is read where it is.
 """
@@ -93,8 +93,8 @@ def version_strings(path):
 
 def baseplate():
     given = os.environ.get("BASEPLATE")
-    for path in [given, ROOT / "places/01-baseplate/Baseplate.rbxl",
-                 ROOT.parent.parent.parent / "places/01-baseplate/Baseplate.rbxl"]:
+    for path in [given, ROOT / "fixtures/places/01-baseplate/Baseplate.rbxlx",
+                 ROOT.parent.parent.parent / "fixtures/places/01-baseplate/Baseplate.rbxlx"]:
         if path and Path(path).is_file():
             return Path(path).resolve()
     fail("no Baseplate: set BASEPLATE to its path")

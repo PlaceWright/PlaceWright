@@ -30,11 +30,11 @@ humanoid.Died:Connect(function()
 	print("died with health", humanoid.Health, "root part", character:FindFirstChild("HumanoidRootPart"))
 end)
 
--- The baseplate is 2048 studs wide: start near its edge.
-character.HumanoidRootPart.CFrame = CFrame.new(1020, 3, 0)
+-- The baseplate is 100 studs wide: start near its edge.
+character.HumanoidRootPart.CFrame = CFrame.new(46, 3, 0)
 humanoid:Move(Vector3.new(1, 0, 0))
 task.wait(0.5)
-print("over the edge", character.HumanoidRootPart.Position.X > 1024, humanoid:GetState().Name)
+print("over the edge", character.HumanoidRootPart.Position.X > 50, humanoid:GetState().Name)
 
 local fresh = player.CharacterAdded:Wait()
 print("respawned after", tenths(os.clock() - died), "new", fresh ~= character, "old parent", character.Parent)

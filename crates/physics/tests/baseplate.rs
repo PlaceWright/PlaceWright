@@ -1,7 +1,7 @@
 //! The slice's check against the saved Baseplate.
 //!
-//! The place files are kept out of git. Where they are absent the test prints a note
-//! and passes.
+//! It reads the fixture in `fixtures/places/01-baseplate`, whose baseplate is 100
+//! studs wide.
 #![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 
 use std::path::PathBuf;
@@ -11,8 +11,8 @@ use placewright_physics::{BodyId, CapsuleDesc, Physics, PhysicsWorld};
 
 #[test]
 fn capsules_land_on_and_fall_past_the_saved_baseplate() {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -36,8 +36,8 @@ fn capsules_land_on_and_fall_past_the_saved_baseplate() {
     let (on_spawn, on_plate, past) = (BodyId::Free(1), BodyId::Free(2), BodyId::Free(3));
     let world = physics.world_mut();
     world.set_capsule(on_spawn, &CapsuleDesc::new([0.0, 20.0, 0.0], 1.0, 5.0));
-    world.set_capsule(on_plate, &CapsuleDesc::new([100.0, 20.0, 100.0], 1.0, 5.0));
-    world.set_capsule(past, &CapsuleDesc::new([1030.0, 20.0, 0.0], 1.0, 5.0));
+    world.set_capsule(on_plate, &CapsuleDesc::new([30.0, 20.0, 30.0], 1.0, 5.0));
+    world.set_capsule(past, &CapsuleDesc::new([56.0, 20.0, 0.0], 1.0, 5.0));
 
     for _ in 0..300 {
         physics.step(&mut model, 1.0 / 60.0);

@@ -154,11 +154,13 @@ fn the_tree_of_a_small_place_with_properties() {
     }
 }
 
-/// The saved Baseplate, which is kept out of git: skipped with a note where absent.
+/// The Baseplate fixture.
 #[test]
 fn the_tree_of_the_baseplate() {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate");
-    for name in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+    let folder =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/01-baseplate");
+    {
+        let name = "Baseplate.rbxlx";
         let path = folder.join(name);
         if !path.exists() {
             println!("SKIPPED: no {}", path.display());
@@ -175,7 +177,7 @@ fn the_tree_of_the_baseplate() {
 
         let with = stdout(&run(&["tree", path, "--properties"]));
         assert_eq!(with, stdout(&run(&["tree", path, "--properties"])));
-        assert!(with.contains("\n    Size = (2048, 16, 2048)\n"));
+        assert!(with.contains("\n    Size = (100, 16, 100)\n"));
         // A view is not listed; the property that holds its value is.
         assert!(with.contains("\n      TextureContent = Content(\"rbxassetid://6372755229\")\n"));
         assert!(!with.contains("\n      Texture = "));
@@ -185,14 +187,13 @@ fn the_tree_of_the_baseplate() {
 }
 
 /// The M3 exit test: load the Baseplate, run a script that reads and changes a
-/// property and waits on the scheduler. Skipped when the place files are absent,
-/// because they are kept out of git.
+/// property and waits on the scheduler.
 #[test]
 fn run_exit_test_on_the_baseplate() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/exit_test.luau");
     let expected = "\
-size 2048, 16, 2048
+size 100, 16, 100
 gravity 196.1999969482422
 anchored before true
 set returned
@@ -204,11 +205,12 @@ spawn at 0, 0.5, 0 clock 14.5
 no host access true true true
 done at step time 30
 ";
-    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
-        let place: PathBuf = root.join("places/01-baseplate").join(file);
+    {
+        let file = "Baseplate.rbxlx";
+        let place: PathBuf = root.join("fixtures/places/01-baseplate").join(file);
         if !place.exists() {
             eprintln!("skipped: {} is not present", place.display());
-            continue;
+            return;
         }
         let output = run(&[
             "run",
@@ -225,7 +227,6 @@ done at step time 30
 
 /// The check of M4 slice 5 on the real place: a character a script puts together lands
 /// on the spawn location, walks off it at walk speed and jumps to jump height.
-/// Skipped when the place files are absent, because they are kept out of git.
 #[test]
 fn a_character_walks_and_jumps_on_the_baseplate() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -244,11 +245,12 @@ state Landed to Running
 jumped 7.2 and stands at 3
 state Running
 ";
-    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
-        let place: PathBuf = root.join("places/01-baseplate").join(file);
+    {
+        let file = "Baseplate.rbxlx";
+        let place: PathBuf = root.join("fixtures/places/01-baseplate").join(file);
         if !place.exists() {
             eprintln!("skipped: {} is not present", place.display());
-            continue;
+            return;
         }
         let output = run(&[
             "run",
@@ -265,8 +267,7 @@ state Running
 
 /// The check of M4 slice 9 on the real place, criterion 4: the player spawns on the
 /// spawn location, walks off the edge, dies below the kill height and is back on the
-/// spawn location after the place's respawn time. Skipped when the place files are
-/// absent, because they are kept out of git.
+/// spawn location after the place's respawn time.
 #[test]
 fn falling_off_the_baseplate_respawns_the_player() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -282,11 +283,12 @@ kill height -500
 standing at 0, 4.2, 0 Running health 100
 characters added 1 is current true
 ";
-    for file in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
-        let place: PathBuf = root.join("places/01-baseplate").join(file);
+    {
+        let file = "Baseplate.rbxlx";
+        let place: PathBuf = root.join("fixtures/places/01-baseplate").join(file);
         if !place.exists() {
             eprintln!("skipped: {} is not present", place.display());
-            continue;
+            return;
         }
         let output = run(&[
             "run",
@@ -398,7 +400,8 @@ fn check_lists_the_baseplate_and_refuses_a_bad_project() {
     let place = std::env::var_os("PLACEWRIGHT_BASEPLATE")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl")
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
         });
     if !place.is_file() {
         println!("SKIPPED: no Baseplate at {}", place.display());
@@ -417,7 +420,7 @@ fn check_lists_the_baseplate_and_refuses_a_bad_project() {
     for line in [
         "the game `Baseplate`, id 0\n",
         "place 1: ",
-        "(binary): 84 instances in 55 services\n",
+        "(XML): 84 instances in 55 services\n",
         "  Workspace: Camera (Camera), Baseplate (Part), Terrain (Terrain), SpawnLocation (SpawnLocation)\n",
         "  Lighting: Sky (Sky), SunRays (SunRaysEffect), Atmosphere (Atmosphere), Bloom (BloomEffect), DepthOfField (DepthOfFieldEffect)\n",
         "scripts: none\n",

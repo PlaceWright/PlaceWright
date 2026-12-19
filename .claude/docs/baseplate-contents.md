@@ -17,7 +17,7 @@ This is the version 1 scope: anything not listed here waits for the place ladder
 
 | | |
 |---|---|
-| Files | `places/01-baseplate/Baseplate.rbxl` and `Baseplate.rbxlx`, kept out of git |
+| Files | `Baseplate.rbxl` and `Baseplate.rbxlx` as Studio saved them. The XML file is in the repo as the fixture `fixtures/places/01-baseplate/Baseplate.rbxlx`, with the baseplate made 100 studs wide so that its edge is a short walk; the binary file is a working copy in `places/01-baseplate/`, which git ignores |
 | Saved from | Studio 0.751.0.7511587, the "Baseplate" template, nothing added |
 | Read with | The XML file directly, checked against the open place in Studio and against both files loaded with `rbx-dom` |
 
@@ -50,7 +50,7 @@ The editor's last view, not a gameplay camera. CameraType is Fixed, CameraSubjec
 
 | Property | Value |
 |---|---|
-| Size | 2048, 16, 2048 |
+| Size | 2048, 16, 2048 in the template; 100, 16, 100 in the fixture |
 | CFrame | Position 0, -8, 0, no rotation. The top face is at Y = 0 |
 | Color | 91, 91, 91 |
 | Material | Plastic (*default*) |

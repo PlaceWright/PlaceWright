@@ -35,9 +35,9 @@ bash scripts/build-web.sh "$@"
 node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome"
 
 # The static scene from a pack: a client pack of the engine's assets and the Baseplate's
-# view, written under the target folder. Skipped without the saved Baseplate, which is
-# not in the repo; BASEPLATE names it if it is not in places/01-baseplate.
-baseplate="${BASEPLATE:-places/01-baseplate/Baseplate.rbxl}"
+# view, written under the target folder. The Baseplate is the fixture in
+# fixtures/places/01-baseplate, or the file BASEPLATE names.
+baseplate="${BASEPLATE:-fixtures/places/01-baseplate/Baseplate.rbxlx}"
 if [[ -f "$baseplate" ]]; then
     cargo build -p placewright-cli
     rm -rf "$target/web-check/pack"

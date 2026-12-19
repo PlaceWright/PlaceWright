@@ -1,7 +1,7 @@
 //! The slice's check against the saved Baseplate.
 //!
-//! The place files are kept out of git. Where they are absent the test prints a note
-//! and passes.
+//! It reads the fixture in `fixtures/places/01-baseplate`, whose baseplate is 100
+//! studs wide.
 #![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 
 mod support;
@@ -17,8 +17,8 @@ use support::World;
 
 #[test]
 fn a_character_with_the_places_settings_walks_and_jumps_on_the_saved_baseplate() {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -37,7 +37,7 @@ fn a_character_with_the_places_settings_walks_and_jumps_on_the_saved_baseplate()
     assert_eq!(settings.max_slope_angle, 89.0);
 
     // Above the baseplate, clear of the spawn location.
-    let at = CFrame::from_position([100.0, 10.0, 100.0]);
+    let at = CFrame::from_position([30.0, 10.0, 30.0]);
     let character = build_character(&mut model, &settings, at).unwrap();
     let world = World::over(model, character);
     world.steps(60);

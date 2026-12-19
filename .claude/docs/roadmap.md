@@ -51,7 +51,7 @@ Slices:
 4. **List what the file does not contain.** From public documentation, what is injected at run time: character, controls, camera, animations, default sky. **Check:** each item names the PlaceWright replacement that will stand in for it.
 5. **Write the requirement doc.** The classes, properties and services the runtime must support, and the asset list for the asset track. **Check:** the owner signs it off as the version 1 scope.
 - **Exit test:** a checked-in doc that lists the contents and the replacements needed. This list becomes the scope for M3, M4 and the asset track.
-- **Note:** the saved file is committed only if the legal position on doing so is clear; otherwise commit the listing alone.
+- **Note:** the place is in the repo as an XML fixture, `fixtures/places/01-baseplate/Baseplate.rbxlx`; the binary file is not committed.
 
 ### M2: Spikes (S)
 

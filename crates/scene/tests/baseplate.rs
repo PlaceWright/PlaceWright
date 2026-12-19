@@ -10,8 +10,8 @@ use placewright_scene::{blocks, camera, lighting, placeholders, sun_direction};
 
 /// The Baseplate, or `None` with a printed note if the file is not there.
 fn baseplate() -> Option<DataModel> {
-    let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
     match std::fs::read(&path) {
         Ok(bytes) => {
             let classes = Rc::new(placewright_classdata::class_db());
@@ -31,7 +31,7 @@ fn the_baseplate_is_two_blocks_each_with_an_image_on_top() {
     assert_eq!(blocks.len(), 2);
 
     let ground = &blocks[0];
-    assert_eq!(ground.size, [2048.0, 16.0, 2048.0]);
+    assert_eq!(ground.size, [100.0, 16.0, 100.0]);
     assert_eq!(ground.transform, Transform::at([0.0, -8.0, 0.0]));
     assert_eq!(
         ground.color,

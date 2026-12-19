@@ -84,8 +84,8 @@ fn a_client_shows_a_place_from_its_view_in_the_pack_without_its_server_scripts()
 
 #[test]
 fn the_baseplate_shows_from_its_view() {
-    let file =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
     let Ok(bytes) = std::fs::read(&file) else {
         eprintln!("skipped: no Baseplate at {}", file.display());
         return;

@@ -30,7 +30,7 @@ project file under <target>/outputs-check:
 The start place has id 5, not 0, so the page's `placewright://places/start/view`
 alias is what finds it.
 
-Needs the Baseplate (BASEPLATE, or places/01-baseplate/Baseplate.rbxl in the main
+Needs the Baseplate (BASEPLATE, or fixtures/places/01-baseplate/Baseplate.rbxlx in the main
 checkout's places folder) and Windows. Every program it starts is stopped before it
 exits; every file it writes is under <target>/outputs-check.
 """
@@ -75,8 +75,8 @@ def fail(text):
 
 def baseplate():
     given = os.environ.get("BASEPLATE")
-    for path in [given, ROOT / "places/01-baseplate/Baseplate.rbxl",
-                 ROOT.parent.parent.parent / "places/01-baseplate/Baseplate.rbxl"]:
+    for path in [given, ROOT / "fixtures/places/01-baseplate/Baseplate.rbxlx",
+                 ROOT.parent.parent.parent / "fixtures/places/01-baseplate/Baseplate.rbxlx"]:
         if path and Path(path).is_file():
             return Path(path).resolve()
     fail("no Baseplate: set BASEPLATE to its path")

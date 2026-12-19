@@ -112,17 +112,19 @@ fn a_small_place_steps_with_no_client() {
     steps_with_no_client(&place, &dir.join("save"), &script);
 }
 
-/// The saved Baseplate, which is kept out of git: skipped with a note where absent.
+/// The Baseplate fixture.
 #[test]
 fn the_baseplate_steps_with_no_client() {
     let dir = folder("baseplate");
     let script = write(&dir, "drop.luau", DROP);
-    let places = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate");
-    for name in ["Baseplate.rbxl", "Baseplate.rbxlx"] {
+    let places =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/01-baseplate");
+    {
+        let name = "Baseplate.rbxlx";
         let place = places.join(name);
         if !place.exists() {
             println!("SKIPPED: no {}", place.display());
-            continue;
+            return;
         }
         steps_with_no_client(place.to_str().unwrap(), &dir.join(name), &script);
     }

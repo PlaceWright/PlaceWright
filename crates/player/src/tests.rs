@@ -436,7 +436,7 @@ fn a_server_in_another_thread_follows_the_client_through_the_transport() {
 /// The saved Baseplate, if this checkout has it: saved places stay out of the repo.
 fn baseplate() -> Option<DataModel> {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../places/01-baseplate/Baseplate.rbxl");
+        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
     let bytes = std::fs::read(path).ok()?;
     let classes = Rc::new(placewright_classdata::class_db());
     Some(placewright_place::load(&bytes, &classes).expect("the Baseplate loads"))

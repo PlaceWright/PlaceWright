@@ -1,6 +1,6 @@
 //! A game the packager built from the Baseplate and a project file plays in the
-//! runtime as the Baseplate's own file does. Skipped where the Baseplate is absent,
-//! as it is kept out of git: `PLACEWRIGHT_BASEPLATE` names it, or `places/`. The
+//! runtime as the Baseplate's own file does. The Baseplate is the fixture
+//! in `fixtures/places/01-baseplate`, or the file `PLACEWRIGHT_BASEPLATE` names. The
 //! game is the packager's single-player output, made with this build's player as its
 //! runtime: the player renamed to the game's name with the pack beside it, and the
 //! pack attached to the player with a certificate table after it, as signing leaves.
@@ -73,7 +73,8 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     let place = std::env::var_os("PLACEWRIGHT_BASEPLATE")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../places/01-baseplate/Baseplate.rbxl")
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
         });
     if !place.is_file() {
         println!("SKIPPED: no Baseplate at {}", place.display());
