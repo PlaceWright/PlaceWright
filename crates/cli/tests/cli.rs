@@ -428,3 +428,44 @@ fn check_lists_the_baseplate_and_refuses_a_bad_project() {
     }
     assert!(!text.contains("not carried"), "{text}");
 }
+
+/// `check` prints the newer project fields: the icon, the version, where players'
+/// and the server's saves go, and how the hosted game is laid out over machines.
+#[test]
+fn check_prints_the_game_and_hosting_fields() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check-hosting");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("Small.rbxlx"),
+        "<roblox version=\"4\"><Item class=\"Workspace\" referent=\"W\">\
+         <Properties><string name=\"Name\">Workspace</string></Properties></Item></roblox>\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("icon.png"), b"not read by check").unwrap();
+    let project = dir.join("placewright.toml");
+    std::fs::write(
+        &project,
+        "[game]\nname = \"Small\"\nicon = \"icon.png\"\nversion = \"1.2.3\"\n\
+         saves = \"data\"\nplayer-saves = \"./saves\"\n\n\
+         [[places]]\nid = 1\nfile = \"Small.rbxlx\"\n\n\
+         [outputs]\nclient = true\nserver = true\nhosting = \"agents\"\n\
+         coordinator = \"https://play.example.com:50000\"\n\
+         coordinator-for-hosts = \"https://10.0.0.2:50000\"\n",
+    )
+    .unwrap();
+    let output = run(&["check", project.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    for line in [
+        "icon: icon.png\n",
+        "version: 1.2.3\n",
+        "player saves: beside the game's exe, in `saves`\n",
+        "server saves: data in the server's folder\n",
+        "players join at: https://play.example.com:50000\n",
+        "hosting: many machines (`placewright-server coordinator` on one, `agent` on each host \
+         machine), the hosts joining at https://10.0.0.2:50000\n",
+    ] {
+        assert!(text.contains(line), "`{line}` missing from:\n{text}");
+    }
+    assert!(!text.contains("note:"), "{text}");
+}

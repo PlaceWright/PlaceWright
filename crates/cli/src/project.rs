@@ -10,7 +10,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use placewright_packager::outputs::{self, Runtimes};
-use placewright_packager::{project, Project};
+use placewright_packager::project::Saves;
+use placewright_packager::{project, Hosting, Project};
 use placewright_roles::BUILD_ID;
 
 use crate::CliError;
@@ -138,6 +139,48 @@ fn describe(project: &Project) -> String {
         }
     }
     let _ = writeln!(text, "outputs: {}", outputs.join(", "));
+    if o.client || o.server {
+        let joined = project.coordinator.as_deref().unwrap_or("not given");
+        let _ = writeln!(text, "players join at: {joined}");
+        match project.hosting {
+            Hosting::Run => {
+                let _ = writeln!(text, "hosting: one machine (`placewright-server run`)");
+            }
+            Hosting::Agents => {
+                let _ = writeln!(
+                    text,
+                    "hosting: many machines (`placewright-server coordinator` on one, `agent` \
+                     on each host machine), the hosts joining at {}",
+                    project.hosts_join().unwrap_or("not given")
+                );
+            }
+        }
+        let _ = writeln!(
+            text,
+            "server saves: {} in the server's folder",
+            project.saves_folder()
+        );
+    }
+    let _ = writeln!(
+        text,
+        "icon: {}",
+        project
+            .icon
+            .as_ref()
+            .map_or_else(|| "none".to_owned(), |icon| icon.display().to_string())
+    );
+    let _ = writeln!(text, "version: {}", project.version());
+    let player_saves = match &project.player_saves {
+        None => format!(
+            "in the player's application data, in a folder named `{}`",
+            project.name
+        ),
+        Some(Saves::Data(folder)) => {
+            format!("in the player's application data, in `{folder}`")
+        }
+        Some(Saves::Beside(folder)) => format!("beside the game's exe, in `{folder}`"),
+    };
+    let _ = writeln!(text, "player saves: {player_saves}");
     for note in &project.notes {
         let why = if note.later {
             "kept for a later version, not acted on yet"

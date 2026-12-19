@@ -21,6 +21,6 @@ pub mod version;
 mod zip;
 
 pub use build::{build, Built, Progress};
-pub use project::{read, Outputs, PlaceEntry, Project, ProjectError};
+pub use project::{read, Hosting, Outputs, PlaceEntry, Project, ProjectError};
 pub use references::Resolution;
 pub use report::{inspect, PlaceReport, Reference};

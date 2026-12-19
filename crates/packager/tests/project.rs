@@ -366,3 +366,50 @@ fn the_outputs_and_the_address_are_checked_by_the_same_rules_the_file_is() {
         assert!(project::check_coordinator(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn how_the_server_is_hosted_is_read_written_and_checked() {
+    use placewright_packager::Hosting;
+
+    let text = "[game]\nname = \"G\"\n\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n\n[outputs]\n\
+                server = true\nhosting = \"agents\"   # a coordinator and hosts\n\
+                coordinator = \"https://play.example.com:50000\"\n";
+    let mut project = parse(text).unwrap();
+    assert_eq!(project.hosting, Hosting::Agents);
+    assert_eq!(project.coordinator_for_hosts, None);
+    assert_eq!(project.hosts_join(), Some("https://play.example.com:50000"));
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.to_toml(), text);
+    project.coordinator_for_hosts = Some("https://10.0.0.2:50000".into());
+    let changed = project.to_toml();
+    assert!(
+        changed.contains("coordinator-for-hosts = \"https://10.0.0.2:50000\""),
+        "{changed}"
+    );
+    assert_eq!(
+        parse(&changed).unwrap().hosts_join(),
+        Some("https://10.0.0.2:50000")
+    );
+    project.hosting = Hosting::Run;
+    project.coordinator_for_hosts = None;
+    let back = project.to_toml();
+    assert!(
+        back.contains("hosting = \"run\"   # a coordinator and hosts"),
+        "{back}"
+    );
+    assert!(!back.contains("coordinator-for-hosts"), "{back}");
+
+    // A new project says nothing of hosting until it is many machines.
+    let mut new = project::Project::new(PathBuf::from("n/placewright.toml"), "N".into());
+    assert!(!new.to_toml().contains("hosting"));
+    new.hosting = Hosting::Agents;
+    assert!(new.to_toml().contains("hosting = \"agents\""));
+
+    let file = |line: &str| {
+        format!("[game]\nname = \"G\"\n[[places]]\nid = 1\nfile = \"G.rbxl\"\n[outputs]\n{line}\n")
+    };
+    assert!(error(&file("hosting = \"two\""))
+        .contains(":7: outputs.hosting must be \"run\", for `placewright-server run`"));
+    assert!(error(&file("coordinator-for-hosts = \"10.0.0.2\""))
+        .contains(":7: outputs.coordinator-for-hosts must be the address host machines join"));
+}

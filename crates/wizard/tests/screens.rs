@@ -8,10 +8,10 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use placewright_packager::outputs::{self, Runtimes};
-use placewright_packager::{icon, project};
+use placewright_packager::{icon, project, Hosting};
 use placewright_wizard::{screens, style, Dialogs, Notice, Step, Wizard};
 
 /// The test's stand-in for the file dialogs and the file manager: each dialog gives
@@ -200,7 +200,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     picture(&mut harness, "4-outputs");
 
     // Every output: the single-player game beside its pack, the client, the server
-    // and the browser client, hosted on one machine; many machines is not offered.
+    // and the browser client, hosted on one machine after many machines is tried.
     labelled(&harness, Role::CheckBox, "Client for players, for Windows").click();
     harness.run();
     assert!(harness.state().0.problem(Step::Outputs).is_some());
@@ -222,17 +222,41 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     )
     .click();
     harness.run();
-    assert!(labelled(
-        &harness,
-        Role::RadioButton,
-        "Many machines: not available yet"
-    )
-    .accesskit_node()
-    .is_disabled());
     let address = labelled(&harness, Role::TextInput, "Where players join");
     address.focus();
     address.type_text("https://play.example.com:50000");
     harness.run();
+    // Many machines asks where the hosts join the coordinator, if not where players
+    // do; the choice is then put back to one machine, the address for hosts kept.
+    assert!(harness
+        .query_by_label("Where host machines join the coordinator")
+        .is_none());
+    let choice = "Many machines: a coordinator on one, and the game's servers on each host machine";
+    labelled(&harness, Role::RadioButton, choice).scroll_to_me();
+    harness.run();
+    labelled(&harness, Role::RadioButton, choice).click();
+    harness.run();
+    assert_eq!(harness.state().0.project().hosting, Hosting::Agents);
+    let hosts = labelled(
+        &harness,
+        Role::TextInput,
+        "Where host machines join the coordinator",
+    );
+    hosts.focus();
+    hosts.type_text("https://10.0.0.2:50000");
+    harness.run();
+    assert_eq!(
+        harness.state().0.project().coordinator_for_hosts.as_deref(),
+        Some("https://10.0.0.2:50000")
+    );
+    assert_eq!(harness.state().0.problem(Step::Outputs), None);
+    picture(&mut harness, "4-outputs-many-machines");
+    let choice = "One machine: the server program runs the game's coordinator and its servers";
+    labelled(&harness, Role::RadioButton, choice).scroll_to_me();
+    harness.run();
+    labelled(&harness, Role::RadioButton, choice).click();
+    harness.run();
+    assert_eq!(harness.state().0.project().hosting, Hosting::Run);
     let outputs = harness.state().0.project().outputs;
     assert!(outputs.standalone && outputs.client && outputs.server && outputs.browser);
     assert!(!outputs.attach);

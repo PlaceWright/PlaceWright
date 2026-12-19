@@ -18,6 +18,18 @@
 //! <out>/server/web/              the browser client's files and its pack (browser)
 //! <out>/<Game> server.zip        that folder, zipped, as <Game> server/
 //! ```
+//!
+//! A server for many machines is two folders in place of `server/`'s files: what
+//! the coordinator's machine is given and what each host machine is.
+//!
+//! ```text
+//! <out>/server/coordinator/      the executables, server.toml for `coordinator`,
+//!                                the server pack, both halves of the game key, web/
+//! <out>/server/host/             the executables, server.toml for `agent`, the
+//!                                server pack, the game key's public half alone
+//! <out>/<Game> coordinator.zip   the first, zipped, as <Game> coordinator/
+//! <out>/<Game> host.zip          the second, zipped, as <Game> host/
+//! ```
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -27,7 +39,7 @@ use placewright_pack::Pack;
 
 use crate::build::Built;
 use crate::icon;
-use crate::project::{Project, CLIENT_NEEDS_COORDINATOR};
+use crate::project::{Hosting, Project, AGENTS_NEED_COORDINATOR, CLIENT_NEEDS_COORDINATOR};
 use crate::version;
 use crate::zip;
 
@@ -54,6 +66,14 @@ pub const KEY_FOLDER: &str = "game-key";
 /// the client pack in them, where the page looks for it.
 pub const WEB_FOLDER: &str = "web";
 pub const WEB_PACK: &str = "pack";
+/// A server for many machines: the coordinator's folder and the host machines', in
+/// the server's, and the file in each that says how to start it.
+pub const COORDINATOR_FOLDER: &str = "coordinator";
+pub const HOST_FOLDER: &str = "host";
+pub const README: &str = "README.txt";
+/// The agents' secret, as a host machine's config names its copy: beside the
+/// config. The coordinator makes it in its save folder.
+pub const AGENT_SECRET: &str = "agent-secret";
 
 /// The port the coordinator listens on when the project names none.
 pub const DEFAULT_PORT: u16 = 50000;
@@ -241,63 +261,177 @@ pub fn write(
             }
             return Ok(written);
         }
-        let folder = out.join("server");
-        fresh_folder(&folder)?;
         for (platform, program) in &programs {
-            match program {
-                Some(program) => {
-                    let file = program.file_name().unwrap_or_default();
-                    copy(program, &folder.join(file))?;
-                }
-                None => written
+            if program.is_none() {
+                written
                     .skipped
-                    .push(missing("the server", platform, SERVER)),
+                    .push(missing("the server", platform, SERVER));
             }
         }
-        placewright_assets::write_folder(&built.server, &folder.join(SERVER_PACK))?;
-        if let Some((_, from)) = &key {
-            let to = folder.join(KEY_FOLDER);
-            make_folder(&to)?;
-            for file in [PRIVATE_FILE, PUBLIC_FILE] {
-                copy(&from.join(file), &to.join(file))?;
+        let key = key.as_ref().map(|(_, from)| from.as_path());
+        match project.hosting {
+            Hosting::Run => {
+                run_folder(project, built, runtimes, &programs, key, out, &mut written)?
+            }
+            Hosting::Agents => {
+                agents_folders(project, built, runtimes, &programs, key, out, &mut written)?
             }
         }
-        let mut browser = false;
-        if outputs.browser {
-            match runtimes.web() {
-                None => written.skipped.push(format!(
-                    "the browser client: there are no browser client files in `{}`",
-                    runtimes.folder.join(WEB).display()
-                )),
-                Some(web) => {
-                    let to = folder.join(WEB_FOLDER);
-                    copy_folder(&web, &to)?;
-                    placewright_assets::write_folder(&built.client, &to.join(WEB_PACK))?;
-                    written.made.push((
-                        to,
-                        format!(
-                            "the browser client, served by the server, build {}",
-                            built.client.index.build
-                        ),
-                    ));
-                    browser = true;
-                }
-            }
-        }
-        let config = server_config(project, &built.server, browser);
-        write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-        written.made.push((
-            folder.clone(),
-            format!("the server, build {}", built.server.index.build),
-        ));
-        let zip = out.join(format!("{name} server.zip"));
-        zip_folder(&folder, &format!("{name} server"), &zip)?;
-        written.made.push((
-            zip,
-            "the server's folder, zipped, for the host: it holds the game key".into(),
-        ));
     }
     Ok(written)
+}
+
+/// The server runtimes present, each with its platform.
+type Programs<'a> = [(&'a str, Option<PathBuf>)];
+
+/// A server's folder, emptied: each server runtime present, the server pack, and
+/// the game key's halves named.
+fn server_folder(
+    folder: &Path,
+    programs: &Programs,
+    built: &Built,
+    key: Option<&Path>,
+    halves: &[&str],
+) -> Result<(), String> {
+    fresh_folder(folder)?;
+    for (_, program) in programs {
+        if let Some(program) = program {
+            let file = program.file_name().unwrap_or_default();
+            copy(program, &folder.join(file))?;
+        }
+    }
+    placewright_assets::write_folder(&built.server, &folder.join(SERVER_PACK))?;
+    if let Some(from) = key {
+        let to = folder.join(KEY_FOLDER);
+        make_folder(&to)?;
+        for file in halves {
+            copy(&from.join(file), &to.join(file))?;
+        }
+    }
+    Ok(())
+}
+
+/// The browser client's files and the client pack in a server's folder, if the
+/// project asks for them and the runtimes hold them: whether they were written.
+fn browser_files(
+    project: &Project,
+    built: &Built,
+    runtimes: &Runtimes,
+    folder: &Path,
+    written: &mut Written,
+) -> Result<bool, String> {
+    if !project.outputs.browser {
+        return Ok(false);
+    }
+    let Some(web) = runtimes.web() else {
+        written.skipped.push(format!(
+            "the browser client: there are no browser client files in `{}`",
+            runtimes.folder.join(WEB).display()
+        ));
+        return Ok(false);
+    };
+    let to = folder.join(WEB_FOLDER);
+    copy_folder(&web, &to)?;
+    placewright_assets::write_folder(&built.client, &to.join(WEB_PACK))?;
+    written.made.push((
+        to,
+        format!(
+            "the browser client, served by the server, build {}",
+            built.client.index.build
+        ),
+    ));
+    Ok(true)
+}
+
+/// The server for one machine: `placewright-server run` in its folder serves the
+/// game.
+fn run_folder(
+    project: &Project,
+    built: &Built,
+    runtimes: &Runtimes,
+    programs: &Programs,
+    key: Option<&Path>,
+    out: &Path,
+    written: &mut Written,
+) -> Result<(), String> {
+    let name = &project.name;
+    let folder = out.join("server");
+    server_folder(&folder, programs, built, key, &[PRIVATE_FILE, PUBLIC_FILE])?;
+    let browser = browser_files(project, built, runtimes, &folder, written)?;
+    let config = server_config(project, &built.server, browser);
+    write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    written.made.push((
+        folder.clone(),
+        format!("the server, build {}", built.server.index.build),
+    ));
+    let zip = out.join(format!("{name} server.zip"));
+    zip_folder(&folder, &format!("{name} server"), &zip)?;
+    written.made.push((
+        zip,
+        "the server's folder, zipped, for the host: it holds the game key".into(),
+    ));
+    Ok(())
+}
+
+/// The server for many machines: a folder for the coordinator's machine, which runs
+/// `placewright-server coordinator`, and one for each host machine, which runs
+/// `placewright-server agent`, holding the game key's public half alone.
+fn agents_folders(
+    project: &Project,
+    built: &Built,
+    runtimes: &Runtimes,
+    programs: &Programs,
+    key: Option<&Path>,
+    out: &Path,
+    written: &mut Written,
+) -> Result<(), String> {
+    if project.coordinator.is_none() {
+        return Err(format!(
+            "{}: {AGENTS_NEED_COORDINATOR}",
+            project.path.display()
+        ));
+    }
+    let name = &project.name;
+    let build = &built.server.index.build;
+    let root = out.join("server");
+    fresh_folder(&root)?;
+
+    let folder = root.join(COORDINATOR_FOLDER);
+    server_folder(&folder, programs, built, key, &[PRIVATE_FILE, PUBLIC_FILE])?;
+    let browser = browser_files(project, built, runtimes, &folder, written)?;
+    let config = coordinator_config(project, &built.server, browser);
+    write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    write_file(
+        &folder.join(README),
+        coordinator_readme(project, build).as_bytes(),
+    )?;
+    written.made.push((
+        folder.clone(),
+        format!("the coordinator, for its machine, build {build}"),
+    ));
+    let zip = out.join(format!("{name} coordinator.zip"));
+    zip_folder(&folder, &format!("{name} coordinator"), &zip)?;
+    written.made.push((
+        zip,
+        "the coordinator's folder, zipped, for its machine: it holds the game key".into(),
+    ));
+
+    let folder = root.join(HOST_FOLDER);
+    server_folder(&folder, programs, built, key, &[PUBLIC_FILE])?;
+    let config = host_config(project, &built.server);
+    write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    write_file(&folder.join(README), host_readme(project, build).as_bytes())?;
+    written.made.push((
+        folder.clone(),
+        format!("the host, for each machine that runs game servers, build {build}"),
+    ));
+    let zip = out.join(format!("{name} host.zip"));
+    zip_folder(&folder, &format!("{name} host"), &zip)?;
+    written.made.push((
+        zip,
+        "the host's folder, zipped, for each host machine: the game key's public half alone".into(),
+    ));
+    Ok(())
 }
 
 /// The single-player game: the player renamed with the pack beside it and the
@@ -451,20 +585,12 @@ fn parts(address: &str) -> (String, u16, bool) {
 /// the port and host the project's coordinator address gives, every interface for a
 /// host elsewhere and this machine's own for a loopback address.
 pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String {
-    let (host, port, plain) = match &project.coordinator {
-        Some(address) => parts(address),
-        None => (
-            "<host players reach this machine by>".to_owned(),
-            DEFAULT_PORT,
-            false,
-        ),
-    };
-    // A loopback address: the game is served to this machine alone.
-    let here = host == "localhost"
-        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
-            std::net::IpAddr::V4(ip) => ip.octets()[0] == 127,
-            std::net::IpAddr::V6(ip) => ip == std::net::Ipv6Addr::LOCALHOST,
-        });
+    let Joined {
+        host,
+        port,
+        plain,
+        here,
+    } = joined(project);
     let all = if here { "127.0.0.1" } else { "0.0.0.0" };
     let mut text = format!(
         "# The server of {}, build {}. `placewright-server run` in this folder serves it.\n\
@@ -542,6 +668,207 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
         );
     }
     text
+}
+
+/// Where players join, as the server's configs are made from it.
+struct Joined {
+    host: String,
+    port: u16,
+    plain: bool,
+    /// A loopback address: the game is served to this machine alone.
+    here: bool,
+}
+
+fn joined(project: &Project) -> Joined {
+    let (host, port, plain) = match &project.coordinator {
+        Some(address) => parts(address),
+        None => (
+            "<host players reach this machine by>".to_owned(),
+            DEFAULT_PORT,
+            false,
+        ),
+    };
+    let here = is_this_machine(&host);
+    Joined {
+        host,
+        port,
+        plain,
+        here,
+    }
+}
+
+/// Whether a host is this machine's own: `localhost`, `127.x` or `::1`.
+fn is_this_machine(host: &str) -> bool {
+    host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
+            std::net::IpAddr::V4(ip) => ip.octets()[0] == 127,
+            std::net::IpAddr::V6(ip) => ip == std::net::Ipv6Addr::LOCALHOST,
+        })
+}
+
+/// The settings of `placewright-server coordinator` on the coordinator's machine of
+/// a server for many machines: those of `run` without the game servers', which run
+/// on the host machines. It makes the agents' secret in its save folder.
+pub fn coordinator_config(project: &Project, server: &Pack, browser: bool) -> String {
+    let Joined {
+        port, plain, here, ..
+    } = joined(project);
+    let all = if here { "127.0.0.1" } else { "0.0.0.0" };
+    let saves = project.saves_folder().replace('\\', "/");
+    let mut text = format!(
+        "# The coordinator of {}, build {}. `placewright-server coordinator` in this folder\n\
+         # serves it; the game servers run on the host machines. Paths are from this\n\
+         # file's folder. A flag given to `coordinator` replaces its field.\n\n",
+        project.name, server.index.build
+    );
+    let most = project.start_place().max_players;
+    let lines = [
+        format!("pack = \"{SERVER_PACK}\"            # the server pack: the game's build"),
+        format!("game-key = \"{KEY_FOLDER}\"           # the game key's folder: keep it private"),
+        format!("save = \"{saves}\"                 # the players, and the agents' secret"),
+        format!(
+            "# agent-secret: made at the first start as {saves}/{AGENT_SECRET}; copy it to each \
+             host machine by hand"
+        ),
+        format!("listen = \"{all}:{port}\"       # where players and host machines join, TCP"),
+        format!("max-players = {most}              # the most players one game server takes"),
+        "keep-empty-servers = false".to_owned(),
+        "ready-server = false           # keep one game server started before anyone joins"
+            .to_owned(),
+        "# allow-origin = [\"https://play.example.com\"]   # pages elsewhere that may call the API"
+            .to_owned(),
+    ];
+    for line in lines {
+        let _ = writeln!(text, "{line}");
+    }
+    if plain {
+        let _ = writeln!(
+            text,
+            "plain-http = true              # for a proxy on this machine, or for development"
+        );
+    } else {
+        let _ = writeln!(
+            text,
+            "# certificate = \"cert.pem\"      # a public authority's certificate, for browsers"
+        );
+        let _ = writeln!(text, "# private-key = \"key.pem\"");
+    }
+    if browser {
+        let _ = writeln!(
+            text,
+            "web-root = \"{WEB_FOLDER}\"               # the browser client's files"
+        );
+    }
+    text
+}
+
+/// The settings of `placewright-server agent` on each host machine of a server for
+/// many machines: where the coordinator is, the copy of its agents' secret, and the
+/// game servers'. The host players reach each machine by is that machine's own, so
+/// it is left to fill in.
+pub fn host_config(project: &Project, server: &Pack) -> String {
+    let Joined { port, here, .. } = joined(project);
+    let all = if here { "127.0.0.1" } else { "0.0.0.0" };
+    let coordinator = project.hosts_join().unwrap_or_default();
+    let saves = project.saves_folder().replace('\\', "/");
+    let mut text = format!(
+        "# A host machine of {}, build {}. `placewright-server agent` in this folder joins\n\
+         # the coordinator and runs the game servers it asks for. Paths are from this\n\
+         # file's folder. A flag given to `agent` replaces its field.\n\n",
+        project.name, server.index.build
+    );
+    let lines = [
+        format!("pack = \"{SERVER_PACK}\"            # the server pack"),
+        format!(
+            "game-key = \"{KEY_FOLDER}\"           # the game key's public half: the coordinator \
+             must hold the key"
+        ),
+        format!("save = \"{saves}\"                 # the game's saved data on this machine"),
+        format!("coordinator = \"{coordinator}\"   # where this machine joins the coordinator"),
+        format!(
+            "agent-secret = \"{AGENT_SECRET}\"   # a copy of the coordinator's \
+             {saves}/{AGENT_SECRET}, put here by hand"
+        ),
+        format!("server-bind = \"{all}\"        # the address game servers listen on, UDP"),
+        format!(
+            "# server-ports = \"{}-{}\"   # the game servers' UDP ports; the system chooses without",
+            port + 1,
+            port + 20
+        ),
+    ];
+    for line in lines {
+        let _ = writeln!(text, "{line}");
+    }
+    if here {
+        let _ = writeln!(
+            text,
+            "# server-host = \"<host>\"     # the host players reach game servers by"
+        );
+    } else {
+        let _ = writeln!(
+            text,
+            "# server-host = \"<this machine's host>\"   # fill in: the host or address players \
+             reach this machine by"
+        );
+    }
+    let _ = writeln!(
+        text,
+        "# max-servers = 20             # the most game servers this machine runs at once; \
+         by default one for each port"
+    );
+    let _ = writeln!(
+        text,
+        "# data-url = \"postgres://...\"  # a database every host shares, so players' data \
+         follows them; or PLACEWRIGHT_DATA_URL"
+    );
+    text
+}
+
+/// How to start the coordinator's folder of a server for many machines.
+fn coordinator_readme(project: &Project, build: &str) -> String {
+    let Joined { port, .. } = joined(project);
+    let saves = project.saves_folder().replace('\\', "/");
+    format!(
+        "{name}: the coordinator, build {build}\n\
+         \n\
+         Players join this machine, and their game servers run on the host machines.\n\
+         Start it in this folder, with the settings in server.toml:\n\
+         \n\
+         \x20   ./placewright-server coordinator        (on Windows: placewright-server.exe coordinator)\n\
+         \n\
+         The first start makes the agents' secret, {saves}/{AGENT_SECRET}. Copy that file by\n\
+         hand, as you would a password, into each host machine's folder, beside its\n\
+         server.toml. It is never sent over the network. game-key/game-key.pem stays on\n\
+         this machine.\n\
+         \n\
+         This machine lets in TCP to port {port}.\n",
+        name = project.name
+    )
+}
+
+/// How to start a host machine's folder of a server for many machines.
+fn host_readme(project: &Project, build: &str) -> String {
+    let coordinator = project.hosts_join().unwrap_or_default();
+    let saves = project.saves_folder().replace('\\', "/");
+    format!(
+        "{name}: a host machine, build {build}\n\
+         \n\
+         Copy this folder to each machine that runs the game's servers. Before the\n\
+         first start on each:\n\
+         \n\
+         - copy {AGENT_SECRET} from the coordinator's {saves} folder into this folder;\n\
+         - in server.toml, set server-host to the host or address players reach this\n\
+         \x20 machine by, and server-ports to the UDP ports the firewall lets in.\n\
+         \n\
+         Then start it in this folder:\n\
+         \n\
+         \x20   ./placewright-server agent        (on Windows: placewright-server.exe agent)\n\
+         \n\
+         It joins the coordinator at {coordinator} and runs the game servers it is\n\
+         told to. This machine lets in UDP to its server-ports, and needs only to\n\
+         reach the coordinator.\n",
+        name = project.name
+    )
 }
 
 /// Zips `folder` into `zip`, its files under `prefix`. A Linux program keeps its

@@ -41,6 +41,8 @@ The log, on standard error, has a line for each game server started and stopped,
 
 One machine runs the coordinator alone; each host machine runs an agent that joins it and starts the game servers it is told to. Players reach the coordinator as before, and are sent to a server on whichever machine runs it.
 
+The packager makes both sides with `hosting = "agents"` in the project file: copy `server/coordinator` (or `<Game> coordinator.zip`) to the coordinator's machine and run `placewright-server coordinator` in it, then copy `server/host` (or `<Game> host.zip`) to each host machine, put the coordinator's `save/agent-secret` in it beside `server.toml`, set `server-host` there to that machine's own host, and run `placewright-server agent`. Each folder's `README.txt` says the same. By hand:
+
 On the coordinator's machine:
 
 ```sh
@@ -66,6 +68,7 @@ placewright-server agent <server pack> \
 - `--max-servers` is the most game servers it runs at once, by default the number of ports in `--server-ports`. A new server goes to the agent running the fewest that has room; a join when every agent is full is refused with `the game is full for now: try again in a moment`. Before any agent has joined, a join is refused with `no machine can host a server of the game yet: try again later`.
 - An agent not heard from in 10 seconds is dropped with its servers; an agent that cannot reach its coordinator for as long stops its servers and keeps trying to join again. Stopping the coordinator stops every agent's servers.
 - Each host's game servers keep the game's data in their own save folder. For players' data to follow them from one machine to another, give every agent the same `--data-url`, a Postgres database, and the coordinator `--users-url` if more than one coordinator shares the players.
+- An agent whose game servers listen on every interface (`--server-bind 0.0.0.0` or `::`) needs `--server-host`, and refuses to start without it.
 - `server.toml` serves all three commands: each takes the fields that are its flags. An agent's fields are `coordinator`, `agent-secret` and `max-servers`, besides the game servers' `server-bind`, `server-ports`, `server-host`, `data-url` and `save`.
 
 The coordinator's machine lets in TCP to the coordinator's port; each host machine lets in UDP to its `--server-ports` range, and needs only to reach out to the coordinator.
