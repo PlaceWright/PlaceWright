@@ -720,6 +720,7 @@ pub fn coordinator(options: &Options) -> Result<(), String> {
 /// Runs an agent until asked to stop: it joins the coordinator and starts the game
 /// servers it is told to as child processes.
 pub fn agent(options: &Options) -> Result<(), String> {
+    host_named(options)?;
     let place = take_place(options.place.as_deref().unwrap_or_default())?;
     let save = save_of(options)?;
     let address = options.coordinator.as_ref().ok_or_else(|| {
@@ -761,6 +762,21 @@ pub fn agent(options: &Options) -> Result<(), String> {
     Ok(())
 }
 
+/// An agent's game servers bound to every interface must be given the host players
+/// reach the machine by: the bound address in theirs would reach nobody, and each
+/// host machine has a host of its own, which its config is left to be filled in with.
+fn host_named(options: &Options) -> Result<(), String> {
+    if options.server_bind.is_unspecified() && options.server_host.is_none() {
+        return Err(format!(
+            "the game servers listen on every interface (`--server-bind {}`), so `agent` \
+             needs the host or address players reach this machine by: give `--server-host \
+             <host>`, or server-host in server.toml",
+            options.server_bind
+        ));
+    }
+    Ok(())
+}
+
 /// An IP address as it is written before a port.
 fn bracketed(ip: IpAddr) -> String {
     match ip {
@@ -772,6 +788,25 @@ fn bracketed(ip: IpAddr) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_on_every_interface_needs_the_host_players_reach_it_by() {
+        let args = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        let every = parse(Command::Agent, &args("pack --server-bind 0.0.0.0")).unwrap();
+        let why = host_named(&every).unwrap_err();
+        assert!(
+            why.contains("needs the host or address players reach"),
+            "{why}"
+        );
+        let named = parse(
+            Command::Agent,
+            &args("pack --server-bind 0.0.0.0 --server-host play.example.com"),
+        )
+        .unwrap();
+        assert!(host_named(&named).is_ok());
+        let here = parse(Command::Agent, &args("pack")).unwrap();
+        assert!(host_named(&here).is_ok());
+    }
 
     #[test]
     fn a_config_file_gives_the_flags_and_a_flag_given_replaces_its_field() {

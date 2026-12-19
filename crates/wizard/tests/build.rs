@@ -6,18 +6,27 @@ mod common;
 use std::path::Path;
 use std::time::Instant;
 
+use placewright_packager::Hosting;
 use placewright_wizard::{Standalone, Step, Wizard};
 
-/// The outputs step's choices: the single-player game, the client, the server and
-/// the browser client (offered only with the server).
-type Choice = (Standalone, bool, bool, bool);
+/// The outputs step's choices: the single-player game, the client, the server, the
+/// browser client (offered only with the server), and, with the client or the
+/// server, one machine or many.
+type Choice = (Standalone, bool, bool, bool, Hosting);
 
 fn offered() -> Vec<Choice> {
     let mut all = Vec::new();
     for single in [Standalone::Off, Standalone::Beside, Standalone::Attached] {
         for client in [false, true] {
             for (server, browser) in [(false, false), (true, false), (true, true)] {
-                all.push((single, client, server, browser));
+                let hostings: &[Hosting] = if client || server {
+                    &[Hosting::Run, Hosting::Agents]
+                } else {
+                    &[Hosting::Run]
+                };
+                for &hosting in hostings {
+                    all.push((single, client, server, browser, hosting));
+                }
             }
         }
     }
@@ -25,7 +34,7 @@ fn offered() -> Vec<Choice> {
 }
 
 fn wizard_for(folder: &Path, runtimes: &Path, choice: Choice) -> Wizard {
-    let (single, client, server, browser) = choice;
+    let (single, client, server, browser, hosting) = choice;
     let mut wizard = Wizard::new();
     wizard.start_new();
     wizard
@@ -35,6 +44,7 @@ fn wizard_for(folder: &Path, runtimes: &Path, choice: Choice) -> Wizard {
     wizard.set_client(client);
     wizard.set_server(server);
     wizard.set_browser(browser);
+    wizard.set_hosting(hosting);
     wizard.set_coordinator("https://play.example.com:50000");
     wizard.set_runtimes(runtimes);
     wizard
@@ -50,7 +60,7 @@ fn every_combination_of_outputs_offered_builds() {
         let folder = root.join(format!("{n}"));
         std::fs::create_dir_all(&folder).unwrap();
         let mut wizard = wizard_for(&folder, &runtimes, choice);
-        let (single, client, server, _) = choice;
+        let (single, client, server, _, _) = choice;
         if single == Standalone::Off && !client && !server {
             // Nothing to build: the step says so, in the packager's words.
             let problem = wizard.problem(Step::Outputs).unwrap();
@@ -67,7 +77,7 @@ fn every_combination_of_outputs_offered_builds() {
         wizard.start_build().unwrap();
         builds.push((choice, folder, wizard));
     }
-    assert_eq!(builds.len(), 17);
+    assert_eq!(builds.len(), 32);
     for (choice, folder, wizard) in &mut builds {
         common::wait_for_build(wizard);
         let report = match wizard.build_report() {
@@ -76,7 +86,9 @@ fn every_combination_of_outputs_offered_builds() {
         };
         assert_eq!(report.skipped, 0, "{choice:?}: {:?}", report.lines);
         assert_eq!(report.out, folder.join("build"));
-        let (single, client, server, browser) = *choice;
+        let (single, client, server, browser, hosting) = *choice;
+        let one = server && hosting == Hosting::Run;
+        let many = server && hosting == Hosting::Agents;
         let out = &report.out;
         let has = |file: &str| out.join(file).is_file();
         assert_eq!(
@@ -88,21 +100,35 @@ fn every_combination_of_outputs_offered_builds() {
         assert_eq!(has("Game.zip"), single == Standalone::Beside);
         assert_eq!(has("client/join.toml"), client);
         assert_eq!(has("Game client.zip"), client);
-        assert_eq!(has("server/server.toml"), server);
-        assert_eq!(has("server/placewright-server"), server);
-        assert_eq!(has("server/web/index.html"), browser);
+        assert_eq!(has("server/server.toml"), one);
+        assert_eq!(has("server/placewright-server"), one);
+        assert_eq!(has("server/web/index.html"), browser && one);
+        assert_eq!(has("Game server.zip"), one);
+        for folder in ["coordinator", "host"] {
+            assert_eq!(has(&format!("server/{folder}/server.toml")), many);
+            assert_eq!(has(&format!("server/{folder}/placewright-server")), many);
+            assert_eq!(has(&format!("server/{folder}/README.txt")), many);
+            assert_eq!(has(&format!("Game {folder}.zip")), many);
+        }
+        assert_eq!(has("server/coordinator/web/index.html"), browser && many);
+        assert!(!has("server/host/game-key/game-key.pem"));
         assert!(wizard
             .build_log()
             .iter()
             .any(|line| line.starts_with("[1/")));
     }
-    println!("17 builds in {:.1} s", started.elapsed().as_secs_f64());
+    println!("32 builds in {:.1} s", started.elapsed().as_secs_f64());
 }
 
 #[test]
 fn a_choice_the_packager_cannot_build_is_not_offered() {
     let folder = common::folder("not-offered");
-    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, true, false, false));
+    let one = Hosting::Run;
+    let mut wizard = wizard_for(
+        &folder,
+        &folder,
+        (Standalone::Beside, true, false, false, one),
+    );
     // The browser client is only with the server, and goes with it.
     wizard.set_browser(true);
     assert!(!wizard.project().outputs.browser);
@@ -124,12 +150,34 @@ fn a_choice_the_packager_cannot_build_is_not_offered() {
     assert!(!wizard.can_reach(Step::Game));
     wizard.set_coordinator("http://127.0.0.1:50000");
     assert_eq!(wizard.problem(Step::Outputs), None);
+    // A server for many machines needs where players join too, which its hosts join
+    // unless they are given an address of their own, which must be one.
+    wizard.set_client(false);
+    wizard.set_server(true);
+    wizard.set_hosting(Hosting::Agents);
+    wizard.set_coordinator("");
+    assert!(wizard
+        .problem(Step::Outputs)
+        .unwrap()
+        .contains("server for many machines needs the address players join at"));
+    wizard.set_coordinator("https://play.example.com:50000");
+    wizard.set_coordinator_for_hosts("10.0.0.2");
+    assert!(wizard
+        .problem(Step::Outputs)
+        .unwrap()
+        .contains("coordinator-for-hosts must be the address host machines join"));
+    wizard.set_coordinator_for_hosts("https://10.0.0.2:50000");
+    assert_eq!(wizard.problem(Step::Outputs), None);
 }
 
 #[test]
 fn a_build_needs_the_project_saved_and_says_why_it_fails() {
     let folder = common::folder("build-refused");
-    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, false, false, false));
+    let mut wizard = wizard_for(
+        &folder,
+        &folder,
+        (Standalone::Beside, false, false, false, Hosting::Run),
+    );
     assert!(wizard
         .start_build()
         .unwrap_err()
@@ -153,7 +201,11 @@ fn a_build_needs_the_project_saved_and_says_why_it_fails() {
 #[test]
 fn an_icon_and_the_server_saves_are_kept_in_the_project() {
     let folder = common::folder("icon-saves");
-    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, false, true, false));
+    let mut wizard = wizard_for(
+        &folder,
+        &folder,
+        (Standalone::Beside, false, true, false, Hosting::Run),
+    );
     let bad = folder.join("wide.png");
     std::fs::write(
         &bad,
@@ -188,7 +240,11 @@ fn where_players_keep_saves_and_the_version_are_checked_and_kept() {
     use placewright_packager::project::Saves;
 
     let folder = common::folder("player-saves");
-    let mut wizard = wizard_for(&folder, &folder, (Standalone::Beside, false, false, false));
+    let mut wizard = wizard_for(
+        &folder,
+        &folder,
+        (Standalone::Beside, false, false, false, Hosting::Run),
+    );
     assert_eq!(wizard.problem(Step::Game), None);
     // A folder that cannot be one stops the step in the packager's words.
     wizard.set_player_saves(Some(Saves::Beside("a:b".into())));

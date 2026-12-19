@@ -14,7 +14,11 @@ project file under <target>/outputs-check:
    joins it with the client output, which finds where to join and the game key in
    its join file, and has a client of a second build, whose game has one more place,
    refused with the words for another version;
-5. with --web, opens the browser output's page in headless Chrome and checks it draws
+5. builds the server for many machines and runs it here over loopback: the packaged
+   coordinator, and two packaged hosts (`agent`, each its own save folder) given a
+   copy of the agents' secret the coordinator made; that build's client joins and is
+   placed on a host, and a host given a wrong secret is refused;
+6. with --web, opens the browser output's page in headless Chrome and checks it draws
    the start place from its own client pack (scripts/web-check.mjs); then starts the
    server output's own executable again over plain HTTP, has its browser output join
    it, and a browser output of the second build, from another origin, refused with
@@ -36,6 +40,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -54,7 +59,7 @@ WINDOWS_DLLS = {
     "powrprof.dll", "propsys.dll", "secur32.dll", "setupapi.dll", "shell32.dll",
     "shlwapi.dll", "user32.dll", "userenv.dll", "uxtheme.dll", "version.dll",
     "winmm.dll", "ws2_32.dll", "dbghelp.dll", "iphlpapi.dll", "mswsock.dll",
-    "ntoskrnl.exe", "rpcrt4.dll", "sechost.dll", "wtsapi32.dll", "cfgmgr32.dll",
+    "ntoskrnl.exe", "rpcrt4.dll", "sechost.dll", "wtsapi32.dll", "cfgmgr32.dll", "combase.dll",
 }
 
 
@@ -169,7 +174,7 @@ def play(exe, save, env, more=()):
     return done
 
 
-def project_file(folder, place, port, extra_place=None):
+def project_file(folder, place, port, extra_place=None, hosting=None):
     folder.mkdir(parents=True, exist_ok=True)
     text = (
         '[game]\nname = "Packed Baseplate"\n\n'
@@ -181,9 +186,10 @@ def project_file(folder, place, port, extra_place=None):
         "\n[outputs]\nstandalone = true\nclient = true\nserver = true\n"
         f"browser = {'true' if '--web' in sys.argv else 'false'}\n"
         f'coordinator = "https://127.0.0.1:{port}"\n'
-        # Both builds are of one game, so they keep one key.
-        f'\n'
     )
+    if hosting:
+        text += f'hosting = "{hosting}"\n'
+    # Every build is of one game, so they keep one key.
     text = text.replace("[game]\n", f'[game]\nkey = "{(WORK / "game-key").as_posix()}"\n', 1)
     path = folder / "placewright.toml"
     path.write_text(text)
@@ -196,6 +202,126 @@ def build(placewright, project, out, runtimes):
         fail(f"build failed:\n{done.stdout}{done.stderr}")
     print(done.stdout, end="")
     return done.stdout
+
+
+class Started:
+    """A program started with its output read on threads, so neither pipe fills."""
+
+    def __init__(self, name, args, env):
+        self.name = name
+        self.process = subprocess.Popen([str(a) for a in args], stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True, env=env)
+        self.out = []
+        self.err = []
+        self.lock = threading.Lock()
+        for stream, lines in [(self.process.stdout, self.out), (self.process.stderr, self.err)]:
+            threading.Thread(target=self._read, args=(stream, lines), daemon=True).start()
+
+    def _read(self, stream, lines):
+        for line in stream:
+            with self.lock:
+                lines.append(line.rstrip("\n"))
+
+    def log(self):
+        with self.lock:
+            return "\n".join(self.out + self.err)
+
+    def wait_for(self, words, seconds=120):
+        """The first line holding `words`, waiting for it; fails if the program ends
+        or the time runs out first."""
+        end = time.time() + seconds
+        while time.time() < end:
+            with self.lock:
+                for line in self.out + self.err:
+                    if words in line:
+                        return line
+            if self.process.poll() is not None:
+                time.sleep(0.5)
+                with self.lock:
+                    found = [l for l in self.out + self.err if words in l]
+                if found:
+                    return found[0]
+                fail(f"{self.name} ended before `{words}`:\n{self.log()}")
+            time.sleep(0.1)
+        fail(f"{self.name} did not say `{words}` in {seconds} s:\n{self.log()}")
+
+    def stop(self):
+        try:
+            self.process.stdin.write("stop\n")
+            self.process.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+
+
+def many_machines(placewright, place, runtimes, env):
+    """The server for many machines, run here: its coordinator, two hosts and a host
+    with a wrong secret, and its client joining."""
+    port = free_port()
+    many = WORK / "many"
+    build(placewright, project_file(WORK / "project-many", place, port, hosting="agents"),
+          many, runtimes)
+    coordinator_folder = many / "server" / "coordinator"
+    host_folder = many / "server" / "host"
+    if (host_folder / "game-key" / "game-key.pem").exists():
+        fail("the host's folder holds the game key's private half")
+    if (host_folder / "agent-secret").exists() or (coordinator_folder / "agent-secret").exists():
+        fail("the build made an agents' secret; the coordinator makes it")
+    tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
+    listing = run([tar, "-tf", many / "Packed Baseplate host.zip"]).stdout
+    if "game-key.pem" in listing or "game-key.pub" not in listing:
+        fail(f"the host's zip should hold the game key's public half alone:\n{listing}")
+
+    started = []
+    try:
+        coordinator = Started("the coordinator", [
+            coordinator_folder / "placewright-server.exe", "coordinator",
+            "--save", WORK / "save-coordinator"], env)
+        started.append(coordinator)
+        line = coordinator.wait_for("coordinator http")
+        say(f"the many-machines coordinator serves: {line}")
+        secret = WORK / "save-coordinator" / "agent-secret"
+        if not secret.is_file():
+            fail(f"the coordinator made no agents' secret in its save folder:\n{coordinator.log()}")
+        # The developer copies the secret into the host's folder, beside its config.
+        shutil.copyfile(secret, host_folder / "agent-secret")
+        hosts = []
+        for n in (1, 2):
+            host = Started(f"host {n}", [host_folder / "placewright-server.exe", "agent",
+                                         "--save", WORK / f"save-host-{n}"], env)
+            started.append(host)
+            hosts.append(host)
+            say(f"host {n}: {host.wait_for('joined the coordinator as agent')}")
+
+        wrong = WORK / "wrong-secret"
+        wrong.write_text("ab" * 32 + "\n")
+        done = run([host_folder / "placewright-server.exe", "agent", "--agent-secret", wrong,
+                    "--save", WORK / "save-host-wrong"], env=env, timeout=120)
+        refusal = "does not hold this coordinator's agents' secret"
+        if done.returncode == 0 or refusal not in done.stderr:
+            fail(f"a host with a wrong secret was not refused:\n{done.stderr}")
+        say("a host with a wrong secret was refused: "
+            + [l for l in done.stderr.splitlines() if refusal in l][0])
+
+        client = many / "client" / "Packed Baseplate.exe"
+        done = play(client, WORK / "save-client-many", env)
+        if done.returncode != 0:
+            fail(f"the many-machines client did not join:\n{done.stderr}")
+        ticket = coordinator.wait_for("given a ticket to game server", seconds=10)
+        placed = [h.name for h in hosts if any("started game server" in l for l in h.log().splitlines())]
+        if not placed:
+            fail("no host started a game server for the client:\n"
+                 + "\n".join(h.log() for h in hosts))
+        say(f"the client joined the coordinator and was placed on {placed[0]}: {ticket}")
+    finally:
+        for program in reversed(started):
+            program.stop()
+        (host_folder / "agent-secret").unlink(missing_ok=True)
 
 
 def main():
@@ -299,7 +425,10 @@ def main():
     if "given a ticket" not in log:
         fail(f"the server output gave no ticket:\n{log}")
 
-    # 5. The browser output draws its start place from its own pack.
+    # 5. The server for many machines, on this machine over loopback.
+    many_machines(placewright, place, runtimes, env)
+
+    # 6. The browser output draws its start place from its own pack.
     if "--web" in sys.argv:
         chrome = os.environ.get("CHROME", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
         web = first / "server" / "web"

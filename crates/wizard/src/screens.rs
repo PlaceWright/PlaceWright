@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Ui};
 use placewright_packager::outputs::Runtimes;
-use placewright_packager::project::Saves;
+use placewright_packager::project::{Hosting, Saves};
 
 use crate::state::{Notice, Standalone, Step, Wizard};
 use crate::style;
@@ -323,15 +323,21 @@ fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
         style::space_group(ui);
         style::card(ui, |ui| {
             style::card_title(ui, "Hosting");
-            let mut one = true;
+            let mut hosting = wizard.project().hosting;
+            let before = hosting;
             ui.radio_value(
-                &mut one,
-                true,
+                &mut hosting,
+                Hosting::Run,
                 "One machine: the server program runs the game's coordinator and its servers",
             );
-            ui.add_enabled_ui(false, |ui| {
-                ui.radio_value(&mut one, false, "Many machines: not available yet");
-            });
+            ui.radio_value(
+                &mut hosting,
+                Hosting::Agents,
+                "Many machines: a coordinator on one, and the game's servers on each host machine",
+            );
+            if hosting != before {
+                wizard.set_hosting(hosting);
+            }
             style::space_group(ui);
             let label = ui.label("Where players join");
             let mut address = wizard.project().coordinator.clone().unwrap_or_default();
@@ -345,11 +351,45 @@ fn outputs(ui: &mut Ui, wizard: &mut Wizard) {
             if field.changed() {
                 wizard.set_coordinator(&address);
             }
+            let here = if hosting == Hosting::Agents {
+                "the coordinator's machine"
+            } else {
+                "this machine"
+            };
             style::muted(
                 ui,
-                "https:// with the host and port players reach this machine by, or \
-                 http://127.0.0.1:50000 to play on this machine alone.",
+                &format!(
+                    "https:// with the host and port players reach {here} by, or \
+                     http://127.0.0.1:50000 to play on this machine alone."
+                ),
             );
+            if hosting == Hosting::Agents {
+                style::space_group(ui);
+                let label = ui.label("Where host machines join the coordinator");
+                let mut hosts = wizard
+                    .project()
+                    .coordinator_for_hosts
+                    .clone()
+                    .unwrap_or_default();
+                let field = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut hosts)
+                            .hint_text("where players join")
+                            .desired_width(360.0),
+                    )
+                    .labelled_by(label.id);
+                if field.changed() {
+                    wizard.set_coordinator_for_hosts(&hosts);
+                }
+                style::muted(
+                    ui,
+                    "Empty if the host machines join where players do; otherwise the address \
+                     they reach the coordinator by, as https://10.0.0.2:50000 on a network of \
+                     their own. The build makes a folder for the coordinator's machine and one \
+                     for each host machine; the coordinator makes the hosts' secret when it \
+                     first starts, and its README says how to copy it to them.",
+                );
+            }
         });
     }
 }

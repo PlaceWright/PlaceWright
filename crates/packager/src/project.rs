@@ -83,6 +83,12 @@ pub struct Project {
     /// The address players' clients join the hosted game at, `https://host:port`:
     /// written into the client output's join file. The client output needs it.
     pub coordinator: Option<String>,
+    /// Whether the hosted game's server runs on one machine or is spread over
+    /// several: a coordinator and host machines.
+    pub hosting: Hosting,
+    /// The address the host machines join the coordinator at, if not
+    /// [`Project::coordinator`], as on a network of the hosts' own.
+    pub coordinator_for_hosts: Option<String>,
     /// The developer's signing command, run on the exe with the pack attached: each
     /// word, `{file}` standing for the exe, which is added at the end if no word
     /// holds it.
@@ -129,6 +135,28 @@ impl Default for Outputs {
             server: false,
             browser: false,
             attach: false,
+        }
+    }
+}
+
+/// How the hosted game's server is laid out over machines: `outputs.hosting`, named
+/// for the server commands it is run with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hosting {
+    /// `placewright-server run` on one machine: the coordinator and its game servers.
+    #[default]
+    Run,
+    /// `placewright-server coordinator` on one machine, and `agent` on each host
+    /// machine, which runs the game servers.
+    Agents,
+}
+
+impl Hosting {
+    /// The value a project file gives it by.
+    pub fn text(self) -> &'static str {
+        match self {
+            Hosting::Run => "run",
+            Hosting::Agents => "agents",
         }
     }
 }
@@ -181,7 +209,7 @@ const PLACE_FIELDS: [(&str, bool); 4] = [
     ("start", true),
     ("max-players", true),
 ];
-const OUTPUT_FIELDS: [(&str, bool); 7] = [
+const OUTPUT_FIELDS: [(&str, bool); 9] = [
     ("standalone", true),
     ("client", true),
     ("server", true),
@@ -189,6 +217,8 @@ const OUTPUT_FIELDS: [(&str, bool); 7] = [
     ("attach", true),
     ("sign", true),
     ("coordinator", true),
+    ("hosting", true),
+    ("coordinator-for-hosts", true),
 ];
 const TABLES: [(&str, bool); 5] = [
     ("game", true),
@@ -368,6 +398,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
 
     let mut outputs = Outputs::default();
     let mut coordinator = None;
+    let mut hosting = Hosting::default();
+    let mut coordinator_for_hosts = None;
     let mut sign = None;
     if let Some(table) = checker.table(root, "outputs", false)? {
         checker.note_fields(table, "outputs.", &OUTPUT_FIELDS, &mut notes);
@@ -395,6 +427,32 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
             }
         }
         sign = checker.words(table, "outputs", "sign")?;
+        let how = "\"run\", for `placewright-server run` on one machine, or \"agents\", for \
+                   a coordinator with an agent on each host machine, as hosting = \"agents\"";
+        hosting = match checker.string(table, "outputs", "hosting", how)?.as_deref() {
+            None | Some("run") => Hosting::Run,
+            Some("agents") => Hosting::Agents,
+            Some(_) => {
+                return Err(checker.error(
+                    checker.value_line(table, "hosting"),
+                    &format!("outputs.hosting must be {how}"),
+                ))
+            }
+        };
+        coordinator_for_hosts = checker.string(
+            table,
+            "outputs",
+            "coordinator-for-hosts",
+            "the address host machines join the coordinator at, as \
+             coordinator-for-hosts = \"https://10.0.0.2:50000\"",
+        )?;
+        if let Some(address) = &coordinator_for_hosts {
+            if let Err(message) = check_coordinator_for_hosts(address) {
+                return Err(
+                    checker.error(checker.value_line(table, "coordinator-for-hosts"), message)
+                );
+            }
+        }
     }
     if let Err((field, message)) = check_outputs(&outputs) {
         let line = match (field, checker.table(root, "outputs", false)?) {
@@ -416,6 +474,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         places,
         outputs,
         coordinator,
+        hosting,
+        coordinator_for_hosts,
         sign,
         notes,
         document,
@@ -469,6 +529,21 @@ pub fn check_coordinator(address: &str) -> Result<(), &'static str> {
         ),
     }
 }
+
+/// Whether the address host machines join the coordinator at is one: as
+/// [`check_coordinator`]. Why not, if it is not.
+pub fn check_coordinator_for_hosts(address: &str) -> Result<(), &'static str> {
+    check_coordinator(address).map_err(|_| {
+        "outputs.coordinator-for-hosts must be the address host machines join the coordinator \
+         at, starting https://, as coordinator-for-hosts = \"https://10.0.0.2:50000\"; leave it \
+         out when they join where players do"
+    })
+}
+
+/// Why a server for many machines cannot be built without a coordinator address.
+pub const AGENTS_NEED_COORDINATOR: &str = "a server for many machines needs the address \
+     players join at, which its host machines join too: add to [outputs] \
+     coordinator = \"https://<host>:<port>\"";
 
 /// Why the client output cannot be built without a coordinator address.
 pub const CLIENT_NEEDS_COORDINATOR: &str = "the client output needs the address players join \
@@ -566,6 +641,8 @@ impl Project {
             places: Vec::new(),
             outputs: Outputs::default(),
             coordinator: None,
+            hosting: Hosting::Run,
+            coordinator_for_hosts: None,
             sign: None,
             notes: Vec::new(),
             document: DocumentMut::new(),
@@ -606,6 +683,14 @@ impl Project {
     /// `build` beside the project file.
     pub fn out_folder(&self) -> PathBuf {
         self.folder().join("build")
+    }
+
+    /// The address host machines join the coordinator at: the one given for them,
+    /// or where players join.
+    pub fn hosts_join(&self) -> Option<&str> {
+        self.coordinator_for_hosts
+            .as_deref()
+            .or(self.coordinator.as_deref())
     }
 
     /// The place players start in.
@@ -693,7 +778,8 @@ impl Project {
             ("browser", o.browser, d.browser),
             ("attach", o.attach, d.attach),
         ];
-        if root.contains_key("outputs") || o != d {
+        let hosted = self.hosting != Hosting::Run || self.coordinator_for_hosts.is_some();
+        if root.contains_key("outputs") || o != d || hosted {
             let outputs = root.entry("outputs").or_insert_with(toml_edit::table);
             if let Some(outputs) = outputs.as_table_like_mut() {
                 for (field, on, default) in flags {
@@ -705,6 +791,22 @@ impl Project {
                     }
                     None => {
                         outputs.remove("coordinator");
+                    }
+                }
+                let hosting = self.hosting;
+                let default = hosting == Hosting::Run;
+                put(outputs, "hosting", default, hosting.text().into());
+                match &self.coordinator_for_hosts {
+                    Some(address) => {
+                        put(
+                            outputs,
+                            "coordinator-for-hosts",
+                            false,
+                            address.as_str().into(),
+                        );
+                    }
+                    None => {
+                        outputs.remove("coordinator-for-hosts");
                     }
                 }
             }

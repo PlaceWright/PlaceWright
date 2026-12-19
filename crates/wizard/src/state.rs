@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{
-    self, PlaceEntry, Project, Saves, CLIENT_NEEDS_COORDINATOR, FILE_NAME, MOST_PLAYERS,
+    self, Hosting, PlaceEntry, Project, Saves, AGENTS_NEED_COORDINATOR, CLIENT_NEEDS_COORDINATOR,
+    FILE_NAME, MOST_PLAYERS,
 };
 use placewright_packager::{icon, inspect, PlaceReport, Resolution};
 
@@ -410,6 +411,26 @@ impl Wizard {
         }
     }
 
+    /// Whether the hosted game's server runs on one machine or on many: a coordinator
+    /// and host machines.
+    pub fn set_hosting(&mut self, hosting: Hosting) {
+        if self.project.hosting != hosting {
+            self.project.hosting = hosting;
+            self.changed = true;
+        }
+    }
+
+    /// The address host machines join the coordinator at, if not where players
+    /// join; empty for where players join.
+    pub fn set_coordinator_for_hosts(&mut self, address: &str) {
+        let address = address.trim();
+        let address = (!address.is_empty()).then(|| address.to_owned());
+        if self.project.coordinator_for_hosts != address {
+            self.project.coordinator_for_hosts = address;
+            self.changed = true;
+        }
+    }
+
     /// Gives the game an icon, a square PNG, if the packager can use it; `None` takes
     /// the icon away.
     pub fn set_icon(&mut self, path: Option<&Path>) -> Result<(), String> {
@@ -492,11 +513,19 @@ impl Wizard {
                 if let Err((_, why)) = project::check_outputs(outputs) {
                     return Some(capitalise(why));
                 }
-                match &self.project.coordinator {
+                let many = outputs.server && self.project.hosting == Hosting::Agents;
+                let players = match &self.project.coordinator {
                     None if outputs.client => Some(capitalise(CLIENT_NEEDS_COORDINATOR)),
+                    None if many => Some(capitalise(AGENTS_NEED_COORDINATOR)),
                     Some(address) => project::check_coordinator(address).err().map(capitalise),
                     None => None,
-                }
+                };
+                players.or_else(|| {
+                    let hosts = self.project.coordinator_for_hosts.as_deref()?;
+                    project::check_coordinator_for_hosts(hosts)
+                        .err()
+                        .map(capitalise)
+                })
             }
             Step::Game => project::check_name(&self.project.name)
                 .err()

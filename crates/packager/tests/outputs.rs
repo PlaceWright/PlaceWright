@@ -485,3 +485,159 @@ fn where_players_keep_saves_goes_in_the_packs_players_read() {
     let pack = std::fs::read(out.join("Game/Game.pwpack")).unwrap();
     assert!(String::from_utf8_lossy(&pack).contains("\nsaves beside saves\n"));
 }
+
+/// A server for many machines: a folder for the coordinator's machine and one for
+/// each host machine, each with a config for its command and words on how to start
+/// it; the host's holds the game key's public half alone, and no agents' secret.
+#[test]
+fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
+    let dir = folder("agents");
+    let project = project(
+        &dir,
+        "client = true\nserver = true\nbrowser = true\nhosting = \"agents\"\n\
+         coordinator = \"https://play.example.com:50000\"\n\
+         coordinator-for-hosts = \"https://10.0.0.2:50000\"",
+        "4288914085",
+    );
+    let built = bake(&project);
+    let out = dir.join("build");
+    let written = outputs::write(&project, &built, &runtimes(&dir, &ALL, true), &out).unwrap();
+    assert!(written.skipped.is_empty(), "{:?}", written.skipped);
+    for file in [
+        "server/coordinator/placewright-server.exe",
+        "server/coordinator/placewright-server",
+        "server/coordinator/server.toml",
+        "server/coordinator/README.txt",
+        "server/coordinator/server-pack/index",
+        "server/coordinator/game-key/game-key.pem",
+        "server/coordinator/game-key/game-key.pub",
+        "server/coordinator/web/index.html",
+        "server/coordinator/web/pack/index",
+        "server/host/placewright-server.exe",
+        "server/host/placewright-server",
+        "server/host/server.toml",
+        "server/host/README.txt",
+        "server/host/server-pack/index",
+        "server/host/game-key/game-key.pub",
+        "Game coordinator.zip",
+        "Game host.zip",
+        "client/join.toml",
+    ] {
+        assert!(out.join(file).is_file(), "{file} is missing");
+    }
+    // The host never holds the game key's private half, nor the agents' secret,
+    // which the coordinator makes and the developer copies by hand.
+    for file in [
+        "server/host/game-key/game-key.pem",
+        "server/host/agent-secret",
+        "server/coordinator/agent-secret",
+        "server/server.toml",
+        "Game server.zip",
+    ] {
+        assert!(!out.join(file).exists(), "{file} should not be there");
+    }
+    let host_zip = std::fs::read(out.join("Game host.zip")).unwrap();
+    assert!(mode(&host_zip, "Game host/game-key/game-key.pub").is_some());
+    assert!(mode(&host_zip, "Game host/game-key/game-key.pem").is_none());
+    assert_eq!(
+        mode(&host_zip, "Game host/placewright-server"),
+        Some(0o100_755)
+    );
+    let coordinator_zip = std::fs::read(out.join("Game coordinator.zip")).unwrap();
+    assert!(mode(&coordinator_zip, "Game coordinator/game-key/game-key.pem").is_some());
+
+    let build = &built.server.index.build;
+    let coordinator = std::fs::read_to_string(out.join("server/coordinator/server.toml")).unwrap();
+    for line in [
+        "pack = \"server-pack\"",
+        "game-key = \"game-key\"",
+        "save = \"save\"",
+        "listen = \"0.0.0.0:50000\"",
+        "max-players = 50",
+        "web-root = \"web\"",
+    ] {
+        assert!(
+            coordinator.contains(line),
+            "`{line}` is not in:\n{coordinator}"
+        );
+    }
+    // Only fields `coordinator` takes, so it does not leave them out unread.
+    for field in [
+        "server-bind =",
+        "server-host =",
+        "coordinator =",
+        "agent-secret =",
+    ] {
+        assert!(
+            !coordinator.lines().any(|l| l.starts_with(field)),
+            "{field}\n{coordinator}"
+        );
+    }
+    let host = std::fs::read_to_string(out.join("server/host/server.toml")).unwrap();
+    for line in [
+        "pack = \"server-pack\"",
+        "game-key = \"game-key\"",
+        "coordinator = \"https://10.0.0.2:50000\"",
+        "agent-secret = \"agent-secret\"",
+        "server-bind = \"0.0.0.0\"",
+        "# server-host = ",
+    ] {
+        assert!(host.contains(line), "`{line}` is not in:\n{host}");
+    }
+    for field in ["listen =", "max-players =", "web-root ="] {
+        assert!(
+            !host.lines().any(|l| l.starts_with(field)),
+            "{field}\n{host}"
+        );
+    }
+    let readme = std::fs::read_to_string(out.join("server/coordinator/README.txt")).unwrap();
+    assert!(
+        readme.contains("placewright-server coordinator"),
+        "{readme}"
+    );
+    assert!(readme.contains("save/agent-secret"), "{readme}");
+    assert!(readme.contains(build.as_str()), "{readme}");
+    let readme = std::fs::read_to_string(out.join("server/host/README.txt")).unwrap();
+    assert!(readme.contains("placewright-server agent"), "{readme}");
+    assert!(readme.contains("https://10.0.0.2:50000"), "{readme}");
+
+    // The hosts join where players do when not told otherwise; on this machine
+    // alone, every address is this machine's.
+    let project = self::project(
+        &dir,
+        "server = true\nhosting = \"agents\"\ncoordinator = \"https://127.0.0.1:50000\"",
+        "4288914085",
+    );
+    outputs::write(
+        &project,
+        &bake(&project),
+        &runtimes(&dir, &ALL, false),
+        &out,
+    )
+    .unwrap();
+    let host = std::fs::read_to_string(out.join("server/host/server.toml")).unwrap();
+    assert!(
+        host.contains("coordinator = \"https://127.0.0.1:50000\""),
+        "{host}"
+    );
+    assert!(host.contains("server-bind = \"127.0.0.1\""), "{host}");
+    let coordinator = std::fs::read_to_string(out.join("server/coordinator/server.toml")).unwrap();
+    assert!(
+        coordinator.contains("listen = \"127.0.0.1:50000\""),
+        "{coordinator}"
+    );
+
+    // Without where players join, the hosts cannot be told where to join.
+    let project = self::project(&dir, "server = true\nhosting = \"agents\"", "4288914085");
+    let why = outputs::write(
+        &project,
+        &bake(&project),
+        &runtimes(&dir, &ALL, false),
+        &out,
+    )
+    .unwrap_err();
+    assert!(
+        why.contains("a server for many machines needs the address"),
+        "{why}"
+    );
+}
