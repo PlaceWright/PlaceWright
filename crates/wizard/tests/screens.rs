@@ -84,6 +84,10 @@ fn harness(state: State, theme: eframe::egui::Theme) -> Harness<'static, State> 
 fn picture(harness: &mut Harness<'_, State>, name: &str) {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wizard-steps");
     std::fs::create_dir_all(&folder).unwrap();
+    if !can_draw() {
+        println!("SKIPPED the picture {name}: no graphics adapter");
+        return;
+    }
     let image = match harness.render() {
         Ok(image) => image,
         Err(error) => {
