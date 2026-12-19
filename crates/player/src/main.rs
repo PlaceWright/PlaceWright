@@ -786,6 +786,7 @@ impl Game {
                 delta,
             });
         }
+        self.client.set_into_next(self.pace.into_next());
         self.client.frame(steps, passed)?;
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode(view, focused);

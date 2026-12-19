@@ -321,9 +321,11 @@ impl BrowserClient {
         let now = now / 1000.0;
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
         let steps = self.pace.steps_due(now);
+        let into_next = self.pace.into_next();
         let Some(client) = &mut self.client else {
             return Ok(());
         };
+        client.set_into_next(into_next);
         let far = self
             .far_end
             .as_mut()

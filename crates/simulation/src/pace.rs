@@ -26,6 +26,12 @@ impl Pace {
         (Self::step_length() - self.owed).max(0.0)
     }
 
+    /// How far the last reading was into the step that is not yet due, from 0, the
+    /// last step has only just run, to 1, the next is due.
+    pub fn into_next(&self) -> f64 {
+        (self.owed / Self::step_length()).clamp(0.0, 1.0)
+    }
+
     /// Takes the clock's reading, in seconds, and returns the steps to run now.
     pub fn steps_due(&mut self, now: f64) -> u32 {
         let passed = match self.last.replace(now) {

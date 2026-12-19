@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use placewright_character::Follower;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
 use placewright_replication::close;
@@ -70,7 +71,19 @@ pub struct Client {
     join_sent: Option<f64>,
     /// The seconds since the client's own character died, while it is dead.
     dead_for: Option<f64>,
+    /// How far the frame is into the step that is not yet due, from 0 to 1.
+    into_next: f64,
+    /// The root part of the client's own character and where it was before the last
+    /// step ran.
+    before_step: Option<(InstanceId, [f32; 3])>,
+    /// The parts of the client's own character that are shown between two steps:
+    /// each with where the simulation has it and where it is shown.
+    shown_between: Vec<(InstanceId, CFrame, CFrame)>,
 }
+
+/// A character that moved further than this in one step, in studs, was put somewhere
+/// and did not travel: it is shown where it is.
+const FURTHEST_STEP: f32 = 20.0;
 
 /// How many seconds the flash at the death of the client's own character takes to
 /// come, and then to go.
@@ -192,6 +205,9 @@ impl Client {
             clock,
             join_sent: None,
             dead_for: None,
+            into_next: 1.0,
+            before_step: None,
+            shown_between: Vec::new(),
         })
     }
 
@@ -236,11 +252,14 @@ impl Client {
     /// The host draws after it, from the tree as the render step left it. Fails once
     /// the connection has closed.
     pub fn frame(&mut self, steps: u32, passed: f64) -> Result<(), String> {
+        self.settle();
         let talked = self.receive();
         for _ in 0..steps {
+            self.before_step = self.own_root();
             self.runtime.step(Pace::step_length());
         }
         talked.and_then(|()| self.send())?;
+        self.show_between();
         self.runtime.render_step(passed);
         self.dead_for = match (self.is_dead(), self.dead_for) {
             (true, Some(seconds)) => Some(seconds + passed),
@@ -260,6 +279,108 @@ impl Client {
         let coming = seconds / FLASH_IN_SECONDS;
         let going = 1.0 - (seconds - FLASH_IN_SECONDS) / FLASH_OUT_SECONDS;
         coming.min(going).clamp(0.0, 1.0) as f32
+    }
+
+    /// Says how far the coming frame is into the step that is not yet due, from 0,
+    /// the last step has only just run, to 1, the next is due. The frame then shows
+    /// the client's own character that far from where it was before its last step
+    /// to where that step put it, so that a display faster than the steps shows it
+    /// moving evenly. Until it is said, a frame shows the character where it is.
+    pub fn set_into_next(&mut self, into_next: f64) {
+        self.into_next = into_next.clamp(0.0, 1.0);
+    }
+
+    /// The client's own character, if it lives: the model and its root part.
+    fn own_character(&self) -> Option<(InstanceId, InstanceId)> {
+        let model = self.runtime.model().borrow();
+        let Ok(Value::Instance(Some(character))) = model.get(self.player?, "Character") else {
+            return None;
+        };
+        let humanoid = model
+            .find_first_child_of_class(character, HUMANOID)
+            .ok()??;
+        if humanoid::state(&model, humanoid) == HumanoidState::Dead {
+            return None;
+        }
+        let root = model.find_first_child(character, ROOT_PART_NAME).ok()??;
+        Some((character, root))
+    }
+
+    /// The root part of the client's own character and where it is.
+    fn own_root(&self) -> Option<(InstanceId, [f32; 3])> {
+        let (_, root) = self.own_character()?;
+        match self.runtime.model().borrow().get(root, "CFrame") {
+            Ok(Value::CFrame(at)) => Some((root, at.position)),
+            _ => None,
+        }
+    }
+
+    /// Moves the parts of the client's own character back towards where they were
+    /// before the last step, by the share of the step that has not passed yet. The
+    /// render step and the picture see them there; [`settle`](Self::settle) puts
+    /// them back before anything else does.
+    fn show_between(&mut self) {
+        if self.into_next >= 1.0 {
+            return;
+        }
+        let (Some((character, root)), Some((before, was))) =
+            (self.own_character(), self.before_step)
+        else {
+            return;
+        };
+        if root != before {
+            return;
+        }
+        let mut model = self.runtime.model().borrow_mut();
+        let Ok(Value::CFrame(now)) = model.get(root, "CFrame") else {
+            return;
+        };
+        let back = 1.0 - self.into_next as f32;
+        let offset = [0, 1, 2].map(|axis| (was[axis] - now.position[axis]) * back);
+        let far = offset.iter().map(|n| n * n).sum::<f32>().sqrt();
+        if far == 0.0 || far > FURTHEST_STEP {
+            return;
+        }
+        for part in model.descendants(character).unwrap_or_default() {
+            if !model.is_a(part, "BasePart").unwrap_or(false) {
+                continue;
+            }
+            let Ok(Value::CFrame(at)) = model.get(part, "CFrame") else {
+                continue;
+            };
+            let p = at.position;
+            let shown = at.with_position([p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]]);
+            if model
+                .set_quietly(part, "CFrame", Value::CFrame(shown))
+                .is_ok()
+            {
+                self.shown_between.push((part, at, shown));
+            }
+        }
+    }
+
+    /// Puts the parts [`show_between`](Self::show_between) moved back where the
+    /// simulation has them. One that a script moved meanwhile keeps the move.
+    fn settle(&mut self) {
+        if self.shown_between.is_empty() {
+            return;
+        }
+        let mut model = self.runtime.model().borrow_mut();
+        for (part, at, shown) in self.shown_between.drain(..) {
+            let Ok(Value::CFrame(now)) = model.get(part, "CFrame") else {
+                continue;
+            };
+            let settled = if now == shown {
+                at
+            } else {
+                // Moved or turned in the render step: the same change, from where
+                // the simulation had the part.
+                let moved = [0, 1, 2].map(|axis| now.position[axis] - shown.position[axis]);
+                let p = at.position;
+                now.with_position([p[0] + moved[0], p[1] + moved[1], p[2] + moved[2]])
+            };
+            let _ = model.set_quietly(part, "CFrame", Value::CFrame(settled));
+        }
     }
 
     /// Whether the client's own player has a character whose `Humanoid` is dead.
