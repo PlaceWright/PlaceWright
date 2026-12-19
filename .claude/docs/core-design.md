@@ -61,7 +61,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
-| `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `serde`, `serde_json` | No |
+| `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, script, physics, character | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation | Yes |
 | `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |

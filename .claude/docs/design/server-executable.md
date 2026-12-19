@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 
 ## The server executable
 
-`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](../project-overview.md#output-modes) list them; `place` and `run` are built.
+`placewright-server <command>` is the headless build: the `placewright-server` crate's binary, which links no renderer and no window and builds for Linux and Windows. It takes its role from a command, as the [output modes](../project-overview.md#output-modes) list them; `place`, `run`, `coordinator` and `agent` are built.
 
 `placewright-server place <place | server pack> [--listen <address>] [--host <host>] [--ticket-key <hex>] [--game-id N] [--place-id N] [--server-id N] [--save <folder>] [--data-url <url>] [--server-script <file.luau>]... [--steps N] [--seconds S] [--launched]` runs one game server in the main thread. `crates/server/src/place.rs` is its startup and the one place it chooses implementations. It reads the place file into a tree, or, given a server pack's folder (one holding `index`), its start place, `placewright://places/start`, checked as any pack is, after making the pack's build the one it compares ([the build id](../packager.md#the-build-id)); opens a `SqliteDataStore` in the save folder, or a [`PostgresDataStore`](data-store.md#the-postgres-store) with `--data-url` or `PLACEWRIGHT_DATA_URL`, makes a `TicketGate`, starts the `GameServer`, runs the `--server-script` files, and then gives it turns with `host::serve` as the player's server thread does, with no client needed.
 
@@ -60,7 +60,7 @@ game-id = 0
 place-id = 0
 ```
 
-`allow-origin` is one origin or a list, each given as its own `--allow-origin`. A flag given on the command line replaces its field; a field that is not one of these is an error naming it. A place file or pack given on the command line skips the file. **Proposed:** the file, its name and fields, and flags over fields.
+`allow-origin` is one origin or a list, each given as its own `--allow-origin`. The same file serves [`coordinator`](#the-coordinator-command) and [`agent`](#the-agent-command), which add `agent-secret` (a path), `coordinator` (an address) and `max-servers`: each command takes the fields that are its flags and leaves out the others', so one file can sit beside the server executable on every machine. A flag given on the command line replaces its field; a field that is no command's is an error naming it, and a flag that is another command's is refused by name. A place file or pack given on the command line skips the file. **Proposed:** the file, its name and fields, and flags over fields.
 
 It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`, `game server <id> is now at <address>`, `user <id> given a ticket to game server <id>` and `user <id> left game server <id>`. [Hosting](../hosting.md) is how to run it for players on other machines. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](http-api.md#the-game-key).
 
@@ -72,6 +72,32 @@ It writes one line on standard output, `coordinator <url>`, once it listens, and
 
 A launcher and a server it started speak over the child's standard input and output, one line each. The child writes `address <address>` when it listens and again whenever that changes, with each new certificate, or `taken <address>` and exits when another program holds the address it was told to listen on; and `left <game> <server> <user>` for each `ServerNotice::Left`; nothing else goes on its standard output. The launcher waits for the first `address` and takes each later one as where the server is now. The launcher writes `stop`, and the child also stops when its input ends. A line the launcher does not know is warned of and skipped.
 
-The pipes belong to the two processes, so nothing else can speak on them and no key is needed. An HTTP call back to the coordinator would have needed a secret for each child and a port open to the machine, and would not end the children of a launcher that dies. Across machines (M10) an agent will need a channel to its coordinator of its own; that is not built.
+The pipes belong to the two processes, so nothing else can speak on them and no key is needed. An HTTP call back to the coordinator would have needed a secret for each child and a port open to the machine, and would not end the children of a launcher that dies. Across machines an [agent](#the-agent-command) is the children's launcher and reaches its coordinator through the API, with a secret of its own.
 
 **Proposed:** the lines, and pipes over a call back to the coordinator.
+
+## The `coordinator` command
+
+`placewright-server coordinator [<place | server pack>] [--config <file>] [--agent-secret <file>]` and the coordinator's flags of `run` (`--game-key`, `--listen`, `--plain-http`, `--allow-plain-http-on-network`, `--certificate`, `--private-key`, `--game-id`, `--place-id`, `--max-players`, `--keep-empty-servers`, `--ready-server`, `--allow-origin`, `--save`, `--users-url`, `--web-root`) is the coordinator of `run` with no launcher of its own: its launchers are the [agents](#the-agent-command) that join it. Its startup is `coordinator` in `crates/server/src/run.rs`, which shares `run`'s coordinator, identity, API and loop.
+
+- A pack, given or named by the config file, gives only the game's build; a place file gives nothing but the default save folder's name, and with neither the build is the runtime's and the save folder `PlaceWright/coordinator`. With no place and no config file it runs as it is.
+- **The agents' secret** is 32 random bytes as 64 hex digits, in `--agent-secret`'s file or `agent-secret` in the save folder, made there the first time (written so that two starts at once cannot keep two, and readable by its owner alone on Unix). The log names the file and never its contents. Each agent is given a copy, as a file; it never crosses the network.
+- The API serves the [agents' paths](http-api.md#agents) beside the clients', answered on the API's own thread by `placewright_server::agents::Agents`, so an agent is heard while the main thread waits on another to start a server. Between requests the main thread takes each agent that has joined and gives it to the coordinator as a launcher.
+- With no agent a join is refused with `no machine can host a server of the game yet: try again later`, after the guest has logged in. With `--ready-server`, a server is made ready once a machine can host one.
+- **Stopping**, it forgets every agent, which each hears at once and stops its servers, then stops as `run` does.
+
+**Proposed:** the command, the secret's form and file, and that an agent's servers stop when the coordinator stops.
+
+## The `agent` command
+
+`placewright-server agent [<place | server pack>] [--config <file>] --coordinator <url> [--game-key <key>] --agent-secret <file> [--max-servers N] [--server-bind <ip>] [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>] [--data-url <url>] [--server-script <file.luau>]...` runs on a host machine: it joins the coordinator at `--coordinator`, proves it holds the agents' secret, and starts and stops game servers when told. Its startup is `agent` in `crates/server/src/run.rs`; its loop is `crates/server/src/agent.rs`, which is handed the launcher.
+
+- Its launcher is `run`'s: an `InProcessLauncher` whose servers are `child::ChildServer`s of its place or pack, on `--server-bind`, with ports of `--server-ports` from a `ports::PortPool`, and `--server-host` in their addresses. Each server checks tickets with the key in the order that started it, which is the coordinator's, as `run` hands its children the key.
+- `--game-key` is the game key's public half: its folder (`game-key.pub` in it), its file or its hex. It trusts the coordinator as a [native client does](http-api.md#the-game-key); an `http://` coordinator on this machine needs none.
+- It says what it can host when it joins: `--max-servers`, by default the number of ports in `--server-ports`, or 20 without them; the range; and the host. The coordinator gives it no more servers than that, and its own pool answers `Full` when a port runs out first.
+- The main thread holds the launcher and carries out each order: a start answered with where the server listens, or why not; a stop. It tells the coordinator, through a thread that sends news, every server it runs, with its address now, and each player who leaves and each server that exits. A second thread asks for orders, again and again, which is also how the coordinator hears from it while a server starts.
+- A wrong secret or another build is refused in words, and the agent ends with them. A coordinator that no longer knows the agent, or that it has not reached in 10 seconds, has forgotten its servers: the agent stops them and joins again, trying every second.
+- It writes nothing on standard output; its log is on standard error: `joined the coordinator as agent <n>`, each server started and stopped, each user who leaves. Ctrl+C or a line `stop` stops each server, waits for it and tells the coordinator.
+- Each machine's servers keep the game's data in their own save folder unless `--data-url` names a Postgres database they share.
+
+**Proposed:** the flags, 20 servers by default, and stopping the servers of a lost coordinator after 10 seconds.

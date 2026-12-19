@@ -3528,6 +3528,7 @@ dependencies = [
  "placewright-login",
  "placewright-roles",
  "rcgen",
+ "ring",
  "rustls",
  "rustls-webpki",
  "serde",

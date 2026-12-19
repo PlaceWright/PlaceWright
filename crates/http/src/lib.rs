@@ -13,11 +13,14 @@
 //! - [`cors`] is which pages from other origins may use the API.
 //! - [`api`] is the paths and what each carries: the login and join frames of
 //!   `placewright_login::wire`, and the coordinator's health as JSON.
+//! - [`agent`] is how an agent on a host machine joins a coordinator with the
+//!   agents' secret, takes its orders and tells what its game servers do.
 //! - [`HttpsCoordinator`] is a client's [`CoordinatorLink`](placewright_roles::CoordinatorLink)
 //!   over the API, asking on a thread of its own so that no frame waits.
 //!
 //! The design is in `.claude/docs/design/http-api.md`.
 
+pub mod agent;
 pub mod api;
 mod client;
 pub mod cors;

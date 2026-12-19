@@ -3,11 +3,13 @@
 //! It takes its role from a command. `place` runs one game server for one place
 //! file, with no window and no renderer, until it is stopped or a limit given for
 //! checks is reached. `run` is a coordinator and a launcher in one process, which
-//! starts each game server as a child process running `place`. The other commands
-//! of the server executable come with later slices.
+//! starts each game server as a child process running `place`. `coordinator` is the
+//! coordinator alone, and `agent` a launcher alone on a host machine that joins one
+//! and starts the game servers it is told to.
 //!
 //! Arguments are parsed by hand, as the other executables' are.
 
+mod agent;
 mod child;
 mod control;
 mod pack;
@@ -38,6 +40,21 @@ commands:
                        a coordinator that clients join, starting a game server
                        process for them, until stopped (Ctrl+C, or a line `stop`
                        on its input)
+  coordinator [<place>] [--config <file>] [--agent-secret <file>]
+        [--game-key <folder>] [--listen <ip:port>] [--plain-http
+        [--allow-plain-http-on-network]] [--certificate <file.pem> --private-key
+        <file.pem>] [--game-id N] [--place-id N] [--max-players N]
+        [--keep-empty-servers] [--ready-server] [--allow-origin <origin>]...
+        [--save <folder>] [--users-url <url>] [--web-root <folder>]
+                       the coordinator alone: clients join it, and their game
+                       servers run on the agents that join it, until stopped
+                       (Ctrl+C, or a line `stop` on its input)
+  agent [<place>] [--config <file>] --coordinator <url> [--game-key <key>]
+        --agent-secret <file> [--max-servers N] [--server-bind <ip>]
+        [--server-ports <first>-<last>] [--server-host <host>] [--save <folder>]
+        [--data-url <url>] [--server-script <file.luau>]...
+                       join a coordinator from a host machine and start the
+                       game servers it asks for as processes, until stopped
   help                 print this text
 
 place:
@@ -112,7 +129,30 @@ run:
                        shared with coordinators on other machines, instead of
                        the save folder; or PLACEWRIGHT_USERS_URL
   --server-script <file>
-                       run this script on every game server";
+                       run this script on every game server
+
+coordinator:
+  <place>              a place file or a server pack's folder, for the game's
+                       build; the config file is read without one if there is
+                       one, and none is needed
+  --agent-secret <file>
+                       the agents' secret, made there if there is none (default:
+                       agent-secret in the save folder). Each agent is given a
+                       copy; it is never sent over the network
+
+agent:
+  <place>              the place file or server pack its game servers serve.
+                       Without one, the config file gives it and every setting
+                       not given as a flag
+  --coordinator <url>  the coordinator's address, https://<host>:<port>
+  --game-key <key>     the game key's public half: its folder, its file or its
+                       hex. The coordinator is trusted only if it holds it
+  --agent-secret <file>
+                       a copy of the coordinator's agents' secret
+  --max-servers N      the most game servers it runs at once (default: the
+                       number of --server-ports, or 20)
+  --server-bind, --server-ports, --server-host, --save, --data-url,
+  --server-script      as for run, for the game servers it starts";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -128,13 +168,24 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         },
-        "run" => match run::parse(rest) {
-            Ok(options) => run::run(&options),
-            Err(error) => {
-                eprintln!("placewright-server: {error}\n\n{USAGE}");
-                return ExitCode::from(2);
+        "run" | "coordinator" | "agent" => {
+            let which = match command.as_str() {
+                "run" => run::Command::Run,
+                "coordinator" => run::Command::Coordinator,
+                _ => run::Command::Agent,
+            };
+            match run::parse(which, rest) {
+                Ok(options) => match which {
+                    run::Command::Run => run::run(&options),
+                    run::Command::Coordinator => run::coordinator(&options),
+                    run::Command::Agent => run::agent(&options),
+                },
+                Err(error) => {
+                    eprintln!("placewright-server: {error}\n\n{USAGE}");
+                    return ExitCode::from(2);
+                }
             }
-        },
+        }
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())

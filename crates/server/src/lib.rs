@@ -8,8 +8,11 @@
 //! [`Door`](server::Door), and from then on it calls only interfaces.
 //!
 //! [`face`] is the coordinator's API on the network, which the server executable's
-//! `run` command serves, and the player too when it takes in friends.
+//! `run` and `coordinator` commands serve, and the player too when it takes in
+//! friends. [`agents`] is the coordinator's side of the agents that host its game
+//! servers on other machines.
 
+pub mod agents;
 pub mod face;
 pub mod hearing;
 pub mod host;

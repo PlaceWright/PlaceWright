@@ -79,7 +79,7 @@ pub struct ServerRecord {
 pub enum JoinError {
     /// The coordinator knows no such place of that game.
     UnknownPlace,
-    /// There is no launcher to start a server.
+    /// There is no launcher to start a server: no machine can host one.
     NoLauncher,
     /// A launcher could not start a server.
     Launch(LaunchError),
@@ -89,7 +89,9 @@ impl fmt::Display for JoinError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             JoinError::UnknownPlace => f.write_str("there is no such place"),
-            JoinError::NoLauncher => f.write_str("there is no launcher to start a server"),
+            JoinError::NoLauncher => {
+                f.write_str("no machine can host a server of the game yet: try again later")
+            }
             JoinError::Launch(error) => error.fmt(f),
         }
     }
@@ -124,15 +126,23 @@ pub trait Coordinator {
 
 struct Entry {
     record: ServerRecord,
-    /// Which launcher runs it.
-    launcher: usize,
+    /// The number of the launcher that runs it.
+    launcher: u64,
+}
+
+/// A launcher, and the number the coordinator knows it by, which is never given
+/// twice.
+struct Held {
+    number: u64,
+    launcher: Box<dyn Launcher>,
 }
 
 /// A coordinator that lives in the caller's process and holds its launchers
 /// directly.
 pub struct InProcessCoordinator {
     issuer: Box<dyn TicketIssuer>,
-    launchers: Vec<Box<dyn Launcher>>,
+    launchers: Vec<Held>,
+    last_launcher: u64,
     /// The most players a server of each place takes.
     places: HashMap<(GameId, PlaceId), usize>,
     /// The places whose servers do something other than stop when they empty.
@@ -149,6 +159,7 @@ impl InProcessCoordinator {
         InProcessCoordinator {
             issuer,
             launchers: Vec::new(),
+            last_launcher: 0,
             places: HashMap::new(),
             when_empty: HashMap::new(),
             registry: Vec::new(),
@@ -157,7 +168,9 @@ impl InProcessCoordinator {
         }
     }
 
-    /// Adds a launcher that new servers can be started on.
+    /// Adds a launcher that new servers can be started on, at any time. A launcher
+    /// that does not answer [`poll`](Coordinator::poll) is forgotten with its
+    /// servers.
     pub fn add_launcher(&mut self, mut launcher: Box<dyn Launcher>) {
         // A launcher in this process cannot call the coordinator while the
         // coordinator is calling it, so its word waits here until the call is over.
@@ -165,7 +178,11 @@ impl InProcessCoordinator {
         launcher.report_to(Box::new(move |report| {
             told.borrow_mut().push(report.clone());
         }));
-        self.launchers.push(launcher);
+        self.last_launcher += 1;
+        self.launchers.push(Held {
+            number: self.last_launcher,
+            launcher,
+        });
     }
 
     /// Takes in what the launchers have told of their own accord.
@@ -213,7 +230,8 @@ impl InProcessCoordinator {
     }
 
     /// Starts a server of the place on the launcher running the fewest, seating
-    /// `players` in it.
+    /// `players` in it. A launcher that is full or does not answer is passed over for
+    /// the next fewest.
     fn start_server(
         &mut self,
         game: GameId,
@@ -221,34 +239,56 @@ impl InProcessCoordinator {
         max_players: usize,
         players: Vec<UserId>,
     ) -> Result<Entry, JoinError> {
-        let (index, launcher) = self
+        let mut order: Vec<(usize, usize)> = self
             .launchers
-            .iter_mut()
+            .iter()
             .enumerate()
-            .min_by_key(|(_, launcher)| launcher.servers().len())
-            .ok_or(JoinError::NoLauncher)?;
-        let server = ServerId(self.last_server + 1);
-        let address = launcher
-            .start(&ServerSpec {
-                game,
-                place,
-                server,
-                ticket_key: self.issuer.key(),
-            })
-            .map_err(JoinError::Launch)?;
-        self.last_server = server.0;
-        Ok(Entry {
-            record: ServerRecord {
-                game,
-                place,
-                server,
-                address,
-                players,
-                max_players,
-                closing: false,
-            },
-            launcher: index,
-        })
+            .map(|(at, held)| (held.launcher.servers().len(), at))
+            .collect();
+        // The fewest first; of equals, the one added first.
+        order.sort_unstable();
+        let mut spec = ServerSpec {
+            game,
+            place,
+            server: ServerId(self.last_server + 1),
+            ticket_key: self.issuer.key(),
+        };
+        let mut why = JoinError::NoLauncher;
+        for (_, at) in order {
+            spec.server = ServerId(self.last_server + 1);
+            let server = spec.server;
+            let held = &mut self.launchers[at];
+            match held.launcher.start(&spec) {
+                Ok(address) => {
+                    self.last_server = server.0;
+                    return Ok(Entry {
+                        record: ServerRecord {
+                            game,
+                            place,
+                            server,
+                            address,
+                            players,
+                            max_players,
+                            closing: false,
+                        },
+                        launcher: held.number,
+                    });
+                }
+                Err(LaunchError::Full) => why = JoinError::Launch(LaunchError::Full),
+                Err(LaunchError::Unreachable) => {
+                    // The id may have reached it before it went quiet: it is not
+                    // given again.
+                    self.last_server = server.0;
+                    why = JoinError::Launch(LaunchError::Unreachable);
+                }
+                Err(error) => {
+                    // The id may have reached the launcher; it is not given again.
+                    self.last_server = server.0;
+                    return Err(JoinError::Launch(error));
+                }
+            }
+        }
+        Err(why)
     }
 
     /// The answer to a join: the server, and a new ticket for the user's seat in it.
@@ -336,7 +376,10 @@ impl Coordinator for InProcessCoordinator {
         if stops && entry.record.players.is_empty() && !entry.record.closing {
             entry.record.closing = true;
             // A launcher that no longer runs it reports that at the next poll.
-            let _ = self.launchers[entry.launcher].stop(game, server);
+            let number = entry.launcher;
+            if let Some(held) = self.launchers.iter_mut().find(|h| h.number == number) {
+                let _ = held.launcher.stop(game, server);
+            }
         }
     }
 
@@ -355,14 +398,23 @@ impl Coordinator for InProcessCoordinator {
     }
 
     fn poll(&mut self) {
-        for index in 0..self.launchers.len() {
-            match self.launchers[index].poll() {
+        let mut at = 0;
+        while at < self.launchers.len() {
+            let number = self.launchers[at].number;
+            let launcher = &mut self.launchers[at].launcher;
+            match launcher.poll() {
                 Ok(reports) => reports.iter().for_each(|report| self.report(report)),
-                Err(Unreachable) => self.registry.retain(|entry| entry.launcher != index),
+                Err(Unreachable) => {
+                    // Its servers cannot be reached through it, nor stopped: they
+                    // and it are forgotten.
+                    self.registry.retain(|entry| entry.launcher != number);
+                    self.launchers.remove(at);
+                    continue;
+                }
             }
             // A server that has moved is given out where it is now.
-            let statuses = self.launchers[index].servers();
-            for entry in self.registry.iter_mut().filter(|e| e.launcher == index) {
+            let statuses = self.launchers[at].launcher.servers();
+            for entry in self.registry.iter_mut().filter(|e| e.launcher == number) {
                 let record = &mut entry.record;
                 let now = statuses
                     .iter()
@@ -371,8 +423,29 @@ impl Coordinator for InProcessCoordinator {
                     record.address.clone_from(&status.address);
                 }
             }
+            at += 1;
         }
         self.hear();
+    }
+}
+
+/// A boxed coordinator is one, so a wrapper can hold either a box or the coordinator
+/// itself.
+impl<C: Coordinator + ?Sized> Coordinator for Box<C> {
+    fn join(&mut self, request: &JoinRequest) -> Result<JoinAnswer, JoinError> {
+        (**self).join(request)
+    }
+    fn leave(&mut self, game: GameId, server: ServerId, user: UserId) {
+        (**self).leave(game, server, user);
+    }
+    fn servers(&self, game: GameId) -> Vec<ServerRecord> {
+        (**self).servers(game)
+    }
+    fn report(&mut self, report: &ServerReport) {
+        (**self).report(report);
+    }
+    fn poll(&mut self) {
+        (**self).poll();
     }
 }
 
@@ -549,7 +622,8 @@ mod tests {
 
     #[test]
     fn the_servers_of_a_launcher_that_does_not_answer_are_forgotten() {
-        struct Dead;
+        /// Answers its first look, and none after.
+        struct Dead(bool);
         impl Launcher for Dead {
             fn start(&mut self, spec: &ServerSpec) -> Result<ServerAddress, LaunchError> {
                 Ok(ServerAddress(format!("dead:{}", spec.server)))
@@ -563,11 +637,12 @@ mod tests {
             fn report_to(&mut self, _: crate::ReportSink) {}
             fn watch(&mut self) {}
             fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable> {
-                Err(Unreachable)
+                let answered = std::mem::replace(&mut self.0, false);
+                answered.then(Vec::new).ok_or(Unreachable)
             }
         }
         let mut coordinator = InProcessCoordinator::new(Box::new(Issuer));
-        coordinator.add_launcher(Box::new(Dead));
+        coordinator.add_launcher(Box::new(Dead(true)));
         coordinator.add_place(GAME, PLACE, 2);
         let request = JoinRequest {
             game: GAME,
@@ -578,6 +653,8 @@ mod tests {
         assert_eq!(coordinator.servers(GAME).len(), 1);
         coordinator.poll();
         assert!(coordinator.servers(GAME).is_empty());
+        // It is forgotten too: no machine can host the next.
+        assert_eq!(coordinator.join(&request), Err(JoinError::NoLauncher));
     }
 
     #[test]
@@ -657,6 +734,59 @@ mod tests {
             )))
         );
         assert!(coordinator.servers(GAME).is_empty());
+    }
+
+    #[test]
+    fn a_full_launcher_is_passed_over_and_one_that_does_not_answer_is_forgotten() {
+        /// A launcher that refuses every start in the same way.
+        struct Refuses(LaunchError);
+        impl Launcher for Refuses {
+            fn start(&mut self, _: &ServerSpec) -> Result<ServerAddress, LaunchError> {
+                Err(self.0.clone())
+            }
+            fn stop(&mut self, _: GameId, _: ServerId) -> Result<(), LaunchError> {
+                Err(LaunchError::UnknownServer)
+            }
+            fn servers(&self) -> Vec<crate::ServerStatus> {
+                Vec::new()
+            }
+            fn report_to(&mut self, _: crate::ReportSink) {}
+            fn watch(&mut self) {}
+            fn poll(&mut self) -> Result<Vec<ServerReport>, Unreachable> {
+                match self.0 {
+                    LaunchError::Unreachable => Err(Unreachable),
+                    _ => Ok(Vec::new()),
+                }
+            }
+        }
+        let request = |id| JoinRequest {
+            game: GAME,
+            place: PLACE,
+            user: user(id),
+        };
+        let mut coordinator = InProcessCoordinator::new(Box::new(Issuer));
+        coordinator.add_place(GAME, PLACE, 1);
+        assert_eq!(coordinator.join(&request(1)), Err(JoinError::NoLauncher));
+        assert!(JoinError::NoLauncher
+            .to_string()
+            .contains("no machine can host"));
+        coordinator.add_launcher(Box::new(Refuses(LaunchError::Full)));
+        assert_eq!(
+            coordinator.join(&request(1)),
+            Err(JoinError::Launch(LaunchError::Full))
+        );
+        let (launcher, started) = fake::launcher();
+        coordinator.add_launcher(Box::new(launcher));
+        // The full one runs fewer, and is asked first; the next one starts it.
+        coordinator.join(&request(1)).unwrap();
+        assert_eq!(started.specs().len(), 1);
+        coordinator.add_launcher(Box::new(Refuses(LaunchError::Unreachable)));
+        // The quiet one is forgotten at the next look, before it is asked.
+        let second = coordinator.join(&request(2)).unwrap();
+        assert_eq!(started.specs().len(), 2);
+        assert_eq!(coordinator.launchers.len(), 2);
+        // Ids are never given twice.
+        assert_eq!(second.server, ServerId(2));
     }
 
     #[test]

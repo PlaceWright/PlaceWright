@@ -65,6 +65,8 @@ pub enum LaunchError {
     /// Every server this launcher may run at once is running: it has no room for
     /// another, such as no free port, until one exits.
     Full,
+    /// The launcher's machine did not answer: it may be gone.
+    Unreachable,
     /// The server could not be started.
     Failed(String),
 }
@@ -81,6 +83,9 @@ impl fmt::Display for LaunchError {
             LaunchError::UnknownServer => f.write_str("the launcher runs no such server"),
             LaunchError::AlreadyRunning => f.write_str("the launcher already runs that server"),
             LaunchError::Full => f.write_str("the game is full for now: try again in a moment"),
+            LaunchError::Unreachable => {
+                f.write_str("the machine that was to host the server does not answer")
+            }
             LaunchError::Failed(why) => write!(f, "the server could not be started: {why}"),
         }
     }
