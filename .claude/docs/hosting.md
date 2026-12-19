@@ -10,11 +10,13 @@ How to run `placewright-server run` on a Linux machine and join it from players 
 
 ## The server output
 
-The packager's [server output](packager.md#the-outputs) is a folder holding the server executables, the server pack, the game key and `server.toml`; copy it to the server machine and, in it:
+The packager's [server output](packager.md#the-outputs) is a folder holding the server executables (`placewright-server.exe` for Windows, `placewright-server-linux` for Linux), the server pack, the game key, `server.toml` and `README.txt`; copy it to the server machine and, in it:
 
 ```sh
-./placewright-server run
+./placewright-server-linux
 ```
+
+With no arguments it does what `server.toml`'s `command` says, here `run`, and says where players join once it serves; on Windows a double-click on `placewright-server.exe` does the same in a console window, which stays open on an error until Enter is pressed. `./placewright-server-linux run` is the same with flags allowed.
 
 `server.toml` holds the settings below as fields, made from the project's `coordinator` address: the port, every interface, and the host players use. Fill in `server-ports` for a firewall, and `certificate` and `private-key` for browser players. A flag given to `run` replaces its field. The client output's `join.toml` names the same address and the game key's public half, so a player opens the client and joins with nothing typed. A client or a browser of another build of the game is refused with words that tell the player to get the current version.
 
@@ -41,7 +43,7 @@ The log, on standard error, has a line for each game server started and stopped,
 
 One machine runs the coordinator alone; each host machine runs an agent that joins it and starts the game servers it is told to. Players reach the coordinator as before, and are sent to a server on whichever machine runs it.
 
-The packager makes both sides with `hosting = "agents"` in the project file: copy `server/coordinator` (or `<Game> coordinator.zip`) to the coordinator's machine and run `placewright-server coordinator` in it, then copy `server/host` (or `<Game> host.zip`) to each host machine, put the coordinator's `save/agent-secret` in it beside `server.toml`, set `server-host` there to that machine's own host, and run `placewright-server agent`. Each folder's `README.txt` says the same. By hand:
+The packager makes both sides with `hosting = "agents"` in the project file: copy `server/coordinator` (or `<Game> coordinator.zip`) to the coordinator's machine and start `placewright-server` in it with no arguments (`./placewright-server-linux` on Linux, or a double-click on Windows), which runs `coordinator` as its `server.toml` says, then copy `server/host` (or `<Game> host.zip`) to each host machine, put the coordinator's `save/agent-secret` in it beside `server.toml`, set `server-host` there to that machine's own host, and start it the same way, which runs `agent`. Each folder's `README.txt` says the same. By hand:
 
 On the coordinator's machine:
 

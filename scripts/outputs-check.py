@@ -10,8 +10,9 @@ project file under <target>/outputs-check:
 3. plays the single-player game from its folder, and from one exe with the pack
    attached and a made-up certificate table after it, as signing leaves it, each
    with a bare environment (PATH holding only Windows' own folders);
-4. starts the server output with `placewright-server run` and nothing but --save,
-   joins it with the client output, which finds where to join and the game key in
+4. starts the server output's `placewright-server` with no arguments, as a
+   double-click does, so it does what its server.toml says (saving in the output's
+   own save folder) and says where players join; joins it with the client output, which finds where to join and the game key in
    its join file, and has a client of a second build, whose game has one more place,
    refused with the words for another version;
 5. builds the server for many machines and runs it here over loopback: the packaged
@@ -360,7 +361,7 @@ def main():
 
     env = bare_env()
     # 3. The single-player game: beside, then attached with a signature after it.
-    game = first / "Packed Baseplate" / "Packed Baseplate.exe"
+    game = first / "single-player" / "Packed Baseplate.exe"
     done = play(game, WORK / "save-single", env)
     if done.returncode != 0:
         fail(f"the single-player game did not play:\n{done.stderr}")
@@ -372,7 +373,7 @@ def main():
     attached_project.parent.mkdir()
     attached_project.write_text(text)
     build(placewright, attached_project, attached, runtimes)
-    exe = attached / "Packed Baseplate" / "Packed Baseplate.exe"
+    exe = attached / "single-player" / "Packed Baseplate.exe"
     add_certificate_table(exe)
     done = play(exe, WORK / "save-attached", env)
     if done.returncode != 0:
@@ -383,7 +384,7 @@ def main():
     tar = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "tar.exe"
     listing = run([tar, "-tvf", first / "Packed Baseplate server.zip"]).stdout
     say("the server's zip holds:\n" + listing.rstrip())
-    linux = [l for l in listing.splitlines() if l.rstrip().endswith("/placewright-server")]
+    linux = [l for l in listing.splitlines() if l.rstrip().endswith("/placewright-server-linux")]
     if linux and not linux[0].startswith("-rwxr-xr-x"):
         fail(f"the Linux server in the zip is not runnable: {linux[0]}")
     if not run([tar, "-tf", first / "Packed Baseplate client.zip"]).stdout.strip():
@@ -391,7 +392,8 @@ def main():
 
     # 4. The server output, and the client outputs of both builds.
     server_exe = first / "server" / "placewright-server.exe"
-    server = subprocess.Popen([str(server_exe), "run", "--save", str(WORK / "save-server")],
+    # No arguments, as a double-click starts it: server.toml says the rest.
+    server = subprocess.Popen([str(server_exe)], cwd=first / "server",
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True, env=env)
     try:
@@ -424,6 +426,10 @@ def main():
     log = server.stderr.read()
     if "given a ticket" not in log:
         fail(f"the server output gave no ticket:\n{log}")
+    if "Close this window or press Ctrl+C to stop" not in log:
+        fail(f"the server output, started with no arguments, did not say how to stop it:\n{log}")
+    say("the server output, started with no arguments, said:\n" + "\n".join(
+        l for l in log.splitlines() if l.startswith("  ")))
 
     # 5. The server for many machines, on this machine over loopback.
     many_machines(placewright, place, runtimes, env)

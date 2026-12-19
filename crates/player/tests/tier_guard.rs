@@ -76,6 +76,12 @@ const STARTUP: &[Allow] = &[
         why: "startup: reads the server executable's command line and picks the command",
     },
     Allow {
+        path: "crates/server/src/start.rs",
+        item: None,
+        why: "startup: the server executable started with no command picks the command its \
+              server.toml names, and says where its coordinator can be reached from",
+    },
+    Allow {
         path: "crates/browser/src/lib.rs",
         item: Some("fn start"),
         why: "the browser client's startup: chooses what stands behind the client's connection",
@@ -164,7 +170,12 @@ const RULES: &[Rule] = &[
               can branch on it",
         instead: "call a role interface and let startup choose what stands behind it. If the \
                   tiers really differ here, the difference is a method of a role trait",
-        allow: &[],
+        allow: &[Allow {
+            path: "crates/packager/src/outputs.rs",
+            item: Some("const STANDALONE_FOLDER"),
+            why: "names the folder on disk the packager puts the single-player game in, which \
+                  no running game reads",
+        }],
     },
     Rule {
         id: "process-switch",

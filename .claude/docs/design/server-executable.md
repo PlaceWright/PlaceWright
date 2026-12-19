@@ -40,6 +40,7 @@ Given a server pack, `run` makes the pack's build its own before it starts, and 
 Given no place and no pack, `run` reads a config file: `--config <file>`, or `server.toml` beside the executable, which is what the packager's [server output](../packager.md#the-outputs) holds, so `placewright-server run` in that folder serves the game. Each field is a flag of `run` without its dashes, and `pack` is the server pack; every path is read from the file's folder:
 
 ```toml
+command = "run"
 pack = "server-pack"
 game-key = "game-key"
 save = "save"
@@ -63,7 +64,16 @@ redis-url = "redis://..."
 users-url = "postgres://..."
 ```
 
-`allow-origin` is one origin or a list, each given as its own `--allow-origin`. The same file serves [`coordinator`](#the-coordinator-command) and [`agent`](#the-agent-command), which add `agent-secret` (a path), `coordinator` (an address) and `max-servers`: each command takes the fields that are its flags and leaves out the others', so one file can sit beside the server executable on every machine. A flag given on the command line replaces its field; a field that is no command's is an error naming it, and a flag that is another command's is refused by name. A place file or pack given on the command line skips the file. **Proposed:** the file, its name and fields, and flags over fields.
+`allow-origin` is one origin or a list, each given as its own `--allow-origin`. The same file serves [`coordinator`](#the-coordinator-command) and [`agent`](#the-agent-command), which add `agent-secret` (a path), `coordinator` (an address) and `max-servers`: each command takes the fields that are its flags and leaves out the others', so one file can sit beside the server executable on every machine. A flag given on the command line replaces its field; a field that is no command's is an error naming it, and a flag that is another command's is refused by name. A place file or pack given on the command line skips the file. `command` is read only by the [start with no command](#started-with-no-command); every command leaves it out. **Proposed:** the file, its name and fields, and flags over fields.
+
+### Started with no command
+
+Started with no arguments, as a double-click on it starts it, the executable looks for `server.toml` beside itself. With none it prints its usage and exits with code 2. With one it runs the command the file's `command` names, `run`, `coordinator` or `agent` (`run` without the field; another value is an error naming the three), with no arguments, so the file gives every setting; the packager writes `command` in each server folder's file. This start is in `start.rs`, which the [tier check guard](tier-guard.md) counts as startup.
+
+- **Once it serves**, after the one line on standard output and the startup log, it writes a banner on standard error: the game's name from the server pack's index, where players join, and `Close this window or press Ctrl+C to stop.` On a loopback `listen` it gives the address, says only this machine can reach it, and names the fields to change to host for others: `listen`, and for `run` `server-bind` and `server-host`. Otherwise it gives the scheme, `server-host` (or a placeholder on every interface) and the port, as the client's `join.toml` does, and the ports the firewall must let in. An agent's banner says which coordinator it runs game servers for.
+- **If it cannot start**, it writes the error and the path of `server.toml` and exits with code 1. When standard input is a terminal (`std::io::IsTerminal`), a person is at its window, so it first writes `Press Enter to close this window.` and waits; piped or empty input, as tests, launchers and services give, is never waited on. Once the stop's thread reads standard input, the wait hears Enter through it.
+
+Started with any argument it is unchanged. **Proposed:** the `command` field and `run` without it, the banner's words, and the wait for Enter.
 
 It writes one line on standard output, `coordinator <url>`, once it listens, and the rest on standard error, such as `started game server <id> (process <pid>) at <address>`, `game server <id> is now at <address>`, `user <id> given a ticket to game server <id>` and `user <id> left game server <id>`. [Hosting](../hosting.md) is how to run it for players on other machines. Its save folder, `--save` or `PlaceWright/<place file name>` in the user's application data, holds the game's SQLite file, which every server it starts opens, the user records and the [game key](http-api.md#the-game-key).
 

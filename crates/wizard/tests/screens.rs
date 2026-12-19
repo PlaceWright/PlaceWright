@@ -391,8 +391,8 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert_eq!(report.build, built.game.index.build);
     let name = &expected_name;
     for file in [
-        format!("{name}/{name}.exe"),
-        format!("{name}/{name}.pwpack"),
+        format!("single-player/{name}.exe"),
+        format!("single-player/{name}.pwpack"),
         format!("{name}.zip"),
         format!("client/{name}.exe"),
         "client/join.toml".to_owned(),
@@ -403,7 +403,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     }
     // The exe is named for the game and carries its icon, made 256 pixels.
     if with_icon {
-        let exe = &ours[&format!("{name}/{name}.exe")];
+        let exe = &ours[&format!("single-player/{name}.exe")];
         let carried = icon::exe_icon(exe).unwrap().expect("the exe has an icon");
         assert_eq!(Some(&carried), built.icon.as_ref());
         assert_eq!(

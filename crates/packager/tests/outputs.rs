@@ -111,8 +111,8 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
     assert_eq!(&built.server.index.build, build);
 
     for file in [
-        "Game/Game.exe",
-        "Game/Game.pwpack",
+        "single-player/Game.exe",
+        "single-player/Game.pwpack",
         "Game.zip",
         "Game client.zip",
         "Game server.zip",
@@ -120,8 +120,9 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
         "client/Game.pwpack",
         "client/join.toml",
         "server/placewright-server.exe",
-        "server/placewright-server",
+        "server/placewright-server-linux",
         "server/server.toml",
+        "server/README.txt",
         "server/server-pack/index",
         "server/game-key/game-key.pem",
         "server/game-key/game-key.pub",
@@ -133,7 +134,7 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
     }
     // The runtime is not changed: the copy is the same bytes.
     assert_eq!(
-        std::fs::read(out.join("Game/Game.exe")).unwrap(),
+        std::fs::read(out.join("single-player/Game.exe")).unwrap(),
         b"MZ a runtime"
     );
     let zip = std::fs::read(out.join("Game.zip")).unwrap();
@@ -144,7 +145,7 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
     // client under the game's name.
     let server_zip = std::fs::read(out.join("Game server.zip")).unwrap();
     assert_eq!(
-        mode(&server_zip, "Game server/placewright-server"),
+        mode(&server_zip, "Game server/placewright-server-linux"),
         Some(0o100_755)
     );
     assert_eq!(
@@ -173,6 +174,7 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
     );
     let config = std::fs::read_to_string(out.join("server/server.toml")).unwrap();
     for line in [
+        "command = \"run\"",
         "pack = \"server-pack\"",
         "game-key = \"game-key\"",
         "listen = \"0.0.0.0:50000\"",
@@ -181,6 +183,18 @@ fn every_output_is_laid_out_as_players_and_hosts_are_given_it() {
         "web-root = \"web\"",
     ] {
         assert!(config.contains(line), "`{line}` is not in:\n{config}");
+    }
+    // How to start it, on each platform, and that the key is private.
+    let readme = std::fs::read_to_string(out.join("server/README.txt")).unwrap();
+    for words in [
+        "double-click placewright-server.exe",
+        "./placewright-server-linux",
+        "`placewright-server run`",
+        "server.toml",
+        "keep it private",
+        "TCP to port 50000",
+    ] {
+        assert!(readme.contains(words), "`{words}` is not in:\n{readme}");
     }
 
     // A second build keeps the key; one with a changed place has another build id.
@@ -222,12 +236,17 @@ fn an_output_whose_runtime_is_missing_is_skipped_and_the_rest_are_made() {
         assert!(skipped.contains(what), "`{what}` is not in:\n{skipped}");
     }
     assert!(out.join("server/placewright-server.exe").is_file());
-    assert!(!out.join("Game").exists() && !out.join("client").exists());
+    assert!(!out.join("single-player").exists() && !out.join("client").exists());
     // A coordinator on this machine: served on this machine alone, over plain HTTP.
     let config = std::fs::read_to_string(out.join("server/server.toml")).unwrap();
     assert!(config.contains("listen = \"127.0.0.1:50000\""), "{config}");
     assert!(config.contains("plain-http = true"), "{config}");
     assert!(!config.contains("web-root = "), "{config}");
+    // Only the runtime there is named, and how to host for others is said.
+    let readme = std::fs::read_to_string(out.join("server/README.txt")).unwrap();
+    assert!(readme.contains("placewright-server.exe"), "{readme}");
+    assert!(!readme.contains("linux"), "{readme}");
+    assert!(readme.contains("set listen to 0.0.0.0:50000"), "{readme}");
 }
 
 #[test]
@@ -275,7 +294,7 @@ fn the_attached_exe_is_signed_by_the_projects_command() {
     let built = bake(&project);
     let out = dir.join("build");
     outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap();
-    let exe = std::path::absolute(out.join("Game/Game.exe")).unwrap();
+    let exe = std::path::absolute(out.join("single-player/Game.exe")).unwrap();
     let bytes = std::fs::read(&exe).unwrap();
     // The runtime, and the pack after it.
     assert!(bytes.starts_with(b"MZ a runtime"));
@@ -377,7 +396,7 @@ fn the_games_exe_carries_its_name_and_icon() {
         let out = dir.join(format!("build-{attach}"));
         let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
         assert!(written.skipped.is_empty(), "{:?}", written.skipped);
-        for exe in ["Game/Game.exe", "client/Game.exe"] {
+        for exe in ["single-player/Game.exe", "client/Game.exe"] {
             let exe = out.join(exe);
             let bytes = std::fs::read(&exe).unwrap();
             assert_eq!(
@@ -421,7 +440,7 @@ fn the_games_exe_carries_its_name_and_icon() {
         }
         if attach {
             // The pack attached after the icon is still found through the headers.
-            placewright_assets::FileFetch::attached(&out.join("Game/Game.exe")).unwrap();
+            placewright_assets::FileFetch::attached(&out.join("single-player/Game.exe")).unwrap();
         }
     }
     // The runtime itself is not changed.
@@ -482,7 +501,7 @@ fn where_players_keep_saves_goes_in_the_packs_players_read() {
     assert_eq!(built.server.index.saves, None);
     let out = dir.join("build");
     outputs::write(&project, &built, &runtimes(&dir, &ALL, false), &out).unwrap();
-    let pack = std::fs::read(out.join("Game/Game.pwpack")).unwrap();
+    let pack = std::fs::read(out.join("single-player/Game.pwpack")).unwrap();
     assert!(String::from_utf8_lossy(&pack).contains("\nsaves beside saves\n"));
 }
 
@@ -505,7 +524,7 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
     assert!(written.skipped.is_empty(), "{:?}", written.skipped);
     for file in [
         "server/coordinator/placewright-server.exe",
-        "server/coordinator/placewright-server",
+        "server/coordinator/placewright-server-linux",
         "server/coordinator/server.toml",
         "server/coordinator/README.txt",
         "server/coordinator/server-pack/index",
@@ -514,7 +533,7 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
         "server/coordinator/web/index.html",
         "server/coordinator/web/pack/index",
         "server/host/placewright-server.exe",
-        "server/host/placewright-server",
+        "server/host/placewright-server-linux",
         "server/host/server.toml",
         "server/host/README.txt",
         "server/host/server-pack/index",
@@ -540,7 +559,7 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
     assert!(mode(&host_zip, "Game host/game-key/game-key.pub").is_some());
     assert!(mode(&host_zip, "Game host/game-key/game-key.pem").is_none());
     assert_eq!(
-        mode(&host_zip, "Game host/placewright-server"),
+        mode(&host_zip, "Game host/placewright-server-linux"),
         Some(0o100_755)
     );
     let coordinator_zip = std::fs::read(out.join("Game coordinator.zip")).unwrap();
@@ -549,6 +568,7 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
     let build = &built.server.index.build;
     let coordinator = std::fs::read_to_string(out.join("server/coordinator/server.toml")).unwrap();
     for line in [
+        "command = \"coordinator\"",
         "pack = \"server-pack\"",
         "game-key = \"game-key\"",
         "save = \"save\"",
@@ -575,6 +595,7 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
     }
     let host = std::fs::read_to_string(out.join("server/host/server.toml")).unwrap();
     for line in [
+        "command = \"agent\"",
         "pack = \"server-pack\"",
         "game-key = \"game-key\"",
         "coordinator = \"https://10.0.0.2:50000\"",
@@ -596,6 +617,8 @@ fn a_server_for_many_machines_is_a_coordinator_folder_and_a_host_folder() {
         "{readme}"
     );
     assert!(readme.contains("save/agent-secret"), "{readme}");
+    assert!(readme.contains("./placewright-server-linux"), "{readme}");
+    assert!(readme.contains("double-click"), "{readme}");
     assert!(readme.contains(build.as_str()), "{readme}");
     let readme = std::fs::read_to_string(out.join("server/host/README.txt")).unwrap();
     assert!(readme.contains("placewright-server agent"), "{readme}");

@@ -100,7 +100,9 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     let out = dir.join("out");
     let written = outputs::write(&project, &built, &runtimes, &out).unwrap();
     assert!(written.skipped.is_empty(), "{:?}", written.skipped);
-    let beside = out.join("Packed Baseplate").join("Packed Baseplate.exe");
+    let beside = out
+        .join(outputs::STANDALONE_FOLDER)
+        .join("Packed Baseplate.exe");
     assert!(beside.with_extension("pwpack").is_file());
     assert!(out.join("Packed Baseplate.zip").is_file());
 
@@ -114,7 +116,9 @@ fn a_packaged_baseplate_plays_as_the_place_file_does() {
     attached.outputs.attach = true;
     let out = dir.join("attached");
     outputs::write(&attached, &built, &runtimes, &out).unwrap();
-    let exe = out.join("Packed Baseplate").join("Packed Baseplate.exe");
+    let exe = out
+        .join(outputs::STANDALONE_FOLDER)
+        .join("Packed Baseplate.exe");
     assert!(!exe.with_extension("pwpack").exists());
     if cfg!(windows) {
         add_certificate_table(&exe);

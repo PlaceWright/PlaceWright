@@ -25,6 +25,7 @@ impl Stop {
         }
         {
             let flag = Arc::clone(&flag);
+            crate::start::input_taken();
             std::thread::Builder::new()
                 .name("stop".to_owned())
                 .spawn(move || {
@@ -34,7 +35,7 @@ impl Stop {
                                 flag.store(true, Ordering::Relaxed);
                                 return;
                             }
-                            Ok(_) => {}
+                            Ok(_) => crate::start::line_heard(),
                             Err(_) => break,
                         }
                     }
