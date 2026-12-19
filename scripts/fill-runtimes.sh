@@ -2,8 +2,8 @@
 # Fills the packager's runtimes folder from release builds on this machine:
 #   bash scripts/fill-runtimes.sh [--linux] [--web]
 #
-# Writes <target>/release/runtimes, beside the release `placewright`, which is where
-# `placewright build` looks for them (or give it --runtimes):
+# Writes <target>/release/runtimes, beside the release `placewright-cli`, which is where
+# `placewright-cli build` looks for them (or give it --runtimes):
 #   windows-x86_64/placewright-player.exe, placewright-server.exe   built here on Windows
 #   linux-x86_64/placewright-player, placewright-server             built here on Linux;
 #                                    on Windows, --linux builds the server in WSL
@@ -44,7 +44,7 @@ if [[ "$here" == windows ]]; then
 fi
 cargo build --release -p placewright-player -p placewright-server -p placewright-cli
 mkdir -p "$out"
-"$target/release/placewright" build-id > "$out/build"
+"$target/release/placewright-cli" build-id > "$out/build"
 
 if [[ "$here" == windows ]]; then
     mkdir -p "$out/windows-x86_64"

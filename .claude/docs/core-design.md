@@ -11,7 +11,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [values-and-class-data.md](design/values-and-class-data.md) | Working with `Value`, linked properties or what the reflection database leaves out |
 | [instance-tree.md](design/instance-tree.md) | Working on the tree, its journal, signals, deferred and immediate events, or the observed order of events |
 | [scheduler-and-luau.md](design/scheduler-and-luau.md) | Working on the task scheduler, resumption points, the Luau binding or setting properties from scripts |
-| [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright tree` and `run` commands |
+| [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
 | [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, or ray casts |

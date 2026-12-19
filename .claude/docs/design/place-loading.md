@@ -1,6 +1,6 @@
 # Place loading and the command
 
-Part of the [headless core design](../core-design.md): reading place files into the tree, and the headless `placewright` command.
+Part of the [headless core design](../core-design.md): reading place files into the tree, and the headless `placewright-cli` command.
 
 ## Place loading
 
@@ -19,6 +19,6 @@ The same crate reads animations saved from Studio; see [animations from Studio](
 
 ## The command
 
-`placewright tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
+`placewright-cli tree <place>` prints the instance tree: class, name, and with `--properties` every explicitly set property, sorted. Views are not listed; the properties that hold their values are.
 
-`placewright run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>] [--animation <id>=<file>]...` loads the place, starts its scripts, has [the player join](players.md#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](physics.md) and [the characters](character.md), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit. Each `--animation` reads an [animation from Studio](rig-and-animation.md#animations-from-studio) and makes it loadable under the id, as `--animation rbxassetid://123=walk.rbxm`.
+`placewright-cli run <place> [--script <file.luau>]... [--steps N] [--timeout <seconds>] [--animation <id>=<file>]...` loads the place, starts its scripts, has [the player join](players.md#joining), runs the given scripts, steps the scheduler N times at 60 steps per simulated second (60 by default) and prints the output. Each step simulates [physics](physics.md) and [the characters](character.md), as the player does. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error. `--timeout` sets the script timeout, measured on the machine's clock; 0 means no limit. Each `--animation` reads an [animation from Studio](rig-and-animation.md#animations-from-studio) and makes it loadable under the id, as `--animation rbxassetid://123=walk.rbxm`.

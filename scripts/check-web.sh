@@ -41,7 +41,7 @@ baseplate="${BASEPLATE:-places/01-baseplate/Baseplate.rbxl}"
 if [[ -f "$baseplate" ]]; then
     cargo build -p placewright-cli
     rm -rf "$target/web-check/pack"
-    "$target/debug/placewright" pack "$target/web-check/pack" --side client --place "$baseplate" > /dev/null
+    "$target/debug/placewright-cli" pack "$target/web-check/pack" --side client --place "$baseplate" > /dev/null
     node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome" "$target/web-check/pack"
 else
     echo "check-web: no Baseplate at $baseplate, skipping the check of the scene from a pack" >&2

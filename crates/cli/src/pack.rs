@@ -1,7 +1,7 @@
-//! `placewright pack <out> [--place <file>] [--side client|server] [--bundle]`: writes
+//! `placewright-cli pack <out> [--place <file>] [--side client|server] [--bundle]`: writes
 //! the engine's own assets, and a place as a client is first told of it, as a pack.
 //!
-//! `placewright serve <folder> [--port N]`: serves a folder on this machine over HTTP,
+//! `placewright-cli serve <folder> [--port N]`: serves a folder on this machine over HTTP,
 //! for reading a pack or a page from it during development.
 
 use std::fmt::Write as _;

@@ -1,12 +1,14 @@
 # The developer wizard
 
-The wizard is a window for developers who would rather not write a project file by hand. It is the binary crate `placewright-wizard`, [M9](roadmap.md#m9-developer-wizard-m)'s, a face on the [packager](packager.md) and not a second packager: every answer it takes is a field of `placewright.toml`, it reads, checks and writes the file with the packager's own functions, and its messages are the packager's. It is drawn with `egui`.
+The wizard is a window for developers who would rather not write a project file by hand. It is the crate `placewright-wizard`, whose program is `PlaceWright` (`PlaceWright.exe` in a [release](release.md)), [M9](roadmap.md#m9-developer-wizard-m)'s, a face on the [packager](packager.md) and not a second packager: every answer it takes is a field of `placewright.toml`, it reads, checks and writes the file with the packager's own functions, and its messages are the packager's. It is drawn with `egui`.
 
 **Proposed:** the steps, the look and everything else in this doc but `egui`.
 
 ```text
-placewright-wizard [placewright.toml]
+PlaceWright [placewright.toml]
 ```
+
+On Windows a release build is a window program (`windows_subsystem = "windows"`), so it opens no console; built with debug assertions, as `cargo run -p placewright-wizard` builds it, it is a console program. Its window and taskbar icon is the mark, `crates/wizard/icon/placewright.png`.
 
 ## Steps
 
@@ -27,7 +29,7 @@ Back and Next move one step; a step's tab is reached only when every step before
 - **Adding a place** runs `inspect` on it; a file that is not a place, or not there, is refused with `inspect`'s own message. The first place is the start place and, if the game has no name, names it. Each new place takes the next free id.
 - **Saving** writes each place's file from the project file's folder when it is inside it, and in full otherwise; the text is `Project::to_toml`, checked by `project::parse` before it is written. Comments, layout and every field the wizard does not know are kept.
 - **Opening** is `project::read` and `inspect` on each place; the notice names the fields kept as written that the wizard does not show.
-- **Building** is `build::run`, the three calls `placewright build` makes, `Runtimes::check`, `build` and `outputs::write`, with this program's build id (`placewright_roles::BUILD_ID`), run on a thread of its own. Build saves the project first, asking where if it has no file, and builds the file as saved, so it makes what the command makes from it. Each frame takes the lines the thread has said; at the end the packager's report (`outputs::report`, the command's lines) is shown, or why it failed. The runtimes are looked for in `runtimes` beside the wizard, as the command looks beside itself.
+- **Building** is `build::run`, the three calls `placewright-cli build` makes, `Runtimes::check`, `build` and `outputs::write`, with this program's build id (`placewright_roles::BUILD_ID`), run on a thread of its own. Build saves the project first, asking where if it has no file, and builds the file as saved, so it makes what the command makes from it. Each frame takes the lines the thread has said; at the end the packager's report (`outputs::report`, the command's lines) is shown, or why it failed. The runtimes are looked for in `runtimes` beside the wizard, as the command looks beside itself.
 - The packager gained `Project::new`, a project with no file behind it, `project::check_name`, its rule for a game's name, and `check_outputs`, `check_coordinator`, `outputs::report` and `Runtimes::beside` for the steps above.
 
 **Proposed:** the server's platforms being those the runtimes hold rather than a choice; Build saving first; the file manager opened with `explorer`, `open` or `xdg-open`.

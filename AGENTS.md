@@ -18,6 +18,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [packs.md](.claude/docs/packs.md) | Working on game content: the pack layout, the asset loader on disk and over HTTP, what reaches the client through it, and the `pack` command. Proposed, not decided. |
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
+| [release.md](.claude/docs/release.md) | Shipping PlaceWright itself: the two programs, the release folder, its zip and installer, `scripts/release.sh` and the release workflow. Proposed, not decided. |
 | [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |
 
 New docs go in `.claude/docs/`. Add a row here for each one.

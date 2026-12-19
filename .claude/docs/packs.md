@@ -207,7 +207,7 @@ From the pack it reads the place it starts in and gives it to the game server, a
 `placewright_assets::content::engine()` gives the engine's own assets as a `PackBuilder`, `content::add_place_view` adds a place as a client is first told of it, and `PackBuilder::build(build, sides)` makes the `Pack`. `Pack::folder()` and `Pack::bundle()` give the files; `write_folder` and `write_bundle` put them on disk. Writing a folder keeps pieces already there, so one folder can hold the pieces of several builds.
 
 ```text
-placewright pack <out> [--place <place>] [--side client|server] [--bundle]
+placewright-cli pack <out> [--place <place>] [--side client|server] [--bundle]
 placewright serve <folder> [--port N]
 ```
 
@@ -233,13 +233,13 @@ The browser client reads a pack when the page's address holds `?pack=<url>`:
 
 1. `PageFetch`, in `crates/browser/src/fetch.rs`, implements `Fetch` over the page's `fetch`. A span becomes a `Range` header. A 404 answers `FetchError::NotFound`, another failure status `FetchError::Status(code)`, a rejected promise `FetchError::Failed`, and a body shorter than its `Content-Length` `FetchError::Truncated`.
 2. `PackScene`, in `crates/browser/src/scene.rs`, makes a `Loader` over the URL with `expect_build(BUILD_ID)` and `expect_side(Side::Client)` and polls it each frame with the page's clock in seconds.
-3. It asks for `placewright://places/start/view`, the start place's view, which `placewright pack --place` and the packager both name, and sends its frames from the loopback's far end, so they reach the client's tree through its normal receive path.
+3. It asks for `placewright://places/start/view`, the start place's view, which `placewright-cli pack --place` and the packager both name, and sends its frames from the loopback's far end, so they reach the client's tree through its normal receive path.
 4. It asks for `placewright://rigs/default`, parses it with `Rig::parse`, builds it with `Rig::build`, anchored and standing on the spawn location, and sets the camera behind it.
 5. Each frame, as the player does: `ImageFeed::want(&blocks, &lighting)`, `poll(now)`, `deliver(renderer)`, then draw.
 
 **Joining.** Before a joining client asks to join, `game_build` in `crates/browser/src/lib.rs` loads the index of its client pack (by default `pack` beside the page) and calls `placewright_roles::build::set_game` with its build, as the native player does, so a page of another build of the game is refused with the usual words on its loading screen. A pack with no index there, as in development without one, leaves the runtime's id; any other failure is a fault in words.
 
-The scene is a development aid until the client joins a server. `scripts/check-web.sh` makes a pack with `placewright pack <folder>/pack --side client --place <Baseplate>` and checks the page draws it; by hand, the folder is served with `placewright serve <folder>`.
+The scene is a development aid until the client joins a server. `scripts/check-web.sh` makes a pack with `placewright-cli pack <folder>/pack --side client --place <Baseplate>` and checks the page draws it; by hand, the folder is served with `placewright serve <folder>`.
 
 ## Where M8 picks up
 

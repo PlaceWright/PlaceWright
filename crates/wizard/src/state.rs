@@ -553,7 +553,7 @@ impl Wizard {
     }
 
     /// Starts the build of the project as it is saved, on a thread of its own, so
-    /// that it builds what `placewright build` would from the same file.
+    /// that it builds what `placewright-cli build` would from the same file.
     pub fn start_build(&mut self) -> Result<(), String> {
         if self.running.is_some() {
             return self.refuse("a build is running already".to_owned());

@@ -1,4 +1,4 @@
-//! `placewright run`: load a place, start its scripts and step the scheduler.
+//! `placewright-cli run`: load a place, start its scripts and step the scheduler.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

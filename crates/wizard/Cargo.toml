@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-packager.workspace = true
+placewright-pack.workspace = true
 placewright-roles.workspace = true
 eframe.workspace = true
 rfd.workspace = true
@@ -16,11 +17,12 @@ modern-egui.workspace = true
 [dev-dependencies]
 egui_kittest.workspace = true
 png.workspace = true
-placewright-pack.workspace = true
 
 [lints]
 workspace = true
 
+# The release's window program, `PlaceWright.exe`. It does not differ from the
+# command, `placewright-cli`, by case alone, as Windows file names ignore case.
 [[bin]]
-name = "placewright-wizard"
+name = "PlaceWright"
 path = "src/main.rs"
