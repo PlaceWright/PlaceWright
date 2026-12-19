@@ -42,6 +42,18 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             "FloorMaterial",
             Value::enum_item("Material", 1792),
         );
+    // A part that has never moved.
+    builder
+        .add_default(
+            "BasePart",
+            "AssemblyLinearVelocity",
+            Value::Vector3([0.0; 3]),
+        )
+        .add_default(
+            "BasePart",
+            "AssemblyAngularVelocity",
+            Value::Vector3([0.0; 3]),
+        );
     // A joint no animation has posed, and an animation that names no clip.
     builder
         .add_default("Motor6D", "Transform", Value::CFrame(CFrame::IDENTITY))

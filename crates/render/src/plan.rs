@@ -192,7 +192,7 @@ impl Plan {
         let shortest = block.size.iter().fold(f32::INFINITY, |a, b| a.min(*b));
         let round = match block.shape {
             Shape::Bevelled => block.bevel.clamp(0.0, shortest / 2.0),
-            Shape::Block | Shape::Head => 0.0,
+            _ => 0.0,
         };
         self.instances.extend_from_slice(&[round, 0.0, 0.0, 0.0]);
     }
