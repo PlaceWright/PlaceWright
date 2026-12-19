@@ -183,6 +183,7 @@ Slices. Slices 4 and 5 are independent of 1 to 3.
 4. **Postgres.** Behind the data store interface. **Check:** the M5 data store tests pass unchanged against Postgres.
 5. **Redis.** Behind the memory store and messaging interfaces. **Check:** a message published on one game server arrives on another.
 6. **Two machines.** **Check:** the exit test below.
+- **Progress:** slices 4 and 5 are built: [`placewright-netstore`](design/messaging-and-memory-store.md) holds a Postgres data store and user records that pass the same tests as the SQLite ones, and Redis behind the messaging and memory store interfaces, checked against real databases by `scripts/db-check.sh`. `--data-url` and `--users-url` choose Postgres for a server. Redis is not yet chosen by the server executable, and scripts do not yet reach `MessagingService` or `MemoryStoreService`.
 - **Exit test:** criterion 6. A coordinator on one machine, agents on two; each hosts a Baseplate server, and players are placed on both.
 
 ### Version 1 release
