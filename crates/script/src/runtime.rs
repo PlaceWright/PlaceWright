@@ -542,6 +542,8 @@ impl Runtime {
         crate::animation::register(&lua, &shared, &raw, &libraries)?;
         crate::sound::register(&lua, &shared, &raw)?;
         crate::raycast::register(&lua, &shared, &raw, &libraries)?;
+        crate::terrain::register(&lua, &shared, &raw)?;
+        crate::region::register(&lua, &shared, &libraries)?;
         crate::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;

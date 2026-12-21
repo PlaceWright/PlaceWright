@@ -52,7 +52,7 @@ impl UserData for ValueData {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_function("__eq", |_, (a, b): (AnyUserData, AnyUserData)| {
             Ok(match (a.borrow::<ValueData>(), b.borrow::<ValueData>()) {
-                (Ok(a), Ok(b)) => a.0 == b.0,
+                (Ok(a), Ok(b)) => crate::region::equal(&a.0, &b.0),
                 _ => false,
             })
         });
@@ -178,7 +178,7 @@ fn value_text(shared: Option<&Shared>, value: &Value) -> String {
                 None => format!("Enum.{}.{}", item.enum_name, item.value),
             }
         }
-        other => other.type_name().to_owned(),
+        other => crate::region::text(other).unwrap_or_else(|| other.type_name().to_owned()),
     }
 }
 
@@ -245,6 +245,10 @@ fn field(shared: &Shared, lua: &Lua, value: &Value, key: &str) -> mlua::Result<O
         (Value::Enum(item), "EnumType") => Some(LuaValue::UserData(
             lua.create_userdata(EnumRef(Some(item.enum_name.clone())))?,
         )),
+        (Value::Other(_), _) => match crate::region::field(value, key) {
+            Some(found) => return wrap(found),
+            None => None,
+        },
         _ => None,
     })
 }

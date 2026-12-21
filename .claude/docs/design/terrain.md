@@ -67,3 +67,49 @@ This puts the ground where [Studio's ray casts](../terrain-place.md#what-studio-
 Water is the same net over the voxels that hold water, whatever solid they hold, reaching half as far as the occupancy: full water stops at its voxel's faces. It has faces under the ground too, wherever water meets a voxel with none.
 
 A chunk's mesh holds the faces between each of its voxels and the next along X, Y and Z, so the chunk before a chunk that holds something has a mesh too. The mesher finds faces a row of voxels at a time, as bits, so a chunk with no surface costs almost nothing. A corner on the border of two chunks is in both meshes, at the same place.
+
+## From a script
+
+`placewright-script` gives the `Terrain` its methods, in `crates/script/src/terrain.rs`. Each hands `SmoothGrid`'s bytes to `Live::sync`, then reads or writes the live grid. What follows is what Studio does, from calls made in the scratch area of [the terrain place](../terrain-place.md); the script tests hold Studio's numbers.
+
+`Region3`, `Region3int16` and `Vector3int16` are `Value::Other` holding the `rbx_types` value, as the place loader keeps them. `Region3:ExpandToGrid(r)` moves the low corner down and the high corner up to multiples of `r`. `MaxExtents` is -32000 to 32000 voxels on each axis.
+
+### Amounts
+
+The grid's occupancy byte `s` reads as `s / 255` from `ReadVoxelChannels` and as `s / 256` from `ReadVoxels`, which gives 1 for 255. Writes round an amount `q` differently by method, as Studio's results show:
+
+| Written by | Kept as |
+|---|---|
+| `FillBlock`, `FillBall`, `FillWedge` | `round(q × 255) + 1`, at most 255 |
+| `FillCylinder`, `WriteVoxels` | `ceil(q × 255)` |
+| `WriteVoxelChannels` | `floor(q × 255)` |
+| Water a fill puts beside solid | `round(q × 255)` |
+| What air leaves | `round((1 − q) × 256)` |
+
+### Shapes
+
+A fill is one `edit` over the box of voxels the shape may touch, each voxel's amount worked out at its centre. An upright `FillBlock` of a solid or of air fills the voxels wholly inside it with one `fill`, and edits only the shell.
+
+- **Block**: the voxel's centre in the block's own axes; along each axis, how much of the voxel's 4 studs the block covers; the least of the three. Only voxels within the block's box along the world's axes are touched, so the voxels off a turned block's corners are not.
+- **Ball**: `(radius − distance) / 4 + 0.5`, so half full where the surface crosses the centre. A negative radius is not refused.
+- **Cylinder**, along its frame's Y: only voxels whose centre is within its height, which counts whole; then `(radius − distance from the axis) / 4`.
+- **Wedge**, rising along its frame's Z: every voxel the wedge's box touches, filled `(top − y) / 4 + 0.5`, where `top` is the slope's height at the voxel's side nearer the low end.
+- **Region**: `FillRegion` sets whole voxels, water to water alone and air to nothing, whatever they held.
+
+### Meeting what a voxel holds
+
+A voxel holding only water counts as made of water. With `n` the fill's amount:
+
+- A solid takes the voxel if `n` is at least the voxel's solid, or its water when it has no solid. It keeps the water beside the solid, unless it fills the voxel or the voxel held only water.
+- Water raises the voxel's water to `n`; a voxel full of solid takes none.
+- Air empties a voxel if `n` is at least its solid, or its water when it has no solid, water and all. Otherwise it lowers that one to what it leaves.
+- `WriteVoxels` sets each voxel; a solid less than full written over water alone keeps the water. `WriteVoxelChannels` sets only the channels given, and a full solid drops the water.
+- `ReplaceMaterial` changes the material and keeps the amount; from air it fills empty voxels full.
+
+A material terrain cannot be made of, such as `Plastic`, is grass. `GetMaterialColor` and `SetMaterialColor` refuse air and water, and read and write `MaterialColors`.
+
+### Regions
+
+A region covers voxels from the one holding its low corner, as many along each axis as there are between the voxels holding its two corners, so it need not lie on the grid. More than 4194304 voxels, or a high corner below the low one, is refused. Resolution must be 4. `ReadVoxels` and `ReadVoxelChannels` give arrays indexed `[x][y][z]` from 1, with `Size`; `ReadVoxels` gives water alone as `Water` and `ReadVoxelChannels` gives it as `Air` with its water in `LiquidOccupancy`.
+
+`WorldToCellPreferSolid` and `WorldToCellPreferEmpty` give the voxel holding the point if it is solid, or empty, as asked; else the nearest of its 26 neighbours that is; else the voxel holding the point.

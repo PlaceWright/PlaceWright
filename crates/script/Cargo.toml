@@ -13,12 +13,15 @@ placewright-rig.workspace = true
 placewright-players.workspace = true
 placewright-roles.workspace = true
 placewright-sound.workspace = true
+placewright-terrain.workspace = true
+# Reads the `rbx_types` value the place loader keeps in a `Value::Other`.
+placewright-classdata.workspace = true
 mlua.workspace = true
+# The values the terrain's methods take and give (`Region3`, `Vector3int16`,
+# `MaterialColors`), kept as the place loader keeps them.
+rbx_types.workspace = true
 # The encoding of what the store services keep and send.
 serde_json.workspace = true
-
-[dev-dependencies]
-placewright-classdata.workspace = true
 
 [lints]
 workspace = true

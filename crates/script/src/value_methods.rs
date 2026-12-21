@@ -35,6 +35,7 @@ pub(crate) fn is_method(value: &Value, name: &str) -> bool {
         Value::Vector3(_) => VECTOR3_METHODS.contains(&name),
         Value::Vector2(_) => VECTOR2_METHODS.contains(&name),
         Value::CFrame(_) => FRAME_METHODS.contains(&name),
+        Value::Other(_) => crate::region::has_method(value, name),
         _ => false,
     }
 }
@@ -402,6 +403,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Operand::Vector3(v) => vector3_method(&call, v)?,
                 Operand::Vector2(v) => vector2_method(&call, v)?,
                 Operand::CFrame(frame) => frame_method(&call, frame)?,
+                _ if crate::region::is_method(args.get(1), &name) => {
+                    Out::Value(crate::region::call(&name, args.get(1), args.get(2))?)
+                }
                 _ => {
                     return fail(format!(
                         "Expected ':' not '.' calling member function {name}"

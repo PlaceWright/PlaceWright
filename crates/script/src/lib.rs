@@ -19,6 +19,7 @@ mod instance;
 mod json;
 mod players;
 mod raycast;
+mod region;
 mod require;
 mod runtime;
 mod sandbox;
@@ -26,6 +27,7 @@ mod signal;
 mod sound;
 mod stores;
 mod task;
+mod terrain;
 mod value_methods;
 mod values;
 
