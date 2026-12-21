@@ -6,27 +6,39 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use std::collections::BTreeSet;
+
+use placewright_core::value::CFrame;
 use placewright_core::{ClassDb, DataModel, InstanceId, Value};
 use placewright_replication::terrain::{self, TERRAIN_BYTES_PER_MESSAGE, TERRAIN_BYTES_PER_TURN};
 use placewright_replication::{ClientView, Mirror, NetId, Replicator, ToClient};
-use placewright_terrain::{Grid, Material, Voxel, CHUNK};
+use placewright_terrain::{Grid, Material, Voxel, CHUNK, CHUNK_STUDS};
 use placewright_transport::{decode, encode};
 
 fn classes() -> Rc<ClassDb> {
     Rc::new(placewright_classdata::class_db())
 }
 
-/// The terrain place, as a server holds it.
+/// The terrain place, as a server holds it, with streaming turned off so that every
+/// client is sent all of it.
 fn fixture() -> DataModel {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain");
     let bytes = std::fs::read(folder.join("Terrain.rbxlx")).unwrap();
-    placewright_place::load(&bytes, &classes()).unwrap()
+    let mut model = placewright_place::load(&bytes, &classes()).unwrap();
+    let workspace = model.service("Workspace").unwrap();
+    model
+        .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
+    model
 }
 
-/// A tree with a `Workspace` and a `Terrain` holding a grid.
+/// A tree with a `Workspace` and a `Terrain` holding a grid, which does not stream.
 fn generated(grid: &Grid) -> DataModel {
     let mut model = DataModel::new(classes());
     let workspace = model.create_service("Workspace").unwrap();
+    model
+        .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
     let terrain = model.create_unchecked("Terrain").unwrap();
     model.set_parent(terrain, Some(workspace)).unwrap();
     let bytes: Rc<[u8]> = grid.encode().into();
@@ -34,6 +46,25 @@ fn generated(grid: &Grid) -> DataModel {
         .set_unchecked(terrain, "SmoothGrid", Value::Bytes(bytes))
         .unwrap();
     model
+}
+
+/// Makes a tree stream, with Roblox's default radii and an item of
+/// `StreamOutBehavior`.
+fn stream(model: &mut DataModel, out: &str) {
+    let workspace = model.service("Workspace").unwrap();
+    let item = model
+        .class_db()
+        .enum_item("StreamOutBehavior", out)
+        .unwrap()
+        .value;
+    let mut set = |name: &str, value: Value| model.set_unchecked(workspace, name, value).unwrap();
+    set("StreamingEnabled", Value::Bool(true));
+    set("StreamingMinRadius", Value::Int(64));
+    set("StreamingTargetRadius", Value::Int(1024));
+    set(
+        "StreamOutBehavior",
+        Value::enum_item("StreamOutBehavior", item),
+    );
 }
 
 fn terrain_of(model: &DataModel) -> InstanceId {
@@ -62,6 +93,8 @@ struct Server {
     model: DataModel,
     replicator: Replicator,
     clients: Vec<Client>,
+    /// The server's clock, a 60th of a second a turn.
+    now: f64,
 }
 
 struct Client {
@@ -79,6 +112,7 @@ impl Server {
             model,
             replicator,
             clients: Vec::new(),
+            now: 0.0,
         }
     }
 
@@ -93,37 +127,81 @@ impl Server {
         self.clients.len() - 1
     }
 
+    /// A client whose player's `ReplicationFocus` is a part at a point, so that a
+    /// streaming place streams around it. Gives the client and the part.
+    fn join_at(&mut self, at: [f32; 3]) -> (usize, InstanceId) {
+        let players = match self.model.service("Players") {
+            Some(players) => players,
+            None => self.model.create_service("Players").unwrap(),
+        };
+        let player = self.model.create_unchecked("Player").unwrap();
+        self.model.set_parent(player, Some(players)).unwrap();
+        let workspace = self.model.service("Workspace").unwrap();
+        let part = self.model.create_unchecked("Part").unwrap();
+        self.model.set_parent(part, Some(workspace)).unwrap();
+        self.put(part, at);
+        self.model
+            .set_unchecked(player, "ReplicationFocus", Value::Instance(Some(part)))
+            .unwrap();
+        let index = self.join();
+        self.clients[index].view.set_player(player);
+        (index, part)
+    }
+
+    fn put(&mut self, part: InstanceId, at: [f32; 3]) {
+        self.model
+            .set_unchecked(part, "CFrame", Value::CFrame(CFrame::from_position(at)))
+            .unwrap();
+    }
+
     /// One turn, as the game server takes it: what changed is gathered, the terrain's
-    /// chunks found, and each client is sent its changes and then the chunks. Gives
-    /// the terrain messages, as they crossed.
+    /// chunks found, and each client is sent its changes and then its chunks. Gives
+    /// the terrain messages of every client, as they crossed.
     fn turn(&mut self) -> Vec<ToClient> {
+        self.turn_each().concat()
+    }
+
+    /// One turn, giving each client's terrain messages.
+    fn turn_each(&mut self) -> Vec<Vec<ToClient>> {
+        self.turn_measured().into_iter().map(|(_, t)| t).collect()
+    }
+
+    /// One turn, giving for each client the bytes of its changes on the wire and its
+    /// terrain messages.
+    fn turn_measured(&mut self) -> Vec<(usize, Vec<ToClient>)> {
+        self.now += 1.0 / 60.0;
         let views = self.clients.iter_mut().map(|client| &mut client.view);
         self.replicator.gather(&mut self.model, views);
-        let terrain: Vec<ToClient> = self
-            .replicator
-            .terrain(&self.model)
-            .iter()
-            .map(|message| decode(&encode(message).unwrap()).unwrap())
-            .collect();
+        self.replicator.terrain(&self.model);
+        let mut each = Vec::new();
         for client in &mut self.clients {
             let changes = self.replicator.changes(&self.model, &mut client.view);
+            let mut change_bytes = 0;
             for message in ToClient::batches(changes) {
-                let ToClient::Changes { changes, .. } = decode(&encode(&message).unwrap()).unwrap()
-                else {
+                let frame = encode(&message).unwrap();
+                change_bytes += frame.len();
+                let ToClient::Changes { changes, .. } = decode(&frame).unwrap() else {
                     panic!("not changes");
                 };
                 for change in changes {
                     client.mirror.apply(&mut client.model, change).unwrap();
                 }
             }
+            let terrain: Vec<ToClient> = self
+                .replicator
+                .terrain_for(&self.model, &mut client.view, self.now)
+                .iter()
+                .map(|message| decode(&encode(message).unwrap()).unwrap())
+                .collect();
             for message in &terrain {
                 let ToClient::Terrain { terrain, chunks } = message else {
                     panic!("{message:?}");
                 };
                 assert!(client.mirror.apply_terrain(&client.model, *terrain, chunks));
             }
+            each.push((change_bytes, terrain));
         }
-        terrain
+        each
     }
 
     fn client_grid(&self, index: usize) -> Grid {
@@ -294,7 +372,8 @@ fn chunks_that_do_not_read_or_name_no_terrain_are_dropped() {
         grid.fill([0, 0, 0], [3, 3, 3], Voxel::full(Material::GRASS));
     });
     let replicator = &mut server.replicator;
-    let messages = replicator.terrain(&server.model);
+    replicator.terrain(&server.model);
+    let messages = replicator.terrain_for(&server.model, &mut server.clients[0].view, 0.0);
     let ToClient::Terrain { terrain, chunks } = &messages[0] else {
         panic!();
     };
@@ -372,4 +451,280 @@ fn a_terrain_never_written_to_crosses_as_its_own_bytes() {
         smooth_grid(&server.model)
     );
     assert!(server.client_grid(later).is_empty());
+}
+
+// ----- Streaming -----
+
+/// A slab of grass 4 voxels deep with its top at the origin, `side` chunks a side
+/// and centred on it.
+fn slab(side: i32) -> Grid {
+    let mut grid = Grid::new();
+    let half = side * CHUNK / 2;
+    grid.fill(
+        [-half, -4, -half],
+        [half - 1, -1, half - 1],
+        Voxel::full(Material::GRASS),
+    );
+    grid
+}
+
+/// Rolling ground of grass and rock as deep as a chunk, `side` chunks a side and
+/// centred on the origin: its height changes every voxel, so each chunk is about as
+/// many bytes as one of a real place's ground.
+fn hills(side: i32) -> Grid {
+    let mut grid = Grid::new();
+    let half = side * CHUNK / 2;
+    grid.edit(
+        [-half, -CHUNK, -half],
+        [half - 1, -1, half - 1],
+        |[x, y, z], _| {
+            let wave = ((x as f32 * 0.21).sin() + (z as f32 * 0.17).cos()) * 6.0;
+            let top = -16 + wave as i32 + (x * 7 + z * 13).rem_euclid(3);
+            if y < top - 4 {
+                Voxel::full(Material(6))
+            } else if y < top {
+                Voxel::full(Material::GRASS)
+            } else {
+                Voxel::EMPTY
+            }
+        },
+    );
+    grid
+}
+
+/// The square of the distance from a point to a chunk's nearest point, in studs.
+fn distance2(chunk: [i32; 3], point: [f32; 3]) -> f32 {
+    (0..3)
+        .map(|axis| {
+            let low = chunk[axis] as f32 * CHUNK_STUDS;
+            (point[axis].clamp(low, low + CHUNK_STUDS) - point[axis]).powi(2)
+        })
+        .sum()
+}
+
+/// The chunks of a grid within a radius of any of the points.
+fn near(grid: &Grid, foci: &[[f32; 3]], radius: f32) -> BTreeSet<[i32; 3]> {
+    grid.chunks()
+        .map(|(at, _)| at)
+        .filter(|at| foci.iter().any(|f| distance2(*at, *f) <= radius * radius))
+        .collect()
+}
+
+fn chunk_set(grid: &Grid) -> BTreeSet<[i32; 3]> {
+    grid.chunks().map(|(at, _)| at).collect()
+}
+
+/// Turns until a turn sends a client no terrain, checking the cap on each. Gives the
+/// bytes the client was sent, changes and terrain, on the wire.
+fn drain(server: &mut Server, index: usize) -> usize {
+    let mut bytes = 0;
+    for _ in 0..10_000 {
+        let mut each = server.turn_measured();
+        let (changes, terrain) = each.swap_remove(index);
+        bytes += changes + wire_bytes(&terrain);
+        if terrain.is_empty() {
+            return bytes;
+        }
+        let largest = terrain
+            .iter()
+            .map(|message| chunk_bytes(std::slice::from_ref(message)))
+            .max()
+            .unwrap();
+        let sent = chunk_bytes(&terrain);
+        assert!(sent <= TERRAIN_BYTES_PER_TURN + largest, "{sent} in a turn");
+    }
+    panic!("the terrain never stopped");
+}
+
+const MIN: f32 = 64.0;
+const TARGET: f32 = 1024.0;
+
+#[test]
+fn a_joiner_to_a_streaming_place_gets_only_the_chunks_near_it() {
+    let land = hills(32);
+    let focus = [0.0, 5.0, 0.0];
+    let joined = |streaming: bool| {
+        let mut model = generated(&land);
+        if streaming {
+            stream(&mut model, "Opportunistic");
+        }
+        let mut server = Server::new(model);
+        let (index, _) = server.join_at(focus);
+        let mut each = server.turn_measured();
+        let (first, terrain) = each.swap_remove(index);
+        // What the snapshot held, apart from the chunks that followed it.
+        let client = &server.clients[index].model;
+        let Ok(Value::Bytes(told)) = client.get(terrain_of(client), "SmoothGrid") else {
+            panic!("no SmoothGrid");
+        };
+        let at_join = chunk_set(&Grid::decode(&told).unwrap());
+        let bytes = first + wire_bytes(&terrain) + drain(&mut server, index);
+        (server, at_join, bytes)
+    };
+
+    let (server, at_join, streamed) = joined(true);
+    // The snapshot holds what is within the least radius, and the rest of the range
+    // follows.
+    assert_eq!(at_join, near(&land, &[focus], MIN));
+    let held = chunk_set(&server.client_grid(0));
+    assert_eq!(held, near(&land, &[focus], TARGET));
+    assert!(held.len() < land.chunk_count());
+    assert_eq!(server.clients[0].view.terrain_chunks(), held.len());
+    for at in &held {
+        assert_eq!(server.client_grid(0).chunk(*at), land.chunk(*at));
+    }
+
+    let (server, at_join, whole) = joined(false);
+    assert_eq!(at_join, chunk_set(&land));
+    assert_eq!(server.client_grid(0), land);
+
+    eprintln!(
+        "a joiner to a terrain of {} chunks: {whole} bytes with streaming off, \
+         {streamed} with it on ({} chunks within {TARGET} studs)",
+        land.chunk_count(),
+        held.len()
+    );
+    assert!(streamed * 3 < whole, "{streamed} of {whole}");
+}
+
+#[test]
+fn a_write_reaches_only_the_clients_in_range_of_it() {
+    let mut model = generated(&slab(32));
+    stream(&mut model, "LowMemory");
+    let mut server = Server::new(model);
+    let (here, _) = server.join_at([0.0, 5.0, 0.0]);
+    let (there, far_part) = server.join_at([1800.0, 5.0, 1800.0]);
+    while !server.turn().is_empty() {}
+
+    write(&server.model, |grid| grid.set([2, -1, 2], Voxel::EMPTY));
+    let each = server.turn_each();
+    assert_eq!(each[here].len(), 1);
+    assert!(each[there].is_empty());
+    let chunk = [0, -1, 0];
+    assert_eq!(
+        server.client_grid(here).chunk(chunk),
+        grid(&server.model).chunk(chunk)
+    );
+    assert!(server.client_grid(there).chunk(chunk).is_none());
+
+    // Come into range, it gets the chunk as it is now.
+    server.put(far_part, [10.0, 5.0, 10.0]);
+    while !server.turn().is_empty() {}
+    assert_eq!(
+        server.client_grid(there).chunk(chunk),
+        grid(&server.model).chunk(chunk)
+    );
+}
+
+/// A client walks across a large terrain from corner to corner; gives the server and
+/// where the walk ended.
+fn walk(out: &str) -> (Server, [f32; 3]) {
+    let mut model = generated(&slab(32));
+    stream(&mut model, out);
+    let mut server = Server::new(model);
+    let start = [-1900.0, 5.0, -1900.0];
+    let (_, part) = server.join_at(start);
+    server.turn();
+    let mut at = start;
+    for _ in 0..64 {
+        at = [at[0] + 60.0, at[1], at[2] + 60.0];
+        server.put(part, at);
+        server.turn();
+    }
+    while !server.turn().is_empty() {}
+    (server, at)
+}
+
+#[test]
+fn a_client_walking_across_holds_the_chunks_in_range() {
+    let (server, end) = walk("Opportunistic");
+    let land = grid(&server.model);
+    let in_range = near(&land, &[end], TARGET);
+    assert_eq!(chunk_set(&server.client_grid(0)), in_range);
+    assert_eq!(server.clients[0].view.terrain_chunks(), in_range.len());
+
+    // Kept under `LowMemory`, for no client says it is short of memory.
+    let (server, end) = walk("LowMemory");
+    let held = chunk_set(&server.client_grid(0));
+    let in_range = near(&land, &[end], TARGET);
+    assert!(held.is_superset(&in_range));
+    assert!(held.len() > in_range.len() * 3 / 2, "{}", held.len());
+    assert_eq!(server.clients[0].view.terrain_chunks(), held.len());
+}
+
+#[test]
+fn a_chunk_kept_out_of_range_is_brought_up_to_date_on_return() {
+    let mut model = generated(&slab(32));
+    stream(&mut model, "Default");
+    let mut server = Server::new(model);
+    let home = [0.0, 5.0, 0.0];
+    let (_, part) = server.join_at(home);
+    while !server.turn().is_empty() {}
+    server.put(part, [1900.0, 5.0, 1900.0]);
+    while !server.turn().is_empty() {}
+
+    write(&server.model, |grid| grid.set([2, -1, 2], Voxel::EMPTY));
+    assert!(server.turn().is_empty());
+    let chunk = [0, -1, 0];
+    assert_ne!(
+        server.client_grid(0).chunk(chunk),
+        grid(&server.model).chunk(chunk)
+    );
+
+    server.put(part, home);
+    while !server.turn().is_empty() {}
+    assert_eq!(
+        server.client_grid(0).chunk(chunk),
+        grid(&server.model).chunk(chunk)
+    );
+}
+
+#[test]
+fn a_client_with_no_focus_is_streamed_nothing_until_it_has_one() {
+    let mut model = generated(&slab(8));
+    stream(&mut model, "Opportunistic");
+    let mut server = Server::new(model);
+    let (_, part) = server.join_at([0.0, 5.0, 0.0]);
+    let player = server.clients[0].view.player().unwrap();
+    server
+        .model
+        .set_unchecked(player, "ReplicationFocus", Value::Instance(None))
+        .unwrap();
+    server.turn();
+    while !server.turn().is_empty() {}
+    assert!(server.client_grid(0).is_empty());
+
+    server
+        .model
+        .set_unchecked(player, "ReplicationFocus", Value::Instance(Some(part)))
+        .unwrap();
+    while !server.turn().is_empty() {}
+    let land = grid(&server.model);
+    assert_eq!(
+        chunk_set(&server.client_grid(0)),
+        near(&land, &[[0.0, 5.0, 0.0]], TARGET)
+    );
+}
+
+#[test]
+fn a_request_to_stream_around_a_point_lasts_until_its_time() {
+    let mut model = generated(&slab(32));
+    stream(&mut model, "Opportunistic");
+    let mut server = Server::new(model);
+    let (_, _) = server.join_at([-1900.0, 5.0, -1900.0]);
+    while !server.turn().is_empty() {}
+    let far = [1900.0, 5.0, 1900.0];
+    let corner = [14, -1, 14];
+    assert!(server.client_grid(0).chunk(corner).is_none());
+
+    let until = server.now + 1.0;
+    server.clients[0].view.request_stream_around(far, until);
+    while !server.turn().is_empty() {}
+    assert!(server.client_grid(0).chunk(corner).is_some());
+
+    while server.now <= until {
+        server.turn();
+    }
+    while !server.turn().is_empty() {}
+    assert!(server.client_grid(0).chunk(corner).is_none());
 }

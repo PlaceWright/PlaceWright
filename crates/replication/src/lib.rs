@@ -14,7 +14,7 @@
 //! - [`Mirror`] is the client's end: the copy, built from changes alone.
 //! - [`close`] holds the codes a game server closes a connection with.
 //! - [`terrain`] carries a terrain's voxels: the grid as it is now, then the chunks
-//!   that changed.
+//!   that changed, or in a place that streams, the chunks near each client.
 //! - [`snapshot`] keeps what a client is first told of a tree as bytes, for a pack.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,

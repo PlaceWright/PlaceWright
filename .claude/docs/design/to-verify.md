@@ -107,3 +107,8 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 103. `FloorMaterial` and `MoveDirection` while swimming. The design gives `Water`, and the swim direction, up and down included.
 104. When `Swimming` fires and with which speed. The design fires it on entering `Swimming` and whenever the speed in every direction changes by more than 0.1, as `Running` does over the ground.
 105. What a character whose `Swimming` is disabled does in water. The design lets it fall under full gravity and walk on the bottom, with nothing slowing it.
+106. How terrain streams: in what pieces, and whether a piece is in range by its nearest point or its centre. The design [streams](client-and-server.md#streaming-the-terrain) chunks of 128 studs, in range when their nearest point is within `StreamingTargetRadius` of a focus.
+107. What a joining client is given of the terrain before it plays. The design gives the chunks within `StreamingMinRadius` with the tree, and the rest of the range after, nearest first.
+108. Whether a client keeps being sent changes to terrain it holds beyond its range under `LowMemory`. The design does not send them, and sends the terrain as it is once the client is in range again.
+109. What a player with no character and no `ReplicationFocus` is streamed. The design streams around its last focus, and nothing to one that never had one.
+110. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design takes the time-out from the caller and streams the point until then.
