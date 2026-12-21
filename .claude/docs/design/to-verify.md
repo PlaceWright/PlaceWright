@@ -111,4 +111,4 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 107. What a joining client is given of the terrain before it plays. The design gives the chunks within `StreamingMinRadius` with the tree, and the rest of the range after, nearest first.
 108. Whether a client keeps being sent changes to terrain it holds beyond its range under `LowMemory`. The design does not send them, and sends the terrain as it is once the client is in range again.
 109. What a player with no character and no `ReplicationFocus` is streamed. The design streams around its last focus, and nothing to one that never had one.
-110. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design takes the time-out from the caller and streams the point until then.
+110. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design streams the point for the time the script gives, and for 30 seconds when it gives none; the call does not wait.

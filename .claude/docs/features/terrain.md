@@ -63,7 +63,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Terrain in the browser client | Partial | Built as the native client's is; not yet looked at in a browser |
 | Changes to terrain reaching a client | Built | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place |
 | Streaming terrain by distance: `StreamingEnabled`, `StreamingMinRadius`, `StreamingTargetRadius`, `StreamOutBehavior`, `Player.ReplicationFocus` | Built | A client is sent the chunks within the target radius of its focus, nearest first, and under `Opportunistic` drops those it leaves behind. How Studio pieces and orders terrain is [not compared](../design/to-verify.md) |
-| `Player:RequestStreamAroundAsync`, `AddReplicationFocus`, `StreamingIntegrityMode` | Not built | The server can stream round a point; no script method reaches it |
+| `Player:RequestStreamAroundAsync` | Partial | Streams terrain round the point for the time given, or 30 seconds; the call does not wait for it to arrive, and no test runs it end to end |
+| `AddReplicationFocus`, `StreamingIntegrityMode` | Not built | |
 | Distant terrain kept visible when it is not streamed in | Not built | |
 
 ## Properties of Terrain

@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::humanoid::{HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::streaming::StreamRequests;
 use placewright_core::{InstanceId, Value};
 
 use crate::call::{fail, guard, Args};
@@ -18,13 +19,18 @@ const PLAYERS: &str = "Players";
 const PLAYER: &str = "Player";
 
 /// The methods only these classes have.
-pub(crate) const METHODS: [(&str, &str); 5] = [
+pub(crate) const METHODS: [(&str, &str); 6] = [
+    ("RequestStreamAroundAsync", PLAYER),
     ("GetPlayers", PLAYERS),
     ("GetPlayerFromCharacter", PLAYERS),
     ("LoadCharacter", PLAYER),
     ("LoadCharacterAsync", PLAYER),
     ("TakeDamage", HUMANOID),
 ];
+
+/// How long a point asked for with `RequestStreamAroundAsync` is streamed round when
+/// the script gives no time.
+const STREAM_AROUND_SECONDS: f64 = 30.0;
 
 /// The signals the server fires on `Players`.
 pub(crate) const PLAYERS_SIGNALS: &[&str] = &["PlayerAdded", "PlayerRemoving"];
@@ -136,6 +142,31 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             })?,
         )?;
     }
+
+    let s = shared.clone();
+    methods.raw_set(
+        "RequestStreamAroundAsync",
+        guard(lua, "RequestStreamAroundAsync", move |_, args| {
+            let player = this(&s, &args, PLAYER, "RequestStreamAroundAsync")?;
+            let given = args.get(1);
+            if given.is_nil() {
+                return fail("Argument 1 missing or nil");
+            }
+            let Ok(Value::Vector3(position)) = crate::values::from_lua(given) else {
+                return fail("Unable to cast value to Vector3");
+            };
+            // With no time given, or none above zero, the point is kept this long.
+            let seconds = match args.get(2) {
+                mlua::Value::Number(n) if *n > 0.0 => *n,
+                mlua::Value::Integer(n) if *n > 0 => *n as f64,
+                _ => STREAM_AROUND_SECONDS,
+            };
+            if let Ok(asked) = s.model.borrow().attached::<StreamRequests>(player) {
+                asked.ask(position, seconds);
+            }
+            Ok(())
+        })?,
+    )?;
 
     let s = shared.clone();
     methods.raw_set(

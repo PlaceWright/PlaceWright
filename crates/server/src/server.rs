@@ -425,8 +425,21 @@ impl GameServer {
         self.replicator.terrain(&self.runtime.model().borrow());
         let now = self.runtime.time();
         for index in 0..self.clients.len() {
-            if self.clients[index].view.player().is_none() {
+            let Some(player) = self.clients[index].view.player() else {
                 continue;
+            };
+            // The points a script asked to have streamed round this player.
+            let asked = {
+                let model = self.runtime.model().borrow();
+                model
+                    .attached::<placewright_core::streaming::StreamRequests>(player)
+                    .map(|asked| asked.take())
+                    .unwrap_or_default()
+            };
+            for (position, seconds) in asked {
+                self.clients[index]
+                    .view
+                    .request_stream_around(position, now + seconds);
             }
             let changes = {
                 let model = self.runtime.model().borrow();

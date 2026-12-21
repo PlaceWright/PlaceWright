@@ -12,6 +12,7 @@ pub mod humanoid;
 pub mod input;
 pub mod part;
 pub mod scheduler;
+pub mod streaming;
 pub mod value;
 
 pub use classdb::{ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey};
