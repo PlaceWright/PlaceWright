@@ -1431,7 +1431,13 @@ fn the_client_draws_the_terrain_from_replicated_data_alone() {
         .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
     let bytes = std::fs::read(path).unwrap();
     let classes = Rc::new(placewright_classdata::class_db());
-    let place = placewright_place::load(&bytes, &classes).unwrap();
+    let mut place = placewright_place::load(&bytes, &classes).unwrap();
+    // The place streams, which sends only the terrain near the player; here the
+    // whole of it is to cross.
+    let workspace = place.service("Workspace").unwrap();
+    place
+        .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
     let mut server =
@@ -1467,4 +1473,44 @@ fn the_client_draws_the_terrain_from_replicated_data_alone() {
     assert_eq!(drawn.mesh.triangles(), held.mesh.triangles());
     assert_eq!(drawn.materials, held.materials);
     assert_eq!(drawn.water, held.water);
+}
+
+/// The terrain place streams: its client ends up with the chunks near the spawn
+/// alone, and they are the server's.
+#[test]
+fn a_streaming_place_sends_its_client_the_terrain_near_it() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
+    let bytes = std::fs::read(path).unwrap();
+    let classes = Rc::new(placewright_classdata::class_db());
+    let place = placewright_place::load(&bytes, &classes).unwrap();
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&ticket(&user())).unwrap();
+    for _ in 0..40 {
+        server.pump_steps(0);
+        client.receive().unwrap();
+    }
+
+    let grid = |model: &DataModel| {
+        let workspace = model.service("Workspace").unwrap();
+        let terrain = model
+            .find_first_child_of_class(workspace, "Terrain")
+            .unwrap()
+            .unwrap();
+        let live = placewright_replication::terrain::live(model, terrain).unwrap();
+        let grid = live.borrow().grid().clone();
+        grid
+    };
+    let theirs = grid(&server.runtime().model().borrow());
+    let ours = grid(&client.runtime.model().borrow());
+    assert!(ours.chunk_count() > 0);
+    assert!(ours.chunk_count() < theirs.chunk_count());
+    for (at, chunk) in ours.chunks() {
+        assert_eq!(theirs.chunk(at), Some(chunk));
+    }
 }

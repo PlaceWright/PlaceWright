@@ -15,7 +15,7 @@ use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 
 use crate::message::{Change, Movement, ToClient};
 use crate::remote::{Streams, ViewStreams};
-use crate::terrain::{self, TerrainSends, Unwritten};
+use crate::terrain::{self, Streaming, TerrainSends, Unwritten, ViewTerrain};
 use crate::wire::{EncodeOther, NetId, WireValue};
 
 /// The services a client is never told of.
@@ -155,6 +155,8 @@ pub struct ClientView {
     refused: bool,
     /// What it was told of the characters it does not own.
     pub(crate) streams: ViewStreams,
+    /// What it holds of the terrain while the place streams.
+    terrain: ViewTerrain,
     /// Whether this view is of the whole tree, as the server itself holds it: every
     /// service, every instance and every property. No client is given one; the
     /// packager writes a baked place with it.
@@ -215,15 +217,36 @@ impl Replicator {
         }
     }
 
-    /// The chunks of the terrain's grid that changed since the last turn, or still
-    /// wait from an earlier one, as the messages that carry this turn's share of them
-    /// to every client that has been given the tree; see [`terrain`](crate::terrain).
-    /// The host calls it once a turn, after [`gather`](Self::gather). A new value of
-    /// `SmoothGrid` crosses whole as a change instead, with every chunk changed
-    /// before it.
-    pub fn terrain(&mut self, model: &DataModel) -> Vec<ToClient> {
+    /// Reads which chunks of the terrain's grid changed since the last turn; see
+    /// [`terrain`](crate::terrain). The host calls it once a turn, after
+    /// [`gather`](Self::gather), and then [`terrain_for`](Self::terrain_for) for each
+    /// client after its [`changes`](Self::changes). A new value of `SmoothGrid`
+    /// crosses as a change instead, with every chunk changed before it.
+    pub fn terrain(&mut self, model: &DataModel) {
         let mut sends = std::mem::take(&mut self.terrain);
-        let messages = sends.turn(model, |terrain| self.name(terrain));
+        sends.turn(model, |terrain| self.name(terrain));
+        self.terrain = sends;
+    }
+
+    /// The terrain messages for one client this turn, sent after its changes. While
+    /// `Workspace.StreamingEnabled` is off, every client is sent the same: this
+    /// turn's share of the chunks changed and still waiting. While it is on, the
+    /// chunks in this client's range that it lacks or that changed, nearest its focus
+    /// first, and under `Opportunistic` the chunks that left its range, as empty.
+    /// `now` is the server's clock.
+    pub fn terrain_for(
+        &mut self,
+        model: &DataModel,
+        view: &mut ClientView,
+        now: f64,
+    ) -> Vec<ToClient> {
+        if view.whole {
+            return Vec::new();
+        }
+        let mut sends = std::mem::take(&mut self.terrain);
+        let messages = sends.for_view(model, &mut view.terrain, view.player, now, |terrain| {
+            self.name(terrain)
+        });
         self.terrain = sends;
         messages
     }
@@ -564,7 +587,22 @@ impl Replicator {
         let grid;
         let value = match value {
             Value::Bytes(bytes) if property == terrain::GRID => {
-                grid = Value::Bytes(self.unwritten.told(model, id, bytes));
+                let unwritten = &mut self.unwritten;
+                let mut whole = || unwritten.told(model, id, bytes);
+                let told = match Streaming::of(model).filter(|_| view.player.is_some()) {
+                    // A streaming place tells a player's client the grid near it alone.
+                    // A view with no player, as a pack's snapshot, is told all of it.
+                    Some(streaming) => self.terrain.told_near(
+                        model,
+                        id,
+                        &mut view.terrain,
+                        view.player,
+                        streaming,
+                        whole,
+                    ),
+                    None => whole(),
+                };
+                grid = Value::Bytes(told);
                 &grid
             }
             _ => value,
@@ -654,6 +692,19 @@ impl ClientView {
     /// The client's player, if it has joined.
     pub fn player(&self) -> Option<InstanceId> {
         self.player
+    }
+
+    /// Asks that the terrain around a point be streamed to the client until a time
+    /// by the server's clock, as well as the terrain around its focus, as
+    /// `Player:RequestStreamAroundAsync` does. It does nothing while the place does
+    /// not stream, since the client then holds all of the terrain.
+    pub fn request_stream_around(&mut self, position: [f32; 3], until: f64) {
+        self.terrain.request(position, until);
+    }
+
+    /// How many chunks of the terrain the client holds while the place streams.
+    pub fn terrain_chunks(&self) -> usize {
+        self.terrain.held()
     }
 
     /// How many instances the client has been told of and still has.

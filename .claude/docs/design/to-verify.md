@@ -98,3 +98,8 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
 95. What a `Sound` holds after it ends: the design sets `Playing` false and `TimePosition` back to 0. Also whether `Play` starts from a `TimePosition` a script set, which the design does not; `Play` always starts from 0.
 96. How `Volume` maps to loudness. The design takes it as the gain, so the default 0.5 plays a clip at half its amplitude.
+97. How terrain streams: in what pieces, and whether a piece is in range by its nearest point or its centre. The design [streams](client-and-server.md#streaming-the-terrain) chunks of 128 studs, in range when their nearest point is within `StreamingTargetRadius` of a focus.
+98. What a joining client is given of the terrain before it plays. The design gives the chunks within `StreamingMinRadius` with the tree, and the rest of the range after, nearest first.
+99. Whether a client keeps being sent changes to terrain it holds beyond its range under `LowMemory`. The design does not send them, and sends the terrain as it is once the client is in range again.
+100. What a player with no character and no `ReplicationFocus` is streamed. The design streams around its last focus, and nothing to one that never had one.
+101. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design takes the time-out from the caller and streams the point until then.

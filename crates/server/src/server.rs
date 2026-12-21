@@ -6,7 +6,7 @@
 //! game server can run in a thread of its own or in another process.
 
 use placewright_character::Follower;
-use placewright_core::DataModel;
+use placewright_core::{DataModel, InstanceId};
 use placewright_replication::{
     close, ClientView, MovementLimits, Replicator, ToClient, ToServer, TrackReport, Verdict,
 };
@@ -420,9 +420,9 @@ impl GameServer {
             self.replicator
                 .set_tracks(animator, tracks.iter().map(report).collect());
         }
-        // The terrain's chunks changed since the last turn: the same for every
-        // client, after its changes, so after any new whole grid.
-        let terrain = self.replicator.terrain(&self.runtime.model().borrow());
+        // The terrain's chunks changed since the last turn, sent to each client
+        // after its changes, so after any new grid.
+        self.replicator.terrain(&self.runtime.model().borrow());
         let now = self.runtime.time();
         for index in 0..self.clients.len() {
             if self.clients[index].view.player().is_none() {
@@ -436,6 +436,11 @@ impl GameServer {
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);
             }
+            let terrain = {
+                let model = self.runtime.model().borrow();
+                self.replicator
+                    .terrain_for(&model, &mut self.clients[index].view, now)
+            };
             for message in &terrain {
                 self.send_to(index, message);
             }
@@ -450,6 +455,19 @@ impl GameServer {
             self.correct(index);
         }
         self.followers.forget_gone(&self.runtime.model().borrow());
+    }
+
+    /// Streams the terrain around a point to a player's client for `timeout` seconds,
+    /// as well as the terrain around its focus, as `Player:RequestStreamAroundAsync`
+    /// asks. Nothing for a player with no client here, or while the place does not
+    /// stream.
+    pub fn request_stream_around(&mut self, player: InstanceId, position: [f32; 3], timeout: f64) {
+        let until = self.runtime.time() + timeout;
+        for client in &mut self.clients {
+            if client.view.player() == Some(player) {
+                client.view.request_stream_around(position, until);
+            }
+        }
     }
 
     /// Puts a client's character back where the server has it, if the server moved
