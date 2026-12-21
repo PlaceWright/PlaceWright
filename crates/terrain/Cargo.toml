@@ -1,0 +1,18 @@
+[package]
+name = "placewright-terrain"
+description = "Voxel terrain: the grid, reading a place file's terrain data, and the mesh of its surface."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-place.workspace = true
+
+[lints]
+workspace = true

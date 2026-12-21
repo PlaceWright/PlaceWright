@@ -16,6 +16,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
 | [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, or ray casts |
+| [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, or the mesh of its surface |
 | [character.md](design/character.md) | Working on the `Humanoid`, the character controller, its body, movement or states |
 | [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio or playback |
 | [players.md](design/players.md) | Working on joining, loading a character, spawn points, health, death or respawning |
@@ -49,6 +50,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-render` | `wgpu` | Yes |
 | `placewright-scene` | core, render, pack | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
+| `placewright-terrain` | Nothing | Yes |
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
 | `placewright-starter` | core | Yes |

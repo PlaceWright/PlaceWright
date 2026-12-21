@@ -3989,6 +3989,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-terrain"
+version = "0.0.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-place",
+]
+
+[[package]]
 name = "placewright-ticket"
 version = "0.0.0"
 dependencies = [

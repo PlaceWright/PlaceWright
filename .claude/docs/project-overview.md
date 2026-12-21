@@ -281,6 +281,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-render` | The renderer interface and the `wgpu` renderer behind it. Draws to a surface the host hands it | Yes |
 | `placewright-scene` | Reads the parts and the camera out of the tree as the plain data the renderer draws; makes the placeholder images | Yes |
 | `placewright-physics` | The physics interface, the Rapier world behind it, and the sync between a world and the parts in the tree | Yes |
+| `placewright-terrain` | Voxel terrain: the grid, reading the grid a place file stores, and the mesh of its surface; see [terrain](design/terrain.md) | Yes |
 | `placewright-character` | The smallest character a `Humanoid` can move, and the controller that walks, jumps and lands every character in the tree | Yes |
 | `placewright-rig` | The rig and animation formats, `Motor6D` joints, animation playback, and the bundled default rig and clips | Yes |
 | `placewright-players` | The server's side of a player: joining, choosing a spawn location, building the character, health, death and respawning; and the signals a client fires for players that reach it by replication | Yes |
