@@ -18,7 +18,7 @@ mod terrain;
 mod world;
 
 pub use rapier::RapierWorld;
-pub use sync::{PartHit, Physics, SUBSTEPS};
+pub use sync::{PartHit, Physics, SUBSTEPS, TERRAIN_CHUNKS_PER_SYNC};
 pub use terrain::TerrainMaterials;
 pub use world::{
     BodyId, BoxDesc, CapsuleDesc, GroundHit, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
