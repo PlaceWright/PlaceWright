@@ -10,6 +10,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 |---|---|
 | [project-overview.md](.claude/docs/project-overview.md) | Before any task. It opens with a section map; read by section. |
 | [roadmap.md](.claude/docs/roadmap.md) | Planning or sequencing work: milestones, exit tests, gates and the decisions each milestone needs. Proposed, not decided. |
+| [features/index.md](.claude/docs/features/index.md) | Choosing what to build next, or after building or widening a feature: every Roblox feature a game can use, most important first, with what is built; detail files beside it list properties one by one. |
 | [baseplate-contents.md](.claude/docs/baseplate-contents.md) | Working on loading, rendering, the character or assets: what the saved Baseplate contains, what it leaves out, and the version 1 requirement list. |
 | [spikes.md](.claude/docs/spikes.md) | Building for the browser, choosing or setting up `mlua`, `wgpu`, `quinn` or WebTransport: what the spikes proved and the build rules they found. |
 | [packager.md](.claude/docs/packager.md) | Working on the packager or the project file: `placewright.toml`, `check` and `build`, baking, the defaults mapped to our originals, and what each side's pack holds. Proposed, not decided. |

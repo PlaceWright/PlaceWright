@@ -1,0 +1,87 @@
+# Feature list
+
+What a Roblox game can use, and how much of it PlaceWright runs. The most important features are first: a game cannot run without the top of the list, and few games need the bottom.
+
+This is the summary. A feature's detail file lists its properties, methods and events one by one; a feature without one yet links to the design file that describes what is built. [Known gaps](../design/known-gaps.md) lists what is missing across all of them.
+
+| Status | Meaning |
+|---|---|
+| Built | What games use of it works. Small gaps are in the detail |
+| Partial | Some of it works; a game that leans on it will meet gaps |
+| Not built | Nothing of it works. Its instances load and replicate as data and do nothing |
+
+When a feature is built or widened, change its row and its detail file in the same change. Add a detail file, named for the feature, when a row's detail outgrows its line.
+
+## Core
+
+Every game needs these.
+
+| Feature | Status | What works, and what is missing | Detail |
+|---|---|---|---|
+| Place loading | Built | Binary and XML place files load into the tree with every property the class data knows | [place-loading](../design/place-loading.md) |
+| Instances | Partial | The tree, properties, `Instance.new`, `Destroy`, the find and list methods, `Changed` and the tree's signals, services. No `Clone`, attributes, tags, `ClearAllChildren`, `FindFirstAncestor` or pivots | [instance-tree](../design/instance-tree.md) |
+| Luau scripts | Partial | `Script`, `LocalScript` and `ModuleScript` run on the right side, with `require`, the sandbox and the script timeout. A script is never stopped, and one added or enabled later does not start. No parallel Luau | [scheduler-and-luau](../design/scheduler-and-luau.md), [client-scripts](../design/client-scripts.md) |
+| Task scheduler | Built | `task`, `wait`, deferred and immediate signals, and `RunService`'s step and render signals in Roblox's order. No `IsServer`, `IsClient` or `IsStudio` | [scheduler-and-luau](../design/scheduler-and-luau.md) |
+| Data types | Partial | `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim`, `UDim2`, `Enum`, with part of their arithmetic. No `BrickColor`, `TweenInfo`, `Random`, `NumberSequence`, `ColorSequence`, `NumberRange`, `Rect`, `Region3`, `DateTime` or `Font` | [values-and-class-data](../design/values-and-class-data.md), [input-and-camera](../design/input-and-camera.md#value-arithmetic) |
+| Parts | Partial | Blocks, balls, cylinders, wedges and corner wedges with colour, transparency, materials of our own and surfaces. A mesh, a union and a truss are drawn and collide as their boxes | [rendering](../design/rendering.md) |
+| Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio. No welds, constraints, collision groups or touch events | [physics](physics.md) |
+| Characters | Partial | A `Humanoid` walks, jumps, falls and dies, on our default rig or a `StarterCharacter`. No climbing, swimming, sitting, `MoveTo`, avatars or accessories | [character](../design/character.md) |
+| Animation | Partial | `Animator:LoadAnimation`, tracks with weight, speed, priority and fades, keyframe animations. No markers or keyframe signals, no curve animations, no animation by asset id | [rig-and-animation](../design/rig-and-animation.md) |
+| Players | Partial | Joining, spawn locations, `CharacterAdded` and its kin, health, death, respawning, the starter scripts. No `Kick`, teams, `StarterGui`, `StarterPack` or loading of an appearance | [players](../design/players.md) |
+| Input | Partial | Keyboard and mouse through `UserInputService`, and the default keyboard controls. No touch, gamepad, `ContextActionService`, input actions or `Mouse` object | [input-and-camera](../design/input-and-camera.md) |
+| Camera | Partial | The camera's properties and the default follow camera. No screen and world point methods, and only the `Custom` camera type | [input-and-camera](../design/input-and-camera.md) |
+| Replication | Partial | The server's tree reaches every client; a client owns its character; other characters are smoothed. No ownership of loose parts, and nothing a client makes reaches the server | [client-and-server](../design/client-and-server.md), [characters-over-the-wire](../design/characters-over-the-wire.md) |
+| Remote events and functions | Not built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | |
+| Lighting and sky | Partial | One sun with shadows, ambient light, the sky and its images, atmosphere haze. No local lights, post effects, clouds or older fog | [rendering](../design/rendering.md) |
+
+## Common
+
+Most games use several of these.
+
+| Feature | Status | What works, and what is missing | Detail |
+|---|---|---|---|
+| GUI | Not built | `ScreenGui`, `Frame`, text and image objects, buttons, layouts, `SurfaceGui` and `BillboardGui`, `PlayerGui`, `GuiService` | |
+| Touch events and spatial queries | Partial | `Workspace:Raycast` with an include or exclude list. No `Touched`, `TouchEnded`, `GetPartsInPart`, `GetPartBoundsInBox`, `Blockcast`, `Spherecast` or `Shapecast` | [physics](physics.md#queries-and-events) |
+| Welds and constraints | Not built | Only `Motor6D` joins parts. `Weld`, `WeldConstraint`, hinges, springs, ropes, the mover constraints and the older body movers are ignored | [physics](physics.md#joints-and-constraints) |
+| Tweens | Not built | `TweenService`, `TweenInfo`, `Tween` | |
+| Sound | Partial | A `Sound` plays, loops and stops at its volume, from a WAV file. Not positioned; no `SoundGroup`, effects, MP3 or Ogg, and none of the newer audio API | [sound](../design/sound.md) |
+| Data stores | Partial | `DataStoreService` with `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. No ordered data stores, key listing, versions, metadata or budgets | [store-services](../design/store-services.md) |
+| Images and textures | Partial | `Decal` and `Texture` draw our own placeholder images only. No image is loaded from a place's assets | [rendering](../design/rendering.md#placeholder-images) |
+| Meshes and unions | Not built | `MeshPart`, `SpecialMesh` beyond a head and a bevelled block, unions, `SurfaceAppearance` | |
+| Asset download | Not built | Fetching the developer's own meshes, images, sounds and animations into the pack | [packager](../packager.md) |
+| Utility services | Not built | `HttpService` (JSON, GUIDs, requests), `CollectionService`, `Debris`, `ContentProvider` | |
+| Tools | Not built | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated` | |
+| Teams and leaderboards | Not built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats` | |
+| Click and prompt objects | Not built | `ClickDetector`, `ProximityPrompt`, `DragDetector` | |
+| Particles and trails | Not built | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles`, `Explosion`, `Highlight` | |
+| Chat | Not built | `TextChatService`, the chat window, bubble chat | |
+| Teleports | Not built | `TeleportService` between places, reserved servers, teleport data. The coordinator's join that it stands on is built | [roles](../design/roles.md) |
+
+## Less common
+
+Some games need one or two of these.
+
+| Feature | Status | What works, and what is missing | Detail |
+|---|---|---|---|
+| Terrain | Not built | Voxel terrain, water, its materials and its script API | |
+| Memory stores and messaging | Partial | `MemoryStoreService` hash maps and `MessagingService` topics. No sorted maps, queues or limits | [store-services](../design/store-services.md) |
+| Seats and vehicles | Not built | `Seat`, `VehicleSeat`, sitting | |
+| Avatars | Not built | `HumanoidDescription`, accessories, clothing, body colours, layered clothing, the player's own avatar | |
+| Instance streaming | Not built | The setting is read; the whole place goes to every client | |
+| Pathfinding | Not built | `PathfindingService`, `Humanoid:MoveTo` | |
+| Purchases | Not built | `MarketplaceService`: game passes, developer products, `ProcessReceipt`, through a payment provider | |
+| Text filtering and localisation | Not built | `TextService` filtering through a moderation hook, text measuring, `LocalizationService` and its tables | |
+| Material variants | Not built | `MaterialService`, `MaterialVariant`, custom terrain materials | |
+| Touch and gamepad controls | Not built | The default touch and gamepad controls and their GUI | |
+
+## Niche
+
+Few games need these, and some stand on Roblox's own platform.
+
+| Feature | Status | What works, and what is missing | Detail |
+|---|---|---|---|
+| Platform services | Not built | Badges, groups, friends, `SocialService`, `PolicyService`, `AnalyticsService`, `InsertService`, `AssetService` | |
+| Parallel Luau | Not built | `Actor`, `task.desynchronize`, `SharedTable` | |
+| Viewports and video | Not built | `ViewportFrame`, `VideoFrame`, `EditableImage`, `EditableMesh` | |
+| Faces and inverse kinematics | Not built | Face animation, `IKControl`, `AnimationConstraint` | |
+| Voice, VR and haptics | Not built | Voice chat, `VRService`, `HapticService` | |
