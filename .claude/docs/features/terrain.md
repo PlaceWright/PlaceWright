@@ -2,7 +2,7 @@
 
 The detail of the Terrain row of the [feature list](index.md). How it is built is in [the terrain design](../design/terrain.md); how near it is to Studio is in [the terrain place](../terrain-place.md).
 
-Each line is Built, Partial or Not built, as in the feature list.
+Each line is Built, Partial or Not built, as in the feature list. The lists hold every property and method of `Terrain`, `MaterialVariant`, `TerrainDetail`, `TerrainRegion` and `MaterialService` that the public documentation gives, and what its terrain guides describe.
 
 ## The voxels
 
@@ -51,8 +51,6 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Relief of each material | Partial | Taken from the brightness of the material's image; no height or normal image of its own |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
 | Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, waves of several sizes, the sky mirrored more at a glancing look, the sun's glint, and a plain surface seen from below. No refraction, nothing mirrored but the sky, no foam and no fog under water |
-| Grass blades: `Decoration`, `GrassLength` | Not built | |
-| Custom terrain materials: `MaterialVariant`, `MaterialService` | Not built | |
 
 ## Client and server
 
@@ -62,14 +60,67 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Terrain in the browser client | Partial | Built as the native client's is; not yet looked at in a browser |
 | Changes to terrain reaching a client | Partial | Any change sends the whole grid again, and the client meshes all of it again |
 | Streaming terrain by distance | Not built | |
+| Distant terrain kept visible when it is not streamed in | Not built | |
+
+## Properties of Terrain
+
+Every property can be read and set from a script unless the note says otherwise, and reaches a client as any property does. The status says whether it does what it does in Studio.
+
+| Property | Status | Note |
+|---|---|---|
+| `WaterColor` | Built | The colour deep water takes |
+| `WaterTransparency` | Built | 1 is clear and 0 opaque; sets how quickly water takes its colour with depth |
+| `WaterReflectance` | Built | 1 mirrors the sky most and 0 not at all |
+| `WaterWaveSize` | Partial | 0 to 1. Sets how steep the waves look; the surface itself does not move up and down |
+| `WaterWaveSpeed` | Built | 0 is still and 100 turbulent |
+| `MaterialColors` | Built | Read from the place and tints each material. Not scriptable, as in Studio |
+| `Decoration` | Not built | Kept and replicated; no grass blades are drawn |
+| `GrassLength` | Not built | 0.1 to 1. Kept and replicated; nothing reads it |
+| `MaxExtents` | Not built | Read only |
+| `SmoothGrid` | Built | The voxels a place stores; hidden |
+| `Materials` | Not built | The material slots a place stores; hidden |
+| `PhysicsGrid` | Not built | Hidden. Not read; collision comes from the voxels |
+| `IsSmooth` | Not built | Deprecated |
+| `Workspace.GlobalWind` on grass | Not built | |
+
+## Materials
+
+| Feature | Status | Note |
+|---|---|---|
+| The 21 solid materials and water | Built | Each solid one with our own image |
+| Density, friction and elasticity by material | Built | From the table parts use |
+| A colour for each material: `MaterialColors`, `GetMaterialColor`, `SetMaterialColor` | Partial | The stored colours tint the images; the two methods are not built |
+| Material slots: `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | 64 slots: air, water, the 21 defaults, and 41 free for custom materials. The grid already keeps a slot number for each voxel |
+| Painting a slot: the `SolidMaterialIndex` channel | Not built | |
+| A freed slot drawn bright purple | Not built | |
+| `MaterialService` overrides of a base material: `SetBaseMaterialOverride`, `GetBaseMaterialOverride`, `GetMaterialVariant`, the `…Name` properties | Not built | An override gives terrain of that material the variant's images and physical properties |
+| `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Not built | Loaded and kept as instances; nothing draws from them |
+| `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Not built | |
+| `MaterialService.Use2022Materials` | Not built | We have one set of images |
+| Grass blades on grass, moved by the wind | Not built | Studio draws them on the Grass material only |
 
 ## The script API
 
-| Feature | Status |
-|---|---|
-| `ReadVoxels`, `WriteVoxels`, `ReadVoxelChannels`, `WriteVoxelChannels` | Not built |
-| `FillBlock`, `FillBall`, `FillCylinder`, `FillWedge`, `FillRegion`, `ReplaceMaterial`, `Clear` | Not built |
-| `WorldToCell`, `CellCenterToWorld`, `CellCornerToWorld`, `MaxExtents` | Not built |
-| `CopyRegion`, `PasteRegion`, `TerrainRegion` | Not built |
-| `GetMaterialColor`, `SetMaterialColor` | Not built |
-| `Workspace.Terrain` | Built |
+| Method | Status | Note |
+|---|---|---|
+| `Workspace.Terrain` | Built | |
+| `FillBall`, `FillBlock`, `FillCylinder`, `FillWedge`, `FillRegion` | Not built | They write default materials only |
+| `ReplaceMaterial` | Not built | Default materials only |
+| `Clear` | Not built | |
+| `ReadVoxels`, `WriteVoxels` | Not built | A custom slot reads as Grass |
+| `ReadVoxelChannels`, `WriteVoxelChannels` | Not built | Channels `SolidMaterial`, `SolidOccupancy`, `LiquidOccupancy`, and `SolidMaterialIndex` |
+| `Region3:ExpandToGrid` | Not built | What the documentation's examples call before writing |
+| `WorldToCell`, `WorldToCellPreferSolid`, `WorldToCellPreferEmpty` | Not built | |
+| `CellCenterToWorld`, `CellCornerToWorld` | Not built | |
+| `CountCells` | Not built | |
+| `GetMaterialColor`, `SetMaterialColor` | Not built | Default materials only |
+| `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | |
+| `CopyRegion`, `PasteRegion`, `TerrainRegion.SizeInCells` | Not built | |
+| `RaycastParams.IgnoreWater` | Not built | |
+| `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells`, `ConvertToSmooth` | Not built | Deprecated, from the terrain before voxels with occupancy |
+
+## Not from a script
+
+| Feature | Status | Note |
+|---|---|---|
+| Importing a heightmap or colormap, generating biomes, sea level, the brushes | Not built | Studio's editor does these, not a running game; a place brings their result as voxels |
