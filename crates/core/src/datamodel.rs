@@ -4,6 +4,7 @@
 //! them out and runs them while holding no borrow of the [`DataModel`], so a listener
 //! can read and change the tree.
 
+use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -301,6 +302,8 @@ pub struct DataModel {
     next_seq: u64,
     /// The changes made since the journal was last taken, if it is kept.
     journal: Option<Vec<TreeChange>>,
+    /// What other crates keep with an instance, one thing of each type.
+    attached: RefCell<HashMap<(InstanceId, TypeId), Rc<dyn Any>>>,
 }
 
 impl fmt::Debug for DataModel {
@@ -329,6 +332,7 @@ impl DataModel {
             pending: Vec::new(),
             next_seq: 0,
             journal: None,
+            attached: RefCell::new(HashMap::new()),
         };
         model.root = model.allocate(ROOT_CLASS.into(), "Game".into());
         if let Some(root) = model.slots.first_mut().and_then(|s| s.instance.as_mut()) {
@@ -538,12 +542,28 @@ impl DataModel {
                 self.connections.remove(&connection.id);
             }
         }
+        self.attached.borrow_mut().retain(|key, _| key.0 != id);
         // A slot whose generation would wrap is retired, so no id is ever reused.
         if let Some(next) = slot.generation.checked_add(1) {
             slot.generation = next;
             self.free.push(id.index);
         }
         Ok(())
+    }
+
+    /// What a crate keeps with an instance: state made from the instance's properties
+    /// that everything reading the tree must share, such as a terrain's voxels. There
+    /// is one of each type for an instance, made when first asked for and dropped
+    /// when the instance is released. The tree never reads it.
+    pub fn attached<T: Default + 'static>(&self, id: InstanceId) -> Result<Rc<T>, Error> {
+        self.inst(id)?;
+        let mut attached = self.attached.borrow_mut();
+        let kept = attached
+            .entry((id, TypeId::of::<T>()))
+            .or_insert_with(|| Rc::new(T::default()));
+        Rc::clone(kept)
+            .downcast::<T>()
+            .map_err(|_| Error::StaleInstance)
     }
 
     // ----- Properties -----

@@ -293,3 +293,42 @@ fn changed_chunks_carry_a_grid_to_another() {
     assert_eq!(client, other);
     assert!(client.changed_since(seen).count() <= 2);
 }
+
+#[test]
+fn a_live_grid_reads_new_bytes_and_keeps_its_writes() {
+    use placewright_terrain::Live;
+    use std::rc::Rc;
+    let first: Rc<[u8]> = fixture_bytes().into();
+    let mut live = Live::default();
+    live.sync(&first);
+    assert_eq!(live.grid().chunk_count(), 512);
+    // The same value again changes nothing: a write stays.
+    live.grid_mut()
+        .set([0, 100, 0], Voxel::full(Material::GRASS));
+    let seen = live.grid().revision();
+    live.sync(&first);
+    assert_eq!(live.grid().changed_since(seen).count(), 0);
+    assert!(live.grid().voxel([0, 100, 0]).is_solid());
+    // Its bytes hold the write, are made once, and handed back change nothing.
+    let bytes = live.bytes();
+    assert!(Rc::ptr_eq(&bytes, &live.bytes()));
+    assert_eq!(Grid::decode(&bytes).unwrap(), *live.grid());
+    live.sync(&bytes);
+    assert_eq!(live.grid().changed_since(seen).count(), 0);
+    live.grid_mut()
+        .set([0, 101, 0], Voxel::full(Material::GRASS));
+    assert!(!Rc::ptr_eq(&bytes, &live.bytes()));
+    // New bytes replace the grid; only chunks that differ count as changed.
+    let seen = live.grid().revision();
+    live.sync(&Rc::from(first.to_vec()));
+    assert_eq!(
+        live.grid().changed_since(seen).collect::<Vec<_>>(),
+        [[0, 3, 0]]
+    );
+    assert!(!live.grid().voxel([0, 100, 0]).is_solid());
+    // Bytes that cannot be read empty it and say why.
+    live.sync(&Rc::from(vec![9u8, 9, 9]));
+    assert!(live.grid().is_empty());
+    assert!(live.take_error().is_some());
+    assert!(live.take_error().is_none());
+}

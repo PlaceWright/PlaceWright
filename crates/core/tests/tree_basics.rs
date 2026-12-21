@@ -489,3 +489,21 @@ fn the_journal_records_each_change_however_it_was_made() {
     ];
     assert_eq!(dm.take_changes(), expected);
 }
+
+#[test]
+fn an_instance_keeps_one_thing_of_each_type_until_released() {
+    let dm = model();
+    let part = named(&dm, "Part", "P");
+    let other = named(&dm, "Part", "Q");
+    let mut dm = dm.borrow_mut();
+    let kept: Rc<Cell<u32>> = dm.attached(part).unwrap();
+    kept.set(7);
+    assert_eq!(dm.attached::<Cell<u32>>(part).unwrap().get(), 7);
+    assert_eq!(dm.attached::<Cell<u32>>(other).unwrap().get(), 0);
+    assert!(!dm.attached::<Cell<bool>>(part).unwrap().get());
+    dm.destroy(part).unwrap();
+    assert_eq!(dm.attached::<Cell<u32>>(part).unwrap().get(), 7);
+    dm.release(part).unwrap();
+    assert!(dm.attached::<Cell<u32>>(part).is_err());
+    assert_eq!(Rc::strong_count(&kept), 1);
+}
