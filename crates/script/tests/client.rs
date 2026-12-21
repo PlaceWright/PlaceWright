@@ -313,6 +313,7 @@ fn a_ray_is_cast_by_the_host_and_filtered_by_the_params() {
                 position: [0.0, 5.0, -distance],
                 normal: [0.0, 0.0, 1.0],
                 distance,
+                material: None,
             })
     });
     world.runtime.run_source(

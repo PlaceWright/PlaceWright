@@ -19,7 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
-use placewright_physics::{BodyId, CapsuleDesc, GroundHit, Motion, Physics, PhysicsWorld, Surface};
+use placewright_physics::{
+    BodyId, CapsuleDesc, GroundHit, Motion, Physics, PhysicsWorld, Surface, TerrainMaterials,
+};
 
 /// How far the capsule reaches above the root part, in studs: room for a head.
 pub const HEAD_ROOM: f32 = 1.0;
@@ -352,7 +354,11 @@ impl Characters {
         let gravity = model.service("Workspace").map_or(196.2, |workspace| {
             number(model, workspace, "Gravity", 196.2)
         });
-        let dt = dt as f32;
+        let tick = Tick {
+            gravity,
+            dt: dt as f32,
+            terrain: physics.terrain_materials(),
+        };
         for (humanoid, character, root) in found {
             if humanoid::state(model, humanoid) == HumanoidState::Dead {
                 self.let_go(model, physics.world_mut(), humanoid);
@@ -360,7 +366,7 @@ impl Characters {
             }
             self.adopt(model, physics.world_mut(), humanoid, character, root);
             if let Some(body) = self.bodies.get_mut(&humanoid) {
-                drive_one(model, physics.world_mut(), humanoid, body, gravity, dt);
+                drive_one(model, physics.world_mut(), humanoid, body, &tick);
             }
         }
     }
@@ -678,8 +684,28 @@ fn floor_under<W: PhysicsWorld>(
     })
 }
 
-/// The `Material` of what a character stands on.
-fn material_of(model: &DataModel, floor: BodyId) -> Value {
+/// What one step of the controller goes by.
+struct Tick {
+    gravity: f32,
+    dt: f32,
+    /// Which terrain material is where, if there is terrain.
+    terrain: Option<TerrainMaterials>,
+}
+
+/// The `Material` of what a character stands on: for the terrain, the material of
+/// the voxel at `point`, where it stands.
+fn material_of(
+    model: &DataModel,
+    floor: BodyId,
+    point: Option<[f32; 3]>,
+    terrain: Option<&TerrainMaterials>,
+) -> Value {
+    if let Some(item) = point
+        .zip(terrain)
+        .and_then(|(point, terrain)| terrain.material(floor, point))
+    {
+        return Value::enum_item("Material", item);
+    }
     let plastic = Value::enum_item("Material", 256);
     match floor {
         BodyId::Instance(part) => match model.get(part, "Material") {
@@ -715,9 +741,9 @@ fn drive_one<W: PhysicsWorld>(
     world: &mut W,
     humanoid: InstanceId,
     body: &mut Body,
-    gravity: f32,
-    dt: f32,
+    tick: &Tick,
 ) {
+    let (gravity, dt) = (tick.gravity, tick.dt);
     let id = BodyId::Instance(body.root);
     let Some(velocity) = world.linear_velocity(id) else {
         return;
@@ -805,7 +831,16 @@ fn drive_one<W: PhysicsWorld>(
     };
     let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3(direction));
     let material = match standing {
-        Some(floor) => material_of(model, floor.body),
+        Some(floor) => {
+            // Where the floor is under the middle of the capsule: near enough to
+            // where it touches to name the voxel there.
+            let point = world.transform(id).map(|now| {
+                let [x, y, z] = now.position;
+                let drop = body.shape.height / 2.0 + body.shape.float + floor.above;
+                [x, y - drop, z]
+            });
+            material_of(model, floor.body, point, tick.terrain.as_ref())
+        }
         None => Value::enum_item("Material", 1792),
     };
     let _ = model.set_unchecked(humanoid, "FloorMaterial", material);

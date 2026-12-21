@@ -1,0 +1,41 @@
+//! A script's ray cast through the simulation finds the terrain of
+//! `fixtures/places/04-terrain` and names the material it hits, as Studio's does.
+#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use placewright_script::{Outcome, OutputLevel, Runtime};
+
+#[test]
+fn a_script_ray_down_names_the_terrain_and_its_material() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
+    let bytes = std::fs::read(path).unwrap();
+    let classes = Rc::new(placewright_classdata::class_db());
+    let model = placewright_place::load(&bytes, &classes).unwrap();
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let sink = {
+        let output = Rc::clone(&output);
+        move |level: OutputLevel, text: &str| output.borrow_mut().push((level, text.to_owned()))
+    };
+    let runtime = Runtime::new(Rc::new(RefCell::new(model)), sink).unwrap();
+    placewright_simulation::attach(&runtime, |_, _| true);
+    runtime.step(1.0 / 60.0);
+    runtime.step(1.0 / 60.0);
+    // Studio finds brick, ice and grass at these points, the ground at 8, 16.8 and 10.
+    let outcome = runtime.run_source(
+        "test",
+        r#"
+        for _, at in { Vector3.new(-32.3, 100, 42.3), Vector3.new(-65.3, 100, -34.7), Vector3.new(300, 100, 300) } do
+            local hit = workspace:Raycast(at, Vector3.new(0, -200, 0))
+            print(hit.Instance == workspace:FindFirstChildOfClass("Terrain"), hit.Material.Name, math.floor(hit.Position.Y + 0.5))
+        end
+        "#,
+    );
+    let output = output.borrow();
+    assert_ne!(outcome, Outcome::Failed, "{output:?}");
+    let printed: Vec<&str> = output.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(printed, ["true Brick 8", "true Ice 17", "true Grass 10"]);
+}
