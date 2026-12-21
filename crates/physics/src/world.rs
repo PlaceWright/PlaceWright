@@ -236,6 +236,16 @@ pub trait PhysicsWorld {
     /// A new body has 1. False if there is none, or it is fixed.
     fn set_gravity_scale(&mut self, id: BodyId, scale: f32) -> bool;
 
+    /// Sets a steady push on a moving body, held at every step until it is set again:
+    /// `force` through the body's position, in mass times studs per second squared,
+    /// `torque` about that position, and `drag`, how fast its velocities fall away, per
+    /// second. Zero for all three takes the push away. A body asleep is not woken by
+    /// it. False if there is none, or it is fixed.
+    fn set_push(&mut self, id: BodyId, force: [f32; 3], torque: [f32; 3], drag: f32) -> bool;
+
+    /// Wakes a body that has come to rest, so that it is simulated again.
+    fn wake(&mut self, id: BodyId);
+
     /// Whether the body has come to rest and is no longer simulated. A fixed body is
     /// never asleep.
     fn is_asleep(&self, id: BodyId) -> bool;

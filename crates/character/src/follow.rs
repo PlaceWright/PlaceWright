@@ -12,7 +12,22 @@ use std::collections::BTreeMap;
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::controller::{fire, running_due};
+use crate::controller::{fire, running_due, swimming_due};
+
+/// The signal that tells a speed in a state, and the speed, if it is due: `Running`
+/// over the ground, `Swimming` in every direction.
+fn speed_due(
+    state: HumanoidState,
+    velocity: [f32; 3],
+    told: f32,
+    entered: bool,
+) -> Option<(&'static str, f32)> {
+    match state {
+        HumanoidState::Running => Some(("Running", running_due(velocity, told, entered)?)),
+        HumanoidState::Swimming => Some(("Swimming", swimming_due(velocity, told, entered)?)),
+        _ => None,
+    }
+}
 
 /// Queues what announces a change of state from `old` to `new`: the signal of the
 /// state left, `StateChanged`, then the signal of the state entered. The state itself
@@ -58,8 +73,8 @@ impl Follower {
     }
 
     /// A `Humanoid` has gone from `old` to `new`, by its owner's word, and the state is
-    /// already written: queues `StateChanged` and the rest, and `Running` on entering
-    /// that state.
+    /// already written: queues `StateChanged` and the rest, and `Running` or
+    /// `Swimming` on entering that state.
     pub fn entered(
         &mut self,
         model: &mut DataModel,
@@ -71,26 +86,22 @@ impl Follower {
             return;
         }
         announce(model, humanoid, old, new);
-        if new == HumanoidState::Running {
-            let followed = self.followed.entry(humanoid).or_default();
-            if let Some(now) = running_due(followed.speed, followed.told, true) {
-                followed.told = now;
-                fire(model, humanoid, "Running", &[Value::Number(f64::from(now))]);
-            }
+        let followed = self.followed.entry(humanoid).or_default();
+        if let Some((signal, now)) = speed_due(new, followed.speed, followed.told, true) {
+            followed.told = now;
+            fire(model, humanoid, signal, &[Value::Number(f64::from(now))]);
         }
     }
 
     /// The owner reports the velocity of the root part: `Running` fires while the
-    /// `Humanoid` runs, as the controller fires it.
+    /// `Humanoid` runs, and `Swimming` while it swims, as the controller fires them.
     pub fn moved(&mut self, model: &mut DataModel, humanoid: InstanceId, velocity: [f32; 3]) {
         let followed = self.followed.entry(humanoid).or_default();
         followed.speed = velocity;
-        if humanoid::state(model, humanoid) != HumanoidState::Running {
-            return;
-        }
-        if let Some(now) = running_due(velocity, followed.told, false) {
+        let state = humanoid::state(model, humanoid);
+        if let Some((signal, now)) = speed_due(state, velocity, followed.told, false) {
             followed.told = now;
-            fire(model, humanoid, "Running", &[Value::Number(f64::from(now))]);
+            fire(model, humanoid, signal, &[Value::Number(f64::from(now))]);
         }
     }
 

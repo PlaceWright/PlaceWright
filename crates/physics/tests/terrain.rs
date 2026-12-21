@@ -68,9 +68,10 @@ fn rays_down_find_the_ground_and_the_material_studio_found() {
     assert!(physics.tracks(terrain));
     let rays = rays();
     let (mut off, mut named) = (0.0f32, 0);
+    // Studio's record of the ground was cast with `IgnoreWater` on.
     for (x, z, y, material) in &rays {
         let hit = physics
-            .cast_ray([*x, 200.0, *z], [0.0, -400.0, 0.0], &|_| false)
+            .cast_ray_with([*x, 200.0, *z], [0.0, -400.0, 0.0], &|_| false, true)
             .unwrap_or_else(|| panic!("nothing under {x}, {z}"));
         assert_eq!(hit.part, terrain, "at {x}, {z}");
         let error = (hit.point[1] - y).abs();

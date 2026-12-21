@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use placewright_character::build_character;
-use placewright_core::humanoid::HumanoidState;
+use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Value};
 use support::{settings, World};
@@ -117,4 +117,122 @@ fn the_floor_material_is_the_terrain_material_under_it() {
         assert_eq!(world.state(), HumanoidState::Running, "{material}");
         assert_eq!(floor_material(&world), material);
     }
+}
+
+/// Over the deep middle of the pond: its bottom is at -26 and its top at 4.
+const POND: [f32; 2] = [55.7, -12.7];
+
+/// The pond's surface.
+const SURFACE: f32 = 4.0;
+
+#[test]
+fn it_swims_in_the_pond_and_walks_out_of_it() {
+    let world = world_at([POND[0], 20.0, POND[1]]);
+    world.run(
+        r#"
+        local humanoid = workspace.Character.Humanoid
+        humanoid.StateChanged:Connect(function(old, new)
+            print("StateChanged", old.Name, new.Name)
+        end)
+        humanoid.Swimming:Connect(function(speed)
+            print("Swimming", speed >= 0)
+        end)
+        "#,
+    );
+    world.steps(300);
+    assert_eq!(world.state(), HumanoidState::Swimming);
+    // It floats with its root part a stud under the surface, still.
+    let afloat = world.position();
+    assert!((afloat[1] - (SURFACE - 1.0)).abs() < 0.2, "{afloat:?}");
+    assert!(
+        world.velocity().iter().all(|v| v.abs() < 0.5),
+        "{:?}",
+        world.velocity()
+    );
+    assert_eq!(floor_material(&world), "Water");
+    let printed = world.printed();
+    assert!(
+        printed.contains(&"StateChanged Freefall Swimming".to_owned()),
+        "{printed:?}"
+    );
+    assert!(printed.contains(&"Swimming true".to_owned()), "{printed:?}");
+
+    // It swims west at its walking speed, then climbs the bank and runs on the grass.
+    world.run("workspace.Character.Humanoid:Move(Vector3.new(-1, 0, 0))");
+    world.steps(30);
+    assert_eq!(world.state(), HumanoidState::Swimming);
+    let speed = -world.velocity()[0];
+    assert!((speed - 16.0).abs() < 0.5, "{speed}");
+    world.steps(270);
+    let out = world.position();
+    assert_eq!(world.state(), HumanoidState::Running, "{out:?}");
+    assert!(out[0] < 20.0, "{out:?}");
+    assert!((out[1] - (10.1 + STANDING)).abs() < 0.3, "{out:?}");
+    assert_eq!(floor_material(&world), "Grass");
+    let printed = world.printed();
+    assert!(
+        printed
+            .iter()
+            .any(|line| line.starts_with("StateChanged Swimming")),
+        "{printed:?}"
+    );
+}
+
+#[test]
+fn it_swims_down_and_up_and_jumps_out_at_the_surface() {
+    let world = world_at([POND[0], 20.0, POND[1]]);
+    world.steps(180);
+    assert_eq!(world.state(), HumanoidState::Swimming);
+    let set_walk = |direction: [f32; 3]| {
+        let mut model = world.model.borrow_mut();
+        humanoid::set_walk_direction(&mut model, world.character.humanoid, direction);
+    };
+    set_walk([0.0, -1.0, 0.0]);
+    world.steps(60);
+    let deep = world.position();
+    assert!(deep[1] < SURFACE - 8.0, "{deep:?}");
+    assert_eq!(world.state(), HumanoidState::Swimming);
+    // Let go, it floats back up.
+    set_walk([0.0; 3]);
+    world.steps(180);
+    assert!((world.position()[1] - (SURFACE - 1.0)).abs() < 0.2);
+    // A jump at the surface leaves the water, and it falls back in to swim again.
+    world.run("workspace.Character.Humanoid.Jump = true");
+    world.steps(1);
+    assert_eq!(world.state(), HumanoidState::Jumping);
+    world.steps(10);
+    assert!(
+        world.position()[1] > SURFACE + 2.0,
+        "{:?}",
+        world.position()
+    );
+    world.steps(180);
+    assert_eq!(world.state(), HumanoidState::Swimming);
+}
+
+#[test]
+fn with_swimming_disabled_it_sinks_and_walks_on_the_bottom() {
+    let world = world_at([POND[0], 20.0, POND[1]]);
+    humanoid::set_state_enabled(
+        &world.model.borrow(),
+        world.character.humanoid,
+        HumanoidState::Swimming,
+        false,
+    );
+    world.steps(180);
+    assert_eq!(world.state(), HumanoidState::Running);
+    // Studio finds the pond's bottom at -26 here.
+    let bottom = world.position();
+    assert!((bottom[1] - (-26.0 + STANDING)).abs() < 1.0, "{bottom:?}");
+    assert_eq!(floor_material(&world), "Grass");
+    // Enabled again, it swims up.
+    humanoid::set_state_enabled(
+        &world.model.borrow(),
+        world.character.humanoid,
+        HumanoidState::Swimming,
+        true,
+    );
+    world.steps(240);
+    assert_eq!(world.state(), HumanoidState::Swimming);
+    assert!((world.position()[1] - (SURFACE - 1.0)).abs() < 0.2);
 }

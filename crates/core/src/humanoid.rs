@@ -161,3 +161,33 @@ pub fn walk_direction(model: &DataModel, humanoid: InstanceId) -> [f32; 3] {
 pub fn set_walk_direction(model: &mut DataModel, humanoid: InstanceId, direction: [f32; 3]) {
     let _ = model.set_quietly(humanoid, WALK_DIRECTION, Value::Vector3(direction));
 }
+
+/// The states a `Humanoid` may not enter, kept with the instance: one bit for each
+/// state's number. `Humanoid:SetStateEnabled` writes it and the controller reads it.
+#[derive(Debug, Default)]
+pub struct DisabledStates(std::cell::Cell<u32>);
+
+/// Whether the `Humanoid` may enter a state, as `Humanoid:GetStateEnabled` tells.
+/// Every state is enabled until a script says otherwise.
+pub fn state_enabled(model: &DataModel, humanoid: InstanceId, state: HumanoidState) -> bool {
+    model
+        .attached::<DisabledStates>(humanoid)
+        .map_or(true, |disabled| {
+            disabled.0.get() & (1 << state.number()) == 0
+        })
+}
+
+/// Lets the `Humanoid` enter a state or keeps it out, as `Humanoid:SetStateEnabled`
+/// does.
+pub fn set_state_enabled(
+    model: &DataModel,
+    humanoid: InstanceId,
+    state: HumanoidState,
+    enabled: bool,
+) {
+    if let Ok(disabled) = model.attached::<DisabledStates>(humanoid) {
+        let bit = 1 << state.number();
+        let now = disabled.0.get();
+        disabled.0.set(if enabled { now & !bit } else { now | bit });
+    }
+}

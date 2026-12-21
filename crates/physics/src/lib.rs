@@ -15,11 +15,13 @@ mod material;
 mod rapier;
 mod sync;
 mod terrain;
+mod water;
 mod world;
 
 pub use rapier::RapierWorld;
-pub use sync::{PartHit, Physics, SUBSTEPS, TERRAIN_CHUNKS_PER_SYNC};
+pub use sync::{PartHit, Physics, SUBSTEPS, TERRAIN_CHUNKS_PER_SYNC, WATER_DENSITY, WATER_DRAG};
 pub use terrain::TerrainMaterials;
+pub use water::TerrainWater;
 pub use world::{
     BodyId, BoxDesc, CapsuleDesc, GroundHit, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
 };
