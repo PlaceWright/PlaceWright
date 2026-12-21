@@ -37,8 +37,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Workspace:Raycast` against terrain | Built | Gives the `Terrain` and the material of the voxel hit; matches Studio's record of the terrain place within a stud |
 | Friction and elasticity by material | Built | From the same table parts use |
 | `Humanoid.FloorMaterial` on terrain | Built | Read under the middle of the character, not at the point it touches |
-| Rays and water: `RaycastParams.IgnoreWater` | Not built | A ray always passes through water |
-| Swimming, and water pushing parts | Not built | Water collides with nothing |
+| Rays and water: `RaycastParams.IgnoreWater` | Built | A ray stops at water and names it, or passes through when asked to |
+| Water pushing parts | Partial | Parts float or sink by their density and are slowed; the drag is ours, not compared with Studio |
+| Swimming | Partial | A character in deep enough water swims, floats, dives, jumps out and walks out, and `SetStateEnabled` can turn it off; its speeds and depths are ours, [not compared with Studio](../design/to-verify.md) |
 | Rebuilding only the chunks that changed | Built | A write rebuilds the colliders of the chunks whose surface it changed, at most 32 chunks a step and the rest in the steps after |
 
 ## Drawing
@@ -119,7 +120,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `GetMaterialColor`, `SetMaterialColor` | Partial | Read and write `MaterialColors`, with Studio's errors. A terrain made new has the class data's default colours, which are a little off Studio's |
 | `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | |
 | `CopyRegion`, `PasteRegion`, `TerrainRegion.SizeInCells` | Not built | |
-| `RaycastParams.IgnoreWater` | Not built | |
+| `RaycastParams.IgnoreWater` | Built | |
 | `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells`, `ConvertToSmooth` | Not built | Deprecated, from the terrain before voxels with occupancy |
 
 ## Not from a script

@@ -208,9 +208,12 @@ fn play(model: DataModel) -> (Vec<String>, Vec<String>) {
         characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
     });
     runtime.set_raycast(move |query| {
-        let hit = physics
-            .borrow()
-            .cast_ray(query.origin, query.direction, query.skip)?;
+        let hit = physics.borrow().cast_ray_with(
+            query.origin,
+            query.direction,
+            query.skip,
+            query.ignore_water,
+        )?;
         Some(RaycastHit {
             instance: hit.part,
             position: hit.point,

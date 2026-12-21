@@ -46,6 +46,8 @@ pub struct RaycastQuery<'a> {
     pub direction: [f32; 3],
     /// Says yes for a part the ray must pass through.
     pub skip: &'a dyn Fn(InstanceId) -> bool,
+    /// Whether the ray passes through terrain water: `RaycastParams.IgnoreWater`.
+    pub ignore_water: bool,
 }
 
 type Caster = Box<dyn Fn(&RaycastQuery) -> Option<RaycastHit>>;
@@ -131,6 +133,12 @@ pub(crate) fn register(
                 *ray = v;
             }
             let (listed, include) = filter_of(args.get(3))?;
+            let ignore_water = match args.get(3) {
+                LuaValue::Table(params) => {
+                    matches!(params.raw_get("IgnoreWater")?, LuaValue::Boolean(true))
+                }
+                _ => false,
+            };
             let hit = {
                 let caster = s.raycast.caster.borrow();
                 let Some(caster) = caster.as_ref() else {
@@ -142,6 +150,7 @@ pub(crate) fn register(
                     origin: rays[0],
                     direction: rays[1],
                     skip: &skip,
+                    ignore_water,
                 })
             };
             let Some(hit) = hit else {
@@ -168,6 +177,7 @@ pub(crate) fn register(
     let new = guard(lua, "new", move |lua, _| {
         let params = lua.create_table()?;
         params.raw_set("FilterDescendantsInstances", lua.create_table()?)?;
+        params.raw_set("IgnoreWater", false)?;
         params.raw_set(
             "FilterType",
             s.to_lua(lua, &Value::enum_item(FILTER_ENUM, 0))?,

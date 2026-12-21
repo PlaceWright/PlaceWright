@@ -16,8 +16,13 @@ use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 
 /// The methods only a `Humanoid` has.
-pub(crate) const METHODS: [(&str, &str); 3] =
-    [("Move", CLASS), ("GetState", CLASS), ("ChangeState", CLASS)];
+pub(crate) const METHODS: [(&str, &str); 5] = [
+    ("Move", CLASS),
+    ("GetState", CLASS),
+    ("ChangeState", CLASS),
+    ("SetStateEnabled", CLASS),
+    ("GetStateEnabled", CLASS),
+];
 
 /// The signals a `Humanoid` has. Whoever simulates it fires them; the ones nothing
 /// fires yet are listed so that a script can connect to them.
@@ -167,6 +172,35 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Some(state) => humanoid::set_state(&mut s.model.borrow_mut(), id, state),
             }
             Ok(())
+        })?,
+    )?;
+
+    let s = shared.clone();
+    methods.raw_set(
+        "SetStateEnabled",
+        guard(lua, "SetStateEnabled", move |_, args| {
+            let id = this(&s, &args, "SetStateEnabled")?;
+            let enabled = match args.get(2) {
+                LuaValue::Boolean(enabled) => *enabled,
+                LuaValue::Nil => return fail("Argument 2 missing or nil"),
+                other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
+            };
+            if let Some(state) = state_argument(&s, args.get(1))? {
+                humanoid::set_state_enabled(&s.model.borrow(), id, state, enabled);
+            }
+            Ok(())
+        })?,
+    )?;
+
+    let s = shared.clone();
+    methods.raw_set(
+        "GetStateEnabled",
+        guard(lua, "GetStateEnabled", move |_, args| {
+            let id = this(&s, &args, "GetStateEnabled")?;
+            Ok(match state_argument(&s, args.get(1))? {
+                Some(state) => humanoid::state_enabled(&s.model.borrow(), id, state),
+                None => false,
+            })
         })?,
     )
 }

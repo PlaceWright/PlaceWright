@@ -61,10 +61,24 @@ fn a_script_ray_down_stops_at_the_water_of_the_pond() {
         r#"
         local hit = workspace:Raycast(Vector3.new(55.7, 100, -12.7), Vector3.new(0, -200, 0))
         print(hit.Instance == workspace.Terrain, hit.Material.Name, math.floor(hit.Position.Y + 0.5))
+        local params = RaycastParams.new()
+        params.IgnoreWater = true
+        local under = workspace:Raycast(Vector3.new(55.7, 100, -12.7), Vector3.new(0, -200, 0), params)
+        print(under.Material.Name, under.Position.Y < 4)
+        local humanoid = Instance.new("Humanoid")
+        print(humanoid:GetStateEnabled(Enum.HumanoidStateType.Swimming))
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+        print(humanoid:GetStateEnabled(Enum.HumanoidStateType.Swimming))
         "#,
     );
     let output = output.borrow();
     assert_ne!(outcome, Outcome::Failed, "{output:?}");
     let printed: Vec<&str> = output.iter().map(|(_, text)| text.as_str()).collect();
-    assert_eq!(printed, ["true Water 4"]);
+    assert_eq!(printed.len(), 4, "{printed:?}");
+    assert_eq!(printed[0], "true Water 4");
+    assert!(
+        printed[1].ends_with(" true") && !printed[1].starts_with("Water"),
+        "{printed:?}"
+    );
+    assert_eq!(printed[2..], ["true", "false"]);
 }

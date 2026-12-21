@@ -133,7 +133,12 @@ impl World {
         });
         runtime.set_raycast(move |query| {
             let physics = physics.borrow();
-            let hit = physics.cast_ray(query.origin, query.direction, query.skip)?;
+            let hit = physics.cast_ray_with(
+                query.origin,
+                query.direction,
+                query.skip,
+                query.ignore_water,
+            )?;
             Some(RaycastHit {
                 instance: hit.part,
                 position: hit.point,
