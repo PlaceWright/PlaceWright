@@ -3,7 +3,8 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::Material;
+use crate::slots::SLOTS;
+use crate::{Material, Slots};
 
 /// How many voxels a chunk has along each side.
 pub const CHUNK: i32 = 32;
@@ -428,6 +429,8 @@ pub struct Grid {
     seen: Cell<bool>,
     /// The chunks kept unpacked, oldest first. One may be here twice, or gone.
     dense: VecDeque<[i32; 3]>,
+    /// The default material each slot is made of; see [`Slots::base`].
+    bases: [Material; SLOTS],
 }
 
 impl Default for Grid {
@@ -440,6 +443,7 @@ impl Default for Grid {
             revision: 1,
             seen: Cell::new(false),
             dense: VecDeque::new(),
+            bases: Slots::default().bases(),
         }
     }
 }
@@ -500,9 +504,59 @@ impl Grid {
         self.voxel(point.map(|v| (v / VOXEL_STUDS).floor() as i32))
     }
 
-    /// The solid material nearest a point on the terrain's surface: the voxel that
-    /// holds the point if it is solid, or else the solid voxel beside it whose centre
-    /// is nearest. Air if none of them is solid.
+    /// The default material each slot is made of, by slot: as [`Grid::set_bases`]
+    /// last gave them.
+    pub fn bases(&self) -> &[Material; SLOTS] {
+        &self.bases
+    }
+
+    /// The default material a voxel of this slot is made of: what a ray finds and how
+    /// it collides. See [`Slots::base`].
+    pub fn base(&self, material: Material) -> Material {
+        self.bases
+            .get(usize::from(material.0))
+            .copied()
+            .unwrap_or(Material::GRASS)
+    }
+
+    /// Which slots are laid as cubes, one bit for each.
+    pub fn cubic(&self) -> u64 {
+        self.bases
+            .iter()
+            .enumerate()
+            .filter(|(_, base)| base.is_cubic())
+            .fold(0, |mask, (slot, _)| mask | 1 << slot)
+    }
+
+    /// Takes the default material each slot is made of, from the terrain's slots. If
+    /// that changes which slots are laid as cubes, every chunk's mesh counts as
+    /// changed; its voxels do not.
+    pub fn set_bases(&mut self, bases: [Material; SLOTS]) {
+        let cubic = self.cubic();
+        self.bases = bases;
+        if self.cubic() == cubic {
+            return;
+        }
+        self.begin();
+        let revision = self.revision;
+        let all: Vec<[i32; 3]> = self.chunks.keys().copied().collect();
+        for chunk in all {
+            let low = chunk.map(|c| c * CHUNK - MESH_PAD);
+            let high = chunk.map(|c| c * CHUNK + CHUNK - 1 + MESH_PAD);
+            for at in chunks_of(low, high) {
+                let stamp = self.stamps.entry(at).or_default();
+                if stamp.mesh != revision {
+                    self.mesh_log.remove(&(stamp.mesh, at));
+                    self.mesh_log.insert((revision, at));
+                    stamp.mesh = revision;
+                }
+            }
+        }
+    }
+
+    /// The default material of the solid nearest a point on the terrain's surface: the
+    /// voxel that holds the point if it is solid, or else the solid voxel beside it
+    /// whose centre is nearest. Air if none of them is solid.
     pub fn material_near(&self, point: [f32; 3]) -> Material {
         let home = point.map(|v| (v / VOXEL_STUDS).floor() as i32);
         let mut best: Option<(f32, Material)> = None;
@@ -525,7 +579,7 @@ impl Grid {
                 }
             }
         }
-        best.map_or(Material::AIR, |b| b.1)
+        best.map_or(Material::AIR, |b| self.base(b.1))
     }
 
     /// Calls `each` with every voxel of a box, from voxel `low` to voxel `high`, both

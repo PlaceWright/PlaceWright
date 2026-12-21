@@ -187,3 +187,27 @@ fn the_slab_has_flat_faces_two_studs_outside_its_voxels() {
     let bottom = mesh_chunk(&grid, [3, -1, 3]);
     assert!(bottom.solid.positions.iter().all(|p| p[1] == -58.0));
 }
+
+/// `Terrain.Materials` in the terrain place: the 21 defaults in Studio's colours, which
+/// `GetMaterialSlot` gave for slots 2 to 22 there, and nothing else. Written again, it
+/// is the same bytes.
+#[test]
+fn the_stored_slots_are_the_defaults() {
+    let classes = std::rc::Rc::new(placewright_classdata::class_db());
+    let bytes = std::fs::read(folder().join("Terrain.rbxlx")).unwrap();
+    let model = placewright_place::load(&bytes, &classes).unwrap();
+    let workspace = model.service("Workspace").unwrap();
+    let terrain = model
+        .find_first_child_of_class(workspace, "Terrain")
+        .unwrap()
+        .unwrap();
+    let Value::Bytes(stored) = model.get(terrain, "Materials").unwrap() else {
+        panic!("Materials is not bytes");
+    };
+    let slots = placewright_terrain::Slots::decode(&stored).unwrap();
+    assert_eq!(slots, placewright_terrain::Slots::default());
+    assert_eq!(slots.look(2).unwrap().color, [111, 126, 62]);
+    assert_eq!(slots.look(22).unwrap().color, [143, 144, 135]);
+    assert!(slots.look(23).is_none());
+    assert_eq!(&slots.encode()[..], &stored[..]);
+}

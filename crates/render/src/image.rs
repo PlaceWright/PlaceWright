@@ -61,6 +61,33 @@ impl Image {
         ]
     }
 
+    /// The picture drawn at another size, each pixel the mean of the four source pixels
+    /// round its centre, weighed by nearness. It tiles: a pixel by an edge reads the
+    /// far edge too.
+    pub(crate) fn resized(&self, width: u32, height: u32) -> Image {
+        let read = |x: i64, y: i64| {
+            let x = x.rem_euclid(i64::from(self.width)) as u32;
+            let y = y.rem_euclid(i64::from(self.height)) as u32;
+            self.pixel(x, y).map(f32::from)
+        };
+        Image::from_fn(width, height, |x, y| {
+            let u = (x as f32 + 0.5) * self.width as f32 / width as f32 - 0.5;
+            let v = (y as f32 + 0.5) * self.height as f32 / height as f32 - 0.5;
+            let (x0, y0) = (u.floor(), v.floor());
+            let (fx, fy) = (u - x0, v - y0);
+            let (x0, y0) = (x0 as i64, y0 as i64);
+            let a = read(x0, y0);
+            let b = read(x0 + 1, y0);
+            let c = read(x0, y0 + 1);
+            let d = read(x0 + 1, y0 + 1);
+            std::array::from_fn(|i| {
+                let top = a[i] + (b[i] - a[i]) * fx;
+                let bottom = c[i] + (d[i] - c[i]) * fx;
+                (top + (bottom - top) * fy).round().clamp(0.0, 255.0) as u8
+            })
+        })
+    }
+
     /// The picture at half the size each way, each pixel the mean of the four it
     /// covers. Colour is weighted by alpha, so a clear pixel lends none of its colour.
     /// `None` once the picture is a single pixel.

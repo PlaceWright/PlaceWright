@@ -3643,6 +3643,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
  "placewright-core",
+ "placewright-terrain",
  "rbx_reflection",
  "rbx_reflection_database",
  "rbx_types",

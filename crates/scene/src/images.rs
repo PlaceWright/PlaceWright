@@ -51,17 +51,23 @@ impl ImageFeed {
         }
     }
 
-    /// Asks for the image of each material some of the terrain's ground is made of,
-    /// that has not been asked for before.
+    /// Asks for the images of each material some of the terrain's ground is made of,
+    /// that have not been asked for before.
     pub fn want_terrain(&mut self, terrain: Option<&Terrain>) {
         let Some(terrain) = terrain else {
             return;
         };
         let used = terrain.mesh.used_materials();
-        for (material, used) in terrain.materials.iter().zip(used) {
-            if used && !self.asked.contains(&material.image) {
-                self.asked.insert(material.image.clone());
-                self.loader.request(&material.image);
+        let wanted = terrain
+            .materials
+            .iter()
+            .zip(used)
+            .filter(|(_, used)| *used)
+            .flat_map(|(material, _)| material.images());
+        for name in wanted {
+            if !self.asked.contains(name) {
+                self.asked.insert(name.clone());
+                self.loader.request(name);
             }
         }
     }

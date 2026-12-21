@@ -3,12 +3,18 @@
 //!
 //! - **Defaults of properties files do not store.** The database learns defaults from
 //!   saved files, so it has none for these.
+//! - **Defaults the database has a little off.** A new terrain's colours, as Studio
+//!   gives them.
 //! - **Older names of enum items.** The database lists each item under its current
 //!   name only. An older name finds the same item; the item still reads back under
 //!   its current name.
 
+use std::rc::Rc;
+
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, Value};
+use placewright_terrain::{Material, NEW_PLACE_COLORS};
+use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 
 /// The older names of enum items: the enum, the older name and the item's number.
 pub(crate) const OLDER_ITEM_NAMES: [(&str, &str, u32); 1] = [("KeyCode", "Unknown", 0)];
@@ -58,4 +64,21 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     builder
         .add_default("Motor6D", "Transform", Value::CFrame(CFrame::IDENTITY))
         .add_default("Animation", "AnimationId", Value::string(""));
+    // A new terrain's colours are Studio's. The database's default colours are a
+    // little off them: grass 106, 127, 63 where Studio gives 111, 126, 62. Its material
+    // slots are none stored, which are the defaults in `MaterialColors`' colours, so a
+    // place saved before slots, which stores none, keeps its colours.
+    let mut colours = MaterialColors::new();
+    for (material, rgb) in Material::solids().zip(NEW_PLACE_COLORS) {
+        if let Ok(key) = material.name().parse::<TerrainMaterials>() {
+            colours.set_color(key, Color3uint8::new(rgb[0], rgb[1], rgb[2]));
+        }
+    }
+    builder
+        .add_default(
+            "Terrain",
+            "MaterialColors",
+            crate::opaque(&Variant::MaterialColors(colours)),
+        )
+        .add_default("Terrain", "Materials", Value::Bytes(Rc::from(&[][..])));
 }

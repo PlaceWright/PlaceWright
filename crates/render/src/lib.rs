@@ -33,8 +33,8 @@ pub use image::Image;
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
 pub use terrain::{
-    Terrain, TerrainChunk, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
-    DEFAULT_TERRAIN_COLORS, TERRAIN_MATERIALS,
+    Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
+    DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
 pub use wgpu_renderer::WgpuRenderer;
 

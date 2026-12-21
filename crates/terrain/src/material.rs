@@ -51,14 +51,23 @@ impl Material {
         TABLE[2..].iter().map(|row| Material(row.0))
     }
 
-    /// The material's name in `Enum.Material`, or `Air` for a number no material has.
+    /// The material's name in `Enum.Material`. A slot of a place's own, 23 to 63, is
+    /// `Grass`, as `ReadVoxels` gives it; a number past the slots is `Air`.
     pub fn name(self) -> &'static str {
-        TABLE.get(usize::from(self.0)).map_or("Air", |row| row.1)
+        TABLE[self.row()].1
     }
 
-    /// The number of the material's item in `Enum.Material`.
+    /// The number of the material's item in `Enum.Material`, as [`Material::name`].
     pub fn enum_value(self) -> u32 {
-        TABLE.get(usize::from(self.0)).map_or(1792, |row| row.2)
+        TABLE[self.row()].2
+    }
+
+    fn row(self) -> usize {
+        match usize::from(self.0) {
+            n if n < TABLE.len() => n,
+            n if n < crate::SLOTS => 2,
+            _ => 0,
+        }
     }
 
     /// The material of that name in `Enum.Material`, if terrain can be made of it.

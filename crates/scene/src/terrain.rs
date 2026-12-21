@@ -8,12 +8,14 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_render::{
-    Color, Terrain, TerrainChunk, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
-    DEFAULT_TERRAIN_COLORS, TERRAIN_MATERIALS,
+    Color, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles,
+    Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
-use placewright_terrain::{Grid, Live, Material, Mesh, Mesher, CHUNK_STUDS};
+use placewright_terrain::{
+    Grid, Live, Material, Mesh, Mesher, Slot, Slots, CHUNK_STUDS, FREED_COLOR, SLOTS,
+};
 
 /// The most chunks meshed again in one read, once a terrain has some mesh. A chunk
 /// takes about a quarter of a millisecond.
@@ -76,11 +78,19 @@ impl TerrainCache {
             Ok(Value::Bytes(bytes)) => bytes,
             _ => Rc::from(&[][..]),
         };
+        let stored_slots = match model.get(id, "Materials") {
+            Ok(Value::Bytes(bytes)) => bytes,
+            _ => Rc::from(&[][..]),
+        };
         {
             let mut live = live.borrow_mut();
             live.sync(&bytes);
             if let Some(error) = live.take_error() {
                 self.warning = Some(format!("cannot read the terrain: {error}"));
+            }
+            live.sync_slots(&stored_slots, || material_colors(model, id));
+            if let Some(error) = live.take_slots_error() {
+                self.warning = Some(format!("cannot read the terrain's material slots: {error}"));
             }
         }
         let camera = crate::camera(model).map_or([0.0; 3], |camera| camera.transform.position);
@@ -88,16 +98,10 @@ impl TerrainCache {
         if self.mesh.is_empty() {
             return None;
         }
-        let colors = material_colors(model, id);
+        let materials = materials(model, live.borrow().slots());
         Some(Terrain {
             mesh: Rc::clone(&self.mesh),
-            materials: material_names()
-                .zip(colors)
-                .map(|(name, color)| TerrainMaterial {
-                    image: image_id(name).into(),
-                    color,
-                })
-                .collect(),
+            materials,
             water: water(model, id),
         })
     }
@@ -163,12 +167,13 @@ impl TerrainCache {
     }
 }
 
-/// A material's number for the renderer: its place in `MaterialColors`, or one past
-/// the last for water and air.
+/// A material's number for the renderer: its slot less two, or one past the last for
+/// water and air.
 fn number(material: Material) -> u8 {
-    material
-        .color_index()
-        .map_or(TERRAIN_MATERIALS as u8, |i| i as u8)
+    match material.0 {
+        slot @ 2..=63 => slot - 2,
+        _ => TERRAIN_MATERIALS as u8,
+    }
 }
 
 fn triangles(mesh: Mesh) -> TerrainTriangles {
@@ -181,31 +186,147 @@ fn triangles(mesh: Mesh) -> TerrainTriangles {
     }
 }
 
-/// `Terrain.MaterialColors`. The tree holds it as a value the core does not decode,
-/// whose bytes are six nobody reads, then a red, green and blue byte for each solid
-/// material from grass to pavement. A place that holds none, or too few bytes, has
-/// the defaults.
-fn material_colors(model: &DataModel, id: InstanceId) -> [Color; TERRAIN_MATERIALS] {
-    let mut colors = DEFAULT_TERRAIN_COLORS;
+/// `Terrain.MaterialColors` as bytes, grass to pavement. The tree holds it as a value
+/// the core does not decode, whose bytes are six nobody reads, then a red, green and
+/// blue byte for each solid material from grass to pavement. `None` for a place that
+/// holds none, or too few bytes.
+fn material_colors(model: &DataModel, id: InstanceId) -> Option<[[u8; 3]; DEFAULT_MATERIALS]> {
     let bytes = match model.get(id, "MaterialColors") {
-        Ok(Value::Other(other)) => placewright_classdata::wire::encode_other(&other),
-        Ok(Value::Bytes(bytes)) => Some(bytes.to_vec()),
-        _ => None,
+        Ok(Value::Other(other)) => placewright_classdata::wire::encode_other(&other)?,
+        Ok(Value::Bytes(bytes)) => bytes.to_vec(),
+        _ => return None,
     };
-    let Some(bytes) = bytes else {
-        return colors;
-    };
-    let Some(triples) = bytes.get(6..6 + 3 * TERRAIN_MATERIALS) else {
-        return colors;
-    };
+    let triples = bytes.get(6..6 + 3 * DEFAULT_MATERIALS)?;
+    let mut colors = [[0; 3]; DEFAULT_MATERIALS];
     for (color, rgb) in colors.iter_mut().zip(triples.chunks_exact(3)) {
-        *color = Color::new(
-            f32::from(rgb[0]) / 255.0,
-            f32::from(rgb[1]) / 255.0,
-            f32::from(rgb[2]) / 255.0,
-        );
+        *color = [rgb[0], rgb[1], rgb[2]];
     }
-    colors
+    Some(colors)
+}
+
+fn color(rgb: [u8; 3]) -> Color {
+    Color::new(
+        f32::from(rgb[0]) / 255.0,
+        f32::from(rgb[1]) / 255.0,
+        f32::from(rgb[2]) / 255.0,
+    )
+}
+
+/// How each slot from 2 to 63 is drawn, by its number less two.
+///
+/// A slot set is its base material's image tinted by its colour, unless it names a
+/// `MaterialVariant`, or names none and its base material is overridden in
+/// `MaterialService`: then the variant's images. A freed slot, or one never set, is
+/// bright purple.
+fn materials(model: &DataModel, slots: &Slots) -> Vec<TerrainMaterial> {
+    let purple = TerrainMaterial::colour_alone(color(FREED_COLOR), 0);
+    (2..SLOTS as u8)
+        .map(|slot| match slots.slot(slot) {
+            Slot::Set(look) => {
+                let base = look.base.color_index().unwrap_or(0) as u8;
+                let number = look.base.enum_value();
+                let variant = if look.variant.is_empty() {
+                    base_override(model, number)
+                } else {
+                    find_variant(model, number, &look.variant)
+                };
+                let plain = TerrainMaterial::plain(
+                    image_id(look.base.name()),
+                    DEFAULT_TILE_STUDS,
+                    color(look.color),
+                    base,
+                );
+                match variant {
+                    Some(variant) => from_variant(model, variant, plain),
+                    None => plain,
+                }
+            }
+            _ => purple.clone(),
+        })
+        .collect()
+}
+
+/// A material drawn with a `MaterialVariant`'s images: its colour map at its
+/// `StudsPerTile` on every face, and a `TerrainDetail` under it in place of that on the
+/// face it names. A face with no colour map keeps the base material's image.
+fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) -> TerrainMaterial {
+    let mut drawn = plain;
+    if let Some(image) = variant_image(model, variant) {
+        drawn.side = Some(image);
+    }
+    let mut side_set = false;
+    let details = model.children(variant).unwrap_or_default();
+    for detail in details {
+        if !model.is_a(detail, "TerrainDetail").unwrap_or(false) {
+            continue;
+        }
+        let Some(image) = variant_image(model, detail) else {
+            continue;
+        };
+        let face = match model.get(detail, "Face") {
+            Ok(Value::Enum(item)) => model
+                .class_db()
+                .enum_item("TerrainFace", EnumKey::Number(item.value))
+                .map(|item| item.name.clone()),
+            _ => None,
+        };
+        // Only one of several for a face is used, as in Studio: the first.
+        match face.as_deref() {
+            Some("Top") if drawn.top.is_none() => drawn.top = Some(image),
+            Some("Bottom") if drawn.bottom.is_none() => drawn.bottom = Some(image),
+            Some("Side") if !side_set => {
+                drawn.side = Some(image);
+                side_set = true;
+            }
+            _ => {}
+        }
+    }
+    drawn
+}
+
+/// The colour map of a `MaterialVariant` or `TerrainDetail`, at its `StudsPerTile`.
+fn variant_image(model: &DataModel, id: InstanceId) -> Option<TerrainImage> {
+    let name: Rc<str> = match model.get(id, "ColorMapContent") {
+        Ok(Value::Content(Some(name))) if !name.is_empty() => name,
+        _ => match model.get(id, "ColorMap") {
+            Ok(Value::String(name)) if !name.is_empty() => name,
+            _ => return None,
+        },
+    };
+    let studs = match model.get(id, "StudsPerTile") {
+        Ok(Value::Number(n)) if n > 0.0 => n as f32,
+        _ => 10.0,
+    };
+    Some(TerrainImage::new(name, studs))
+}
+
+/// The `MaterialVariant` that overrides a base material, by the number of its
+/// `Enum.Material` item: the one `MaterialService`'s property for the material names,
+/// such as `GrassName`, if there is one of that name and base material.
+pub fn base_override(model: &DataModel, base: u32) -> Option<InstanceId> {
+    let service = model.service("MaterialService")?;
+    let item = model
+        .class_db()
+        .enum_item("Material", EnumKey::Number(base))?;
+    let name = match model.get(service, &format!("{}Name", item.name)) {
+        Ok(Value::String(name)) => name,
+        _ => return None,
+    };
+    find_variant(model, base, &name)
+}
+
+/// The `MaterialVariant` of a name and base material under `MaterialService`: the
+/// first found, as Studio uses only one of several alike.
+pub fn find_variant(model: &DataModel, base: u32, name: &str) -> Option<InstanceId> {
+    if name.is_empty() {
+        return None;
+    }
+    let service = model.service("MaterialService")?;
+    model.descendants(service).ok()?.into_iter().find(|&id| {
+        model.is_a(id, "MaterialVariant").unwrap_or(false)
+            && model.name(id).is_ok_and(|n| &*n == name)
+            && matches!(model.get(id, "BaseMaterial"), Ok(Value::Enum(item)) if item.value == base)
+    })
 }
 
 fn water(model: &DataModel, id: InstanceId) -> Water {

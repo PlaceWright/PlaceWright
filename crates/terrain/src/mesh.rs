@@ -66,8 +66,9 @@ const NONE: u32 = u32::MAX;
 
 struct Field {
     inside: fn(Voxel) -> bool,
-    /// How far towards an empty neighbour's centre the surface is, from 0 to 1.
-    reach: fn(Voxel) -> f32,
+    /// How far towards an empty neighbour's centre the surface is, from 0 to 1, given
+    /// which slots are laid as cubes.
+    reach: fn(Voxel, u64) -> f32,
     material: fn(Voxel) -> Material,
     /// Whether an empty voxel's spill moves the surface: see `Mesher::spill`.
     spills: bool,
@@ -75,8 +76,8 @@ struct Field {
 
 const SOLID: Field = Field {
     inside: Voxel::is_solid,
-    reach: |v| {
-        if v.material.is_cubic() {
+    reach: |v, cubic| {
+        if cubic >> (v.material.0 & 63) & 1 == 1 {
             0.5
         } else {
             v.solid_occupancy()
@@ -88,7 +89,7 @@ const SOLID: Field = Field {
 
 const WATER: Field = Field {
     inside: Voxel::is_liquid,
-    reach: |v| v.liquid_occupancy() * 0.5,
+    reach: |v, _| v.liquid_occupancy() * 0.5,
     material: |_| Material::WATER,
     spills: false,
 };
@@ -127,6 +128,8 @@ pub struct Mesher {
     spill: Vec<u8>,
     /// For a mesh with less detail: each wide voxel's sums and fullest voxel.
     sums: Vec<(u32, u32, Voxel)>,
+    /// Which slots are laid as cubes, from the grid being meshed.
+    cubic: u64,
 }
 
 fn slot(cell: [usize; 3]) -> usize {
@@ -165,6 +168,7 @@ impl Mesher {
 
     /// Meshes one chunk of a grid. `chunk` is its place among chunks.
     pub fn mesh(&mut self, grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
+        self.cubic = grid.cubic();
         let origin = Frame {
             origin: chunk.map(|c| c * CHUNK),
             size: VOXEL_STUDS,
@@ -237,6 +241,7 @@ impl Mesher {
         if level == 0 {
             return self.mesh(grid, chunk);
         }
+        self.cubic = grid.cubic();
         let step = 1i32 << level.min(3);
         let home = (CHUNK / step) as usize;
         let side = home + 2 * PAD;
@@ -291,7 +296,7 @@ impl Mesher {
         self.spill.resize(SIDE * SIDE * SIDE, 0);
         for ((voxel, spill), sum) in self.block.iter_mut().zip(&mut self.spill).zip(&self.sums) {
             let mean = (sum.0 + count / 2) / count;
-            let solid = if sum.2.material.is_cubic() {
+            let solid = if self.cubic >> (sum.2.material.0 & 63) & 1 == 1 {
                 // Cubes end at their faces, so half a wide voxel of them is solid.
                 if mean >= 128 {
                     255
@@ -341,7 +346,7 @@ impl Mesher {
         let inside: [bool; 8] = std::array::from_fn(|i| (field.inside)(voxels[i]));
         let reach: [f32; 8] = std::array::from_fn(|i| {
             if inside[i] {
-                (field.reach)(voxels[i])
+                (field.reach)(voxels[i], self.cubic)
             } else if field.spills {
                 f32::from(self.spill[at(place(i))]) / 255.0
             } else {

@@ -871,3 +871,218 @@ fn large_fills_reads_and_writes_finish_quickly() {
     );
     assert_eq!(out, ["2097152", "64, 64, 64 Rock 0.5", "true"]);
 }
+
+/// Prints what `GetMaterialSlot` gives, colours as bytes.
+const SLOT_PRELUDE: &str = r#"
+local function slot(i)
+    local base, variant, c = t:GetMaterialSlot(i)
+    if base == nil then print(i, "nil") return end
+    print(i, base.Name, "'" .. variant .. "'", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
+end
+local function err(f) local ok, e = pcall(f) print(ok, (string.gsub(tostring(e), "^[^:]*:%d+: ", ""))) end
+"#;
+
+#[test]
+fn material_slots_are_set_read_and_freed_as_in_studio() {
+    let world = World::new();
+    let out = world.run(&format!(
+        r#"{SLOT_PRELUDE}
+        slot(0) slot(1) slot(2) slot(22) slot(23) slot(2.4) slot(2.5) slot("3")
+        err(function() t:GetMaterialSlot(64) end)
+        err(function() t:GetMaterialSlot(-1) end)
+        local c = Color3.fromRGB(190, 90, 60)
+        err(function() t:SetMaterialSlot(0, Rk, "", c) end)
+        err(function() t:SetMaterialSlot(64, Rk, "", c) end)
+        err(function() t:SetMaterialSlot(40, A, "", c) end)
+        err(function() t:SetMaterialSlot(40, W, "", c) end)
+        err(function() t:SetMaterialSlot(40, Enum.Material.Plastic, "", c) end)
+        err(function() t:SetMaterialSlot(40, Rk, "Nope", c) end)
+        err(function() t:SetMaterialSlot(40, Rk, nil, c) end)
+        err(function() t:SetMaterialSlot(40, Rk, "", nil) end)
+        err(function() t:ResetMaterialSlot(1) end)
+        err(function() t:ResetMaterialSlot(64) end)
+        slot(40)
+        t:SetMaterialSlot(40, Rk, "", c) slot(40)
+        t:SetMaterialSlot(40, "Sand", "", c) slot(40)
+        t:SetMaterialSlot(40.6, 896, "", Color3.new(2, -1, 0.5)) slot(41)
+        t:ResetMaterialSlot(41) slot(41)
+        t:ResetMaterialSlot(50) slot(50)
+        "#
+    ));
+    // Studio's.
+    assert_eq!(
+        out,
+        [
+            "0 Air '' 0 0 0",
+            "1 Water '' 0 0 0",
+            "2 Grass '' 111 126 62",
+            "22 Pavement '' 143 144 135",
+            "23 nil",
+            "2.4 Grass '' 111 126 62",
+            "2.5 Slate '' 88 89 86",
+            "3 Slate '' 88 89 86",
+            "false slotIndex is out of range",
+            "false slotIndex is out of range",
+            "false Air and water slots cannot be set",
+            "false slotIndex is out of range",
+            "false Custom air and water slots cannot be set",
+            "false Custom air and water slots cannot be set",
+            "false baseMaterial is not a terrain material",
+            "false MaterialVariant 'Nope' not found for the specified base material",
+            "false Argument 3 missing or nil",
+            "false Argument 4 missing or nil",
+            "false Air and water slots cannot be reset",
+            "false slotIndex is out of range",
+            "40 nil",
+            "40 Rock '' 190 90 60",
+            "40 Sand '' 190 90 60",
+            "41 Rock '' 255 0 128",
+            "41 nil",
+            "50 nil",
+        ]
+    );
+    // The slots are written to `Materials`, as a place stores them: 21 defaults, 40
+    // and the freed 41.
+    let held = world
+        .model
+        .borrow()
+        .get(world.terrain, "Materials")
+        .unwrap();
+    let Value::Bytes(bytes) = held else {
+        panic!("Materials is not bytes");
+    };
+    let slots = placewright_terrain::Slots::decode(&bytes).unwrap();
+    assert_eq!(slots.look(40).unwrap().color, [190, 90, 60]);
+    assert_eq!(slots.slot(41), &placewright_terrain::Slot::Freed);
+    assert_eq!(bytes[4], 23);
+}
+
+#[test]
+fn the_slot_index_channel_paints_custom_slots() {
+    let world = World::new();
+    let r = "Region3.new(Vector3.new(0, 0, 0), Vector3.new(12, 4, 4))";
+    let out = world.run(&format!(
+        r#"{SLOT_PRELUDE}
+        local r = {r}
+        local function arr(a, b, c) return {{{{{{a}}}}, {{{{b}}}}, {{{{c}}}}}} end
+        local function dump()
+            local ch = t:ReadVoxelChannels(r, 4, {{"SolidMaterial", "SolidMaterialIndex", "SolidOccupancy", "LiquidOccupancy"}})
+            local m = t:ReadVoxels(r, 4)
+            for x = 1, 3 do
+                print(x, ch.SolidMaterial[x][1][1].Name, ch.SolidMaterialIndex[x][1][1], string.format("%.4f %.4f", ch.SolidOccupancy[x][1][1], ch.LiquidOccupancy[x][1][1]), m[x][1][1].Name)
+            end
+        end
+        t:SetMaterialSlot(40, Rk, "", Color3.fromRGB(190, 90, 60))
+        t:SetMaterialSlot(41, Rk, "", Color3.fromRGB(190, 90, 60))
+        t:ResetMaterialSlot(41)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(64, 40, 40)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(-1, 40, 40)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(256, 40, 40)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr("x", 40, 40)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(true, 40, 40)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(8, 30, 70)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(8, 70, 30)}}) end)
+        err(function() t:WriteVoxelChannels(r, 4, {{SolidMaterial = arr(Rk, Rk, Rk), SolidMaterialIndex = arr(40, 40, 40)}}) end)
+        dump()
+        t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(40.5, "41", 9.7), SolidOccupancy = arr(1, 1, 1)}})
+        dump()
+        t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(40, 8, 2), SolidOccupancy = arr(1, 0.5, 1)}})
+        dump()
+        t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(8, 40, 0)}})
+        dump()
+        t:WriteVoxelChannels(r, 4, {{SolidMaterialIndex = arr(1, 1, 40), SolidOccupancy = arr(1, 0.5, 1)}})
+        dump()
+        t:ReplaceMaterial(r, 4, G, Enum.Material.Basalt)
+        dump()
+        "#
+    ));
+    // Studio's.
+    assert_eq!(
+        out,
+        [
+            "false Out-of-bounds slot index can not be written",
+            "false SolidMaterialIndex value -1 out of range [0, 255]",
+            "false SolidMaterialIndex value 256 out of range [0, 255]",
+            "false SolidMaterialIndex value must be a number, got string",
+            "false SolidMaterialIndex value must be a number, got boolean",
+            "false Empty slot can not be written",
+            "false Out-of-bounds slot index can not be written",
+            "false Cannot specify both SolidMaterial and SolidMaterialIndex in the same write",
+            "1 Air 0 0.0000 0.0000 Air",
+            "2 Air 0 0.0000 0.0000 Air",
+            "3 Air 0 0.0000 0.0000 Air",
+            "1 Grass 40 1.0000 0.0000 Grass",
+            "2 Grass 41 1.0000 0.0000 Grass",
+            "3 Glacier 9 1.0000 0.0000 Glacier",
+            "1 Grass 40 1.0000 0.0000 Grass",
+            "2 Rock 8 0.4980 0.0000 Rock",
+            "3 Grass 2 1.0000 0.0000 Grass",
+            "1 Rock 8 1.0000 0.0000 Rock",
+            "2 Grass 40 0.4980 0.0000 Grass",
+            "3 Air 0 0.0000 0.0000 Air",
+            "1 Air 0 0.0000 1.0000 Water",
+            "2 Air 0 0.0000 0.4980 Water",
+            "3 Grass 40 1.0000 0.0000 Grass",
+            "1 Air 0 0.0000 1.0000 Water",
+            "2 Air 0 0.0000 0.4980 Water",
+            "3 Grass 40 1.0000 0.0000 Grass",
+        ]
+    );
+    // A ray, or a character standing there, finds a custom slot's base material.
+    let live = world.live();
+    let live = live.borrow();
+    assert_eq!(
+        live.grid().material_near([10.0, 2.0, 2.0]),
+        Material::from_name("Rock").unwrap()
+    );
+}
+
+#[test]
+fn material_service_overrides_and_finds_variants() {
+    let world = World::new();
+    let out = world.run(&format!(
+        r#"{SLOT_PRELUDE}
+        local ms = game:GetService("MaterialService")
+        print(ms:GetBaseMaterialOverride(Rk), ms:GetBaseMaterialOverride(G), ms:GetBaseMaterialOverride(Enum.Material.Plastic))
+        err(function() ms:GetBaseMaterialOverride(Enum.Material.Neon) end)
+        err(function() ms:SetBaseMaterialOverride(W, "x") end)
+        ms:SetBaseMaterialOverride(Rk, "Nope")
+        print(ms:GetBaseMaterialOverride(Rk))
+        print(ms:GetMaterialVariant(Rk, "Mossy"))
+        local v = Instance.new("MaterialVariant")
+        v.Name = "Mossy"
+        v.BaseMaterial = Rk
+        v.Parent = ms
+        print(ms:GetMaterialVariant(Rk, "Mossy") == v, ms:GetMaterialVariant(G, "Mossy"))
+        t:SetMaterialSlot(30, Rk, "Mossy", Color3.fromRGB(1, 2, 3))
+        slot(30)
+        err(function() t:SetMaterialSlot(31, G, "Mossy", Color3.new()) end)
+        "#
+    ));
+    // Studio's.
+    assert_eq!(
+        out,
+        [
+            "Rock Grass Plastic",
+            "false GetBaseMaterialOverride failed: Material 'Neon' is not supported.",
+            "false SetBaseMaterialOverride failed: Material 'Water' is not supported.",
+            "Nope",
+            "nil",
+            "true nil",
+            "30 Rock 'Mossy' 1 2 3",
+            "false MaterialVariant 'Mossy' not found for the specified base material",
+        ]
+    );
+}
+
+#[test]
+fn set_material_color_restyles_the_default_slot() {
+    let world = World::new();
+    let out = world.run(&format!(
+        r#"{SLOT_PRELUDE}
+        t:SetMaterialColor(Rk, Color3.fromRGB(10, 20, 30))
+        slot(8)
+        "#
+    ));
+    assert_eq!(out, ["8 Rock '' 10 20 30"]);
+}

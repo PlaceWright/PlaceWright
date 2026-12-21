@@ -1362,8 +1362,8 @@ impl Renderer for WgpuRenderer {
         self.images.insert(name.to_owned(), held);
         // The sky may have been bound without it.
         self.sky_group = None;
-        // Terrain may hold an older image of this name.
-        self.terrain.forget(name);
+        // Terrain may hold an older image of this name, or want it at another size.
+        self.terrain.offer(&self.device, &self.queue, name, image);
     }
 
     fn render(&mut self, frame: &Frame) -> Presented {

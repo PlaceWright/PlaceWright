@@ -12,13 +12,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::math::Mat4;
 use crate::Color;
 
-/// How many solid materials terrain has. A material is numbered by its place in
-/// `Terrain.MaterialColors`: 0 is grass, 20 pavement.
-pub const TERRAIN_MATERIALS: usize = 21;
+/// How many materials terrain can draw: one for each slot from 2 to 63. A material is
+/// numbered by its slot less two, so 0 is grass and 20 pavement, the defaults in the
+/// order of `Terrain.MaterialColors`, and 21 to 61 the slots a place sets itself.
+pub const TERRAIN_MATERIALS: usize = 62;
+
+/// How many default materials there are, grass to pavement.
+pub const DEFAULT_MATERIALS: usize = 21;
 
 /// What `Terrain.MaterialColors` holds in a new place, in sRGB, from grass to pavement.
 /// A material whose colour is this shows its image as it is; another colour tints it.
-pub const DEFAULT_TERRAIN_COLORS: [Color; TERRAIN_MATERIALS] = {
+pub const DEFAULT_TERRAIN_COLORS: [Color; DEFAULT_MATERIALS] = {
     const fn c(r: u8, g: u8, b: u8) -> Color {
         Color::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
     }
@@ -284,12 +288,119 @@ impl std::fmt::Debug for TerrainMesh {
     }
 }
 
-/// One terrain material's look: the image laid over it, named as a surface names one,
-/// and its colour in `Terrain.MaterialColors`.
+/// An image laid over terrain, named as a surface names one, and how many studs one
+/// tile of it spans.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TerrainImage {
+    pub name: Rc<str>,
+    pub studs: f32,
+}
+
+impl TerrainImage {
+    pub fn new(name: impl Into<Rc<str>>, studs: f32) -> TerrainImage {
+        TerrainImage {
+            name: name.into(),
+            studs,
+        }
+    }
+}
+
+/// How many studs one tile of a default material's image spans.
+pub const DEFAULT_TILE_STUDS: f32 = 16.0;
+
+/// One terrain material's look.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainMaterial {
-    pub image: Rc<str>,
+    /// The image laid on the sides, and on the top and bottom unless they have their
+    /// own. With none, the material is drawn in its colour alone.
+    pub side: Option<TerrainImage>,
+    pub top: Option<TerrainImage>,
+    pub bottom: Option<TerrainImage>,
+    /// The colour that tints the image. Its base material's colour in
+    /// [`DEFAULT_TERRAIN_COLORS`] shows the image as it is.
     pub color: Color,
+    /// The default material it is made of, 0 for grass to 20 for pavement: how rough
+    /// its relief is, whether it glints, and which colour shows its image as it is.
+    pub base: u8,
+}
+
+impl TerrainMaterial {
+    /// A material drawn with one image on every face, a tile to `studs`.
+    pub fn plain(image: impl Into<Rc<str>>, studs: f32, color: Color, base: u8) -> Self {
+        TerrainMaterial {
+            side: Some(TerrainImage::new(image, studs)),
+            top: None,
+            bottom: None,
+            color,
+            base,
+        }
+    }
+
+    /// A material drawn in its colour alone.
+    pub fn colour_alone(color: Color, base: u8) -> Self {
+        TerrainMaterial {
+            side: None,
+            top: None,
+            bottom: None,
+            color,
+            base,
+        }
+    }
+
+    /// The image of each face, the sides first, then the top and the bottom.
+    pub fn faces(&self) -> [Option<&TerrainImage>; 3] {
+        let side = self.side.as_ref();
+        [
+            side,
+            self.top.as_ref().or(side),
+            self.bottom.as_ref().or(side),
+        ]
+    }
+
+    /// The names of the images it is drawn with.
+    pub fn images(&self) -> impl Iterator<Item = &Rc<str>> {
+        [&self.side, &self.top, &self.bottom]
+            .into_iter()
+            .flatten()
+            .map(|image| &image.name)
+    }
+}
+
+/// How many studs of height a default material's relief spans from its image's darkest
+/// to its brightest, grass to pavement: rough for rock and stone, little for sand and
+/// none to speak of for snow and ice.
+const RELIEF: [f32; DEFAULT_MATERIALS] = [
+    0.22, // Grass
+    0.3,  // Slate
+    0.1,  // Concrete
+    0.25, // Brick
+    0.04, // Sand
+    0.15, // WoodPlanks
+    0.4,  // Rock
+    0.06, // Glacier
+    0.02, // Snow
+    0.25, // Sandstone
+    0.12, // Mud
+    0.35, // Basalt
+    0.15, // Ground
+    0.3,  // CrackedLava
+    0.08, // Asphalt
+    0.3,  // Cobblestone
+    0.02, // Ice
+    0.22, // LeafyGrass
+    0.05, // Salt
+    0.2,  // Limestone
+    0.15, // Pavement
+];
+
+/// How smooth a default material is, 0 to 1: ice is glassy, glacier a little less, and
+/// every other material matte.
+fn smoothness(base: usize) -> f32 {
+    match base {
+        16 => 0.85,
+        7 => 0.6,
+        _ => 0.0,
+    }
 }
 
 /// The water's look, as the `Terrain` states it.
@@ -326,7 +437,8 @@ pub struct Terrain {
     /// the chunks that changed since the revision it last saw, so a host keeps one
     /// mesh and changes it, rather than handing over a new one.
     pub mesh: Rc<TerrainMesh>,
-    /// Each material's look, in the order of [`DEFAULT_TERRAIN_COLORS`].
+    /// Each material's look, by its number: its slot less two. One with no look
+    /// is drawn in its default's colour alone, or grass's past the defaults.
     pub materials: Vec<TerrainMaterial>,
     pub water: Water,
 }
@@ -424,33 +536,49 @@ pub(crate) fn seen(matrix: &Mat4, low: [f32; 3], high: [f32; 3]) -> bool {
     Sides::new(matrix).hold(low, high)
 }
 
-/// What the terrain shader is told of each material: the colour its image is
-/// multiplied by, linear, and 1 if the image is there to be read. Without its image a
-/// material is drawn in its own colour; with it, a colour of the material's default
-/// shows the image as it is.
-pub(crate) fn material_tints(terrain: &Terrain, has: &[bool]) -> Vec<[f32; 4]> {
+/// What the terrain shader is told of the materials: four arrays of a vector for each
+/// material, one after the other.
+///
+/// - The colour its images are multiplied by, linear: its colour over its base
+///   material's default, so the default shows an image as it is.
+/// - Its own colour, linear, which a face with no image to read is drawn in.
+/// - The layer among the material images of its side's, top's and bottom's image, or
+///   -1 for none there to read; and how smooth it is.
+/// - How many studs a tile of each of the three spans, and how many studs of height
+///   its relief spans.
+///
+/// `layer` says where an image is, if it is there to read.
+pub(crate) fn material_floats(terrain: &Terrain, layer: &dyn Fn(&str) -> Option<u32>) -> Vec<f32> {
     use crate::plan::srgb_to_linear;
-    (0..TERRAIN_MATERIALS)
-        .map(|i| {
-            let color = terrain
-                .materials
-                .get(i)
-                .map_or(DEFAULT_TERRAIN_COLORS[i], |m| m.color);
-            let own = [color.r, color.g, color.b].map(srgb_to_linear);
-            if has.get(i).copied().unwrap_or(false) {
-                let base = DEFAULT_TERRAIN_COLORS[i];
-                let base = [base.r, base.g, base.b].map(srgb_to_linear);
-                [
-                    own[0] / base[0].max(1e-4),
-                    own[1] / base[1].max(1e-4),
-                    own[2] / base[2].max(1e-4),
-                    1.0,
-                ]
-            } else {
-                [own[0], own[1], own[2], 0.0]
-            }
-        })
-        .collect()
+    let mut arrays: [Vec<f32>; 4] = Default::default();
+    for i in 0..TERRAIN_MATERIALS {
+        let material = terrain.materials.get(i);
+        let base = material.map_or(if i < DEFAULT_MATERIALS { i } else { 0 }, |m| {
+            usize::from(m.base).min(DEFAULT_MATERIALS - 1)
+        });
+        let color = material.map_or(DEFAULT_TERRAIN_COLORS[base], |m| m.color);
+        let own = [color.r, color.g, color.b].map(srgb_to_linear);
+        let default = DEFAULT_TERRAIN_COLORS[base];
+        let default = [default.r, default.g, default.b].map(srgb_to_linear);
+        arrays[0].extend([
+            own[0] / default[0].max(1e-4),
+            own[1] / default[1].max(1e-4),
+            own[2] / default[2].max(1e-4),
+            0.0,
+        ]);
+        arrays[1].extend([own[0], own[1], own[2], 0.0]);
+        let faces = material.map_or([None; 3], TerrainMaterial::faces);
+        for face in faces {
+            let at = face.and_then(|image| layer(&image.name));
+            arrays[2].push(at.map_or(-1.0, |at| at as f32));
+        }
+        arrays[2].push(smoothness(base));
+        for face in faces {
+            arrays[3].push(face.map_or(DEFAULT_TILE_STUDS, |image| image.studs.max(0.01)));
+        }
+        arrays[3].push(RELIEF[base]);
+    }
+    arrays.concat()
 }
 
 /// The side of the image of the water's waves, in pixels.
@@ -585,29 +713,49 @@ mod tests {
 
     #[test]
     fn a_default_colour_shows_the_image_as_it_is_and_another_tints_it() {
-        let mut terrain = Terrain {
+        let mut materials: Vec<TerrainMaterial> = DEFAULT_TERRAIN_COLORS
+            .iter()
+            .enumerate()
+            .map(|(i, &color)| TerrainMaterial::plain("image", 16.0, color, i as u8))
+            .collect();
+        // A slot of rock tinted red, with its own top, and one drawn purple.
+        let mut red = TerrainMaterial::plain("image", 10.0, Color::new(1.0, 0.0, 0.0), 6);
+        red.top = Some(TerrainImage::new("top", 4.0));
+        materials.push(red);
+        materials.push(TerrainMaterial::colour_alone(Color::new(1.0, 0.0, 1.0), 2));
+        let terrain = Terrain {
             mesh: Rc::default(),
-            materials: DEFAULT_TERRAIN_COLORS
-                .iter()
-                .map(|&color| TerrainMaterial {
-                    image: "image".into(),
-                    color,
-                })
-                .collect(),
+            materials,
             water: Water::default(),
         };
-        terrain.materials[3].color = Color::new(1.0, 0.0, 0.0);
-        let has = [true; TERRAIN_MATERIALS];
-        let tints = material_tints(&terrain, &has);
-        for (i, tint) in tints.iter().enumerate() {
-            if i != 3 {
-                assert!(tint.iter().all(|c| (c - 1.0).abs() < 1e-4), "{i}: {tint:?}");
-            }
+        let layer = |name: &str| match name {
+            "image" => Some(0),
+            "top" => Some(5),
+            _ => None,
+        };
+        let floats = material_floats(&terrain, &layer);
+        assert_eq!(floats.len(), 16 * TERRAIN_MATERIALS);
+        let vector = |array: usize, i: usize| {
+            let at = (array * TERRAIN_MATERIALS + i) * 4;
+            [floats[at], floats[at + 1], floats[at + 2], floats[at + 3]]
+        };
+        for i in 0..DEFAULT_MATERIALS {
+            let tint = vector(0, i);
+            assert!(
+                tint[..3].iter().all(|c| (c - 1.0).abs() < 1e-4),
+                "{i}: {tint:?}"
+            );
+            assert_eq!(&vector(2, i)[..3], &[0.0; 3]);
         }
-        assert!(tints[3][0] > 1.0 && tints[3][1] == 0.0);
-        // With no image, the colour itself.
-        let tints = material_tints(&terrain, &[false; TERRAIN_MATERIALS]);
-        assert_eq!(tints[3], [1.0, 0.0, 0.0, 0.0]);
+        // Red over rock's default.
+        assert!(vector(0, 21)[0] > 1.0 && vector(0, 21)[1] == 0.0);
+        assert_eq!(vector(2, 21), [0.0, 5.0, 0.0, 0.0]);
+        assert_eq!(vector(3, 21), [10.0, 4.0, 10.0, 0.4]);
+        // No image: its own colour, and no layers.
+        assert_eq!(vector(1, 22), [1.0, 0.0, 1.0, 0.0]);
+        assert_eq!(&vector(2, 22)[..3], &[-1.0; 3]);
+        // Ice glints.
+        assert_eq!(vector(2, 16)[3], 0.85);
     }
 
     #[test]
