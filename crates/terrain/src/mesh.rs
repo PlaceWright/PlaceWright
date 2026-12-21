@@ -171,7 +171,10 @@ impl Mesher {
             let slot = slot as i32;
             let near = [slot % 3 - 1, slot / 9 - 1, (slot / 3) % 3 - 1];
             *place = grid.chunk(std::array::from_fn(|a| chunk[a] + near[a]));
-            if let Some(found) = place {
+            // A chunk's faces lie between its voxels and the next along each axis, so
+            // only it and the chunk after it along X, Y or Z can give it any.
+            let after = near.iter().all(|n| *n >= 0) && near.iter().sum::<i32>() <= 1;
+            if let Some(found) = place.filter(|_| after) {
                 any_solid |= found.solid_voxels() > 0;
                 any_liquid |= found.liquid_voxels() > 0;
             }

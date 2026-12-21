@@ -56,7 +56,7 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `TrussPart` | Partial | Collides as its box |
 | `MeshPart`, a part with a `SpecialMesh` | Partial | Collides as its box; `CollisionFidelity` is not read |
 | Unions and other solid modelling | Partial | Collides as its box |
-| `Terrain` | Built | A mesh of its surface; see [terrain](terrain.md#collision) |
+| `Terrain` | Built | A mesh of its surface for each chunk, rebuilt only where the terrain changed; see [terrain](terrain.md#collision) |
 
 ## Behaviour against Studio
 

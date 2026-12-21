@@ -38,7 +38,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `Humanoid.FloorMaterial` on terrain | Built | Read under the middle of the character, not at the point it touches |
 | Rays and water: `RaycastParams.IgnoreWater` | Not built | A ray always passes through water |
 | Swimming, and water pushing parts | Not built | Water collides with nothing |
-| Rebuilding only the chunks that changed | Not built | Any change to the grid builds the whole body again |
+| Rebuilding only the chunks that changed | Built | A write rebuilds the colliders of the chunks whose surface it changed, at most 32 chunks a step and the rest in the steps after |
 
 ## Drawing
 
