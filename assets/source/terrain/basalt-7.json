@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "A seamless tileable game texture of very dark charcoal grey basalt rock with angular cracks. Seen from directly above, flat orthographic view, the surface fills the whole frame edge to edge at an even scale. Flat even lighting with no cast shadows, no vignette and no perspective. Hand-painted stylised look with soft, clean detail and gentle colour variation. No objects, no border, no text.",
+	"name": "basalt",
+	"seed": 7,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}
