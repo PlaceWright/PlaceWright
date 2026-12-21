@@ -76,7 +76,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `MaterialColors` | Built | Read from the place and tints each material. Not scriptable, as in Studio |
 | `Decoration` | Not built | Kept and replicated; no grass blades are drawn |
 | `GrassLength` | Not built | 0.1 to 1. Kept and replicated; nothing reads it |
-| `MaxExtents` | Not built | Read only |
+| `MaxExtents` | Built | Read only; -32000 to 32000 |
 | `SmoothGrid` | Built | The voxels a place stores; hidden |
 | `Materials` | Not built | The material slots a place stores; hidden |
 | `PhysicsGrid` | Not built | Hidden. Not read; collision comes from the voxels |
@@ -89,7 +89,7 @@ Every property can be read and set from a script unless the note says otherwise,
 |---|---|---|
 | The 21 solid materials and water | Built | Each solid one with our own image |
 | Density, friction and elasticity by material | Built | From the table parts use |
-| A colour for each material: `MaterialColors`, `GetMaterialColor`, `SetMaterialColor` | Partial | The stored colours tint the images; the two methods are not built |
+| A colour for each material: `MaterialColors`, `GetMaterialColor`, `SetMaterialColor` | Built | The colours tint the images, and a script reads and sets them |
 | Material slots: `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | 64 slots: air, water, the 21 defaults, and 41 free for custom materials. The grid already keeps a slot number for each voxel |
 | Painting a slot: the `SolidMaterialIndex` channel | Not built | |
 | A freed slot drawn bright purple | Not built | |
@@ -104,16 +104,17 @@ Every property can be read and set from a script unless the note says otherwise,
 | Method | Status | Note |
 |---|---|---|
 | `Workspace.Terrain` | Built | |
-| `FillBall`, `FillBlock`, `FillCylinder`, `FillWedge`, `FillRegion` | Not built | They write default materials only |
-| `ReplaceMaterial` | Not built | Default materials only |
-| `Clear` | Not built | |
-| `ReadVoxels`, `WriteVoxels` | Not built | A custom slot reads as Grass |
-| `ReadVoxelChannels`, `WriteVoxelChannels` | Not built | Channels `SolidMaterial`, `SolidOccupancy`, `LiquidOccupancy`, and `SolidMaterialIndex` |
-| `Region3:ExpandToGrid` | Not built | What the documentation's examples call before writing |
-| `WorldToCell`, `WorldToCellPreferSolid`, `WorldToCellPreferEmpty` | Not built | |
-| `CellCenterToWorld`, `CellCornerToWorld` | Not built | |
-| `CountCells` | Not built | |
-| `GetMaterialColor`, `SetMaterialColor` | Not built | Default materials only |
+| `FillBall`, `FillBlock`, `FillCylinder`, `FillRegion` | Built | Each voxel gets the amount Studio gives it, and solid, water and air meet as they do there |
+| `FillWedge` | Partial | Matches the upright wedges tried in Studio; turned ones were not compared |
+| `ReplaceMaterial` | Built | Keeps each voxel's amount |
+| `Clear` | Built | |
+| `ReadVoxels`, `WriteVoxels` | Built | Studio's region rules, limit of 4,194,304 voxels and error messages |
+| `ReadVoxelChannels`, `WriteVoxelChannels` | Partial | Channels `SolidMaterial`, `SolidOccupancy` and `LiquidOccupancy`. No `SolidMaterialIndex` |
+| `Region3`, `Region3int16`, `Vector3int16`, `Region3:ExpandToGrid` | Built | |
+| `WorldToCell`, `CellCenterToWorld`, `CellCornerToWorld` | Built | |
+| `WorldToCellPreferSolid`, `WorldToCellPreferEmpty` | Partial | Compared with Studio beside one full voxel only |
+| `CountCells` | Partial | Counts voxels that hold anything; not compared with Studio |
+| `GetMaterialColor`, `SetMaterialColor` | Partial | Read and write `MaterialColors`, with Studio's errors. A terrain made new has the class data's default colours, which are a little off Studio's |
 | `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | |
 | `CopyRegion`, `PasteRegion`, `TerrainRegion.SizeInCells` | Not built | |
 | `RaycastParams.IgnoreWater` | Not built | |
