@@ -25,7 +25,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Rough materials: slate, rock, basalt, cracked lava, cobblestone, ice | Partial | Meshed as even materials, up to 0.6 studs from Studio's |
 | Concrete and pavement | Partial | Meshed as even materials; Studio flattens them |
 | The mesh of water | Built | |
-| Less detail far away | Not built | Every chunk is meshed in full |
+| Less detail far away | Built | Beyond 384, 768 and 1536 studs of the camera a chunk is meshed with voxels 2, 4 and 8 times as wide. The distances are ours, not compared with Studio |
 | Meshing only what changed | Built | A write meshes the chunks whose surface it changed, about half a millisecond each |
 
 ## Collision
@@ -79,14 +79,14 @@ Every property can be read and set from a script unless the note says otherwise,
 | `WaterWaveSize` | Partial | 0 to 1. Sets how steep the waves look; the surface itself does not move up and down |
 | `WaterWaveSpeed` | Built | 0 is still and 100 turbulent |
 | `MaterialColors` | Built | Read from the place and tints each material. Not scriptable, as in Studio |
-| `Decoration` | Not built | Kept and replicated; no grass blades are drawn |
-| `GrassLength` | Not built | 0.1 to 1. Kept and replicated; nothing reads it |
+| `Decoration` | Built | Turns grass blades on and off, at run time too |
+| `GrassLength` | Built | 0.1 to 1; sets the height of the blades |
 | `MaxExtents` | Built | Read only; -32000 to 32000 |
 | `SmoothGrid` | Built | The voxels a place stores; hidden |
 | `Materials` | Built | The material slots a place stores; hidden. Read and written byte for byte as Studio stores them |
 | `PhysicsGrid` | Not built | Hidden. Not read; collision comes from the voxels |
 | `IsSmooth` | Not built | Deprecated |
-| `Workspace.GlobalWind` on grass | Not built | |
+| `Workspace.GlobalWind` on grass | Built | Leans the blades and sends gusts along the wind. The response is ours, not compared with Studio |
 
 ## Materials
 
@@ -102,7 +102,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Partial | `ColorMap` and `StudsPerTile` are drawn, for a slot that names the variant and for an override. The normal, roughness, metalness and emissive maps and `MaterialPattern` are not |
 | `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Partial | The colour image and its studs per tile; no other map |
 | `MaterialService.Use2022Materials` | Not built | We have one set of images |
-| Grass blades on grass, moved by the wind | Not built | Studio draws them on the Grass material only |
+| Grass blades on grass, moved by the wind | Partial | On the Grass material only, within 110 studs, thinning with distance. Blade size and density are ours, not compared with Studio. Blades cast no shadow and a character does not push them aside |
 
 ## The script API
 
