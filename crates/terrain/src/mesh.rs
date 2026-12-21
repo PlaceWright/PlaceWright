@@ -69,6 +69,8 @@ struct Field {
     /// How far towards an empty neighbour's centre the surface is, from 0 to 1.
     reach: fn(Voxel) -> f32,
     material: fn(Voxel) -> Material,
+    /// Whether an empty voxel's spill moves the surface: see `Mesher::spill`.
+    spills: bool,
 }
 
 const SOLID: Field = Field {
@@ -81,12 +83,14 @@ const SOLID: Field = Field {
         }
     },
     material: |v| v.material,
+    spills: true,
 };
 
 const WATER: Field = Field {
     inside: Voxel::is_liquid,
     reach: |v| v.liquid_occupancy() * 0.5,
     material: |_| Material::WATER,
+    spills: false,
 };
 
 /// Meshes one chunk of a grid. `chunk` is its place among chunks. To mesh many, keep
@@ -118,6 +122,11 @@ pub struct Mesher {
     quads: Vec<([u32; 4], Voxel)>,
     /// Each corner's place in the mesh, once it is there.
     placed: Vec<u32>,
+    /// For a mesh with less detail: the solid in each wide voxel that counts as
+    /// empty, in 255ths. The ground is that much further into it.
+    spill: Vec<u8>,
+    /// For a mesh with less detail: each wide voxel's sums and fullest voxel.
+    sums: Vec<(u32, u32, Voxel)>,
 }
 
 fn slot(cell: [usize; 3]) -> usize {
@@ -128,9 +137,24 @@ fn at(p: [usize; 3]) -> usize {
     (p[1] * SIDE + p[2]) * SIDE + p[0]
 }
 
+/// Where a block is and how big its voxels are.
+#[derive(Clone, Copy)]
+struct Frame {
+    /// The place of the chunk's first voxel among voxels of the block's size.
+    origin: [i32; 3],
+    /// How wide a voxel of the block is, in studs.
+    size: f32,
+    /// How many voxels of the block the chunk has along a side.
+    home: usize,
+    /// How many voxels past the chunk's own, on every side, its faces are taken from.
+    over: usize,
+}
+
 /// The centre of a voxel of the block, in studs.
-fn centre(origin: [i32; 3], p: [usize; 3]) -> [f32; 3] {
-    std::array::from_fn(|a| ((origin[a] + p[a] as i32 - PAD as i32) as f32 + 0.5) * VOXEL_STUDS)
+fn centre(frame: Frame, p: [usize; 3]) -> [f32; 3] {
+    std::array::from_fn(|a| {
+        ((frame.origin[a] + p[a] as i32 - PAD as i32) as f32 + 0.5) * frame.size
+    })
 }
 
 impl Mesher {
@@ -141,7 +165,12 @@ impl Mesher {
 
     /// Meshes one chunk of a grid. `chunk` is its place among chunks.
     pub fn mesh(&mut self, grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
-        let origin = chunk.map(|c| c * CHUNK);
+        let origin = Frame {
+            origin: chunk.map(|c| c * CHUNK),
+            size: VOXEL_STUDS,
+            home: CHUNK as usize,
+            over: 0,
+        };
         // Each row of the block lies in three chunks along X: two voxels of the one
         // before, the chunk's own 32 and two of the one after.
         let side = |v: usize| -> (i32, i32) {
@@ -168,6 +197,8 @@ impl Mesher {
         }
         self.block.clear();
         self.block.resize(SIDE * SIDE * SIDE, Voxel::EMPTY);
+        self.spill.clear();
+        self.spill.resize(SIDE * SIDE * SIDE, 0);
         let spans = [
             (0usize, PAD, -1i32, CHUNK - PAD as i32),
             (PAD, CHUNK as usize, 0, 0),
@@ -195,9 +226,106 @@ impl Mesher {
         out
     }
 
+    /// Meshes one chunk of a grid with less detail, for ground far away: at `level` 1
+    /// from voxels twice as wide, at 2 four times, at 3 eight times. Level 0 is
+    /// [`Mesher::mesh`]. A wide voxel holds the mean of the voxels it stands for and
+    /// the material of the fullest. Such a mesh reaches one wide voxel past the chunk
+    /// on every side, so that it laps over the chunk beside it, whose mesh may be of
+    /// another level, and leaves no gap. It is made from voxels as far as 16 studs times
+    /// the width past the chunk.
+    pub fn mesh_coarse(&mut self, grid: &Grid, chunk: [i32; 3], level: u8) -> ChunkMesh {
+        if level == 0 {
+            return self.mesh(grid, chunk);
+        }
+        let step = 1i32 << level.min(3);
+        let home = (CHUNK / step) as usize;
+        let side = home + 2 * PAD;
+        let frame = Frame {
+            origin: chunk.map(|c| c * home as i32),
+            size: VOXEL_STUDS * step as f32,
+            home,
+            over: 1,
+        };
+        let mut out = ChunkMesh::default();
+        let low = chunk.map(|c| c * CHUNK - PAD as i32 * step);
+        let high = low.map(|v| v + side as i32 * step - 1);
+        let near = |at: [i32; 3]| grid.chunk(at).is_some();
+        let (from, to) = (
+            low.map(|v| v.div_euclid(CHUNK)),
+            high.map(|v| v.div_euclid(CHUNK)),
+        );
+        let mut any = false;
+        for x in from[0]..=to[0] {
+            for y in from[1]..=to[1] {
+                for z in from[2]..=to[2] {
+                    any |= near([x, y, z]);
+                }
+            }
+        }
+        if !any {
+            return out;
+        }
+        self.block.clear();
+        self.block.resize(SIDE * SIDE * SIDE, Voxel::EMPTY);
+        // Each wide voxel's sums of solid and water, and its fullest voxel.
+        self.sums.clear();
+        self.sums.resize(SIDE * SIDE * SIDE, (0, 0, Voxel::EMPTY));
+        let sums = &mut self.sums;
+        grid.read(low, high, |place, voxel| {
+            let wide: [usize; 3] = std::array::from_fn(|a| ((place[a] - low[a]) / step) as usize);
+            let sum = &mut sums[at(wide)];
+            sum.0 += u32::from(voxel.solid);
+            sum.1 += u32::from(voxel.liquid);
+            if voxel.solid > sum.2.solid {
+                sum.2 = voxel;
+            }
+        });
+        let count = (step * step * step) as u32;
+        let (mut any_solid, mut any_liquid) = (false, false);
+        // The ground is half a voxel past where its solid ends, and a wide voxel's
+        // half is more than that. So a wide voxel counts as solid only by what it
+        // holds above the difference, and one that holds less is empty and spills:
+        // the ground stays where the full mesh has it.
+        let lost = 255 * (step as u32 - 1) / (2 * step as u32);
+        self.spill.clear();
+        self.spill.resize(SIDE * SIDE * SIDE, 0);
+        for ((voxel, spill), sum) in self.block.iter_mut().zip(&mut self.spill).zip(&self.sums) {
+            let mean = (sum.0 + count / 2) / count;
+            let solid = if sum.2.material.is_cubic() {
+                // Cubes end at their faces, so half a wide voxel of them is solid.
+                if mean >= 128 {
+                    255
+                } else {
+                    0
+                }
+            } else if mean > lost {
+                mean - lost
+            } else {
+                *spill = mean as u8;
+                0
+            };
+            let liquid = (sum.1 / count) as u8;
+            *voxel = Voxel {
+                material: sum.2.material,
+                solid: solid as u8,
+                liquid: if sum.1 > 0 { liquid.max(1) } else { 0 },
+            }
+            .normalised();
+            any_solid |= voxel.is_solid();
+            any_liquid |= voxel.is_liquid();
+        }
+        if any_solid {
+            out.solid = self.build(frame, &SOLID);
+        }
+        if any_liquid {
+            out.water = self.build(frame, &WATER);
+        }
+        out
+    }
+
     /// The corner of a cell the surface passes through: the mean of where the surface
     /// crosses the cell's edges. Gives its place among the corners.
-    fn corner(&mut self, origin: [i32; 3], field: &Field, cell: [usize; 3]) -> u32 {
+    fn corner(&mut self, origin: Frame, field: &Field, cell: [usize; 3]) -> u32 {
         let known = self.cells[slot(cell)];
         if known != NONE {
             return known;
@@ -214,6 +342,8 @@ impl Mesher {
         let reach: [f32; 8] = std::array::from_fn(|i| {
             if inside[i] {
                 (field.reach)(voxels[i])
+            } else if field.spills {
+                f32::from(self.spill[at(place(i))]) / 255.0
             } else {
                 0.0
             }
@@ -237,7 +367,7 @@ impl Mesher {
                 };
                 let (start, end) = (centre(origin, place(from)), centre(origin, place(to)));
                 for a in 0..3 {
-                    sum[a] += start[a] + (end[a] - start[a]) * reach[from];
+                    sum[a] += start[a] + (end[a] - start[a]) * (reach[from] + reach[to]);
                 }
                 crossings += 1.0;
             }
@@ -262,7 +392,7 @@ impl Mesher {
 
     /// Takes the face between voxel `p` and the next along `axis`, which differ: its
     /// corners' normals are added to, and it is kept if it is one of the chunk's own.
-    fn face(&mut self, origin: [i32; 3], field: &Field, p: [usize; 3], axis: usize) {
+    fn face(&mut self, origin: Frame, field: &Field, p: [usize; 3], axis: usize) {
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
         let here = self.block[at(p)];
         let here_inside = (field.inside)(here);
@@ -304,13 +434,13 @@ impl Mesher {
                 sum[a] += normal[a];
             }
         }
-        let own = |v: usize| (PAD..PAD + CHUNK as usize).contains(&v);
+        let own = |v: usize| (PAD - origin.over..PAD + origin.home + origin.over).contains(&v);
         if own(p[0]) && own(p[1]) && own(p[2]) {
             self.quads.push((quad, owner));
         }
     }
 
-    fn build(&mut self, origin: [i32; 3], field: &Field) -> Mesh {
+    fn build(&mut self, origin: Frame, field: &Field) -> Mesh {
         self.inside.clear();
         let (mut any, mut all) = (0u64, u64::MAX);
         for row in self.block.chunks_exact(SIDE) {
@@ -337,7 +467,7 @@ impl Mesher {
         // cells across the face's edge in the block. The order they are taken in is
         // the same in every chunk, so a corner two chunks share gets the same sum.
         let bits = |from: usize, to: usize| ((1u64 << (to + 1)) - 1) & !((1u64 << from) - 1);
-        let (first, last) = (PAD - 1, PAD + CHUNK as usize);
+        let (first, last) = (PAD - 1, PAD + origin.home);
         for y in first..=last {
             for z in first..=last {
                 let row = self.inside[y * SIDE + z];

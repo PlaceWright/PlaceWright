@@ -332,3 +332,46 @@ fn a_live_grid_reads_new_bytes_and_keeps_its_writes() {
     assert!(live.take_error().is_some());
     assert!(live.take_error().is_none());
 }
+
+#[test]
+fn a_mesh_with_less_detail_keeps_the_ground_where_it_is() {
+    use placewright_terrain::Mesher;
+    let mut grid = Grid::new();
+    // A slab whose top voxels are at y 0 and 1, so the ground is at 10 studs, with a
+    // hill on it.
+    grid.fill([-64, -32, -64], [63, 1, 63], Voxel::full(Material::GRASS));
+    grid.fill([8, 2, 8], [23, 9, 23], Voxel::full(Material(8)));
+    let mut mesher = Mesher::new();
+    assert_eq!(
+        mesher.mesh_coarse(&grid, [0, 0, 0], 0),
+        mesher.mesh(&grid, [0, 0, 0])
+    );
+    let full = mesher.mesh(&grid, [-1, 0, -1]).solid;
+    let mut last = full.triangles();
+    for level in 1..=3 {
+        let coarse = mesher.mesh_coarse(&grid, [-1, 0, -1], level).solid;
+        // Flat ground stays at its height, and takes far fewer triangles.
+        let step = f32::from(1u8 << level) * 4.0;
+        for place in &coarse.positions {
+            let inside = (-100.0..0.0).contains(&place[0]) && (-100.0..0.0).contains(&place[2]);
+            assert!(
+                !inside || (place[1] - 10.0).abs() < 0.2,
+                "level {level}: {place:?}"
+            );
+        }
+        assert!(coarse.triangles() * 2 < last, "level {level}");
+        last = coarse.triangles();
+        // It laps one wide voxel over the chunk beside it.
+        let reach = coarse.positions.iter().fold(f32::MIN, |m, p| m.max(p[0]));
+        assert!(
+            reach >= step * 0.5 && reach <= step * 1.5,
+            "level {level}: {reach}"
+        );
+        // A chunk with nothing near has no mesh.
+        assert!(mesher.mesh_coarse(&grid, [9, 9, 9], level).solid.is_empty());
+        // The hill is still there, near its height of 42 studs.
+        let hill = mesher.mesh_coarse(&grid, [0, 0, 0], level).solid;
+        let top = hill.positions.iter().fold(f32::MIN, |m, p| m.max(p[1]));
+        assert!((top - 42.0).abs() <= step * 0.5, "level {level}: {top}");
+    }
+}

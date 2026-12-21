@@ -66,6 +66,8 @@ This puts the ground where [Studio's ray casts](../terrain-place.md#what-studio-
 
 Water is the same net over the voxels that hold water, whatever solid they hold, reaching half as far as the occupancy: full water stops at its voxel's faces. It has faces under the ground too, wherever water meets a voxel with none.
 
+**Less detail.** `Mesher::mesh_coarse(grid, chunk, level)` meshes a chunk from voxels 2, 4 or 8 times as wide, for ground far away: each level has about a quarter of the triangles of the one before. A wide voxel holds the mean of the voxels it stands for and the material of the fullest. The ground is half a voxel past where solid ends, and half a wide voxel is more, so a wide voxel counts as solid only by what it holds above the difference and one that holds less moves the surface into itself: flat ground stays within a fifth of a stud of where the full mesh has it. Such a mesh reaches one wide voxel past the chunk on every side, lapping over the chunk beside it, whose mesh may be of another level, so no gap shows between them. It is made from voxels up to two wide voxels past the chunk, further than the grid's record of changed meshes reaches: whoever keeps one makes it again when the chunk or any chunk touching it changes.
+
 A chunk's mesh holds the faces between each of its voxels and the next along X, Y and Z, so the chunk before a chunk that holds something has a mesh too. The mesher finds faces a row of voxels at a time, as bits, so a chunk with no surface costs almost nothing. A corner on the border of two chunks is in both meshes, at the same place.
 
 ## From a script
