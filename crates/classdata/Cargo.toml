@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 placewright-core.workspace = true
+placewright-terrain.workspace = true
 rbx_types.workspace = true
 rbx_reflection.workspace = true
 rbx_reflection_database.workspace = true

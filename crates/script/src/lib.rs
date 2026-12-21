@@ -17,6 +17,7 @@ mod humanoid;
 mod input;
 mod instance;
 mod json;
+mod materials;
 mod players;
 mod raycast;
 mod region;

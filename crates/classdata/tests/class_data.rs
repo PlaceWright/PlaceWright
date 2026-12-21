@@ -306,3 +306,25 @@ fn building_is_deterministic() {
     assert!(first.len() > 100_000);
     assert_eq!(first, dump(&class_db()));
 }
+
+/// A new terrain has Studio's colours, which `GetMaterialSlot` and a place saved by
+/// Studio give, not the database's: grass is 111, 126, 62, not 106, 127, 63.
+#[test]
+fn a_new_terrain_has_studios_colours() {
+    let db = class_db();
+    let Some(Value::Other(colours)) = db.default("Terrain", "MaterialColors") else {
+        panic!("no MaterialColors");
+    };
+    let Some(Variant::MaterialColors(colours)) = other_variant(colours) else {
+        panic!("not MaterialColors");
+    };
+    assert_eq!(
+        colours.get_color(rbx_types::TerrainMaterials::Grass),
+        Color3uint8::new(111, 126, 62)
+    );
+    // No slots stored: the defaults, in those colours.
+    let Some(Value::Bytes(slots)) = db.default("Terrain", "Materials") else {
+        panic!("no Materials");
+    };
+    assert!(slots.is_empty());
+}

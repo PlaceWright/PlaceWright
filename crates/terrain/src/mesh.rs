@@ -66,15 +66,16 @@ const NONE: u32 = u32::MAX;
 
 struct Field {
     inside: fn(Voxel) -> bool,
-    /// How far towards an empty neighbour's centre the surface is, from 0 to 1.
-    reach: fn(Voxel) -> f32,
+    /// How far towards an empty neighbour's centre the surface is, from 0 to 1, given
+    /// which slots are laid as cubes.
+    reach: fn(Voxel, u64) -> f32,
     material: fn(Voxel) -> Material,
 }
 
 const SOLID: Field = Field {
     inside: Voxel::is_solid,
-    reach: |v| {
-        if v.material.is_cubic() {
+    reach: |v, cubic| {
+        if cubic >> (v.material.0 & 63) & 1 == 1 {
             0.5
         } else {
             v.solid_occupancy()
@@ -85,7 +86,7 @@ const SOLID: Field = Field {
 
 const WATER: Field = Field {
     inside: Voxel::is_liquid,
-    reach: |v| v.liquid_occupancy() * 0.5,
+    reach: |v, _| v.liquid_occupancy() * 0.5,
     material: |_| Material::WATER,
 };
 
@@ -118,6 +119,8 @@ pub struct Mesher {
     quads: Vec<([u32; 4], Voxel)>,
     /// Each corner's place in the mesh, once it is there.
     placed: Vec<u32>,
+    /// Which slots are laid as cubes, from the grid being meshed.
+    cubic: u64,
 }
 
 fn slot(cell: [usize; 3]) -> usize {
@@ -141,6 +144,7 @@ impl Mesher {
 
     /// Meshes one chunk of a grid. `chunk` is its place among chunks.
     pub fn mesh(&mut self, grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
+        self.cubic = grid.cubic();
         let origin = chunk.map(|c| c * CHUNK);
         // Each row of the block lies in three chunks along X: two voxels of the one
         // before, the chunk's own 32 and two of the one after.
@@ -213,7 +217,7 @@ impl Mesher {
         let inside: [bool; 8] = std::array::from_fn(|i| (field.inside)(voxels[i]));
         let reach: [f32; 8] = std::array::from_fn(|i| {
             if inside[i] {
-                (field.reach)(voxels[i])
+                (field.reach)(voxels[i], self.cubic)
             } else {
                 0.0
             }

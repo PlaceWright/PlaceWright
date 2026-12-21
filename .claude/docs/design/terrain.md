@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): the voxel grid, reading the grid a place file stores, and the mesh of its surface. What is built of terrain as a whole is in [the feature list](../features/terrain.md).
 
-`placewright-terrain` depends on nothing. It knows no instance: whoever reads the tree hands over the bytes of `Terrain.SmoothGrid`, which the tree holds as `Value::Bytes`.
+`placewright-terrain` depends on nothing. It knows no instance: whoever reads the tree hands over the bytes of `Terrain.SmoothGrid` and `Terrain.Materials`, which the tree holds as `Value::Bytes`.
 
 ## The grid
 
@@ -21,8 +21,9 @@ A `Grid` keeps voxels in chunks of 32 a side, 128 studs, each named by its place
 | `encode()`, `encode_chunks(chunks)`, `apply(bytes)`, `assign(grid)` | The grid or some of its chunks as [bytes](#the-stored-grid), and taking chunks or a whole grid in |
 | `revision()`, `changed_since(r)`, `meshes_changed_since(r)` | [What changed](#writing-and-what-changed) |
 | `mesh_chunk(&grid, chunk)`, `Mesher::mesh` | That chunk's [meshes](#the-mesh). A `Mesher` is kept to mesh many chunks without asking for memory each time |
+| `bases()`, `base(material)`, `set_bases(bases)` | Each [slot's](#material-slots) base material, as the slots last gave them |
 
-A `Material` is the number a file stores: 0 air, 1 water, then the 21 solid materials in the order of `Terrain.MaterialColors`, grass (2) to pavement (22). It gives its name and number in `Enum.Material`.
+A `Material` is the number a file stores, the voxel's [slot](#material-slots): 0 air, 1 water, then the 21 solid materials in the order of `Terrain.MaterialColors`, grass (2) to pavement (22), then 23 to 63 the slots a place sets itself. It gives its name and number in `Enum.Material`; a slot of a place's own is `Grass`, as `ReadVoxels` gives it.
 
 ## Writing and what changed
 
@@ -38,7 +39,25 @@ Whatever follows the grid keeps the revision it last saw. It reads `revision()`,
 
 In a running place the voxels are a `Live`, [kept with](instance-tree.md) the `Terrain` instance as `attached::<RefCell<Live>>`, so physics, drawing, scripts and replication read and write one grid. Once running, that grid is the truth: a write changes it and leaves `SmoothGrid` as it was. Each reader hands the property's bytes to `Live::sync`, which reads them only when they are a value not seen before; a new value replaces the grid. `Live::bytes` gives the grid as a place file stores it, made again only after a change.
 
+The `Live` keeps the terrain's [slots](#material-slots) too, which work the other way: the `Materials` property is the truth. Each reader hands its bytes to `Live::sync_slots`, with `MaterialColors`' colours for a place that stores none, and a script that changes a slot writes `Live::slots_bytes` back to the property, so slots load from a place and reach clients as any property does. `slots_revision()` grows with each change.
+
 `cargo run --release -p placewright-terrain --example bench` times the grid on a large terrain: making it, its bytes, its meshes and many writes.
+
+## Material slots
+
+A voxel stores its material as a slot, 0 to 63. A `Slots` holds what each is: unset, set to a `SlotLook` (a base material from grass to pavement, the name of a `MaterialVariant` or none, and a colour), or freed. Slot 0 is air and 1 water, and neither can change. Slots 2 to 22 are the defaults, set to themselves in Studio's colours in a new place; setting one restyles that default everywhere. A slot never set cannot be written to a voxel; a freed one can, and is drawn bright purple.
+
+A slot's base is what it is made of: how it collides and what a ray or `FloorMaterial` finds. `Slots::base` gives it, and grass for a freed or unset slot, as Studio's rays find them. The grid keeps every slot's base, given by `Grid::set_bases` when the slots change: `material_near` gives the base, and a slot whose base is brick or wood planks is meshed as cubes. When that changes which slots are cubes every chunk's mesh counts as changed, its voxels not.
+
+### The stored slots
+
+Worked out from the bytes of the terrain place and from `SerializationService:SerializeInstancesAsync` of its `Terrain` after setting and freeing slots in Studio; `Slots::encode` writes the same bytes Studio did.
+
+- A version, 1, and how many slots follow, each a little-endian 32-bit integer.
+- For each slot set or freed, in order: its number as a 32-bit integer, its colour as three bytes, its base's number in `Enum.Material` as a 32-bit integer, and the variant's name as a 32-bit length and its bytes.
+- A freed slot is stored bright purple (255, 0, 254), as sand, with the name `__RBX_InvalidMaterialVariant__`. A slot not stored is unset.
+
+A place that stores no bytes, as one saved before slots, has the defaults in `MaterialColors`' colours; the class data gives a new terrain none, for that reason, and Studio's colours in `MaterialColors`.
 
 ## The stored grid
 
@@ -106,10 +125,21 @@ A voxel holding only water counts as made of water. With `n` the fill's amount:
 - `WriteVoxels` sets each voxel; a solid less than full written over water alone keeps the water. `WriteVoxelChannels` sets only the channels given, and a full solid drops the water.
 - `ReplaceMaterial` changes the material and keeps the amount; from air it fills empty voxels full.
 
-A material terrain cannot be made of, such as `Plastic`, is grass. `GetMaterialColor` and `SetMaterialColor` refuse air and water, and read and write `MaterialColors`.
+A material terrain cannot be made of, such as `Plastic`, is grass. `GetMaterialColor` and `SetMaterialColor` refuse air and water, and read and write `MaterialColors`; see [material slots](#slots-from-a-script) for what else `SetMaterialColor` does.
 
 ### Regions
 
 A region covers voxels from the one holding its low corner, as many along each axis as there are between the voxels holding its two corners, so it need not lie on the grid. More than 4194304 voxels, or a high corner below the low one, is refused. Resolution must be 4. `ReadVoxels` and `ReadVoxelChannels` give arrays indexed `[x][y][z]` from 1, with `Size`; `ReadVoxels` gives water alone as `Water` and `ReadVoxelChannels` gives it as `Air` with its water in `LiquidOccupancy`.
 
 `WorldToCellPreferSolid` and `WorldToCellPreferEmpty` give the voxel holding the point if it is solid, or empty, as asked; else the nearest of its 26 neighbours that is; else the voxel holding the point.
+
+### Slots from a script
+
+What Studio does, from calls in the terrain place; the script tests hold its messages and results.
+
+- `GetMaterialSlot(i)` gives the base's `Enum.Material` item, the variant's name and the colour, or nil for a slot unset or freed. Air and water give themselves, an empty name and black. `SetMaterialSlot(i, base, variant, colour)` and `ResetMaterialSlot(i)` set and free a slot, and write `Materials`. A slot's number is rounded half up, so 2.5 is 3; one outside 0 to 63 is refused, `slotIndex is out of range`.
+- `SetMaterialSlot` refuses slots 0 and 1, `Air and water slots cannot be set`; a base of air or water, `Custom air and water slots cannot be set`; one terrain cannot be made of, `baseMaterial is not a terrain material`; and a variant no `MaterialVariant` under `MaterialService` has with that base, `MaterialVariant 'name' not found for the specified base material`. The colour is clamped. `ResetMaterialSlot` refuses 0 and 1, `Air and water slots cannot be reset`; freeing a slot never set leaves it unset.
+- The `SolidMaterialIndex` channel of `ReadVoxelChannels` gives each voxel's slot. Written with `WriteVoxelChannels`, each value is a number or a string that reads as one, cut to a whole number, checked in order before anything is written: `SolidMaterialIndex value must be a number, got string`, `SolidMaterialIndex value -1 out of range [0, 255]`, `Out-of-bounds slot index can not be written` for 64 to 255, and `Empty slot can not be written` for a slot never set. Slot 1 writes water. With `SolidMaterial` in the same write it is refused, `Cannot specify both SolidMaterial and SolidMaterialIndex in the same write`.
+- `ReadVoxels` and the `SolidMaterial` channel give a slot of a place's own as `Grass`. `ReplaceMaterial` and the fills write and match the default slots only, so they leave a custom slot alone, whatever its base. `SetMaterialColor` sets the default slot's colour as well as `MaterialColors`; `SetMaterialSlot` on a default leaves `MaterialColors` as it was. **Proposed:** that last, not tried in Studio.
+
+`MaterialService`'s methods are in `crates/script/src/materials.rs`. `GetBaseMaterialOverride` and `SetBaseMaterialOverride` read and write the service's property for the material, such as `RockName`, which holds the material's own name until set and is not checked against the variants there are. A material with no such property is refused, `GetBaseMaterialOverride failed: Material 'Neon' is not supported.` `GetMaterialVariant(material, name)` gives the first `MaterialVariant` under the service of that name and base, or nil.

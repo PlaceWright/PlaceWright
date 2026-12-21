@@ -543,6 +543,7 @@ impl Runtime {
         crate::sound::register(&lua, &shared, &raw)?;
         crate::raycast::register(&lua, &shared, &raw, &libraries)?;
         crate::terrain::register(&lua, &shared, &raw)?;
+        crate::materials::register(&lua, &shared, &raw)?;
         crate::region::register(&lua, &shared, &libraries)?;
         crate::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;

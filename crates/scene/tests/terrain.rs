@@ -29,6 +29,14 @@ fn grid(second: u8) -> Vec<u8> {
     bytes
 }
 
+/// The name of the image on a material's sides.
+fn side(terrain: &placewright_render::Terrain, material: usize) -> String {
+    terrain.materials[material]
+        .side
+        .as_ref()
+        .map_or(String::new(), |image| image.name.to_string())
+}
+
 fn model(smooth_grid: Vec<u8>) -> (DataModel, InstanceId) {
     let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
     let workspace = model.create_service("Workspace").unwrap();
@@ -50,12 +58,11 @@ fn the_terrain_is_meshed_into_ground_and_water() {
     let used = terrain.mesh.used_materials();
     assert!(used[0]);
     assert_eq!(used.iter().filter(|used| **used).count(), 1);
-    assert_eq!(terrain.materials.len(), 21);
-    assert_eq!(&*terrain.materials[0].image, "placewright://terrain/grass");
-    assert_eq!(
-        &*terrain.materials[20].image,
-        "placewright://terrain/pavement"
-    );
+    assert_eq!(terrain.materials.len(), 62);
+    assert_eq!(side(&terrain, 0), "placewright://terrain/grass");
+    assert_eq!(side(&terrain, 20), "placewright://terrain/pavement");
+    // The slots a place sets itself are unset: purple, with no image.
+    assert!(terrain.materials[21].side.is_none());
     // Unset, the water is as the class has it.
     assert_eq!(terrain.water.transparency, Water::default().transparency);
 }
@@ -155,7 +162,7 @@ fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
     let used = terrain.mesh.used_materials();
     let names: Vec<_> = (0..21)
         .filter(|&i| used[i])
-        .map(|i| terrain.materials[i].image.to_string())
+        .map(|i| side(&terrain, i))
         .collect();
     assert_eq!(
         names,
@@ -165,8 +172,7 @@ fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
     assert!(ground > 100_000 && water > 0, "{ground} {water}");
     // The place keeps the default colours and a water of its own.
     assert_eq!(
-        terrain
-            .materials
+        terrain.materials[..21]
             .iter()
             .map(|m| m.color)
             .collect::<Vec<_>>(),
@@ -344,4 +350,97 @@ fn new_bytes_for_the_grid_replace_only_the_chunks_that_differ() {
     // The chunk that differs and those round it, not the whole floor.
     let again = cache.meshed() - whole;
     assert!(again > 0 && again < whole / 2, "{again} of {whole}");
+}
+
+fn instance(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> InstanceId {
+    let id = model.create_unchecked(class).unwrap();
+    model.set(id, "Name", Value::string(name)).unwrap();
+    model.set_parent(id, Some(parent)).unwrap();
+    id
+}
+
+fn enum_value(model: &DataModel, enum_name: &str, item: &str) -> Value {
+    let found = model
+        .class_db()
+        .enum_item(enum_name, placewright_core::EnumKey::Name(item))
+        .unwrap()
+        .value;
+    Value::enum_item(enum_name, found)
+}
+
+#[test]
+fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
+    use placewright_terrain::{SlotLook, Slots};
+    let rock = Material::from_name("Rock").unwrap();
+    let mut slots = Slots::default();
+    let look = |variant: &str, color: [u8; 3]| SlotLook {
+        base: rock,
+        variant: variant.to_owned(),
+        color,
+    };
+    slots.set(23, look("", [255, 0, 0]));
+    slots.set(24, look("", [0, 255, 0]));
+    slots.free(24);
+    slots.set(25, look("Mossy", [99, 100, 102]));
+    let (mut model, id) = model(grid(23));
+    model
+        .set(id, "Materials", Value::Bytes(slots.encode().into()))
+        .unwrap();
+    // A variant of rock with a top of its own, and grass overridden by another.
+    let service = model.create_service("MaterialService").unwrap();
+    let mossy = instance(&mut model, "MaterialVariant", "Mossy", service);
+    let rock_item = enum_value(&model, "Material", "Rock");
+    model.set(mossy, "BaseMaterial", rock_item).unwrap();
+    model
+        .set(
+            mossy,
+            "ColorMapContent",
+            Value::Content(Some("rbxassetid://1".into())),
+        )
+        .unwrap();
+    model
+        .set(mossy, "StudsPerTile", Value::Number(8.0))
+        .unwrap();
+    let top = instance(&mut model, "TerrainDetail", "Top", mossy);
+    let face = enum_value(&model, "TerrainFace", "Top");
+    model.set(top, "Face", face).unwrap();
+    model
+        .set(
+            top,
+            "ColorMapContent",
+            Value::Content(Some("rbxassetid://2".into())),
+        )
+        .unwrap();
+    let lush = instance(&mut model, "MaterialVariant", "Lush", service);
+    let grass_item = enum_value(&model, "Material", "Grass");
+    model.set(lush, "BaseMaterial", grass_item).unwrap();
+    model
+        .set(lush, "ColorMap", Value::string("rbxassetid://3"))
+        .unwrap();
+    model
+        .set_unchecked(service, "GrassName", Value::string("Lush"))
+        .unwrap();
+
+    let terrain = TerrainCache::new().read(&model).unwrap();
+    // Slot 23 is drawn as material 21.
+    assert!(terrain.mesh.used_materials()[21]);
+    let red = &terrain.materials[21];
+    assert_eq!(side(&terrain, 21), image_id("Rock"));
+    assert_eq!(red.color, Color::new(1.0, 0.0, 0.0));
+    assert_eq!(red.base, 6);
+    // Freed: bright purple, no image.
+    let freed = &terrain.materials[22];
+    assert!(freed.side.is_none());
+    assert_eq!(freed.color, Color::new(1.0, 0.0, 254.0 / 255.0));
+    // The variant's colour map at its tile, and its detail's on top.
+    let moss = &terrain.materials[23];
+    assert_eq!(moss.side.as_ref().unwrap().name.as_ref(), "rbxassetid://1");
+    assert_eq!(moss.side.as_ref().unwrap().studs, 8.0);
+    assert_eq!(moss.top.as_ref().unwrap().name.as_ref(), "rbxassetid://2");
+    assert_eq!(moss.top.as_ref().unwrap().studs, 10.0);
+    assert!(moss.bottom.is_none());
+    // Grass, overridden.
+    assert_eq!(side(&terrain, 0), "rbxassetid://3");
+    // Rock, not overridden: its own name names no variant.
+    assert_eq!(side(&terrain, 6), image_id("Rock"));
 }

@@ -11,9 +11,13 @@ mod grid;
 mod live;
 mod material;
 mod mesh;
+mod slots;
 
 pub use decode::DecodeError;
 pub use grid::{Chunk, Grid, Voxel, CHUNK, CHUNK_STUDS, VOXEL_STUDS};
 pub use live::Live;
 pub use material::Material;
 pub use mesh::{mesh_chunk, ChunkMesh, Mesh, Mesher};
+pub use slots::{
+    Slot, SlotLook, Slots, SlotsError, FIRST_CUSTOM, FREED_COLOR, NEW_PLACE_COLORS, SLOTS,
+};

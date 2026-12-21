@@ -7,16 +7,23 @@
 // `globals.wgsl` and `lit.wgsl` are put before this file.
 
 struct Terrain {
-    // For each material: what its image is multiplied by, linear; w is 1 if its image
-    // is there to read, and 0 if the material is drawn in that colour alone.
-    tints: array<vec4<f32>, 21>,
+    // For each material: what its images are multiplied by, linear.
+    tints: array<vec4<f32>, 62>,
+    // For each material: its own colour, linear, which a face with no image to read is
+    // drawn in.
+    colors: array<vec4<f32>, 62>,
+    // For each material: x, y and z the layers of the images of its sides, its top and
+    // its bottom, or -1 for none there to read; w how smooth it is, 0 to 1.
+    layers: array<vec4<f32>, 62>,
+    // For each material: x, y and z how many studs one tile of each of the three spans;
+    // w how many studs of height its relief spans from its image's darkest to its
+    // brightest.
+    tiles: array<vec4<f32>, 62>,
     // rgb: the water's colour, linear. w: how opaque it is.
     water: vec4<f32>,
     // x: how tall the waves are. y: how fast they move. z: the time in seconds. w:
     // how much of the sky the water mirrors.
     waves: vec4<f32>,
-    // x: how many studs one tile of a material's image spans.
-    tile: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> terrain: Terrain;
@@ -54,33 +61,6 @@ fn vertex(in: CornerIn) -> CornerOut {
     return out;
 }
 
-// How many studs of height a material's relief spans from its image's darkest to its
-// brightest, in the order of `Terrain.MaterialColors`: rough for rock and stone, little
-// for sand and none to speak of for snow and ice.
-const RELIEF = array<f32, 21>(
-    0.22, // Grass
-    0.3,  // Slate
-    0.1,  // Concrete
-    0.25, // Brick
-    0.04, // Sand
-    0.15, // WoodPlanks
-    0.4,  // Rock
-    0.06, // Glacier
-    0.02, // Snow
-    0.25, // Sandstone
-    0.12, // Mud
-    0.35, // Basalt
-    0.15, // Ground
-    0.3,  // CrackedLava
-    0.08, // Asphalt
-    0.3,  // Cobblestone
-    0.02, // Ice
-    0.22, // LeafyGrass
-    0.05, // Salt
-    0.2,  // Limestone
-    0.15, // Pavement
-);
-
 // How much smaller the image is laid for the copy that takes over with distance, how
 // much of it shows close up and far off, and between which distances it takes over.
 const FAR_SCALE: f32 = 0.27;
@@ -103,77 +83,105 @@ struct Sampled {
     slope: vec3<f32>,
 }
 
-// One material at a point: its image laid along each axis, the three blended by
-// `planes`, mixed with a larger copy of itself by `far`, times its tint. The relief is
-// the image's brightness taken as height, across a step no smaller than what a pixel
-// covers, so it evens out as the image does.
+// One material at a point: each face's image laid along its axis, the three blended by
+// `planes`, mixed with a larger copy of itself by `far`, times its tint. Looking along Y
+// it is the top's image where the ground faces up and the bottom's where it faces down;
+// along X and Z the sides'. A face with no image to read is the material's own colour.
+// The relief is the image's brightness taken as height, across a step no smaller than
+// what a pixel covers, so it evens out as the image does. `at` and its steps are in
+// studs.
 fn material_at(
     material: u32,
     planes: vec3<f32>,
-    uv: array<vec2<f32>, 3>,
-    dx: array<vec2<f32>, 3>,
-    dy: array<vec2<f32>, 3>,
+    up: f32,
+    at_studs: array<vec2<f32>, 3>,
+    dx_studs: array<vec2<f32>, 3>,
+    dy_studs: array<vec2<f32>, 3>,
     far: f32,
 ) -> Sampled {
-    let tint = terrain.tints[material];
-    if tint.w < 0.5 {
-        return Sampled(tint.rgb, vec3<f32>(0.0));
-    }
-    let layer = i32(material);
-    let span = terrain.tile.x;
+    let tint = terrain.tints[material].rgb;
+    let own = terrain.colors[material].rgb;
+    let layers = terrain.layers[material];
+    let tiles = terrain.tiles[material];
+    let relief = tiles.w;
     var color = vec3<f32>(0.0);
     var slope = vec3<f32>(0.0);
     for (var axis = 0; axis < 3; axis++) {
-        if planes[axis] > 0.01 {
-            let at = uv[axis];
-            let near = textureSampleGrad(images, images_sampler, at, layer, dx[axis], dy[axis]).rgb;
-            // The larger copy is read plainly, at the copy whose pixels are as large
-            // as the pixel's longer side: filtering it across the slant costs much and
-            // shows little, as it is mostly seen far off.
-            let wide = textureSampleLevel(
-                images,
-                images_sampler,
-                at * FAR_SCALE + vec2<f32>(0.31, 0.57),
-                layer,
-                log2(max(max(length(dx[axis]), length(dy[axis])) * FAR_SCALE * 512.0, 1.0)),
-            ).rgb;
-            color += planes[axis] * mix(near, wide, far);
-
-            // Read plainly, without the costly filtering across a slant, at the copy
-            // whose pixels are as large as the step.
-            let footprint = max(length(dx[axis]), length(dy[axis]));
-            let step = max(footprint, 2.0 / 512.0);
-            let level = log2(step * 512.0);
-            let h = dot(textureSampleLevel(images, images_sampler, at, layer, level).rgb, LUMA);
-            let hu = dot(textureSampleLevel(images, images_sampler, at + vec2<f32>(step, 0.0), layer, level).rgb, LUMA);
-            let hv = dot(textureSampleLevel(images, images_sampler, at + vec2<f32>(0.0, step), layer, level).rgb, LUMA);
-            // Brightness for each tile, then studs of height for each stud.
-            let g = vec2<f32>(hu - h, hv - h) / (step * span) * RELIEF[material];
-            // Back from the image's sides to the world's, as `uv` laid them.
-            var along: vec3<f32>;
-            if axis == 0 {
-                along = vec3<f32>(0.0, -g.y, g.x);
-            } else if axis == 1 {
-                along = vec3<f32>(g.x, 0.0, g.y);
-            } else {
-                along = vec3<f32>(g.x, -g.y, 0.0);
-            }
-            slope += planes[axis] * along;
+        if planes[axis] <= 0.01 {
+            continue;
         }
+        // Which face's image: 0 the sides, 1 the top, 2 the bottom.
+        var face = 0;
+        if axis == 1 {
+            face = select(2, 1, up >= 0.0);
+        }
+        let found = layers[face];
+        if found < 0.0 {
+            color += planes[axis] * own;
+            continue;
+        }
+        let layer = i32(found);
+        let span = tiles[face];
+        let at = at_studs[axis] / span;
+        let dx = dx_studs[axis] / span;
+        let dy = dy_studs[axis] / span;
+        let near = textureSampleGrad(images, images_sampler, at, layer, dx, dy).rgb;
+        // The larger copy is read plainly, at the copy whose pixels are as large as the
+        // pixel's longer side: filtering it across the slant costs much and shows
+        // little, as it is mostly seen far off.
+        let wide = textureSampleLevel(
+            images,
+            images_sampler,
+            at * FAR_SCALE + vec2<f32>(0.31, 0.57),
+            layer,
+            log2(max(max(length(dx), length(dy)) * FAR_SCALE * 512.0, 1.0)),
+        ).rgb;
+        color += planes[axis] * mix(near, wide, far) * tint;
+
+        // Read plainly, without the costly filtering across a slant, at the copy whose
+        // pixels are as large as the step.
+        let footprint = max(length(dx), length(dy));
+        let step = max(footprint, 2.0 / 512.0);
+        let level = log2(step * 512.0);
+        let h = dot(textureSampleLevel(images, images_sampler, at, layer, level).rgb, LUMA);
+        let hu = dot(textureSampleLevel(images, images_sampler, at + vec2<f32>(step, 0.0), layer, level).rgb, LUMA);
+        let hv = dot(textureSampleLevel(images, images_sampler, at + vec2<f32>(0.0, step), layer, level).rgb, LUMA);
+        // Brightness for each tile, then studs of height for each stud.
+        let g = vec2<f32>(hu - h, hv - h) / (step * span) * relief;
+        // Back from the image's sides to the world's, as `at` laid them.
+        var along: vec3<f32>;
+        if axis == 0 {
+            along = vec3<f32>(0.0, -g.y, g.x);
+        } else if axis == 1 {
+            along = vec3<f32>(g.x, 0.0, g.y);
+        } else {
+            along = vec3<f32>(g.x, -g.y, 0.0);
+        }
+        slope += planes[axis] * along;
     }
-    // The widest patches, seen from above, against the image's mean, the smallest
-    // copy, so the image's own colour stays as it is on the whole.
-    let big = textureSampleGrad(
-        images,
-        images_sampler,
-        uv[1] * MACRO_SCALE + vec2<f32>(0.37, 0.71),
-        layer,
-        dx[1] * MACRO_SCALE,
-        dy[1] * MACRO_SCALE,
-    ).rgb;
-    let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), layer, 12.0).rgb;
-    let patches = clamp(dot(big, LUMA) / max(dot(mean, LUMA), 0.001), 0.6, 1.4);
-    return Sampled(color * tint.rgb * mix(1.0, patches, MACRO_SHARE), slope);
+    // The widest patches, seen from above, against the image's mean, the smallest copy,
+    // so the image's own colour stays as it is on the whole: from the top's or the
+    // bottom's image as the ground faces, else the sides'.
+    var patches = 1.0;
+    var face = select(2, 1, up >= 0.0);
+    if layers[face] < 0.0 {
+        face = 0;
+    }
+    if layers[face] >= 0.0 {
+        let layer = i32(layers[face]);
+        let span = tiles[face];
+        let big = textureSampleGrad(
+            images,
+            images_sampler,
+            at_studs[1] / span * MACRO_SCALE + vec2<f32>(0.37, 0.71),
+            layer,
+            dx_studs[1] / span * MACRO_SCALE,
+            dy_studs[1] / span * MACRO_SCALE,
+        ).rgb;
+        let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), layer, 12.0).rgb;
+        patches = clamp(dot(big, LUMA) / max(dot(mean, LUMA), 0.001), 0.6, 1.4);
+    }
+    return Sampled(color * mix(1.0, patches, MACRO_SHARE), slope);
 }
 
 // A number from 0 to 1 for each whole point of space, the same each time.
@@ -201,18 +209,6 @@ fn noise(at: vec3<f32>) -> f32 {
 // both as shares of the way across a triangle.
 const BLEND_RAGGED: f32 = 0.45;
 const BLEND_EDGE: f32 = 0.18;
-
-// How smooth a material is, 0 to 1: ice is glassy, glacier a little less, and every
-// other material matte.
-fn smoothness(material: u32) -> f32 {
-    if material == 16u {
-        return 0.85;
-    }
-    if material == 7u {
-        return 0.6;
-    }
-    return 0.0;
-}
 
 // The haze between the eye and a point, and how much of the point shows through it.
 fn hazed(color: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
@@ -273,11 +269,11 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     near = max(raised - (top - BLEND_EDGE), vec3<f32>(0.0)) * present;
     near /= max(near.x + near.y + near.z, 0.0001);
 
-    // The image laid along each axis, as seen looking along it, upright on the sides.
-    let span = terrain.tile.x;
-    let w = in.world / span;
-    let wdx = dpdx(in.world) / span;
-    let wdy = dpdy(in.world) / span;
+    // Each image is laid along each axis, as seen looking along it, upright on the
+    // sides; here in studs, which each material divides by its tile.
+    let w = in.world;
+    let wdx = dpdx(in.world);
+    let wdy = dpdy(in.world);
     let uv = array<vec2<f32>, 3>(vec2<f32>(w.z, -w.y), vec2<f32>(w.x, w.z), vec2<f32>(w.x, -w.y));
     let dx = array<vec2<f32>, 3>(vec2<f32>(wdx.z, -wdx.y), vec2<f32>(wdx.x, wdx.z), vec2<f32>(wdx.x, -wdx.y));
     let dy = array<vec2<f32>, 3>(vec2<f32>(wdy.z, -wdy.y), vec2<f32>(wdy.x, wdy.z), vec2<f32>(wdy.x, -wdy.y));
@@ -291,10 +287,10 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     var gloss = 0.0;
     for (var k = 0; k < 3; k++) {
         if near[k] > 0.004 {
-            let sampled = material_at(m[k], planes, uv, dx, dy, far);
+            let sampled = material_at(m[k], planes, normal.y, uv, dx, dy, far);
             albedo += near[k] * sampled.color;
             slope += near[k] * sampled.slope;
-            gloss += near[k] * smoothness(m[k]);
+            gloss += near[k] * terrain.layers[m[k]].w;
         }
     }
     // The relief tips the normal against the way its height rises, along the ground.

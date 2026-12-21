@@ -16,7 +16,7 @@ use std::rc::Rc;
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::value::CFrame;
 use placewright_core::{EnumKey, InstanceId, Value};
-use placewright_terrain::{Grid, Live, Material, Voxel};
+use placewright_terrain::{Grid, Live, Material, SlotLook, Slots, Voxel, NEW_PLACE_COLORS, SLOTS};
 use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 
 use crate::call::{fail, guard, Args};
@@ -34,7 +34,7 @@ const MOST_VOXELS: f64 = 4_194_304.0;
 const EXTENT: i32 = 32000;
 
 /// The methods this module adds, and the class each belongs to.
-pub(crate) const METHODS: [(&str, &str); 19] = [
+pub(crate) const METHODS: [(&str, &str); 22] = [
     ("FillBlock", CLASS),
     ("FillBall", CLASS),
     ("FillCylinder", CLASS),
@@ -54,32 +54,9 @@ pub(crate) const METHODS: [(&str, &str); 19] = [
     ("CountCells", CLASS),
     ("GetMaterialColor", CLASS),
     ("SetMaterialColor", CLASS),
-];
-
-/// `Terrain.MaterialColors` in a new place, grass to pavement, for a terrain whose
-/// property holds none.
-const NEW_PLACE_COLORS: [[u8; 3]; 21] = [
-    [111, 126, 62],
-    [88, 89, 86],
-    [152, 152, 152],
-    [138, 97, 73],
-    [207, 203, 167],
-    [172, 148, 108],
-    [99, 100, 102],
-    [221, 228, 229],
-    [235, 253, 255],
-    [148, 124, 95],
-    [121, 112, 98],
-    [75, 74, 74],
-    [140, 130, 104],
-    [255, 24, 67],
-    [80, 84, 84],
-    [134, 134, 118],
-    [204, 210, 223],
-    [106, 134, 64],
-    [255, 255, 254],
-    [206, 173, 148],
-    [148, 148, 140],
+    ("SetMaterialSlot", CLASS),
+    ("GetMaterialSlot", CLASS),
+    ("ResetMaterialSlot", CLASS),
 ];
 
 // ----- Amounts -----
@@ -498,14 +475,19 @@ fn material(s: &Shared, args: &Args, n: usize) -> mlua::Result<Material> {
     Ok(Material::from_enum_value(number).unwrap_or(Material::GRASS))
 }
 
-/// A material that has a colour: a solid terrain material.
-fn colour_material(s: &Shared, args: &Args, n: usize) -> mlua::Result<TerrainMaterials> {
+// A material that has a colour: a solid terrain material, as `MaterialColors` names
+/// it and as the grid does.
+fn colour_material(
+    s: &Shared,
+    args: &Args,
+    n: usize,
+) -> mlua::Result<(TerrainMaterials, Material)> {
     let number = material_number(s, args.get(n), n)?;
     let Some(material) = Material::from_enum_value(number) else {
         return fail("Invalid terrain material");
     };
     match material.name().parse::<TerrainMaterials>() {
-        Ok(found) if material.color_index().is_some() => Ok(found),
+        Ok(found) if material.color_index().is_some() => Ok((found, material)),
         _ => fail("Unsupported terrain material"),
     }
 }
@@ -558,15 +540,19 @@ impl Cells {
 
 // ----- The grid -----
 
-/// The terrain's grid, up to date with its `SmoothGrid`.
+/// The terrain's grid, up to date with its `SmoothGrid` and its `Materials`.
 fn live(s: &Shared, id: InstanceId) -> mlua::Result<Rc<RefCell<Live>>> {
-    let model = s.model.borrow();
-    let live = model
-        .attached::<RefCell<Live>>(id)
-        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
-    if let Ok(Value::Bytes(bytes)) = model.get(id, "SmoothGrid") {
-        live.borrow_mut().sync(&bytes);
-    }
+    let live = {
+        let model = s.model.borrow();
+        let live = model
+            .attached::<RefCell<Live>>(id)
+            .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+        if let Ok(Value::Bytes(bytes)) = model.get(id, "SmoothGrid") {
+            live.borrow_mut().sync(&bytes);
+        }
+        live
+    };
+    sync_slots(s, id, &mut live.borrow_mut());
     Ok(live)
 }
 
@@ -612,12 +598,13 @@ fn read_cells(
     error.map_or(Ok(()), Err)
 }
 
-/// Every material's `Enum.Material` item, by the grid's number for it.
+/// The `Enum.Material` item a script is given for each slot: a slot of a place's own
+/// as grass, as Studio gives it.
 fn material_items(lua: &Lua, s: &Shared) -> mlua::Result<Vec<LuaValue>> {
-    (0..Material::COUNT)
+    (0..SLOTS)
         .map(|n| {
-            let item = Value::enum_item(MATERIAL_ENUM, Material(n as u8).enum_value());
-            s.to_lua(lua, &item)
+            let material = Slots::reported(Material(n as u8));
+            s.to_lua(lua, &Value::enum_item(MATERIAL_ENUM, material.enum_value()))
         })
         .collect()
 }
@@ -713,7 +700,46 @@ fn write_voxel(old: Voxel, material: Material, q: f64) -> Voxel {
     }
 }
 
-const CHANNELS: [&str; 3] = ["SolidMaterial", "SolidOccupancy", "LiquidOccupancy"];
+/// A slot number as `WriteVoxelChannels` takes it: a number, or a string that reads as
+/// one, cut to a whole number; or the type it was instead.
+fn index_element(value: &LuaValue) -> Option<Result<i64, String>> {
+    let number = match value {
+        LuaValue::Integer(i) => Some(*i as f64),
+        LuaValue::Number(x) => Some(*x),
+        LuaValue::String(text) => text.to_string_lossy().trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    Some(match number {
+        Some(x) if x.is_finite() => Ok(x.trunc() as i64),
+        _ => Err(script_type_name(value)),
+    })
+}
+
+/// The slots a `SolidMaterialIndex` channel names, checked in order as Studio checks
+/// them: each a number from 0 to 255, below 64, and a slot set or freed.
+fn slot_materials(slots: &Slots, indices: Vec<Result<i64, String>>) -> mlua::Result<Vec<Material>> {
+    indices
+        .into_iter()
+        .map(|index| match index {
+            Err(kind) => fail(format!(
+                "SolidMaterialIndex value must be a number, got {kind}"
+            )),
+            Ok(n) if !(0..=255).contains(&n) => fail(format!(
+                "SolidMaterialIndex value {n} out of range [0, 255]"
+            )),
+            Ok(n) if n >= SLOTS as i64 => fail("Out-of-bounds slot index can not be written"),
+            Ok(n) if !slots.writable(n as u8) => fail("Empty slot can not be written"),
+            Ok(n) => Ok(Material(n as u8)),
+        })
+        .collect()
+}
+
+const CHANNELS: [&str; 4] = [
+    "SolidMaterial",
+    "SolidOccupancy",
+    "LiquidOccupancy",
+    "SolidMaterialIndex",
+];
 
 fn unknown_channel<T>(name: &str) -> mlua::Result<T> {
     fail(format!("Unknown channel id '{name}'"))
@@ -740,6 +766,158 @@ fn colours(s: &Shared, id: InstanceId) -> MaterialColors {
         }
         colours
     })
+}
+
+// ----- Material slots -----
+
+/// The colours of `MaterialColors`, grass to pavement, as bytes.
+fn colour_bytes(colours: &MaterialColors) -> [[u8; 3]; 21] {
+    let mut out = NEW_PLACE_COLORS;
+    for (slot, material) in out.iter_mut().zip(Material::solids()) {
+        if let Ok(key) = material.name().parse::<TerrainMaterials>() {
+            let c = colours.get_color(key);
+            *slot = [c.r, c.g, c.b];
+        }
+    }
+    out
+}
+
+/// Hands a terrain's `Materials` to its live grid, with `MaterialColors` for a place
+/// that stores no slots.
+pub(crate) fn sync_slots(s: &Shared, id: InstanceId, live: &mut Live) {
+    let stored = match s.model.borrow().get(id, "Materials") {
+        Ok(Value::Bytes(bytes)) => bytes,
+        _ => Rc::from(&[][..]),
+    };
+    live.sync_slots(&stored, || Some(colour_bytes(&colours(s, id))));
+}
+
+/// Writes a terrain's slots to its `Materials`, so the place holds them and they reach
+/// every client.
+fn store_slots(s: &Shared, id: InstanceId, live: &mut Live) -> mlua::Result<()> {
+    let value = Value::Bytes(live.slots_bytes());
+    let mut model = s.model.borrow_mut();
+    if model.set(id, "Materials", value.clone()).is_err() {
+        model
+            .set_unchecked(id, "Materials", value)
+            .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    }
+    Ok(())
+}
+
+/// A slot's number, rounded to the nearest, a half up, as Studio rounds it.
+fn slot_index(args: &Args, n: usize) -> mlua::Result<u8> {
+    let given = args.get(n);
+    let number = match given {
+        LuaValue::Integer(i) => *i as f64,
+        LuaValue::Number(x) => *x,
+        LuaValue::String(text) => match text.to_string_lossy().trim().parse::<f64>() {
+            Ok(x) => x,
+            Err(_) => return cannot_cast(given, "int"),
+        },
+        LuaValue::Nil => return missing(n),
+        other => return cannot_cast(other, "int"),
+    };
+    let slot = (number + 0.5).floor();
+    if !(0.0..SLOTS as f64).contains(&slot) {
+        return fail("slotIndex is out of range");
+    }
+    Ok(slot as u8)
+}
+
+fn set_material_slot(
+    lua: &Lua,
+    s: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let slot = slot_index(args, 1)?;
+    let number = material_number(s, args.get(2), 2)?;
+    let variant = match args.get(3) {
+        LuaValue::String(text) => text.to_string_lossy(),
+        LuaValue::Nil => return missing(3),
+        other => return cannot_cast(other, "string"),
+    };
+    let given = args.get(4);
+    let colour = match from_lua(given) {
+        Ok(Value::Nil) => return missing(4),
+        Ok(Value::Color3(c)) => c,
+        _ => return cannot_cast(given, "Color3"),
+    };
+    if slot <= 1 {
+        return fail("Air and water slots cannot be set");
+    }
+    let base = match Material::from_enum_value(number) {
+        Some(Material::AIR | Material::WATER) => {
+            return fail("Custom air and water slots cannot be set")
+        }
+        Some(base) => base,
+        None => return fail("baseMaterial is not a terrain material"),
+    };
+    if !variant.is_empty()
+        && crate::materials::find_variant(&s.model.borrow(), number, &variant).is_none()
+    {
+        return fail(format!(
+            "MaterialVariant '{variant}' not found for the specified base material"
+        ));
+    }
+    let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let live = live(s, id)?;
+    let mut live = live.borrow_mut();
+    let mut slots = live.slots().clone();
+    slots.set(
+        slot,
+        SlotLook {
+            base,
+            variant,
+            color: colour.map(byte),
+        },
+    );
+    live.set_slots(slots);
+    store_slots(s, id, &mut live)?;
+    nothing(lua)
+}
+
+fn get_material_slot(
+    lua: &Lua,
+    s: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let slot = slot_index(args, 1)?;
+    let (base, variant, colour) = match slot {
+        0 | 1 => (Material(slot), String::new(), [0; 3]),
+        _ => {
+            let live = live(s, id)?;
+            let live = live.borrow();
+            match live.slots().look(slot) {
+                Some(look) => (look.base, look.variant.clone(), look.color),
+                None => return LuaValue::Nil.into_lua_multi(lua),
+            }
+        }
+    };
+    let item = s.to_lua(lua, &Value::enum_item(MATERIAL_ENUM, base.enum_value()))?;
+    let colour = s.to_lua(lua, &Value::Color3(colour.map(|c| f32::from(c) / 255.0)))?;
+    (item, variant, colour).into_lua_multi(lua)
+}
+
+fn reset_material_slot(
+    lua: &Lua,
+    s: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let slot = slot_index(args, 1)?;
+    if slot <= 1 {
+        return fail("Air and water slots cannot be reset");
+    }
+    let live = live(s, id)?;
+    let mut live = live.borrow_mut();
+    let mut slots = live.slots().clone();
+    slots.free(slot);
+    live.set_slots(slots);
+    store_slots(s, id, &mut live)?;
+    nothing(lua)
 }
 
 // ----- Methods -----
@@ -962,7 +1140,7 @@ fn read_voxel_channels(
     let LuaValue::Table(ids) = args.get(3) else {
         return not_ids();
     };
-    let mut wanted = [false; 3];
+    let mut wanted = [false; 4];
     for id in ids.clone().sequence_values::<LuaValue>() {
         let LuaValue::String(name) = id? else {
             return not_ids();
@@ -978,7 +1156,7 @@ fn read_voxel_channels(
     }
     let items = material_items(lua, s)?;
     let result = lua.create_table()?;
-    let mut rows: [Vec<Table>; 3] = Default::default();
+    let mut rows: [Vec<Table>; 4] = Default::default();
     for (channel, name) in CHANNELS.iter().enumerate() {
         if wanted[channel] {
             let (table, channel_rows) = arrays(lua, cells.count)?;
@@ -1000,6 +1178,9 @@ fn read_voxel_channels(
         }
         if wanted[2] {
             rows[2][row].raw_set(z, channel_amount(voxel.liquid))?;
+        }
+        if wanted[3] {
+            rows[3][row].raw_set(z, voxel.material.0)?;
         }
         Ok(())
     })?;
@@ -1024,7 +1205,12 @@ fn write_voxel_channels(
             cannot_cast(given, "table")
         };
     };
+    let has = |key: &str| channels.raw_get::<LuaValue>(key).is_ok_and(|v| !v.is_nil());
+    if has("SolidMaterial") && has("SolidMaterialIndex") {
+        return fail("Cannot specify both SolidMaterial and SolidMaterialIndex in the same write");
+    }
     let mut materials = None;
+    let mut indices = None;
     let mut solids = None;
     let mut liquids = None;
     for pair in channels.clone().pairs::<LuaValue, LuaValue>() {
@@ -1042,6 +1228,16 @@ fn write_voxel_channels(
                     NAME,
                     "Enum.Material",
                     material_element,
+                )?)
+            }
+            "SolidMaterialIndex" => {
+                indices = Some(take_arrays(
+                    &value,
+                    cells.count,
+                    &name,
+                    NAME,
+                    "number",
+                    index_element,
                 )?)
             }
             "SolidOccupancy" => {
@@ -1071,6 +1267,9 @@ fn write_voxel_channels(
         return nothing(lua);
     }
     let live = live(s, id)?;
+    if let Some(indices) = indices {
+        materials = Some(slot_materials(live.borrow().slots(), indices)?);
+    }
     live.borrow_mut()
         .grid_mut()
         .edit(cells.low, cells.high(), |at, old| {
@@ -1211,7 +1410,7 @@ fn get_material_color(
     id: InstanceId,
     args: &Args,
 ) -> mlua::Result<MultiValue> {
-    let material = colour_material(s, args, 1)?;
+    let (material, _) = colour_material(s, args, 1)?;
     let rgb = colours(s, id).get_color(material);
     let colour = [rgb.r, rgb.g, rgb.b].map(|c| f32::from(c) / 255.0);
     s.to_lua(lua, &Value::Color3(colour))?.into_lua_multi(lua)
@@ -1223,7 +1422,7 @@ fn set_material_color(
     id: InstanceId,
     args: &Args,
 ) -> mlua::Result<MultiValue> {
-    let material = colour_material(s, args, 1)?;
+    let (material, slot) = colour_material(s, args, 1)?;
     let given = args.get(2);
     let colour = match from_lua(given) {
         Ok(Value::Nil) => return missing(2),
@@ -1231,11 +1430,11 @@ fn set_material_color(
         _ => return cannot_cast(given, "Color3"),
     };
     let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let rgb = colour.map(byte);
+    // The default material's slot takes the colour too, as it holds one of its own.
+    let live = live(s, id)?;
     let mut colours = colours(s, id);
-    colours.set_color(
-        material,
-        Color3uint8::new(byte(colour[0]), byte(colour[1]), byte(colour[2])),
-    );
+    colours.set_color(material, Color3uint8::new(rgb[0], rgb[1], rgb[2]));
     let value = other(Variant::MaterialColors(colours));
     let mut model = s.model.borrow_mut();
     if model.set(id, "MaterialColors", value.clone()).is_err() {
@@ -1244,6 +1443,11 @@ fn set_material_color(
             .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
     }
     drop(model);
+    let mut live = live.borrow_mut();
+    let mut slots = live.slots().clone();
+    slots.set_default_color(slot, rgb);
+    live.set_slots(slots);
+    store_slots(s, id, &mut live)?;
     nothing(lua)
 }
 
@@ -1255,7 +1459,7 @@ pub(crate) fn max_extents() -> Value {
 /// Adds the terrain's methods to the method table.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     let methods: Table = raw.raw_get("methods")?;
-    let list: [(&'static str, Method); 19] = [
+    let list: [(&'static str, Method); 22] = [
         ("FillBlock", fill_block),
         ("FillBall", fill_ball),
         ("FillCylinder", fill_cylinder),
@@ -1275,6 +1479,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         ("CountCells", count_cells),
         ("GetMaterialColor", get_material_color),
         ("SetMaterialColor", set_material_color),
+        ("SetMaterialSlot", set_material_slot),
+        ("GetMaterialSlot", get_material_slot),
+        ("ResetMaterialSlot", reset_material_slot),
     ];
     for (name, method) in list {
         let s = shared.clone();
