@@ -26,6 +26,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Concrete and pavement | Partial | Meshed as even materials; Studio flattens them |
 | The mesh of water | Built | |
 | Less detail far away | Not built | Every chunk is meshed in full |
+| Meshing only what changed | Built | A write meshes the chunks whose surface it changed, about half a millisecond each |
 
 ## Collision
 
@@ -48,6 +49,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Blending where materials meet | Built | A narrow, ragged edge |
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |
+| Drawing only what changed and what is in view | Built | A changed chunk is meshed and sent to the graphics card by itself, at most 16 a frame and the nearest the camera first; chunks out of view, or out of the light's reach for shadows, are not drawn |
 | Relief of each material | Partial | Taken from the brightness of the material's image; no height or normal image of its own |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
 | Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, waves of several sizes, the sky mirrored more at a glancing look, the sun's glint, and a plain surface seen from below. No refraction, nothing mirrored but the sky, no foam and no fog under water |
@@ -58,7 +60,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | Terrain reaching a client | Built | A client that joins gets the grid as it is then, writes among it |
 | Terrain in the browser client | Partial | Built as the native client's is; not yet looked at in a browser |
-| Changes to terrain reaching a client | Partial | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place. The client still meshes the whole terrain again to draw them |
+| Changes to terrain reaching a client | Built | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place |
 | Streaming terrain by distance | Not built | |
 | Distant terrain kept visible when it is not streamed in | Not built | |
 
