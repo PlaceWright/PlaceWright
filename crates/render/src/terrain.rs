@@ -2,12 +2,14 @@
 //!
 //! The terrain's surface reaches the renderer already meshed, in chunks: triangles in
 //! studs, with each corner's normal and material. The renderer uploads each chunk's
-//! triangles once, keeps them while the frame hands over the same [`TerrainMesh`], and
+//! triangles once, uploads again only the chunks the [`TerrainMesh`] says changed, and
 //! draws the chunks the camera can see.
 
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::math::{transform_point, Mat4};
+use crate::math::Mat4;
 use crate::Color;
 
 /// How many solid materials terrain has. A material is numbered by its place in
@@ -92,35 +94,182 @@ pub struct TerrainChunk {
     pub water: TerrainTriangles,
 }
 
-/// The whole surface of a terrain, chunk by chunk.
-#[derive(Clone, Default, PartialEq)]
-pub struct TerrainMesh {
-    pub chunks: Vec<TerrainChunk>,
-}
+impl TerrainChunk {
+    /// Whether there is nothing to draw.
+    pub fn is_empty(&self) -> bool {
+        self.solid.indices.is_empty() && self.water.indices.is_empty()
+    }
 
-impl TerrainMesh {
     /// Which materials some triangle of the ground is drawn with, by number.
     pub fn used_materials(&self) -> [bool; TERRAIN_MATERIALS] {
         let mut used = [false; TERRAIN_MATERIALS];
-        for chunk in &self.chunks {
-            let solid = &chunk.solid;
-            for &m in solid.materials.iter().chain(&solid.triangle_materials) {
-                if let Some(slot) = used.get_mut(usize::from(m)) {
-                    *slot = true;
-                }
+        let solid = &self.solid;
+        for &m in solid.materials.iter().chain(&solid.triangle_materials) {
+            if let Some(slot) = used.get_mut(usize::from(m)) {
+                *slot = true;
             }
         }
         used
     }
+}
+
+/// The next [`TerrainMesh`]'s own number.
+static NEXT_MESH: AtomicU64 = AtomicU64::new(1);
+
+/// Changes a mesh remembers beyond twice its chunks.
+const LOG_SLACK: usize = 256;
+
+/// The whole surface of a terrain, chunk by chunk, each named by its place among
+/// chunks and replaced by itself.
+///
+/// A mesh has a revision that grows with each chunk put in or taken out, and remembers
+/// which chunks changed at which revision, so whoever keeps something made from the
+/// chunks, as the renderer does, need only look at those that changed since it last
+/// looked. How many changes it remembers is bounded; a reader that has fallen further
+/// behind compares every chunk instead.
+#[derive(Clone)]
+pub struct TerrainMesh {
+    /// This mesh's own number: a mesh with another is another terrain.
+    id: u64,
+    chunks: BTreeMap<[i32; 3], Rc<TerrainChunk>>,
+    revision: u64,
+    /// Each change, oldest first: its revision and its chunk.
+    log: VecDeque<(u64, [i32; 3])>,
+    /// The log holds every change after this revision.
+    log_from: u64,
+    /// For each material, how many chunks' ground uses it.
+    material_chunks: [u32; TERRAIN_MATERIALS],
+    /// Triangles of ground and of water in all.
+    triangles: (usize, usize),
+}
+
+impl Default for TerrainMesh {
+    fn default() -> Self {
+        TerrainMesh {
+            id: NEXT_MESH.fetch_add(1, Ordering::Relaxed),
+            chunks: BTreeMap::new(),
+            revision: 0,
+            log: VecDeque::new(),
+            log_from: 0,
+            material_chunks: [0; TERRAIN_MATERIALS],
+            triangles: (0, 0),
+        }
+    }
+}
+
+impl PartialEq for TerrainMesh {
+    fn eq(&self, other: &Self) -> bool {
+        self.chunks == other.chunks
+    }
+}
+
+impl TerrainMesh {
+    /// An empty mesh, with a number of its own.
+    pub fn new() -> TerrainMesh {
+        TerrainMesh::default()
+    }
+
+    /// This mesh's own number. A copy keeps it: a copy is the same terrain at the
+    /// revision it was copied at.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// How many times a chunk has been put in or taken out.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Puts a chunk in at its place among chunks, in place of the one there. A chunk
+    /// with nothing to draw takes the one there out.
+    pub fn set(&mut self, at: [i32; 3], chunk: TerrainChunk) {
+        if chunk.is_empty() {
+            self.remove(at);
+            return;
+        }
+        self.count(&chunk, true);
+        if let Some(old) = self.chunks.insert(at, Rc::new(chunk)) {
+            self.count(&old, false);
+        }
+        self.changed(at);
+    }
+
+    /// Takes out the chunk at a place, if there is one.
+    pub fn remove(&mut self, at: [i32; 3]) {
+        if let Some(old) = self.chunks.remove(&at) {
+            self.count(&old, false);
+            self.changed(at);
+        }
+    }
+
+    /// The chunk at a place.
+    pub fn chunk(&self, at: [i32; 3]) -> Option<&Rc<TerrainChunk>> {
+        self.chunks.get(&at)
+    }
+
+    /// Every chunk with its place, in order of place.
+    pub fn chunks(&self) -> impl Iterator<Item = ([i32; 3], &Rc<TerrainChunk>)> + '_ {
+        self.chunks.iter().map(|(at, chunk)| (*at, chunk))
+    }
+
+    /// How many chunks there are.
+    pub fn len(&self) -> usize {
+        self.chunks.len()
+    }
+
+    /// Whether there are no chunks.
+    pub fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    /// The places of the chunks put in or taken out after a revision, oldest first,
+    /// once for each change. `None` if the mesh no longer remembers that far back:
+    /// then every chunk must be looked at.
+    pub fn changed_since(&self, revision: u64) -> Option<impl Iterator<Item = [i32; 3]> + '_> {
+        if revision < self.log_from {
+            return None;
+        }
+        let first = self.log.partition_point(|(r, _)| *r <= revision);
+        Some(self.log.range(first..).map(|(_, at)| *at))
+    }
+
+    /// Which materials some triangle of the ground is drawn with, by number.
+    pub fn used_materials(&self) -> [bool; TERRAIN_MATERIALS] {
+        self.material_chunks.map(|n| n > 0)
+    }
 
     /// How many triangles the ground and the water have.
     pub fn triangles(&self) -> (usize, usize) {
-        self.chunks.iter().fold((0, 0), |(solid, water), chunk| {
-            (
-                solid + chunk.solid.triangles(),
-                water + chunk.water.triangles(),
-            )
-        })
+        self.triangles
+    }
+
+    fn count(&mut self, chunk: &TerrainChunk, add: bool) {
+        let (solid, water) = (chunk.solid.triangles(), chunk.water.triangles());
+        if add {
+            self.triangles.0 += solid;
+            self.triangles.1 += water;
+        } else {
+            self.triangles.0 -= solid;
+            self.triangles.1 -= water;
+        }
+        for (n, used) in self.material_chunks.iter_mut().zip(chunk.used_materials()) {
+            if used {
+                *n = if add { *n + 1 } else { *n - 1 };
+            }
+        }
+    }
+
+    fn changed(&mut self, at: [i32; 3]) {
+        self.revision += 1;
+        self.log.push_back((self.revision, at));
+        // Room for every chunk to change twice, so a reader a frame or two behind
+        // never has to look at them all; trimmed in halves, so seldom.
+        let keep = 2 * self.chunks.len() + LOG_SLACK;
+        if self.log.len() > 2 * keep {
+            let drop = self.log.len() - keep;
+            self.log_from = self.log[drop - 1].0;
+            self.log.drain(..drop);
+        }
     }
 }
 
@@ -173,9 +322,9 @@ impl Default for Water {
 /// A place's voxel terrain, to draw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Terrain {
-    /// The surface. The renderer keeps what it made of it for as long as the frames
-    /// hand over this same mesh, so a host hands over a new one only when the terrain
-    /// changes.
+    /// The surface. The renderer keeps what it made of each chunk and makes again only
+    /// the chunks that changed since the revision it last saw, so a host keeps one
+    /// mesh and changes it, rather than handing over a new one.
     pub mesh: Rc<TerrainMesh>,
     /// Each material's look, in the order of [`DEFAULT_TERRAIN_COLORS`].
     pub materials: Vec<TerrainMaterial>,
@@ -189,8 +338,17 @@ pub(crate) const TERRAIN_VERTEX_BYTES: usize = 20;
 
 /// Triangles as the corners the device draws, three for each triangle and none shared,
 /// so each can carry all three of its triangle's materials.
+#[cfg(test)]
 pub(crate) fn vertices(triangles: &TerrainTriangles) -> Vec<u8> {
-    let mut out = Vec::with_capacity(triangles.indices.len() * TERRAIN_VERTEX_BYTES);
+    let mut out = Vec::new();
+    vertices_into(triangles, &mut out);
+    out
+}
+
+/// [`vertices`] into a buffer kept for it, emptied first.
+pub(crate) fn vertices_into(triangles: &TerrainTriangles, out: &mut Vec<u8>) {
+    out.clear();
+    out.reserve(triangles.indices.len() * TERRAIN_VERTEX_BYTES);
     let snorm = |v: f32| ((v.clamp(-1.0, 1.0) * 127.0).round() as i8) as u8;
     for (triangle, corners) in triangles.indices.chunks_exact(3).enumerate() {
         let own = triangles
@@ -233,29 +391,37 @@ pub(crate) fn vertices(triangles: &TerrainTriangles) -> Vec<u8> {
             out.extend_from_slice(&[materials[0], materials[1], materials[2], which as u8]);
         }
     }
-    out
 }
 
-/// Whether any of a box can be inside what `matrix` maps into its clip space: x and y
-/// from -w to w, depth from 0 to w. A box wholly beyond one side of that is not.
+/// The six sides of what a matrix maps into its clip space, x and y from -w to w and
+/// depth from 0 to w, each as a plane that is not below zero inside.
+pub(crate) struct Sides([[f32; 4]; 6]);
+
+impl Sides {
+    pub fn new(matrix: &Mat4) -> Sides {
+        let row = |r: usize| [matrix[0][r], matrix[1][r], matrix[2][r], matrix[3][r]];
+        let (x, y, z, w) = (row(0), row(1), row(2), row(3));
+        let less = |a: [f32; 4]| std::array::from_fn(|i| w[i] - a[i]);
+        let more = |a: [f32; 4]| std::array::from_fn(|i| w[i] + a[i]);
+        Sides([less(x), more(x), less(y), more(y), less(z), z])
+    }
+
+    /// Whether any of a box can be inside. A box wholly beyond one side is not.
+    pub fn hold(&self, low: [f32; 3], high: [f32; 3]) -> bool {
+        self.0.iter().all(|plane| {
+            // The corner of the box farthest inside this side.
+            let farthest = (0..3).fold(plane[3], |sum, a| {
+                sum + plane[a] * if plane[a] > 0.0 { high[a] } else { low[a] }
+            });
+            farthest >= 0.0
+        })
+    }
+}
+
+/// Whether any of a box can be inside what `matrix` maps into its clip space.
+#[cfg(test)]
 pub(crate) fn seen(matrix: &Mat4, low: [f32; 3], high: [f32; 3]) -> bool {
-    let corners: [[f32; 4]; 8] = std::array::from_fn(|i| {
-        let pick = |axis: usize| {
-            if i >> axis & 1 == 0 {
-                low[axis]
-            } else {
-                high[axis]
-            }
-        };
-        transform_point(matrix, [pick(0), pick(1), pick(2)])
-    });
-    let outside = |test: &dyn Fn(&[f32; 4]) -> bool| corners.iter().all(test);
-    !(outside(&|c| c[0] > c[3])
-        || outside(&|c| c[0] < -c[3])
-        || outside(&|c| c[1] > c[3])
-        || outside(&|c| c[1] < -c[3])
-        || outside(&|c| c[2] > c[3])
-        || outside(&|c| c[2] < 0.0))
+    Sides::new(matrix).hold(low, high)
 }
 
 /// What the terrain shader is told of each material: the colour its image is
@@ -446,19 +612,53 @@ mod tests {
 
     #[test]
     fn the_used_materials_are_those_of_the_ground() {
-        let mesh = TerrainMesh {
-            chunks: vec![TerrainChunk {
+        let mut mesh = TerrainMesh::new();
+        mesh.set(
+            [0, 0, 0],
+            TerrainChunk {
                 solid: one_triangle(),
                 water: TerrainTriangles {
                     materials: vec![7],
                     ..Default::default()
                 },
-            }],
-        };
+            },
+        );
         let used = mesh.used_materials();
         let numbers: Vec<_> = (0..TERRAIN_MATERIALS).filter(|&i| used[i]).collect();
         assert_eq!(numbers, [0, 3, 16]);
         assert_eq!(mesh.triangles(), (1, 0));
+        // Taken out, nothing is used.
+        mesh.remove([0, 0, 0]);
+        assert_eq!(mesh.used_materials(), [false; TERRAIN_MATERIALS]);
+        assert_eq!(mesh.triangles(), (0, 0));
+    }
+
+    #[test]
+    fn a_mesh_says_which_chunks_changed_since_a_revision() {
+        let chunk = || TerrainChunk {
+            solid: one_triangle(),
+            water: TerrainTriangles::default(),
+        };
+        let mut mesh = TerrainMesh::new();
+        assert_ne!(mesh.id(), TerrainMesh::new().id());
+        mesh.set([0, 0, 0], chunk());
+        mesh.set([1, 0, 0], chunk());
+        let seen = mesh.revision();
+        mesh.set([0, 0, 0], chunk());
+        // An empty chunk takes the one there out; one where there is none changes
+        // nothing.
+        mesh.set([1, 0, 0], TerrainChunk::default());
+        mesh.set([5, 0, 0], TerrainChunk::default());
+        let changed: Vec<_> = mesh.changed_since(seen).unwrap().collect();
+        assert_eq!(changed, [[0, 0, 0], [1, 0, 0]]);
+        assert_eq!(mesh.len(), 1);
+        assert_eq!(mesh.changed_since(mesh.revision()).unwrap().count(), 0);
+        // Many changes later, the oldest are forgotten.
+        for _ in 0..2000 {
+            mesh.set([0, 0, 0], chunk());
+        }
+        assert!(mesh.changed_since(seen).is_none());
+        assert!(mesh.changed_since(mesh.revision() - 10).unwrap().count() == 10);
     }
 
     #[test]

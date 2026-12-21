@@ -1,18 +1,16 @@
 //! Draws voxel terrain on the device: its ground, its water and its shadow.
 //!
 //! Nothing is made until a frame first holds terrain, so a place without any costs
-//! nothing. Each chunk's triangles are uploaded once, when the frame hands over a mesh
-//! the painter has not seen, and only the chunks a view can see are drawn.
+//! nothing. Each chunk's triangles are uploaded into a buffer of its own, again only
+//! when the mesh says the chunk changed, and only the chunks a view can see are drawn.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
-
-use wgpu::util::DeviceExt;
 
 use crate::math::Mat4;
 use crate::terrain::{
-    material_tints, seen, vertices, wave_image, Terrain, TerrainMesh, TerrainTriangles,
-    TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES, WAVE_SIDE,
+    material_tints, vertices_into, wave_image, Sides, Terrain, TerrainChunk, TerrainMesh,
+    TerrainTriangles, TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES, WAVE_SIDE,
 };
 use crate::wgpu_renderer::Held;
 
@@ -25,6 +23,12 @@ pub(crate) const TILE_STUDS: f32 = 16.0;
 /// water, the waves and the tile.
 pub(crate) const TERRAIN_FLOATS: usize = 4 * (TERRAIN_MATERIALS + 3);
 
+/// The smallest buffer a chunk's triangles are put in, in bytes. A buffer is made a
+/// power of two in size, so a chunk that grows a little after an edit still fits.
+const SMALLEST_BUFFER: u64 = 4096;
+/// How many buffers of chunks taken out are kept to use again.
+const SPARE_BUFFERS: usize = 64;
+
 /// Triangles on the device, and the box that holds them.
 struct Part {
     buffer: wgpu::Buffer,
@@ -34,25 +38,88 @@ struct Part {
 }
 
 impl Part {
-    fn new(device: &wgpu::Device, triangles: &TerrainTriangles) -> Option<Part> {
-        let (low, high) = triangles.bounds()?;
-        let bytes = vertices(triangles);
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, sides: &Sides) {
+        if sides.hold(self.low, self.high) {
+            let bytes = u64::from(self.corners) * TERRAIN_VERTEX_BYTES as u64;
+            pass.set_vertex_buffer(0, self.buffer.slice(..bytes));
+            pass.draw(0..self.corners, 0..1);
+        }
+    }
+}
+
+/// One chunk on the device: the chunk it was made from, its ground and its water.
+struct Slot {
+    from: Rc<TerrainChunk>,
+    ground: Option<Part>,
+    water: Option<Part>,
+}
+
+/// Buffers for chunks' triangles, used again as chunks change.
+#[derive(Default)]
+struct Buffers {
+    spare: Vec<wgpu::Buffer>,
+    /// The corners of the chunk being uploaded, as the device takes them.
+    bytes: Vec<u8>,
+}
+
+impl Buffers {
+    /// Puts triangles on the device, in `old`'s buffer if they fit it well, else in a
+    /// spare one or a new one. `None` for no triangles.
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        triangles: &TerrainTriangles,
+        old: Option<Part>,
+    ) -> Option<Part> {
+        let old = old.map(|part| part.buffer);
+        let Some((low, high)) = triangles.bounds() else {
+            self.retire(old);
+            return None;
+        };
+        vertices_into(triangles, &mut self.bytes);
+        let size = self.bytes.len() as u64;
+        // A buffer fits if it holds the triangles and is no more than four times the
+        // size they would get now.
+        let wanted = size.next_power_of_two().max(SMALLEST_BUFFER);
+        let fits = |buffer: &wgpu::Buffer| buffer.size() >= size && buffer.size() <= 4 * wanted;
+        let buffer = match old {
+            Some(buffer) if fits(&buffer) => buffer,
+            other => {
+                self.retire(other);
+                let best = self
+                    .spare
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, buffer)| fits(buffer))
+                    .min_by_key(|(_, buffer)| buffer.size())
+                    .map(|(i, _)| i);
+                match best {
+                    Some(i) => self.spare.swap_remove(i),
+                    None => device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("terrain chunk"),
+                        size: wanted,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }),
+                }
+            }
+        };
+        queue.write_buffer(&buffer, 0, &self.bytes);
         Some(Part {
-            buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("terrain chunk"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            corners: (bytes.len() / TERRAIN_VERTEX_BYTES) as u32,
+            buffer,
+            corners: (size / TERRAIN_VERTEX_BYTES as u64) as u32,
             low,
             high,
         })
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4) {
-        if seen(view, self.low, self.high) {
-            pass.set_vertex_buffer(0, self.buffer.slice(..));
-            pass.draw(0..self.corners, 0..1);
+    /// Keeps a buffer no longer used, for another chunk, while there is room.
+    fn retire(&mut self, buffer: Option<wgpu::Buffer>) {
+        if let Some(buffer) = buffer {
+            if self.spare.len() < SPARE_BUFFERS {
+                self.spare.push(buffer);
+            }
         }
     }
 }
@@ -99,10 +166,15 @@ pub(crate) struct TerrainPainter {
     /// The picture's depth, and the water's group of it once made.
     depth_view: wgpu::TextureView,
     depth_group: Option<wgpu::BindGroup>,
-    /// The mesh the chunks on the device were made from.
-    mesh: Option<Rc<TerrainMesh>>,
-    /// Each chunk's ground and water.
-    chunks: Vec<(Option<Part>, Option<Part>)>,
+    /// The mesh the chunks on the device follow: its number, and its revision they
+    /// were last brought up to.
+    seen: Option<(u64, u64)>,
+    /// Each chunk's ground and water, by its place among chunks.
+    chunks: BTreeMap<[i32; 3], Slot>,
+    /// How many chunks have ground, and how many water.
+    grounds: usize,
+    waters: usize,
+    buffers: Buffers,
     /// The image each layer of the material images holds.
     layers: Vec<Option<Rc<str>>>,
 }
@@ -122,20 +194,96 @@ impl TerrainPainter {
             made: None,
             depth_view: setup.depth_view.clone(),
             depth_group: None,
-            mesh: None,
-            chunks: Vec::new(),
+            seen: None,
+            chunks: BTreeMap::new(),
+            grounds: 0,
+            waters: 0,
+            buffers: Buffers::default(),
             layers: vec![None; TERRAIN_MATERIALS],
         }
     }
 
     /// Whether there is ground to cast a shadow.
     pub fn has_ground(&self) -> bool {
-        self.made.is_some() && self.chunks.iter().any(|(ground, _)| ground.is_some())
+        self.made.is_some() && self.grounds > 0
     }
 
     /// Whether there is water to draw.
     pub fn has_water(&self) -> bool {
-        self.made.is_some() && self.chunks.iter().any(|(_, water)| water.is_some())
+        self.made.is_some() && self.waters > 0
+    }
+
+    /// Brings the chunks on the device up to a mesh: only those it says changed since
+    /// the revision last seen, or, for another mesh or one that no longer remembers
+    /// that far back, each that differs.
+    fn follow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mesh: &TerrainMesh) {
+        let now = (mesh.id(), mesh.revision());
+        let changed = match self.seen {
+            Some(seen) if seen == now => return,
+            Some((id, revision)) if id == mesh.id() => mesh
+                .changed_since(revision)
+                .map(|changed| changed.collect::<BTreeSet<_>>()),
+            _ => None,
+        };
+        match changed {
+            Some(changed) => {
+                for at in changed {
+                    self.update(device, queue, at, mesh.chunk(at));
+                }
+            }
+            None => {
+                let gone: Vec<_> = self
+                    .chunks
+                    .keys()
+                    .filter(|at| mesh.chunk(**at).is_none())
+                    .copied()
+                    .collect();
+                for at in gone {
+                    self.update(device, queue, at, None);
+                }
+                for (at, chunk) in mesh.chunks() {
+                    self.update(device, queue, at, Some(chunk));
+                }
+            }
+        }
+        self.seen = Some(now);
+    }
+
+    /// Makes the chunk at a place on the device anew from `chunk`, or takes it out,
+    /// unless it was made from that same chunk.
+    fn update(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        at: [i32; 3],
+        chunk: Option<&Rc<TerrainChunk>>,
+    ) {
+        if let (Some(slot), Some(chunk)) = (self.chunks.get(&at), chunk) {
+            if Rc::ptr_eq(&slot.from, chunk) {
+                return;
+            }
+        }
+        let (ground, water) = match self.chunks.remove(&at) {
+            Some(slot) => {
+                self.grounds -= usize::from(slot.ground.is_some());
+                self.waters -= usize::from(slot.water.is_some());
+                (slot.ground, slot.water)
+            }
+            None => (None, None),
+        };
+        let Some(chunk) = chunk else {
+            self.buffers.retire(ground.map(|part| part.buffer));
+            self.buffers.retire(water.map(|part| part.buffer));
+            return;
+        };
+        let slot = Slot {
+            from: Rc::clone(chunk),
+            ground: self.buffers.upload(device, queue, &chunk.solid, ground),
+            water: self.buffers.upload(device, queue, &chunk.water, water),
+        };
+        self.grounds += usize::from(slot.ground.is_some());
+        self.waters += usize::from(slot.water.is_some());
+        self.chunks.insert(at, slot);
     }
 
     /// The picture's depth is now this, as after the window changed size.
@@ -166,8 +314,11 @@ impl TerrainPainter {
         time: f64,
     ) {
         let Some(terrain) = terrain else {
-            self.mesh = None;
+            self.seen = None;
             self.chunks.clear();
+            self.grounds = 0;
+            self.waters = 0;
+            self.buffers = Buffers::default();
             return;
         };
         if self.made.is_none() {
@@ -186,20 +337,10 @@ impl TerrainPainter {
                 }],
             }));
         }
-        if !matches!(&self.mesh, Some(mesh) if Rc::ptr_eq(mesh, &terrain.mesh)) {
-            self.chunks = terrain
-                .mesh
-                .chunks
-                .iter()
-                .map(|chunk| {
-                    (
-                        Part::new(device, &chunk.solid),
-                        Part::new(device, &chunk.water),
-                    )
-                })
-                .collect();
-            self.mesh = Some(Rc::clone(&terrain.mesh));
-        }
+        self.follow(device, queue, &terrain.mesh);
+        let Some(made) = &self.made else {
+            return;
+        };
 
         let mut has = [false; TERRAIN_MATERIALS];
         for (layer, (held_name, has)) in self.layers.iter_mut().zip(&mut has).enumerate() {
@@ -244,10 +385,14 @@ impl TerrainPainter {
         let Some(made) = &self.made else {
             return;
         };
+        if self.grounds == 0 {
+            return;
+        }
         pass.set_pipeline(&made.shadow);
-        for (ground, _) in &self.chunks {
-            if let Some(ground) = ground {
-                ground.draw(pass, to_map);
+        let sides = Sides::new(to_map);
+        for slot in self.chunks.values() {
+            if let Some(ground) = &slot.ground {
+                ground.draw(pass, &sides);
             }
         }
     }
@@ -269,7 +414,7 @@ impl TerrainPainter {
         let Some(made) = &self.made else {
             return;
         };
-        if self.chunks.is_empty() {
+        if (if water { self.waters } else { self.grounds }) == 0 {
             return;
         }
         pass.set_pipeline(if water { &made.water } else { &made.ground });
@@ -280,9 +425,10 @@ impl TerrainPainter {
             };
             pass.set_bind_group(3, depth, &[]);
         }
-        for (ground, wet) in &self.chunks {
-            if let Some(part) = if water { wet } else { ground } {
-                part.draw(pass, view);
+        let sides = Sides::new(view);
+        for slot in self.chunks.values() {
+            if let Some(part) = if water { &slot.water } else { &slot.ground } {
+                part.draw(pass, &sides);
             }
         }
     }
