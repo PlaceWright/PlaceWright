@@ -96,6 +96,10 @@ pub struct TerrainChunk {
     pub solid: TerrainTriangles,
     /// Water; its materials are not used.
     pub water: TerrainTriangles,
+    /// How much less detail it has: 0 for its full mesh, 1 to 3 for one meshed from
+    /// voxels 2, 4 or 8 times as wide. Such a mesh laps over the chunks beside it, and
+    /// what lies outside its own chunk is drawn behind what they draw there.
+    pub level: u8,
 }
 
 impl TerrainChunk {
@@ -441,27 +445,56 @@ pub struct Terrain {
     /// is drawn in its default's colour alone, or grass's past the defaults.
     pub materials: Vec<TerrainMaterial>,
     pub water: Water,
+    /// The blades of grass on the grass material, or `None` where
+    /// `Terrain.Decoration` is false.
+    pub grass: Option<crate::Grass>,
 }
 
 /// Bytes in one corner as the device takes it: the place as three floats, the normal
-/// as four signed bytes, and four bytes: the materials of the triangle's three corners
-/// and which of the three this is.
+/// as three signed bytes and a fourth for how far the corner is outside its own chunk,
+/// and four bytes: the materials of the triangle's three corners, and which of the
+/// three this is with the chunk's level over it.
 pub(crate) const TERRAIN_VERTEX_BYTES: usize = 20;
+
+/// How many studs a chunk of terrain spans, as the terrain's grid has it.
+pub(crate) const TERRAIN_CHUNK_STUDS: f32 = 128.0;
+
+/// The studs that the fourth byte of a corner's normal, at its largest, says the
+/// corner is outside its own chunk.
+pub(crate) const OUTSIDE_STUDS: f32 = 64.0;
 
 /// Triangles as the corners the device draws, three for each triangle and none shared,
 /// so each can carry all three of its triangle's materials.
 #[cfg(test)]
 pub(crate) fn vertices(triangles: &TerrainTriangles) -> Vec<u8> {
     let mut out = Vec::new();
-    vertices_into(triangles, &mut out);
+    vertices_into(triangles, [0; 3], 0, &mut out);
     out
 }
 
-/// [`vertices`] into a buffer kept for it, emptied first.
-pub(crate) fn vertices_into(triangles: &TerrainTriangles, out: &mut Vec<u8>) {
+/// [`vertices`] of a chunk at a place among chunks and of a level of detail, into a
+/// buffer kept for it, emptied first. Each corner of a chunk with less detail says
+/// how far it is outside the chunk, in studs, or how far inside as a negative; each
+/// corner of a full mesh says it is well inside.
+pub(crate) fn vertices_into(
+    triangles: &TerrainTriangles,
+    at: [i32; 3],
+    level: u8,
+    out: &mut Vec<u8>,
+) {
     out.clear();
     out.reserve(triangles.indices.len() * TERRAIN_VERTEX_BYTES);
     let snorm = |v: f32| ((v.clamp(-1.0, 1.0) * 127.0).round() as i8) as u8;
+    let low = at.map(|c| c as f32 * TERRAIN_CHUNK_STUDS);
+    let outside = |p: [f32; 3]| -> f32 {
+        if level == 0 {
+            return -OUTSIDE_STUDS;
+        }
+        (0..3)
+            .map(|a| (low[a] - p[a]).max(p[a] - low[a] - TERRAIN_CHUNK_STUDS))
+            .fold(f32::MIN, f32::max)
+    };
+    let level = level.min(3) << 2;
     for (triangle, corners) in triangles.indices.chunks_exact(3).enumerate() {
         let own = triangles
             .triangle_materials
@@ -499,8 +532,18 @@ pub(crate) fn vertices_into(triangles: &TerrainTriangles, out: &mut Vec<u8>) {
             for value in position {
                 out.extend_from_slice(&value.to_le_bytes());
             }
-            out.extend_from_slice(&[snorm(normal[0]), snorm(normal[1]), snorm(normal[2]), 0]);
-            out.extend_from_slice(&[materials[0], materials[1], materials[2], which as u8]);
+            out.extend_from_slice(&[
+                snorm(normal[0]),
+                snorm(normal[1]),
+                snorm(normal[2]),
+                snorm(outside(position) / OUTSIDE_STUDS),
+            ]);
+            out.extend_from_slice(&[
+                materials[0],
+                materials[1],
+                materials[2],
+                which as u8 | level,
+            ]);
         }
     }
 }
@@ -679,10 +722,28 @@ mod tests {
         }
         let second = &bytes[TERRAIN_VERTEX_BYTES..];
         assert_eq!(f32::from_le_bytes(second[0..4].try_into().unwrap()), 1.0);
-        assert_eq!(&second[12..16], &[127, 0, 0, 0]);
+        // A full mesh's corner is well inside its chunk.
+        assert_eq!(&second[12..16], &[127, 0, 0, 129]);
         let third = &bytes[2 * TERRAIN_VERTEX_BYTES..];
         assert_eq!(f32::from_le_bytes(third[8..12].try_into().unwrap()), 3.0);
         assert_eq!(third[14] as i8, -127);
+    }
+
+    #[test]
+    fn a_corner_of_less_detail_says_how_far_outside_its_chunk_it_is() {
+        // The chunk at [1, 0, 0] spans 128 to 256 studs along X; at level 2.
+        let mut triangles = one_triangle();
+        triangles.positions = vec![[130.0, 64.0, 10.0], [96.0, 64.0, 10.0], [200.0, 64.0, 10.0]];
+        let mut bytes = Vec::new();
+        vertices_into(&triangles, [1, 0, 0], 2, &mut bytes);
+        let corner = |i: usize| &bytes[i * TERRAIN_VERTEX_BYTES..][..TERRAIN_VERTEX_BYTES];
+        let outside = |i: usize| f32::from(corner(i)[15] as i8) / 127.0 * OUTSIDE_STUDS;
+        // 2 studs inside, 32 outside, and 10 inside: the nearest side counts.
+        assert!((outside(0) + 2.0).abs() < 0.5, "{}", outside(0));
+        assert!((outside(1) - 32.0).abs() < 0.5, "{}", outside(1));
+        assert!((outside(2) + 10.0).abs() < 0.5, "{}", outside(2));
+        // The level rides over which corner it is.
+        assert_eq!(corner(1)[19], 1 | 2 << 2);
     }
 
     #[test]
@@ -727,6 +788,7 @@ mod tests {
             mesh: Rc::default(),
             materials,
             water: Water::default(),
+            grass: None,
         };
         let layer = |name: &str| match name {
             "image" => Some(0),
@@ -769,6 +831,7 @@ mod tests {
                     materials: vec![7],
                     ..Default::default()
                 },
+                level: 0,
             },
         );
         let used = mesh.used_materials();
@@ -786,6 +849,7 @@ mod tests {
         let chunk = || TerrainChunk {
             solid: one_triangle(),
             water: TerrainTriangles::default(),
+            level: 0,
         };
         let mut mesh = TerrainMesh::new();
         assert_ne!(mesh.id(), TerrainMesh::new().id());

@@ -24,6 +24,9 @@ struct Terrain {
     // x: how tall the waves are. y: how fast they move. z: the time in seconds. w:
     // how much of the sky the water mirrors.
     waves: vec4<f32>,
+    // xyz: the wind, in studs a second. w: how long the grass is, 0.1 to 1, or 0 for
+    // no grass.
+    grass: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> terrain: Terrain;
@@ -32,8 +35,11 @@ struct Terrain {
 
 struct CornerIn {
     @location(0) position: vec3<f32>,
+    // xyz: the normal. w: how far the corner is outside its own chunk, as a share of
+    // `OUTSIDE_STUDS`, or inside as a negative.
     @location(1) normal: vec4<f32>,
-    // The three corners' materials, and which corner this is.
+    // The three corners' materials, and which corner this is with the chunk's level
+    // of detail over it.
     @location(2) materials: vec4<u32>,
 }
 
@@ -44,18 +50,33 @@ struct CornerOut {
     // How near the pixel is to each of the triangle's corners.
     @location(2) near: vec3<f32>,
     @location(3) @interpolate(flat) materials: vec3<u32>,
+    // How far outside its own chunk the pixel is, in studs.
+    @location(4) outside: f32,
 }
+
+// The studs the fourth part of a corner's normal stands for at its largest.
+const OUTSIDE_STUDS: f32 = 64.0;
 
 @vertex
 fn vertex(in: CornerIn) -> CornerOut {
     var out: CornerOut;
-    out.clip = globals.view_projection * vec4<f32>(in.position, 1.0);
+    let which = in.materials.w & 3u;
+    let level = in.materials.w >> 2u;
+    out.outside = in.normal.w * OUTSIDE_STUDS;
+    // A mesh with less detail laps over the chunks beside it, to cover any gap between
+    // it and theirs. What laps over is drawn half a wide voxel further from the eye, in
+    // the same place on the screen, so where theirs is drawn too, theirs shows.
+    var shown = in.position;
+    if out.outside > 0.0 {
+        shown += normalize(in.position - globals.eye.xyz) * f32(2u << level);
+    }
+    out.clip = globals.view_projection * vec4<f32>(shown, 1.0);
     out.world = in.position;
     out.normal = in.normal.xyz;
     out.near = vec3<f32>(
-        f32(in.materials.w == 0u),
-        f32(in.materials.w == 1u),
-        f32(in.materials.w == 2u),
+        f32(which == 0u),
+        f32(which == 1u),
+        f32(which == 2u),
     );
     out.materials = in.materials.xyz;
     return out;
@@ -409,6 +430,11 @@ const SHORE: f32 = 0.6;
 
 @fragment
 fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // Water a mesh with less detail laps over the chunks beside it is not drawn: it
+    // would show twice where theirs is drawn too.
+    if in.outside > 0.0 {
+        discard;
+    }
     let to_eye = globals.eye.xyz - in.world;
     let to_eye_unit = normalize(to_eye);
     // The side the eye is on.

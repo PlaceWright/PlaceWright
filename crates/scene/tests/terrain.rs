@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Color, Water, DEFAULT_TERRAIN_COLORS};
+use placewright_render::{Color, Grass, Water, DEFAULT_TERRAIN_COLORS};
 use placewright_scene::terrain::{image_id, CHUNKS_PER_READ};
 use placewright_scene::TerrainCache;
 use placewright_terrain::{Grid, Live, Material, Voxel};
@@ -151,6 +151,37 @@ fn material_colors_and_the_water_are_read() {
 }
 
 #[test]
+fn the_grass_is_read_and_drawn_only_with_decoration_on() {
+    let (mut model, id) = model(grid(1));
+    // `Decoration` is off for a terrain that does not state it, as the class has it;
+    // a place saved by Studio states it on.
+    let mut cache = TerrainCache::new();
+    assert_eq!(cache.read(&model).unwrap().grass, None);
+    model.set(id, "Decoration", Value::Bool(true)).unwrap();
+    assert_eq!(cache.read(&model).unwrap().grass, Some(Grass::default()));
+    model.set(id, "GrassLength", Value::Number(0.3)).unwrap();
+    let workspace = model.service("Workspace").unwrap();
+    model
+        .set(workspace, "GlobalWind", Value::Vector3([10.0, 0.0, -4.0]))
+        .unwrap();
+    assert_eq!(
+        cache.read(&model).unwrap().grass,
+        Some(Grass {
+            length: 0.3,
+            wind: [10.0, 0.0, -4.0],
+        })
+    );
+    // The length is held to its range.
+    model.set(id, "GrassLength", Value::Number(5.0)).unwrap();
+    assert_eq!(cache.read(&model).unwrap().grass.unwrap().length, 1.0);
+    // With `Decoration` off there is none, and turned on again it comes back.
+    model.set(id, "Decoration", Value::Bool(false)).unwrap();
+    assert_eq!(cache.read(&model).unwrap().grass, None);
+    model.set(id, "Decoration", Value::Bool(true)).unwrap();
+    assert!(cache.read(&model).unwrap().grass.is_some());
+}
+
+#[test]
 fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -180,6 +211,8 @@ fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
     );
     assert_eq!(terrain.water.transparency, 0.3);
     assert_eq!(terrain.water.wave_speed, 10.0);
+    // Its grass is the default, with no wind.
+    assert_eq!(terrain.grass, Some(Grass::default()));
 }
 
 /// A floor of grass 4 voxels thick over `side` by `side` chunks from the origin, as a
@@ -213,7 +246,9 @@ fn look_from(model: &mut DataModel, at: [f32; 3]) {
 
 #[test]
 fn a_small_write_meshes_only_the_chunks_it_touches() {
-    let (model, id) = model(floor(3));
+    let (mut model, id) = model(floor(3));
+    // In the middle of the floor, near enough every chunk to see it in full detail.
+    look_from(&mut model, [192.0, 20.0, 192.0]);
     let mut cache = TerrainCache::new();
     let first = cache.read(&model).unwrap();
     let whole = cache.meshed();
@@ -282,21 +317,33 @@ fn many_changed_chunks_are_meshed_nearest_the_camera_first_over_several_reads() 
             .sum()
     };
 
-    let mut left = changed.clone();
-    let mut reads = 0;
-    while !left.is_empty() {
+    // Those far enough to have less detail are made from voxels further out, so the
+    // chunks touching the layer wait too.
+    let before = cache.meshed();
+    let mut batches: Vec<Vec<[i32; 3]>> = Vec::new();
+    loop {
+        let meshed = cache.meshed();
         let terrain = cache.read(&model).unwrap();
-        reads += 1;
-        let batch: Vec<_> = terrain.mesh.changed_since(revision).unwrap().collect();
+        assert!(cache.meshed() - meshed <= CHUNKS_PER_READ as u64);
+        batches.push(terrain.mesh.changed_since(revision).unwrap().collect());
         revision = terrain.mesh.revision();
-        assert_eq!(batch.len(), CHUNKS_PER_READ.min(left.len()));
-        left.retain(|at| !batch.contains(at));
-        assert_eq!(cache.waiting(), left.len());
-        // None left waiting is nearer than any meshed.
-        let farthest = batch.iter().map(away).fold(0.0, f32::max);
-        assert!(left.iter().all(|at| away(at) >= farthest));
+        if cache.waiting() == 0 {
+            break;
+        }
+        assert_eq!(cache.meshed() - meshed, CHUNKS_PER_READ as u64);
     }
-    assert_eq!(reads, changed.len().div_ceil(CHUNKS_PER_READ));
+    let waited = (cache.meshed() - before) as usize;
+    assert!(waited > changed.len(), "{waited}");
+    assert_eq!(batches.len(), waited.div_ceil(CHUNKS_PER_READ));
+    // Every chunk the layer changed is meshed again, and none meshed in a read is
+    // nearer than any meshed in the one before.
+    assert!(changed
+        .iter()
+        .all(|at| batches.iter().any(|b| b.contains(at))));
+    for pair in batches.windows(2) {
+        let farthest = pair[0].iter().map(away).fold(0.0, f32::max);
+        assert!(pair[1].iter().all(|at| away(at) >= farthest));
+    }
     // Once drained, a read meshes nothing.
     let meshed = cache.meshed();
     cache.read(&model).unwrap();
@@ -443,4 +490,122 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     assert_eq!(side(&terrain, 0), "rbxassetid://3");
     // Rock, not overridden: its own name names no variant.
     assert_eq!(side(&terrain, 6), image_id("Rock"));
+}
+
+#[test]
+fn far_chunks_are_meshed_once_with_less_detail() {
+    use placewright_scene::terrain::{detail_level, LESS_DETAIL_FROM};
+    let side = 16;
+    let (mut model, id) = model(floor(side));
+    look_from(&mut model, [0.0, 20.0, 0.0]);
+    let mut cache = TerrainCache::new();
+    let terrain = cache.read(&model).unwrap();
+    // Each chunk is meshed once, at the detail its distance asks for.
+    let chunks = live(&model, id)
+        .borrow()
+        .grid()
+        .meshes_changed_since(0)
+        .count();
+    assert_eq!(cache.meshed(), chunks as u64);
+    assert_eq!(cache.waiting(), 0);
+    assert_eq!(cache.level([0, 0, 0]), Some(0));
+    assert_eq!(cache.level([4, 0, 0]), Some(1));
+    assert_eq!(cache.level([8, 0, 0]), Some(2));
+    assert_eq!(cache.level([15, 0, 15]), Some(3));
+    let far = terrain.mesh.chunk([15, 0, 15]).unwrap();
+    assert_eq!(far.level, 3);
+    let full = placewright_terrain::mesh_chunk(live(&model, id).borrow().grid(), [15, 0, 15]);
+    assert!(far.solid.triangles() * 16 < full.solid.triangles());
+    // A chunk at a boundary keeps the detail it has until it is well past it.
+    let at = LESS_DETAIL_FROM[0];
+    assert_eq!(detail_level(at - 10.0, None), 0);
+    assert_eq!(detail_level(at + 10.0, None), 1);
+    assert_eq!(detail_level(at + 10.0, Some(0)), 0);
+    assert_eq!(detail_level(at - 10.0, Some(1)), 1);
+    assert_eq!(detail_level(at + 40.0, Some(0)), 1);
+    assert_eq!(detail_level(at - 40.0, Some(1)), 0);
+    // From far off, a level jumps as far as it must.
+    assert_eq!(detail_level(5000.0, Some(0)), 3);
+}
+
+#[test]
+fn a_moving_camera_meshes_again_the_chunks_whose_detail_changes() {
+    let side = 8;
+    let (mut model, _) = model(floor(side));
+    look_from(&mut model, [0.0, 20.0, 0.0]);
+    let mut cache = TerrainCache::new();
+    cache.read(&model).unwrap();
+    assert_eq!(cache.level([7, 0, 7]), Some(2));
+    let meshed = cache.meshed();
+    // To the far corner: the chunks there come to full detail, those left behind go
+    // to less, a few each read, and each chunk is drawn all the while.
+    let camera = model
+        .get(model.service("Workspace").unwrap(), "CurrentCamera")
+        .unwrap();
+    let Value::Instance(Some(camera)) = camera else {
+        panic!()
+    };
+    let set = |model: &mut DataModel, at: [f32; 3]| {
+        model
+            .set(camera, "CFrame", Value::CFrame(CFrame::from_position(at)))
+            .unwrap();
+    };
+    set(&mut model, [1000.0, 20.0, 1000.0]);
+    cache.read(&model).unwrap();
+    assert!(cache.waiting() > 0);
+    while cache.waiting() > 0 {
+        let terrain = cache.read(&model).unwrap();
+        for x in 0..side {
+            for z in 0..side {
+                assert!(terrain.mesh.chunk([x, 0, z]).is_some());
+            }
+        }
+    }
+    assert_eq!(cache.level([7, 0, 7]), Some(0));
+    assert_eq!(cache.level([0, 0, 0]), Some(2));
+    let moved = cache.meshed();
+    assert!(moved > meshed);
+    // Back and forth across a boundary, by less than the margin: nothing changes.
+    // Chunk [3, 0, 4] is 384 studs off at x = 896, at the first boundary.
+    for x in [896.0, 886.0, 906.0, 890.0] {
+        set(&mut model, [x, 0.0, 512.0]);
+        while cache.read(&model).is_some() && cache.waiting() > 0 {}
+    }
+    let settled = cache.meshed();
+    for x in [893.0, 903.0, 893.0, 903.0] {
+        set(&mut model, [x, 0.0, 512.0]);
+        cache.read(&model).unwrap();
+    }
+    assert_eq!(cache.meshed(), settled);
+}
+
+#[test]
+fn a_write_meshes_again_the_chunks_with_less_detail_round_it() {
+    let (mut model, id) = model(floor(8));
+    look_from(&mut model, [0.0, 20.0, 0.0]);
+    let mut cache = TerrainCache::new();
+    cache.read(&model).unwrap();
+    let stone = Voxel::full(Material(8));
+    // In the middle of a near chunk: that chunk alone.
+    let before = cache.meshed();
+    live(&model, id)
+        .borrow_mut()
+        .grid_mut()
+        .set([16, 4, 16], stone);
+    cache.read(&model).unwrap();
+    assert_eq!(cache.meshed() - before, 1);
+    // In the middle of a far one: it and the chunks touching it with less detail, as
+    // their meshes are made from voxels that far out.
+    assert_eq!(cache.level([3, 0, 3]), Some(1));
+    let before = cache.meshed();
+    live(&model, id)
+        .borrow_mut()
+        .grid_mut()
+        .set([3 * 32 + 16, 4, 3 * 32 + 16], stone);
+    while {
+        cache.read(&model).unwrap();
+        cache.waiting() > 0
+    } {}
+    let again = cache.meshed() - before;
+    assert!(again > 9 && again <= 27, "{again}");
 }

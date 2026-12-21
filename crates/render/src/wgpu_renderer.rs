@@ -959,6 +959,11 @@ impl WgpuRenderer {
             &self.images,
             frame.time,
         );
+        self.terrain.follow_grass(
+            &self.device,
+            frame.terrain.as_ref(),
+            frame.camera.transform.position,
+        );
 
         let lit = Lit::new(&frame.lighting);
         let names = sky_names(frame.lighting.sky.as_ref());
@@ -1037,7 +1042,8 @@ impl WgpuRenderer {
             }
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
-            self.terrain.draw_ground(&mut pass, &view_projection);
+            self.terrain
+                .draw_ground(&mut pass, &view_projection, frame.camera.transform.position);
             whole &= self.draw_blocks(&mut pass, draws);
             if !water {
                 self.draw_over(&mut pass, frame, encodes);
@@ -1132,11 +1138,14 @@ fn terrain_source() -> String {
     // The water turns the picture's depth back into distance with the nearest and
     // farthest distances drawn.
     let behind = format!(
-        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};",
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_REACH: f32 = {:?};\nconst REACH_FALLS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
         shadow::BEHIND,
         SHADOW_GAP,
         math::NEAR,
-        math::FAR
+        math::FAR,
+        crate::grass::GRASS_REACH,
+        crate::grass::REACH_FALLS,
+        crate::grass::BLADE_STUDS
     );
     [
         UNIFORMITY_OFF,
@@ -1145,6 +1154,7 @@ fn terrain_source() -> String {
         &behind,
         include_str!("lit.wgsl"),
         include_str!("terrain.wgsl"),
+        include_str!("grass.wgsl"),
     ]
     .join("\n")
 }

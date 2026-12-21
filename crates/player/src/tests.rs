@@ -1466,6 +1466,19 @@ fn the_client_draws_the_terrain_from_replicated_data_alone() {
         ours.get(client_terrain, "MaterialColors"),
         Ok(Value::Other(_))
     ));
+    drop((theirs, ours));
+    // Each side's camera looks from one place, so both mesh each chunk in as much
+    // detail.
+    for runtime in [server.runtime(), &client.runtime] {
+        let mut model = runtime.model().borrow_mut();
+        let workspace = model.service("Workspace").unwrap();
+        if let Ok(Value::Instance(Some(camera))) = model.get(workspace, "CurrentCamera") {
+            let origin = Value::CFrame(CFrame::from_position([0.0; 3]));
+            model.set(camera, "CFrame", origin).unwrap();
+        }
+    }
+    let theirs = server.runtime().model().borrow();
+    let ours = client.runtime.model().borrow();
     let drawn = placewright_scene::TerrainCache::new().read(&ours).unwrap();
     let held = placewright_scene::TerrainCache::new()
         .read(&theirs)
