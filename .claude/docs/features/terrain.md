@@ -81,7 +81,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `GrassLength` | Not built | 0.1 to 1. Kept and replicated; nothing reads it |
 | `MaxExtents` | Built | Read only; -32000 to 32000 |
 | `SmoothGrid` | Built | The voxels a place stores; hidden |
-| `Materials` | Not built | The material slots a place stores; hidden |
+| `Materials` | Built | The material slots a place stores; hidden. Read and written byte for byte as Studio stores them |
 | `PhysicsGrid` | Not built | Hidden. Not read; collision comes from the voxels |
 | `IsSmooth` | Not built | Deprecated |
 | `Workspace.GlobalWind` on grass | Not built | |
@@ -93,12 +93,12 @@ Every property can be read and set from a script unless the note says otherwise,
 | The 21 solid materials and water | Built | Each solid one with our own image |
 | Density, friction and elasticity by material | Built | From the table parts use |
 | A colour for each material: `MaterialColors`, `GetMaterialColor`, `SetMaterialColor` | Built | The colours tint the images, and a script reads and sets them |
-| Material slots: `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | 64 slots: air, water, the 21 defaults, and 41 free for custom materials. The grid already keeps a slot number for each voxel |
-| Painting a slot: the `SolidMaterialIndex` channel | Not built | |
-| A freed slot drawn bright purple | Not built | |
-| `MaterialService` overrides of a base material: `SetBaseMaterialOverride`, `GetBaseMaterialOverride`, `GetMaterialVariant`, the `…Name` properties | Not built | An override gives terrain of that material the variant's images and physical properties |
-| `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Not built | Loaded and kept as instances; nothing draws from them |
-| `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Not built | |
+| Material slots: `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Built | 64 slots: air, water, the 21 defaults, and 41 free for custom materials, with Studio's errors. A custom slot collides and reads in a ray cast as the material it is made from. Setting a default's slot is not compared with Studio |
+| Painting a slot: the `SolidMaterialIndex` channel | Built | |
+| A freed slot drawn bright purple | Built | |
+| `MaterialService` overrides of a base material: `SetBaseMaterialOverride`, `GetBaseMaterialOverride`, `GetMaterialVariant`, the `…Name` properties | Partial | An override gives terrain of that material the variant's image. Its physical properties are not applied to terrain |
+| `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Partial | `ColorMap` and `StudsPerTile` are drawn, for a slot that names the variant and for an override. The normal, roughness, metalness and emissive maps and `MaterialPattern` are not |
+| `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Partial | The colour image and its studs per tile; no other map |
 | `MaterialService.Use2022Materials` | Not built | We have one set of images |
 | Grass blades on grass, moved by the wind | Not built | Studio draws them on the Grass material only |
 
@@ -112,13 +112,14 @@ Every property can be read and set from a script unless the note says otherwise,
 | `ReplaceMaterial` | Built | Keeps each voxel's amount |
 | `Clear` | Built | |
 | `ReadVoxels`, `WriteVoxels` | Built | Studio's region rules, limit of 4,194,304 voxels and error messages |
-| `ReadVoxelChannels`, `WriteVoxelChannels` | Partial | Channels `SolidMaterial`, `SolidOccupancy` and `LiquidOccupancy`. No `SolidMaterialIndex` |
+| `ReadVoxelChannels`, `WriteVoxelChannels` | Built | Channels `SolidMaterial`, `SolidMaterialIndex`, `SolidOccupancy` and `LiquidOccupancy` |
 | `Region3`, `Region3int16`, `Vector3int16`, `Region3:ExpandToGrid` | Built | |
 | `WorldToCell`, `CellCenterToWorld`, `CellCornerToWorld` | Built | |
 | `WorldToCellPreferSolid`, `WorldToCellPreferEmpty` | Partial | Compared with Studio beside one full voxel only |
 | `CountCells` | Partial | Counts voxels that hold anything; not compared with Studio |
-| `GetMaterialColor`, `SetMaterialColor` | Partial | Read and write `MaterialColors`, with Studio's errors. A terrain made new has the class data's default colours, which are a little off Studio's |
-| `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Not built | |
+| `GetMaterialColor`, `SetMaterialColor` | Built | Read and write `MaterialColors`, with Studio's errors and Studio's colours for a terrain made new |
+| `SetMaterialSlot`, `GetMaterialSlot`, `ResetMaterialSlot` | Built | |
+| `MaterialService:GetBaseMaterialOverride`, `SetBaseMaterialOverride`, `GetMaterialVariant` | Built | |
 | `CopyRegion`, `PasteRegion`, `TerrainRegion.SizeInCells` | Not built | |
 | `RaycastParams.IgnoreWater` | Built | |
 | `GetCell`, `SetCell`, `SetCells`, `GetWaterCell`, `SetWaterCell`, `AutowedgeCell`, `AutowedgeCells`, `ConvertToSmooth` | Not built | Deprecated, from the terrain before voxels with occupancy |

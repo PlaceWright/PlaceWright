@@ -524,7 +524,7 @@ impl<W: PhysicsWorld> Physics<W> {
             };
             terrain.waiting_set.remove(&chunk);
             let surfaces = if terrain::may_have_ground(grid, chunk) {
-                terrain::surfaces(&self.mesher.mesh(grid, chunk).solid)
+                terrain::surfaces(&self.mesher.mesh(grid, chunk).solid, grid)
             } else {
                 Vec::new()
             };

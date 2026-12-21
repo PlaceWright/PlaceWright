@@ -61,7 +61,7 @@ pub(crate) fn may_have_ground(grid: &Grid, chunk: [i32; 3]) -> bool {
 }
 
 /// The surfaces of one chunk's solid ground, from its mesh: one for each material.
-pub(crate) fn surfaces(solid: &Mesh) -> Vec<MeshDesc> {
+pub(crate) fn surfaces(solid: &Mesh, grid: &Grid) -> Vec<MeshDesc> {
     let mut by_material: BTreeMap<Material, Builder> = BTreeMap::new();
     let quads = solid.indices.chunks_exact(6);
     let rest = quads.remainder();
@@ -92,7 +92,8 @@ pub(crate) fn surfaces(solid: &Mesh) -> Vec<MeshDesc> {
     }
     by_material
         .into_iter()
-        .map(|(material, builder)| builder.finish(material))
+        // A custom slot rubs and bounces as the material it is made from.
+        .map(|(material, builder)| builder.finish(grid.base(material)))
         .collect()
 }
 
