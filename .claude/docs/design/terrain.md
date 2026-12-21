@@ -40,7 +40,7 @@ The surface is a net with one corner in every cell it passes through, where a ce
 
 - Along each edge of a cell that joins a voxel with solid in it to one with none, the surface crosses at the solid voxel's occupancy: at the empty voxel's centre for a full voxel, nearer the solid one's for less.
 - A voxel of brick or wood planks always reaches half way, so its surface is its faces.
-- The cell's corner is the mean of its crossings. Its normal is the slope of the occupancies across the cell, so two chunks agree about a corner they share.
+- The cell's corner is the mean of its crossings. Its normal is the sum of the faces that meet at it, each weighing by its area, so the ground is lit smoothly. A chunk is meshed from its own voxels and two more on every side, enough for the faces at its border, so two chunks agree about a corner they share.
 - Each edge between a solid voxel and an empty one gives two triangles joining the four cells round it, cut along the shorter diagonal, of the solid voxel's material.
 
 This puts the ground where [Studio's ray casts](../terrain-place.md#what-studio-shows) find it.

@@ -72,11 +72,13 @@ impl Grid {
     }
 }
 
-/// Voxels along a side of the block a chunk is meshed from: the chunk and one voxel
-/// round it.
-const SIDE: usize = CHUNK as usize + 2;
-/// Cells along a side: one before the chunk's first voxel, to one at its last.
-const CELLS: usize = CHUNK as usize + 1;
+/// How many voxels round the chunk the block holds. Two: a corner's normal comes from
+/// the faces that meet at it, and those reach a cell further than the chunk's own.
+const PAD: usize = 2;
+/// Voxels along a side of the block a chunk is meshed from.
+const SIDE: usize = CHUNK as usize + 2 * PAD;
+/// Cells along a side of the block: a cell is named by its lowest voxel.
+const CELLS: usize = SIDE - 1;
 const NONE: u32 = u32::MAX;
 
 struct Field {
@@ -112,21 +114,22 @@ const WATER: Field = Field {
 pub fn mesh_chunk(grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
     let home = grid.chunk(chunk);
     let origin = chunk.map(|c| c * CHUNK);
-    // The block: the chunk's voxels and one more on every side.
+    // The block: the chunk's voxels and those round it.
     let mut block = vec![Voxel::EMPTY; SIDE * SIDE * SIDE];
     let at = |x: usize, y: usize, z: usize| (y * SIDE + z) * SIDE + x;
     let (mut any_solid, mut any_liquid) = (false, false);
+    let pad = PAD as i32;
+    let outside = |v: usize| !(PAD..SIDE - PAD).contains(&v);
     for y in 0..SIDE {
         for z in 0..SIDE {
             for x in 0..SIDE {
-                let edge = |v: usize| v == 0 || v == SIDE - 1;
-                if !(edge(x) || edge(y) || edge(z)) {
+                if !(outside(x) || outside(y) || outside(z)) {
                     continue;
                 }
                 let voxel = grid.voxel([
-                    origin[0] + x as i32 - 1,
-                    origin[1] + y as i32 - 1,
-                    origin[2] + z as i32 - 1,
+                    origin[0] + x as i32 - pad,
+                    origin[1] + y as i32 - pad,
+                    origin[2] + z as i32 - pad,
                 ]);
                 any_solid |= voxel.is_solid();
                 any_liquid |= voxel.is_liquid();
@@ -138,7 +141,7 @@ pub fn mesh_chunk(grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
         any_solid |= home.solid_voxels() > 0;
         any_liquid |= home.liquid_voxels() > 0;
         home.for_each(|x, y, z, voxel| {
-            block[at(x as usize + 1, y as usize + 1, z as usize + 1)] = voxel;
+            block[at(x as usize + PAD, y as usize + PAD, z as usize + PAD)] = voxel;
         });
     }
     let mut out = ChunkMesh::default();
@@ -148,155 +151,247 @@ pub fn mesh_chunk(grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
         .is_some_and(|v| v.solid == 255)
         && block.iter().all(|v| v.is_solid());
     if any_solid && !buried {
-        out.solid = build(&block, origin, &SOLID);
+        out.solid = Builder::new(&block, origin, &SOLID).build();
     }
     if any_liquid {
-        out.water = build(&block, origin, &WATER);
+        out.water = Builder::new(&block, origin, &WATER).build();
     }
     out
 }
 
-fn build(block: &[Voxel], origin: [i32; 3], field: &Field) -> Mesh {
-    let at = |p: [usize; 3]| (p[1] * SIDE + p[2]) * SIDE + p[0];
-    let mut mesh = Mesh::default();
-    let mut corners = vec![NONE; CELLS * CELLS * CELLS];
-    // The centre of a voxel of the block, in studs.
-    let centre = |p: [usize; 3]| -> [f32; 3] {
-        std::array::from_fn(|a| ((origin[a] + p[a] as i32 - 1) as f32 + 0.5) * VOXEL_STUDS)
-    };
-    // The corner of the cell whose lowest voxel is `cell` in the block, made if new.
-    let mut corner = |mesh: &mut Mesh, cell: [usize; 3]| -> u32 {
-        let slot = (cell[1] * CELLS + cell[2]) * CELLS + cell[0];
-        if corners[slot] != NONE {
-            return corners[slot];
+/// A cell's corner of the net: where it is, and the material of its fullest voxel.
+#[derive(Clone, Copy)]
+struct Corner {
+    place: [f32; 3],
+    material: Material,
+}
+
+struct Builder<'a> {
+    block: &'a [Voxel],
+    origin: [i32; 3],
+    field: &'a Field,
+    /// Each cell's corner, once worked out. None for a cell the surface misses.
+    corners: Vec<Option<Option<Corner>>>,
+    /// Each cell's corner in the mesh, once it is there.
+    indices: Vec<u32>,
+    mesh: Mesh,
+}
+
+fn slot(cell: [usize; 3]) -> usize {
+    (cell[1] * CELLS + cell[2]) * CELLS + cell[0]
+}
+
+impl<'a> Builder<'a> {
+    fn new(block: &'a [Voxel], origin: [i32; 3], field: &'a Field) -> Builder<'a> {
+        Builder {
+            block,
+            origin,
+            field,
+            corners: vec![None; CELLS * CELLS * CELLS],
+            indices: vec![NONE; CELLS * CELLS * CELLS],
+            mesh: Mesh::default(),
         }
-        let voxel = |i: usize| {
-            block[at([
+    }
+
+    fn voxel(&self, p: [usize; 3]) -> Voxel {
+        self.block[(p[1] * SIDE + p[2]) * SIDE + p[0]]
+    }
+
+    /// The centre of a voxel of the block, in studs.
+    fn centre(&self, p: [usize; 3]) -> [f32; 3] {
+        std::array::from_fn(|a| {
+            ((self.origin[a] + p[a] as i32 - PAD as i32) as f32 + 0.5) * VOXEL_STUDS
+        })
+    }
+
+    /// The corner of a cell: the mean of where the surface crosses the cell's edges.
+    fn corner(&mut self, cell: [usize; 3]) -> Option<Corner> {
+        if let Some(known) = self.corners[slot(cell)] {
+            return known;
+        }
+        let field = self.field;
+        let at = |i: usize| {
+            [
                 cell[0] + (i & 1),
                 cell[1] + ((i >> 1) & 1),
                 cell[2] + ((i >> 2) & 1),
-            ])]
+            ]
         };
-        let place = |i: usize| {
-            centre([
-                cell[0] + (i & 1),
-                cell[1] + ((i >> 1) & 1),
-                cell[2] + ((i >> 2) & 1),
-            ])
-        };
-        // Crossings from voxels whose faces are this mesh, and from the rest: a corner of
-        // water is placed by the water alone where it has any, so the shore stays level.
+        // Crossings from voxels whose faces are this mesh, and from the rest.
         let (mut sum, mut crossings) = ([0.0f32; 3], 0.0f32);
-        let (mut other_sum, mut other_crossings) = ([0.0f32; 3], 0.0f32);
-        let mut gradient = [0.0f32; 3];
         let mut fullest = (0.0f32, Material::AIR);
         for i in 0..8 {
-            let v = voxel(i);
+            let v = self.voxel(at(i));
             let inside = (field.inside)(v);
             let reach = if inside { (field.reach)(v) } else { 0.0 };
             if inside && (reach > fullest.0 || fullest.1 == Material::AIR) {
                 fullest = (reach, (field.material)(v));
             }
-            for (axis, slope) in gradient.iter_mut().enumerate() {
+            for axis in 0..3 {
                 let bit = 1 << axis;
-                *slope += if i & bit != 0 { reach } else { -reach };
                 // Each edge once, from its lower end.
                 if i & bit != 0 {
                     continue;
                 }
-                let other = voxel(i | bit);
-                let other_inside = (field.inside)(other);
-                if inside == other_inside {
+                let other = self.voxel(at(i | bit));
+                if inside == (field.inside)(other) {
                     continue;
                 }
-                let (from, to, t, owner) = if inside {
-                    (place(i), place(i | bit), reach, v)
+                let (from, to, t) = if inside {
+                    (self.centre(at(i)), self.centre(at(i | bit)), reach)
                 } else {
-                    (place(i | bit), place(i), (field.reach)(other), other)
-                };
-                let (sum, crossings) = if (field.faces)(owner) {
-                    (&mut sum, &mut crossings)
-                } else {
-                    (&mut other_sum, &mut other_crossings)
+                    (
+                        self.centre(at(i | bit)),
+                        self.centre(at(i)),
+                        (field.reach)(other),
+                    )
                 };
                 for a in 0..3 {
                     sum[a] += from[a] + (to[a] - from[a]) * t;
                 }
-                *crossings += 1.0;
+                crossings += 1.0;
             }
         }
-        if crossings == 0.0 {
-            (sum, crossings) = (other_sum, other_crossings);
+        let corner = (crossings > 0.0).then(|| Corner {
+            place: sum.map(|s| s / crossings),
+            material: fullest.1,
+        });
+        self.corners[slot(cell)] = Some(corner);
+        corner
+    }
+
+    /// The four cells round the edge from voxel `p` to the next along `axis`, in the
+    /// order that runs anticlockwise seen from outside, and the voxel whose face it
+    /// is. None if the edge is not on the surface, or too near the block's side to
+    /// have all four cells.
+    fn face(&self, p: [usize; 3], axis: usize) -> Option<([[usize; 3]; 4], Voxel)> {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        if p[u] == 0 || p[v] == 0 || p[u] >= CELLS || p[v] >= CELLS || p[axis] + 1 >= SIDE {
+            return None;
         }
-        let length = gradient.iter().map(|g| g * g).sum::<f32>().sqrt();
-        let normal = if length > 1e-6 {
-            gradient.map(|g| -g / length)
+        let here = self.voxel(p);
+        let mut next = p;
+        next[axis] += 1;
+        let there = self.voxel(next);
+        let here_inside = (self.field.inside)(here);
+        if here_inside == (self.field.inside)(there) {
+            return None;
+        }
+        let owner = if here_inside { here } else { there };
+        if !(self.field.faces)(owner) {
+            return None;
+        }
+        let cell = |du: usize, dv: usize| {
+            let mut c = p;
+            c[u] = c[u] - 1 + du;
+            c[v] = c[v] - 1 + dv;
+            c
+        };
+        let quad = [cell(0, 0), cell(1, 0), cell(1, 1), cell(0, 1)];
+        let quad = if here_inside {
+            quad
+        } else {
+            [quad[3], quad[2], quad[1], quad[0]]
+        };
+        Some((quad, owner))
+    }
+
+    /// A cell's normal: the sum of the faces that meet at its corner, each weighing by
+    /// its area, so the ground is lit smoothly and two chunks agree about a corner
+    /// they share.
+    fn normal(&mut self, cell: [usize; 3]) -> [f32; 3] {
+        let mut sum = [0.0f32; 3];
+        // The cell's twelve edges: from each of its voxels to the next along each axis.
+        for i in 0..8 {
+            let p = [
+                cell[0] + (i & 1),
+                cell[1] + ((i >> 1) & 1),
+                cell[2] + ((i >> 2) & 1),
+            ];
+            for axis in 0..3 {
+                if i & (1 << axis) != 0 {
+                    continue;
+                }
+                let Some((quad, _)) = self.face(p, axis) else {
+                    continue;
+                };
+                let mut places = [[0.0f32; 3]; 4];
+                let mut whole = true;
+                for (place, cell) in places.iter_mut().zip(quad) {
+                    match self.corner(cell) {
+                        Some(corner) => *place = corner.place,
+                        None => whole = false,
+                    }
+                }
+                if !whole {
+                    continue;
+                }
+                let d1: [f32; 3] = std::array::from_fn(|a| places[2][a] - places[0][a]);
+                let d2: [f32; 3] = std::array::from_fn(|a| places[3][a] - places[1][a]);
+                sum[0] += d1[1] * d2[2] - d1[2] * d2[1];
+                sum[1] += d1[2] * d2[0] - d1[0] * d2[2];
+                sum[2] += d1[0] * d2[1] - d1[1] * d2[0];
+            }
+        }
+        let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
+        if length > 1e-6 {
+            sum.map(|s| s / length)
         } else {
             [0.0, 1.0, 0.0]
-        };
-        let index = mesh.positions.len() as u32;
-        mesh.positions.push(sum.map(|s| s / crossings.max(1.0)));
-        mesh.normals.push(normal);
-        mesh.materials.push(fullest.1);
-        corners[slot] = index;
+        }
+    }
+
+    /// The cell's corner in the mesh, added if it is new.
+    fn index(&mut self, cell: [usize; 3]) -> u32 {
+        if self.indices[slot(cell)] != NONE {
+            return self.indices[slot(cell)];
+        }
+        let corner = self.corner(cell).unwrap_or(Corner {
+            place: self.centre(cell),
+            material: Material::AIR,
+        });
+        let normal = self.normal(cell);
+        let index = self.mesh.positions.len() as u32;
+        self.mesh.positions.push(corner.place);
+        self.mesh.normals.push(normal);
+        self.mesh.materials.push(corner.material);
+        self.indices[slot(cell)] = index;
         index
-    };
-    let chunk = CHUNK as usize;
-    for y in 1..=chunk {
-        for z in 1..=chunk {
-            for x in 1..=chunk {
-                let here = block[at([x, y, z])];
-                let here_inside = (field.inside)(here);
-                for axis in 0..3 {
-                    let mut next = [x, y, z];
-                    next[axis] += 1;
-                    let there = block[at(next)];
-                    let there_inside = (field.inside)(there);
-                    if here_inside == there_inside {
-                        continue;
+    }
+
+    fn build(mut self) -> Mesh {
+        let chunk = CHUNK as usize;
+        for y in PAD..PAD + chunk {
+            for z in PAD..PAD + chunk {
+                for x in PAD..PAD + chunk {
+                    for axis in 0..3 {
+                        let Some((cells, owner)) = self.face([x, y, z], axis) else {
+                            continue;
+                        };
+                        let quad = cells.map(|cell| self.index(cell));
+                        // Cut along the shorter diagonal.
+                        let distance = |a: u32, b: u32| {
+                            let (p, q) = (
+                                self.mesh.positions[a as usize],
+                                self.mesh.positions[b as usize],
+                            );
+                            (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f32>()
+                        };
+                        let triangles = if distance(quad[0], quad[2]) <= distance(quad[1], quad[3])
+                        {
+                            [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
+                        } else {
+                            [quad[0], quad[1], quad[3], quad[1], quad[2], quad[3]]
+                        };
+                        self.mesh.indices.extend_from_slice(&triangles);
+                        let material = (self.field.material)(owner);
+                        self.mesh
+                            .triangle_materials
+                            .extend_from_slice(&[material, material]);
                     }
-                    let owner = if here_inside { here } else { there };
-                    if !(field.faces)(owner) {
-                        continue;
-                    }
-                    // The four cells round this edge. Cell `c` has its lowest voxel
-                    // at `c` in the block, so the cells round the edge from [x, y, z]
-                    // start one lower along the two other axes.
-                    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                    let cell = |du: usize, dv: usize| {
-                        let mut c = [x, y, z];
-                        c[u] = c[u] - 1 + du;
-                        c[v] = c[v] - 1 + dv;
-                        c
-                    };
-                    let quad = [
-                        corner(&mut mesh, cell(0, 0)),
-                        corner(&mut mesh, cell(1, 0)),
-                        corner(&mut mesh, cell(1, 1)),
-                        corner(&mut mesh, cell(0, 1)),
-                    ];
-                    let quad = if here_inside {
-                        quad
-                    } else {
-                        [quad[3], quad[2], quad[1], quad[0]]
-                    };
-                    // Cut along the shorter diagonal.
-                    let distance = |a: u32, b: u32| {
-                        let (p, q) = (mesh.positions[a as usize], mesh.positions[b as usize]);
-                        (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f32>()
-                    };
-                    let triangles = if distance(quad[0], quad[2]) <= distance(quad[1], quad[3]) {
-                        [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
-                    } else {
-                        [quad[0], quad[1], quad[3], quad[1], quad[2], quad[3]]
-                    };
-                    mesh.indices.extend_from_slice(&triangles);
-                    let material = (field.material)(owner);
-                    mesh.triangle_materials
-                        .extend_from_slice(&[material, material]);
                 }
             }
         }
+        self.mesh
     }
-    mesh
 }

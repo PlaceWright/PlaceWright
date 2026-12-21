@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "A seamless tileable ground texture of smooth light grey poured concrete with fine speckles and faint stains, seen from directly above. Realistic game terrain texture in natural muted colours, soft and low contrast, with gentle patches of lighter and darker tone a hand-width across and no bright highlights. Flat even overcast lighting with no cast shadows, orthographic top-down view, uniform scale, fills the frame edge to edge. No objects, no border, no text.",
+	"name": "concrete",
+	"seed": 11,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}
