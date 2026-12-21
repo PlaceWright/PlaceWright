@@ -40,9 +40,11 @@ const DEFAULT_GRAVITY: f32 = 196.2;
 
 struct Entry {
     body: RigidBodyHandle,
-    collider: ColliderHandle,
-    /// The colliders after the first of a body made of several, such as terrain.
-    more: Vec<ColliderHandle>,
+    /// The collider of a body of one shape; none for one made of pieces.
+    collider: Option<ColliderHandle>,
+    /// The colliders of a body made of surfaces of triangles, such as terrain, by
+    /// piece.
+    pieces: BTreeMap<[i32; 3], Vec<ColliderHandle>>,
 }
 
 /// A [`PhysicsWorld`] simulated by Rapier.
@@ -90,8 +92,8 @@ impl RapierWorld {
             id,
             Entry {
                 body,
-                collider,
-                more: Vec::new(),
+                collider: Some(collider),
+                pieces: BTreeMap::new(),
             },
         );
     }
@@ -691,38 +693,83 @@ impl PhysicsWorld for RapierWorld {
 
     fn set_meshes(&mut self, id: BodyId, meshes: Vec<MeshDesc>) {
         self.remove(id);
-        let mut colliders = meshes.into_iter().filter_map(|mesh| {
-            let count = mesh.positions.len();
-            if mesh.triangles.is_empty()
-                || !mesh.positions.iter().all(|p| finite(*p))
-                || mesh
-                    .triangles
-                    .iter()
-                    .flatten()
-                    .any(|&corner| corner as usize >= count)
-            {
-                return None;
+        self.set_piece(id, [0; 3], meshes);
+    }
+
+    fn set_piece(&mut self, id: BodyId, piece: [i32; 3], meshes: Vec<MeshDesc>) {
+        let colliders: Vec<Collider> = meshes
+            .into_iter()
+            .filter_map(|mesh| {
+                let count = mesh.positions.len();
+                if mesh.triangles.is_empty()
+                    || !mesh.positions.iter().all(|p| finite(*p))
+                    || mesh
+                        .triangles
+                        .iter()
+                        .flatten()
+                        .any(|&corner| corner as usize >= count)
+                {
+                    return None;
+                }
+                let positions = mesh.positions.into_iter().map(vector).collect();
+                let shape = ColliderBuilder::trimesh(positions, mesh.triangles).ok()?;
+                Some(with_surface(shape, &mesh.surface).build())
+            })
+            .collect();
+        // A body of one shape is replaced.
+        if self
+            .bodies
+            .get(&id)
+            .is_some_and(|entry| entry.collider.is_some())
+        {
+            self.remove(id);
+        }
+        // Removing the old colliders first wakes whatever rested on them.
+        if let Some(old) = self
+            .bodies
+            .get_mut(&id)
+            .and_then(|entry| entry.pieces.remove(&piece))
+        {
+            for collider in old {
+                self.by_collider.remove(&collider.into_raw_parts());
+                self.world.remove_collider(collider);
             }
-            let positions = mesh.positions.into_iter().map(vector).collect();
-            let shape = ColliderBuilder::trimesh(positions, mesh.triangles).ok()?;
-            Some(with_surface(shape, &mesh.surface).build())
-        });
-        let Some(first) = colliders.next() else {
+        }
+        if colliders.is_empty() {
+            if self
+                .bodies
+                .get(&id)
+                .is_some_and(|entry| entry.pieces.is_empty())
+            {
+                self.remove(id);
+            }
             return;
+        }
+        let body = match self.bodies.get(&id) {
+            Some(entry) => entry.body,
+            None => {
+                let body = self.world.insert_body(RigidBodyBuilder::fixed());
+                self.bodies.insert(
+                    id,
+                    Entry {
+                        body,
+                        collider: None,
+                        pieces: BTreeMap::new(),
+                    },
+                );
+                body
+            }
         };
-        self.insert(id, RigidBodyBuilder::fixed(), first);
-        let Some(handle) = self.bodies.get(&id).map(|entry| entry.body) else {
-            return;
-        };
-        let more: Vec<ColliderHandle> = colliders
+        let handles: Vec<ColliderHandle> = colliders
+            .into_iter()
             .map(|collider| {
-                let collider = self.world.insert_collider(collider, Some(handle));
+                let collider = self.world.insert_collider(collider, Some(body));
                 self.by_collider.insert(collider.into_raw_parts(), id);
                 collider
             })
             .collect();
         if let Some(entry) = self.bodies.get_mut(&id) {
-            entry.more = more;
+            entry.pieces.insert(piece, handles);
         }
     }
 
@@ -730,13 +777,12 @@ impl PhysicsWorld for RapierWorld {
         let Some(entry) = self.bodies.remove(&id) else {
             return false;
         };
-        for collider in entry.more {
+        // Removing the colliders first wakes whatever rested on them.
+        let pieces = entry.pieces.into_values().flatten();
+        for collider in entry.collider.into_iter().chain(pieces) {
             self.by_collider.remove(&collider.into_raw_parts());
             self.world.remove_collider(collider);
         }
-        self.by_collider.remove(&entry.collider.into_raw_parts());
-        // Removing the collider first wakes whatever rested on it.
-        self.world.remove_collider(entry.collider);
         self.world.remove_body(entry.body);
         true
     }
@@ -933,7 +979,7 @@ impl PhysicsWorld for RapierWorld {
 
     fn ground(&self, id: BodyId, max_distance: f32) -> Option<GroundHit> {
         let entry = self.bodies.get(&id)?;
-        let collider = self.world.colliders.get(entry.collider)?;
+        let collider = self.world.colliders.get(entry.collider?)?;
         // A body at rest sinks a hair into what it rests on, and a sweep that starts
         // inside a shape is unreliable. Start a little higher and take that off again.
         let mut start = *collider.position();
@@ -982,7 +1028,7 @@ impl PhysicsWorld for RapierWorld {
         }
         let direction = vector(direction).try_normalize()?;
         let entry = self.bodies.get(&id)?;
-        let collider = self.world.colliders.get(entry.collider)?;
+        let collider = self.world.colliders.get(entry.collider?)?;
         let options = ShapeCastOptions {
             max_time_of_impact: max_distance.max(0.0),
             target_distance: 0.0,

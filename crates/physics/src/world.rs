@@ -180,6 +180,14 @@ pub trait PhysicsWorld {
     /// with none left there is no body. Bodies resting on what it replaces are woken.
     fn set_meshes(&mut self, id: BodyId, meshes: Vec<MeshDesc>);
 
+    /// Gives a fixed body made of pieces, such as the chunks of a terrain, the
+    /// surfaces of one piece, in place of those the piece had; the other pieces are
+    /// left as they are. The surfaces are as for [`set_meshes`](Self::set_meshes),
+    /// whose body is one piece. A body of that id that is not made of pieces is
+    /// replaced, and one with no surface left in any piece is removed. Bodies resting
+    /// on what is replaced are woken.
+    fn set_piece(&mut self, id: BodyId, piece: [i32; 3], meshes: Vec<MeshDesc>);
+
     /// Removes a body. False if there was none of that id.
     fn remove(&mut self, id: BodyId) -> bool;
 

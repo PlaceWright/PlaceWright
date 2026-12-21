@@ -1,17 +1,18 @@
 //! The terrain of `fixtures/places/04-terrain` as a body: rays straight down find the
-//! ground where Studio's did, a loose block rests on it, and its body is built again
-//! only when its grid changes.
+//! ground where Studio's did, a loose block rests on it, and a write to its voxels
+//! builds again only the chunks whose mesh changed.
 #![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 #![allow(clippy::disallowed_types)] // It times the build with the wall clock.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_physics::{BodyId, Physics, PhysicsWorld};
-use placewright_terrain::Material;
+use placewright_physics::{BodyId, Physics, PhysicsWorld, TERRAIN_CHUNKS_PER_SYNC};
+use placewright_terrain::{Live, Material, Voxel};
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -121,6 +122,27 @@ fn a_loose_block_dropped_on_the_flat_rests_on_it() {
     assert!(physics.world().is_asleep(BodyId::Instance(block)));
 }
 
+/// The terrain's live voxels.
+fn live(model: &DataModel, terrain: InstanceId) -> Rc<RefCell<Live>> {
+    model.attached::<RefCell<Live>>(terrain).unwrap()
+}
+
+/// How many chunks of the grid have ever had a mesh.
+fn meshed(model: &DataModel, terrain: InstanceId) -> u64 {
+    live(model, terrain)
+        .borrow()
+        .grid()
+        .meshes_changed_since(0)
+        .count() as u64
+}
+
+/// The height of the first thing straight down from high over a point, if any.
+fn ground(physics: &Physics, x: f32, z: f32) -> Option<f32> {
+    physics
+        .cast_ray([x, 400.0, z], [0.0, -800.0, 0.0], &|_| false)
+        .map(|hit| hit.point[1])
+}
+
 #[test]
 fn the_body_is_built_again_only_when_the_grid_changes() {
     let (mut model, terrain) = place();
@@ -128,19 +150,22 @@ fn the_body_is_built_again_only_when_the_grid_changes() {
     for _ in 0..3 {
         physics.step(&mut model, DT);
     }
-    assert_eq!(physics.terrain_builds(), 1);
+    let all = meshed(&model, terrain);
+    assert!(all > 0);
+    assert_eq!(physics.terrain_chunk_builds(), all);
+    assert_eq!(physics.terrain_chunks_waiting(), 0);
     let Ok(Value::Bytes(grid)) = model.get(terrain, "SmoothGrid") else {
         panic!("no grid");
     };
 
-    // The same bytes again, in a new place: nothing to do.
+    // The same bytes again, in a new place: no chunk differs, nothing to do.
     model
         .set(terrain, "SmoothGrid", Value::Bytes(Rc::from(&grid[..])))
         .unwrap();
     physics.step(&mut model, DT);
-    assert_eq!(physics.terrain_builds(), 1);
+    assert_eq!(physics.terrain_chunk_builds(), all);
 
-    // Bytes that are no grid: no body, and no panic.
+    // Bytes that are no grid: no body at once, and no panic.
     model
         .set(
             terrain,
@@ -149,7 +174,7 @@ fn the_body_is_built_again_only_when_the_grid_changes() {
         )
         .unwrap();
     physics.step(&mut model, DT);
-    assert_eq!(physics.terrain_builds(), 2);
+    assert_eq!(physics.terrain_chunk_builds(), all);
     assert!(!physics.tracks(terrain));
     assert!(physics.terrain_materials().is_none());
     physics.step(&mut model, DT);
@@ -157,13 +182,14 @@ fn the_body_is_built_again_only_when_the_grid_changes() {
         .cast_ray([300.0, 200.0, 300.0], [0.0, -400.0, 0.0], &|_| false)
         .is_none());
 
-    // The grid back: the body is back.
+    // The grid back: a body built new is built whole, in one sync.
     model
         .set(terrain, "SmoothGrid", Value::Bytes(grid))
         .unwrap();
     physics.step(&mut model, DT);
     physics.step(&mut model, DT);
-    assert_eq!(physics.terrain_builds(), 3);
+    assert_eq!(physics.terrain_chunk_builds(), 2 * all);
+    assert_eq!(physics.terrain_chunks_waiting(), 0);
     let hit = physics
         .cast_ray([300.0, 200.0, 300.0], [0.0, -400.0, 0.0], &|_| false)
         .unwrap();
@@ -174,4 +200,148 @@ fn the_body_is_built_again_only_when_the_grid_changes() {
     model.destroy(terrain).unwrap();
     physics.step(&mut model, DT);
     assert!(!physics.tracks(terrain));
+}
+
+#[test]
+fn a_write_to_the_voxels_builds_again_only_the_chunks_it_changed() {
+    let (mut model, terrain) = place();
+    let mut physics = physics_of(&mut model);
+    let before = physics.terrain_chunk_builds();
+    assert!((ground(&physics, 302.0, 302.0).unwrap() - 10.0).abs() < 0.01);
+
+    // A pillar of rock on the flat, in the middle of one chunk: voxels 74 to 76
+    // along X and Z, 3 to 10 up. Full voxels reach the centre of the empty one
+    // above, so its top is at 46 studs.
+    let rock = Material::from_name("Rock").unwrap();
+    let live = live(&model, terrain);
+    let changed = {
+        let mut live = live.borrow_mut();
+        let revision = live.grid().revision();
+        live.grid_mut()
+            .fill([74, 3, 74], [76, 10, 76], Voxel::full(rock));
+        live.grid().meshes_changed_since(revision).count() as u64
+    };
+    assert_eq!(changed, 1);
+    // What is where changes at once; the body after the next sync.
+    let materials = physics.terrain_materials().unwrap();
+    assert_eq!(
+        materials.material(BodyId::Instance(terrain), [302.0, 46.0, 302.0]),
+        Some(rock.enum_value())
+    );
+    physics.step(&mut model, DT);
+    physics.step(&mut model, DT);
+    assert_eq!(physics.terrain_chunk_builds(), before + changed);
+    let hit = physics
+        .cast_ray([302.0, 200.0, 302.0], [0.0, -400.0, 0.0], &|_| false)
+        .unwrap();
+    assert_eq!(hit.part, terrain);
+    assert!((hit.point[1] - 46.0).abs() < 0.01, "{:?}", hit.point);
+    assert_eq!(hit.material, Some(rock.enum_value()));
+    // The rest of the ground is where it was.
+    assert!((ground(&physics, 340.0, 340.0).unwrap() - 10.0).abs() < 0.01);
+
+    // Gone again: the ground is back under it.
+    live.borrow_mut()
+        .grid_mut()
+        .fill([74, 3, 74], [76, 10, 76], Voxel::EMPTY);
+    physics.step(&mut model, DT);
+    physics.step(&mut model, DT);
+    assert_eq!(physics.terrain_chunk_builds(), before + 2 * changed);
+    assert!((ground(&physics, 302.0, 302.0).unwrap() - 10.0).abs() < 0.01);
+
+    // A sync with nothing written builds nothing.
+    physics.step(&mut model, DT);
+    assert_eq!(physics.terrain_chunk_builds(), before + 2 * changed);
+}
+
+#[test]
+fn many_chunks_written_at_once_are_built_over_several_syncs() {
+    let (mut model, terrain) = place();
+    let mut physics = physics_of(&mut model);
+    let before = physics.terrain_chunk_builds();
+    let live = live(&model, terrain);
+    // A slab of rock high over the place, 12 by 12 chunks.
+    let changed = {
+        let mut live = live.borrow_mut();
+        let revision = live.grid().revision();
+        let rock = Material::from_name("Rock").unwrap();
+        live.grid_mut()
+            .fill([-192, 40, -192], [191, 41, 191], Voxel::full(rock));
+        live.grid().meshes_changed_since(revision).count()
+    };
+    assert!(changed > 3 * TERRAIN_CHUNKS_PER_SYNC, "{changed}");
+    physics.sync(&model);
+    assert_eq!(
+        physics.terrain_chunk_builds(),
+        before + TERRAIN_CHUNKS_PER_SYNC as u64
+    );
+    assert_eq!(
+        physics.terrain_chunks_waiting(),
+        changed - TERRAIN_CHUNKS_PER_SYNC
+    );
+    let mut syncs = 1;
+    while physics.terrain_chunks_waiting() > 0 {
+        physics.sync(&model);
+        syncs += 1;
+    }
+    assert_eq!(syncs, changed.div_ceil(TERRAIN_CHUNKS_PER_SYNC));
+    assert_eq!(physics.terrain_chunk_builds(), before + changed as u64);
+    physics.step(&mut model, DT);
+    // The slab is solid everywhere over the place: its top is at the centre of voxel 42.
+    for (x, z) in [(-700.0, -700.0), (0.0, 0.0), (300.0, 300.0), (700.0, 700.0)] {
+        let top = ground(&physics, x, z).unwrap();
+        assert!((top - 170.0).abs() < 0.01, "at {x}, {z}: {top}");
+    }
+}
+
+#[test]
+fn emptying_the_voxels_takes_the_body_away() {
+    let (mut model, terrain) = place();
+    let mut physics = physics_of(&mut model);
+    assert!(physics.tracks(terrain));
+    live(&model, terrain).borrow_mut().grid_mut().clear();
+    physics.step(&mut model, DT);
+    physics.step(&mut model, DT);
+    assert!(!physics.tracks(terrain));
+    assert!(physics.terrain_materials().is_none());
+    assert_eq!(ground(&physics, 300.0, 300.0), None);
+}
+
+#[test]
+fn digging_through_the_ground_lets_a_ray_pass() {
+    let (mut model, terrain) = place();
+    let mut physics = physics_of(&mut model);
+    // Every voxel of a column, as deep and high as the grid goes.
+    live(&model, terrain)
+        .borrow_mut()
+        .grid_mut()
+        .fill([72, -256, 72], [79, 255, 79], Voxel::EMPTY);
+    physics.step(&mut model, DT);
+    physics.step(&mut model, DT);
+    assert!(physics.tracks(terrain));
+    assert_eq!(ground(&physics, 302.0, 302.0), None);
+    assert!((ground(&physics, 340.0, 340.0).unwrap() - 10.0).abs() < 0.01);
+}
+
+#[test]
+#[ignore = "a timing, for a release build: cargo test --release -p placewright-physics --test terrain -- --ignored --nocapture"]
+fn time_a_small_write() {
+    let (mut model, terrain) = place();
+    let mut physics = physics_of(&mut model);
+    let live = live(&model, terrain);
+    let rock = Material::from_name("Rock").unwrap();
+    let rounds = 50;
+    let started = Instant::now();
+    for round in 0..rounds {
+        let voxel = if round % 2 == 0 {
+            Voxel::full(rock)
+        } else {
+            Voxel::EMPTY
+        };
+        live.borrow_mut()
+            .grid_mut()
+            .fill([74, 3, 74], [76, 10, 76], voxel);
+        physics.sync(&model);
+    }
+    eprintln!("one chunk built again in {:?}", started.elapsed() / rounds);
 }

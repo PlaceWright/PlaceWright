@@ -2,11 +2,12 @@
 //! triangles, one for each chunk and material, with flat ground merged into few
 //! triangles.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_core::InstanceId;
-use placewright_terrain::{mesh_chunk, Grid, Material, Mesh, VOXEL_STUDS};
+use placewright_terrain::{Grid, Live, Material, Mesh, VOXEL_STUDS};
 
 use crate::material;
 use crate::world::{BodyId, MeshDesc};
@@ -15,16 +16,17 @@ use crate::world::{BodyId, MeshDesc};
 const SAME: f32 = 1e-3;
 
 /// What a host asks of the terrain the physics world holds: which material is where.
-/// Cheap to clone, and holds no borrow of the world.
+/// Cheap to clone, and holds no borrow of the world. It reads the terrain's live
+/// voxels, so it sees a write at once, before the body does.
 #[derive(Clone, Debug)]
 pub struct TerrainMaterials {
     id: InstanceId,
-    grid: Rc<Grid>,
+    live: Rc<RefCell<Live>>,
 }
 
 impl TerrainMaterials {
-    pub(crate) fn new(id: InstanceId, grid: Rc<Grid>) -> Self {
-        TerrainMaterials { id, grid }
+    pub(crate) fn new(id: InstanceId, live: Rc<RefCell<Live>>) -> Self {
+        TerrainMaterials { id, live }
     }
 
     /// The `Terrain` instance.
@@ -34,57 +36,64 @@ impl TerrainMaterials {
 
     /// The number of the `Enum.Material` item of the terrain at a point on its
     /// surface, if `body` is the terrain's: the material of the nearest solid voxel.
+    /// Nothing while the voxels are being written.
     pub fn material(&self, body: BodyId, point: [f32; 3]) -> Option<u32> {
         if body != BodyId::Instance(self.id) || !point.iter().all(|n| n.is_finite()) {
             return None;
         }
-        let found = self.grid.material_near(point);
+        let found = self.live.try_borrow().ok()?.grid().material_near(point);
         (found != Material::AIR).then(|| found.enum_value())
     }
 }
 
-/// The surfaces of a grid's solid ground: one for each chunk and material. Water is
-/// no part of them.
-pub(crate) fn meshes(grid: &Grid) -> Vec<MeshDesc> {
-    let mut out = Vec::new();
-    for chunk in grid.meshed_chunks() {
-        let solid = mesh_chunk(grid, chunk).solid;
-        if solid.is_empty() {
-            continue;
-        }
-        let mut by_material: BTreeMap<Material, Builder> = BTreeMap::new();
-        let quads = solid.indices.chunks_exact(6);
-        let rest = quads.remainder();
-        for (index, quad) in quads.enumerate() {
-            let materials = &solid.triangle_materials[index * 2..index * 2 + 2];
-            if materials[0] == materials[1] {
-                by_material
-                    .entry(materials[0])
-                    .or_default()
-                    .quad(&solid, quad);
-            } else {
-                for (triangle, material) in quad.chunks_exact(3).zip(materials) {
-                    by_material
-                        .entry(*material)
-                        .or_default()
-                        .triangle(&solid, triangle);
-                }
-            }
-        }
-        let first_rest = solid.indices.len() / 6 * 2;
-        for (offset, triangle) in rest.chunks_exact(3).enumerate() {
-            if let Some(material) = solid.triangle_materials.get(first_rest + offset) {
+/// Whether a chunk's mesh can hold any solid ground. Its faces lie between each of
+/// its voxels and the next along X, Y and Z, so it holds none unless the chunk or the
+/// one after it along an axis holds solid. A chunk whose mesh changed is often one
+/// beside the ground that holds none, and this is far cheaper than meshing it.
+pub(crate) fn may_have_ground(grid: &Grid, chunk: [i32; 3]) -> bool {
+    let solid = |at: [i32; 3]| grid.chunk(at).is_some_and(|c| c.solid_voxels() > 0);
+    solid(chunk)
+        || (0..3).any(|axis| {
+            let mut next = chunk;
+            next[axis] += 1;
+            solid(next)
+        })
+}
+
+/// The surfaces of one chunk's solid ground, from its mesh: one for each material.
+pub(crate) fn surfaces(solid: &Mesh) -> Vec<MeshDesc> {
+    let mut by_material: BTreeMap<Material, Builder> = BTreeMap::new();
+    let quads = solid.indices.chunks_exact(6);
+    let rest = quads.remainder();
+    for (index, quad) in quads.enumerate() {
+        let materials = &solid.triangle_materials[index * 2..index * 2 + 2];
+        if materials[0] == materials[1] {
+            by_material
+                .entry(materials[0])
+                .or_default()
+                .quad(solid, quad);
+        } else {
+            for (triangle, material) in quad.chunks_exact(3).zip(materials) {
                 by_material
                     .entry(*material)
                     .or_default()
-                    .triangle(&solid, triangle);
+                    .triangle(solid, triangle);
             }
         }
-        for (material, builder) in by_material {
-            out.push(builder.finish(material));
+    }
+    let first_rest = solid.indices.len() / 6 * 2;
+    for (offset, triangle) in rest.chunks_exact(3).enumerate() {
+        if let Some(material) = solid.triangle_materials.get(first_rest + offset) {
+            by_material
+                .entry(*material)
+                .or_default()
+                .triangle(solid, triangle);
         }
     }
-    out
+    by_material
+        .into_iter()
+        .map(|(material, builder)| builder.finish(material))
+        .collect()
 }
 
 /// A plane of flat ground across an axis: the axis, whether the ground faces along

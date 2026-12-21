@@ -1,11 +1,12 @@
 //! Mirrors the parts under `Workspace` into a physics world and steps it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_terrain::Grid;
+use placewright_terrain::{Live, Mesher};
 
 use crate::material;
 use crate::rapier::RapierWorld;
@@ -59,14 +60,22 @@ struct Tracked {
     angular: Option<[f32; 3]>,
 }
 
+/// The most chunks of the terrain's body one [`Physics::sync`] builds again, once the
+/// body is there: the rest wait for the next. A body built new is built whole.
+pub const TERRAIN_CHUNKS_PER_SYNC: usize = 32;
+
 /// What was last mirrored of the terrain.
 #[derive(Debug)]
 struct TerrainBody {
     id: InstanceId,
-    /// The grid's bytes as last read: the body is built again only when they change.
-    bytes: Rc<[u8]>,
-    /// The grid, if the bytes read as one.
-    grid: Option<Rc<Grid>>,
+    /// The terrain's voxels, shared with whatever else reads or writes them.
+    live: Rc<RefCell<Live>>,
+    /// The grid's revision when its changes were last read.
+    revision: u64,
+    /// The chunks whose mesh changed and whose colliders are yet to be built again,
+    /// the oldest change first, and the same as a set.
+    waiting: VecDeque<[i32; 3]>,
+    waiting_set: BTreeSet<[i32; 3]>,
 }
 
 /// A physics world kept in step with one `DataModel`.
@@ -76,16 +85,19 @@ struct TerrainBody {
 /// `CustomPhysicalProperties`. An anchored part is fixed; an unanchored one is
 /// simulated, and its `CFrame` is written back after each step.
 ///
-/// The `Terrain` under `Workspace` is one fixed body: the surface of the voxel grid
-/// its `SmoothGrid` holds, one surface of triangles for each chunk and material,
-/// each made of that material. Water is no part of it.
+/// The `Terrain` under `Workspace` is one fixed body: the surface of its live voxel
+/// grid, one surface of triangles for each chunk and material, each made of that
+/// material. Water is no part of it. A change to the grid builds again only the
+/// chunks whose mesh changed, at most [`TERRAIN_CHUNKS_PER_SYNC`] a sync.
 #[derive(Debug)]
 pub struct Physics<W: PhysicsWorld = RapierWorld> {
     world: W,
     tracked: BTreeMap<InstanceId, Tracked>,
     terrain: Option<TerrainBody>,
-    /// How many times the terrain's body has been built.
-    terrain_builds: u64,
+    /// Meshes the terrain's chunks.
+    mesher: Mesher,
+    /// How many chunks of the terrain's body have been built.
+    terrain_chunk_builds: u64,
     /// Parts something else simulates.
     claimed: BTreeSet<InstanceId>,
     /// Whether unanchored parts are held where the tree puts them.
@@ -120,7 +132,8 @@ impl<W: PhysicsWorld> Physics<W> {
             world,
             tracked: BTreeMap::new(),
             terrain: None,
-            terrain_builds: 0,
+            mesher: Mesher::new(),
+            terrain_chunk_builds: 0,
             claimed: BTreeSet::new(),
             follows: false,
             pass: 0,
@@ -161,16 +174,23 @@ impl<W: PhysicsWorld> Physics<W> {
     /// Which terrain material is where, if the terrain has a body.
     pub fn terrain_materials(&self) -> Option<TerrainMaterials> {
         let terrain = self.terrain.as_ref()?;
-        Some(TerrainMaterials::new(
-            terrain.id,
-            Rc::clone(terrain.grid.as_ref()?),
-        ))
+        self.world
+            .contains(terrain.id.into())
+            .then(|| TerrainMaterials::new(terrain.id, Rc::clone(&terrain.live)))
     }
 
-    /// How many times the terrain's body has been built: once for each change of its
-    /// grid's bytes that [`sync`](Self::sync) has seen.
-    pub fn terrain_builds(&self) -> u64 {
-        self.terrain_builds
+    /// How many chunks of the terrain's body have been built, counting each time one
+    /// is built again.
+    pub fn terrain_chunk_builds(&self) -> u64 {
+        self.terrain_chunk_builds
+    }
+
+    /// How many chunks of the terrain whose mesh changed wait to be built again by a
+    /// later [`sync`](Self::sync).
+    pub fn terrain_chunks_waiting(&self) -> usize {
+        self.terrain
+            .as_ref()
+            .map_or(0, |terrain| terrain.waiting.len())
     }
 
     /// Names the parts something else simulates, such as the parts of a character.
@@ -324,31 +344,76 @@ impl<W: PhysicsWorld> Physics<W> {
         });
     }
 
-    /// Gives the terrain the body of its grid, built again only when the grid's bytes
-    /// have changed. Bytes that do not read as a grid leave it with no body.
+    /// Gives the terrain the body of its live grid, after handing the grid the bytes
+    /// of `SmoothGrid`. Only the chunks whose mesh changed are built again, the
+    /// oldest change first, at most [`TERRAIN_CHUNKS_PER_SYNC`] of them while the
+    /// body is there; a body that is not there yet is built whole. An empty grid
+    /// leaves the terrain with no body at once.
     fn sync_terrain(&mut self, model: &DataModel, terrain: Option<InstanceId>) {
-        let Some(id) = terrain else {
+        let live = terrain.and_then(|id| Some((id, model.attached::<RefCell<Live>>(id).ok()?)));
+        let Some((id, live)) = live else {
             if let Some(gone) = self.terrain.take() {
                 self.world.remove(gone.id.into());
             }
             return;
         };
-        let bytes: Rc<[u8]> = match model.get(id, TERRAIN_GRID) {
-            Ok(Value::Bytes(bytes)) => bytes,
-            _ => Rc::from(&[][..]),
-        };
         if let Some(last) = &self.terrain {
-            if last.id == id && (Rc::ptr_eq(&last.bytes, &bytes) || last.bytes == bytes) {
-                return;
+            if last.id != id || !Rc::ptr_eq(&last.live, &live) {
+                self.world.remove(last.id.into());
+                self.terrain = None;
             }
-            self.world.remove(last.id.into());
         }
-        self.terrain_builds += 1;
-        let grid = Grid::decode(&bytes).ok().map(Rc::new);
-        if let Some(grid) = &grid {
-            self.world.set_meshes(id.into(), terrain::meshes(grid));
+        let terrain = self.terrain.get_or_insert_with(|| TerrainBody {
+            id,
+            live,
+            revision: 0,
+            waiting: VecDeque::new(),
+            waiting_set: BTreeSet::new(),
+        });
+        // Bytes seen before change nothing; with no bytes, the grid is what was
+        // written to it.
+        if let Ok(Value::Bytes(bytes)) = model.get(id, TERRAIN_GRID) {
+            let Ok(mut live) = terrain.live.try_borrow_mut() else {
+                return;
+            };
+            live.sync(&bytes);
         }
-        self.terrain = Some(TerrainBody { id, bytes, grid });
+        let Ok(live) = terrain.live.try_borrow() else {
+            return;
+        };
+        let grid = live.grid();
+        let now = grid.revision();
+        for chunk in grid.meshes_changed_since(terrain.revision) {
+            if terrain.waiting_set.insert(chunk) {
+                terrain.waiting.push_back(chunk);
+            }
+        }
+        terrain.revision = now;
+        let body = BodyId::Instance(id);
+        if grid.is_empty() {
+            self.world.remove(body);
+            terrain.waiting.clear();
+            terrain.waiting_set.clear();
+            return;
+        }
+        let most = if self.world.contains(body) {
+            TERRAIN_CHUNKS_PER_SYNC
+        } else {
+            usize::MAX
+        };
+        for _ in 0..most {
+            let Some(chunk) = terrain.waiting.pop_front() else {
+                break;
+            };
+            terrain.waiting_set.remove(&chunk);
+            let surfaces = if terrain::may_have_ground(grid, chunk) {
+                terrain::surfaces(&self.mesher.mesh(grid, chunk).solid)
+            } else {
+                Vec::new()
+            };
+            self.world.set_piece(body, chunk, surfaces);
+            self.terrain_chunk_builds += 1;
+        }
     }
 
     /// One scheduler step of physics: [`sync`](Self::sync), simulate `dt` seconds in
