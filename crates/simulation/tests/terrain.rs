@@ -39,3 +39,32 @@ fn a_script_ray_down_names_the_terrain_and_its_material() {
     let printed: Vec<&str> = output.iter().map(|(_, text)| text.as_str()).collect();
     assert_eq!(printed, ["true Brick 8", "true Ice 17", "true Grass 10"]);
 }
+
+#[test]
+fn a_script_ray_down_stops_at_the_water_of_the_pond() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
+    let bytes = std::fs::read(path).unwrap();
+    let classes = Rc::new(placewright_classdata::class_db());
+    let model = placewright_place::load(&bytes, &classes).unwrap();
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let sink = {
+        let output = Rc::clone(&output);
+        move |level: OutputLevel, text: &str| output.borrow_mut().push((level, text.to_owned()))
+    };
+    let runtime = Runtime::new(Rc::new(RefCell::new(model)), sink).unwrap();
+    placewright_simulation::attach(&runtime, |_, _| true);
+    runtime.step(1.0 / 60.0);
+    // `IgnoreWater` is false unless set: Studio finds the pond's water at 4 here.
+    let outcome = runtime.run_source(
+        "test",
+        r#"
+        local hit = workspace:Raycast(Vector3.new(55.7, 100, -12.7), Vector3.new(0, -200, 0))
+        print(hit.Instance == workspace.Terrain, hit.Material.Name, math.floor(hit.Position.Y + 0.5))
+        "#,
+    );
+    let output = output.borrow();
+    assert_ne!(outcome, Outcome::Failed, "{output:?}");
+    let printed: Vec<&str> = output.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(printed, ["true Water 4"]);
+}

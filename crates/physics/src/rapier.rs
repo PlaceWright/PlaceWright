@@ -917,6 +917,48 @@ impl PhysicsWorld for RapierWorld {
         true
     }
 
+    fn set_push(&mut self, id: BodyId, force: [f32; 3], torque: [f32; 3], drag: f32) -> bool {
+        if !finite(force) || !finite(torque) || !drag.is_finite() {
+            return false;
+        }
+        let Some(body) = self
+            .bodies
+            .get(&id)
+            .and_then(|entry| self.world.bodies.get_mut(entry.body))
+        else {
+            return false;
+        };
+        if !body.is_dynamic() {
+            return false;
+        }
+        // Rapier pushes through the centre of mass: the turn a force through the
+        // position gives about it is added.
+        let force = vector(force);
+        let lever = body.translation() - body.center_of_mass();
+        let torque = vector(torque) + lever.cross(force);
+        body.reset_forces(false);
+        body.reset_torques(false);
+        body.add_force(force, false);
+        if !body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
+            body.add_torque(torque, false);
+        }
+        // Rapier takes damping out each step without overshooting, however large.
+        let drag = drag.max(0.0);
+        body.set_linear_damping(drag);
+        body.set_angular_damping(drag);
+        true
+    }
+
+    fn wake(&mut self, id: BodyId) {
+        if let Some(body) = self
+            .bodies
+            .get(&id)
+            .and_then(|entry| self.world.bodies.get_mut(entry.body))
+        {
+            body.wake_up(true);
+        }
+    }
+
     fn is_asleep(&self, id: BodyId) -> bool {
         self.bodies
             .get(&id)

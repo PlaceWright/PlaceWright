@@ -21,6 +21,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_physics::{
     BodyId, CapsuleDesc, GroundHit, Motion, Physics, PhysicsWorld, Surface, TerrainMaterials,
+    TerrainWater,
 };
 
 /// How far the capsule reaches above the root part, in studs: room for a head.
@@ -63,6 +64,28 @@ const EDGE_NORMAL: f32 = 0.95;
 /// An error in the standing height too small to act on, in studs. Without it the
 /// arithmetic of the sweep keeps a standing character moving by hairs.
 const HEIGHT_SLACK: f32 = 0.001;
+
+/// How far under the water's surface the centre of a swimming character's root part
+/// floats, in studs. A character whose root part's centre is this deep starts to
+/// swim, and one whose centre comes out of the water stops.
+pub const FLOAT_DEPTH: f32 = 1.0;
+
+/// How fast a swimming character moves, as a share of its `WalkSpeed`.
+pub const SWIM_SPEED: f32 = 1.0;
+
+/// How fast a swimming character's velocity changes, in studs per second squared.
+pub const SWIM_ACCELERATION: f32 = 60.0;
+
+/// How fast a swimming character rises or sinks to its floating depth, in studs per
+/// second for each stud it is off, and never faster than it swims.
+pub const FLOAT_GAIN: f32 = 4.0;
+
+/// How far below its floating depth a swimming character may be, in studs, and still
+/// jump out of the water. Deeper, a jump swims up.
+pub const JUMP_OUT_DEPTH: f32 = 0.5;
+
+/// The number of `Water` in `Enum.Material`: a swimming character's `FloorMaterial`.
+const WATER_MATERIAL: u32 = 2048;
 
 /// A change of speed `Running` reports, in studs per second.
 const SPEED_STEP: f32 = 0.1;
@@ -358,6 +381,7 @@ impl Characters {
             gravity,
             dt: dt as f32,
             terrain: physics.terrain_materials(),
+            water: physics.terrain_water(),
         };
         for (humanoid, character, root) in found {
             if humanoid::state(model, humanoid) == HumanoidState::Dead {
@@ -690,6 +714,8 @@ struct Tick {
     dt: f32,
     /// Which terrain material is where, if there is terrain.
     terrain: Option<TerrainMaterials>,
+    /// Where the terrain's water is, if it has any.
+    water: Option<TerrainWater>,
 }
 
 /// The `Material` of what a character stands on: for the terrain, the material of
@@ -770,6 +796,41 @@ fn drive_one<W: PhysicsWorld>(
         enter(model, humanoid, body, asked);
     }
     let was_jumping = body.state == HumanoidState::Jumping && !jump;
+
+    // Water: a character deep enough in it swims, unless it may not. A jump near the
+    // surface climbs out, and goes on below as any jump does.
+    let depth = tick.water.as_ref().and_then(|water| {
+        let centre = world.transform(id)?.position;
+        let root = [centre[0], centre[1] + body.shape.root_offset, centre[2]];
+        Some(water.surface_over(root)? - root[1])
+    });
+    let may_swim = !jump && humanoid::state_enabled(model, humanoid, HumanoidState::Swimming);
+    if let Some(depth) = depth.filter(|_| may_swim) {
+        let swims = if body.state == HumanoidState::Swimming {
+            depth >= 0.0
+        } else {
+            depth >= FLOAT_DEPTH
+                && velocity[1] <= RISING_SPEED
+                && body.state != HumanoidState::Jumping
+        };
+        if swims {
+            let asked_jump = flag(model, humanoid, "Jump", false);
+            if asked_jump {
+                let _ = model.set(humanoid, "Jump", Value::Bool(false));
+            }
+            let near_top = depth <= FLOAT_DEPTH + JUMP_OUT_DEPTH;
+            if asked_jump
+                && near_top
+                && body.state == HumanoidState::Swimming
+                && jump_speed(model, humanoid, gravity) > 0.0
+            {
+                jump = true;
+            } else {
+                swim(model, world, humanoid, body, tick, depth, asked_jump);
+                return;
+            }
+        }
+    }
 
     // The floor. A character on the floor stays on it over a small drop; one in the
     // air lands when it would pass its standing height within this step, and not
@@ -914,11 +975,104 @@ fn drive_one<W: PhysicsWorld>(
     }
 }
 
+/// One step of a swimming character, `depth` studs under the water's surface at the
+/// centre of its root part: it moves the way it is asked, up and down too, at
+/// [`SWIM_SPEED`] times its `WalkSpeed`, rises when `up`, floats towards
+/// [`FLOAT_DEPTH`] otherwise, and is lifted by the ground near the shore.
+fn swim<W: PhysicsWorld>(
+    model: &mut DataModel,
+    world: &mut W,
+    humanoid: InstanceId,
+    body: &mut Body,
+    tick: &Tick,
+    depth: f32,
+    up: bool,
+) {
+    let (id, dt) = (BodyId::Instance(body.root), tick.dt);
+    let before = body.state;
+    enter(model, humanoid, body, HumanoidState::Swimming);
+
+    // The way to swim, no longer than 1.
+    let [wx, wy, wz] = humanoid::walk_direction(model, humanoid);
+    let length = (wx * wx + wy * wy + wz * wz).sqrt();
+    let direction = if length.is_finite() && length > 1e-4 {
+        let scale = 1.0 / length.max(1.0);
+        [wx * scale, wy * scale, wz * scale]
+    } else {
+        [0.0; 3]
+    };
+    let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3(direction));
+    let water = Value::enum_item("Material", WATER_MATERIAL);
+    let _ = model.set_unchecked(humanoid, "FloorMaterial", water);
+
+    let speed = number(model, humanoid, "WalkSpeed", 16.0).max(0.0) * SWIM_SPEED;
+    // Towards the floating depth, the less the more the swim is up or down.
+    let float =
+        ((depth - FLOAT_DEPTH) * FLOAT_GAIN).clamp(-speed, speed) * (1.0 - direction[1].abs());
+    let mut target = [
+        direction[0] * speed,
+        direction[1] * speed + float,
+        direction[2] * speed,
+    ];
+    if up {
+        target[1] = target[1].max(speed);
+    }
+    let velocity = world.linear_velocity(id).unwrap_or([0.0; 3]);
+    let error = [0, 1, 2].map(|axis| target[axis] - velocity[axis]);
+    let size = error.iter().map(|e| e * e).sum::<f32>().sqrt();
+    let reach = SWIM_ACCELERATION * dt;
+    let mut next = if size <= reach {
+        target
+    } else {
+        [0, 1, 2].map(|axis| velocity[axis] + error[axis] * reach / size)
+    };
+    // Near the shore the ground lifts it to where it would stand.
+    if let Some(floor) = floor_under(model, world, humanoid, body, STICK_DISTANCE) {
+        if floor.above < 0.0 {
+            next[1] = next[1].max(-floor.above * HEIGHT_GAIN.min(1.0 / dt));
+        }
+    }
+    if !body.weightless {
+        world.set_gravity_scale(id, 0.0);
+        body.weightless = true;
+    }
+    world.set_linear_velocity(id, next);
+
+    if flag(model, humanoid, "AutoRotate", true) {
+        if let Some(target) = yaw_towards(direction[0], direction[2]) {
+            body.yaw = turn_towards(body.yaw, target, TURN_RATE * dt);
+        }
+    }
+
+    // `Swimming` tells the speed when it changes.
+    let entered = before != HumanoidState::Swimming;
+    if let Some(now) = swimming_due(velocity, body.reported_speed, entered) {
+        body.reported_speed = now;
+        fire(
+            model,
+            humanoid,
+            "Swimming",
+            &[Value::Number(f64::from(now))],
+        );
+    }
+}
+
 /// The speed `Running` is due to tell, if it is due: on entering `Running`, and
 /// while in it whenever the speed over the ground differs from the one last told by
 /// more than a tenth of a stud a second, or stops being zero, or becomes zero.
 pub(crate) fn running_due(velocity: [f32; 3], told: f32, entered: bool) -> Option<f32> {
     let measured = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
+    speed_due(measured, told, entered)
+}
+
+/// The speed `Swimming` is due to tell, if it is due: as [`running_due`], for the
+/// speed in every direction.
+pub(crate) fn swimming_due(velocity: [f32; 3], told: f32, entered: bool) -> Option<f32> {
+    let measured = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+    speed_due(measured, told, entered)
+}
+
+fn speed_due(measured: f32, told: f32, entered: bool) -> Option<f32> {
     let now = if measured < STILL_SPEED {
         0.0
     } else {
