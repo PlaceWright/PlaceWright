@@ -56,9 +56,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 
 | Feature | Status | Note |
 |---|---|---|
-| Terrain reaching a client | Built | The grid crosses whole, as the place's other properties do |
+| Terrain reaching a client | Built | A client that joins gets the grid as it is then, writes among it |
 | Terrain in the browser client | Partial | Built as the native client's is; not yet looked at in a browser |
-| Changes to terrain reaching a client | Partial | Any change sends the whole grid again, and the client meshes all of it again |
+| Changes to terrain reaching a client | Partial | Only the chunks that changed cross, at most 32 KiB a turn and the rest in the turns after: 664 bytes for one voxel in the terrain place. The client still meshes the whole terrain again to draw them |
 | Streaming terrain by distance | Not built | |
 | Distant terrain kept visible when it is not streamed in | Not built | |
 
