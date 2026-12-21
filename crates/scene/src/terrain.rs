@@ -1,11 +1,12 @@
 //! A place's voxel terrain, read into what the renderer draws.
 //!
 //! Meshing takes a while, so a [`TerrainCache`] keeps the mesh and makes again only
-//! the chunks whose mesh the terrain's grid says changed, a few at a time, nearest the
-//! camera first. Everything else is read each frame.
+//! the chunks whose mesh the terrain's grid says changed, or whose detail the camera's
+//! distance changed, a few at a time, nearest the camera first. Everything else is read
+//! each frame.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, EnumKey, InstanceId, Value};
@@ -20,6 +21,47 @@ use placewright_terrain::{
 /// The most chunks meshed again in one read, once a terrain has some mesh. A chunk
 /// takes about a quarter of a millisecond.
 pub const CHUNKS_PER_READ: usize = 16;
+
+/// How far from the camera, in studs, a chunk is meshed with less detail: past the
+/// first from voxels twice as wide, past the second four times, past the third eight
+/// times. Measured to the nearest point of the chunk's box.
+pub const LESS_DETAIL_FROM: [f32; 3] = [384.0, 768.0, 1536.0];
+
+/// How far past a distance in [`LESS_DETAIL_FROM`] a chunk must go before its detail
+/// changes, either way, so one at the boundary does not change back and forth.
+pub const DETAIL_MARGIN: f32 = 32.0;
+
+/// How far the camera moves, in studs, before each chunk's detail is looked at again.
+const LOOK_AGAIN: f32 = 8.0;
+
+/// The level of detail for a chunk at a distance from the camera, given the one it has
+/// now: 0 for its full mesh, 1 to 3 for less. A chunk with none yet gets the plain one.
+pub fn detail_level(distance: f32, now: Option<u8>) -> u8 {
+    let past = |margin: f32| {
+        LESS_DETAIL_FROM
+            .iter()
+            .filter(|&&from| distance > from + margin)
+            .count() as u8
+    };
+    match now {
+        None => past(0.0),
+        Some(now) => now.clamp(past(DETAIL_MARGIN), past(-DETAIL_MARGIN)),
+    }
+}
+
+/// How far a chunk's box is from a point, in studs: 0 inside it.
+fn distance_to(at: [i32; 3], eye: [f32; 3]) -> f32 {
+    (0..3)
+        .map(|a| {
+            let low = at[a] as f32 * CHUNK_STUDS;
+            (low - eye[a])
+                .max(eye[a] - low - CHUNK_STUDS)
+                .max(0.0)
+                .powi(2)
+        })
+        .sum::<f32>()
+        .sqrt()
+}
 
 /// The content id of a terrain material's image in the engine's pack:
 /// `placewright://terrain/` and the lower-case name of its `Enum.Material` item, such
@@ -40,8 +82,13 @@ pub struct TerrainCache {
     live: Option<(InstanceId, Rc<RefCell<Live>>)>,
     /// The grid's revision whose changes are in `mesh` or `waiting`.
     revision: u64,
-    /// The chunks whose mesh changed and is not made again yet.
+    /// The chunks to mesh again: their mesh changed, or their detail is to.
     waiting: BTreeSet<[i32; 3]>,
+    /// Every chunk that has had a mesh, with the level of detail of the one in `mesh`,
+    /// or `None` for one not meshed yet.
+    levels: HashMap<[i32; 3], Option<u8>>,
+    /// Where the camera was when each chunk's detail was last looked at.
+    looked_from: Option<[f32; 3]>,
     mesh: Rc<TerrainMesh>,
     mesher: Mesher,
     /// What went wrong reading the grid, until it is taken.
@@ -59,9 +106,10 @@ impl TerrainCache {
     /// images and `MaterialColors`, and its water's look.
     ///
     /// The first read meshes the whole grid, as does a read while there is no mesh at
-    /// all. After that a read meshes again at most [`CHUNKS_PER_READ`] of the chunks
-    /// whose mesh changed, those nearest the camera first, and leaves the rest to the
-    /// reads after it.
+    /// all, each chunk at the detail its distance from the camera asks for. After that
+    /// a read meshes again at most [`CHUNKS_PER_READ`] of the chunks whose mesh changed
+    /// or whose detail is to change, those nearest the camera first, and leaves the
+    /// rest to the reads after it. A chunk's old mesh is drawn until then.
     pub fn read(&mut self, model: &DataModel) -> Option<Terrain> {
         let workspace = model.service("Workspace")?;
         let id = model
@@ -72,6 +120,8 @@ impl TerrainCache {
             self.live = Some((id, Rc::clone(&live)));
             self.revision = 0;
             self.waiting.clear();
+            self.levels.clear();
+            self.looked_from = None;
             self.mesh = Rc::new(TerrainMesh::new());
         }
         let bytes = match model.get(id, "SmoothGrid") {
@@ -106,13 +156,44 @@ impl TerrainCache {
         })
     }
 
-    /// Takes in the chunks of `grid` whose mesh changed since the last read, and meshes
-    /// as many of those waiting as this read may, nearest `eye` first.
+    /// Takes in the chunks of `grid` whose mesh changed since the last read, and those
+    /// whose detail `eye` now asks to change, and meshes as many of those waiting as
+    /// this read may, nearest `eye` first.
     fn follow(&mut self, grid: &Grid, eye: [f32; 3]) {
         let now = grid.revision();
-        self.waiting
-            .extend(grid.meshes_changed_since(self.revision));
+        let mut grown = false;
+        for at in grid.meshes_changed_since(self.revision) {
+            if let std::collections::hash_map::Entry::Vacant(entry) = self.levels.entry(at) {
+                entry.insert(None);
+                grown = true;
+            }
+            self.waiting.insert(at);
+        }
+        // A mesh with less detail is made from voxels further out than the grid's
+        // record of changed meshes reaches, as far as the chunks touching it.
+        for changed in grid.changed_since(self.revision) {
+            for slot in 0..27 {
+                let near = [slot % 3 - 1, slot / 9 - 1, (slot / 3) % 3 - 1];
+                let at: [i32; 3] = std::array::from_fn(|a| changed[a] + near[a]);
+                if matches!(self.levels.get(&at), Some(Some(level)) if *level > 0) {
+                    self.waiting.insert(at);
+                }
+            }
+        }
         self.revision = now;
+        let moved = self.looked_from.is_none_or(|from| {
+            (0..3).map(|a| (from[a] - eye[a]).powi(2)).sum::<f32>() > LOOK_AGAIN * LOOK_AGAIN
+        });
+        if moved || grown {
+            self.looked_from = Some(eye);
+            for (at, level) in &self.levels {
+                if let Some(level) = *level {
+                    if detail_level(distance_to(*at, eye), Some(level)) != level {
+                        self.waiting.insert(*at);
+                    }
+                }
+            }
+        }
         if self.waiting.is_empty() {
             return;
         }
@@ -139,12 +220,16 @@ impl TerrainCache {
         // place rather than copying it.
         let mesh = Rc::make_mut(&mut self.mesh);
         for at in chosen {
-            let made = self.mesher.mesh(grid, at);
+            let had = self.levels.get(&at).copied().flatten();
+            let level = detail_level(distance_to(at, eye), had);
+            self.levels.insert(at, Some(level));
+            let made = self.mesher.mesh_coarse(grid, at, level);
             mesh.set(
                 at,
                 TerrainChunk {
                     solid: triangles(made.solid),
                     water: triangles(made.water),
+                    level,
                 },
             );
             self.made += 1;
@@ -164,6 +249,12 @@ impl TerrainCache {
     /// How many chunks wait to be meshed again.
     pub fn waiting(&self) -> usize {
         self.waiting.len()
+    }
+
+    /// The level of detail of the mesh drawn for a chunk: 0 for its full mesh, 1 to 3
+    /// for less. `None` for a chunk not meshed.
+    pub fn level(&self, at: [i32; 3]) -> Option<u8> {
+        self.levels.get(&at).copied().flatten()
     }
 }
 

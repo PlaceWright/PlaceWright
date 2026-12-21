@@ -72,6 +72,8 @@ impl Buffers {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         triangles: &TerrainTriangles,
+        at: [i32; 3],
+        level: u8,
         old: Option<Part>,
     ) -> Option<Part> {
         let old = old.map(|part| part.buffer);
@@ -79,7 +81,7 @@ impl Buffers {
             self.retire(old);
             return None;
         };
-        vertices_into(triangles, &mut self.bytes);
+        vertices_into(triangles, at, level, &mut self.bytes);
         let size = self.bytes.len() as u64;
         // A buffer fits if it holds the triangles and is no more than four times the
         // size they would get now.
@@ -291,8 +293,12 @@ impl TerrainPainter {
         };
         let slot = Slot {
             from: Rc::clone(chunk),
-            ground: self.buffers.upload(device, queue, &chunk.solid, ground),
-            water: self.buffers.upload(device, queue, &chunk.water, water),
+            ground: self
+                .buffers
+                .upload(device, queue, &chunk.solid, at, chunk.level, ground),
+            water: self
+                .buffers
+                .upload(device, queue, &chunk.water, at, chunk.level, water),
         };
         self.grounds += usize::from(slot.ground.is_some());
         self.waters += usize::from(slot.water.is_some());

@@ -375,3 +375,31 @@ fn a_mesh_with_less_detail_keeps_the_ground_where_it_is() {
         assert!((top - 42.0).abs() <= step * 0.5, "level {level}: {top}");
     }
 }
+
+#[test]
+fn a_mesh_with_less_detail_shows_what_the_top_of_the_ground_is_made_of() {
+    use placewright_terrain::Mesher;
+    // Rock under two layers of grass, as hills often are.
+    let mut grid = Grid::new();
+    let rock = Material::from_name("Rock").unwrap();
+    grid.fill([-64, -32, -64], [63, 5, 63], Voxel::full(rock));
+    grid.fill([-64, 6, -64], [63, 7, 63], Voxel::full(Material::GRASS));
+    let mut mesher = Mesher::new();
+    for level in 1..=3 {
+        let mesh = mesher.mesh_coarse(&grid, [0, 0, 0], level).solid;
+        let tops: Vec<usize> = (0..mesh.triangles())
+            .filter(|&t| {
+                let corner = mesh.indices[3 * t] as usize;
+                mesh.normals[corner][1] > 0.9 && mesh.positions[corner][1] > 20.0
+            })
+            .collect();
+        assert!(!tops.is_empty(), "level {level}");
+        for t in tops {
+            assert_eq!(mesh.triangle_materials[t], Material::GRASS, "level {level}");
+            for k in 0..3 {
+                let corner = mesh.indices[3 * t + k] as usize;
+                assert_eq!(mesh.materials[corner], Material::GRASS, "level {level}");
+            }
+        }
+    }
+}
