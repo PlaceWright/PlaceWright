@@ -42,6 +42,7 @@ pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) 
         .chain(crate::players::METHODS.iter())
         .chain(crate::raycast::METHODS.iter())
         .chain(crate::sound::METHODS.iter())
+        .chain(crate::terrain::METHODS.iter())
         .filter(|(name, _)| *name == method)
         .map(|(_, class)| *class)
         .peekable();

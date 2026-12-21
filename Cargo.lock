@@ -3918,6 +3918,8 @@ dependencies = [
  "placewright-rig",
  "placewright-roles",
  "placewright-sound",
+ "placewright-terrain",
+ "rbx_types",
  "serde_json",
 ]
 

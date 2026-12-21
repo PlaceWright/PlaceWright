@@ -287,6 +287,11 @@ pub(crate) fn register(
             if !model.contains(id) {
                 return tree(Err(TreeError::StaleInstance));
             }
+            // How far a terrain reaches is fixed, not a value the tree keeps.
+            if key == "MaxExtents" && model.is_a(id, "Terrain").unwrap_or(false) {
+                drop(model);
+                return s.to_lua(lua, &crate::terrain::max_extents());
+            }
             if scriptable(&model, id, &key).is_some() {
                 let mut value = tree(model.get(id, &key))?;
                 // A file does not store `Workspace.Terrain`: it is the workspace's
