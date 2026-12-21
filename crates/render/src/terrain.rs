@@ -287,6 +287,77 @@ pub(crate) fn material_tints(terrain: &Terrain, has: &[bool]) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// The side of the image of the water's waves, in pixels.
+pub(crate) const WAVE_SIDE: u32 = 256;
+
+/// The water's waves as an image that tiles: red and green the slope of the surface
+/// along its two sides, from -1 at 0 to 1 at 255 as shares of the steepest slope, and
+/// blue its height, the same way. The surface is many trains of waves, each a whole
+/// number of times across the tile so that it tiles, of lengths from a third of the
+/// tile to a thirtieth, running every way, the shorter lower but no less steep, so that
+/// no one length or way stands out.
+pub(crate) fn wave_image() -> crate::Image {
+    use std::f32::consts::TAU;
+    let side = WAVE_SIDE as usize;
+    // The same numbers each time, from a small generator of our own.
+    let mut seed: u32 = 0x9e37_79b9;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32
+    };
+    let mut waves: Vec<(i32, i32, f32, f32)> = Vec::new();
+    while waves.len() < 72 {
+        let cycles = 3.0 * 10.0f32.powf(next());
+        let angle = next() * TAU;
+        let kx = (cycles * angle.cos()).round() as i32;
+        let ky = (cycles * angle.sin()).round() as i32;
+        if (kx, ky) == (0, 0) || waves.iter().any(|w| (w.0, w.1) == (kx, ky)) {
+            continue;
+        }
+        let k = ((kx * kx + ky * ky) as f32).sqrt();
+        waves.push((kx, ky, k.powf(-1.4), next() * TAU));
+    }
+    // Each wave's phase splits into a part along x and a part along y, so a pixel
+    // needs only products of what the two tables hold.
+    let mut height = vec![0.0f32; side * side];
+    let mut slope_x = vec![0.0f32; side * side];
+    let mut slope_y = vec![0.0f32; side * side];
+    for &(kx, ky, amplitude, phase) in &waves {
+        let along = |k: i32, offset: f32| -> Vec<(f32, f32)> {
+            (0..side)
+                .map(|i| (TAU * k as f32 * i as f32 / side as f32 + offset).sin_cos())
+                .collect()
+        };
+        let xs = along(kx, phase);
+        let ys = along(ky, 0.0);
+        for (y, &(sin_b, cos_b)) in ys.iter().enumerate() {
+            for (x, &(sin_a, cos_a)) in xs.iter().enumerate() {
+                let sin = sin_a * cos_b + cos_a * sin_b;
+                let cos = cos_a * cos_b - sin_a * sin_b;
+                let i = y * side + x;
+                height[i] += amplitude * cos;
+                slope_x[i] -= amplitude * TAU * kx as f32 * sin;
+                slope_y[i] -= amplitude * TAU * ky as f32 * sin;
+            }
+        }
+    }
+    let largest = |values: &[f32]| values.iter().fold(1e-6f32, |m, v| m.max(v.abs()));
+    let steepest = largest(&slope_x).max(largest(&slope_y));
+    let highest = largest(&height);
+    let byte = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
+    crate::Image::from_fn(WAVE_SIDE, WAVE_SIDE, |x, y| {
+        let i = y as usize * side + x as usize;
+        [
+            byte(slope_x[i] / steepest),
+            byte(slope_y[i] / steepest),
+            byte(height[i] / highest),
+            255,
+        ]
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,5 +459,27 @@ mod tests {
         let numbers: Vec<_> = (0..TERRAIN_MATERIALS).filter(|&i| used[i]).collect();
         assert_eq!(numbers, [0, 3, 16]);
         assert_eq!(mesh.triangles(), (1, 0));
+    }
+
+    #[test]
+    fn the_waves_tile_and_lean_every_way() {
+        let image = wave_image();
+        let side = WAVE_SIDE;
+        // Across each edge the slope changes no more than between two pixels inside.
+        let step = |a: [u8; 4], b: [u8; 4]| (i32::from(a[0]) - i32::from(b[0])).abs();
+        let inside = (0..side - 1)
+            .map(|y| step(image.pixel(side / 2, y), image.pixel(side / 2 + 1, y)))
+            .max()
+            .unwrap();
+        let across = (0..side)
+            .map(|y| step(image.pixel(side - 1, y), image.pixel(0, y)))
+            .max()
+            .unwrap();
+        assert!(across <= inside + 2, "{across} > {inside}");
+        // Slopes run both ways about evenly.
+        let mean = |c: usize| {
+            image.rgba().chunks(4).map(|p| f64::from(p[c])).sum::<f64>() / f64::from(side * side)
+        };
+        assert!((mean(0) - 127.5).abs() < 4.0 && (mean(1) - 127.5).abs() < 4.0);
     }
 }
