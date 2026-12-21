@@ -13,7 +13,7 @@ use rapier3d::prelude::{
 };
 
 use crate::world::{
-    BodyId, BoxDesc, CapsuleDesc, GroundHit, Motion, PhysicsWorld, RayHit, Surface,
+    BodyId, BoxDesc, CapsuleDesc, GroundHit, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
 };
 
 /// Studs in a metre, from the published size of a stud (0.28 m). The engine's
@@ -41,6 +41,8 @@ const DEFAULT_GRAVITY: f32 = 196.2;
 struct Entry {
     body: RigidBodyHandle,
     collider: ColliderHandle,
+    /// The colliders after the first of a body made of several, such as terrain.
+    more: Vec<ColliderHandle>,
 }
 
 /// A [`PhysicsWorld`] simulated by Rapier.
@@ -84,7 +86,14 @@ impl RapierWorld {
     fn insert(&mut self, id: BodyId, body: RigidBodyBuilder, collider: Collider) {
         let (body, collider) = self.world.insert(body, collider);
         self.by_collider.insert(collider.into_raw_parts(), id);
-        self.bodies.insert(id, Entry { body, collider });
+        self.bodies.insert(
+            id,
+            Entry {
+                body,
+                collider,
+                more: Vec::new(),
+            },
+        );
     }
 
     fn id_of(&self, collider: ColliderHandle) -> Option<BodyId> {
@@ -680,10 +689,51 @@ impl PhysicsWorld for RapierWorld {
         self.insert(id, body, collider);
     }
 
+    fn set_meshes(&mut self, id: BodyId, meshes: Vec<MeshDesc>) {
+        self.remove(id);
+        let mut colliders = meshes.into_iter().filter_map(|mesh| {
+            let count = mesh.positions.len();
+            if mesh.triangles.is_empty()
+                || !mesh.positions.iter().all(|p| finite(*p))
+                || mesh
+                    .triangles
+                    .iter()
+                    .flatten()
+                    .any(|&corner| corner as usize >= count)
+            {
+                return None;
+            }
+            let positions = mesh.positions.into_iter().map(vector).collect();
+            let shape = ColliderBuilder::trimesh(positions, mesh.triangles).ok()?;
+            Some(with_surface(shape, &mesh.surface).build())
+        });
+        let Some(first) = colliders.next() else {
+            return;
+        };
+        self.insert(id, RigidBodyBuilder::fixed(), first);
+        let Some(handle) = self.bodies.get(&id).map(|entry| entry.body) else {
+            return;
+        };
+        let more: Vec<ColliderHandle> = colliders
+            .map(|collider| {
+                let collider = self.world.insert_collider(collider, Some(handle));
+                self.by_collider.insert(collider.into_raw_parts(), id);
+                collider
+            })
+            .collect();
+        if let Some(entry) = self.bodies.get_mut(&id) {
+            entry.more = more;
+        }
+    }
+
     fn remove(&mut self, id: BodyId) -> bool {
         let Some(entry) = self.bodies.remove(&id) else {
             return false;
         };
+        for collider in entry.more {
+            self.by_collider.remove(&collider.into_raw_parts());
+            self.world.remove_collider(collider);
+        }
         self.by_collider.remove(&entry.collider.into_raw_parts());
         // Removing the collider first wakes whatever rested on it.
         self.world.remove_collider(entry.collider);

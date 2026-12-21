@@ -14,8 +14,12 @@
 mod material;
 mod rapier;
 mod sync;
+mod terrain;
 mod world;
 
 pub use rapier::RapierWorld;
 pub use sync::{PartHit, Physics, SUBSTEPS};
-pub use world::{BodyId, BoxDesc, CapsuleDesc, GroundHit, Motion, PhysicsWorld, RayHit, Surface};
+pub use terrain::TerrainMaterials;
+pub use world::{
+    BodyId, BoxDesc, CapsuleDesc, GroundHit, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
+};

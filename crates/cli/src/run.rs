@@ -135,6 +135,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
             position: hit.point,
             normal: hit.normal,
             distance: hit.distance,
+            material: hit.material,
         })
     });
 

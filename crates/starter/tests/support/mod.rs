@@ -139,6 +139,7 @@ impl World {
                 position: hit.point,
                 normal: hit.normal,
                 distance: hit.distance,
+                material: hit.material,
             })
         });
         runtime.set_viewport_size([1280.0, 720.0]);

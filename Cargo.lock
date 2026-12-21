@@ -3774,6 +3774,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-place",
+ "placewright-terrain",
  "rapier3d",
 ]
 
@@ -3955,8 +3956,10 @@ name = "placewright-simulation"
 version = "0.0.0"
 dependencies = [
  "placewright-character",
+ "placewright-classdata",
  "placewright-core",
  "placewright-physics",
+ "placewright-place",
  "placewright-script",
 ]
 

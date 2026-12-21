@@ -216,6 +216,7 @@ fn play(model: DataModel) -> (Vec<String>, Vec<String>) {
             position: hit.point,
             normal: hit.normal,
             distance: hit.distance,
+            material: hit.material,
         })
     });
     runtime.start_scripts();

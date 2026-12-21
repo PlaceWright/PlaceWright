@@ -11,6 +11,7 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `set_gravity`, `gravity` | The downward acceleration. 196.2 in a new world |
 | `set_box(id, BoxDesc)` | Adds a part or replaces the body of that id: `CFrame`, size, [shape](#shapes), fixed or dynamic, whether it collides, and its surface (density, friction, elasticity and their weights). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
 | `set_capsule(id, CapsuleDesc)` | Adds an upright dynamic capsule that cannot rotate: position, radius, full height, surface. It replaces the body of that id, at rest |
+| `set_meshes(id, Vec<MeshDesc>)` | Adds a fixed body made of surfaces of triangles in world space, each with its own surface, or replaces the body of that id with it. It is solid from both sides. A mesh with no triangle, a corner that is not a number or an index out of range is left out |
 | `remove`, `contains`, `len` | As named |
 | `step(dt)` | Advances the simulation |
 | `transform`, `set_transform` | A body's `CFrame`. Setting it keeps the velocity |
@@ -40,7 +41,7 @@ Queries see bodies where they were after the last step, and only bodies that col
 
 ## Keeping it in step with the tree
 
-`Physics::sync(&DataModel)` walks `Workspace`. Every instance whose class derives from `BasePart`, other than `Terrain`, is a body, read from these properties:
+`Physics::sync(&DataModel)` walks `Workspace`. Every instance whose class derives from `BasePart`, other than `Terrain`, is a body, read from these properties. [The terrain](#terrain) has a body of its own.
 
 | Property | Becomes |
 |---|---|
@@ -67,6 +68,18 @@ It runs once per scheduler step, between `Stepped` and `PostSimulation`. The hos
 
 Setting `Anchored` from a script makes the next `sync` replace the body: an anchored part stops where it is, and one let go falls from rest. A velocity a script writes to an unanchored part's `AssemblyLinearVelocity` or `AssemblyAngularVelocity`, one that is not what physics last wrote there, is given to its body.
 
+## Terrain
+
+The `Terrain` under `Workspace` is one fixed body, `BodyId::Instance` of the `Terrain`: the surface of the [voxel grid](terrain.md) its `SmoothGrid` holds, as [`mesh_chunk`](terrain.md#the-mesh) shapes it.
+
+- `sync` decodes the grid and builds the body only when the bytes of `SmoothGrid` differ from those it last built from. A change of one voxel builds the whole body again. Bytes that do not read as a grid leave the terrain with no body; a `Terrain` that leaves `Workspace` takes its body with it.
+- The body is one surface of triangles for each chunk and material, each made of that material: its friction, elasticity and their weights come from the same table as a part's, by the material's name in `Enum.Material`.
+- Water is no part of it: nothing collides with water, and rays pass through it.
+- Flat ground is merged before Rapier sees it. Each pair of triangles that makes a square one voxel wide across an axis, on the grid of voxel corners, is gathered by its plane, and each plane's squares are merged into rectangles by a greedy pass. The terrain place's million triangles become about 23,000. Building the body there takes about 0.25 s in a release build and 0.55 s in the test profile, nearly all of it meshing. Debug builds optimise `placewright-terrain` for this: unoptimised, meshing the place took over 3 s.
+- `Physics::terrain_materials()` gives a `TerrainMaterials`, which names the `Enum.Material` item at a point on the surface: the material of the nearest solid voxel, by `Grid::material_near`. `PartHit` carries it as `material` for a ray that hits the terrain. The [character controller](character.md) reads `FloorMaterial` from it.
+
+`crates/physics/tests/terrain.rs` holds the body to [the terrain place](../terrain-place.md): a ray straight down at each point of Studio's `rays.csv` lands within a stud of where Studio's did, 0.06 studs off on average, and names Studio's material at 129 of the 131 points.
+
 ## Shapes
 
 `placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
@@ -90,5 +103,5 @@ A body's mass is its own volume times the density, so plastic parts weigh what `
 - **`Workspace:Raycast(origin, direction, raycastParams)`** casts a ray from `origin` along `direction`, whose length is how far it reaches. It gives nil for no hit, or a read-only table with `Instance`, `Position`, `Normal`, `Distance` and `Material`.
 - **`RaycastParams.new()`** gives a table with `FilterDescendantsInstances`, empty, and `FilterType`, `Exclude`. The ray passes through the listed instances and their descendants, or with `Include` through everything else.
 - The script crate knows no physics: the host hands it a function with `Runtime::set_raycast`, and without one a ray hits nothing. The player and the command give it `Physics::cast_ray(origin, direction, skip)`, which casts among the bodies that belong to instances.
-- A ray sees what the physics world holds: the boxes that collide, and a character as its capsule, reported as its root part.
+- A ray sees what the physics world holds: the boxes that collide, the [terrain](#terrain) but not its water, and a character as its capsule, reported as its root part. A ray that hits the terrain gives the `Terrain` as `Instance` and the hit voxel's material as `Material`; for a part, `Material` is the part's own. The host passes the terrain's material as `RaycastHit::material`.
 - The errors are `Argument 1 missing or nil` and `Unable to cast number to Vector3`.

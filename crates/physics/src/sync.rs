@@ -1,12 +1,15 @@
 //! Mirrors the parts under `Workspace` into a physics world and steps it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_terrain::Grid;
 
 use crate::material;
 use crate::rapier::RapierWorld;
+use crate::terrain::{self, TerrainMaterials};
 use crate::world::{BodyId, BoxDesc, Motion, PhysicsWorld, Surface};
 
 /// How many times the world is stepped for each call of [`Physics::step`]. At the
@@ -19,14 +22,20 @@ const PART_CLASS: &str = "BasePart";
 /// The class of the joints that hold one part to another.
 const JOINT_CLASS: &str = "Motor6D";
 
-/// A part class that is not a box and is not simulated here.
+/// The voxel terrain: a part that is no box, whose body is the surface of its grid.
 const TERRAIN_CLASS: &str = "Terrain";
+
+/// The property that holds the terrain's grid.
+const TERRAIN_GRID: &str = "SmoothGrid";
 
 /// The part a ray hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PartHit {
-    /// The part: a box's own, or for a character's body its root part.
+    /// The part: a box's own, the `Terrain`, or for a character's body its root part.
     pub part: InstanceId,
+    /// For the terrain, the number of the `Enum.Material` item of the voxel hit; for
+    /// a part, nothing: its own `Material` tells.
+    pub material: Option<u32>,
     /// How far along the ray, in studs.
     pub distance: f32,
     /// Where.
@@ -50,16 +59,33 @@ struct Tracked {
     angular: Option<[f32; 3]>,
 }
 
+/// What was last mirrored of the terrain.
+#[derive(Debug)]
+struct TerrainBody {
+    id: InstanceId,
+    /// The grid's bytes as last read: the body is built again only when they change.
+    bytes: Rc<[u8]>,
+    /// The grid, if the bytes read as one.
+    grid: Option<Rc<Grid>>,
+}
+
 /// A physics world kept in step with one `DataModel`.
 ///
 /// Every instance under `Workspace` whose class derives from `BasePart` is a box in the
 /// world, from its `CFrame`, `Size`, `Anchored`, `CanCollide` and
 /// `CustomPhysicalProperties`. An anchored part is fixed; an unanchored one is
 /// simulated, and its `CFrame` is written back after each step.
+///
+/// The `Terrain` under `Workspace` is one fixed body: the surface of the voxel grid
+/// its `SmoothGrid` holds, one surface of triangles for each chunk and material,
+/// each made of that material. Water is no part of it.
 #[derive(Debug)]
 pub struct Physics<W: PhysicsWorld = RapierWorld> {
     world: W,
     tracked: BTreeMap<InstanceId, Tracked>,
+    terrain: Option<TerrainBody>,
+    /// How many times the terrain's body has been built.
+    terrain_builds: u64,
     /// Parts something else simulates.
     claimed: BTreeSet<InstanceId>,
     /// Whether unanchored parts are held where the tree puts them.
@@ -93,6 +119,8 @@ impl<W: PhysicsWorld> Physics<W> {
         Physics {
             world,
             tracked: BTreeMap::new(),
+            terrain: None,
+            terrain_builds: 0,
             claimed: BTreeSet::new(),
             follows: false,
             pass: 0,
@@ -124,6 +152,25 @@ impl<W: PhysicsWorld> Physics<W> {
     /// Whether the instance has a body.
     pub fn tracks(&self, id: InstanceId) -> bool {
         self.tracked.contains_key(&id)
+            || self
+                .terrain
+                .as_ref()
+                .is_some_and(|terrain| terrain.id == id && self.world.contains(id.into()))
+    }
+
+    /// Which terrain material is where, if the terrain has a body.
+    pub fn terrain_materials(&self) -> Option<TerrainMaterials> {
+        let terrain = self.terrain.as_ref()?;
+        Some(TerrainMaterials::new(
+            terrain.id,
+            Rc::clone(terrain.grid.as_ref()?),
+        ))
+    }
+
+    /// How many times the terrain's body has been built: once for each change of its
+    /// grid's bytes that [`sync`](Self::sync) has seen.
+    pub fn terrain_builds(&self) -> u64 {
+        self.terrain_builds
     }
 
     /// Names the parts something else simulates, such as the parts of a character.
@@ -174,6 +221,9 @@ impl<W: PhysicsWorld> Physics<W> {
         match hit.body {
             BodyId::Instance(part) => Some(PartHit {
                 part,
+                material: self
+                    .terrain_materials()
+                    .and_then(|terrain| terrain.material(hit.body, hit.point)),
                 distance: hit.distance,
                 point: hit.point,
                 normal: hit.normal,
@@ -257,6 +307,13 @@ impl<W: PhysicsWorld> Physics<W> {
                 }
             }
         }
+        let terrain = model.service("Workspace").and_then(|workspace| {
+            model
+                .find_first_child_of_class(workspace, TERRAIN_CLASS)
+                .ok()
+                .flatten()
+        });
+        self.sync_terrain(model, terrain);
         let world = &mut self.world;
         self.tracked.retain(|id, tracked| {
             let keep = tracked.seen == pass;
@@ -265,6 +322,33 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             keep
         });
+    }
+
+    /// Gives the terrain the body of its grid, built again only when the grid's bytes
+    /// have changed. Bytes that do not read as a grid leave it with no body.
+    fn sync_terrain(&mut self, model: &DataModel, terrain: Option<InstanceId>) {
+        let Some(id) = terrain else {
+            if let Some(gone) = self.terrain.take() {
+                self.world.remove(gone.id.into());
+            }
+            return;
+        };
+        let bytes: Rc<[u8]> = match model.get(id, TERRAIN_GRID) {
+            Ok(Value::Bytes(bytes)) => bytes,
+            _ => Rc::from(&[][..]),
+        };
+        if let Some(last) = &self.terrain {
+            if last.id == id && (Rc::ptr_eq(&last.bytes, &bytes) || last.bytes == bytes) {
+                return;
+            }
+            self.world.remove(last.id.into());
+        }
+        self.terrain_builds += 1;
+        let grid = Grid::decode(&bytes).ok().map(Rc::new);
+        if let Some(grid) = &grid {
+            self.world.set_meshes(id.into(), terrain::meshes(grid));
+        }
+        self.terrain = Some(TerrainBody { id, bytes, grid });
     }
 
     /// One scheduler step of physics: [`sync`](Self::sync), simulate `dt` seconds in

@@ -118,6 +118,18 @@ impl CapsuleDesc {
     }
 }
 
+/// One fixed surface of triangles, such as a piece of terrain, in world space.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MeshDesc {
+    /// The corners, in studs.
+    pub positions: Vec<[f32; 3]>,
+    /// Each triangle's three corners, by their place in `positions`, anticlockwise
+    /// seen from outside.
+    pub triangles: Vec<[u32; 3]>,
+    /// What it is made of.
+    pub surface: Surface,
+}
+
 /// What a ray hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayHit {
@@ -161,6 +173,12 @@ pub trait PhysicsWorld {
 
     /// Adds a capsule, or replaces the body of that id with it, at rest.
     fn set_capsule(&mut self, id: BodyId, desc: &CapsuleDesc);
+
+    /// Adds a fixed body made of the given surfaces of triangles, or replaces the body
+    /// of that id with it. It never moves, is solid on both sides, and is seen by
+    /// queries. A mesh with no triangle, or a corner index out of range, is left out;
+    /// with none left there is no body. Bodies resting on what it replaces are woken.
+    fn set_meshes(&mut self, id: BodyId, meshes: Vec<MeshDesc>);
 
     /// Removes a body. False if there was none of that id.
     fn remove(&mut self, id: BodyId) -> bool;

@@ -32,6 +32,10 @@ pub struct RaycastHit {
     pub normal: [f32; 3],
     /// How far from the ray's origin, in studs.
     pub distance: f32,
+    /// The number of the `Enum.Material` item where it hit, for an instance whose
+    /// material differs from place to place, such as the terrain. Nothing for a part:
+    /// its own `Material` tells.
+    pub material: Option<u32>,
 }
 
 /// One ray for the host to cast.
@@ -143,7 +147,10 @@ pub(crate) fn register(
             let Some(hit) = hit else {
                 return Ok(LuaValue::Nil);
             };
-            let material = s.model.borrow().get(hit.instance, "Material").ok();
+            let material = match hit.material {
+                Some(item) => Some(Value::enum_item("Material", item)),
+                None => s.model.borrow().get(hit.instance, "Material").ok(),
+            };
             let result = lua.create_table()?;
             result.raw_set("Instance", s.instance(lua, hit.instance)?)?;
             result.raw_set("Position", vector(lua, &s, hit.position)?)?;

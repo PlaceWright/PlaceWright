@@ -134,6 +134,11 @@ all = { level = "warn", priority = -1 }
 opt-level = 2
 debug = false
 
+# Meshing a place's terrain runs over every voxel: unoptimised, the terrain place takes
+# seconds to mesh in each test that loads it.
+[profile.dev.package.placewright-terrain]
+opt-level = 2
+
 # Our own crates keep file and line for backtraces and nothing more: full debug
 # information makes linking slower and the build folder nearly three times the size.
 [profile.dev]

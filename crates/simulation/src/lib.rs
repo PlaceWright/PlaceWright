@@ -64,6 +64,7 @@ fn attach_with(
             position: hit.point,
             normal: hit.normal,
             distance: hit.distance,
+            material: hit.material,
         })
     });
 }
