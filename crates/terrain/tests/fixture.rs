@@ -108,8 +108,7 @@ fn drop_onto(mesh: &Mesh, x: f32, z: f32) -> Option<f32> {
 fn the_surface_is_where_studio_ray_casts_find_it() {
     let grid = grid();
     let meshes: Vec<_> = grid
-        .meshed_chunks()
-        .into_iter()
+        .meshes_changed_since(0)
         .filter(|c| (-2..=1).contains(&c[0]) && (-2..=1).contains(&c[2]))
         .map(|c| mesh_chunk(&grid, c))
         .collect();

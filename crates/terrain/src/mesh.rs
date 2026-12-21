@@ -55,23 +55,6 @@ pub struct ChunkMesh {
     pub water: Mesh,
 }
 
-impl Grid {
-    /// The chunks that have a mesh: each chunk that holds anything, and the chunk
-    /// before it along each axis, which holds the faces between the two.
-    pub fn meshed_chunks(&self) -> Vec<[i32; 3]> {
-        let mut out = std::collections::BTreeSet::new();
-        for (at, _) in self.chunks() {
-            out.insert(at);
-            for axis in 0..3 {
-                let mut before = at;
-                before[axis] -= 1;
-                out.insert(before);
-            }
-        }
-        out.into_iter().collect()
-    }
-}
-
 /// How many voxels round the chunk the block holds. Two: a corner's normal comes from
 /// the faces that meet at it, and those reach a cell further than the chunk's own.
 const PAD: usize = MESH_PAD as usize;
