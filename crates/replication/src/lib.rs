@@ -13,6 +13,8 @@
 //!   from a stream of where its root part is.
 //! - [`Mirror`] is the client's end: the copy, built from changes alone.
 //! - [`close`] holds the codes a game server closes a connection with.
+//! - [`terrain`] carries a terrain's voxels: the grid as it is now, then the chunks
+//!   that changed.
 //! - [`snapshot`] keeps what a client is first told of a tree as bytes, for a pack.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
@@ -27,6 +29,7 @@ pub mod message;
 pub mod remote;
 pub mod server;
 pub mod snapshot;
+pub mod terrain;
 pub mod wire;
 
 pub use client::{Applied, ApplyError, Mirror};

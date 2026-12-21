@@ -92,6 +92,14 @@ impl Mirror {
         self.names.insert(id, name);
     }
 
+    /// Puts the chunks of a [`ToClient::Terrain`](crate::ToClient::Terrain) into the
+    /// grid of the terrain it names. Returns whether it did: a terrain the client was
+    /// never told of, or bytes that do not read, change nothing.
+    pub fn apply_terrain(&self, model: &DataModel, terrain: NetId, chunks: &[u8]) -> bool {
+        self.instance(terrain)
+            .is_some_and(|terrain| crate::terrain::apply(model, terrain, chunks))
+    }
+
     /// Applies one change to the tree. The tree's own events are queued as for any
     /// change; the caller delivers them.
     pub fn apply(&mut self, model: &mut DataModel, change: Change) -> Result<Applied, ApplyError> {
