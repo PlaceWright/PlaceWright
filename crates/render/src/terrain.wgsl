@@ -24,6 +24,9 @@ struct Terrain {
     // x: how tall the waves are. y: how fast they move. z: the time in seconds. w:
     // how much of the sky the water mirrors.
     waves: vec4<f32>,
+    // xyz: the wind, in studs a second. w: how long the grass is, 0.1 to 1, or 0 for
+    // no grass.
+    grass: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> terrain: Terrain;

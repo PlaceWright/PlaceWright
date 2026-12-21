@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Color, Water, DEFAULT_TERRAIN_COLORS};
+use placewright_render::{Color, Grass, Water, DEFAULT_TERRAIN_COLORS};
 use placewright_scene::terrain::{image_id, CHUNKS_PER_READ};
 use placewright_scene::TerrainCache;
 use placewright_terrain::{Grid, Live, Material, Voxel};
@@ -151,6 +151,37 @@ fn material_colors_and_the_water_are_read() {
 }
 
 #[test]
+fn the_grass_is_read_and_drawn_only_with_decoration_on() {
+    let (mut model, id) = model(grid(1));
+    // `Decoration` is off for a terrain that does not state it, as the class has it;
+    // a place saved by Studio states it on.
+    let mut cache = TerrainCache::new();
+    assert_eq!(cache.read(&model).unwrap().grass, None);
+    model.set(id, "Decoration", Value::Bool(true)).unwrap();
+    assert_eq!(cache.read(&model).unwrap().grass, Some(Grass::default()));
+    model.set(id, "GrassLength", Value::Number(0.3)).unwrap();
+    let workspace = model.service("Workspace").unwrap();
+    model
+        .set(workspace, "GlobalWind", Value::Vector3([10.0, 0.0, -4.0]))
+        .unwrap();
+    assert_eq!(
+        cache.read(&model).unwrap().grass,
+        Some(Grass {
+            length: 0.3,
+            wind: [10.0, 0.0, -4.0],
+        })
+    );
+    // The length is held to its range.
+    model.set(id, "GrassLength", Value::Number(5.0)).unwrap();
+    assert_eq!(cache.read(&model).unwrap().grass.unwrap().length, 1.0);
+    // With `Decoration` off there is none, and turned on again it comes back.
+    model.set(id, "Decoration", Value::Bool(false)).unwrap();
+    assert_eq!(cache.read(&model).unwrap().grass, None);
+    model.set(id, "Decoration", Value::Bool(true)).unwrap();
+    assert!(cache.read(&model).unwrap().grass.is_some());
+}
+
+#[test]
 fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -180,6 +211,8 @@ fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
     );
     assert_eq!(terrain.water.transparency, 0.3);
     assert_eq!(terrain.water.wave_speed, 10.0);
+    // Its grass is the default, with no wind.
+    assert_eq!(terrain.grass, Some(Grass::default()));
 }
 
 /// A floor of grass 4 voxels thick over `side` by `side` chunks from the origin, as a

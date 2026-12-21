@@ -7,6 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+use crate::grass::{
+    blades, box_distance, grass_floats, share_drawn, Lawn, BLADE_BYTES, BLADE_STUDS,
+};
 use crate::math::Mat4;
 use crate::terrain::{
     material_floats, vertices_into, wave_image, Sides, Terrain, TerrainChunk, TerrainMesh,
@@ -22,8 +25,8 @@ pub(crate) const IMAGE_SIDE: u32 = 512;
 /// few more. They double as more are wanted, up to what the device allows.
 const FIRST_LAYERS: u32 = 32;
 /// How many floats the terrain shader is told: four vectors for each material, then
-/// the water and the waves.
-pub(crate) const TERRAIN_FLOATS: usize = 4 * (4 * TERRAIN_MATERIALS + 2);
+/// the water, the waves and the grass.
+pub(crate) const TERRAIN_FLOATS: usize = 4 * (4 * TERRAIN_MATERIALS + 3);
 
 /// The smallest buffer a chunk's triangles are put in, in bytes. A buffer is made a
 /// power of two in size, so a chunk that grows a little after an edit still fits.
@@ -128,9 +131,18 @@ impl Buffers {
     }
 }
 
+/// One chunk's blades of grass on the device, ranked, and the box round them.
+struct Blades {
+    buffer: wgpu::Buffer,
+    count: u32,
+    low: [f32; 3],
+    high: [f32; 3],
+}
+
 /// What is made once a frame first holds terrain.
 struct Made {
     ground: wgpu::RenderPipeline,
+    grass: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
@@ -187,6 +199,10 @@ pub(crate) struct TerrainPainter {
     layers: Vec<Option<Rc<str>>>,
     /// Images of another size than a layer, drawn at a layer's size, by name.
     resized: HashMap<String, wgpu::Texture>,
+    /// The blades of grass of the chunks near the camera, while the terrain has any.
+    lawn: Lawn<Blades>,
+    /// Whether the frame being drawn has grass.
+    grass_on: bool,
     /// Every image a material has been drawn with, so one that comes later at another
     /// size is drawn at a layer's size as it comes.
     named: HashSet<Rc<str>>,
@@ -214,6 +230,8 @@ impl TerrainPainter {
             buffers: Buffers::default(),
             layers: vec![None; FIRST_LAYERS as usize],
             resized: HashMap::new(),
+            lawn: Lawn::default(),
+            grass_on: false,
             named: HashSet::new(),
         }
     }
@@ -337,6 +355,23 @@ impl TerrainPainter {
         }
     }
 
+    /// Readies the blades of grass of the chunks near `eye`, while the terrain has
+    /// grass; with none, lets them go.
+    pub fn follow_grass(
+        &mut self,
+        device: &wgpu::Device,
+        terrain: Option<&Terrain>,
+        eye: [f32; 3],
+    ) {
+        self.grass_on = terrain.is_some_and(|terrain| terrain.grass.is_some());
+        match terrain {
+            Some(terrain) if self.grass_on => self
+                .lawn
+                .follow(&terrain.mesh, eye, |_, chunk| plant(device, &chunk.solid)),
+            _ => self.lawn.clear(),
+        }
+    }
+
     /// Readies a frame's terrain: the pipelines the first time, the chunks when the
     /// mesh is new, the images that have come, and what the shader is told. With no
     /// terrain, nothing is drawn.
@@ -389,6 +424,7 @@ impl TerrainPainter {
             time as f32,
             water.reflectance.clamp(0.0, 1.0),
         ]);
+        floats.extend(grass_floats(terrain.grass));
         debug_assert_eq!(floats.len(), TERRAIN_FLOATS);
         let bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
         queue.write_buffer(&made.uniform, 0, &bytes);
@@ -531,8 +567,36 @@ impl TerrainPainter {
 
     /// Draws the ground the camera can see. The pass has the globals bound at 0; this
     /// binds its own group at 1 and its own vertex buffer at 0.
-    pub fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4) {
+    pub fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
         self.draw(pass, view, false);
+        self.draw_grass(pass, view, eye);
+    }
+
+    /// Draws the blades of grass of the chunks in view and in reach: for each chunk the
+    /// share of its ranked blades whose reach is past the chunk's distance.
+    fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
+        let Some(made) = &self.made else {
+            return;
+        };
+        if !self.grass_on {
+            return;
+        }
+        let sides = Sides::new(view);
+        let mut bound = false;
+        for (_, blades) in self.lawn.made() {
+            let share = share_drawn(box_distance(blades.low, blades.high, eye));
+            let count = (blades.count as f32 * share).ceil() as u32;
+            if count == 0 || !sides.hold(blades.low, blades.high) {
+                continue;
+            }
+            if !bound {
+                pass.set_pipeline(&made.grass);
+                pass.set_bind_group(1, &made.group, &[]);
+                bound = true;
+            }
+            pass.set_vertex_buffer(0, blades.buffer.slice(..));
+            pass.draw(0..BLADE_CORNERS, 0..count);
+        }
     }
 
     /// Draws the water the camera can see, over what is drawn already. The pass has
@@ -571,7 +635,7 @@ impl TerrainPainter {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -581,7 +645,7 @@ impl TerrainPainter {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -591,7 +655,7 @@ impl TerrainPainter {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
@@ -705,6 +769,51 @@ impl TerrainPainter {
             })
         };
         let ground = pipeline("terrain", "ground", false);
+        const BLADE: [wgpu::VertexAttribute; 2] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
+        let grass = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("grass"),
+            layout: Some(&ground_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("grass_vertex"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: BLADE_BYTES as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &BLADE,
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                // A blade is seen from both sides.
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: self.depth,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: self.samples,
+                ..Default::default()
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("grass"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: self.format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let water = pipeline("water", "water", true);
         let shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain shadow"),
@@ -740,6 +849,7 @@ impl TerrainPainter {
         });
         Made {
             ground,
+            grass,
             water,
             shadow,
             uniform,
@@ -750,6 +860,45 @@ impl TerrainPainter {
             depth_layout,
         }
     }
+}
+
+/// How many corners a blade of grass is drawn with, as a strip: two at each of three
+/// heights and its tip.
+const BLADE_CORNERS: u32 = 7;
+
+/// A chunk's blades of grass on the device, or `None` for a chunk with none. The box
+/// round them reaches as high as the tallest blade.
+fn plant(device: &wgpu::Device, ground: &crate::TerrainTriangles) -> Option<Blades> {
+    use wgpu::util::DeviceExt;
+    let bytes = blades(ground);
+    let count = (bytes.len() / BLADE_BYTES) as u32;
+    if count == 0 {
+        return None;
+    }
+    let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for blade in bytes.chunks_exact(BLADE_BYTES) {
+        for a in 0..3 {
+            let v = f32::from_le_bytes([
+                blade[4 * a],
+                blade[4 * a + 1],
+                blade[4 * a + 2],
+                blade[4 * a + 3],
+            ]);
+            low[a] = low[a].min(v - BLADE_STUDS);
+            high[a] = high[a].max(v + BLADE_STUDS);
+        }
+    }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("grass"),
+        contents: &bytes,
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+    Some(Blades {
+        buffer,
+        count,
+        low,
+        high,
+    })
 }
 
 /// The water's waves on the device, with each smaller copy, which evens them out far

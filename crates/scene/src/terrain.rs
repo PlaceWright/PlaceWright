@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_render::{
-    Color, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles,
-    Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
+    Color, Grass, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh,
+    TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
 use placewright_terrain::{
     Grid, Live, Material, Mesh, Mesher, Slot, Slots, CHUNK_STUDS, FREED_COLOR, SLOTS,
@@ -153,6 +153,7 @@ impl TerrainCache {
             mesh: Rc::clone(&self.mesh),
             materials,
             water: water(model, id),
+            grass: grass(model, id),
         })
     }
 
@@ -417,6 +418,36 @@ pub fn find_variant(model: &DataModel, base: u32, name: &str) -> Option<Instance
         model.is_a(id, "MaterialVariant").unwrap_or(false)
             && model.name(id).is_ok_and(|n| &*n == name)
             && matches!(model.get(id, "BaseMaterial"), Ok(Value::Enum(item)) if item.value == base)
+    })
+}
+
+/// The terrain's grass, or `None` where `Decoration` is off: `GrassLength`, held to
+/// 0.1 to 1, and `Workspace.GlobalWind`.
+pub fn grass(model: &DataModel, id: InstanceId) -> Option<Grass> {
+    if model.get(id, "Decoration") == Ok(Value::Bool(false)) {
+        return None;
+    }
+    let plain = Grass::default();
+    let length = match model.get(id, "GrassLength") {
+        Ok(Value::Number(n)) => n as f32,
+        Ok(Value::Int(n)) => n as f32,
+        _ => plain.length,
+    };
+    let wind = model
+        .service("Workspace")
+        .and_then(|workspace| match model.get(workspace, "GlobalWind") {
+            Ok(Value::Vector3(wind)) => Some(wind),
+            _ => None,
+        })
+        .filter(|wind| wind.iter().all(|c| c.is_finite()))
+        .unwrap_or(plain.wind);
+    Some(Grass {
+        length: if length.is_finite() {
+            length.clamp(0.1, 1.0)
+        } else {
+            plain.length
+        },
+        wind,
     })
 }
 

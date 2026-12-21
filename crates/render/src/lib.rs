@@ -10,6 +10,7 @@
 //! host makes the window or canvas and hands it over as a surface target.
 
 mod frame;
+mod grass;
 mod image;
 mod light;
 mod material;
@@ -29,6 +30,7 @@ pub use frame::{
     Atmosphere, Block, Camera, Color, Face, Finish, Frame, Lighting, Material, Pointer, Shape, Sky,
     Surface, Tiling, Transform, Vignette,
 };
+pub use grass::Grass;
 pub use image::Image;
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;

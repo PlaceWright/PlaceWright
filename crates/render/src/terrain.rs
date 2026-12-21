@@ -445,6 +445,9 @@ pub struct Terrain {
     /// is drawn in its default's colour alone, or grass's past the defaults.
     pub materials: Vec<TerrainMaterial>,
     pub water: Water,
+    /// The blades of grass on the grass material, or `None` where
+    /// `Terrain.Decoration` is false.
+    pub grass: Option<crate::Grass>,
 }
 
 /// Bytes in one corner as the device takes it: the place as three floats, the normal
@@ -785,6 +788,7 @@ mod tests {
             mesh: Rc::default(),
             materials,
             water: Water::default(),
+            grass: None,
         };
         let layer = |name: &str| match name {
             "image" => Some(0),
