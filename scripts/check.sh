@@ -23,8 +23,15 @@ wasm() { LUAU_CXXFLAGS="${WASM_LUAU_CXXFLAGS:-}" "$@"; }
 
 # Every relative link in the Markdown docs leads to a file and a heading. Needs
 # Python 3, and is skipped without it.
-PYTHON=$(command -v python3 || command -v python || true)
-if [[ -n "$PYTHON" ]] && "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null; then
+# The first name that runs: on Windows `python3` can be a stub that only opens the store.
+PYTHON=""
+for candidate in python3 python py; do
+    if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 6))' 2>/dev/null; then
+        PYTHON=$candidate
+        break
+    fi
+done
+if [[ -n "$PYTHON" ]]; then
     "$PYTHON" scripts/check-links.py
 else
     echo "check: Python 3 missing, skipping the link check" >&2
