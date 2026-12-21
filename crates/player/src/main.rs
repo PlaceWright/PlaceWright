@@ -36,7 +36,7 @@ use placewright_server::{face, hearing, host, pace, server};
 // The client, which the browser client runs too.
 use placewright_client as client;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -51,6 +51,7 @@ use placewright_rig::{bundled, Clip};
 use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
 use placewright_scene::images::ImageFeed;
+use placewright_scene::TerrainCache;
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector};
@@ -356,6 +357,8 @@ struct Game {
     user: UserId,
     /// The images the pictures name, from the game's pack.
     images: ImageFeed,
+    /// The terrain's mesh, kept while the terrain stays the same.
+    terrain: RefCell<TerrainCache>,
     /// The client's clock started here.
     started: Instant,
     pace: Pace,
@@ -433,6 +436,8 @@ fn empty_frame() -> Frame {
         camera: Default::default(),
         lighting: Default::default(),
         blocks: Vec::new(),
+        terrain: None,
+        time: 0.0,
         vignette: None,
         pointer: None,
     }
@@ -573,6 +578,7 @@ impl App {
             server,
             user,
             images,
+            terrain: RefCell::new(TerrainCache::new()),
             started: self.client_started,
             pace: Pace::default(),
             // The client's own camera starts with nothing to look at, so the free one
@@ -798,7 +804,10 @@ impl Game {
         let frame = self.picture(pointer);
         // An image asked for now is drawn once it has come; until then its surface is
         // not drawn.
-        self.images.want(&frame.blocks, &frame.lighting);
+        self.images.want_frame(&frame);
+        if let Some(warning) = self.terrain.borrow_mut().take_warning() {
+            eprintln!("placewright-player: {warning}");
+        }
         for warning in self.images.poll(now) {
             eprintln!("placewright-player: {warning}");
         }
@@ -815,6 +824,8 @@ impl Game {
             camera,
             lighting: placewright_scene::lighting(&model),
             blocks: placewright_scene::blocks(&model),
+            terrain: self.terrain.borrow_mut().read(&model),
+            time: self.client.runtime.time(),
             vignette: placewright_scene::death_vignette(self.client.dying()),
             pointer,
         }

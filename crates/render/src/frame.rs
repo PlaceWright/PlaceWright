@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+use crate::Terrain;
+
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color {
@@ -482,6 +484,11 @@ pub struct Frame {
     pub camera: Camera,
     pub lighting: Lighting,
     pub blocks: Vec<Block>,
+    /// The voxel terrain, if the place has any.
+    pub terrain: Option<Terrain>,
+    /// The game's clock, in seconds: what moves by itself, such as the water's waves,
+    /// is placed by it.
+    pub time: f64,
     /// The colour laid over the picture's edges, if there is one.
     pub vignette: Option<Vignette>,
     /// The mouse pointer, if the picture is to hold one.

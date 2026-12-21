@@ -3902,6 +3902,7 @@ dependencies = [
  "placewright-pack",
  "placewright-place",
  "placewright-render",
+ "placewright-terrain",
 ]
 
 [[package]]

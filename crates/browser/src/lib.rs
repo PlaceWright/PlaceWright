@@ -37,6 +37,7 @@ use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, GameId, PlaceId};
 use placewright_scene::images::ImageFeed;
+use placewright_scene::TerrainCache;
 use placewright_script::{Outcome, OutputLevel};
 use placewright_simulation::pace::Pace;
 use placewright_starter::defaults::Wanted;
@@ -97,6 +98,8 @@ pub struct BrowserClient {
     images: Option<ImageFeed>,
     /// How many images the feed has given the renderer.
     images_given: usize,
+    /// The terrain's mesh, kept while the terrain stays the same.
+    terrain: TerrainCache,
     /// The user the coordinator logged the page in as, once joined.
     user: Option<i64>,
     /// The canvas's size in pixels.
@@ -316,6 +319,7 @@ pub async fn start(
         scene,
         images,
         images_given: 0,
+        terrain: TerrainCache::new(),
         user: user_id,
         size: [width, height],
         pointer: Pointer::default(),
@@ -379,13 +383,14 @@ impl BrowserClient {
                 camera: placewright_scene::camera(&model).unwrap_or_default(),
                 lighting: placewright_scene::lighting(&model),
                 blocks: placewright_scene::blocks(&model),
+                terrain: self.terrain.read(&model),
+                time: client.runtime.time(),
                 vignette: placewright_scene::death_vignette(client.dying()),
                 pointer: None,
             }
         };
         if let Some(scene) = self.scene.as_mut() {
-            let (warnings, said) =
-                scene.images(now, &frame.blocks, &frame.lighting, &mut self.renderer);
+            let (warnings, said) = scene.images(now, &frame, &mut self.renderer);
             for line in warnings {
                 web_sys::console::warn_1(&JsValue::from_str(&format!(
                     "placewright-browser: {line}"
@@ -396,7 +401,7 @@ impl BrowserClient {
             }
         }
         if let Some(feed) = self.images.as_mut() {
-            feed.want(&frame.blocks, &frame.lighting);
+            feed.want_frame(&frame);
             for line in feed.poll(now) {
                 web_sys::console::warn_1(&JsValue::from_str(&format!(
                     "placewright-browser: {line}"

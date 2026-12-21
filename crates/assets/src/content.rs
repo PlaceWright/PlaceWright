@@ -11,7 +11,7 @@ use placewright_render::sky::SkyFace;
 use placewright_render::Image;
 use placewright_replication::Mirror;
 use placewright_rig::bundled;
-use placewright_scene::{avatar, placeholders};
+use placewright_scene::{avatar, placeholders, terrain};
 
 /// The grid on the baseplate.
 pub const GRID: &str = "placewright://textures/grid";
@@ -65,6 +65,43 @@ pub const REPLACEMENTS: [(&str, &str); 7] = [
     (placeholders::MOON, MOON),
 ];
 
+/// The image of each terrain material, as `assets/terrain` holds it: a tile 512 pixels
+/// square, named by the material's `Enum.Material` name. Each goes in the pack as it
+/// is, under [`terrain::image_id`].
+pub const TERRAIN_IMAGES: [(&str, &[u8]); 21] = {
+    macro_rules! image {
+        ($name:literal, $file:literal) => {
+            (
+                $name,
+                include_bytes!(concat!("../../../assets/terrain/", $file, ".png")).as_slice(),
+            )
+        };
+    }
+    [
+        image!("Grass", "grass"),
+        image!("Slate", "slate"),
+        image!("Concrete", "concrete"),
+        image!("Brick", "brick"),
+        image!("Sand", "sand"),
+        image!("WoodPlanks", "woodplanks"),
+        image!("Rock", "rock"),
+        image!("Glacier", "glacier"),
+        image!("Snow", "snow"),
+        image!("Sandstone", "sandstone"),
+        image!("Mud", "mud"),
+        image!("Basalt", "basalt"),
+        image!("Ground", "ground"),
+        image!("CrackedLava", "crackedlava"),
+        image!("Asphalt", "asphalt"),
+        image!("Cobblestone", "cobblestone"),
+        image!("Ice", "ice"),
+        image!("LeafyGrass", "leafygrass"),
+        image!("Salt", "salt"),
+        image!("Limestone", "limestone"),
+        image!("Pavement", "pavement"),
+    ]
+};
+
 /// Our own image for one of [`REPLACEMENTS`], drawn.
 fn draw(id: &str) -> Image {
     match id {
@@ -96,6 +133,9 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     }
     for (id, image) in avatar::all() {
         pack.add(id, Kind::Image, png(&image)?);
+    }
+    for (name, bytes) in TERRAIN_IMAGES {
+        pack.add(&terrain::image_id(name), Kind::Image, bytes.to_vec());
     }
     pack.add(
         bundled::DEFAULT_RIG,
@@ -152,4 +192,20 @@ pub fn read_place(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Stri
         .map_err(|error| format!("cannot read the place: {error}"))?;
     model.take_pending();
     Ok(model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_terrain_material_has_an_image_of_its_own_size() {
+        let names: Vec<_> = TERRAIN_IMAGES.iter().map(|(name, _)| *name).collect();
+        let wanted: Vec<_> = terrain::material_names().collect();
+        assert_eq!(names, wanted);
+        for (name, bytes) in TERRAIN_IMAGES {
+            let image = image::decode_png(bytes).unwrap();
+            assert_eq!((image.width, image.height), (512, 512), "{name}");
+        }
+    }
 }

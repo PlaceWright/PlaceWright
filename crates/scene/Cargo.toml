@@ -11,9 +11,10 @@ publish.workspace = true
 placewright-core.workspace = true
 placewright-render.workspace = true
 placewright-pack.workspace = true
+placewright-terrain.workspace = true
+placewright-classdata.workspace = true
 
 [dev-dependencies]
-placewright-classdata.workspace = true
 placewright-place.workspace = true
 
 [lints]

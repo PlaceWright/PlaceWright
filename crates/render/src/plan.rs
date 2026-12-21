@@ -129,6 +129,8 @@ pub(crate) struct Plan {
     pub draws: Vec<Draw>,
     /// The instances that cast shadows: solid blocks, each drawn whole.
     pub casters: Range<u32>,
+    /// Where the draws of what can be seen through begin: the water goes before them.
+    pub clear_from: usize,
 }
 
 impl Plan {
@@ -294,6 +296,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
         });
     }
 
+    plan.clear_from = plan.draws.len();
     let eye = frame.camera.transform.position;
     let distance = |block: &Block| {
         let p = block.transform.position;
@@ -367,6 +370,8 @@ mod tests {
             blocks,
             vignette: None,
             pointer: None,
+            terrain: None,
+            time: 0.0,
         }
     }
 
@@ -695,6 +700,8 @@ mod tests {
             ]
         );
         assert!(plan.draws[1..].iter().all(|draw| !draw.writes_depth));
+        // The water goes after the solid block, before the see-through ones.
+        assert_eq!(plan.clear_from, 1);
     }
 
     #[test]

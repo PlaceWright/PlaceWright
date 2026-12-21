@@ -12,7 +12,7 @@ use placewright_client::Client;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{Loader, Location, Side};
-use placewright_render::{Lighting, Renderer};
+use placewright_render::Renderer;
 use placewright_rig::{bundled, Rig};
 use placewright_roles::BUILD_ID;
 use placewright_scene::images::ImageFeed;
@@ -146,14 +146,13 @@ impl PackScene {
     pub fn images(
         &mut self,
         now: f64,
-        blocks: &[placewright_render::Block],
-        lighting: &Lighting,
+        frame: &placewright_render::Frame,
         renderer: &mut dyn Renderer,
     ) -> (Vec<String>, Vec<String>) {
         let Stage::Showing { feed, images } = &mut self.stage else {
             return (Vec::new(), Vec::new());
         };
-        feed.want(blocks, lighting);
+        feed.want_frame(frame);
         let warnings = feed.poll(now);
         *images += feed.ready();
         feed.deliver(renderer);

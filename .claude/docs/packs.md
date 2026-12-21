@@ -173,6 +173,7 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 | The default clips | Compiled into the rig crate | The client loads them from the pack before its scripts start and adds each with `Runtime::add_animation`; one that cannot be had is warned of and the compiled clip plays |
 | The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
 | The death sound | Nothing played one | A sound in the pack under `placewright://sounds/death`, which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
+| The terrain materials' images | Nothing drew terrain | The PNG files in `assets/terrain`, compiled into `placewright-assets` and put in the pack as they are under `placewright://terrain/<name>`; a client asks for those of the materials its terrain's ground is made of, as it first draws it; see [terrain](design/rendering.md#terrain) |
 
 What stays compiled in, and why:
 
@@ -214,7 +215,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 22 assets in 22 pieces, 646,314 bytes:
+The engine's own pack with the Baseplate's view is 43 assets in 43 pieces, 8,564,744 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -222,12 +223,13 @@ The engine's own pack with the Baseplate's view is 22 assets in 22 pieces, 646,3
 | The moon, the sun | 23,839; 8,110 |
 | The spawn mark, the grid | 5,731; 2,796 |
 | The eight avatar images | 866 to 3,827 each, 13,332 in all |
+| The 21 terrain materials' images | 194,061 to 616,226 each, 7,918,357 in all |
 | The rig | 1,381 (5,194 decoded) |
 | The four clips | 3,425 (24,927 decoded); the walk is 2,301 of it |
 | The death sound | 28,268 |
 | The Baseplate's view | 3,111 (8,494 decoded) |
 
-The server pack is the rig and clips alone, 4,806 bytes. The sky faces are large because their grain does not compress.
+The server pack is the rig and clips alone. The sky faces are large because their grain does not compress, and the terrain images because they are photographic detail, stored as the PNG files in `assets/terrain` are.
 
 ## The browser client's part
 
@@ -237,7 +239,7 @@ The browser client reads a pack when the page's address holds `?pack=<url>`:
 2. `PackScene`, in `crates/browser/src/scene.rs`, makes a `Loader` over the URL with `expect_build(BUILD_ID)` and `expect_side(Side::Client)` and polls it each frame with the page's clock in seconds.
 3. It asks for `placewright://places/start/view`, the start place's view, which `placewright-cli pack --place` and the packager both name, and sends its frames from the loopback's far end, so they reach the client's tree through its normal receive path.
 4. It asks for `placewright://rigs/default`, parses it with `Rig::parse`, builds it with `Rig::build`, anchored and standing on the spawn location, and sets the camera behind it.
-5. Each frame, as the player does: `ImageFeed::want(&blocks, &lighting)`, `poll(now)`, `deliver(renderer)`, then draw.
+5. Each frame, as the player does: `ImageFeed::want_frame(&frame)`, for the images the blocks, the sky and the terrain name, `poll(now)`, `deliver(renderer)`, then draw.
 
 **Joining.** Before a joining client asks to join, `game_build` in `crates/browser/src/lib.rs` loads the index of its client pack (by default `pack` beside the page) and calls `placewright_roles::build::set_game` with its build, as the native player does, so a page of another build of the game is refused with the usual words on its loading screen. A pack with no index there, as in development without one, leaves the runtime's id; any other failure is a fault in words.
 

@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use placewright_pack::{image, Loader};
-use placewright_render::{Block, Image, Lighting, Renderer};
+use placewright_render::{Block, Frame, Image, Lighting, Renderer, Terrain};
 
 /// Feeds a renderer the images its pictures name.
 pub struct ImageFeed {
@@ -49,6 +49,27 @@ impl ImageFeed {
                 self.loader.request(name);
             }
         }
+    }
+
+    /// Asks for the image of each material some of the terrain's ground is made of,
+    /// that has not been asked for before.
+    pub fn want_terrain(&mut self, terrain: Option<&Terrain>) {
+        let Some(terrain) = terrain else {
+            return;
+        };
+        let used = terrain.mesh.used_materials();
+        for (material, used) in terrain.materials.iter().zip(used) {
+            if used && !self.asked.contains(&material.image) {
+                self.asked.insert(material.image.clone());
+                self.loader.request(&material.image);
+            }
+        }
+    }
+
+    /// Asks for every image a frame names: its blocks', its sky's and its terrain's.
+    pub fn want_frame(&mut self, frame: &Frame) {
+        self.want(&frame.blocks, &frame.lighting);
+        self.want_terrain(frame.terrain.as_ref());
     }
 
     /// Takes what has come, keeping each image until [`deliver`](Self::deliver).

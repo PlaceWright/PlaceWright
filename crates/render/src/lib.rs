@@ -19,6 +19,8 @@ mod overlay;
 mod plan;
 pub mod shadow;
 pub mod sky;
+mod terrain;
+mod terrain_painter;
 #[cfg(target_arch = "wasm32")]
 mod warm;
 mod wgpu_renderer;
@@ -30,6 +32,10 @@ pub use frame::{
 pub use image::Image;
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
+pub use terrain::{
+    Terrain, TerrainChunk, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
+    DEFAULT_TERRAIN_COLORS, TERRAIN_MATERIALS,
+};
 pub use wgpu_renderer::WgpuRenderer;
 
 /// Why a renderer could not be made, or could not do what was asked.

@@ -12,6 +12,7 @@ use crate::overlay::OverlayPainter;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
 use crate::shadow::{self, CASCADES};
 use crate::sky::{self, Small};
+use crate::terrain_painter::{self, TerrainPainter};
 use crate::{Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky, Vignette};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -33,12 +34,14 @@ type BoundSky = (Vec<Option<Rc<str>>>, wgpu::BindGroup, [[f32; 3]; 6]);
 const STAR_CELLS: f32 = 64.0;
 
 /// An image on the device.
-struct Held {
+pub(crate) struct Held {
     /// Ready to bind for a block's surface.
     group: wgpu::BindGroup,
     view: wgpu::TextureView,
     /// The image a few pixels each way, for working out the sky's light.
     small: Small,
+    /// The image and its smaller copies, which terrain copies into its own.
+    pub(crate) texture: wgpu::Texture,
 }
 
 /// What a frame is drawn into before it is brought down to one sample a pixel.
@@ -245,6 +248,8 @@ pub struct WgpuRenderer {
     vignette_group: wgpu::BindGroup,
     /// Draws the overlay over the finished picture.
     overlay: OverlayPainter,
+    /// Draws voxel terrain.
+    terrain: TerrainPainter,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     /// One layer of the shadow maps, and what tells the shadow pass where it lies.
@@ -727,6 +732,16 @@ impl WgpuRenderer {
         let instances = instance_buffer(&device, instance_room);
 
         let overlay = OverlayPainter::new(&device, config.format);
+        let terrain = TerrainPainter::new(terrain_painter::Setup {
+            format: config.format,
+            depth: DEPTH_FORMAT,
+            samples: SAMPLES,
+            globals: &globals_layout,
+            shadow: &shadow_layout,
+            sampler: &sampler,
+            source: terrain_source(),
+            shadow_source: TERRAIN_SHADOW_SOURCE,
+        });
 
         Ok(Self {
             surface,
@@ -746,6 +761,7 @@ impl WgpuRenderer {
             vignette_colour,
             vignette_group,
             overlay,
+            terrain,
             shadow,
             globals,
             globals_group,
@@ -822,7 +838,17 @@ impl WgpuRenderer {
             instances,
             draws,
             casters,
+            clear_from,
         } = planned;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.terrain.prepare(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            frame.terrain.as_ref(),
+            &self.images,
+            frame.time,
+        );
 
         let lit = Lit::new(&frame.lighting);
         let names = sky_names(frame.lighting.sky.as_ref());
@@ -835,7 +861,9 @@ impl WgpuRenderer {
 
         let aspect = self.config.width as f32 / self.config.height as f32;
         let maps = shadow::cascades(&frame.camera, aspect, lit.towards_light, SHADOW_SIZE);
-        let shadows = lit.shadow > 0.0 && !casters.is_empty() && lit.light.iter().any(|c| *c > 0.0);
+        let shadows = lit.shadow > 0.0
+            && (!casters.is_empty() || self.terrain.has_ground())
+            && lit.light.iter().any(|c| *c > 0.0);
         let encodes = is_srgb(self.config.format);
         let globals = globals(
             frame, &lit, &maps, &has, &sky_light, aspect, shadows, encodes,
@@ -851,7 +879,7 @@ impl WgpuRenderer {
         self.queue
             .write_buffer(&self.instances, 0, &bytes(&instances));
 
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let view_projection = math::view_projection(&frame.camera, aspect);
         if shadows {
             for (map, (view, buffer, group)) in maps.iter().zip(&self.shadow_maps) {
                 let matrix: Vec<f32> = map.matrix.iter().flatten().copied().collect();
@@ -876,6 +904,7 @@ impl WgpuRenderer {
                 for (vertices, instances) in &shadow_draws {
                     pass.draw(vertices.clone(), instances.clone());
                 }
+                self.terrain.cast(&mut pass, &map.matrix);
             }
         }
         {
@@ -908,13 +937,21 @@ impl WgpuRenderer {
             }
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
+            self.terrain.draw_ground(&mut pass, &view_projection);
             pass.set_vertex_buffer(0, self.mesh.slice(..));
             pass.set_vertex_buffer(1, self.instances.slice(..));
             // A draw with a pattern in it needs the patterned pipelines; one without
             // is drawn the same by either. Until neither is made, only the sky is.
             let (plain, patterned) = (self.plain.made(), self.patterned.made());
             self.whole = true;
-            for draw in draws {
+            // The water goes over everything solid and under what can be seen through.
+            let mut water = Some(clear_from);
+            for (index, draw) in draws.into_iter().enumerate() {
+                if water == Some(index) {
+                    self.terrain.draw_water(&mut pass, &view_projection);
+                    pass.set_vertex_buffer(0, self.mesh.slice(..));
+                    water = None;
+                }
                 let (wanted, other) = if draw.patterned {
                     (patterned, plain)
                 } else {
@@ -935,6 +972,9 @@ impl WgpuRenderer {
                 };
                 pass.set_bind_group(1, &image.group, &[]);
                 pass.draw(draw.vertices, draw.instances);
+            }
+            if water.is_some() {
+                self.terrain.draw_water(&mut pass, &view_projection);
             }
             if let Some(vignette) = frame.vignette.filter(|vignette| vignette.strength > 0.0) {
                 let colour = vignette_colour(&vignette, encodes);
@@ -1003,7 +1043,25 @@ fn block_source(patterned: bool) -> String {
         &behind,
         &crate::material::shader_constants(),
         include_str!("material.wgsl"),
+        include_str!("lit.wgsl"),
         include_str!("block.wgsl"),
+    ]
+    .join("\n")
+}
+
+/// The shader that draws terrain's ground and water, with what it shares put first.
+fn terrain_source() -> String {
+    let behind = format!(
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};",
+        shadow::BEHIND,
+        SHADOW_GAP
+    );
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        &behind,
+        include_str!("lit.wgsl"),
+        include_str!("terrain.wgsl"),
     ]
     .join("\n")
 }
@@ -1021,6 +1079,8 @@ fn sky_source() -> String {
 
 /// The shader that draws a shadow map.
 const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
+/// The shader that draws the terrain's ground into a shadow map.
+const TERRAIN_SHADOW_SOURCE: &str = include_str!("terrain_shadow.wgsl");
 const POINTER_SOURCE: &str = include_str!("pointer.wgsl");
 
 const VIGNETTE_SOURCE: &str = include_str!("vignette.wgsl");
@@ -1218,6 +1278,8 @@ impl Renderer for WgpuRenderer {
         self.images.insert(name.to_owned(), held);
         // The sky may have been bound without it.
         self.sky_group = None;
+        // Terrain may hold an older image of this name.
+        self.terrain.forget(name);
     }
 
     fn render(&mut self, frame: &Frame) -> Presented {
@@ -1408,7 +1470,9 @@ fn hold(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
@@ -1462,7 +1526,12 @@ fn hold(
             },
         ],
     });
-    Held { group, view, small }
+    Held {
+        group,
+        view,
+        small,
+        texture,
+    }
 }
 
 #[cfg(test)]
@@ -1489,6 +1558,8 @@ mod tests {
         check("plain block", &block_source(false));
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
+        check("terrain", &terrain_source());
+        check("terrain shadow", TERRAIN_SHADOW_SOURCE);
         check("pointer", POINTER_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
         check("overlay", crate::overlay::SOURCE);
@@ -1519,5 +1590,20 @@ mod tests {
             .unwrap();
         let size = module.types[globals.ty].inner.size(module.to_ctx());
         assert_eq!(size as usize, GLOBALS_FLOATS * 4);
+    }
+
+    #[test]
+    fn the_terrain_shader_is_told_as_much_as_it_expects() {
+        let module = check("terrain", &terrain_source());
+        let size = |name: &str| {
+            let (_, variable) = module
+                .global_variables
+                .iter()
+                .find(|(_, variable)| variable.name.as_deref() == Some(name))
+                .unwrap();
+            module.types[variable.ty].inner.size(module.to_ctx()) as usize
+        };
+        assert_eq!(size("globals"), GLOBALS_FLOATS * 4);
+        assert_eq!(size("terrain"), terrain_painter::TERRAIN_FLOATS * 4);
     }
 }

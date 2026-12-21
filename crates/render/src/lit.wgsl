@@ -1,0 +1,87 @@
+// Light and shadow that every lit surface shares: blocks and terrain.
+//
+// `globals.wgsl` is put before this file, with SHADOW_BEHIND and SHADOW_GAP.
+
+// The sky's light on a face with this normal: the light on a face square to each of
+// the six directions, shared out by how far the face is turned to each.
+fn sky_light(normal: vec3<f32>) -> vec3<f32> {
+    let share = normal * normal;
+    return mix(globals.sky_light[3].rgb, globals.sky_light[0].rgb, step(0.0, normal.x)) * share.x
+        + mix(globals.sky_light[4].rgb, globals.sky_light[1].rgb, step(0.0, normal.y)) * share.y
+        + mix(globals.sky_light[5].rgb, globals.sky_light[2].rgb, step(0.0, normal.z)) * share.z;
+}
+
+// Where the taps of a shadow lookup lie: evenly over a disc of radius 1.
+fn disc_tap(index: i32, count: i32) -> vec2<f32> {
+    let radius = sqrt((f32(index) + 0.5) / f32(count));
+    let angle = f32(index) * 2.39996323;
+    return vec2<f32>(cos(angle), sin(angle)) * radius;
+}
+
+// How much of the light reaches a point: 1 in the open, 0 in shadow. `ahead` is how
+// far the point is from the eye along its look.
+fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f32 {
+    if globals.towards_light.w <= 0.0 || ahead >= globals.shadow_reach.z {
+        return 1.0;
+    }
+    var index = 0;
+    if ahead > globals.shadow_reach.x {
+        index = 1;
+    }
+    if ahead > globals.shadow_reach.y {
+        index = 2;
+    }
+    let texel = globals.shadow_texel[index];
+    let side = globals.shadow_texel.w;
+    // Looked up a little off the face, more so where the light only grazes it, so a
+    // face does not shade itself.
+    let origin = world + normal * texel * (1.0 + 2.0 * (1.0 - facing));
+    let at = globals.shadow_maps[index] * vec4<f32>(origin, 1.0);
+    let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
+    let depth = at.z - 0.00002;
+    // One unit of depth is the whole of what the map sees.
+    let studs_deep = texel * side + SHADOW_BEHIND;
+
+    // The edge is the same width wherever the shadow falls, as Studio's is: the taps
+    // reach half of it, and never less than enough to smooth the map's own steps.
+    let reach = max(globals.shadow_reach.w * 0.5 / texel, 1.25);
+
+    // What shades a point shades it fully only from `SHADOW_GAP` studs towards the
+    // light, and less the nearer it is, as in Studio, where a small part resting on a
+    // face hardly shades the face beside it. So the taps ask in turn whether something
+    // stands a sixth, a half and five sixths of that gap in front.
+    var lit = 0.0;
+    for (var tap = 0; tap < SHADOW_TAPS; tap++) {
+        let off = disc_tap(tap, SHADOW_TAPS) * reach;
+        let gap = SHADOW_GAP * (f32(tap % 3) + 0.5) / 3.0;
+        lit += textureSampleCompareLevel(
+            shadow_map,
+            shadow_sampler,
+            uv + off / side,
+            index,
+            depth - gap / studs_deep,
+        );
+    }
+    let share = lit / f32(SHADOW_TAPS);
+    // Shadows fade out over the last tenth of their reach.
+    let fade = clamp((ahead / globals.shadow_reach.z - 0.9) * 10.0, 0.0, 1.0);
+    return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
+}
+
+// The share of the sky's light that a point in the sun's shadow keeps, fitted to how
+// dark and how blue Studio's shadows are.
+const SHADE_KEEPS: vec3<f32> = vec3<f32>(1.13, 1.09, 1.05);
+// The share of the sky's mirrored light such a point keeps.
+const SHADE_MIRRORS: f32 = 0.5;
+
+// How many taps a shadow lookup takes.
+const SHADOW_TAPS: i32 = 48;
+
+// Light of any strength brought into what a screen can show: the dim made a little
+// dimmer, and the bright eased towards white.
+fn tonemap(color: vec3<f32>) -> vec3<f32> {
+    let contrast = 1.332;
+    let bend = 1.293;
+    let held = pow(max(color, vec3<f32>(0.0)), vec3<f32>(contrast));
+    return held / pow(1.0 + pow(held, vec3<f32>(bend)), vec3<f32>(1.0 / bend));
+}

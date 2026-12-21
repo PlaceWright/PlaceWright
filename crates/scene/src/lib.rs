@@ -12,8 +12,10 @@ pub mod cursors;
 pub mod images;
 mod lighting;
 pub mod placeholders;
+pub mod terrain;
 
 pub use lighting::{lighting, moon_direction, sun_direction};
+pub use terrain::TerrainCache;
 
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};

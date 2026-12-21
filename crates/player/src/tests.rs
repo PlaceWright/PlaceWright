@@ -1422,3 +1422,49 @@ fn game_servers_of_one_process_reach_each_other_through_its_hubs() {
     assert_eq!(heard, ["hello noted"]);
     assert!(servers[0].1.borrow().is_empty());
 }
+
+/// The terrain reaches a client whole: its grid, its colours and its water, so the
+/// client draws the same terrain as the server holds.
+#[test]
+fn the_client_draws_the_terrain_from_replicated_data_alone() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
+    let bytes = std::fs::read(path).unwrap();
+    let classes = Rc::new(placewright_classdata::class_db());
+    let place = placewright_place::load(&bytes, &classes).unwrap();
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&ticket(&user())).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+
+    let theirs = server.runtime().model().borrow();
+    let ours = client.runtime.model().borrow();
+    let workspace = |model: &DataModel| {
+        let workspace = model.service("Workspace").unwrap();
+        model
+            .find_first_child_of_class(workspace, "Terrain")
+            .unwrap()
+            .unwrap()
+    };
+    let (server_terrain, client_terrain) = (workspace(&theirs), workspace(&ours));
+    assert_eq!(
+        ours.get(client_terrain, "SmoothGrid").unwrap(),
+        theirs.get(server_terrain, "SmoothGrid").unwrap()
+    );
+    assert!(matches!(
+        ours.get(client_terrain, "MaterialColors"),
+        Ok(Value::Other(_))
+    ));
+    let drawn = placewright_scene::TerrainCache::new().read(&ours).unwrap();
+    let held = placewright_scene::TerrainCache::new()
+        .read(&theirs)
+        .unwrap();
+    assert_eq!(drawn.mesh.triangles(), held.mesh.triangles());
+    assert_eq!(drawn.materials, held.materials);
+    assert_eq!(drawn.water, held.water);
+}
