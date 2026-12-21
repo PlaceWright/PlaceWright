@@ -738,6 +738,8 @@ impl WgpuRenderer {
             samples: SAMPLES,
             globals: &globals_layout,
             shadow: &shadow_layout,
+            sky: &sky_layout,
+            depth_view: &targets.depth,
             sampler: &sampler,
             source: terrain_source(),
             shadow_source: TERRAIN_SHADOW_SOURCE,
@@ -830,6 +832,114 @@ impl WgpuRenderer {
         self.sky_group = Some((names.to_vec(), group, light));
     }
 
+    /// A pass that draws into the picture: cleared if `first`, and resolved into
+    /// `target` if `last`, when what it drew is not kept.
+    fn main_pass<'e>(
+        &self,
+        encoder: &'e mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        first: bool,
+        last: bool,
+    ) -> wgpu::RenderPass<'e> {
+        let store = if last {
+            wgpu::StoreOp::Discard
+        } else {
+            wgpu::StoreOp::Store
+        };
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("main"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.targets.color,
+                depth_slice: None,
+                resolve_target: last.then_some(target),
+                ops: wgpu::Operations {
+                    // The sky covers every pixel.
+                    load: if first {
+                        wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: if first {
+                        wgpu::LoadOp::Clear(0.0)
+                    } else {
+                        wgpu::LoadOp::Load
+                    },
+                    store,
+                }),
+                stencil_ops: None,
+            }),
+            ..Default::default()
+        })
+    }
+
+    /// Draws blocks, and says whether each was drawn by the pipeline it wanted. A draw
+    /// with a pattern in it needs the patterned pipelines; one without is drawn the
+    /// same by either. Until neither is made, none is drawn.
+    fn draw_blocks(&self, pass: &mut wgpu::RenderPass<'_>, draws: Vec<plan::Draw>) -> bool {
+        let (plain, patterned) = (self.plain.made(), self.patterned.made());
+        let mut whole = true;
+        pass.set_vertex_buffer(0, self.mesh.slice(..));
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        for draw in draws {
+            let (wanted, other) = if draw.patterned {
+                (patterned, plain)
+            } else {
+                (plain, patterned)
+            };
+            whole &= wanted.is_some();
+            let Some(blocks) = wanted.or(other) else {
+                continue;
+            };
+            pass.set_pipeline(if draw.writes_depth {
+                &blocks.solid
+            } else {
+                &blocks.overlay
+            });
+            let image = match &draw.image {
+                Some(name) => self.images.get(&**name).unwrap_or(&self.white),
+                None => &self.white,
+            };
+            pass.set_bind_group(1, &image.group, &[]);
+            pass.draw(draw.vertices, draw.instances);
+        }
+        whole
+    }
+
+    /// Draws the vignette and the pointer over the picture.
+    fn draw_over(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame, encodes: bool) {
+        if let Some(vignette) = frame.vignette.filter(|vignette| vignette.strength > 0.0) {
+            let colour = vignette_colour(&vignette, encodes);
+            self.queue
+                .write_buffer(&self.vignette_colour, 0, &bytes(&colour));
+            pass.set_pipeline(&self.vignette);
+            pass.set_bind_group(0, &self.vignette_group, &[]);
+            pass.draw(0..4, 0..1);
+        }
+        let pointer = frame
+            .pointer
+            .as_ref()
+            .and_then(|pointer| Some((pointer, self.images.get(&*pointer.image)?)));
+        if let Some((pointer, image)) = pointer {
+            let place = pointer_place(
+                pointer,
+                [self.config.width as f32, self.config.height as f32],
+                encodes,
+            );
+            self.queue
+                .write_buffer(&self.pointer_place, 0, &bytes(&place));
+            pass.set_pipeline(&self.pointer);
+            pass.set_bind_group(0, &self.pointer_group, &[]);
+            pass.set_bind_group(1, &image.group, &[]);
+            pass.draw(0..4, 0..1);
+        }
+    }
+
     /// Draws a frame to a target of the picture's size and format.
     fn draw(&mut self, frame: &Frame, target: &wgpu::TextureView) {
         let planned = plan::plan(frame, &|name| self.images.contains_key(name));
@@ -907,29 +1017,19 @@ impl WgpuRenderer {
                 self.terrain.cast(&mut pass, &map.matrix);
             }
         }
+        // With water to draw, the picture is drawn in three passes: what is solid, then
+        // the water, which reads the depth the first left to see how deep it is, then
+        // what can be seen through. Without, in one.
+        let water = self.terrain.has_water();
+        let mut draws = draws;
+        let clear = if water {
+            draws.split_off(clear_from.min(draws.len()))
+        } else {
+            Vec::new()
+        };
+        let mut whole = true;
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.targets.color,
-                    depth_slice: None,
-                    resolve_target: Some(target),
-                    ops: wgpu::Operations {
-                        // The sky covers every pixel.
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Discard,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.targets.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
+            let mut pass = self.main_pass(&mut encoder, target, true, !water);
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
             if let Some((_, sky, _)) = &self.sky_group {
@@ -938,70 +1038,48 @@ impl WgpuRenderer {
             pass.set_pipeline(&self.sky);
             pass.draw(0..3, 0..1);
             self.terrain.draw_ground(&mut pass, &view_projection);
-            pass.set_vertex_buffer(0, self.mesh.slice(..));
-            pass.set_vertex_buffer(1, self.instances.slice(..));
-            // A draw with a pattern in it needs the patterned pipelines; one without
-            // is drawn the same by either. Until neither is made, only the sky is.
-            let (plain, patterned) = (self.plain.made(), self.patterned.made());
-            self.whole = true;
-            // The water goes over everything solid and under what can be seen through.
-            let mut water = Some(clear_from);
-            for (index, draw) in draws.into_iter().enumerate() {
-                if water == Some(index) {
-                    self.terrain.draw_water(&mut pass, &view_projection);
-                    pass.set_vertex_buffer(0, self.mesh.slice(..));
-                    water = None;
-                }
-                let (wanted, other) = if draw.patterned {
-                    (patterned, plain)
-                } else {
-                    (plain, patterned)
-                };
-                self.whole &= wanted.is_some();
-                let Some(blocks) = wanted.or(other) else {
-                    continue;
-                };
-                pass.set_pipeline(if draw.writes_depth {
-                    &blocks.solid
-                } else {
-                    &blocks.overlay
-                });
-                let image = match &draw.image {
-                    Some(name) => self.images.get(&**name).unwrap_or(&self.white),
-                    None => &self.white,
-                };
-                pass.set_bind_group(1, &image.group, &[]);
-                pass.draw(draw.vertices, draw.instances);
-            }
-            if water.is_some() {
-                self.terrain.draw_water(&mut pass, &view_projection);
-            }
-            if let Some(vignette) = frame.vignette.filter(|vignette| vignette.strength > 0.0) {
-                let colour = vignette_colour(&vignette, encodes);
-                self.queue
-                    .write_buffer(&self.vignette_colour, 0, &bytes(&colour));
-                pass.set_pipeline(&self.vignette);
-                pass.set_bind_group(0, &self.vignette_group, &[]);
-                pass.draw(0..4, 0..1);
-            }
-            let pointer = frame
-                .pointer
-                .as_ref()
-                .and_then(|pointer| Some((pointer, self.images.get(&*pointer.image)?)));
-            if let Some((pointer, image)) = pointer {
-                let place = pointer_place(
-                    pointer,
-                    [self.config.width as f32, self.config.height as f32],
-                    encodes,
-                );
-                self.queue
-                    .write_buffer(&self.pointer_place, 0, &bytes(&place));
-                pass.set_pipeline(&self.pointer);
-                pass.set_bind_group(0, &self.pointer_group, &[]);
-                pass.set_bind_group(1, &image.group, &[]);
-                pass.draw(0..4, 0..1);
+            whole &= self.draw_blocks(&mut pass, draws);
+            if !water {
+                self.draw_over(&mut pass, frame, encodes);
             }
         }
+        if water {
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("water"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.targets.color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    // Read only, so the shader can read it too.
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.targets.depth,
+                        depth_ops: None,
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_bind_group(0, &self.globals_group, &[]);
+                if let Some((_, sky, _)) = &self.sky_group {
+                    pass.set_bind_group(2, sky, &[]);
+                }
+                self.terrain.draw_water(&mut pass, &view_projection);
+            }
+            let mut pass = self.main_pass(&mut encoder, target, false, true);
+            pass.set_bind_group(0, &self.globals_group, &[]);
+            pass.set_bind_group(1, &self.white.group, &[]);
+            if let Some((_, sky, _)) = &self.sky_group {
+                pass.set_bind_group(2, sky, &[]);
+            }
+            whole &= self.draw_blocks(&mut pass, clear);
+            self.draw_over(&mut pass, frame, encodes);
+        }
+        self.whole = whole;
         self.overlay.draw(
             &self.device,
             &self.queue,
@@ -1051,14 +1129,19 @@ fn block_source(patterned: bool) -> String {
 
 /// The shader that draws terrain's ground and water, with what it shares put first.
 fn terrain_source() -> String {
+    // The water turns the picture's depth back into distance with the nearest and
+    // farthest distances drawn.
     let behind = format!(
-        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};",
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};",
         shadow::BEHIND,
-        SHADOW_GAP
+        SHADOW_GAP,
+        math::NEAR,
+        math::FAR
     );
     [
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
+        SHARED_SOURCE[1],
         &behind,
         include_str!("lit.wgsl"),
         include_str!("terrain.wgsl"),
@@ -1265,6 +1348,7 @@ impl Renderer for WgpuRenderer {
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
         self.targets = targets(&self.device, &self.config);
+        self.terrain.set_depth(&self.targets.depth);
     }
 
     fn set_image(&mut self, name: &str, image: &Image) {
@@ -1413,7 +1497,7 @@ fn is_srgb(format: wgpu::TextureFormat) -> bool {
 }
 
 fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Targets {
-    let texture = |label: &str, format: wgpu::TextureFormat| {
+    let texture = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
         device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -1426,15 +1510,16 @@ fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Target
                 sample_count: SAMPLES,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
             })
             .create_view(&Default::default())
     };
     Targets {
-        color: texture("picture", config.format),
-        depth: texture("depth", DEPTH_FORMAT),
+        color: texture("picture", config.format, wgpu::TextureUsages::empty()),
+        // The water reads it.
+        depth: texture("depth", DEPTH_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING),
     }
 }
 

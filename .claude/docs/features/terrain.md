@@ -13,7 +13,8 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Occupancy | Built | In 255ths, as `ReadVoxelChannels` gives |
 | Water, and water with solid in one voxel | Built | |
 | `Terrain.PhysicsGrid` | Not built | Not read; collision comes from the voxels |
-| Writing a grid back to bytes | Not built | |
+| Writing voxels: one, a box, or a box changed voxel by voxel | Built | In the grid; a write records which chunks and which meshes it changed |
+| Writing a grid, or some of its chunks, back to bytes | Built | Reads back as the same voxels |
 
 ## The surface
 
@@ -47,8 +48,9 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Blending where materials meet | Built | A narrow, ragged edge |
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |
-| Relief of each material | Not built | Every material is flat and matte but ice and glacier, which glint |
-| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | A see-through surface with moving waves that mirrors the sky. No refraction, no darkening with depth, no foam at the shore, and nothing is drawn from under water |
+| Relief of each material | Partial | Taken from the brightness of the material's image; no height or normal image of its own |
+| Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
+| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, waves of several sizes, the sky mirrored more at a glancing look, the sun's glint, and a plain surface seen from below. No refraction, nothing mirrored but the sky, no foam and no fog under water |
 | Grass blades: `Decoration`, `GrassLength` | Not built | |
 | Custom terrain materials: `MaterialVariant`, `MaterialService` | Not built | |
 

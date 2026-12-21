@@ -54,52 +54,127 @@ fn vertex(in: CornerIn) -> CornerOut {
     return out;
 }
 
-// One material's colour at a point: its image laid along each axis, the three blended
-// by `planes`, times its tint.
-fn material_color(
+// How many studs of height a material's relief spans from its image's darkest to its
+// brightest, in the order of `Terrain.MaterialColors`: rough for rock and stone, little
+// for sand and none to speak of for snow and ice.
+const RELIEF = array<f32, 21>(
+    0.22, // Grass
+    0.3,  // Slate
+    0.1,  // Concrete
+    0.25, // Brick
+    0.04, // Sand
+    0.15, // WoodPlanks
+    0.4,  // Rock
+    0.06, // Glacier
+    0.02, // Snow
+    0.25, // Sandstone
+    0.12, // Mud
+    0.35, // Basalt
+    0.15, // Ground
+    0.3,  // CrackedLava
+    0.08, // Asphalt
+    0.3,  // Cobblestone
+    0.02, // Ice
+    0.22, // LeafyGrass
+    0.05, // Salt
+    0.2,  // Limestone
+    0.15, // Pavement
+);
+
+// How much smaller the image is laid for the copy that takes over with distance, how
+// much of it shows close up and far off, and between which distances it takes over.
+const FAR_SCALE: f32 = 0.27;
+const FAR_NEAR_SHARE: f32 = 0.2;
+const FAR_FAR_SHARE: f32 = 0.75;
+const FAR_FROM: f32 = 20.0;
+const FAR_TO: f32 = 140.0;
+
+// How much smaller still the image is laid for its widest patches, and how much they
+// brighten and darken it.
+const MACRO_SCALE: f32 = 0.055;
+const MACRO_SHARE: f32 = 0.4;
+
+const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
+
+// One material at a point: its colour, and the slope of its relief, in studs of height
+// for each stud along the world's axes.
+struct Sampled {
+    color: vec3<f32>,
+    slope: vec3<f32>,
+}
+
+// One material at a point: its image laid along each axis, the three blended by
+// `planes`, mixed with a larger copy of itself by `far`, times its tint. The relief is
+// the image's brightness taken as height, across a step no smaller than what a pixel
+// covers, so it evens out as the image does.
+fn material_at(
     material: u32,
     planes: vec3<f32>,
     uv: array<vec2<f32>, 3>,
     dx: array<vec2<f32>, 3>,
     dy: array<vec2<f32>, 3>,
-) -> vec3<f32> {
+    far: f32,
+) -> Sampled {
     let tint = terrain.tints[material];
     if tint.w < 0.5 {
-        return tint.rgb;
+        return Sampled(tint.rgb, vec3<f32>(0.0));
     }
+    let layer = i32(material);
+    let span = terrain.tile.x;
     var color = vec3<f32>(0.0);
+    var slope = vec3<f32>(0.0);
     for (var axis = 0; axis < 3; axis++) {
         if planes[axis] > 0.01 {
-            color += planes[axis] * textureSampleGrad(
+            let at = uv[axis];
+            let near = textureSampleGrad(images, images_sampler, at, layer, dx[axis], dy[axis]).rgb;
+            // The larger copy is read plainly, at the copy whose pixels are as large
+            // as the pixel's longer side: filtering it across the slant costs much and
+            // shows little, as it is mostly seen far off.
+            let wide = textureSampleLevel(
                 images,
                 images_sampler,
-                uv[axis],
-                i32(material),
-                dx[axis],
-                dy[axis],
+                at * FAR_SCALE + vec2<f32>(0.31, 0.57),
+                layer,
+                log2(max(max(length(dx[axis]), length(dy[axis])) * FAR_SCALE * 512.0, 1.0)),
             ).rgb;
+            color += planes[axis] * mix(near, wide, far);
+
+            // Read plainly, without the costly filtering across a slant, at the copy
+            // whose pixels are as large as the step.
+            let footprint = max(length(dx[axis]), length(dy[axis]));
+            let step = max(footprint, 2.0 / 512.0);
+            let level = log2(step * 512.0);
+            let h = dot(textureSampleLevel(images, images_sampler, at, layer, level).rgb, LUMA);
+            let hu = dot(textureSampleLevel(images, images_sampler, at + vec2<f32>(step, 0.0), layer, level).rgb, LUMA);
+            let hv = dot(textureSampleLevel(images, images_sampler, at + vec2<f32>(0.0, step), layer, level).rgb, LUMA);
+            // Brightness for each tile, then studs of height for each stud.
+            let g = vec2<f32>(hu - h, hv - h) / (step * span) * RELIEF[material];
+            // Back from the image's sides to the world's, as `uv` laid them.
+            var along: vec3<f32>;
+            if axis == 0 {
+                along = vec3<f32>(0.0, -g.y, g.x);
+            } else if axis == 1 {
+                along = vec3<f32>(g.x, 0.0, g.y);
+            } else {
+                along = vec3<f32>(g.x, -g.y, 0.0);
+            }
+            slope += planes[axis] * along;
         }
     }
-    // The same image far larger, seen from above, brightens and darkens it a little
-    // over wide patches, so its tiles do not show as a grid from afar. Its mean, the
-    // smallest copy, leaves the image's own colour as it is on the whole.
+    // The widest patches, seen from above, against the image's mean, the smallest
+    // copy, so the image's own colour stays as it is on the whole.
     let big = textureSampleGrad(
         images,
         images_sampler,
         uv[1] * MACRO_SCALE + vec2<f32>(0.37, 0.71),
-        i32(material),
+        layer,
         dx[1] * MACRO_SCALE,
         dy[1] * MACRO_SCALE,
     ).rgb;
-    let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), i32(material), 12.0).rgb;
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let wide = clamp(dot(big, luma) / max(dot(mean, luma), 0.001), 0.6, 1.4);
-    return color * tint.rgb * mix(1.0, wide, MACRO_SHARE);
+    let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), layer, 12.0).rgb;
+    let patches = clamp(dot(big, LUMA) / max(dot(mean, LUMA), 0.001), 0.6, 1.4);
+    return Sampled(color * tint.rgb * mix(1.0, patches, MACRO_SHARE), slope);
 }
-
-// How much smaller the image is laid for its wide patches, and how much they show.
-const MACRO_SCALE: f32 = 0.19;
-const MACRO_SHARE: f32 = 0.5;
 
 // A number from 0 to 1 for each whole point of space, the same each time.
 fn hash(cell: vec3<i32>) -> f32 {
@@ -208,20 +283,32 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     let dy = array<vec2<f32>, 3>(vec2<f32>(wdy.z, -wdy.y), vec2<f32>(wdy.x, wdy.z), vec2<f32>(wdy.x, -wdy.y));
     var planes = pow(abs(normal), vec3<f32>(4.0));
     planes /= planes.x + planes.y + planes.z;
+    let distance = length(globals.eye.xyz - in.world);
+    let far = mix(FAR_NEAR_SHARE, FAR_FAR_SHARE, smoothstep(FAR_FROM, FAR_TO, distance));
 
     var albedo = vec3<f32>(0.0);
+    var slope = vec3<f32>(0.0);
     var gloss = 0.0;
     for (var k = 0; k < 3; k++) {
         if near[k] > 0.004 {
-            albedo += near[k] * material_color(m[k], planes, uv, dx, dy);
+            let sampled = material_at(m[k], planes, uv, dx, dy, far);
+            albedo += near[k] * sampled.color;
+            slope += near[k] * sampled.slope;
             gloss += near[k] * smoothness(m[k]);
         }
     }
+    // The relief tips the normal against the way its height rises, along the ground.
+    let bumped = normalize(normal - (slope - dot(slope, normal) * normal));
 
     let to_eye = globals.eye.xyz - in.world;
     let to_eye_unit = normalize(to_eye);
     let lit = lighting(in.world, normal, to_eye);
-    var color = albedo * (lit.direct + (globals.ambient.rgb + sky_light(normal) * globals.surface.x) * lit.open);
+    // The light on the relief: the sun's by how the bumped normal faces it, though
+    // never where the ground itself is turned away, and the sky's by the same.
+    let facing = dot(normal, globals.towards_light.xyz);
+    let bump_facing = max(dot(bumped, globals.towards_light.xyz), 0.0);
+    let direct = globals.light.rgb * (lit.share * bump_facing * step(0.0, facing));
+    var color = albedo * (direct + (globals.ambient.rgb + sky_light(bumped) * globals.surface.x) * lit.open);
 
     // A smooth material glints in the light and mirrors a little of the sky.
     if gloss > 0.0 {
@@ -244,59 +331,153 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     return vec4<f32>(to_target(color), 1.0);
 }
 
-// How the waves tip the water's top at a point, as the slope along X and Z.
-fn wave_slope(at: vec2<f32>, time: f32) -> vec2<f32> {
-    // Eight trains of waves, of different lengths, running different ways, so that
-    // together they show no lines.
-    var slope = vec2<f32>(0.0);
-    for (var i = 0; i < 8; i++) {
-        let angle = f32(i) * 2.39996323 + 0.4;
-        let direction = vec2<f32>(cos(angle), sin(angle));
-        let wave_length = 7.0 * pow(0.78, f32(i));
-        let k = 6.2831853 / wave_length;
-        // Longer waves run faster, as on water.
-        let phase = dot(direction, at) * k - time * sqrt(k) * 1.6 + f32(i) * 1.7;
-        // A wave's slope is the same for every length: its height grows with it.
-        slope += direction * cos(phase);
+// The water's waves: slopes that tile, which `terrain.rs` makes.
+@group(1) @binding(3) var wave_image: texture_2d<f32>;
+// The picture's depth where the water is drawn: what lies behind it.
+@group(3) @binding(0) var scene_depth: texture_depth_multisampled_2d;
+
+// The sky's images as seen along a direction, a little blurred, as the time of day
+// leaves them: what still water mirrors.
+fn sky_seen(direction: vec3<f32>) -> vec3<f32> {
+    let x = vec3<f32>(1.0, 0.0, 0.0);
+    let y = vec3<f32>(0.0, 1.0, 0.0);
+    let z = vec3<f32>(0.0, 0.0, 1.0);
+    let size = abs(direction);
+    let blur = 2.0;
+    var color: vec3<f32>;
+    var has: f32;
+    if size.x >= size.y && size.x >= size.z {
+        if direction.x > 0.0 {
+            color = textureSampleLevel(face_right, sky_sampler, face_uv(direction, x, z, -y), blur).rgb;
+            has = globals.sky_faces_plus.x;
+        } else {
+            color = textureSampleLevel(face_left, sky_sampler, face_uv(direction, -x, -z, -y), blur).rgb;
+            has = globals.sky_faces_minus.x;
+        }
+    } else if size.y >= size.z {
+        if direction.y > 0.0 {
+            color = textureSampleLevel(face_up, sky_sampler, face_uv(direction, y, x, -z), blur).rgb;
+            has = globals.sky_faces_plus.y;
+        } else {
+            color = textureSampleLevel(face_down, sky_sampler, face_uv(direction, -y, x, z), blur).rgb;
+            has = globals.sky_faces_minus.y;
+        }
+    } else {
+        if direction.z > 0.0 {
+            color = textureSampleLevel(face_back, sky_sampler, face_uv(direction, z, -x, -y), blur).rgb;
+            has = globals.sky_faces_plus.z;
+        } else {
+            color = textureSampleLevel(face_front, sky_sampler, face_uv(direction, -z, x, -y), blur).rgb;
+            has = globals.sky_faces_minus.z;
+        }
     }
-    return slope * 0.14;
+    return sky_shown(color, has);
 }
 
+// The layers of waves laid over the water: for each, how many studs one tile of the
+// wave image spans, which way it is turned, in radians, which way it drifts, and how
+// steep it is.
+const WAVE_LAYERS: i32 = 4;
+const WAVE_TILE = array<f32, 4>(71.0, 29.0, 11.7, 4.3);
+const WAVE_TURN = array<f32, 4>(0.0, 2.1, 4.0, 5.3);
+const WAVE_DRIFT = array<vec2<f32>, 4>(
+    vec2<f32>(1.3, 0.4),
+    vec2<f32>(-0.6, 1.0),
+    vec2<f32>(0.5, -0.7),
+    vec2<f32>(-0.35, -0.3),
+);
+const WAVE_STEEP = array<f32, 4>(1.0, 0.85, 0.7, 0.55);
+
+// How the waves tip the water's top at a point, as the slope along X and Z. Each
+// layer's smaller copies even it out where a pixel covers more than its waves.
+fn wave_slope(at: vec2<f32>, time: f32) -> vec2<f32> {
+    var slope = vec2<f32>(0.0);
+    for (var i = 0; i < WAVE_LAYERS; i++) {
+        let c = cos(WAVE_TURN[i]);
+        let s = sin(WAVE_TURN[i]);
+        let turned = vec2<f32>(c * at.x - s * at.y, s * at.x + c * at.y);
+        let uv = (turned + WAVE_DRIFT[i] * time) / WAVE_TILE[i];
+        let tilt = textureSample(wave_image, images_sampler, uv).xy * 2.0 - 1.0;
+        // Back from the turned layer to the world.
+        let back = vec2<f32>(c * tilt.x + s * tilt.y, -s * tilt.x + c * tilt.y);
+        slope += back * WAVE_STEEP[i];
+    }
+    return slope;
+}
+
+// How many studs deep a water of `WaterTransparency` t lets 1 - t of the light through:
+// thinner is clearer, deeper is darker.
+const WATER_DEPTH: f32 = 5.0;
+// How many studs deep the water must be before its edge stops fading.
+const SHORE: f32 = 0.6;
+
 @fragment
-fn water(in: CornerOut) -> @location(0) vec4<f32> {
-    let flat_normal = normalize(in.normal);
+fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let to_eye = globals.eye.xyz - in.world;
     let to_eye_unit = normalize(to_eye);
-
-    // Waves move over the top and fade out where a pixel covers more than the
-    // shortest of them.
-    var normal = flat_normal;
-    let pixel = max(length(dpdx(in.world)), length(dpdy(in.world)));
-    let shown = 1.0 - smoothstep(0.3, 1.5, pixel);
-    if flat_normal.y > 0.5 && shown > 0.0 {
-        let time = terrain.waves.z * (0.2 + 0.08 * terrain.waves.y);
-        let slope = wave_slope(in.world.xz, time) * (terrain.waves.x * 2.0 * shown);
-        normal = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
+    // The side the eye is on.
+    var flat_normal = normalize(in.normal);
+    if !front {
+        flat_normal = -flat_normal;
     }
 
-    let lit = lighting(in.world, flat_normal, to_eye);
+    // How much water the eye looks through to what is behind it.
+    let ahead = dot(-to_eye, globals.eye_look.xyz);
+    let stored = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0);
+    let behind = NEAR * FAR / ((FAR - NEAR) * stored + NEAR);
+    let through = max(behind - ahead, 0.0) * length(to_eye) / max(ahead, 0.001);
+
+    // Waves tip the top, more for a larger `WaterWaveSize`, moving faster for a larger
+    // `WaterWaveSpeed`.
+    var normal = flat_normal;
+    if abs(flat_normal.y) > 0.5 {
+        let time = terrain.waves.z * (0.2 + 0.08 * terrain.waves.y);
+        let slope = wave_slope(in.world.xz, time) * (0.1 + 0.6 * terrain.waves.x);
+        normal = normalize(vec3<f32>(-slope.x, 1.0, -slope.y) * sign(flat_normal.y));
+    }
+
+    // The water's own colour, lit as the ground is.
+    let lit = lighting(in.world, vec3<f32>(0.0, 1.0, 0.0), to_eye);
     let body = terrain.water.rgb
-        * (lit.direct + (globals.ambient.rgb + sky_light(flat_normal) * globals.surface.x) * lit.open);
+        * (lit.direct + (globals.ambient.rgb + sky_light(vec3<f32>(0.0, 1.0, 0.0)) * globals.surface.x) * lit.open);
+    let seen = clamp(dot(normal, to_eye_unit), 0.0, 1.0);
 
-    // The sky mirrored, more of it at a glance, and the light's glint.
-    let seen = max(dot(normal, to_eye_unit), 0.0);
-    let mirror = terrain.waves.w * (0.02 + 0.98 * pow(1.0 - seen, 5.0));
-    let towards = reflect(-to_eye_unit, normal);
-    let sky = sky_light(vec3<f32>(towards.x, abs(towards.y), towards.z));
-    let glint = globals.light.rgb * (lit.share * terrain.waves.w
-        * pow(max(dot(towards, globals.towards_light.xyz), 0.0), 400.0) * 40.0);
+    if !front {
+        // Seen from below: the water's colour, and the sky through the top where it
+        // is looked at nearly square on.
+        let window = smoothstep(0.65, 0.85, seen);
+        let lit_body = tonemap(body * globals.eye.w);
+        let sky = sky_seen(-to_eye_unit) * globals.eye.w;
+        let color = mix(lit_body, sky, window * 0.7);
+        return vec4<f32>(to_target(color), mix(terrain.water.w, 1.0, 0.5));
+    }
 
-    // What is behind the water shows through the share of it that is clear and not
-    // mirrored. The rest is the water's own colour, the sky mirrored and the glint.
-    let opaque = terrain.water.w;
-    let alpha = clamp(opaque + (1.0 - opaque) * mirror, 0.0, 1.0);
-    let light = body * opaque * (1.0 - mirror) + sky * mirror + glint;
-    var color = light / max(alpha, 0.0001);
-    color = tonemap(hazed(color, to_eye) * globals.eye.w);
-    return vec4<f32>(to_target(color), alpha);
+    // How much of the water's colour shows: none at the water's edge, more the more
+    // water lies between, all of it where it is deep.
+    let clear = 1.0 - terrain.water.w;
+    let share = 1.0 - pow(clear, through / WATER_DEPTH);
+    // Where the water is barely deep, its mirror fades too, so its edge is soft.
+    let edge = smoothstep(0.0, SHORE, through * seen);
+
+    // The sky mirrored, little looked at square on and nearly all at a glance, and
+    // the sun's glint off each wave. Neither shows where the water is in shadow.
+    let mirror = terrain.waves.w * edge * (0.02 + 0.98 * pow(1.0 - seen, 5.0));
+    var towards = reflect(-to_eye_unit, normal);
+    towards.y = abs(towards.y);
+    let sky = sky_seen(towards) * mix(SHADE_MIRRORS, 1.0, lit.share);
+    let half_way = normalize(globals.towards_light.xyz + to_eye_unit);
+    let spread = max(dot(normal, half_way), 0.0);
+    let sharp = 3000.0;
+    let glint = globals.light.rgb * (lit.share * terrain.waves.w * edge
+        * (pow(spread, sharp) * (sharp + 8.0) / 25.13 * 0.006 + pow(spread, 200.0) * 0.03));
+
+    // Mixed as the picture shows it: the water's lit colour brought to the screen as
+    // the ground is, and the sky as the sky is drawn.
+    let water_color = tonemap(hazed(body, to_eye) * globals.eye.w);
+    let alpha = clamp(share + (1.0 - share) * mirror, 0.0, 1.0);
+    let light = water_color * share * (1.0 - mirror)
+        + sky * globals.eye.w * mirror
+        + tonemap(glint * globals.eye.w);
+    let color = light / max(alpha, 0.0001);
+    return vec4<f32>(to_target(color), clamp(alpha + dot(tonemap(glint), LUMA), 0.0, 1.0));
 }

@@ -11,8 +11,8 @@ use wgpu::util::DeviceExt;
 
 use crate::math::Mat4;
 use crate::terrain::{
-    material_tints, seen, vertices, Terrain, TerrainMesh, TerrainTriangles, TERRAIN_MATERIALS,
-    TERRAIN_VERTEX_BYTES,
+    material_tints, seen, vertices, wave_image, Terrain, TerrainMesh, TerrainTriangles,
+    TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES, WAVE_SIDE,
 };
 use crate::wgpu_renderer::Held;
 
@@ -65,6 +65,8 @@ struct Made {
     uniform: wgpu::Buffer,
     images: wgpu::Texture,
     group: wgpu::BindGroup,
+    /// What the water's group of the scene's depth is made with.
+    depth_layout: wgpu::BindGroupLayout,
 }
 
 /// What the painter is made with.
@@ -74,6 +76,10 @@ pub(crate) struct Setup<'a> {
     pub samples: u32,
     pub globals: &'a wgpu::BindGroupLayout,
     pub shadow: &'a wgpu::BindGroupLayout,
+    /// The sky's images, which the water mirrors.
+    pub sky: &'a wgpu::BindGroupLayout,
+    /// The depth of the picture, multisampled, which the water reads.
+    pub depth_view: &'a wgpu::TextureView,
     pub sampler: &'a wgpu::Sampler,
     pub source: String,
     pub shadow_source: &'static str,
@@ -85,10 +91,14 @@ pub(crate) struct TerrainPainter {
     samples: u32,
     globals: wgpu::BindGroupLayout,
     shadow_layout: wgpu::BindGroupLayout,
+    sky_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     source: String,
     shadow_source: &'static str,
     made: Option<Made>,
+    /// The picture's depth, and the water's group of it once made.
+    depth_view: wgpu::TextureView,
+    depth_group: Option<wgpu::BindGroup>,
     /// The mesh the chunks on the device were made from.
     mesh: Option<Rc<TerrainMesh>>,
     /// Each chunk's ground and water.
@@ -105,10 +115,13 @@ impl TerrainPainter {
             samples: setup.samples,
             globals: setup.globals.clone(),
             shadow_layout: setup.shadow.clone(),
+            sky_layout: setup.sky.clone(),
             sampler: setup.sampler.clone(),
             source: setup.source,
             shadow_source: setup.shadow_source,
             made: None,
+            depth_view: setup.depth_view.clone(),
+            depth_group: None,
             mesh: None,
             chunks: Vec::new(),
             layers: vec![None; TERRAIN_MATERIALS],
@@ -118,6 +131,17 @@ impl TerrainPainter {
     /// Whether there is ground to cast a shadow.
     pub fn has_ground(&self) -> bool {
         self.made.is_some() && self.chunks.iter().any(|(ground, _)| ground.is_some())
+    }
+
+    /// Whether there is water to draw.
+    pub fn has_water(&self) -> bool {
+        self.made.is_some() && self.chunks.iter().any(|(_, water)| water.is_some())
+    }
+
+    /// The picture's depth is now this, as after the window changed size.
+    pub fn set_depth(&mut self, view: &wgpu::TextureView) {
+        self.depth_view = view.clone();
+        self.depth_group = None;
     }
 
     /// An image of this name was given again: a layer that holds it is read anew.
@@ -147,11 +171,21 @@ impl TerrainPainter {
             return;
         };
         if self.made.is_none() {
-            self.made = Some(self.make(device));
+            self.made = Some(self.make(device, queue));
         }
         let Some(made) = &self.made else {
             return;
         };
+        if self.depth_group.is_none() {
+            self.depth_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("water depth"),
+                layout: &made.depth_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                }],
+            }));
+        }
         if !matches!(&self.mesh, Some(mesh) if Rc::ptr_eq(mesh, &terrain.mesh)) {
             self.chunks = terrain
                 .mesh
@@ -224,7 +258,9 @@ impl TerrainPainter {
         self.draw(pass, view, false);
     }
 
-    /// Draws the water the camera can see, over what is drawn already.
+    /// Draws the water the camera can see, over what is drawn already. The pass has
+    /// the globals bound at 0 and the sky's images at 2, and the picture's depth
+    /// attached read only; this binds the terrain's group at 1 and the depth at 3.
     pub fn draw_water(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4) {
         self.draw(pass, view, true);
     }
@@ -238,6 +274,12 @@ impl TerrainPainter {
         }
         pass.set_pipeline(if water { &made.water } else { &made.ground });
         pass.set_bind_group(1, &made.group, &[]);
+        if water {
+            let Some(depth) = &self.depth_group else {
+                return;
+            };
+            pass.set_bind_group(3, depth, &[]);
+        }
         for (ground, wet) in &self.chunks {
             if let Some(part) = if water { wet } else { ground } {
                 part.draw(pass, view);
@@ -245,7 +287,7 @@ impl TerrainPainter {
         }
     }
 
-    fn make(&self, device: &wgpu::Device) -> Made {
+    fn make(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Made {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("terrain"),
             entries: &[
@@ -275,8 +317,32 @@ impl TerrainPainter {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
+        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water depth"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: true,
+                },
+                count: None,
+            }],
+        });
+        let waves = wave_texture(device, queue);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain"),
             size: TERRAIN_FLOATS as u64 * 4,
@@ -320,6 +386,12 @@ impl TerrainPainter {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(
+                        &waves.create_view(&Default::default()),
+                    ),
+                },
             ],
         });
 
@@ -338,15 +410,29 @@ impl TerrainPainter {
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes: &CORNER,
         })];
-        let main_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("terrain"),
             bind_group_layouts: &[Some(&self.globals), Some(&layout)],
+            immediate_size: 0,
+        });
+        let water_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("water"),
+            bind_group_layouts: &[
+                Some(&self.globals),
+                Some(&layout),
+                Some(&self.sky_layout),
+                Some(&depth_layout),
+            ],
             immediate_size: 0,
         });
         let pipeline = |label: &str, entry: &str, see_through: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: Some(&main_layout),
+                layout: Some(if see_through {
+                    &water_layout
+                } else {
+                    &ground_layout
+                }),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vertex"),
@@ -354,7 +440,8 @@ impl TerrainPainter {
                     buffers: &buffers,
                 },
                 primitive: wgpu::PrimitiveState {
-                    cull_mode: Some(wgpu::Face::Back),
+                    // Water is seen from below too.
+                    cull_mode: (!see_through).then_some(wgpu::Face::Back),
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -423,8 +510,55 @@ impl TerrainPainter {
             uniform,
             images,
             group,
+            depth_layout,
         }
     }
+}
+
+/// The water's waves on the device, with each smaller copy, which evens them out far
+/// off. Their slopes are numbers, not colours, so they are not decoded.
+fn wave_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
+    let mut levels = vec![wave_image()];
+    while let Some(next) = levels.last().and_then(crate::Image::halved) {
+        levels.push(next);
+    }
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("waves"),
+        size: wgpu::Extent3d {
+            width: WAVE_SIDE,
+            height: WAVE_SIDE,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (level, pixels) in levels.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            pixels.rgba(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(pixels.width() * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: pixels.width(),
+                height: pixels.height(),
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    texture
 }
 
 /// How many smaller copies an image of this side has, itself included.
