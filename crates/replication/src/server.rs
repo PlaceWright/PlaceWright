@@ -13,8 +13,9 @@ use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PA
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 
-use crate::message::{Change, Movement};
+use crate::message::{Change, Movement, ToClient};
 use crate::remote::{Streams, ViewStreams};
+use crate::terrain::{self, TerrainSends, Unwritten};
 use crate::wire::{EncodeOther, NetId, WireValue};
 
 /// The services a client is never told of.
@@ -107,6 +108,10 @@ pub struct Replicator {
     encode_other: Option<EncodeOther>,
     /// The players' characters, which are streamed rather than told as changes.
     pub(crate) streams: Streams,
+    /// What has been sent of the terrain's changed chunks.
+    terrain: TerrainSends,
+    /// Whether the terrain has been written to since its `SmoothGrid` was set.
+    unwritten: Unwritten,
 }
 
 /// What one client was told of one instance.
@@ -205,7 +210,22 @@ impl Replicator {
             skip: None,
             encode_other: None,
             streams: Streams::default(),
+            terrain: TerrainSends::default(),
+            unwritten: Unwritten::default(),
         }
+    }
+
+    /// The chunks of the terrain's grid that changed since the last turn, or still
+    /// wait from an earlier one, as the messages that carry this turn's share of them
+    /// to every client that has been given the tree; see [`terrain`](crate::terrain).
+    /// The host calls it once a turn, after [`gather`](Self::gather). A new value of
+    /// `SmoothGrid` crosses whole as a change instead, with every chunk changed
+    /// before it.
+    pub fn terrain(&mut self, model: &DataModel) -> Vec<ToClient> {
+        let mut sends = std::mem::take(&mut self.terrain);
+        let messages = sends.turn(model, |terrain| self.name(terrain));
+        self.terrain = sends;
+        messages
     }
 
     /// Gives the test for instances no client is told of.
@@ -538,6 +558,17 @@ impl Replicator {
         value: &Value,
         fresh: bool,
     ) -> Option<WireValue> {
+        // A running place writes its terrain to the live grid and leaves the property
+        // as it was: once it has been written to, the grid as it is now is what
+        // crosses.
+        let grid;
+        let value = match value {
+            Value::Bytes(bytes) if property == terrain::GRID => {
+                grid = Value::Bytes(self.unwritten.told(model, id, bytes));
+                &grid
+            }
+            _ => value,
+        };
         if view.whole {
             return WireValue::from_value(
                 value,

@@ -420,6 +420,9 @@ impl GameServer {
             self.replicator
                 .set_tracks(animator, tracks.iter().map(report).collect());
         }
+        // The terrain's chunks changed since the last turn: the same for every
+        // client, after its changes, so after any new whole grid.
+        let terrain = self.replicator.terrain(&self.runtime.model().borrow());
         let now = self.runtime.time();
         for index in 0..self.clients.len() {
             if self.clients[index].view.player().is_none() {
@@ -432,6 +435,9 @@ impl GameServer {
             };
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);
+            }
+            for message in &terrain {
+                self.send_to(index, message);
             }
             let streamed = {
                 let model = self.runtime.model().borrow();

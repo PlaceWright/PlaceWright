@@ -35,6 +35,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](characters-over-the-wire.md#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
 | `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
 | `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
+| `ToClient::Terrain` | 7 | Reliable | A `Terrain` and chunks of its grid that changed, as `SmoothGrid` lays out a grid; see [the terrain](#the-terrain) |
 | `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none. Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
@@ -65,7 +66,7 @@ A change is one of:
 
 `Replicator::attach(&mut DataModel)` turns the tree's [journal](instance-tree.md#the-instance-tree) on. Once a turn the host calls `gather(&mut DataModel, views)`, which takes the journal and notes in each client's `ClientView` the instances that moved and the properties that were set, each once however often it changed; then `changes(&DataModel, &mut ClientView)` for each client, which turns that client's notes into changes by reading the tree as it is. So a change is told however it was made, with a signal or quietly, and one undone within the turn is not told. A view remembers, for each instance its client has, the wire name and the parent it was told; it does not remember values. A client that has been told nothing is given everything by a walk, once.
 
-- **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services. The `Terrain` is among them: its `SmoothGrid` crosses as bytes, the whole grid again whenever it changes, and its `MaterialColors` through the coder for values the core does not decode, so a client draws the terrain the server holds.
+- **Told:** every service but `ServerScriptService` and `ServerStorage`, with everything under it and every property that is explicitly set, the hidden ones too. Roblox replicates neither of those two services. The `Terrain` is among them: its `SmoothGrid` crosses whole, as the server's [live grid](terrain.md#the-live-grid) is then, and its `MaterialColors` through the coder for values the core does not decode, so a client draws the terrain the server holds. After that only [the chunks that change](#the-terrain) cross.
 - **Not told:** the `Source` of a `Script`, unless its `RunContext` is Client, because a client does not run it.
 - **Not told:** a `Camera` that is a child of `Workspace`, anything under it, and `Workspace.CurrentCamera`. Each client has its own; Roblox's reference pages label the class and the property "Not Replicated". A `Camera` anywhere else, as in a `ViewportFrame`, is told.
 - **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so it is kept from them as the other two are.
@@ -88,6 +89,18 @@ The changes of one call are in this order:
 So when a client hears that its `Player.Character` changed, the new character is whole and in `Workspace`, and the old one is still there. Roblox promises less: there an instance can arrive before its children, which is why its client scripts wait with `WaitForChild`.
 
 **References.** A property that refers to an instance the client lacks is told as a reference to none, and the view notes it. When the client is given that instance, the property is told again in the same list, though nothing set it.
+
+## The terrain
+
+A write to a running place's terrain changes its [live grid](terrain.md#the-live-grid) and leaves `SmoothGrid` as it was, so the property is not what a client is told after joining. `placewright_replication::terrain` carries the grid instead:
+
+- Wherever `SmoothGrid` is told, as at joining, its value is the live grid's bytes, made again only after a change; while nothing has been written to the grid since the property was set, the property's own bytes. The replicator reads each new value of the property once to tell. A new value set on the server crosses that way too, whole, in that turn's changes.
+- Once a turn, after `gather`, the host calls `Replicator::terrain`, which reads the chunks changed since its last look, oldest change first, and gives the `ToClient::Terrain` messages that carry them. Each client that has been given the tree is sent them after its changes. A chunk's bytes replace it whole, so one record of what was sent serves every client, and a client that joins needs nothing but the tree.
+- A turn sends at most `TERRAIN_BYTES_PER_TURN`, 32 KiB of chunks, and at least one chunk; the rest waits for the next turn, oldest first. A chunk changed again while it waits is sent once, as it is when sent. A message holds at most `TERRAIN_BYTES_PER_MESSAGE`, 8 KiB, unless it holds one chunk alone. **Proposed:** both numbers.
+- A new value of `SmoothGrid` sends nothing as chunks: the whole grid crosses with it, the chunks that waited included.
+- The client brings the live grid of its own `Terrain` up to date with its `SmoothGrid` and puts the chunks in, through `Mirror::apply_terrain`; its drawing and physics follow the grid's record of what changed. A message for an instance that is not a terrain it has, or with bytes that do not read, changes nothing.
+
+One voxel written in [the terrain place](../terrain-place.md), whose grid is 141,356 bytes, crosses as 664 bytes on the wire; a box of 10 voxels a side across a chunk's corner, as 3,647.
 
 ## What a client fires
 

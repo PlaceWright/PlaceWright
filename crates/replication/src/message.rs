@@ -69,6 +69,10 @@ pub enum ToClient {
         animator: NetId,
         tracks: Vec<TrackReport>,
     },
+    /// Chunks of a terrain's voxels that changed, laid out as `SmoothGrid` lays out a
+    /// grid: each replaces the client's chunk at its place, and one that holds nothing
+    /// takes it out.
+    Terrain { terrain: NetId, chunks: Vec<u8> },
 }
 
 /// Where the server has another player's character at one of its turns.
@@ -162,6 +166,7 @@ const CORRECT: u8 = 3;
 const REMOTE_MOVED: u8 = 4;
 const STATES: u8 = 5;
 const REMOTE_ANIMATION: u8 = 6;
+const TERRAIN: u8 = 7;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -243,6 +248,7 @@ impl Message for ToClient {
             ToClient::Moved(_) => REMOTE_MOVED,
             ToClient::States { .. } => STATES,
             ToClient::Animation { .. } => REMOTE_ANIMATION,
+            ToClient::Terrain { .. } => TERRAIN,
         }
     }
 
@@ -280,6 +286,10 @@ impl Message for ToClient {
             ToClient::Animation { animator, tracks } => {
                 out.u64(animator.0);
                 write_tracks(out, tracks);
+            }
+            ToClient::Terrain { terrain, chunks } => {
+                out.u64(terrain.0);
+                out.bytes(chunks);
             }
         }
     }
@@ -321,6 +331,10 @@ impl Message for ToClient {
             REMOTE_ANIMATION => ToClient::Animation {
                 animator: NetId(payload.u64()?),
                 tracks: read_tracks(payload)?,
+            },
+            TERRAIN => ToClient::Terrain {
+                terrain: NetId(payload.u64()?),
+                chunks: payload.bytes()?.to_vec(),
             },
             other => return Err(FrameError::UnknownKind(other)),
         })

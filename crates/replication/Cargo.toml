@@ -9,10 +9,12 @@ publish.workspace = true
 
 [dependencies]
 placewright-core.workspace = true
+placewright-terrain.workspace = true
 placewright-transport.workspace = true
 
 [dev-dependencies]
 placewright-classdata.workspace = true
+placewright-place.workspace = true
 rbx_types.workspace = true
 
 [lints]

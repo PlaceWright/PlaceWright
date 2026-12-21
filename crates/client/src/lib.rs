@@ -513,6 +513,13 @@ impl Client {
                     }
                     applied = true;
                 }
+                Ok(ToClient::Terrain { terrain, chunks }) => {
+                    let model = self.runtime.model().borrow();
+                    if !self.mirror.apply_terrain(&model, terrain, &chunks) {
+                        drop(model);
+                        self.warn("terrain from the server was dropped");
+                    }
+                }
                 Err(error) => self.warn(&format!("a message was dropped: {error}")),
             }
         }
