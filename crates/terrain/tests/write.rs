@@ -1,0 +1,295 @@
+//! Writing to a grid: the voxels it then holds, what it says changed, and its bytes.
+
+#![allow(clippy::disallowed_methods)] // A test reads its fixtures from disk.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use placewright_core::Value;
+use placewright_terrain::{mesh_chunk, ChunkMesh, Grid, Material, Voxel};
+
+fn fixture_bytes() -> Vec<u8> {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain");
+    let classes = std::rc::Rc::new(placewright_classdata::class_db());
+    let bytes = std::fs::read(folder.join("Terrain.rbxlx")).unwrap();
+    let model = placewright_place::load(&bytes, &classes).unwrap();
+    let workspace = model.service("Workspace").unwrap();
+    let terrain = model
+        .find_first_child_of_class(workspace, "Terrain")
+        .unwrap()
+        .unwrap();
+    let Value::Bytes(grid) = model.get(terrain, "SmoothGrid").unwrap() else {
+        panic!("SmoothGrid is not bytes");
+    };
+    grid.to_vec()
+}
+
+/// Numbers that look random and are the same on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, limit: i32) -> i32 {
+        (self.next() % limit as u64) as i32
+    }
+
+    fn voxel(&mut self) -> Voxel {
+        match self.below(6) {
+            0 => Voxel::EMPTY,
+            1 => Voxel {
+                material: Material::AIR,
+                solid: 0,
+                liquid: 1 + self.below(255) as u8,
+            },
+            2 => Voxel {
+                material: Material(2 + self.below(21) as u8),
+                solid: 1 + self.below(255) as u8,
+                liquid: 1 + self.below(255) as u8,
+            },
+            3 => Voxel {
+                material: Material(2 + self.below(21) as u8),
+                solid: 1 + self.below(255) as u8,
+                liquid: 0,
+            },
+            _ => Voxel::full(Material(2 + self.below(21) as u8)),
+        }
+    }
+}
+
+#[test]
+fn a_grid_written_out_reads_back_the_same() {
+    let bytes = fixture_bytes();
+    let grid = Grid::decode(&bytes).unwrap();
+    let written = grid.encode();
+    assert_eq!(Grid::decode(&written).unwrap(), grid);
+    // Not a byte more than Studio wrote for the same voxels.
+    assert!(
+        written.len() <= bytes.len(),
+        "{} bytes against Studio's {}",
+        written.len(),
+        bytes.len()
+    );
+    assert_eq!(Grid::decode(&Grid::new().encode()).unwrap(), Grid::new());
+}
+
+#[test]
+fn writes_hold_what_a_plain_map_holds() {
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let mut grid = Grid::new();
+    let mut plain: BTreeMap<[i32; 3], Voxel> = BTreeMap::new();
+    let put = |plain: &mut BTreeMap<[i32; 3], Voxel>, at: [i32; 3], voxel: Voxel| {
+        if voxel == Voxel::EMPTY {
+            plain.remove(&at);
+        } else {
+            plain.insert(at, voxel);
+        }
+    };
+    for round in 0..300 {
+        let low: [i32; 3] = std::array::from_fn(|_| dice.below(90) - 45);
+        match round % 4 {
+            0 => {
+                let voxel = dice.voxel();
+                grid.set(low, voxel);
+                put(&mut plain, low, voxel);
+            }
+            1 | 2 => {
+                // Some boxes are big enough to hold whole chunks.
+                let reach = if round % 8 == 1 { 70 } else { 9 };
+                let high: [i32; 3] = std::array::from_fn(|a| low[a] + dice.below(reach));
+                let voxel = dice.voxel();
+                grid.fill(low, high, voxel);
+                for x in low[0]..=high[0] {
+                    for y in low[1]..=high[1] {
+                        for z in low[2]..=high[2] {
+                            put(&mut plain, [x, y, z], voxel);
+                        }
+                    }
+                }
+            }
+            _ => {
+                let high: [i32; 3] = std::array::from_fn(|a| low[a] + dice.below(12));
+                let swap = dice.voxel();
+                let change = |at: [i32; 3], old: Voxel| {
+                    if (at[0] + at[1] + at[2]) % 3 == 0 {
+                        swap
+                    } else {
+                        old
+                    }
+                };
+                grid.edit(low, high, change);
+                for x in low[0]..=high[0] {
+                    for y in low[1]..=high[1] {
+                        for z in low[2]..=high[2] {
+                            let at = [x, y, z];
+                            let old = plain.get(&at).copied().unwrap_or(Voxel::EMPTY);
+                            put(&mut plain, at, change(at, old));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let check = |grid: &Grid| {
+        let mut seen = 0;
+        let (mut solid, mut liquid) = (0u32, 0u32);
+        grid.read([-64; 3], [127; 3], |at, voxel| {
+            assert_eq!(
+                voxel,
+                plain.get(&at).copied().unwrap_or(Voxel::EMPTY),
+                "{at:?}"
+            );
+            assert_eq!(voxel, grid.voxel(at), "{at:?}");
+            seen += usize::from(voxel != Voxel::EMPTY);
+            solid += u32::from(voxel.is_solid());
+            liquid += u32::from(voxel.is_liquid());
+        });
+        assert_eq!(seen, plain.len());
+        let counted = grid.chunks().fold((0, 0), |sum, (_, chunk)| {
+            assert!(!chunk.is_empty());
+            (sum.0 + chunk.solid_voxels(), sum.1 + chunk.liquid_voxels())
+        });
+        assert_eq!(counted, (solid, liquid));
+    };
+    check(&grid);
+    // Packed, and through bytes, it is the same grid.
+    let mut packed = grid.clone();
+    packed.pack();
+    check(&packed);
+    assert_eq!(packed, grid);
+    assert_eq!(Grid::decode(&grid.encode()).unwrap(), grid);
+    grid.fill([-200; 3], [200; 3], Voxel::EMPTY);
+    assert!(grid.is_empty());
+}
+
+#[test]
+fn a_write_marks_only_what_it_changes() {
+    let grass = Voxel::full(Material::GRASS);
+    let mut grid = Grid::new();
+    grid.fill([0, 0, 0], [63, 31, 31], grass);
+    let seen = grid.revision();
+    assert_eq!(grid.changed_since(seen).count(), 0);
+    assert_eq!(grid.meshes_changed_since(seen).count(), 0);
+
+    // In the middle of a chunk: that chunk alone.
+    grid.set([10, 10, 10], Voxel::EMPTY);
+    assert_eq!(grid.changed_since(seen).collect::<Vec<_>>(), [[0, 0, 0]]);
+    assert_eq!(
+        grid.meshes_changed_since(seen).collect::<Vec<_>>(),
+        [[0, 0, 0]]
+    );
+
+    // Writing what is there already changes nothing.
+    let seen = grid.revision();
+    grid.set([10, 10, 10], Voxel::EMPTY);
+    grid.fill([32, 0, 0], [63, 31, 31], grass);
+    grid.edit([0, 0, 0], [63, 31, 31], |_, old| old);
+    assert_eq!(grid.changed_since(seen).count(), 0);
+    assert_eq!(grid.meshes_changed_since(seen).count(), 0);
+
+    // At a chunk's corner: the meshes of the eight chunks that meet there.
+    grid.set([0, 0, 0], Voxel::EMPTY);
+    assert_eq!(grid.changed_since(seen).collect::<Vec<_>>(), [[0, 0, 0]]);
+    let meshes: BTreeSet<[i32; 3]> = grid.meshes_changed_since(seen).collect();
+    assert_eq!(meshes.len(), 8);
+    assert!(meshes.contains(&[-1, -1, -1]) && meshes.contains(&[0, 0, 0]));
+
+    // Each later change has a later revision, and an older one is not told again.
+    let seen = grid.revision();
+    grid.set([40, 10, 10], Voxel::EMPTY);
+    assert!(grid.revision() > seen);
+    assert_eq!(grid.changed_since(seen).collect::<Vec<_>>(), [[1, 0, 0]]);
+    // From the start it is every chunk, each once.
+    let all: Vec<[i32; 3]> = grid.changed_since(0).collect();
+    assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn meshing_only_changed_chunks_gives_the_whole_mesh() {
+    let mut dice = Dice(0x2545_f491_4f6c_dd1d);
+    let mut grid = Grid::new();
+    grid.fill([-40, -20, -40], [40, 3, 40], Voxel::full(Material::GRASS));
+    let mut meshes: BTreeMap<[i32; 3], ChunkMesh> = BTreeMap::new();
+    let mut seen = 0;
+    for round in 0..40 {
+        let now = grid.revision();
+        for chunk in grid.meshes_changed_since(seen).collect::<Vec<_>>() {
+            meshes.insert(chunk, mesh_chunk(&grid, chunk));
+        }
+        seen = now;
+        // Every chunk's mesh is what meshing it afresh gives.
+        if round % 8 == 7 {
+            for x in -3..=2 {
+                for y in -3..=2 {
+                    for z in -3..=2 {
+                        let fresh = mesh_chunk(&grid, [x, y, z]);
+                        let kept = meshes.get(&[x, y, z]).cloned().unwrap_or_default();
+                        assert_eq!(kept, fresh, "chunk {:?} in round {round}", [x, y, z]);
+                    }
+                }
+            }
+        }
+        let low: [i32; 3] = [
+            dice.below(80) - 40,
+            dice.below(34) - 20,
+            dice.below(80) - 40,
+        ];
+        let high: [i32; 3] = std::array::from_fn(|a| low[a] + dice.below(4));
+        let voxel = dice.voxel();
+        grid.fill(low, high, voxel);
+    }
+}
+
+#[test]
+fn changed_chunks_carry_a_grid_to_another() {
+    let mut dice = Dice(0x1234_5678_9abc_def1);
+    let mut server = Grid::decode(&fixture_bytes()).unwrap();
+    let mut client = Grid::new();
+    let mut sent = 0;
+    let mut bytes_sent = Vec::new();
+    for round in 0..6 {
+        let now = server.revision();
+        let changed: Vec<[i32; 3]> = server.changed_since(sent).collect();
+        let bytes = server.encode_chunks(changed);
+        sent = now;
+        bytes_sent.push(bytes.len());
+        client.apply(&bytes).unwrap();
+        assert_eq!(client, server, "round {round}");
+        let low: [i32; 3] = [
+            dice.below(200) - 100,
+            dice.below(20) - 14,
+            dice.below(200) - 100,
+        ];
+        let high: [i32; 3] = std::array::from_fn(|a| low[a] + dice.below(40));
+        let voxel = if round % 2 == 0 {
+            Voxel::EMPTY
+        } else {
+            dice.voxel()
+        };
+        server.fill(low, high, voxel);
+    }
+    // The first carries the whole grid; a later one only what a write touched.
+    assert!(
+        bytes_sent[1..].iter().all(|n| *n * 4 < bytes_sent[0]),
+        "{bytes_sent:?}"
+    );
+    // Bytes that cannot be read change nothing.
+    let before = client.clone();
+    let mut bad = server.encode();
+    bad.truncate(bad.len() - 3);
+    assert!(client.apply(&bad).is_err());
+    assert_eq!(client, before);
+    // A whole other grid: only the chunks that differ count as changed.
+    let seen = client.revision();
+    let mut other = client.clone();
+    other.set([0, 0, 0], Voxel::full(Material(5)));
+    other.set([500, 0, 0], Voxel::EMPTY);
+    client.assign(other.clone());
+    assert_eq!(client, other);
+    assert!(client.changed_since(seen).count() <= 2);
+}

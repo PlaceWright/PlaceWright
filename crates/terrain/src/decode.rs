@@ -1,4 +1,4 @@
-//! Reading the grid a place file stores in `Terrain.SmoothGrid`.
+//! Reading and writing the grid a place file stores in `Terrain.SmoothGrid`.
 //!
 //! The layout was worked out from the bytes of a place saved by Studio, held against
 //! what Studio's `ReadVoxelChannels` gives for the same place:
@@ -62,8 +62,95 @@ impl Grid {
     /// a terrain with nothing in it.
     pub fn decode(bytes: &[u8]) -> Result<Grid, DecodeError> {
         let mut grid = Grid::new();
+        read_chunks(bytes, |at, chunk| grid.insert(at, chunk))?;
+        Ok(grid)
+    }
+
+    /// Replaces the chunks some bytes hold, which are laid out as a whole grid is, and
+    /// leaves every other chunk as it is. A chunk they hold as empty is taken out.
+    /// Nothing changes if the bytes cannot be read.
+    pub fn apply(&mut self, bytes: &[u8]) -> Result<(), DecodeError> {
+        let mut chunks = Vec::new();
+        read_chunks(bytes, |at, chunk| chunks.push((at, chunk)))?;
+        for (at, chunk) in chunks {
+            self.insert(at, chunk);
+        }
+        Ok(())
+    }
+
+    /// The whole grid as a place file stores it.
+    pub fn encode(&self) -> Vec<u8> {
+        self.encode_chunks(self.chunks().map(|(at, _)| at))
+    }
+
+    /// Some of the grid's chunks, laid out as a whole grid is. A chunk that holds
+    /// nothing is written as empty, so [`Grid::apply`] takes it out.
+    pub fn encode_chunks(&self, chunks: impl IntoIterator<Item = [i32; 3]>) -> Vec<u8> {
+        let mut out = vec![1, 5];
+        let mut last = [0i32; 3];
+        let empty = Chunk::filled(Voxel::EMPTY);
+        for at in chunks {
+            let mut header = [0u8; 12];
+            for axis in 0..3 {
+                let delta = at[axis].wrapping_sub(last[axis]).to_be_bytes();
+                for (byte, value) in delta.iter().enumerate() {
+                    header[byte * 3 + axis] = *value;
+                }
+            }
+            last = at;
+            out.extend_from_slice(&header);
+            write_runs(&self.chunk(at).unwrap_or(&empty).run_ends(), &mut out);
+        }
+        out
+    }
+}
+
+/// The byte that stands for an occupancy, or none for a full voxel.
+fn occupancy_byte(amount: u8) -> Option<u8> {
+    (amount < 255).then(|| amount.saturating_sub(1))
+}
+
+fn write_runs(runs: &[(u16, Voxel)], out: &mut Vec<u8>) {
+    let mut start = 0u32;
+    for &(end, voxel) in runs {
+        let mut left = u32::from(end) + 1 - start;
+        start = u32::from(end) + 1;
+        let (material, amount) = if voxel.is_solid() {
+            (voxel.material.0, voxel.solid)
+        } else if voxel.is_liquid() {
+            (Material::WATER.0, voxel.liquid)
+        } else {
+            (Material::AIR.0, 255)
+        };
+        let amount = occupancy_byte(amount);
+        let flags = material | if amount.is_some() { 0x40 } else { 0 };
+        if voxel.is_solid() && voxel.is_liquid() {
+            // Solid with water in it is written one voxel at a time.
+            for _ in 0..left {
+                out.push(flags | 0x80);
+                out.extend(amount);
+                out.push(0);
+                out.push(voxel.liquid.saturating_sub(1));
+            }
+            continue;
+        }
+        while left > 0 {
+            let count = left.min(256);
+            left -= count;
+            out.push(flags | if count > 1 { 0x80 } else { 0 });
+            out.extend(amount);
+            if count > 1 {
+                out.push((count - 1) as u8);
+            }
+        }
+    }
+}
+
+/// Reads the chunks some bytes hold, and gives each to `each` with its place.
+fn read_chunks(bytes: &[u8], mut each: impl FnMut([i32; 3], Chunk)) -> Result<(), DecodeError> {
+    {
         if bytes.is_empty() {
-            return Ok(grid);
+            return Ok(());
         }
         let [version, size, rest @ ..] = bytes else {
             return Err(DecodeError::Truncated);
@@ -80,7 +167,7 @@ impl Grid {
         loop {
             let mut header = [0u8; 12];
             match next() {
-                None => return Ok(grid),
+                None => return Ok(()),
                 Some(first) => header[0] = first,
             }
             for slot in &mut header[1..] {
@@ -135,7 +222,7 @@ impl Grid {
                 runs.push((voxel, length));
             }
             let chunk = Chunk::from_runs(runs).ok_or(DecodeError::Overrun)?;
-            grid.insert(at, chunk);
+            each(at, chunk);
         }
     }
 }

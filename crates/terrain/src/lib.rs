@@ -14,4 +14,4 @@ mod mesh;
 pub use decode::DecodeError;
 pub use grid::{Chunk, Grid, Voxel, CHUNK, CHUNK_STUDS, VOXEL_STUDS};
 pub use material::Material;
-pub use mesh::{mesh_chunk, ChunkMesh, Mesh};
+pub use mesh::{mesh_chunk, ChunkMesh, Mesh, Mesher};
