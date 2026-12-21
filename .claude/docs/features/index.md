@@ -63,7 +63,7 @@ Some games need one or two of these.
 
 | Feature | Status | What works, and what is missing | Detail |
 |---|---|---|---|
-| Terrain | Partial | A place's voxels are read and meshed as Studio shapes them; parts, characters and rays collide with it. It is not drawn yet, water is not swum in, and it has no script API | [terrain](terrain.md) |
+| Terrain | Partial | A place's terrain is read, shaped as Studio shapes it, collided with and drawn with an image for each material and see-through water. No swimming, no grass blades, plain water, and no script API | [terrain](terrain.md) |
 | Memory stores and messaging | Partial | `MemoryStoreService` hash maps and `MessagingService` topics. No sorted maps, queues or limits | [store-services](../design/store-services.md) |
 | Seats and vehicles | Not built | `Seat`, `VehicleSeat`, sitting | |
 | Avatars | Not built | `HumanoidDescription`, accessories, clothing, body colours, layered clothing, the player's own avatar | |

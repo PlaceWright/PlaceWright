@@ -43,11 +43,12 @@ Each line is Built, Partial or Not built, as in the feature list.
 
 | Feature | Status | Note |
 |---|---|---|
-| The ground, with a texture for each material | Not built | |
-| Blending where materials meet | Not built | |
-| `MaterialColors` | Not built | |
-| Shadows on and from terrain | Not built | |
-| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Not built | |
+| The ground, with an image for each material | Built | Our own images, one tile to 16 studs, projected along the three axes |
+| Blending where materials meet | Built | A narrow, ragged edge |
+| `MaterialColors` | Built | Tints the material's image |
+| Light, shadows on and from terrain, haze | Built | Lit as parts are |
+| Relief of each material | Not built | Every material is flat and matte but ice and glacier, which glint |
+| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | A see-through surface with moving waves that mirrors the sky. No refraction, no darkening with depth, no foam at the shore, and nothing is drawn from under water |
 | Grass blades: `Decoration`, `GrassLength` | Not built | |
 | Custom terrain materials: `MaterialVariant`, `MaterialService` | Not built | |
 
@@ -55,9 +56,9 @@ Each line is Built, Partial or Not built, as in the feature list.
 
 | Feature | Status | Note |
 |---|---|---|
-| Terrain reaching a client | Not built | |
-| Terrain in the browser client | Not built | |
-| Changes to terrain reaching a client | Not built | |
+| Terrain reaching a client | Built | The grid crosses whole, as the place's other properties do |
+| Terrain in the browser client | Partial | Built as the native client's is; not yet looked at in a browser |
+| Changes to terrain reaching a client | Partial | Any change sends the whole grid again, and the client meshes all of it again |
 | Streaming terrain by distance | Not built | |
 
 ## The script API
