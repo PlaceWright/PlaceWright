@@ -288,7 +288,15 @@ pub(crate) fn register(
                 return tree(Err(TreeError::StaleInstance));
             }
             if scriptable(&model, id, &key).is_some() {
-                let value = tree(model.get(id, &key))?;
+                let mut value = tree(model.get(id, &key))?;
+                // A file does not store `Workspace.Terrain`: it is the workspace's
+                // one `Terrain`, wherever that is among its children.
+                if key == "Terrain"
+                    && !matches!(value, Value::Instance(Some(_)))
+                    && model.is_a(id, "Workspace").unwrap_or(false)
+                {
+                    value = Value::Instance(tree(model.find_first_child_of_class(id, "Terrain"))?);
+                }
                 drop(model);
                 return s.to_lua(lua, &value);
             }

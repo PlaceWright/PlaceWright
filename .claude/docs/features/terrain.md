@@ -30,10 +30,14 @@ Each line is Built, Partial or Not built, as in the feature list.
 
 | Feature | Status | Note |
 |---|---|---|
-| Parts and characters on terrain | Not built | |
-| `Workspace:Raycast` against terrain | Not built | |
-| Friction and elasticity by material | Not built | |
-| Swimming, and water pushing parts | Not built | |
+| Parts on terrain | Built | Loose parts land, rest and slide on it |
+| Characters on terrain | Built | They stand, walk up hills and are held back by `MaxSlopeAngle` |
+| `Workspace:Raycast` against terrain | Built | Gives the `Terrain` and the material of the voxel hit; matches Studio's record of the terrain place within a stud |
+| Friction and elasticity by material | Built | From the same table parts use |
+| `Humanoid.FloorMaterial` on terrain | Built | Read under the middle of the character, not at the point it touches |
+| Rays and water: `RaycastParams.IgnoreWater` | Not built | A ray always passes through water |
+| Swimming, and water pushing parts | Not built | Water collides with nothing |
+| Rebuilding only the chunks that changed | Not built | Any change to the grid builds the whole body again |
 
 ## Drawing
 
@@ -65,4 +69,4 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `WorldToCell`, `CellCenterToWorld`, `CellCornerToWorld`, `MaxExtents` | Not built |
 | `CopyRegion`, `PasteRegion`, `TerrainRegion` | Not built |
 | `GetMaterialColor`, `SetMaterialColor` | Not built |
-| `Humanoid.FloorMaterial` on terrain | Not built |
+| `Workspace.Terrain` | Built |

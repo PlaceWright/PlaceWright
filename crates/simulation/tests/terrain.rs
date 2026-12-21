@@ -30,7 +30,7 @@ fn a_script_ray_down_names_the_terrain_and_its_material() {
         r#"
         for _, at in { Vector3.new(-32.3, 100, 42.3), Vector3.new(-65.3, 100, -34.7), Vector3.new(300, 100, 300) } do
             local hit = workspace:Raycast(at, Vector3.new(0, -200, 0))
-            print(hit.Instance == workspace:FindFirstChildOfClass("Terrain"), hit.Material.Name, math.floor(hit.Position.Y + 0.5))
+            print(hit.Instance == workspace.Terrain, hit.Material.Name, math.floor(hit.Position.Y + 0.5))
         end
         "#,
     );
