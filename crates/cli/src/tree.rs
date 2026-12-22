@@ -177,7 +177,10 @@ pub(crate) fn format_value(model: &DataModel, value: &Value) -> String {
                 p.elasticity_weight
             ])
         ),
-        Value::Other(other) => format!("<{}>", other.type_name),
+        Value::NumberSequenceKeypoint(_)
+        | Value::ColorSequenceKeypoint(_)
+        | Value::TweenInfo(_)
+        | Value::Other(_) => format!("<{}>", value.type_name()),
     }
 }
 

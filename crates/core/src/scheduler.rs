@@ -276,6 +276,12 @@ impl<T> Scheduler<T> {
         due
     }
 
+    /// Whether a moment has come, by the rule that makes a waiting task due: something
+    /// timed to end at `deadline` ends in the step a wait until then does.
+    pub fn has_reached(&self, deadline: f64) -> bool {
+        self.time + DEADLINE_SLACK >= deadline
+    }
+
     /// Phase 2 of a step: the next due task, or `None` when all have been taken.
     pub fn next_due(&mut self) -> Option<Due<T>> {
         self.ready.pop_front()
@@ -329,6 +335,9 @@ fn sanitize_dt(dt: f64) -> f64 {
 /// the scheduler: the host reaches it through its own shared reference, and
 /// [`run_step`] holds no borrow while a method runs.
 pub trait StepHost<T> {
+    /// The time has moved on, and no task has been resumed yet. For what changes with
+    /// time alone, so that a task that is due finds it as it is now.
+    fn time_advanced(&mut self) {}
     /// Resumes a waiting task that is due.
     fn resume_due(&mut self, due: Due<T>);
     /// Resumes a deferred task.
@@ -366,6 +375,7 @@ pub fn run_step<T, H: StepHost<T>>(
     let dt = sanitize_dt(dt);
 
     scheduler.borrow_mut().begin_step(dt);
+    host.time_advanced();
     loop {
         let next = scheduler.borrow_mut().next_due();
         let Some(due) = next else { break };

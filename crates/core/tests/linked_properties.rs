@@ -298,3 +298,60 @@ fn moving_keeps_the_rotation_and_turning_keeps_the_position() {
     let back = moved.with_rotation_of(CFrame::IDENTITY);
     assert_eq!(back, CFrame::from_position([1.0, 2.0, 3.0]));
 }
+
+/// A box whose `Radius` stands for both its corners.
+fn box_with_corners() -> (DataModel, InstanceId) {
+    let none = ClassTags::default();
+    let mut b = ClassDb::builder();
+    b.add_class("Instance", None, none)
+        .add_class("Box", Some("Instance"), none);
+    for name in ["Left", "Right"] {
+        b.add_property(
+            "Box",
+            PropertyInfo::new(name, ValueType::Number).with_default(Value::Number(8.0)),
+        );
+    }
+    b.add_property("Box", PropertyInfo::new("Radius", ValueType::Number))
+        .add_spread("Box", "Radius", ["Left", "Right"]);
+    let mut model = DataModel::new(Rc::new(b.build()));
+    let id = model.create("Box").unwrap();
+    (model, id)
+}
+
+#[test]
+fn a_spread_sets_each_part_and_reads_the_first() {
+    let (mut model, id) = box_with_corners();
+    assert_eq!(model.get(id, "Radius"), Ok(Value::Number(8.0)));
+    model.set(id, "Radius", Value::Number(3.0)).unwrap();
+    assert_eq!(model.get(id, "Left"), Ok(Value::Number(3.0)));
+    assert_eq!(model.get(id, "Right"), Ok(Value::Number(3.0)));
+    model.set(id, "Right", Value::Number(5.0)).unwrap();
+    assert_eq!(model.get(id, "Radius"), Ok(Value::Number(3.0)));
+    model.set(id, "Left", Value::Number(1.0)).unwrap();
+    assert_eq!(model.get(id, "Radius"), Ok(Value::Number(1.0)));
+    let stored: Vec<_> = model.properties(id).unwrap().map(|(n, _)| n).collect();
+    assert!(!stored.contains(&"Radius"));
+    assert!(model.class_db().is_view("Box", "Radius"));
+}
+
+#[test]
+fn a_spread_changes_when_its_first_part_does() {
+    let (mut model, id) = box_with_corners();
+    let log = record(&mut model, id);
+    let fired = |model: &mut DataModel| {
+        for call in model.take_pending() {
+            call.invoke();
+        }
+        std::mem::take(&mut *log.borrow_mut())
+            .into_iter()
+            .filter(|line| line.starts_with("Changed"))
+            .collect::<Vec<_>>()
+    };
+    model.set(id, "Radius", Value::Number(3.0)).unwrap();
+    assert_eq!(
+        fired(&mut model),
+        ["Changed(Left)", "Changed(Radius)", "Changed(Right)"]
+    );
+    model.set(id, "Right", Value::Number(4.0)).unwrap();
+    assert_eq!(fired(&mut model), ["Changed(Right)"]);
+}

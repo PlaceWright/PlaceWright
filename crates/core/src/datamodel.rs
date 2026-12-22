@@ -618,6 +618,11 @@ impl DataModel {
                 return (view.get)(&self.stored(instance, &link.stored));
             }
         }
+        if let Some(spread) = self.classes.spread(&instance.class, property) {
+            if let Some(first) = spread.over.first() {
+                return self.stored(instance, first);
+            }
+        }
         self.stored(instance, property)
     }
 
@@ -703,11 +708,6 @@ impl DataModel {
         }
     }
 
-    /// As [`set`](Self::set), but without the checks: the property need not be known to
-    /// the class data, may be read-only, and takes any value. For the place loader.
-    /// `Name`, `Parent` and `ClassName` still go through `set`. A view still sets the
-    /// property it is a view of; only a value the view cannot take is stored under the
-    /// view's own name.
     /// Sets a property as [`set`](Self::set) does, but queues no events. For the
     /// simulation, whose moves of a part are not announced through `Changed`.
     pub fn set_quietly(
@@ -722,6 +722,11 @@ impl DataModel {
         result
     }
 
+    /// As [`set`](Self::set), but without the checks: the property need not be known to
+    /// the class data, may be read-only, and takes any value. For the place loader.
+    /// `Name`, `Parent` and `ClassName` still go through `set`. A view still sets the
+    /// property it is a view of; only a value the view cannot take is stored under the
+    /// view's own name.
     pub fn set_unchecked(
         &mut self,
         id: InstanceId,
@@ -732,6 +737,20 @@ impl DataModel {
             "Name" | "Parent" | "ClassName" => self.set(id, property, value),
             _ => self.assign(id, property.into(), value, true),
         }
+    }
+
+    /// Sets a property as [`set_unchecked`](Self::set_unchecked) does, but queues no
+    /// events. For a value scripts see through signals of its own, as attributes are.
+    pub fn set_unchecked_quietly(
+        &mut self,
+        id: InstanceId,
+        property: &str,
+        value: Value,
+    ) -> Result<(), Error> {
+        let queued = self.pending.len();
+        let result = self.set_unchecked(id, property, value);
+        self.pending.truncate(queued);
+        result
     }
 
     /// Stores a value that has passed the checks, through the property's link if it
@@ -746,7 +765,19 @@ impl DataModel {
         let classes = self.classes.clone();
         let instance = self.inst(id)?;
         let Some(link) = classes.link(&instance.class, &property) else {
-            return self.store(id, property.clone(), value, &[property]);
+            if let Some(spread) = classes.spread(&instance.class, &property) {
+                for name in &spread.over {
+                    self.assign(id, name.clone(), value.clone(), lenient)?;
+                }
+                return Ok(());
+            }
+            return match classes.spread_reading(&instance.class, &property) {
+                Some(spread) => {
+                    let fires = [property.clone(), spread.name.clone()];
+                    self.store(id, property, value, &fires)
+                }
+                None => self.store(id, property.clone(), value, &[property]),
+            };
         };
         let converted = match link.view(&property) {
             Some(view) => {

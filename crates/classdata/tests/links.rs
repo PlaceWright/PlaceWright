@@ -360,5 +360,92 @@ fn only_what_the_class_data_links_is_linked() {
     assert!(db.link("Part", "Color").is_none());
     assert!(db.link("Part", "BrickColor").is_none());
     assert!(db.link("Part", "Size").is_none());
-    assert!(db.link("TextLabel", "FontFace").is_none());
+}
+
+fn text_label(model: &mut DataModel) -> InstanceId {
+    model.create("TextLabel").unwrap()
+}
+
+#[test]
+fn font_and_font_face_change_together() {
+    let mut model = model();
+    let label = text_label(&mut model);
+    let log = record(&mut model, label, &["FontFace", "Font"]);
+    model
+        .set(label, "Font", Value::enum_item("Font", 19))
+        .unwrap();
+    let Value::Font(face) = model.get(label, "FontFace").unwrap() else {
+        panic!("no face");
+    };
+    assert_eq!(&*face.family, "rbxasset://fonts/families/GothamSSm.json");
+    assert_eq!(face.weight, 700);
+    assert_eq!(fired(&mut model, &log), each(&["FontFace", "Font"]));
+
+    let thin = placewright_core::value::Font {
+        weight: 100,
+        ..face
+    };
+    model.set(label, "FontFace", Value::Font(thin)).unwrap();
+    assert_eq!(
+        model.get(label, "Font"),
+        Ok(Value::enum_item(
+            "Font",
+            placewright_classdata::UNKNOWN_FONT
+        ))
+    );
+}
+
+#[test]
+fn each_font_item_reads_back_and_is_the_file_readers_face() {
+    let classes = CLASSES.with(Rc::clone);
+    let info = classes.enum_info("Font").unwrap();
+    for item in info.items() {
+        let Some(face) = placewright_classdata::font_of_item(item.value) else {
+            assert_eq!(&*item.name, "Unknown", "an item without a face");
+            continue;
+        };
+        assert_eq!(placewright_classdata::item_of_font(&face), item.value);
+    }
+}
+
+#[test]
+fn the_corner_radius_is_all_four() {
+    use placewright_core::value::UDim;
+    let mut model = model();
+    let corner = model.create("UICorner").unwrap();
+    let radius = Value::UDim(UDim {
+        scale: 0.5,
+        offset: 2,
+    });
+    model.set(corner, "CornerRadius", radius.clone()).unwrap();
+    for name in [
+        "TopLeftRadius",
+        "TopRightRadius",
+        "BottomRightRadius",
+        "BottomLeftRadius",
+        "CornerRadius",
+    ] {
+        assert_eq!(model.get(corner, name), Ok(radius.clone()), "{name}");
+    }
+}
+
+#[test]
+fn ignoring_the_inset_is_a_view_of_the_screen_insets() {
+    let mut model = model();
+    let gui = model.create("ScreenGui").unwrap();
+    let insets = |number| Ok(Value::enum_item("ScreenInsets", number));
+    assert_eq!(model.get(gui, "IgnoreGuiInset"), Ok(Value::Bool(false)));
+    model.set(gui, "IgnoreGuiInset", Value::Bool(true)).unwrap();
+    assert_eq!(model.get(gui, "ScreenInsets"), insets(1));
+    assert_eq!(model.get(gui, "IgnoreGuiInset"), Ok(Value::Bool(true)));
+    model
+        .set(gui, "IgnoreGuiInset", Value::Bool(false))
+        .unwrap();
+    assert_eq!(model.get(gui, "ScreenInsets"), insets(2));
+    // None (0) is left alone by true.
+    model
+        .set(gui, "ScreenInsets", Value::enum_item("ScreenInsets", 0))
+        .unwrap();
+    model.set(gui, "IgnoreGuiInset", Value::Bool(true)).unwrap();
+    assert_eq!(model.get(gui, "ScreenInsets"), insets(0));
 }

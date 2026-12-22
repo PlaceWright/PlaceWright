@@ -27,6 +27,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use placewright_core::easing::{ease, EasingDirection, EasingStyle};
+
 use crate::pose::JointPose;
 use crate::text::{self, error, ParseError};
 
@@ -109,48 +111,6 @@ pub enum Easing {
     BounceInOut,
 }
 
-/// The out half of the bounce: four falling arcs, each a quarter the height of the
-/// one before.
-fn bounce_out(t: f64) -> f64 {
-    const N: f64 = 7.5625;
-    const D: f64 = 2.75;
-    if t < 1.0 / D {
-        N * t * t
-    } else if t < 2.0 / D {
-        let t = t - 1.5 / D;
-        N * t * t + 0.75
-    } else if t < 2.5 / D {
-        let t = t - 2.25 / D;
-        N * t * t + 0.9375
-    } else {
-        let t = t - 2.625 / D;
-        N * t * t + 0.984375
-    }
-}
-
-/// The out half of the elastic: a sine that dies away over the span, with a period of
-/// 0.3 of it.
-fn elastic_out(t: f64) -> f64 {
-    if t <= 0.0 || t >= 1.0 {
-        return t.clamp(0.0, 1.0);
-    }
-    let period = 0.3;
-    2f64.powf(-10.0 * t) * ((t - period / 4.0) * std::f64::consts::TAU / period).sin() + 1.0
-}
-
-/// An in curve from an out curve, and an in-out curve from both halves.
-fn reverse(out: fn(f64) -> f64, t: f64) -> f64 {
-    1.0 - out(1.0 - t)
-}
-
-fn in_out(out: fn(f64) -> f64, t: f64) -> f64 {
-    if t < 0.5 {
-        reverse(out, 2.0 * t) / 2.0
-    } else {
-        0.5 + out(2.0 * t - 1.0) / 2.0
-    }
-}
-
 impl Easing {
     fn from_name(name: &str) -> Option<Easing> {
         Some(match name {
@@ -172,25 +132,21 @@ impl Easing {
     /// How far along the way the pose is when `t` of the time has passed, 0 to 1. The
     /// elastic curves go a little outside 0 to 1.
     pub fn apply(self, t: f64) -> f64 {
-        match self {
-            Easing::Linear => t,
-            Easing::Constant => 0.0,
-            Easing::CubicIn => t * t * t,
-            Easing::CubicOut => 1.0 - (1.0 - t).powi(3),
-            Easing::CubicInOut => {
-                if t < 0.5 {
-                    4.0 * t * t * t
-                } else {
-                    1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
-                }
-            }
-            Easing::ElasticIn => reverse(elastic_out, t),
-            Easing::ElasticOut => elastic_out(t),
-            Easing::ElasticInOut => in_out(elastic_out, t),
-            Easing::BounceIn => reverse(bounce_out, t),
-            Easing::BounceOut => bounce_out(t),
-            Easing::BounceInOut => in_out(bounce_out, t),
-        }
+        use {EasingDirection as To, EasingStyle as Style};
+        let (style, direction) = match self {
+            Easing::Constant => return 0.0,
+            Easing::Linear => (Style::Linear, To::In),
+            Easing::CubicIn => (Style::Cubic, To::In),
+            Easing::CubicOut => (Style::Cubic, To::Out),
+            Easing::CubicInOut => (Style::Cubic, To::InOut),
+            Easing::ElasticIn => (Style::Elastic, To::In),
+            Easing::ElasticOut => (Style::Elastic, To::Out),
+            Easing::ElasticInOut => (Style::Elastic, To::InOut),
+            Easing::BounceIn => (Style::Bounce, To::In),
+            Easing::BounceOut => (Style::Bounce, To::Out),
+            Easing::BounceInOut => (Style::Bounce, To::InOut),
+        };
+        ease(style, direction, t)
     }
 }
 

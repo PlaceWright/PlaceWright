@@ -5,6 +5,7 @@
 //!   saved files, so it has none for these.
 //! - **Defaults the database has a little off.** A new terrain's colours, as Studio
 //!   gives them.
+//! - **Properties the database does not have.** `Tween.TweenInfo`.
 //! - **Older names of enum items.** The database lists each item under its current
 //!   name only. An older name finds the same item; the item still reads back under
 //!   its current name.
@@ -12,7 +13,7 @@
 use std::rc::Rc;
 
 use placewright_core::value::CFrame;
-use placewright_core::{ClassDbBuilder, Value};
+use placewright_core::{ClassDbBuilder, ClassTags, PropertyInfo, PropertyTags, Value, ValueType};
 use placewright_terrain::{Material, NEW_PLACE_COLORS};
 use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 
@@ -64,6 +65,26 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     builder
         .add_default("Motor6D", "Transform", Value::CFrame(CFrame::IDENTITY))
         .add_default("Animation", "AnimationId", Value::string(""));
+    // The database lacks the property, and does not say that only `TweenService:Create`
+    // makes a tween.
+    let mut tween_info = PropertyInfo::new("TweenInfo", ValueType::Other("TweenInfo".into()));
+    tween_info.tags = PropertyTags {
+        read_only: true,
+        does_not_serialize: true,
+        ..PropertyTags::default()
+    };
+    let made_by_its_service = ClassTags {
+        not_creatable: true,
+        ..ClassTags::default()
+    };
+    builder
+        .add_class("Tween", Some("TweenBase"), made_by_its_service)
+        .add_property("Tween", tween_info)
+        .add_default(
+            "TweenBase",
+            "PlaybackState",
+            Value::enum_item("PlaybackState", 0),
+        );
     // A new terrain's colours are Studio's. The database's default colours are a
     // little off them: grass 106, 127, 63 where Studio gives 111, 126, 62. Its material
     // slots are none stored, which are the defaults in `MaterialColors`' colours, so a

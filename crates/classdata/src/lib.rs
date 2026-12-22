@@ -11,6 +11,7 @@
 
 mod convert;
 mod extras;
+mod fonts;
 mod links;
 pub mod names;
 pub mod wire;
@@ -23,6 +24,7 @@ use rbx_reflection::{
 };
 
 pub use convert::{convert, opaque, other_variant, value_type, variant_type};
+pub use fonts::{font_family, font_of_item, item_of_font, UNKNOWN_FONT};
 pub use names::script_name;
 
 /// The core's tags for a database property.
@@ -62,8 +64,10 @@ fn property_tags(property: &PropertyDescriptor<'_>) -> PropertyTags {
 /// - Defaults are per class: a class may give its own default to an inherited property.
 /// - Links for the properties that are views of another: an older content-id property
 ///   (`Texture`, `SkyboxBk`) of the `Content` property files store in its place,
-///   `Position`, `Orientation` and `Rotation` of `CFrame`, and `ClockTime` of
-///   `TimeOfDay`. A view has no default of its own; it reads the stored property's.
+///   `Position`, `Orientation` and `Rotation` of `CFrame`, `ClockTime` of `TimeOfDay`,
+///   `Font` of `FontFace`, and `IgnoreGuiInset` of `ScreenInsets`. A view has no
+///   default of its own; it reads the stored property's.
+/// - `UICorner.CornerRadius` as a spread over the four corners' radii.
 /// - Every enum, its items ordered by number, and the older names of items scripts
 ///   still use (`Enum.KeyCode.Unknown`).
 /// - The defaults of a few properties files do not store, such as

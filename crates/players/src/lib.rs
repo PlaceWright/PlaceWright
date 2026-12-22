@@ -19,7 +19,6 @@
 //!
 //! The design is in `.claude/docs/design/players.md`.
 
-mod clone;
 mod health;
 pub mod remote;
 mod server;
