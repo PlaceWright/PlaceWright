@@ -269,12 +269,34 @@ pub struct WgpuRenderer {
     instance_room: usize,
 }
 
+/// Which of a machine's graphics adapters draws the picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Gpu {
+    /// The fastest the machine has: a discrete adapter before an integrated one.
+    #[default]
+    Best,
+    /// The one that uses least power, an integrated adapter where there is one: how
+    /// the game runs on a lesser machine, for checking that it runs well there.
+    Low,
+}
+
 impl WgpuRenderer {
-    /// Sets up drawing to `target`, a window or canvas of the given size in pixels.
+    /// Sets up drawing to `target`, a window or canvas of the given size in pixels,
+    /// with the machine's best adapter.
     ///
     /// Asynchronous because a browser cannot block while the device is made. A native
     /// host blocks on it.
     pub async fn new(
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
+        Self::on(Gpu::Best, target, width, height).await
+    }
+
+    /// [`WgpuRenderer::new`], drawing with the adapter `gpu` names.
+    pub async fn on(
+        gpu: Gpu,
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
@@ -286,6 +308,10 @@ impl WgpuRenderer {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 compatible_surface: Some(&surface),
+                power_preference: match gpu {
+                    Gpu::Best => wgpu::PowerPreference::HighPerformance,
+                    Gpu::Low => wgpu::PowerPreference::LowPower,
+                },
                 ..Default::default()
             })
             .await
