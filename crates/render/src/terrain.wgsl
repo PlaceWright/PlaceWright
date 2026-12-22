@@ -28,8 +28,9 @@ struct Terrain {
     surface: array<vec4<f32>, 62>,
     // rgb: the water's colour, linear. w: how opaque it is.
     water: vec4<f32>,
-    // x: how tall the waves are. y: how fast they move. z: the time in seconds. w:
-    // how much of the sky the water mirrors.
+    // x: how tall the waves are. y: the waves' clock, in seconds that pass faster for a
+    // larger `WaterWaveSpeed` and not at all for 0. z: the time in seconds. w: how much
+    // of the sky the water mirrors.
     waves: vec4<f32>,
     // xyz: the wind, in studs a second. w: how long the grass is, 0.1 to 1, or 0 for
     // no grass.
@@ -70,6 +71,10 @@ const OUTSIDE_STUDS: f32 = 64.0;
 
 @vertex
 fn vertex(in: CornerIn) -> CornerOut {
+    return corner(in);
+}
+
+fn corner(in: CornerIn) -> CornerOut {
     var out: CornerOut;
     let which = in.materials.w & 3u;
     let level = in.materials.w >> 2u;
@@ -421,6 +426,89 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
 @group(1) @binding(3) var wave_image: texture_2d<f32>;
 // The picture's depth where the water is drawn: what lies behind it.
 @group(3) @binding(0) var scene_depth: texture_depth_multisampled_2d;
+// The picture of what is solid, as the target holds it: what the water mirrors and is
+// seen through.
+@group(3) @binding(1) var solid: texture_2d<f32>;
+
+// What is solid at a pixel, as a linear colour.
+fn solid_at(pixel: vec2<f32>) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(solid));
+    let held = textureSampleLevel(solid, images_sampler, pixel / size, 0.0).rgb;
+    if globals.ambient.w > 0.5 {
+        return decode_srgb(held);
+    }
+    return held;
+}
+
+// How far along the look the solid picture's nearest point at a pixel is.
+fn solid_ahead(pixel: vec2<f32>) -> f32 {
+    let size = vec2<i32>(textureDimensions(scene_depth));
+    let at = clamp(vec2<i32>(pixel), vec2<i32>(0), size - 1);
+    let stored = textureLoad(scene_depth, at, 0);
+    return NEAR * FAR / ((FAR - NEAR) * stored + NEAR);
+}
+
+// Where a point falls on the screen, in pixels, and how far along the look it is; w
+// below 0 when it is behind the eye.
+fn on_screen(world: vec3<f32>) -> vec4<f32> {
+    let clip = globals.view_projection * vec4<f32>(world, 1.0);
+    let size = vec2<f32>(textureDimensions(solid));
+    let ndc = clip.xy / max(clip.w, 0.0001);
+    let pixel = vec2<f32>((ndc.x * 0.5 + 0.5) * size.x, (0.5 - ndc.y * 0.5) * size.y);
+    return vec4<f32>(pixel, dot(world - globals.eye.xyz, globals.eye_look.xyz), clip.w);
+}
+
+// How many steps a mirrored ray takes through the picture, how long the first is in
+// studs, and how much longer each is than the last.
+const MIRROR_STEPS: i32 = 20;
+const MIRROR_FIRST: f32 = 0.4;
+const MIRROR_GROWTH: f32 = 1.3;
+
+// What the water mirrors along a ray from a point, found in the picture of what is
+// solid: rgb its colour, a how sure, 0 where the ray leaves the picture, meets nothing
+// or meets what is below `level`, so the sky shows there instead.
+fn mirrored(start: vec3<f32>, way: vec3<f32>, level: f32) -> vec4<f32> {
+    var stride = MIRROR_FIRST;
+    var last = start;
+    var at = start;
+    for (var i = 0; i < MIRROR_STEPS; i++) {
+        at = last + way * stride;
+        let seen = on_screen(at);
+        let size = vec2<f32>(textureDimensions(solid));
+        if seen.w <= 0.0 || any(seen.xy < vec2<f32>(0.0)) || any(seen.xy >= size) {
+            return vec4<f32>(0.0);
+        }
+        let gap = seen.z - solid_ahead(seen.xy);
+        if gap > 0.0 {
+            // Halved back and forth to where it meets.
+            var near = last;
+            var far = at;
+            for (var j = 0; j < 4; j++) {
+                let mid = (near + far) * 0.5;
+                let m = on_screen(mid);
+                if m.z > solid_ahead(m.xy) {
+                    far = mid;
+                } else {
+                    near = mid;
+                }
+            }
+            let hit = on_screen(far);
+            // What it meets must be above the water's still level: the picture holds
+            // the ground under the water too, where a ray that runs into a higher
+            // wave would find it.
+            if hit.z - solid_ahead(hit.xy) > 0.5 + 0.02 * hit.z || far.y < level {
+                // Passed behind something in front of where it goes, not into it.
+                return vec4<f32>(0.0);
+            }
+            // Fades out towards the picture's sides.
+            let inside = min(min(hit.x, size.x - hit.x), min(hit.y, size.y - hit.y)) / (0.08 * size.y);
+            return vec4<f32>(solid_at(hit.xy), clamp(inside, 0.0, 1.0));
+        }
+        last = at;
+        stride *= MIRROR_GROWTH;
+    }
+    return vec4<f32>(0.0);
+}
 
 // The sky's images as seen along a direction, a little blurred, as the time of day
 // leaves them: what still water mirrors.
@@ -491,14 +579,97 @@ fn wave_slope(at: vec2<f32>, time: f32) -> vec2<f32> {
     return slope;
 }
 
+// The long waves that move the surface itself up and down: for each train, its length
+// in studs, the way it runs over X and Z, and how often it passes a point each second
+// of the waves' clock. `terrain.rs` holds the same numbers in `SWELL`.
+const SWELL_LENGTH = array<f32, 3>(40.0, 55.0, 70.0);
+const SWELL_WAY = array<vec2<f32>, 3>(vec2<f32>(0.8, 0.6), vec2<f32>(-0.28, 0.96), vec2<f32>(-0.6, -0.8));
+const SWELL_OFTEN = array<f32, 3>(0.36, 0.31, 0.27);
+// How tall each train is, in studs, for each step of `WaterWaveSize`.
+const SWELL_HEIGHT: f32 = 0.6;
+
+// How far the swell lifts the surface at a point, x, and its slope along X and Z, yz.
+fn swell(at: vec2<f32>, size: f32, clock: f32) -> vec3<f32> {
+    let tau = 6.2831853;
+    var out = vec3<f32>(0.0);
+    for (var i = 0; i < 3; i++) {
+        let way = SWELL_WAY[i];
+        let phase = tau * (dot(at, way) / SWELL_LENGTH[i] - SWELL_OFTEN[i] * clock);
+        out += vec3<f32>(sin(phase), way * (cos(phase) * tau / SWELL_LENGTH[i]));
+    }
+    return out * SWELL_HEIGHT * size;
+}
+
+// The water's corners, lifted by the swell. Every corner moves straight up or down by
+// the same rule of where it is, so the surface stays whole and the shore moves as the
+// water rises and falls against the ground.
+@vertex
+fn water_vertex(in: CornerIn) -> CornerOut {
+    var lifted = in;
+    lifted.position.y += swell(in.position.xz, terrain.waves.x, terrain.waves.y).x;
+    return corner(lifted);
+}
+
 // How many studs deep a water of `WaterTransparency` t lets 1 - t of the light through:
 // thinner is clearer, deeper is darker.
 const WATER_DEPTH: f32 = 5.0;
 // How many studs deep the water must be before its edge stops fading.
 const SHORE: f32 = 0.6;
+// How far the ripples bend what is seen through the water, as a share of the
+// picture's height for each unit of their tilt.
+const REFRACTION: f32 = 0.08;
+// How much of the ripples' tilt bends the mirrored ray.
+const MIRROR_WAVER: f32 = 0.2;
+// How much of the sky the water mirrors looked at square on.
+const MIRROR_SQUARE: f32 = 0.35;
+
+// The sun caught by the steep sides of small ripples, as points of light that come
+// and go: how much of each pixel shines. A cell of the surface `GLITTER_CELL` studs
+// across holds at most one point, and it shines in turn, as often as the share of the
+// surface tipped to send the sun to the eye allows: few where the sun's mirror image
+// is far off, many near it. Where a pixel covers more than a point, the points are
+// evened out into their mean, so far water does not flicker.
+const GLITTER_CELL: f32 = 2.0;
+// How steep the ripples that catch the sun are, as the spread of their slopes.
+const GLITTER_SLOPE: f32 = 0.6;
+// How many cells shine at once, at most, and how wide a point is, in studs.
+const GLITTER_SHARE: f32 = 0.9;
+const GLITTER_RADIUS: f32 = 0.25;
+// How many times longer than wide a point is.
+const GLITTER_LONG: f32 = 2.5;
+// How many pixels wide a point is at most, half way across.
+const GLITTER_PIXELS: f32 = 4.0;
+// How bright a point is, for each unit of the sun's light.
+const GLITTER_BRIGHT: f32 = 3.0;
+
+fn glitter(at: vec2<f32>, across: vec2<f32>, tilt: f32, clock: f32, footprint: f32) -> f32 {
+    // Close by, a point is a few pixels across, not larger.
+    let radius = min(GLITTER_RADIUS, footprint * GLITTER_PIXELS);
+    let chance = exp(-tilt * tilt / (GLITTER_SLOPE * GLITTER_SLOPE)) * GLITTER_SHARE;
+    let scaled = at / GLITTER_CELL;
+    let cell = floor(scaled);
+    let c = vec3<i32>(i32(cell.x), 0, i32(cell.y));
+    let spot = vec2<f32>(hash(c + vec3<i32>(0, 1, 0)), hash(c + vec3<i32>(0, 2, 0))) * 0.6 + 0.2;
+    let phase = hash(c + vec3<i32>(0, 3, 0));
+    let pulse = pow(max(sin(6.2831853 * (clock * 0.8 + phase)), 0.0), 2.0);
+    let lit = step(hash(c), chance);
+    // A point is a short dash, the length of a ripple's crest, lying across the look.
+    let off = (scaled - cell - spot) * GLITTER_CELL;
+    let r = length(vec2<f32>(dot(off, across) / GLITTER_LONG, dot(off, vec2<f32>(-across.y, across.x))));
+    // Each point as bright as its own, from a third to all.
+    let bright = 0.35 + 0.65 * hash(c + vec3<i32>(0, 4, 0));
+    let point = (1.0 - smoothstep(radius * 0.2, radius, r)) * lit * pulse * bright;
+    // The mean over many cells: the share lit, the share of a cell a point covers, and
+    // the mean of the pulse.
+    let mean = chance * 3.14159 * GLITTER_RADIUS * GLITTER_RADIUS * GLITTER_LONG * 0.55
+        / (GLITTER_CELL * GLITTER_CELL) * 0.25 * 0.675;
+    return mix(point, mean, smoothstep(0.7, 2.0, footprint / GLITTER_RADIUS));
+}
 
 @fragment
 fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // How many studs of the surface a pixel spans, the shorter way.
+    let footprint = min(length(dpdx(in.world.xz)), length(dpdy(in.world.xz)));
     // Water a mesh with less detail laps over the chunks beside it is not drawn: it
     // would show twice where theirs is drawn too.
     if in.outside > 0.0 {
@@ -522,8 +693,9 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     // `WaterWaveSpeed`.
     var normal = flat_normal;
     if abs(flat_normal.y) > 0.5 {
-        let time = terrain.waves.z * (0.2 + 0.08 * terrain.waves.y);
-        let slope = wave_slope(in.world.xz, time) * (0.1 + 0.6 * terrain.waves.x);
+        let clock = terrain.waves.y;
+        let slope = wave_slope(in.world.xz, clock) * (0.05 + 0.35 * terrain.waves.x)
+            + swell(in.world.xz, terrain.waves.x, clock).yz;
         normal = normalize(vec3<f32>(-slope.x, 1.0, -slope.y) * sign(flat_normal.y));
     }
 
@@ -550,25 +722,49 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     // Where the water is barely deep, its mirror fades too, so its edge is soft.
     let edge = smoothstep(0.0, SHORE, through * seen);
 
-    // The sky mirrored, little looked at square on and nearly all at a glance, and
-    // the sun's glint off each wave. Neither shows where the water is in shadow.
-    let mirror = terrain.waves.w * edge * (0.02 + 0.98 * pow(1.0 - seen, 5.0));
-    var towards = reflect(-to_eye_unit, normal);
+    // What is mirrored: the sky's blue looked at from any way, and more at a glance,
+    // where what stands round the water is mirrored too; and the sun's glint off each
+    // wave. None shows where the water is in shadow.
+    let glance = terrain.waves.w * edge * (1.0 - MIRROR_SQUARE) * pow(1.0 - seen, 5.0);
+    let mirror = terrain.waves.w * edge * MIRROR_SQUARE + glance;
+    // The mirrored ray is bent less than the ripples tip the light, so what it finds
+    // wavers rather than breaks up.
+    var towards = reflect(-to_eye_unit, normalize(mix(flat_normal, normal, MIRROR_WAVER)));
     towards.y = abs(towards.y);
-    let sky = sky_seen(towards) * mix(SHADE_MIRRORS, 1.0, lit.share);
+    let sky = sky_seen(towards) * mix(SHADE_MIRRORS, 1.0, lit.share) * globals.eye.w;
+    var seen_round = sky;
+    if glance > 0.004 {
+        let level = in.world.y - swell(in.world.xz, terrain.waves.x, terrain.waves.y).x;
+        let found = mirrored(in.world, towards, level);
+        seen_round = mix(sky, found.rgb, found.a);
+    }
     let half_way = normalize(globals.towards_light.xyz + to_eye_unit);
     let spread = max(dot(normal, half_way), 0.0);
     let sharp = 3000.0;
+    // How far the surface, without its ripples, must tip to send the sun to the eye.
+    let calm = max(dot(half_way, flat_normal), 0.01);
+    let tilt = sqrt(max(1.0 - calm * calm, 0.0)) / calm;
+    let across = normalize(vec2<f32>(-to_eye_unit.z, to_eye_unit.x) + vec2<f32>(0.0001, 0.0));
+    let points = glitter(in.world.xz, across, tilt, terrain.waves.y, footprint);
     let glint = globals.light.rgb * (lit.share * terrain.waves.w * edge
-        * (pow(spread, sharp) * (sharp + 8.0) / 25.13 * 0.006 + pow(spread, 200.0) * 0.03));
+        * (pow(spread, sharp) * (sharp + 8.0) / 25.13 * 0.006 + pow(spread, 200.0) * 0.03
+            + points * GLITTER_BRIGHT));
 
     // Mixed as the picture shows it: the water's lit colour brought to the screen as
     // the ground is, and the sky as the sky is drawn.
     let water_color = tonemap(hazed(body, to_eye) * globals.eye.w);
     let alpha = clamp(share + (1.0 - share) * mirror, 0.0, 1.0);
     let light = water_color * share * (1.0 - mirror)
-        + sky * globals.eye.w * mirror
+        + sky * (mirror - glance) + seen_round * glance
         + tonemap(glint * globals.eye.w);
-    let color = light / max(alpha, 0.0001);
-    return vec4<f32>(to_target(color), clamp(alpha + dot(tonemap(glint), LUMA), 0.0, 1.0));
+    // What is behind shows through the rest, bent by the ripples where the water is
+    // deep enough, though never to show what stands in front of the water.
+    let pixel = in.clip.xy;
+    var bent = pixel + (normal.xz - flat_normal.xz) * REFRACTION
+        * f32(textureDimensions(solid).y) * clamp(through / 4.0, 0.0, 1.0);
+    if solid_ahead(bent) < ahead {
+        bent = pixel;
+    }
+    let seen_through = solid_at(bent);
+    return vec4<f32>(to_target(light + (1.0 - alpha) * seen_through), 1.0);
 }

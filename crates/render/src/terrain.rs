@@ -692,6 +692,77 @@ pub(crate) fn material_floats(
     arrays.concat()
 }
 
+/// The trains of long waves that move the water's surface up and down: for each, its
+/// length in studs, the way it runs over X and Z, and how many times a second it
+/// passes a point at a `WaterWaveSpeed` of 10. `terrain.wgsl` holds the same numbers.
+#[cfg(test)]
+pub(crate) const SWELL: [(f32, [f32; 2], f32); 3] = [
+    (40.0, [0.8, 0.6], 0.36),
+    (55.0, [-0.28, 0.96], 0.31),
+    (70.0, [-0.6, -0.8], 0.27),
+];
+
+/// How tall each train of the swell is, in studs, for each step of `WaterWaveSize`.
+#[cfg(test)]
+pub(crate) const SWELL_HEIGHT: f32 = 0.6;
+
+/// How many seconds of the waves' clock pass in a second, for a `WaterWaveSpeed`:
+/// 1 at 10, none at 0, so the waves stand still, and between the speeds Studio's
+/// waves were timed at, a straight line.
+pub(crate) fn wave_clock_rate(speed: f32) -> f32 {
+    const AT: [(f32, f32); 4] = [(0.0, 0.0), (10.0, 1.0), (50.0, 1.8), (100.0, 4.3)];
+    let speed = speed.clamp(0.0, 100.0);
+    for pair in AT.windows(2) {
+        let ((a, ra), (b, rb)) = (pair[0], pair[1]);
+        if speed <= b {
+            return ra + (rb - ra) * (speed - a) / (b - a);
+        }
+    }
+    AT[3].1
+}
+
+/// The waves' clock: seconds of their own, which pass faster or slower by
+/// `WaterWaveSpeed`, so a change of speed changes how fast they move from where they
+/// are, and a speed of 0 holds them where they are.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct WaveClock {
+    last: Option<f64>,
+    clock: f64,
+}
+
+impl WaveClock {
+    /// Moves the clock on to a frame's `time` at `speed`, and gives it. Time that goes
+    /// back, or jumps more than a second, does not move it.
+    pub fn advance(&mut self, time: f64, speed: f32) -> f32 {
+        if let Some(last) = self.last {
+            let step = time - last;
+            if (0.0..=1.0).contains(&step) {
+                self.clock += step * f64::from(wave_clock_rate(speed));
+            }
+        }
+        self.last = Some(time);
+        // Kept within a span every train of the swell repeats over closely, so the
+        // shader's single floats stay exact.
+        (self.clock % 10_000.0) as f32
+    }
+}
+
+#[cfg(test)]
+/// How far the swell lifts the water's surface at a point, in studs, for a
+/// `WaterWaveSize` and the waves' clock, as `terrain.wgsl` does.
+pub(crate) fn swell_height(at: [f32; 2], size: f32, clock: f32) -> f32 {
+    use std::f32::consts::TAU;
+    SWELL
+        .iter()
+        .map(|&(length, way, often)| {
+            let along = at[0] * way[0] + at[1] * way[1];
+            (TAU * (along / length - often * clock)).sin()
+        })
+        .sum::<f32>()
+        * SWELL_HEIGHT
+        * size.clamp(0.0, 1.0)
+}
+
 /// The side of the image of the water's waves, in pixels.
 pub(crate) const WAVE_SIDE: u32 = 256;
 
@@ -972,5 +1043,118 @@ mod tests {
             image.rgba().chunks(4).map(|p| f64::from(p[c])).sum::<f64>() / f64::from(side * side)
         };
         assert!((mean(0) - 127.5).abs() < 4.0 && (mean(1) - 127.5).abs() < 4.0);
+    }
+
+    /// The swell's height at a point over `seconds` at `speed`, sampled 30 times a
+    /// second.
+    fn swell_over(at: [f32; 2], size: f32, speed: f32, seconds: f32) -> Vec<f32> {
+        let mut clock = WaveClock::default();
+        (0..(seconds * 30.0) as usize)
+            .map(|frame| {
+                let now = clock.advance(frame as f64 / 30.0, speed);
+                swell_height(at, size, now)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_swell_is_as_tall_as_studios_for_each_wave_size() {
+        // Studio, watched on a ruler at WaterWaveSpeed 10: 0 flat, 0.15 about 0.24
+        // either way, 0.5 about 0.5 with a spread of 0.35, 1 at least 1.2 with 0.77.
+        let spread = |size: f32| {
+            let mut all = Vec::new();
+            for x in 0..8 {
+                for z in 0..8 {
+                    all.extend(swell_over(
+                        [x as f32 * 13.0, z as f32 * 11.0],
+                        size,
+                        10.0,
+                        30.0,
+                    ));
+                }
+            }
+            let mean = all.iter().sum::<f32>() / all.len() as f32;
+            let sd =
+                (all.iter().map(|h| (h - mean).powi(2)).sum::<f32>() / all.len() as f32).sqrt();
+            (sd, all.iter().fold(0.0f32, |m, h| m.max(h.abs())))
+        };
+        assert_eq!(spread(0.0), (0.0, 0.0));
+        let (sd, top) = spread(0.5);
+        assert!((0.28..0.42).contains(&sd), "{sd}");
+        assert!(top > 0.5 && top < 1.0, "{top}");
+        let (sd, top) = spread(1.0);
+        assert!((0.62..0.85).contains(&sd), "{sd}");
+        assert!(top > 1.2 && top < 1.9, "{top}");
+        // Over six seconds at one point, as the ruler was watched.
+        let small = swell_over([55.0, -5.0], 0.15, 10.0, 6.0);
+        let reach = small.iter().fold(0.0f32, |m, h| m.max(h.abs()));
+        assert!((0.12..0.3).contains(&reach), "{reach}");
+    }
+
+    #[test]
+    fn the_swell_passes_a_point_as_often_as_studios() {
+        // Studio: about 0.17 to 0.34 times a second at WaterWaveSpeed 10, about 0.54
+        // at 50 and 1.3 at 100, timed to within 0.17.
+        for (speed, low, high) in [(10.0, 0.17, 0.4), (50.0, 0.37, 0.71), (100.0, 1.0, 1.6)] {
+            for &(_, _, often) in &SWELL {
+                let passes = often * wave_clock_rate(speed);
+                assert!((low..high).contains(&passes), "{speed}: {passes}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wave_speed_of_0_holds_the_swell_still_where_it_is() {
+        let mut clock = WaveClock::default();
+        for frame in 0..100 {
+            clock.advance(frame as f64 / 30.0, 10.0);
+        }
+        let held = clock.advance(100.0 / 30.0, 0.0);
+        assert!(held > 3.0, "the swell had moved before it was held");
+        for frame in 101..200 {
+            assert_eq!(clock.advance(frame as f64 / 30.0, 0.0), held);
+        }
+        assert!(swell_height([3.0, 7.0], 1.0, held).abs() > 0.0);
+        // Started again, it goes on from where it stood.
+        let next = clock.advance(200.0 / 30.0, 10.0);
+        assert!(next > held && next - held < 0.04);
+        assert_eq!(wave_clock_rate(0.0), 0.0);
+        assert_eq!(wave_clock_rate(10.0), 1.0);
+        assert!(wave_clock_rate(30.0) < wave_clock_rate(50.0));
+        assert_eq!(wave_clock_rate(1000.0), wave_clock_rate(100.0));
+    }
+
+    #[test]
+    fn points_four_studs_apart_rise_and_fall_together() {
+        // Studio: two points 4 studs apart moved together, correlated 0.9.
+        let a = swell_over([50.0, -5.0], 1.0, 10.0, 60.0);
+        let b = swell_over([54.0, -5.0], 1.0, 10.0, 60.0);
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        let (ma, mb) = (mean(&a), mean(&b));
+        let cov: f32 = a.iter().zip(&b).map(|(x, y)| (x - ma) * (y - mb)).sum();
+        let var = |v: &[f32], m: f32| v.iter().map(|x| (x - m).powi(2)).sum::<f32>();
+        let r = cov / (var(&a, ma) * var(&b, mb)).sqrt();
+        assert!(r > 0.85, "{r}");
+    }
+
+    #[test]
+    fn the_shader_swells_as_the_renderer_does() {
+        let shader = include_str!("terrain.wgsl");
+        let list = |values: Vec<String>| values.join(", ");
+        let lengths = list(SWELL.iter().map(|s| format!("{:?}", s.0)).collect());
+        let ways = list(
+            SWELL
+                .iter()
+                .map(|s| format!("vec2<f32>({:?}, {:?})", s.1[0], s.1[1]))
+                .collect(),
+        );
+        let often = list(SWELL.iter().map(|s| format!("{:?}", s.2)).collect());
+        assert!(shader.contains(&format!("const SWELL_LENGTH = array<f32, 3>({lengths});")));
+        assert!(shader.contains(&format!("const SWELL_WAY = array<vec2<f32>, 3>({ways});")));
+        assert!(shader.contains(&format!("const SWELL_OFTEN = array<f32, 3>({often});")));
+        assert!(shader.contains(&format!("const SWELL_HEIGHT: f32 = {:?};", SWELL_HEIGHT)));
+        for &(_, way, _) in &SWELL {
+            assert!((way[0].hypot(way[1]) - 1.0).abs() < 1e-3);
+        }
     }
 }
