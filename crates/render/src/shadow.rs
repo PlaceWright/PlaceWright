@@ -276,12 +276,6 @@ pub(crate) fn casts(
     side: u32,
 ) -> [Vec<Cast>; CASCADES] {
     let mut out: [Vec<Cast>; CASCADES] = Default::default();
-    let side = side as f32;
-    // How many studs one unit of each map's sides spans.
-    let spans = maps.map(|map| {
-        let m = map.matrix;
-        1.0 / (m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]).sqrt()
-    });
     for (vertices, range) in draws {
         for instance in range.clone() {
             let Some(floats) = instances
@@ -300,20 +294,37 @@ pub(crate) fn casts(
             let centre = [floats[12], floats[13], floats[14]];
             let size = [floats[3], floats[7], floats[11]];
             let radius = 0.5 * dot(size, size).sqrt();
-            for ((casts, map), span) in out.iter_mut().zip(maps).zip(spans) {
-                let at = math::transform_point(&map.matrix, centre);
-                // In texels, across and down, as the map is drawn.
-                let middle = [(at[0] * 0.5 + 0.5) * side, (0.5 - at[1] * 0.5) * side];
-                let half = radius / span * 0.5 * side;
-                let low = middle.map(|m| m - half);
-                let high = middle.map(|m| m + half);
-                if high[0] >= 0.0 && high[1] >= 0.0 && low[0] <= side && low[1] <= side {
-                    casts.push(Cast { key, low, high });
-                }
-            }
+            cast_into(maps, side, key, centre, radius, &mut out);
         }
     }
     out
+}
+
+/// Adds what is drawn within `radius` of `centre`, known by `key`, to what casts into
+/// each map of `side` texels that it can reach.
+pub(crate) fn cast_into(
+    maps: &[Cascade; CASCADES],
+    side: u32,
+    key: u64,
+    centre: [f32; 3],
+    radius: f32,
+    casts: &mut [Vec<Cast>; CASCADES],
+) {
+    let side = side as f32;
+    for (casts, map) in casts.iter_mut().zip(maps) {
+        let m = map.matrix;
+        // How many of a map's units there are to a stud.
+        let scale = (m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]).sqrt();
+        let at = math::transform_point(&map.matrix, centre);
+        // In texels, across and down, as the map is drawn.
+        let middle = [(at[0] * 0.5 + 0.5) * side, (0.5 - at[1] * 0.5) * side];
+        let half = radius * scale * 0.5 * side;
+        let low = middle.map(|m| m - half);
+        let high = middle.map(|m| m + half);
+        if high[0] >= 0.0 && high[1] >= 0.0 && low[0] <= side && low[1] <= side {
+            casts.push(Cast { key, low, high });
+        }
+    }
 }
 
 /// One number stirred into another, for keys.

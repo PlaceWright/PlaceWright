@@ -50,6 +50,14 @@ impl Image {
         &self.rgba
     }
 
+    pub(crate) fn rgba_mut(&mut self) -> &mut [u8] {
+        &mut self.rgba
+    }
+
+    pub(crate) fn into_rgba(self) -> Vec<u8> {
+        self.rgba
+    }
+
     /// The pixel at a column and row.
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let at = (y as usize * self.width as usize + x as usize) * 4;

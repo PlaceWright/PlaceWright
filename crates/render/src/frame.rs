@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::Terrain;
+use crate::{MapKind, Terrain};
 
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -377,6 +377,82 @@ pub struct Block {
     /// What is moulded into each face, in the order of [`Face::ALL`].
     pub finish: [Finish; 6],
     pub surfaces: Vec<Surface>,
+    /// The custom mesh drawn in its place, if it has one.
+    pub model: Option<Box<Model>>,
+}
+
+/// A custom mesh drawn in place of a block, with none of the block's finish and
+/// surfaces. It is drawn once the renderer has been given it; a block whose mesh cannot
+/// be had is drawn as the block it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    /// The name the mesh was given to the renderer under.
+    pub mesh: Rc<str>,
+    pub fit: Fit,
+    /// Where the bones that bend the mesh are, by name, each in the block's own space.
+    /// Empty for a mesh that is drawn as it was made.
+    pub pose: Vec<(Rc<str>, Transform)>,
+    /// Whether the back of a face shows.
+    pub double_sided: bool,
+    /// The images on it. Without them it is drawn as the block's material.
+    pub skin: Option<Skin>,
+}
+
+/// How large a custom mesh is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// Stretched so that the box round it is the block's.
+    Fill,
+    /// At its own size times the block's size, about its own origin.
+    Times,
+}
+
+/// The images on a custom mesh, each by the name it was given to the renderer under.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Skin {
+    pub color: Option<Rc<str>>,
+    pub normal: Option<Rc<str>>,
+    pub roughness: Option<Rc<str>>,
+    pub metalness: Option<Rc<str>>,
+    pub alpha: AlphaMode,
+    /// Multiplies the colour image.
+    pub tint: Color,
+    /// Whether the surface shines as the block's material does where no image says
+    /// otherwise, and not as plain plastic.
+    pub shines_as_material: bool,
+}
+
+/// What the alpha of a mesh's colour image says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AlphaMode {
+    /// How much of the image covers the block's own colour.
+    #[default]
+    Overlay,
+    /// How much of the mesh is there to see: on a solid block, all or nothing.
+    Transparency,
+    /// How much of the tint the image takes.
+    TintMask,
+    /// Nothing.
+    Opaque,
+}
+
+impl Skin {
+    /// The images it names, each with what it is held as.
+    pub fn maps(&self, transparency: f32) -> [Option<(&Rc<str>, MapKind)>; 4] {
+        let color = match self.alpha {
+            AlphaMode::Overlay => MapKind::Over,
+            AlphaMode::Transparency if transparency > 0.0 => MapKind::Over,
+            AlphaMode::Transparency => MapKind::Cut,
+            AlphaMode::TintMask | AlphaMode::Opaque => MapKind::Color,
+        };
+        [
+            (&self.color, color),
+            (&self.normal, MapKind::Normal),
+            (&self.roughness, MapKind::Grey),
+            (&self.metalness, MapKind::Grey),
+        ]
+        .map(|(name, kind)| Some((name.as_ref()?, kind)))
+    }
 }
 
 /// The haze between the eye and what it sees, as an `Atmosphere` states it.

@@ -3935,6 +3935,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-mesh"
+version = "0.0.0"
+
+[[package]]
 name = "placewright-netstore"
 version = "0.0.0"
 dependencies = [
@@ -3952,6 +3956,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "sha2",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3966,6 +3971,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-http",
+ "placewright-mesh",
  "placewright-pack",
  "placewright-physics",
  "placewright-place",
@@ -4075,6 +4081,7 @@ name = "placewright-render"
 version = "0.0.0"
 dependencies = [
  "js-sys",
+ "placewright-mesh",
  "pollster",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -4111,6 +4118,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-mesh",
  "placewright-pack",
  "placewright-place",
  "placewright-render",

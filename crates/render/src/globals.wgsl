@@ -55,7 +55,8 @@ struct Globals {
     detail: vec4<f32>,
     // x: within how many studs every blade of grass shows. y: how far the farthest
     // blades show, or 0 for no blades. z: 1 if water has waves, a
-    // mirror and glints, 0 if it is a flat colour. w: 0.
+    // mirror and glints, 0 if it is a flat colour. w: how much of what is mirrored a
+    // mesh's metal shows, the place's `EnvironmentSpecularScale`.
     detail_more: vec4<f32>,
 }
 

@@ -20,3 +20,14 @@ The baseplate is 400 studs square. Each group below is a folder in Workspace.
 | `Trees` | Five trees at 0.3 of their stored size |
 
 It refers to 330 assets: meshes, the colour, normal, roughness and metalness images of each `SurfaceAppearance`, and animations. Every part is anchored.
+
+## Running it
+
+The assets reach the player through a pack, so the place is built and not played from its file:
+
+```bash
+bash scripts/fill-runtimes.sh
+cargo run --release -p placewright-cli -- build fixtures/places/05-meshes/placewright.toml
+```
+
+Every model is drawn with its mesh and images, by [the mesh code](design/meshes.md). The mesh files are of versions 2.00, 4.01 and 7.00; the forge's `Fire`, `Smoke`, `ParticleEmitter` and `PointLight` are switched off in the place, and its helper parts are invisible. `crates/mesh/tests/fixture.rs` reads every mesh of `assets/` and passes over where the folder is absent.

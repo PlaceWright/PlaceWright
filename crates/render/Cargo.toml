@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+placewright-mesh.workspace = true
 wgpu.workspace = true
 
 # In a browser, the block shader is compiled through the page's WebGPU first.

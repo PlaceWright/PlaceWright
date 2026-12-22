@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Color, Face, Finish, Material, Shape, Tiling, Transform};
+use placewright_render::{AlphaMode, Color, Face, Finish, Fit, Material, Shape, Tiling, Transform};
 use placewright_scene::{
     blocks, camera, death_vignette, face_of, finish_named, lighting, sun_direction,
     FORCE_FIELD_SIZE,
@@ -401,6 +401,125 @@ fn a_part_holding_a_head_or_torso_mesh_is_drawn_as_that_shape() {
     let wanted = [2.0, 2.5, 3.0];
     assert!(at.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-5));
     assert_eq!(blocks[3].transform.rotation, turned.rotation);
+}
+
+fn content(name: &str) -> Value {
+    Value::Content(Some(name.into()))
+}
+
+#[test]
+fn a_mesh_part_is_drawn_as_the_mesh_it_names() {
+    let (mut model, workspace) = model();
+    // With no mesh named it is a plain block.
+    child(&mut model, "MeshPart", workspace);
+    let part = child(&mut model, "MeshPart", workspace);
+    model
+        .set_unchecked(part, "MeshContent", content("mesh"))
+        .unwrap();
+    model
+        .set_unchecked(part, "TextureContent", content("paint"))
+        .unwrap();
+    model.set(part, "DoubleSided", Value::Bool(true)).unwrap();
+    let list = blocks(&model);
+    assert!(list[0].model.is_none());
+    let drawn = list[1].model.as_ref().unwrap();
+    assert_eq!((&*drawn.mesh, drawn.fit), ("mesh", Fit::Fill));
+    assert!(drawn.double_sided && drawn.pose.is_empty());
+    let skin = drawn.skin.as_ref().unwrap();
+    assert_eq!(skin.color.as_deref(), Some("paint"));
+    assert_eq!(skin.alpha, AlphaMode::Overlay);
+    assert!(skin.shines_as_material && skin.normal.is_none());
+
+    // A surface appearance stands in for the part's own image, even with no colour.
+    let look = child(&mut model, "SurfaceAppearance", part);
+    for (property, name) in [
+        ("NormalMapContent", "normal"),
+        ("RoughnessMapContent", "rough"),
+        ("MetalnessMapContent", "metal"),
+    ] {
+        model.set_unchecked(look, property, content(name)).unwrap();
+    }
+    let color = Value::Color3([0.5, 1.0, 0.25]);
+    model.set(look, "Color", color).unwrap();
+    for (name, wanted) in [
+        ("Overlay", AlphaMode::Overlay),
+        ("Transparency", AlphaMode::Transparency),
+        ("TintMask", AlphaMode::TintMask),
+    ] {
+        let item = model.class_db().enum_item("AlphaMode", name).unwrap();
+        let value = Value::enum_item("AlphaMode", item.value);
+        model.set(look, "AlphaMode", value).unwrap();
+        let list = blocks(&model);
+        let skin = list[1].model.as_ref().unwrap().skin.clone().unwrap();
+        assert_eq!(skin.alpha, wanted);
+        assert_eq!(skin.color, None);
+        assert_eq!(skin.normal.as_deref(), Some("normal"));
+        assert_eq!(skin.roughness.as_deref(), Some("rough"));
+        assert_eq!(skin.metalness.as_deref(), Some("metal"));
+        assert_eq!(skin.tint, Color::new(0.5, 1.0, 0.25));
+        assert!(!skin.shines_as_material);
+    }
+}
+
+#[test]
+fn the_bones_in_a_mesh_part_are_its_pose() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "MeshPart", workspace);
+    model
+        .set_unchecked(part, "MeshContent", content("mesh"))
+        .unwrap();
+    let low = child(&mut model, "Bone", part);
+    let high = child(&mut model, "Bone", low);
+    model.set(low, "Name", Value::string("low")).unwrap();
+    model.set(high, "Name", Value::string("high")).unwrap();
+    let turned = CFrame::from_orientation([0.0, 90.0, 0.0]).with_position([1.0, 0.0, 0.0]);
+    model.set(low, "CFrame", Value::CFrame(turned)).unwrap();
+    let ahead = CFrame::from_orientation([0.0; 3]).with_position([0.0, 0.0, 2.0]);
+    model.set(high, "CFrame", Value::CFrame(ahead)).unwrap();
+    let up = CFrame::from_orientation([0.0; 3]).with_position([0.0, 3.0, 0.0]);
+    model.set(high, "Transform", Value::CFrame(up)).unwrap();
+    let list = blocks(&model);
+    let pose = &list[0].model.as_ref().unwrap().pose;
+    let names: Vec<&str> = pose.iter().map(|(name, _)| &**name).collect();
+    assert_eq!(names, ["low", "high"]);
+    // The first bone's +Z is the part's +X.
+    let at = pose[1].1.position;
+    assert!(
+        at.iter()
+            .zip([3.0, 3.0, 0.0])
+            .all(|(a, b)| (a - b).abs() < 1e-5),
+        "{at:?}"
+    );
+}
+
+#[test]
+fn a_special_mesh_of_a_file_is_drawn_at_its_own_size() {
+    let (mut model, workspace) = model();
+    let part = child(&mut model, "Part", workspace);
+    let mesh = child(&mut model, "SpecialMesh", part);
+    let item = model.class_db().enum_item("MeshType", "FileMesh").unwrap();
+    let value = Value::enum_item("MeshType", item.value);
+    model.set(mesh, "MeshType", value).unwrap();
+    // The names older places write, which stand for the newer ones.
+    model
+        .set_unchecked(mesh, "MeshId", Value::string("mesh"))
+        .unwrap();
+    model
+        .set_unchecked(mesh, "TextureId", Value::string("paint"))
+        .unwrap();
+    model
+        .set(mesh, "Scale", Value::Vector3([2.0, 3.0, 4.0]))
+        .unwrap();
+    model
+        .set(mesh, "VertexColor", Value::Vector3([1.0, 0.5, 0.0]))
+        .unwrap();
+    let list = blocks(&model);
+    assert_eq!(list[0].size, [2.0, 3.0, 4.0]);
+    let drawn = list[0].model.as_ref().unwrap();
+    assert_eq!((&*drawn.mesh, drawn.fit), ("mesh", Fit::Times));
+    let skin = drawn.skin.as_ref().unwrap();
+    assert_eq!(skin.color.as_deref(), Some("paint"));
+    assert_eq!(skin.tint, Color::new(1.0, 0.5, 0.0));
 }
 
 #[test]

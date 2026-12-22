@@ -11,6 +11,7 @@ use crate::later::{Later, Runner};
 use crate::light::{self, Lit};
 use crate::math;
 use crate::mesh::meshes;
+use crate::model_painter::{self, ModelPainter};
 use crate::overlay::OverlayPainter;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
 use crate::shadow::{self, Drawn, Redraw, CASCADES};
@@ -18,7 +19,8 @@ use crate::sky::{self, Small};
 use crate::stamps::Stamps;
 use crate::terrain_painter::{self, TerrainPainter};
 use crate::{
-    Detail, Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky, Vignette,
+    Detail, Frame, Image, MapKind, ModelMap, ModelMesh, Overlay, Pointer, Presented, RenderError,
+    Renderer, Sky, Vignette,
 };
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -253,6 +255,8 @@ pub struct WgpuRenderer {
     overlay: OverlayPainter,
     /// Draws voxel terrain.
     terrain: TerrainPainter,
+    /// Draws custom meshes.
+    models: ModelPainter,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     /// One layer of the shadow maps, and what tells the shadow pass where it lies.
@@ -1119,6 +1123,23 @@ impl WgpuRenderer {
             },
         );
 
+        let models = ModelPainter::new(
+            &device,
+            &queue,
+            model_painter::Setup {
+                format: config.format,
+                depth: DEPTH_FORMAT,
+                samples: SAMPLES,
+                globals: (&globals_layout, &globals_entries),
+                sky: (&sky_layout, &sky_entries),
+                shadow: &shadow_layout,
+                sampler: &sampler,
+                sources: [false, true].map(model_source),
+                shadow_source: MODEL_SHADOW_SOURCE,
+                faults: &faults,
+            },
+        );
+
         let stamps = Stamps::new(&device, &queue);
         Self {
             surface,
@@ -1140,6 +1161,7 @@ impl WgpuRenderer {
             vignette_group,
             overlay,
             terrain,
+            models,
             shadow,
             globals,
             globals_group,
@@ -1177,6 +1199,7 @@ impl WgpuRenderer {
             ("plain block", self.plain.made.failed()),
             ("block", self.patterned.made.failed()),
             ("terrain", self.terrain.failed()),
+            ("model", self.models.failed()),
         ];
         fault_of(&self.faults, &named)
     }
@@ -1278,6 +1301,7 @@ impl WgpuRenderer {
     fn ready_all(&mut self, frame: &Frame) {
         let terrain = frame.terrain.as_ref();
         self.make_pipelines(terrain.is_some(), &mut || true);
+        self.models.prepare_all(&self.device, &frame.blocks);
         self.terrain
             .upload(&self.device, &self.queue, terrain, &mut || true);
         let (eye, reach) = (frame.camera.transform.position, self.grass_reach());
@@ -1403,9 +1427,17 @@ impl WgpuRenderer {
     fn draw_blocks(&self, pass: &mut wgpu::RenderPass<'_>, draws: Vec<plan::Draw>) -> bool {
         let (plain, patterned) = (self.plain.made(), self.patterned.made());
         let mut whole = true;
-        pass.set_vertex_buffer(0, self.mesh.slice(..));
-        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let mut ours = false;
         for draw in draws {
+            if let Some(block) = draw.model {
+                whole &= self.models.draw_clear(pass, block);
+                ours = false;
+                continue;
+            }
+            if !std::mem::replace(&mut ours, true) {
+                pass.set_vertex_buffer(0, self.mesh.slice(..));
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+            }
             let (wanted, other) = if draw.patterned {
                 (patterned, plain)
             } else {
@@ -1489,7 +1521,10 @@ impl WgpuRenderer {
             let first = std::mem::take(&mut first_pass);
             timing.and_then(|timer| timer.writes(first, last))
         };
-        let planned = plan::plan(frame, &|name| self.images.contains_key(name));
+        self.models.plan(&self.device, &self.queue, &frame.blocks);
+        let planned = plan::plan(frame, &|name| self.images.contains_key(name), &|block| {
+            self.models.stand(block)
+        });
         let shadow_draws: Vec<_> = planned.shadow_draws().collect();
         let Plan {
             instances,
@@ -1537,7 +1572,7 @@ impl WgpuRenderer {
             self.detail.shadow_reach,
         );
         let shadows = lit.shadow > 0.0
-            && (!casters.is_empty() || self.terrain.has_ground())
+            && (!casters.is_empty() || self.models.casts_any() || self.terrain.has_ground())
             && lit.light.iter().any(|c| *c > 0.0);
         whole &= !shadows || self.shadow.get().is_some();
         let shadow_pipeline = self.shadow.get().filter(|_| shadows);
@@ -1567,13 +1602,14 @@ impl WgpuRenderer {
 
         let view_projection = math::view_projection(&frame.camera, aspect);
         if let Some((shadow_pipeline, clear_pipeline)) = shadow_pipeline {
-            let casts = shadow::casts(
+            let mut casts = shadow::casts(
                 &instances,
                 INSTANCE_FLOATS,
                 &shadow_draws,
                 &maps,
                 SHADOW_SIZE,
             );
+            self.models.casts(&maps, SHADOW_SIZE, &mut casts);
             let ground = self.terrain.ground_key();
             for (((map, (view, buffer, group)), casts), drawn) in maps
                 .iter()
@@ -1633,6 +1669,8 @@ impl WgpuRenderer {
                     pass.draw(vertices.clone(), instances.clone());
                 }
                 mark(&mut pass, "shadow: blocks");
+                self.models.cast(&mut pass, &reach);
+                mark(&mut pass, "shadow: models");
                 self.terrain.cast(&mut pass, &reach);
                 mark(&mut pass, "shadow: terrain");
             }
@@ -1668,6 +1706,8 @@ impl WgpuRenderer {
             mark(&mut pass, "grass");
             whole &= self.draw_blocks(&mut pass, draws);
             mark(&mut pass, "blocks");
+            whole &= self.models.draw_solid(&mut pass, &view_projection);
+            mark(&mut pass, "models");
             // The sky last of what is solid, where nothing is in front of it: only where
             // the depth is still as cleared, at the far plane, so a pixel that something
             // solid covers costs nothing.
@@ -1803,6 +1843,11 @@ const SHARED_SOURCE: [&str; 2] = [
 /// The shader that draws blocks, with what it shares put first; with the materials'
 /// patterns or without them.
 fn block_source(patterned: bool) -> String {
+    shaded_source(patterned) + include_str!("block.wgsl")
+}
+
+/// What the shaders of blocks and of custom meshes share.
+fn shaded_source(patterned: bool) -> String {
     // How far towards the light a shadow map sees beyond the view, which the shader
     // needs to turn studs into a map's depths.
     let behind = format!(
@@ -1817,9 +1862,19 @@ fn block_source(patterned: bool) -> String {
         &crate::material::shader_constants(),
         include_str!("material.wgsl"),
         include_str!("lit.wgsl"),
-        include_str!("block.wgsl"),
+        include_str!("shade.wgsl"),
+        "",
     ]
     .join("\n")
+}
+
+/// The shader that draws custom meshes, with what it shares put first; with the
+/// materials' patterns or without them.
+fn model_source(patterned: bool) -> String {
+    let mut source = shaded_source(patterned);
+    source.push_str(&model_painter::shader_constants());
+    source.push_str(include_str!("model.wgsl"));
+    source
 }
 
 /// The shader that draws terrain's ground and water, with what it shares put first.
@@ -1862,6 +1917,8 @@ fn sky_source() -> String {
 const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
 /// The shader that draws the terrain's ground into a shadow map.
 const TERRAIN_SHADOW_SOURCE: &str = include_str!("terrain_shadow.wgsl");
+/// The shader that draws custom meshes into a shadow map.
+const MODEL_SHADOW_SOURCE: &str = include_str!("model_shadow.wgsl");
 const POINTER_SOURCE: &str = include_str!("pointer.wgsl");
 
 const STRETCH_SOURCE: &str = include_str!("stretch.wgsl");
@@ -2035,7 +2092,7 @@ fn globals(
         detail.grass_full,
         detail.grass_reach,
         flag(detail.waves),
-        0.0,
+        frame.lighting.environment_specular_scale.clamp(0.0, 1.0),
     ]);
     out
 }
@@ -2086,6 +2143,15 @@ impl Renderer for WgpuRenderer {
         self.terrain.offer(&self.device, &self.queue, name, image);
     }
 
+    fn set_mesh(&mut self, name: &str, mesh: Option<ModelMesh>) {
+        self.models.set_mesh(&self.device, name, mesh);
+    }
+
+    fn set_map(&mut self, name: &str, kind: MapKind, map: Option<ModelMap>) {
+        self.models
+            .set_map(&self.device, &self.queue, name, kind, map);
+    }
+
     fn render(&mut self, frame: &Frame) -> Presented {
         let target = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(target)
@@ -2115,7 +2181,10 @@ impl Renderer for WgpuRenderer {
         if self.runner.is_none() {
             self.make_pipelines(terrain.is_some(), more);
         }
-        let pipelines = self.pipelines_waiting(terrain.is_some());
+        let models = self
+            .models
+            .prepare(&self.device, &frame.blocks, self.runner.as_ref(), more);
+        let pipelines = self.pipelines_waiting(terrain.is_some()) + models;
         if let Some(fault) = self.fault() {
             return Err(RenderError::Graphics(fault));
         }
@@ -2475,6 +2544,9 @@ mod tests {
     fn every_shader_is_valid() {
         check("block", &block_source(true));
         check("plain block", &block_source(false));
+        check("model", &model_source(true));
+        check("plain model", &model_source(false));
+        check("model shadow", MODEL_SHADOW_SOURCE);
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
         check("terrain", &terrain_source());

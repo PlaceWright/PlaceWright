@@ -36,7 +36,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | Integrity on load | The loader checks each piece's size and hash against the index before handing it over, and the index carries its own hash on its last line |
 | The build id tied in | The index names its build; a loader told its own build refuses another, but for a [game's build](packager.md#the-build-id) of it |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
-| Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text and sounds are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
+| Compression a browser decodes cheaply | Per piece: images are PNG or JPEG, already compressed; text, sounds and meshes are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
 | Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
 | Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
 
@@ -90,7 +90,8 @@ The packager attaches the pack, and a developer who wants their own name on the 
 
 | Kind | Holds | Client pack | Server pack |
 |---|---|---|---|
-| `image` | A PNG | Yes | No |
+| `image` | A PNG, or a JPEG as the game was given it: written again as a PNG it would only grow. Each is decoded as it is loaded, a JPEG by `zune-jpeg` | Yes | No |
+| `mesh` | A [mesh file](design/meshes.md) as the game was given it | Yes | No |
 | `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
@@ -252,5 +253,5 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 [The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`, stamps the [game's build id](packager.md#the-build-id) on all three, and writes the [outputs](packager.md#the-outputs). The server executable reads its server pack's start place. Still to come:
 
-- Assets of the game's own baked to an engine format; [PNG and WAV files](packager.md#the-games-own-assets) are packed as they are, as `placewright://assets/<id>`.
+- Assets of the game's own baked to an engine format; [images, sounds and meshes](packager.md#the-games-own-assets) are packed as they are, as `placewright://assets/<id>`.
 - Dropping the drawing code from the player, now that the outputs carry a pack.
