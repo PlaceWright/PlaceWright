@@ -232,8 +232,14 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--hidden" => hidden = true,
             "--size" => {
-                let given = rest.next().ok_or("`--size` needs a size, such as 1280x720")?;
-                let pixels = |text: &str| text.parse::<u32>().ok().filter(|&n| (1..=8192).contains(&n));
+                let given = rest
+                    .next()
+                    .ok_or("`--size` needs a size, such as 1280x720")?;
+                let pixels = |text: &str| {
+                    text.parse::<u32>()
+                        .ok()
+                        .filter(|&n| (1..=8192).contains(&n))
+                };
                 size = Some(
                     given
                         .split_once('x')
