@@ -19,6 +19,7 @@
 
 mod audio;
 mod fly_camera;
+mod graphics;
 mod input;
 mod join;
 mod notice;
@@ -49,7 +50,7 @@ use timings::Timings;
 
 use placewright_core::Value;
 use placewright_http::GamePublicKey;
-use placewright_render::{Color, Frame, Gpu, Image, Pointer, Renderer, WgpuRenderer};
+use placewright_render::{Color, Frame, Gpu, Image, Pointer, Present, Renderer, WgpuRenderer};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
@@ -390,8 +391,6 @@ struct Setup {
     hidden: bool,
     /// The window's size in pixels, if not the usual one.
     size: Option<(u32, u32)>,
-    /// Which graphics adapter draws.
-    gpu: Gpu,
     /// Recorded input to deliver to the first game, if a file of it was given.
     replay: Option<Replay>,
     screenshot: Option<String>,
@@ -434,6 +433,10 @@ struct Game {
     /// meshed or to have their body built, against which the loading screen
     /// measures how far along it is.
     terrain_most: usize,
+    /// How many pieces of what the last picture needed the renderer had still to
+    /// ready, and the most seen at once while loading.
+    graphics_left: usize,
+    graphics_most: usize,
     /// Which kind of work spread over frames has this frame's budget first.
     turn: Work,
     /// Whether the world, ready to be shown, has been drawn once behind the loading
@@ -490,6 +493,13 @@ struct App {
     left: Result<(), String>,
     /// The load's timeline, told with `--timings`.
     timings: Timings,
+    /// The graphics device, made on a thread of its own from the start of the run.
+    graphics: graphics::Coming,
+    /// The window, open but not yet shown, while the device is readied to draw to
+    /// it.
+    opening: Option<Arc<Window>>,
+    /// Whether the window has been shown, which it is once its first frame is drawn.
+    visible: bool,
 }
 
 /// The game's client content: coming from the thread that makes it, or come.
@@ -531,10 +541,13 @@ enum Work {
     Mesh,
     /// Decoding images and giving them to the renderer.
     Images,
+    /// Readying what the picture needs on the graphics device: its pipelines, the
+    /// terrain's chunks and the grass near the camera.
+    Graphics,
 }
 
 impl Work {
-    const ALL: [Work; 3] = [Work::Body, Work::Mesh, Work::Images];
+    const ALL: [Work; 4] = [Work::Body, Work::Mesh, Work::Images, Work::Graphics];
 
     /// Whose turn follows this one's: the first kind after it, going round, that
     /// `has` work, or `None` if none has.
@@ -577,6 +590,11 @@ fn empty_frame() -> Frame {
 /// A frame of a shown window takes this long at least, when showing it did not wait.
 const SHORTEST_FRAME: std::time::Duration = std::time::Duration::from_millis(2);
 
+/// A frame of a hidden window takes this long at least: its pictures are shown without
+/// waiting for a display, so it keeps a display's pace of 60 frames a second itself,
+/// and a check's `--frames` lasts as long on any machine.
+const HIDDEN_FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
+
 impl App {
     fn frame(&mut self, event_loop: &ActiveEventLoop) {
         // A run that is ending draws no more.
@@ -593,6 +611,17 @@ impl App {
             Phase::Playing(_) => "loading",
             Phase::Failed { .. } => "fault",
         };
+        // Before there is a game the renderer readies nothing but takes in the
+        // pipelines its threads have made, and draws only what is ready: the
+        // loading screen at once.
+        if matches!(
+            phase,
+            Phase::Opening | Phase::Joining(_) | Phase::Entering(_)
+        ) {
+            if let Some(view) = self.view.as_mut() {
+                view.renderer.prepare(&empty_frame(), &mut || false);
+            }
+        }
         self.phase = match phase {
             Phase::Opening => {
                 self.draw_loading(Step::Joining, None, &empty_frame());
@@ -792,7 +821,9 @@ impl App {
             pointer_image: None,
             let_in: Instant::now(),
             terrain_most: 0,
-            turn: Work::Images,
+            graphics_left: 1,
+            graphics_most: 0,
+            turn: Work::Graphics,
             warmed: false,
             shown: false,
             held: false,
@@ -839,7 +870,8 @@ impl App {
             let images = images_left == 0 || game.let_in.elapsed() > IMAGE_WAIT;
             let meshed = game.terrain.borrow().waiting() == 0;
             let ground = !held && !game.client.holds_steps() && meshed;
-            let ready = game.client.replicated() > 0 && images && ground;
+            let graphics = game.graphics_left == 0;
+            let ready = game.client.replicated() > 0 && images && ground && graphics;
             if ready && game.warmed {
                 self.take_loading_screenshot(&frame);
                 game.shown = true;
@@ -859,6 +891,10 @@ impl App {
                     game.terrain_most = game.terrain_most.max(waiting);
                     let share = 1.0 - waiting as f32 / game.terrain_most.max(1) as f32;
                     (Step::BuildingTerrain, Some(share))
+                } else if !graphics {
+                    game.graphics_most = game.graphics_most.max(game.graphics_left);
+                    let share = 1.0 - game.graphics_left as f32 / game.graphics_most as f32;
+                    (Step::PreparingGraphics, Some(share))
                 } else {
                     (Step::LoadingWorld, None)
                 };
@@ -1066,6 +1102,7 @@ impl Game {
             Work::Body => game.client.terrain_waiting() > 0,
             Work::Mesh => game.terrain.borrow().waiting() > 0,
             Work::Images => game.images.pending() + game.images.ready() > 0,
+            Work::Graphics => game.graphics_left > 0,
         };
         let turn = self.turn.next(|work| has(self, work));
         self.turn = turn.unwrap_or(self.turn);
@@ -1098,6 +1135,11 @@ impl Game {
         timings.part("images to the renderer", || {
             self.images
                 .deliver_within(view.renderer.as_mut(), &mut || images_turn && budget.more())
+        });
+        let graphics_turn = mine(self, Work::Graphics);
+        self.graphics_left = timings.part("graphics", || {
+            view.renderer
+                .prepare(&frame, &mut || graphics_turn && budget.more())
         });
         Ok(frame)
     }
@@ -1338,73 +1380,93 @@ fn control_of(key: KeyCode) -> Option<Control> {
     })
 }
 
+impl App {
+    /// Takes the graphics device once its thread has made it, and readies the window
+    /// with it: the renderer, the pointers and the screens drawn over the picture.
+    fn take_graphics(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(window) = self.opening.as_ref() else {
+            return;
+        };
+        let attached = match self.graphics.take(window) {
+            Ok(graphics::Taken::Waiting) => return,
+            Ok(graphics::Taken::Attached(attached, at)) => {
+                self.timings.mark_at("made the graphics device", at);
+                attached
+            }
+            Err(error) => {
+                // No window to show it in: the message box shows it instead.
+                self.opening = None;
+                self.failure = Some((error, false));
+                event_loop.exit();
+                return;
+            }
+        };
+        let Some(window) = self.opening.take() else {
+            return;
+        };
+        let mut renderer = WgpuRenderer::attached(*attached);
+        // Pipelines are made on threads of their own, started at once.
+        renderer.set_runner(graphics::runner());
+        self.timings.mark("made the renderer");
+        let cursors = placewright_scene::cursors::all()
+            .into_iter()
+            .filter_map(|(name, image, hot)| {
+                renderer.set_image(name, &image);
+                let source = CustomCursor::from_rgba(
+                    image.rgba().to_vec(),
+                    u16::try_from(image.width()).ok()?,
+                    u16::try_from(image.height()).ok()?,
+                    u16::try_from(hot[0]).ok()?,
+                    u16::try_from(hot[1]).ok()?,
+                )
+                .ok()?;
+                Some(Cursor {
+                    name,
+                    system: event_loop.create_custom_cursor(source),
+                    hot: [hot[0] as f32, hot[1] as f32],
+                    size: [image.width() as f32, image.height() as f32],
+                })
+            })
+            .collect();
+        let ui = Ui::new(window.scale_factor() as f32);
+        let view = View {
+            renderer: Box::new(renderer),
+            window,
+            cursors,
+            ui,
+        };
+        eprintln!(
+            "placewright-player: drawing with {}",
+            view.renderer.description()
+        );
+        self.view = Some(view);
+    }
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.view.is_some() {
+        if self.view.is_some() || self.opening.is_some() {
             return;
         }
+        // The window is shown once its first frame is drawn, so it never shows a
+        // blank or stale picture while the device is readied.
         let attributes = Window::default_attributes()
             .with_title(self.setup.title.clone())
-            .with_visible(!self.setup.hidden);
+            .with_visible(false);
         let attributes = match self.setup.size {
             Some((wide, high)) => attributes.with_inner_size(PhysicalSize::new(wide, high)),
             None => attributes.with_inner_size(LogicalSize::new(1280.0, 720.0)),
         };
-        let made = event_loop
-            .create_window(attributes)
-            .map_err(|error| format!("cannot open a window: {error}"))
-            .and_then(|window| {
+        match event_loop.create_window(attributes) {
+            Ok(window) => {
                 self.timings.mark("opened the window");
-                let window = Arc::new(window);
-                let size = window.inner_size();
-                let mut renderer = pollster::block_on(WgpuRenderer::on(
-                    self.setup.gpu,
-                    window.clone(),
-                    size.width,
-                    size.height,
-                ))
-                .map_err(|error| error.to_string())?;
-                self.timings.mark("made the renderer");
-                let cursors = placewright_scene::cursors::all()
-                    .into_iter()
-                    .filter_map(|(name, image, hot)| {
-                        renderer.set_image(name, &image);
-                        let source = CustomCursor::from_rgba(
-                            image.rgba().to_vec(),
-                            u16::try_from(image.width()).ok()?,
-                            u16::try_from(image.height()).ok()?,
-                            u16::try_from(hot[0]).ok()?,
-                            u16::try_from(hot[1]).ok()?,
-                        )
-                        .ok()?;
-                        Some(Cursor {
-                            name,
-                            system: event_loop.create_custom_cursor(source),
-                            hot: [hot[0] as f32, hot[1] as f32],
-                            size: [image.width() as f32, image.height() as f32],
-                        })
-                    })
-                    .collect();
-                let ui = Ui::new(window.scale_factor() as f32);
-                Ok(View {
-                    renderer: Box::new(renderer),
-                    window,
-                    cursors,
-                    ui,
-                })
-            });
-        match made {
-            Ok(view) => {
-                eprintln!(
-                    "placewright-player: drawing with {}",
-                    view.renderer.description()
-                );
-                view.window.request_redraw();
-                self.view = Some(view);
+                // Its surface is made, and given to the graphics thread, as soon as
+                // that thread has what it is made with.
+                self.opening = Some(Arc::new(window));
             }
             Err(error) => {
                 // No window to show it in: the message box shows it instead.
-                self.failure = Some((error, false));
+                self.failure = Some((format!("cannot open a window: {error}"), false));
                 event_loop.exit();
             }
         }
@@ -1474,16 +1536,37 @@ impl ApplicationHandler for App {
         // for as long as input keeps coming, which a moving mouse does: the picture
         // then stands still for several frames at a time while the camera turns.
         if self.view.is_none() {
+            self.take_graphics(event_loop);
+        }
+        if self.view.is_none() {
+            // The loop is kept from spinning while the device is readied.
+            if !event_loop.exiting() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             return;
         }
         let started = Instant::now();
         self.frame(event_loop);
-        // Showing a picture waits for the display. Where it does not, as for a window
-        // that is minimised, the loop is kept from spinning.
-        if !self.setup.hidden {
-            if let Some(left) = SHORTEST_FRAME.checked_sub(started.elapsed()) {
-                std::thread::sleep(left);
+        // The window is shown once its first frame is drawn.
+        if !self.visible {
+            self.visible = true;
+            if !self.setup.hidden {
+                if let Some(view) = &self.view {
+                    view.window.set_visible(true);
+                }
             }
+        }
+        // Showing a picture waits for the display. Where it does not, as for a window
+        // that is minimised, the loop is kept from spinning; a hidden window's never
+        // does, and keeps a display's pace once the game is shown, as it waits a turn
+        // a frame under the loading screen already.
+        let shortest = match (self.setup.hidden, self.shown_game().is_some()) {
+            (false, _) => SHORTEST_FRAME,
+            (true, true) => HIDDEN_FRAME,
+            (true, false) => std::time::Duration::ZERO,
+        };
+        if let Some(left) = shortest.checked_sub(started.elapsed()) {
+            std::thread::sleep(left);
         }
     }
 
@@ -1558,6 +1641,14 @@ impl From<&str> for Failure {
 
 fn run(options: &Options) -> Result<(), Failure> {
     let timings = Timings::new(options.timings);
+    // The graphics device is made while the rest starts and the window opens.
+    // A window no one sees does not wait for the display.
+    let present = if options.hidden {
+        Present::Unsynced
+    } else {
+        Present::Synced
+    };
+    let graphics = graphics::Coming::start(options.gpu, present)?;
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
     for path in &options.scripts {
@@ -1752,7 +1843,6 @@ fn run(options: &Options) -> Result<(), Failure> {
             fly: options.fly,
             hidden: options.hidden,
             size: options.size,
-            gpu: options.gpu,
             replay,
             screenshot: options.screenshot.clone(),
             loading_screenshot: options.loading_screenshot.clone(),
@@ -1770,6 +1860,9 @@ fn run(options: &Options) -> Result<(), Failure> {
         failure: None,
         left: Ok(()),
         timings,
+        graphics,
+        opening: None,
+        visible: false,
     };
     let ran = event_loop
         .run_app(&mut app)

@@ -98,6 +98,8 @@ pub struct BrowserClient {
     images: Option<ImageFeed>,
     /// How many images the feed has given the renderer.
     images_given: usize,
+    /// How many pieces of what the last frame needed the renderer had still to ready.
+    graphics_waiting: usize,
     /// The terrain's mesh, kept while the terrain stays the same.
     terrain: TerrainCache,
     /// The user the coordinator logged the page in as, once joined.
@@ -324,6 +326,7 @@ pub async fn start(
         scene,
         images,
         images_given: 0,
+        graphics_waiting: 0,
         terrain: TerrainCache::new(),
         user: user_id,
         size: [width, height],
@@ -425,6 +428,12 @@ impl BrowserClient {
             feed.deliver_within(&mut self.renderer, &mut more);
             self.images_given += ready - feed.ready();
         }
+        // What the frame needs is readied under the same budget, a piece at least each
+        // frame, so the graphics keep coming while the rest is busy.
+        let mut first = true;
+        self.graphics_waiting = self
+            .renderer
+            .prepare(&frame, &mut || std::mem::take(&mut first) || more());
         self.renderer.render(&frame);
         self.frames += 1;
         Ok(())
@@ -485,6 +494,12 @@ impl BrowserClient {
         self.images
             .as_ref()
             .map_or(0, |feed| feed.pending() + feed.ready())
+    }
+
+    /// How many pieces of what the picture needs the renderer has still to ready: its
+    /// pipelines, the terrain's chunks on the device and the grass near the camera.
+    pub fn graphics_waiting(&self) -> usize {
+        self.graphics_waiting
     }
 
     /// How many chunks of the terrain wait to be meshed or to have their body built:

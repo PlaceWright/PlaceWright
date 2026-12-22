@@ -10,6 +10,7 @@ use std::rc::Rc;
 use crate::grass::{
     blades, box_distance, grass_floats, Cell, Lawn, Sown, BLADE_BYTES, BLADE_STUDS,
 };
+use crate::later::Later;
 use crate::math::Mat4;
 use crate::terrain::{
     material_floats, vertices_into, wave_image, Sides, Terrain, TerrainChunk, TerrainMesh,
@@ -146,24 +147,24 @@ struct Blades {
     high: [f32; 3],
 }
 
-/// What is made once a frame first holds terrain.
-struct Made {
+/// The pipelines that draw terrain, made from its shader.
+pub(crate) struct Pipelines {
     ground: wgpu::RenderPipeline,
     grass: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     shadow: wgpu::RenderPipeline,
+}
+
+/// What is made once a frame first holds terrain.
+struct Made {
     uniform: wgpu::Buffer,
     /// The material images, a layer for each image some material is drawn with.
     images: wgpu::Texture,
     /// The maps of the material images, a layer for each, read as numbers.
     maps: wgpu::Texture,
     waves: wgpu::Texture,
-    /// What `group` is made with, and the group, made again when `images` or `maps`
-    /// grows.
-    layout: wgpu::BindGroupLayout,
+    /// The group of what the shader reads, made again when `images` or `maps` grows.
     group: wgpu::BindGroup,
-    /// What the water's group of the scene's depth is made with.
-    depth_layout: wgpu::BindGroupLayout,
 }
 
 /// What the painter is made with.
@@ -183,16 +184,15 @@ pub(crate) struct Setup<'a> {
 }
 
 pub(crate) struct TerrainPainter {
-    format: wgpu::TextureFormat,
-    depth: wgpu::TextureFormat,
-    samples: u32,
-    globals: wgpu::BindGroupLayout,
-    shadow_layout: wgpu::BindGroupLayout,
-    sky_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    source: String,
-    shadow_source: &'static str,
+    /// What the terrain's group is made with.
+    layout: wgpu::BindGroupLayout,
+    /// What the water's group of the scene's depth is made with.
+    depth_layout: wgpu::BindGroupLayout,
+    pipelines: Later<Pipelines>,
     made: Option<Made>,
+    /// Whether the frame being drawn holds terrain.
+    drawn: bool,
     /// The picture's depth, and the water's group of it once made.
     depth_view: wgpu::TextureView,
     depth_group: Option<wgpu::BindGroup>,
@@ -201,6 +201,8 @@ pub(crate) struct TerrainPainter {
     seen: Option<(u64, u64)>,
     /// Each chunk's ground and water, by its place among chunks.
     chunks: BTreeMap<[i32; 3], Slot>,
+    /// The places of chunks that may differ from the mesh's, to be brought up to it.
+    todo: BTreeSet<[i32; 3]>,
     /// How many chunks have ground, and how many water.
     grounds: usize,
     waters: usize,
@@ -400,22 +402,50 @@ impl Stack {
 }
 
 impl TerrainPainter {
-    pub fn new(setup: Setup<'_>) -> Self {
+    /// Readies the painter; its pipelines are made later, see [`Later`].
+    pub fn new(device: &wgpu::Device, setup: Setup<'_>) -> Self {
+        let layout = group_layout(device);
+        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water depth"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: true,
+                },
+                count: None,
+            }],
+        });
+        let pipelines = {
+            let device = device.clone();
+            let maker = PipelineMaker {
+                format: setup.format,
+                depth: setup.depth,
+                samples: setup.samples,
+                globals: setup.globals.clone(),
+                shadow_layout: setup.shadow.clone(),
+                sky_layout: setup.sky.clone(),
+                layout: layout.clone(),
+                depth_layout: depth_layout.clone(),
+                source: setup.source,
+                shadow_source: setup.shadow_source,
+            };
+            Later::new(Box::new(move || maker.make(&device)))
+        };
         TerrainPainter {
-            format: setup.format,
-            depth: setup.depth,
-            samples: setup.samples,
-            globals: setup.globals.clone(),
-            shadow_layout: setup.shadow.clone(),
-            sky_layout: setup.sky.clone(),
             sampler: setup.sampler.clone(),
-            source: setup.source,
-            shadow_source: setup.shadow_source,
+            layout,
+            depth_layout,
+            pipelines,
             made: None,
+            drawn: false,
             depth_view: setup.depth_view.clone(),
             depth_group: None,
             seen: None,
             chunks: BTreeMap::new(),
+            todo: BTreeSet::new(),
             grounds: 0,
             waters: 0,
             buffers: Buffers::default(),
@@ -436,50 +466,111 @@ impl TerrainPainter {
         }
     }
 
+    /// Whether the pipelines are not yet ready.
+    pub fn waits(&self) -> bool {
+        self.pipelines.waits()
+    }
+
+    /// Gives the making of the pipelines to `run`, if it has not started.
+    pub fn start(&mut self, run: &crate::later::Runner) {
+        self.pipelines.start(run);
+    }
+
+    /// Takes in the pipelines if the runner has made them. Says whether they are
+    /// ready.
+    pub fn poll(&mut self) -> bool {
+        self.pipelines.poll()
+    }
+
+    /// Makes the pipelines here, or waits for the runner to.
+    pub fn now(&mut self) {
+        self.pipelines.now();
+    }
+
+    /// The pipelines, if the frame being drawn holds terrain and they are ready.
+    fn drawing(&self) -> Option<(&Pipelines, &Made)> {
+        if !self.drawn {
+            return None;
+        }
+        Some((self.pipelines.get()?, self.made.as_ref()?))
+    }
+
     /// Whether there is ground to cast a shadow.
     pub fn has_ground(&self) -> bool {
-        self.made.is_some() && self.grounds > 0
+        self.drawing().is_some() && self.grounds > 0
     }
 
     /// Whether there is water to draw.
     pub fn has_water(&self) -> bool {
-        self.made.is_some() && self.waters > 0
+        self.drawing().is_some() && self.waters > 0
     }
 
-    /// Brings the chunks on the device up to a mesh: only those it says changed since
-    /// the revision last seen, or, for another mesh or one that no longer remembers
-    /// that far back, each that differs.
-    fn follow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, mesh: &TerrainMesh) {
+    /// Brings the chunks on the device up to a frame's terrain while `more` says so,
+    /// asked before each chunk, and says how many may still differ. The first time
+    /// there is terrain what it is drawn with is made, before any chunk. With no
+    /// terrain, every chunk is let go.
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        terrain: Option<&Terrain>,
+        more: &mut dyn FnMut() -> bool,
+    ) -> usize {
+        let Some(terrain) = terrain else {
+            self.seen = None;
+            self.chunks.clear();
+            self.todo.clear();
+            self.grounds = 0;
+            self.waters = 0;
+            self.buffers = Buffers::default();
+            return 0;
+        };
+        if self.made.is_none() {
+            if !more() {
+                return 1 + terrain.mesh.chunks().count();
+            }
+            self.made = Some(self.make(device, queue));
+        }
+        self.follow(device, queue, &terrain.mesh, more)
+    }
+
+    /// Brings the chunks on the device up to a mesh while `more` says so: only those it
+    /// says changed since the revision last seen, or, for another mesh or one that no
+    /// longer remembers that far back, each that differs. Says how many may still
+    /// differ.
+    fn follow(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mesh: &TerrainMesh,
+        more: &mut dyn FnMut() -> bool,
+    ) -> usize {
         let now = (mesh.id(), mesh.revision());
         let changed = match self.seen {
-            Some(seen) if seen == now => return,
-            Some((id, revision)) if id == mesh.id() => mesh
-                .changed_since(revision)
-                .map(|changed| changed.collect::<BTreeSet<_>>()),
-            _ => None,
+            Some(seen) if seen == now => None,
+            Some((id, revision)) if id == mesh.id() => Some(
+                mesh.changed_since(revision)
+                    .map(|changed| changed.collect::<BTreeSet<_>>()),
+            ),
+            _ => Some(None),
         };
         match changed {
-            Some(changed) => {
-                for at in changed {
-                    self.update(device, queue, at, mesh.chunk(at));
-                }
-            }
-            None => {
-                let gone: Vec<_> = self
-                    .chunks
-                    .keys()
-                    .filter(|at| mesh.chunk(**at).is_none())
-                    .copied()
-                    .collect();
-                for at in gone {
-                    self.update(device, queue, at, None);
-                }
-                for (at, chunk) in mesh.chunks() {
-                    self.update(device, queue, at, Some(chunk));
-                }
+            None => {}
+            Some(Some(changed)) => self.todo.extend(changed),
+            Some(None) => {
+                self.todo.extend(self.chunks.keys().copied());
+                self.todo.extend(mesh.chunks().map(|(at, _)| at));
             }
         }
         self.seen = Some(now);
+        while let Some(&at) = self.todo.first() {
+            if !more() {
+                break;
+            }
+            self.todo.pop_first();
+            self.update(device, queue, at, mesh.chunk(at));
+        }
+        self.todo.len()
     }
 
     /// Makes the chunk at a place on the device anew from `chunk`, or takes it out,
@@ -538,26 +629,36 @@ impl TerrainPainter {
     }
 
     /// Readies the blades of grass of the chunks near `eye`, while the terrain has
-    /// grass; with none, lets them go.
+    /// grass, and says how many chunks still want theirs: while `more` says so, asked
+    /// before each chunk, or with no `more` a few chunks. With no grass, lets them
+    /// go.
     pub fn follow_grass(
         &mut self,
         device: &wgpu::Device,
         terrain: Option<&Terrain>,
         eye: [f32; 3],
-    ) {
+        more: Option<&mut dyn FnMut() -> bool>,
+    ) -> usize {
         self.grass_on = terrain.is_some_and(|terrain| terrain.grass.is_some());
         match terrain {
             Some(terrain) if self.grass_on => {
-                self.lawn.follow(&terrain.mesh, eye, |_, chunk, kept| {
+                let plant = |_: [i32; 3], chunk: &TerrainChunk, kept: u16| {
                     plant(device, &chunk.solid, kept)
-                })
+                };
+                match more {
+                    Some(more) => self.lawn.follow_within(&terrain.mesh, eye, more, plant),
+                    None => self.lawn.follow(&terrain.mesh, eye, plant),
+                }
             }
-            _ => self.lawn.clear(),
+            _ => {
+                self.lawn.clear();
+                0
+            }
         }
     }
 
-    /// Readies a frame's terrain: the pipelines the first time, the chunks when the
-    /// mesh is new, the images that have come, and what the shader is told. With no
+    /// Readies a frame's terrain to be drawn as far as [`upload`](Self::upload) has
+    /// brought it: the images that have come, and what the shader is told. With no
     /// terrain, nothing is drawn.
     pub fn prepare(
         &mut self,
@@ -568,31 +669,23 @@ impl TerrainPainter {
         images: &HashMap<String, Held>,
         time: f64,
     ) {
+        self.drawn = terrain.is_some();
         let Some(terrain) = terrain else {
-            self.seen = None;
-            self.chunks.clear();
-            self.grounds = 0;
-            self.waters = 0;
-            self.buffers = Buffers::default();
             return;
         };
         if self.made.is_none() {
-            self.made = Some(self.make(device, queue));
-        }
-        let Some(made) = &self.made else {
             return;
-        };
+        }
         if self.depth_group.is_none() {
             self.depth_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water depth"),
-                layout: &made.depth_layout,
+                layout: &self.depth_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(&self.depth_view),
                 }],
             }));
         }
-        self.follow(device, queue, &terrain.mesh);
         let (at, maps_at) = self.place_images(device, encoder, terrain, images);
         let Some(made) = &self.made else {
             return;
@@ -660,7 +753,7 @@ impl TerrainPainter {
         if grown || maps_grown {
             made.group = group(
                 device,
-                &made.layout,
+                &self.layout,
                 &made.uniform,
                 &made.images,
                 &made.maps,
@@ -674,13 +767,13 @@ impl TerrainPainter {
     /// Draws the ground that `to_map` can see into a shadow map, whose pass has the
     /// map's group bound at 0.
     pub fn cast(&self, pass: &mut wgpu::RenderPass<'_>, to_map: &Mat4) {
-        let Some(made) = &self.made else {
+        let Some((pipelines, _)) = self.drawing() else {
             return;
         };
         if self.grounds == 0 {
             return;
         }
-        pass.set_pipeline(&made.shadow);
+        pass.set_pipeline(&pipelines.shadow);
         let sides = Sides::new(to_map);
         for slot in self.chunks.values() {
             if let Some(ground) = &slot.ground {
@@ -700,7 +793,7 @@ impl TerrainPainter {
     /// each chunk the share of its ranked blades whose reach is past the cell's
     /// distance.
     fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
-        let Some(made) = &self.made else {
+        let Some((pipelines, made)) = self.drawing() else {
             return;
         };
         if !self.grass_on {
@@ -719,7 +812,7 @@ impl TerrainPainter {
                     continue;
                 }
                 if !bound {
-                    pass.set_pipeline(&made.grass);
+                    pass.set_pipeline(&pipelines.grass);
                     pass.set_bind_group(1, &made.group, &[]);
                     bound = true;
                 }
@@ -740,13 +833,17 @@ impl TerrainPainter {
     }
 
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, water: bool) {
-        let Some(made) = &self.made else {
+        let Some((pipelines, made)) = self.drawing() else {
             return;
         };
         if (if water { self.waters } else { self.grounds }) == 0 {
             return;
         }
-        pass.set_pipeline(if water { &made.water } else { &made.ground });
+        pass.set_pipeline(if water {
+            &pipelines.water
+        } else {
+            &pipelines.ground
+        });
         pass.set_bind_group(1, &made.group, &[]);
         if water {
             let Some(depth) = &self.depth_group else {
@@ -762,71 +859,8 @@ impl TerrainPainter {
         }
     }
 
+    /// What terrain is drawn with besides its pipelines.
     fn make(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Made {
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("terrain"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
-        });
-        let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("water depth"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: true,
-                },
-                count: None,
-            }],
-        });
         let waves = wave_texture(device, queue);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain"),
@@ -840,7 +874,7 @@ impl TerrainPainter {
         let maps = self.maps.texture(device, self.maps.layers.len() as u32);
         let group = group(
             device,
-            &layout,
+            &self.layout,
             &uniform,
             &images,
             &maps,
@@ -848,6 +882,32 @@ impl TerrainPainter {
             &waves,
         );
 
+        Made {
+            uniform,
+            images,
+            maps,
+            waves,
+            group,
+        }
+    }
+}
+
+/// What the terrain's pipelines are made from.
+struct PipelineMaker {
+    format: wgpu::TextureFormat,
+    depth: wgpu::TextureFormat,
+    samples: u32,
+    globals: wgpu::BindGroupLayout,
+    shadow_layout: wgpu::BindGroupLayout,
+    sky_layout: wgpu::BindGroupLayout,
+    layout: wgpu::BindGroupLayout,
+    depth_layout: wgpu::BindGroupLayout,
+    source: String,
+    shadow_source: &'static str,
+}
+
+impl PipelineMaker {
+    fn make(&self, device: &wgpu::Device) -> Pipelines {
         let module = |label: &str, source: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -865,16 +925,16 @@ impl TerrainPainter {
         })];
         let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("terrain"),
-            bind_group_layouts: &[Some(&self.globals), Some(&layout)],
+            bind_group_layouts: &[Some(&self.globals), Some(&self.layout)],
             immediate_size: 0,
         });
         let water_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water"),
             bind_group_layouts: &[
                 Some(&self.globals),
-                Some(&layout),
+                Some(&self.layout),
                 Some(&self.sky_layout),
-                Some(&depth_layout),
+                Some(&self.depth_layout),
             ],
             immediate_size: 0,
         });
@@ -1001,20 +1061,68 @@ impl TerrainPainter {
             multiview_mask: None,
             cache: None,
         });
-        Made {
+        Pipelines {
             ground,
             grass,
             water,
             shadow,
-            uniform,
-            images,
-            maps,
-            waves,
-            layout,
-            group,
-            depth_layout,
         }
     }
+}
+
+/// The layout of the group of what the terrain's shader reads.
+fn group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("terrain"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    })
 }
 
 /// How many corners a blade of grass is drawn with, as a strip: two at each of three

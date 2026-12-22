@@ -25,6 +25,9 @@ pub enum Step {
     LoadingFiles,
     /// The world has come and the body of its terrain is being built.
     BuildingTerrain,
+    /// The world is ready but for what the renderer readies to draw it: its
+    /// pipelines, the terrain on the device and the grass near the camera.
+    PreparingGraphics,
 }
 
 impl Step {
@@ -39,6 +42,7 @@ impl Step {
             Step::LoadingWorld => "Loading the world…",
             Step::LoadingFiles => "Loading the game's files…",
             Step::BuildingTerrain => "Building the terrain…",
+            Step::PreparingGraphics => "Preparing the graphics…",
         }
     }
 }

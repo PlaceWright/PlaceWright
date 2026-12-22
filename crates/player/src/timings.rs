@@ -32,10 +32,15 @@ impl Timings {
 
     /// Tells of a step.
     pub fn mark(&self, what: &str) {
+        self.mark_at(what, Instant::now());
+    }
+
+    /// Tells of a step that happened at `at`, as on another thread.
+    pub fn mark_at(&self, what: &str, at: Instant) {
         if self.on {
             eprintln!(
                 "placewright-player: timings {:8.3} s  {what}",
-                self.from.elapsed().as_secs_f64()
+                at.saturating_duration_since(self.from).as_secs_f64()
             );
         }
     }
