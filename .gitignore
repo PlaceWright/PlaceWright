@@ -20,3 +20,6 @@ CLAUDE.local.md
 
 # Working copies made for subagents.
 .claude/worktrees/
+
+# The meshes fixture's downloaded assets: the owner's own art, fetched by the wizard.
+/fixtures/places/05-meshes/assets/
