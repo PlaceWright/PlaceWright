@@ -47,6 +47,8 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 - The repo is public. Everything pushed is published, so check a commit for anything that must not be: binary place files, Roblox-owned content, secrets.
 - Place files in the repo are XML (`.rbxlx`) fixtures in `fixtures/places/`, and every test that reads a place reads one of them. A binary file (`.rbxl`) is never committed: the one test of the binary format writes a fixture out as binary and checks that it loads as the same tree. There is no `places/` folder; a place is edited in Studio where its fixture is.
 
+- A fixture place's folder holds the place, and its project file and assets when it has them. When asked to build a place, store the place and not the way it was made: no build script, generator or cache goes in `fixtures/places/`.
+
 ## Answering
 
 - Short and simple: lead with the answer, no preamble. Detail goes in the docs.
