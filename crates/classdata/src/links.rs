@@ -7,6 +7,7 @@
 //! - **Velocities.** `Velocity` and `RotVelocity`, the names files store, are views of
 //!   `AssemblyLinearVelocity` and `AssemblyAngularVelocity`.
 //! - **Time of day.** `ClockTime` is a view of `TimeOfDay`, the one files store.
+//! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
 //! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
 //! - **Screen insets.** `IgnoreGuiInset` is a view of `ScreenInsets`.
 //! - **Corners.** `CornerRadius` is spread over the radii of the four corners.
@@ -19,7 +20,10 @@ use std::collections::BTreeSet;
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, PropertyLink, Value};
 use rbx_reflection::{PropertyKind, PropertySerialization};
+use rbx_types::{BrickColor, Variant};
 
+use crate::bricks::{brick_color_rgb, nearest_brick_color};
+use crate::convert::{opaque, other_variant};
 use crate::fonts::{font_of_item, item_of_font, UNKNOWN_FONT};
 use crate::names;
 
@@ -53,6 +57,12 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("ClockTime", clock_time, set_clock_time)
             .with_fires(["TimeOfDay", "ClockTime"])
             .with_normalize(normalize_time_of_day),
+    );
+    builder.add_link(
+        "BasePart",
+        PropertyLink::new("Color")
+            .with_view("BrickColor", brick_color, set_brick_color)
+            .with_fires(["Color", "BrickColor"]),
     );
     for class in ["TextLabel", "TextButton", "TextBox"] {
         builder.add_link(
@@ -186,6 +196,26 @@ fn same(value: &Value) -> Value {
 
 fn set_same(_: &Value, value: Value) -> Option<Value> {
     matches!(value, Value::Vector3(_)).then_some(value)
+}
+
+// ----- Brick colours -----
+
+fn brick_color(color: &Value) -> Value {
+    let color = match color {
+        Value::Color3(color) => nearest_brick_color(*color),
+        _ => BrickColor::MediumStoneGrey,
+    };
+    opaque(&Variant::BrickColor(color))
+}
+
+fn set_brick_color(_: &Value, color: Value) -> Option<Value> {
+    let Value::Other(color) = color else {
+        return None;
+    };
+    match other_variant(&color) {
+        Some(Variant::BrickColor(color)) => Some(Value::Color3(brick_color_rgb(*color))),
+        _ => None,
+    }
 }
 
 // ----- Fonts -----

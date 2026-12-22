@@ -549,6 +549,8 @@ impl Runtime {
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
         values::register(&lua, &shared, &raw, &libraries)?;
+        crate::value_types::register(&lua, &shared, &libraries)?;
+        crate::brick_color::register(&lua, &shared, &libraries)?;
         sandbox::register_os(&lua, &shared, &libraries)?;
         crate::require::register(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;

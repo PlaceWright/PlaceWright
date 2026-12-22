@@ -357,8 +357,6 @@ fn only_what_the_class_data_links_is_linked() {
         "ColorMapContent"
     );
     // A migration that cannot be run backwards is not a link.
-    assert!(db.link("Part", "Color").is_none());
-    assert!(db.link("Part", "BrickColor").is_none());
     assert!(db.link("Part", "Size").is_none());
 }
 

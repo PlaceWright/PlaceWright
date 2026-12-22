@@ -12,8 +12,8 @@
 //!    `SkyboxBackContent`. Scripts can read both, and both are properties in the core.
 //!    A current file stores only the newer one, and the older content-id property is a
 //!    view of it, registered as a link by this crate. So are the font enum of the font
-//!    face and `IgnoreGuiInset` of `ScreenInsets`. The others (brick colour to colour,
-//!    and the rest) cannot be run backwards without loss and are not linked.
+//!    face, a part's brick colour of its colour and `IgnoreGuiInset` of `ScreenInsets`.
+//!    The others are not linked.
 
 use rbx_reflection::{
     ClassDescriptor, DataType, PropertyDescriptor, PropertyKind, PropertyMigration,

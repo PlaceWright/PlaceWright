@@ -21,6 +21,8 @@ pub(crate) fn other(variant: Variant) -> Value {
         Variant::Region3int16(_) => "Region3int16",
         Variant::Vector3int16(_) => "Vector3int16",
         Variant::MaterialColors(_) => "MaterialColors",
+        Variant::BrickColor(_) => "BrickColor",
+        Variant::Attributes(_) => "Attributes",
         _ => "Variant",
     };
     Value::Other(OtherValue {
@@ -91,6 +93,7 @@ pub(crate) fn field(value: &Value, key: &str) -> Option<Value> {
             r.max.y - r.min.y,
             r.max.z - r.min.z,
         ])),
+        (Variant::BrickColor(color), _) => crate::brick_color::field(*color, key),
         _ => None,
     }
 }
@@ -101,6 +104,7 @@ pub(crate) fn text(value: &Value) -> Option<String> {
     let v3 = |v: &Vector3| format!("{}, {}, {}", v.x, v.y, v.z);
     Some(match variant(value)? {
         Variant::Vector3int16(v) => v16(v),
+        Variant::BrickColor(color) => color.to_string(),
         Variant::Region3int16(r) => format!("{}; {}", v16(&r.min), v16(&r.max)),
         // The centre as a frame's twelve numbers, then the size.
         Variant::Region3(r) => {

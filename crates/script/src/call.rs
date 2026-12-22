@@ -48,7 +48,8 @@ impl Args {
         &self.values
     }
 
-    fn bad<T>(&self, index: usize, expected: &str) -> mlua::Result<T> {
+    /// Fails because the argument at `index` is not what was expected.
+    pub(crate) fn bad<T>(&self, index: usize, expected: &str) -> mlua::Result<T> {
         let value = self.get(index);
         if self.method.get() && value.is_nil() {
             // A method's arguments are counted without the instance.

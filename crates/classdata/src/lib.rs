@@ -9,6 +9,7 @@
 //!
 //! How names are handled is described in [`names`].
 
+mod bricks;
 mod convert;
 mod extras;
 mod fonts;
@@ -23,6 +24,7 @@ use rbx_reflection::{
     ClassTag, PropertyDescriptor, PropertyKind, PropertySerialization, PropertyTag, Scriptability,
 };
 
+pub use bricks::{brick_color_rgb, nearest_brick_color};
 pub use convert::{convert, opaque, other_variant, value_type, variant_type};
 pub use fonts::{font_family, font_of_item, item_of_font, UNKNOWN_FONT};
 pub use names::script_name;
@@ -65,7 +67,7 @@ fn property_tags(property: &PropertyDescriptor<'_>) -> PropertyTags {
 /// - Links for the properties that are views of another: an older content-id property
 ///   (`Texture`, `SkyboxBk`) of the `Content` property files store in its place,
 ///   `Position`, `Orientation` and `Rotation` of `CFrame`, `ClockTime` of `TimeOfDay`,
-///   `Font` of `FontFace`, and `IgnoreGuiInset` of `ScreenInsets`. A view has no
+///   `BrickColor` of `Color`, `Font` of `FontFace`, and `IgnoreGuiInset` of `ScreenInsets`. A view has no
 ///   default of its own; it reads the stored property's.
 /// - `UICorner.CornerRadius` as a spread over the four corners' radii.
 /// - Every enum, its items ordered by number, and the older names of items scripts

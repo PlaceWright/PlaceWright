@@ -268,8 +268,20 @@ impl World {
         Self::with_behavior("Immediate")
     }
 
+    /// A world in deferred mode over the bundled class data: every class, property
+    /// and enum there is.
+    pub fn real() -> World {
+        thread_local! {
+            static CLASSES: Rc<ClassDb> = Rc::new(placewright_classdata::class_db());
+        }
+        Self::over(CLASSES.with(Rc::clone), "Deferred")
+    }
+
     pub fn with_behavior(behavior: &str) -> World {
-        let classes = class_db();
+        Self::over(class_db(), behavior)
+    }
+
+    fn over(classes: Rc<ClassDb>, behavior: &str) -> World {
         let number = classes
             .enum_item("SignalBehavior", behavior)
             .expect("a known behaviour")
@@ -336,6 +348,27 @@ impl World {
 
     pub fn run(&self, source: &str) -> Outcome {
         self.runtime.run_source("test", source)
+    }
+
+    /// Runs `source` and gives what it printed. Fails the test on any error.
+    #[track_caller]
+    pub fn printed(&self, source: &str) -> Vec<String> {
+        self.clear();
+        self.run(source);
+        self.assert_no_errors();
+        self.lines()
+    }
+
+    /// Runs each expression in a protected call and compares its error's message.
+    #[track_caller]
+    pub fn refuses(&self, cases: &[(&str, &str)]) {
+        for (source, message) in cases {
+            let run = format!(
+                "local ok, e = pcall(function() local _ = {source} end) print(ok, (e or ''))"
+            );
+            let printed = self.printed(&run);
+            assert_eq!(printed, [format!("false test:1: {message}")], "{source}");
+        }
     }
 
     pub fn steps(&self, count: usize) {

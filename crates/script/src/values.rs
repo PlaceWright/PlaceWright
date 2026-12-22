@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
-use placewright_core::value::{CFrame, UDim, UDim2};
+use placewright_core::value::CFrame;
 use placewright_core::{EnumKey, Value};
 
 use crate::call::{fail, guard, Args};
@@ -44,7 +44,14 @@ fn shared_of(lua: &Lua) -> Option<Rc<Shared>> {
 impl UserData for ValueData {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
         let names = [
-            "__index", "__add", "__sub", "__mul", "__div", "__idiv", "__unm",
+            "__index",
+            "__newindex",
+            "__add",
+            "__sub",
+            "__mul",
+            "__div",
+            "__idiv",
+            "__unm",
         ];
         glue_meta(fields, "value", "userdata", &names);
     }
@@ -178,7 +185,9 @@ fn value_text(shared: Option<&Shared>, value: &Value) -> String {
                 None => format!("Enum.{}.{}", item.enum_name, item.value),
             }
         }
-        other => crate::region::text(other).unwrap_or_else(|| other.type_name().to_owned()),
+        other => crate::value_types::text(shared, other)
+            .or_else(|| crate::region::text(other))
+            .unwrap_or_else(|| other.type_name().to_owned()),
     }
 }
 
@@ -190,8 +199,56 @@ fn length(v: &[f32]) -> f32 {
     v.iter().map(|n| n * n).sum::<f32>().sqrt()
 }
 
+/// The current name for an older, lower-case name of a field or a method, as the public
+/// documentation lists them. Any other name is given back.
+pub(crate) fn current_name<'a>(value: &Value, name: &'a str) -> &'a str {
+    const VECTOR: &[(&str, &str)] = &[
+        ("x", "X"),
+        ("y", "Y"),
+        ("z", "Z"),
+        ("magnitude", "Magnitude"),
+        ("unit", "Unit"),
+        ("lerp", "Lerp"),
+        ("dot", "Dot"),
+        ("cross", "Cross"),
+    ];
+    const COLOR: &[(&str, &str)] = &[("r", "R"), ("g", "G"), ("b", "B"), ("lerp", "Lerp")];
+    const FRAME: &[(&str, &str)] = &[
+        ("p", "Position"),
+        ("x", "X"),
+        ("y", "Y"),
+        ("z", "Z"),
+        ("lookVector", "LookVector"),
+        ("rightVector", "RightVector"),
+        ("upVector", "UpVector"),
+        ("lerp", "Lerp"),
+        ("inverse", "Inverse"),
+        ("toWorldSpace", "ToWorldSpace"),
+        ("toObjectSpace", "ToObjectSpace"),
+        ("pointToWorldSpace", "PointToWorldSpace"),
+        ("pointToObjectSpace", "PointToObjectSpace"),
+        ("vectorToWorldSpace", "VectorToWorldSpace"),
+        ("vectorToObjectSpace", "VectorToObjectSpace"),
+    ];
+    let names = match value {
+        Value::Vector2(_) | Value::Vector3(_) => VECTOR,
+        Value::Color3(_) => COLOR,
+        Value::CFrame(_) => FRAME,
+        Value::UDim2(_) => &[("lerp", "Lerp")],
+        _ => &[],
+    };
+    let found = names.iter().find(|(older, _)| *older == name);
+    found.map_or(name, |(_, current)| current)
+}
+
 /// A field of a value, or `None` if the value has no such field.
-fn field(shared: &Shared, lua: &Lua, value: &Value, key: &str) -> mlua::Result<Option<LuaValue>> {
+pub(crate) fn field(
+    shared: &Shared,
+    lua: &Lua,
+    value: &Value,
+    key: &str,
+) -> mlua::Result<Option<LuaValue>> {
+    let key = current_name(value, key);
     let wrap = |value: Value| to_lua(shared, lua, &value).map(Some);
     Ok(match (value, key) {
         (Value::Vector3(v), "X") => Some(number(v[0])),
@@ -249,7 +306,7 @@ fn field(shared: &Shared, lua: &Lua, value: &Value, key: &str) -> mlua::Result<O
             Some(found) => return wrap(found),
             None => None,
         },
-        _ => None,
+        _ => return crate::value_types::field(shared, lua, value, key),
     })
 }
 
@@ -326,6 +383,9 @@ fn arithmetic(args: &Args) -> mlua::Result<Value> {
         "idiv" => |a, b| (a / b).floor(),
         _ => |a, b| a / b,
     };
+    if let Some(sum) = crate::value_types::arithmetic(&name, args.get(1), args.get(2)) {
+        return Ok(sum);
+    }
     let scales = matches!(name.as_str(), "mul" | "div" | "idiv");
     let (left, right) = (operand(args.get(1)), operand(args.get(2)));
     if let Operand::CFrame(frame) = &left {
@@ -404,6 +464,21 @@ pub(crate) fn register(
 
     let s = shared.clone();
     raw.raw_set(
+        "value_newindex",
+        guard(lua, "newindex", move |lua, args| {
+            let LuaValue::UserData(data) = args.get(0) else {
+                return fail("attempt to index a value that is not a datatype");
+            };
+            let value = data.borrow::<ValueData>()?.0.clone();
+            let key = key_text(args.get(1));
+            let changed = crate::value_types::set_field(&s, lua, &value, &key, args.get(2))?;
+            data.borrow_mut::<ValueData>()?.0 = changed;
+            Ok(())
+        })?,
+    )?;
+
+    let s = shared.clone();
+    raw.raw_set(
         "arith",
         guard(lua, "arith", move |lua, args| {
             s.to_lua(lua, &arithmetic(&args)?)
@@ -468,12 +543,26 @@ pub(crate) fn register(
     )?;
     let vector2 = library(
         lua,
-        vec![(
-            "new",
-            value(shared, "new", |args| {
-                Ok(Value::Vector2([float(args, 0)?, float(args, 1)?]))
-            })?,
-        )],
+        vec![
+            (
+                "new",
+                value(shared, "new", |args| {
+                    Ok(Value::Vector2([float(args, 0)?, float(args, 1)?]))
+                })?,
+            ),
+            (
+                "max",
+                value(shared, "max", |args| {
+                    crate::value_methods::vector2_extreme(args, f32::max)
+                })?,
+            ),
+            (
+                "min",
+                value(shared, "min", |args| {
+                    crate::value_methods::vector2_extreme(args, f32::min)
+                })?,
+            ),
+        ],
     )?;
     let color3 = library(
         lua,
@@ -498,37 +587,10 @@ pub(crate) fn register(
         ],
     )?;
     let cframe = crate::value_methods::frame_library(lua, shared)?;
-    fn udim(args: &Args, index: usize) -> mlua::Result<UDim> {
-        Ok(UDim {
-            scale: float(args, index)?,
-            offset: args.number_or(index + 1, 0.0)? as i32,
-        })
-    }
-    let udim_library = library(
-        lua,
-        vec![(
-            "new",
-            value(shared, "new", |args| Ok(Value::UDim(udim(args, 0)?)))?,
-        )],
-    )?;
-    let udim2_library = library(
-        lua,
-        vec![(
-            "new",
-            value(shared, "new", |args| {
-                Ok(Value::UDim2(UDim2 {
-                    x: udim(args, 0)?,
-                    y: udim(args, 2)?,
-                }))
-            })?,
-        )],
-    )?;
     libraries.raw_set("Vector3", vector3)?;
     libraries.raw_set("Vector2", vector2)?;
     libraries.raw_set("Color3", color3)?;
-    libraries.raw_set("CFrame", cframe)?;
-    libraries.raw_set("UDim", udim_library)?;
-    libraries.raw_set("UDim2", udim2_library)
+    libraries.raw_set("CFrame", cframe)
 }
 
 /// Adds the constants of the value libraries, once the glue has made their tables.

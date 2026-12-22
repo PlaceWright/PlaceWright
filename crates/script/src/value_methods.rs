@@ -8,10 +8,12 @@ use placewright_core::Value;
 
 use crate::call::{fail, guard, Args};
 use crate::runtime::Shared;
-use crate::values::{float, library, operand, script_type_name, Operand};
+use crate::values::{float, from_lua, library, operand, script_type_name, Operand};
 
-const VECTOR3_METHODS: [&str; 7] = ["Dot", "Cross", "Lerp", "FuzzyEq", "Angle", "Max", "Min"];
-const VECTOR2_METHODS: [&str; 3] = ["Dot", "Cross", "Lerp"];
+/// The methods both kinds of vector have.
+const VECTOR_METHODS: [&str; 11] = [
+    "Dot", "Cross", "Lerp", "FuzzyEq", "Angle", "Max", "Min", "Abs", "Ceil", "Floor", "Sign",
+];
 const FRAME_METHODS: [&str; 14] = [
     "Inverse",
     "Lerp",
@@ -31,24 +33,24 @@ const FRAME_METHODS: [&str; 14] = [
 
 /// Whether values of this type have a method of that name.
 pub(crate) fn is_method(value: &Value, name: &str) -> bool {
+    let name = crate::values::current_name(value, name);
     match value {
-        Value::Vector3(_) => VECTOR3_METHODS.contains(&name),
-        Value::Vector2(_) => VECTOR2_METHODS.contains(&name),
+        Value::Vector3(_) | Value::Vector2(_) => VECTOR_METHODS.contains(&name),
         Value::CFrame(_) => FRAME_METHODS.contains(&name),
         Value::Other(_) => crate::region::has_method(value, name),
-        _ => false,
+        _ => crate::value_types::has_method(value, name),
     }
 }
 
 /// The arguments of one method call. Index 0 of `args` is the method's name and index
 /// 1 the value it is called on, so the script's argument `n` is at `n + 1`.
-struct Call<'a> {
-    name: &'a str,
-    args: &'a Args,
+pub(crate) struct Call<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) args: &'a Args,
 }
 
 impl Call<'_> {
-    fn wrong<T>(&self, index: usize, expected: &str) -> mlua::Result<T> {
+    pub(crate) fn wrong<T>(&self, index: usize, expected: &str) -> mlua::Result<T> {
         let value = self.args.get(index + 1);
         if value.is_nil() {
             fail(format!(
@@ -86,7 +88,7 @@ impl Call<'_> {
         }
     }
 
-    fn number(&self, index: usize) -> mlua::Result<f64> {
+    pub(crate) fn number(&self, index: usize) -> mlua::Result<f64> {
         match self.args.get(index + 1) {
             LuaValue::Integer(n) => Ok(*n as f64),
             LuaValue::Number(n) => Ok(*n),
@@ -109,7 +111,7 @@ impl Call<'_> {
 }
 
 /// What a method gives back.
-enum Out {
+pub(crate) enum Out {
     Value(Value),
     Number(f64),
     Bool(bool),
@@ -121,7 +123,7 @@ fn dot<const N: usize>(a: [f32; N], b: [f32; N]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn mix<const N: usize>(a: [f32; N], b: [f32; N], alpha: f32) -> [f32; N] {
+pub(crate) fn mix<const N: usize>(a: [f32; N], b: [f32; N], alpha: f32) -> [f32; N] {
     let mut out = a;
     for (x, y) in out.iter_mut().zip(b) {
         *x += (y - *x) * alpha;
@@ -141,7 +143,52 @@ fn near(a: &[f32], b: &[f32], epsilon: f32) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() <= epsilon)
 }
 
+/// `Abs`, `Ceil`, `Floor` and `Sign`: what each does to one component.
+fn by_component(name: &str) -> Option<fn(f32) -> f32> {
+    Some(match name {
+        "Abs" => f32::abs,
+        "Ceil" => f32::ceil,
+        "Floor" => f32::floor,
+        "Sign" => |n| {
+            if n == 0.0 || n.is_nan() {
+                0.0
+            } else {
+                n.signum()
+            }
+        },
+        _ => return None,
+    })
+}
+
+/// The largest or smallest of each component of some vectors.
+fn extreme<const N: usize>(
+    first: [f32; N],
+    others: impl Iterator<Item = mlua::Result<[f32; N]>>,
+    pick: fn(f32, f32) -> f32,
+) -> mlua::Result<[f32; N]> {
+    let mut out = first;
+    for other in others {
+        for (x, y) in out.iter_mut().zip(other?) {
+            *x = pick(*x, y);
+        }
+    }
+    Ok(out)
+}
+
+/// `Vector2.max` and `Vector2.min`: the older functions of the library.
+pub(crate) fn vector2_extreme(args: &Args, pick: fn(f32, f32) -> f32) -> mlua::Result<Value> {
+    let at = |index| match operand(args.get(index)) {
+        Operand::Vector2(v) => Ok(v),
+        _ => args.bad(index, "Vector2"),
+    };
+    let others = (1..args.all().len()).map(at);
+    Ok(Value::Vector2(extreme(at(0)?, others, pick)?))
+}
+
 fn vector3_method(call: &Call, v: [f32; 3]) -> mlua::Result<Out> {
+    if let Some(f) = by_component(call.name) {
+        return Ok(Out::Value(Value::Vector3(v.map(f))));
+    }
     Ok(match call.name {
         "Dot" => Out::Number(f64::from(dot(v, call.vector3(1)?))),
         "Cross" => Out::Value(Value::Vector3(cross(v, call.vector3(1)?))),
@@ -164,20 +211,17 @@ fn vector3_method(call: &Call, v: [f32; 3]) -> mlua::Result<Out> {
             } else {
                 f32::min
             };
-            let mut out = v;
-            for index in 1..=call.count().max(1) {
-                let other = call.vector3(index)?;
-                for (x, y) in out.iter_mut().zip(other) {
-                    *x = pick(*x, y);
-                }
-            }
-            Out::Value(Value::Vector3(out))
+            let others = (1..=call.count().max(1)).map(|index| call.vector3(index));
+            Out::Value(Value::Vector3(extreme(v, others, pick)?))
         }
         _ => return fail(format!("{} is not a valid member of Vector3", call.name)),
     })
 }
 
 fn vector2_method(call: &Call, v: [f32; 2]) -> mlua::Result<Out> {
+    if let Some(f) = by_component(call.name) {
+        return Ok(Out::Value(Value::Vector2(v.map(f))));
+    }
     Ok(match call.name {
         "Dot" => Out::Number(f64::from(dot(v, call.vector2(1)?))),
         "Cross" => {
@@ -187,6 +231,26 @@ fn vector2_method(call: &Call, v: [f32; 2]) -> mlua::Result<Out> {
         "Lerp" => {
             let goal = call.vector2(1)?;
             Out::Value(Value::Vector2(mix(v, goal, call.number(2)? as f32)))
+        }
+        "FuzzyEq" => {
+            let other = call.vector2(1)?;
+            Out::Bool(near(&v, &other, call.number_or(2, 1e-5)? as f32))
+        }
+        "Angle" => {
+            let other = call.vector2(1)?;
+            // Counter-clockwise from this vector to the other is positive.
+            let turn = (v[0] * other[1] - v[1] * other[0]).atan2(dot(v, other));
+            let signed = matches!(call.args.get(3), LuaValue::Boolean(true));
+            Out::Number(f64::from(if signed { turn } else { turn.abs() }))
+        }
+        "Max" | "Min" => {
+            let pick: fn(f32, f32) -> f32 = if call.name == "Max" {
+                f32::max
+            } else {
+                f32::min
+            };
+            let others = (1..=call.count().max(1)).map(|index| call.vector2(index));
+            Out::Value(Value::Vector2(extreme(v, others, pick)?))
         }
         _ => return fail(format!("{} is not a valid member of Vector2", call.name)),
     })
@@ -395,8 +459,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "value_call",
         guard(lua, "call", move |lua, args| {
             let name = args.string(0)?;
+            let this = from_lua(args.get(1)).unwrap_or(Value::Nil);
             let call = Call {
-                name: &name,
+                name: crate::values::current_name(&this, &name),
                 args: &args,
             };
             let out = match operand(args.get(1)) {
@@ -406,11 +471,14 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 _ if crate::region::is_method(args.get(1), &name) => {
                     Out::Value(crate::region::call(&name, args.get(1), args.get(2))?)
                 }
-                _ => {
-                    return fail(format!(
-                        "Expected ':' not '.' calling member function {name}"
-                    ))
-                }
+                _ => match crate::value_types::call_method(&call, &this)? {
+                    Some(out) => out,
+                    None => {
+                        return fail(format!(
+                            "Expected ':' not '.' calling member function {name}"
+                        ))
+                    }
+                },
             };
             let values = match out {
                 Out::Value(value) => vec![s.to_lua(lua, &value)?],

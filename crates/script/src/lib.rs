@@ -10,6 +10,7 @@
 //! The design is in `.claude/docs/design/scheduler-and-luau.md`, "The Luau binding".
 
 mod animation;
+mod brick_color;
 mod call;
 mod camera;
 mod client;
@@ -30,6 +31,7 @@ mod stores;
 mod task;
 mod terrain;
 mod value_methods;
+mod value_types;
 mod values;
 
 pub use animation::TrackMirror;
