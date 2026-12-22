@@ -488,10 +488,7 @@ fn a_developer_downloads_the_assets_and_gives_the_rest() {
     harness.get_by_label("Missing: 3");
     picture(&mut harness, "4-assets");
 
-    let name = labelled(&harness, Role::TextInput, "Key name (optional)");
-    name.focus();
-    name.type_text("My account");
-    harness.run();
+    // The first key needs no name.
     let key = harness.get_by_role_and_label(Role::PasswordInput, "API key");
     key.focus();
     key.type_text("made-up-secret-key-that-is-not-one-1234");
@@ -655,11 +652,7 @@ fn assets_of_an_owner_no_key_reaches_are_named() {
     harness.get_by_label_contains("2 missing assets belong to group Made Up Games (42)");
     button(&harness, "Add another key").click();
     harness.run();
-    let name = labelled(
-        &harness,
-        eframe::egui::accesskit::Role::TextInput,
-        "Key name (optional)",
-    );
+    let name = labelled(&harness, eframe::egui::accesskit::Role::TextInput, "Name");
     name.focus();
     name.type_text("The group's helper");
     harness.run();

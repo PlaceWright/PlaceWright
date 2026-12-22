@@ -273,34 +273,41 @@ const SHOWN: usize = 100;
 
 fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::page_title(ui, "Assets");
-    style::muted(
-        ui,
-        "What the places and their scripts name by id: images, sounds, meshes and the rest. \
-         Download your own, or give their files yourself. A game built with one missing runs \
-         without it.",
-    );
-    style::space_section(ui);
+    style::muted(ui, "The images, sounds and meshes your game uses.");
+    style::space_group(ui);
     let counts = wizard.assets().counts();
-    ui.label(format!(
-        "{} assets: {} missing, {} with a file in the game, {} with a file the engine does not \
-         use yet.",
-        counts.all, counts.missing, counts.used, counts.not_used
-    ));
-    if counts.skipped > 0 {
-        ui.label(format!("{} left out, as no assets.", counts.skipped));
+    ui.horizontal(|ui| {
+        let ready = counts.used + counts.not_used;
+        style::stat(ui, counts.all, plural(counts.all, "asset", "assets"), None);
+        style::stat(ui, ready, "ready", (ready > 0).then_some(true));
+        let missing = (counts.missing > 0).then_some(false);
+        style::stat(ui, counts.missing, "missing", missing);
+    });
+    if counts.not_used > 0 {
+        style::muted(
+            ui,
+            &format!(
+                "{} of them {} of a type the game does not use yet.",
+                counts.not_used,
+                plural(counts.not_used, "is", "are")
+            ),
+        );
     }
-    if counts.cached + counts.downloaded > 0 {
-        ui.label(format!(
-            "Fetched: {} from the cache, {} downloaded.",
-            counts.cached, counts.downloaded
-        ));
+    if counts.skipped > 0 {
+        style::muted(ui, &format!("{} left out, as no assets.", counts.skipped));
     }
     style::space_group(ui);
     download(ui, wizard, dialogs);
     style::space_group(ui);
-    ids_by_hand(ui, wizard);
-    style::space_group(ui);
-    by_hand(ui, wizard, dialogs);
+    style::card(ui, |ui| {
+        style::card_title(ui, "Other ways to add assets");
+        let open = !wizard.assets().made().is_empty() || !wizard.project().extra_ids.is_empty();
+        egui::CollapsingHeader::new("Add ids by hand")
+            .default_open(open)
+            .show(ui, |ui| ids_by_hand(ui, wizard));
+        egui::CollapsingHeader::new("Add files yourself")
+            .show(ui, |ui| by_hand(ui, wizard, dialogs));
+    });
     style::space_group(ui);
 
     let list = wizard.assets().list().to_vec();
@@ -313,8 +320,7 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
         ("Missing", "", missing),
         (
             "Possible",
-            "Numbers in scripts that may be asset ids. Untick those that are not, and they are \
-             not downloaded.",
+            "Numbers in scripts that may be asset ids. Untick those that are not.",
             possible,
         ),
         ("With a file", "", have),
@@ -336,7 +342,7 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
 /// The card that downloads: the keys, and the one action there is now.
 fn download(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::card(ui, |ui| {
-        style::card_title(ui, "Download your assets");
+        style::card_title(ui, "Download");
         let fetching = wizard.assets().is_fetching();
         keys(ui, wizard, fetching);
         style::space_group(ui);
@@ -344,14 +350,21 @@ fn download(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
         let all = wizard.assets().wanted(true).len();
         let tried = wizard.assets().failed();
         let able = wizard.assets().cache().is_some() && all > 0;
-        ui.horizontal(|ui| {
-            if fetching {
+        if fetching {
+            let (done, of) = wizard.assets().progress();
+            ui.horizontal(|ui| {
                 if style::secondary_button(ui, "Stop", true).clicked() {
                     wizard.stop_downloading();
                 }
-                ui.label(format!("Downloading: {all} to go."));
-                return;
-            }
+                ui.add(
+                    egui::ProgressBar::new(done as f32 / of.max(1) as f32)
+                        .text(format!("{done} of {of}"))
+                        .desired_width(360.0),
+                );
+            });
+        } else if all == 0 && wizard.assets().counts().all > 0 {
+            style::done_text(ui, "Every asset has a file.");
+        } else {
             let (text, retry) = match (new, tried) {
                 (_, 0) => (format!("Download {new} assets"), false),
                 (new, tried) if new > tried => (format!("Download {new} assets"), false),
@@ -366,7 +379,7 @@ fn download(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
                     let _ = wizard.download_assets(retry);
                 }
             }
-        });
+        }
         let Some(cache) = wizard.assets().cache().cloned() else {
             return;
         };
@@ -376,10 +389,9 @@ fn download(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             style::muted(
                 ui,
                 &format!(
-                    "Everything downloaded is kept once for all your projects, and is not \
-                     downloaded again: {count} assets, {:.1} MB, in {}.",
-                    bytes as f64 / 1e6,
-                    cache.folder().display()
+                    "Downloads are kept for all your projects, so nothing is fetched twice: \
+                     {count} assets, {:.1} MB.",
+                    bytes as f64 / 1e6
                 ),
             );
             ui.horizontal(|ui| {
@@ -399,20 +411,12 @@ fn download(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
 /// The API keys: those kept, and the fields for another.
 fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
     let kept = wizard.assets().keys().to_vec();
-    if !kept.is_empty() {
-        let place = wizard.assets().key_place().unwrap_or_default();
-        style::muted(ui, &format!("Your API keys are kept {place}."));
-    }
     for key in &kept {
         ui.horizontal(|ui| {
-            ui.label(&key.name);
+            ui.label(format!("Key: {}", key.name));
             style::muted(ui, &key.key.hint());
             if wizard.assets().is_refused(&key.name) {
-                style::error_text(
-                    ui,
-                    "refused: expired, without the permission legacy-asset:manage, a group's own, \
-                     or for another address",
-                );
+                style::error_text(ui, "refused");
             }
             if fetching {
                 return;
@@ -433,50 +437,36 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
         style::error_text(
             ui,
             &format!(
-                "{count} missing {} to {owner}: add a key made on an account that may \
-                 download from there, then retry.",
-                if count == 1 {
-                    "asset belongs"
-                } else {
-                    "assets belong"
-                }
+                "{count} missing {} to {owner}: add a key from an account with access.",
+                plural(count, "asset belongs", "assets belong")
             ),
         );
     }
     let add = |ui: &mut Ui, wizard: &mut Wizard| {
-        style::muted(
-            ui,
-            &format!(
-                "Make a key at create.roblox.com/dashboard/credentials, under API Keys, with the \
-                 scope {}. The scope {} is worth adding: with it a refusal says whose the asset \
-                 is. One key made on your own account is often enough, as it reaches what your \
-                 account may, the assets of your groups too where your role allows. Add another, \
-                 made on an account that may, for assets yours may not download. A key made for \
-                 a group cannot be given this scope, so it does not work for downloads.",
-                placewright_download::SCOPE,
-                placewright_download::OWNER_SCOPE
-            ),
-        );
         let replaces = {
             let typed = wizard.typed_key();
             kept.iter().any(|key| key.name == typed.name.trim())
         };
         ui.horizontal(|ui| {
-            let hint = wizard.assets().name_typed();
-            let label = ui.label("Key name (optional)");
-            ui.add(
-                egui::TextEdit::singleline(&mut wizard.typed_key().name)
-                    .hint_text(hint)
-                    .desired_width(160.0),
-            )
-            .labelled_by(label.id);
             let label = ui.label("API key");
             ui.add(
                 egui::TextEdit::singleline(&mut wizard.typed_key().key)
                     .password(true)
-                    .desired_width(240.0),
+                    .hint_text("Paste your key")
+                    .desired_width(280.0),
             )
             .labelled_by(label.id);
+            // One key needs no name: a name tells a second from the first.
+            if !kept.is_empty() {
+                let hint = wizard.assets().name_typed();
+                let label = ui.label("Name");
+                ui.add(
+                    egui::TextEdit::singleline(&mut wizard.typed_key().name)
+                        .hint_text(hint)
+                        .desired_width(140.0),
+                )
+                .labelled_by(label.id);
+            }
             let text = if replaces {
                 "Replace the key"
             } else {
@@ -490,11 +480,17 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
                 *wizard.typed_key() = Default::default();
             }
         });
-        style::muted(
-            ui,
-            "Keys stay on this machine for all your projects, and are never written in one. \
-             Assets already in the cache need none.",
-        );
+        style::fold(ui, "How to get a key", |ui| {
+            ui.label("1. Open create.roblox.com/dashboard/credentials.");
+            ui.label("2. Create an API key on your own account, not on a group.");
+            ui.label(format!(
+                "3. Give it {}. Adding {} as well names the owner of anything refused.",
+                placewright_download::SCOPE,
+                placewright_download::OWNER_SCOPE
+            ));
+            let place = wizard.assets().key_place().unwrap_or_default();
+            style::muted(ui, &format!("The key is kept {place}, never in a project."));
+        });
     };
     if kept.is_empty() || wizard.typed_key().open {
         add(ui, wizard);
@@ -506,19 +502,17 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
 /// The card for assets no script names in a way that can be read: the lines that make
 /// their ids, and the ids the developer adds.
 fn ids_by_hand(ui: &mut Ui, wizard: &mut Wizard) {
-    style::card(ui, |ui| {
-        style::card_title(ui, "Add ids by hand");
+    {
         let made = wizard.assets().made().to_vec();
         if made.is_empty() {
             style::muted(
                 ui,
-                "For assets the places do not name, as ids your game is sent by a server of yours.",
+                "For assets the scan cannot find, as ids your game gets from a server.",
             );
         } else {
             let count = made.len();
             ui.label(format!(
-                "{count} {} an asset's id as the game runs, and not every id could be told. If \
-                 you know them, add them here.",
+                "{count} {} an id as the game runs. Add the ids you know.",
                 plural(count, "line of a script makes", "lines of scripts make")
             ));
             let line = |ui: &mut Ui, made: &placewright_packager::MadeId| {
@@ -579,7 +573,7 @@ fn ids_by_hand(ui: &mut Ui, wizard: &mut Wizard) {
                     let _ = wizard.remove_id(id);
                 }
             });
-    });
+    }
 }
 
 /// How many of the lines that make ids are shown before the rest are asked for.
@@ -587,18 +581,14 @@ const MADE_SHOWN: usize = 5;
 
 /// The card for files the developer gives.
 fn by_hand(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
-    style::card(ui, |ui| {
-        style::card_title(ui, "Give the files yourself");
+    {
         style::muted(
             ui,
-            "Attach a file to an asset below, or put files named for their ids, as 123456.png, \
-             in the assets folder, or drop them on this page.",
+            "Drop files named by id, as 123456.png, on this page or in the assets folder. Or \
+             attach one to an asset below.",
         );
         let Some(folder) = wizard.assets_folder() else {
-            style::muted(
-                ui,
-                "The folder is beside the project file: save the project first.",
-            );
+            style::muted(ui, "Save the project first: the folder is beside it.");
             return;
         };
         ui.label(folder.display().to_string());
@@ -623,7 +613,7 @@ fn by_hand(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
                 ),
             );
         }
-    });
+    }
 }
 
 /// A row for each asset, the first [`SHOWN`] until the rest are asked for.

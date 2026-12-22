@@ -81,6 +81,9 @@ pub const DEFAULT_KEY_NAME: &str = "My account";
 #[derive(Default)]
 pub struct Assets {
     list: Vec<Asset>,
+    /// How many assets the run now going, or the last, asked for, and how many of them
+    /// have come or failed.
+    run: (usize, usize),
     unnamed: Vec<String>,
     made: Vec<MadeId>,
     refused_ids: Vec<String>,
@@ -170,6 +173,11 @@ impl Assets {
     /// Where the keys are remembered, in words.
     pub fn key_place(&self) -> Option<String> {
         self.services.as_ref().map(|s| s.keys.place())
+    }
+
+    /// How far the run now going is: the assets done, and all it asked for.
+    pub fn progress(&self) -> (usize, usize) {
+        self.run
     }
 
     pub fn is_fetching(&self) -> bool {
@@ -266,6 +274,7 @@ impl Assets {
             self.fetched.remove(id);
         }
         self.refused.clear();
+        self.run = (0, ids.len());
         let job = Job {
             ids,
             folder,
@@ -300,6 +309,9 @@ impl Assets {
             if matches!(fetch, Fetch::Cached | Fetch::Downloaded) {
                 self.seen.forget(id);
                 came = true;
+            }
+            if fetch != Fetch::Asking {
+                self.run.0 = (self.run.0 + 1).min(self.run.1);
             }
             self.fetched.insert(id, fetch);
         }

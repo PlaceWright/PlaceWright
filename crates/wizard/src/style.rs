@@ -63,6 +63,21 @@ pub fn done_text(ui: &mut Ui, text: &str) -> Response {
     ui.label(RichText::new(text).color(colour))
 }
 
+/// A number and what it counts, side by side with others; `good` colours the number
+/// as done or as wrong.
+pub fn stat(ui: &mut Ui, count: usize, what: &str, good: Option<bool>) {
+    let palette = Palette::of(ui.ctx());
+    let mut number = RichText::new(count.to_string()).size(22.0).strong();
+    match good {
+        Some(true) => number = number.color(palette.success),
+        Some(false) => number = number.color(palette.danger),
+        None => {}
+    }
+    ui.label(number);
+    ui.muted_label(what);
+    ui.add_space(18.0);
+}
+
 /// A card: a bordered box that holds one thing, as wide as the page.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.card(|ui| {
