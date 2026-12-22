@@ -233,12 +233,13 @@
         status.replicated = client.replicated();
         status.images = client.images();
         status.imagesPending = client.images_pending();
+        status.terrainWaiting = client.terrain_waiting();
         holdPointer(canvas, client);
         // The loading screen goes once a whole frame with something to see has been
-        // presented: the world and its images when joined, the static scene when only
-        // a pack was named, and any frame otherwise. A frame has been presented when
-        // the browser calls for the next one. While the shaders are compiled the screen
-        // stays up and says so.
+        // presented: the world, its images and its terrain when joined, the static
+        // scene when only a pack was named, and any frame otherwise. A frame has been
+        // presented when the browser calls for the next one. While the terrain is
+        // built and the shaders are compiled the screen stays up and says so.
         if (!status.loaded) {
           if (status.drawnAt !== undefined) {
             mark("presented");
@@ -260,6 +261,10 @@
               if (!(images || performance.now() - status.joinedMs > 15000)) {
                 const all = status.images + status.imagesPending;
                 loading.say("Loading the world…", all > 0 ? status.images / all : undefined);
+              } else if (status.terrainWaiting > 0) {
+                // Measured against the most chunks seen waiting at once.
+                status.terrainMost = Math.max(status.terrainMost ?? 0, status.terrainWaiting);
+                loading.say("Building the terrain…", 1 - status.terrainWaiting / status.terrainMost);
               } else if (status.whole) {
                 status.drawnAt = status.frames;
               } else {

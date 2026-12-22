@@ -68,8 +68,15 @@ const POLL_EVERY: Duration = Duration::from_millis(20);
 pub enum PlaceFrom {
     /// A place file, read when the server starts.
     File(String),
-    /// A baked place, read from the game's pack, and a name for it in messages.
+    /// A baked place, and a name for it in messages: a test's.
+    #[cfg(test)]
     Baked { name: String, bytes: Arc<Vec<u8>> },
+    /// The start place of the game's pack, read from it when the server starts, and
+    /// a name for it in messages.
+    Pack {
+        name: String,
+        found: crate::pack::Found,
+    },
 }
 
 /// What a game server is started with, besides its place.
@@ -540,8 +547,14 @@ fn start_server(
             placewright_place::load(&bytes, &classes)
                 .map_err(|error| format!("cannot load `{path}`: {error}"))?
         }
+        #[cfg(test)]
         PlaceFrom::Baked { name, bytes } => {
             placewright_assets::content::read_place(bytes, &classes)
+                .map_err(|error| format!("{name}: {error}"))?
+        }
+        PlaceFrom::Pack { name, found } => {
+            let start = crate::pack::start_place(found)?;
+            placewright_assets::content::read_place(&start.bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?
         }
     };
