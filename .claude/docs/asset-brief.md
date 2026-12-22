@@ -104,6 +104,20 @@ Geometric images (the grid, the spawn mark, the sun and moon discs) are drawn in
 - At 14:30 the sun is about 47 degrees up and in view. The moon is expected to be below the horizon, so it is the lowest-priority image.
 - Recognisable needs: a bright, soft-edged sun. A moon that reads as a moon. Both our own drawings; no photograph unless its licence is recorded.
 
+### Terrain materials
+
+Each of the 21 solid terrain materials has three images in `assets/terrain`, named by the lower-case `Enum.Material` name. All three tile on all four sides, and one tile spans 16 studs.
+
+| Image | Size | Channels |
+|---|---|---|
+| `<name>.png`, the colour | 512 x 512, at most about 520 KB | RGB, sRGB |
+| `<name>-normal.png` | 256 x 256 | RGB, linear: the unit normal in the tile's own frame, each part as 0.5 + 0.5 times it. Red is along the image to the right, green up the image (the OpenGL convention), blue out of the face |
+| `<name>-roughness.png` | 256 x 256 | One grey channel, linear: 0 smooth, 1 rough |
+
+- Made by `assets/source/make_terrain_tiles.py`, whose notes give each step. Natural materials start from an image generated from a prompt of our own, kept as `assets/source/terrain/<name>-<seed>.json`. Brick, pavement and wood planks are laid out in code, so their joints are straight and tile exactly, each brick, paver or plank taking its surface from a generated close-up. The normal and roughness images are derived from a height: the colour's brightness, or a pattern's own height.
+- Feature sizes, measured on Studio's swatches seen from straight above: a brick 1 stud by half a stud with its mortar, 16 to a course; a herringbone paver 1 by half a stud; a plank about 0.6 studs wide and 2.5 to 5 long; sand ripples about 0.6 studs apart; cobbles about 0.8 studs across; sandstone's crack cells 1 to 2 studs.
+- The colours were set by eye against Studio's swatches seen from the same camera, not picked from them. A Studio capture is never an input to the generator, a crop of one is never used, and no Roblox texture is downloaded.
+
 ## The default rig
 
 The [overview](project-overview.md#version-1-scope) asks for "PlaceWright's own original default rig with the standard joint names, replaceable by the developer's `StarterCharacter`".
@@ -243,6 +257,7 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 | Sky top | M4 slice 3 | Each of its four edges, placed against the top of the side image, shows no seam |
 | Sky bottom | M4 slice 3 | Each of its four edges, placed against the bottom of the side image, shows no seam |
 | Sun | M4 slice 3 | On a blue background with additive blending, no square edge shows |
+| Terrain materials | Release 1.7 | Each colour, normal and roughness image tiles with no seam, and each material, seen beside Studio's from the same camera, has its character and feature size |
 | Moon | M4 slice 3 | The same test as the sun |
 | Default rig | M4 slice 8 | Made. The file holds 16 parts with the names and nesting in the table above; it stands on Y = 0 at 5.456 studs tall; HipHeight is in the file |
 | Idle | M4 slice 8 | Made. It loops with no jump from last keyframe to first |

@@ -9,7 +9,7 @@ Everything in `assets/` is original work made in this repo, from an empty file. 
 | `assets/animations/jump.anim` | Itself: written by hand as text | A text editor |
 | `assets/animations/fall.anim` | Itself: written by hand as text | A text editor |
 | `assets/animations/walk.anim` | `make_walk.rs` | The Rust toolchain of the workspace |
-| `assets/terrain/*.png`, one image for each terrain material | `terrain/<name>-<seed>.json`: the prompt, seed and settings each was generated from, in words of our own and with no reference image; then `make_terrain_tiles.py`, which makes each tile, writes it at 512 pixels and scales its colours so its average is the material's default colour | The Qwen Image 2.1 model run locally in ComfyUI through `scripts/comfy-gen.mjs`; Python with Pillow and NumPy |
+| `assets/terrain/*.png`, a colour, a normal and a roughness image for each terrain material | `terrain/<name>-<seed>.json`: the prompt, seed and settings each generated image came from, in words of our own and with no reference image; then `make_terrain_tiles.py`, which makes each tile, draws the brick, pavement and plank layouts, sets the colours and derives the normal and roughness images | The Qwen Image 2.1 model run locally in ComfyUI through `scripts/comfy-gen.mjs`; Python with Pillow and NumPy |
 | The default character's face and clothes, `placewright://avatar/...` | `crates/scene/src/avatar.rs`: drawn in code when the player starts, so no image file exists | The Rust toolchain of the workspace |
 
 To remake the walk, from the repo root in a POSIX shell:
