@@ -102,7 +102,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 toml_edit = "0.25.22"
 # The developer wizard's window, drawn with `egui` through `wgpu`, and its native file
 # dialogs. The wizard alone links them. MIT or Apache-2.0; `rfd` MIT.
-eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu"] }
 rfd = "0.18.0"
 # The native player lays out its loading screen with `egui` alone, with no window or
 # `wgpu` of its own: the player's renderer draws the triangles. MIT or Apache-2.0; its
