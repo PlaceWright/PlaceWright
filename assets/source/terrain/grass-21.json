@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Dense short lawn grass seen from above, a patch about 4 metres across made of countless thin grass blades a few centimetres long, olive green and yellow-green with darker shadowed hollows between the blades, a few soft darker and lighter patches about a metre across and tiny glimpses of brown earth. Seamless tileable photographic albedo texture for a realistic game material, seen from directly above, orthographic top-down view. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "grass",
+	"seed": 21,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}

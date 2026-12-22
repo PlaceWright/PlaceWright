@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Close-up of a weathered pale oak board, wood grain running horizontally across the whole frame, fine grain lines and a few small knots, no gaps. Seamless tileable photographic albedo texture for a realistic game material, seen from directly above, orthographic top-down view. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "woodface",
+	"seed": 22,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}

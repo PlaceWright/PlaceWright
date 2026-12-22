@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Dark grey basalt rock surface, a patch about 4 metres across, fine granular speckled grain of dark and mid grey minerals, faint fractures. Seamless tileable photographic albedo texture for a realistic game material, seen from directly above, orthographic top-down view. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "basalt",
+	"seed": 22,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}
