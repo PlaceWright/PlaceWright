@@ -14,7 +14,8 @@ use crate::later::Later;
 use crate::math::Mat4;
 use crate::terrain::{
     material_floats, vertices_into, wave_image, Sides, Terrain, TerrainChunk, TerrainMesh,
-    TerrainTriangles, MATERIAL_ARRAYS, TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES, WAVE_SIDE,
+    TerrainTriangles, WaveClock, MATERIAL_ARRAYS, TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES,
+    WAVE_SIDE,
 };
 use crate::wgpu_renderer::Held;
 use crate::Image;
@@ -178,6 +179,9 @@ pub(crate) struct Setup<'a> {
     pub sky: &'a wgpu::BindGroupLayout,
     /// The depth of the picture, multisampled, which the water reads.
     pub depth_view: &'a wgpu::TextureView,
+    /// The picture of what is solid, one sample a pixel, which the water mirrors and
+    /// is seen through.
+    pub solid_view: &'a wgpu::TextureView,
     pub sampler: &'a wgpu::Sampler,
     pub source: String,
     pub shadow_source: &'static str,
@@ -195,6 +199,7 @@ pub(crate) struct TerrainPainter {
     drawn: bool,
     /// The picture's depth, and the water's group of it once made.
     depth_view: wgpu::TextureView,
+    solid_view: wgpu::TextureView,
     depth_group: Option<wgpu::BindGroup>,
     /// The mesh the chunks on the device follow: its number, and its revision they
     /// were last brought up to.
@@ -215,6 +220,8 @@ pub(crate) struct TerrainPainter {
     lawn: Lawn<Blades>,
     /// Whether the frame being drawn has grass.
     grass_on: bool,
+    /// The waves' clock, which `WaterWaveSpeed` runs faster or slower.
+    waves: WaveClock,
 }
 
 /// What the layers of an array of images hold, which materials read by layer, and the
@@ -407,16 +414,28 @@ impl TerrainPainter {
         let layout = group_layout(device);
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water depth"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: true,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: true,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let pipelines = {
             let device = device.clone();
@@ -442,6 +461,7 @@ impl TerrainPainter {
             made: None,
             drawn: false,
             depth_view: setup.depth_view.clone(),
+            solid_view: setup.solid_view.clone(),
             depth_group: None,
             seen: None,
             chunks: BTreeMap::new(),
@@ -463,6 +483,7 @@ impl TerrainPainter {
             ),
             lawn: Lawn::default(),
             grass_on: false,
+            waves: WaveClock::default(),
         }
     }
 
@@ -615,8 +636,9 @@ impl TerrainPainter {
     }
 
     /// The picture's depth is now this, as after the window changed size.
-    pub fn set_depth(&mut self, view: &wgpu::TextureView) {
+    pub fn set_depth(&mut self, view: &wgpu::TextureView, solid: &wgpu::TextureView) {
         self.depth_view = view.clone();
+        self.solid_view = solid.clone();
         self.depth_group = None;
     }
 
@@ -680,10 +702,16 @@ impl TerrainPainter {
             self.depth_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water depth"),
                 layout: &self.depth_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&self.depth_view),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&self.depth_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&self.solid_view),
+                    },
+                ],
             }));
         }
         let (at, maps_at) = self.place_images(device, encoder, terrain, images);
@@ -699,7 +727,7 @@ impl TerrainPainter {
         floats.push(1.0 - water.transparency.clamp(0.0, 1.0));
         floats.extend([
             water.wave_size.clamp(0.0, 1.0),
-            water.wave_speed.clamp(0.0, 100.0),
+            self.waves.advance(time, water.wave_speed),
             time as f32,
             water.reflectance.clamp(0.0, 1.0),
         ]);
@@ -938,7 +966,7 @@ impl PipelineMaker {
             ],
             immediate_size: 0,
         });
-        let pipeline = |label: &str, entry: &str, see_through: bool| {
+        let pipeline = |label: &str, corner: &str, entry: &str, see_through: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(if see_through {
@@ -948,7 +976,7 @@ impl PipelineMaker {
                 }),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vertex"),
+                    entry_point: Some(corner),
                     compilation_options: Default::default(),
                     buffers: &buffers,
                 },
@@ -982,7 +1010,7 @@ impl PipelineMaker {
                 cache: None,
             })
         };
-        let ground = pipeline("terrain", "ground", false);
+        let ground = pipeline("terrain", "vertex", "ground", false);
         const BLADE: [wgpu::VertexAttribute; 2] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
         let grass = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1028,7 +1056,7 @@ impl PipelineMaker {
             multiview_mask: None,
             cache: None,
         });
-        let water = pipeline("water", "water", true);
+        let water = pipeline("water", "water_vertex", "water", true);
         let shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("terrain shadow"),
             layout: Some(

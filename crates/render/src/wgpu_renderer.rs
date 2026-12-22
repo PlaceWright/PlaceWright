@@ -49,6 +49,8 @@ pub(crate) struct Held {
 struct Targets {
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
+    /// What is solid, one sample a pixel, which the water mirrors and is seen through.
+    solid: wgpu::TextureView,
 }
 
 /// The two pipelines that draw blocks.
@@ -921,6 +923,7 @@ impl WgpuRenderer {
                 shadow: &shadow_layout,
                 sky: &sky_layout,
                 depth_view: &targets.depth,
+                solid_view: &targets.solid,
                 sampler: &sampler,
                 source: terrain_source(),
                 shadow_source: TERRAIN_SHADOW_SOURCE,
@@ -1100,7 +1103,8 @@ impl WgpuRenderer {
     }
 
     /// A pass that draws into the picture: cleared if `first`, and resolved into
-    /// `target` if `last`, when what it drew is not kept.
+    /// `target` if `last`, when what it drew is not kept; else kept, and resolved into
+    /// the picture of what is solid, for the water.
     fn main_pass<'e>(
         &self,
         encoder: &'e mut wgpu::CommandEncoder,
@@ -1118,7 +1122,7 @@ impl WgpuRenderer {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.targets.color,
                 depth_slice: None,
-                resolve_target: last.then_some(target),
+                resolve_target: Some(if last { target } else { &self.targets.solid }),
                 ops: wgpu::Operations {
                     // The sky covers every pixel.
                     load: if first {
@@ -1638,7 +1642,8 @@ impl Renderer for WgpuRenderer {
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
         self.targets = targets(&self.device, &self.config);
-        self.terrain.set_depth(&self.targets.depth);
+        self.terrain
+            .set_depth(&self.targets.depth, &self.targets.solid);
     }
 
     fn set_image(&mut self, name: &str, image: &Image) {
@@ -1831,6 +1836,24 @@ fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Target
         color: texture("picture", config.format, wgpu::TextureUsages::empty()),
         // The water reads it.
         depth: texture("depth", DEPTH_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING),
+        solid: device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("solid"),
+                size: wgpu::Extent3d {
+                    width: config.width.max(1),
+                    height: config.height.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default()),
     }
 }
 
