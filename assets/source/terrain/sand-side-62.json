@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Pale beige compacted sand face, a patch about 5 metres across, fine level wind-worn ripples and thin horizontal streaks with small darker tan hollows scattered evenly. Seamless tileable photographic albedo texture for a realistic game material, seen straight on, orthographic front view of a vertical face. Sharp and highly detailed with crisp fine grain, natural realistic colours, low soft contrast, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "sand-side",
+	"seed": 62,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}

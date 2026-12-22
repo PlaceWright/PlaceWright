@@ -58,6 +58,10 @@ pub struct TerrainTriangles {
     pub positions: Vec<[f32; 3]>,
     /// Each corner's normal, of length 1, pointing out.
     pub normals: Vec<[f32; 3]>,
+    /// How far up the ground faces at each corner, from -1 to 1, which chooses the image
+    /// it shows of its material's: its normal's own upward part where not given. Given
+    /// for ground lit flat, whose normals are its triangles', not its corners'.
+    pub ups: Vec<f32>,
     /// Each corner's material, by its number; one of [`TERRAIN_MATERIALS`] or more
     /// means the corner takes the material of the triangle it is drawn in.
     pub materials: Vec<u8>,
@@ -330,7 +334,9 @@ pub const DEFAULT_TILE_STUDS: f32 = 16.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainMaterial {
     /// The image laid on the sides, and on the top and bottom unless they have their
-    /// own. With none, the material is drawn in its colour alone.
+    /// own. With none, the material is drawn in its colour alone. The top's is drawn on
+    /// ground up to about 66 degrees steep, and the bottom's on what faces down, within
+    /// about 53 degrees of straight.
     pub side: Option<TerrainImage>,
     pub top: Option<TerrainImage>,
     pub bottom: Option<TerrainImage>,
@@ -502,9 +508,30 @@ pub struct Terrain {
 
 /// Bytes in one corner as the device takes it: the place as three floats, the normal
 /// as three signed bytes and a fourth for how far the corner is outside its own chunk,
-/// and four bytes: the materials of the triangle's three corners, and which of the
-/// three this is with the chunk's level over it.
+/// and four bytes: the materials of the triangle's three corners, each with which
+/// [`face`] of it the corner shows in the top two bits, and which of the three this is
+/// with the chunk's level over it.
 pub(crate) const TERRAIN_VERTEX_BYTES: usize = 20;
+
+/// The least a corner faces up to show its material's top image: a slope of 66 degrees.
+const TOP_FROM: f32 = 0.4;
+
+/// The most it faces up, or the least down, to show the bottom's.
+const BOTTOM_FROM: f32 = -0.6;
+
+/// Which of its material's images a corner shows, by how far up the ground faces at it:
+/// 0 the sides', 1 the top's, 2 the bottom's. A corner has one whole, as it has a
+/// material, so on a slope near the bound whole corners change, not every pixel a
+/// little. Both bounds are those that part Studio's corners on ramps of every slope.
+fn face(up: f32) -> u8 {
+    if up >= TOP_FROM {
+        1
+    } else if up > BOTTOM_FROM {
+        0
+    } else {
+        2
+    }
+}
 
 /// How many studs a chunk of terrain spans, as the terrain's grid has it.
 pub(crate) const TERRAIN_CHUNK_STUDS: f32 = 128.0;
@@ -551,23 +578,23 @@ pub(crate) fn vertices_into(
             .get(triangle)
             .copied()
             .unwrap_or(0);
-        let material = |corner: u32| {
-            let m = triangles
-                .materials
-                .get(corner as usize)
+        let shown = |corner: u32| {
+            let corner = corner as usize;
+            let up = triangles
+                .ups
+                .get(corner)
                 .copied()
-                .unwrap_or(own);
-            if usize::from(m) < TERRAIN_MATERIALS {
+                .or_else(|| triangles.normals.get(corner).map(|n| n[1]))
+                .unwrap_or(1.0);
+            let m = triangles.materials.get(corner).copied().unwrap_or(own);
+            let m = if usize::from(m) < TERRAIN_MATERIALS {
                 m
             } else {
                 own
-            }
+            };
+            (m & 63) | face(up) << 6
         };
-        let materials = [
-            material(corners[0]),
-            material(corners[1]),
-            material(corners[2]),
-        ];
+        let materials = [shown(corners[0]), shown(corners[1]), shown(corners[2])];
         for (which, &corner) in corners.iter().enumerate() {
             let position = triangles
                 .positions
@@ -630,7 +657,7 @@ pub(crate) fn seen(matrix: &Mat4, low: [f32; 3], high: [f32; 3]) -> bool {
 }
 
 /// How many arrays of a vector for each material the terrain shader is told.
-pub(crate) const MATERIAL_ARRAYS: usize = 6;
+pub(crate) const MATERIAL_ARRAYS: usize = 7;
 
 /// What the terrain shader is told of the materials: [`MATERIAL_ARRAYS`] arrays of a
 /// vector for each material, one after the other.
@@ -642,7 +669,8 @@ pub(crate) const MATERIAL_ARRAYS: usize = 6;
 ///   -1 for none there to read; w unused.
 /// - How many studs a tile of each of the three spans; w unused.
 /// - The layer among the maps of the normal map of its side's, top's and bottom's
-///   image, or -1 for none; and of its side's roughness map.
+///   image, or -1 for none; w unused.
+/// - The same of their roughness maps.
 /// - How rough it is where no roughness map is read, how much its image is varied
 ///   across wide ground, how brightly it glows, and how far it reaches over another
 ///   material where the two meet.
@@ -680,14 +708,14 @@ pub(crate) fn material_floats(
             // A map is read only where its image is.
             let read = face.filter(|image| layer(&image.name).is_some());
             arrays[4].push(found(read.and_then(|image| map(image.normal.as_deref()?))));
+            arrays[5].push(found(
+                read.and_then(|image| map(image.roughness.as_deref()?)),
+            ));
         }
-        arrays[2].push(0.0);
-        arrays[3].push(0.0);
-        let side = faces[0].filter(|image| layer(&image.name).is_some());
-        arrays[4].push(found(
-            side.and_then(|image| map(image.roughness.as_deref()?)),
-        ));
-        arrays[5].extend([ROUGHNESS[base], variation(base), glow(base), reach(base)]);
+        for array in &mut arrays[2..6] {
+            array.push(0.0);
+        }
+        arrays[6].extend([ROUGHNESS[base], variation(base), glow(base), reach(base)]);
     }
     arrays.concat()
 }
@@ -870,6 +898,7 @@ mod tests {
         TerrainTriangles {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 2.0, 3.0]],
             normals: vec![[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+            ups: Vec::new(),
             materials: vec![0, 3, 200],
             indices: vec![0, 1, 2],
             triangle_materials: vec![16],
@@ -883,7 +912,8 @@ mod tests {
         for which in 0..3 {
             let corner = &bytes[which * TERRAIN_VERTEX_BYTES..][..TERRAIN_VERTEX_BYTES];
             // A corner with no terrain material takes the triangle's.
-            assert_eq!(&corner[16..], &[0, 3, 16, which as u8]);
+            // The first faces up, so it shows the top's image; the others the sides'.
+            assert_eq!(&corner[16..], &[1 << 6, 3, 16, which as u8]);
         }
         let second = &bytes[TERRAIN_VERTEX_BYTES..];
         assert_eq!(f32::from_le_bytes(second[0..4].try_into().unwrap()), 1.0);
@@ -892,6 +922,21 @@ mod tests {
         let third = &bytes[2 * TERRAIN_VERTEX_BYTES..];
         assert_eq!(f32::from_le_bytes(third[8..12].try_into().unwrap()), 3.0);
         assert_eq!(third[14] as i8, -127);
+    }
+
+    #[test]
+    fn a_corner_shows_the_image_of_the_way_the_ground_faces_there() {
+        // Studio changes at a slope of 66 degrees, and at 53 from facing straight down.
+        let at = |slope: f32| face(slope.to_radians().cos());
+        assert_eq!([0.0, 45.0, 66.0].map(at), [1; 3]);
+        assert_eq!([67.0, 90.0, 126.0].map(at), [0; 3]);
+        assert_eq!([127.5, 180.0].map(at), [2; 2]);
+        // On ground lit flat, by the way its corner faces, not its triangle.
+        let mut flat = one_triangle();
+        flat.ups = vec![0.1, 0.9, -0.9];
+        let bytes = vertices(&flat);
+        let faces = [16, 17, 18].map(|i| bytes[i] >> 6);
+        assert_eq!(faces, [0, 1, 2]);
     }
 
     #[test]
@@ -986,14 +1031,15 @@ mod tests {
         assert_eq!(&vector(2, 22)[..3], &[-1.0; 3]);
         // Ice's normal map is read on every face; its roughness map has not come, so it
         // is as smooth as ice is.
-        assert_eq!(vector(4, 16), [3.0, 3.0, 3.0, -1.0]);
-        assert_eq!(vector(4, 0), [-1.0; 4]);
-        assert_eq!(vector(5, 16)[0], 0.15);
+        assert_eq!(vector(4, 16), [3.0, 3.0, 3.0, 0.0]);
+        assert_eq!(vector(5, 16), [-1.0, -1.0, -1.0, 0.0]);
+        assert_eq!(vector(4, 0), [-1.0, -1.0, -1.0, 0.0]);
+        assert_eq!(vector(6, 16)[0], 0.15);
         // Brick's courses vary little; lava glows.
-        assert!(vector(5, 3)[1] < 0.5 && vector(5, 0)[1] == 1.0);
-        assert!(vector(5, 13)[2] > 0.0 && vector(5, 0)[2] == 0.0);
+        assert!(vector(6, 3)[1] < 0.5 && vector(6, 0)[1] == 1.0);
+        assert!(vector(6, 13)[2] > 0.0 && vector(6, 0)[2] == 0.0);
         // Brick reaches over grass where they meet.
-        assert!(vector(5, 3)[3] > 0.0 && vector(5, 0)[3] == 0.0);
+        assert!(vector(6, 3)[3] > 0.0 && vector(6, 0)[3] == 0.0);
     }
 
     #[test]

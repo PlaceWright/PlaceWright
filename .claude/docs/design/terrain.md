@@ -72,7 +72,7 @@ Worked out from the bytes of [the terrain place](../terrain-place.md) held again
 
 ## The mesh
 
-`mesh_chunk` gives a `ChunkMesh`: a `Mesh` of the solid ground and one of the water. A `Mesh` is triangles: each corner's place in studs, its normal and its material, three corners for each triangle, anticlockwise seen from outside, and each triangle's material.
+`mesh_chunk` gives a `ChunkMesh`: a `Mesh` of the solid ground and one of the water. A `Mesh` is triangles: each corner's place in studs, its normal, how far up it faces and its material, three corners for each triangle, anticlockwise seen from outside, and each triangle's material.
 
 The surface is a net with one corner in every cell it passes through, where a cell is the cube between the centres of eight neighbouring voxels:
 
@@ -85,7 +85,7 @@ The surface is a net with one corner in every cell it passes through, where a ce
   - **Rough**, rock 1.2, basalt 0.8, ice 0.6, slate and cracked lava 0.4: the corner moves by that amount times a fixed noise for its place on the grid, each axis from -1 to 1, and stays within the box a voxel wide round the cell's own corner. The noise is a hash of the corner's place on the grid in three dimensions, the same at every level of detail, each axis a byte `b` spread as `(2b - 255) / 255`, with no likeness between neighbours: Studio's is so, but its hash is not ours. Rock and basalt are lit flat; ice, slate and cracked lava smoothly.
   - **Smooth**, every other material: the mean of the crossings as it is.
 - Each edge between a solid voxel and an empty one gives two triangles joining the four cells round it, of the solid voxel's material. The face is cut along a fixed diagonal: from the corner low on the first of its two axes, in X, Y, Z order, and high on the second, to the opposite corner. A face with a cubic corner is cut along the shorter diagonal, the fixed one when they are alike.
-- A smooth corner's normal is the sum of the faces that meet at it, each weighing by its area, so the ground is lit smoothly. A face with a cubic or stepped corner, or a corner of a rough material lit flat, has corners of its own with its own normal, so it is lit flat, as Studio lights them.
+- A smooth corner's normal is the sum of the faces that meet at it, each weighing by its area, so the ground is lit smoothly. A face with a cubic or stepped corner, or a corner of a rough material lit flat, has corners of its own with its own normal, so it is lit flat, as Studio lights them. `ups` still gives the upward part of the smooth normal at each, which chooses [the image it shows](rendering.md#terrain).
 
 This puts the ground where [Studio's ray casts](../terrain-place.md#what-studio-shows) find it, except on rough materials, whose noise is not Studio's.
 

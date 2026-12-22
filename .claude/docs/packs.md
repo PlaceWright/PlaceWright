@@ -173,7 +173,7 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 | The default clips | Compiled into the rig crate | The client loads them from the pack before its scripts start and adds each with `Runtime::add_animation`; one that cannot be had is warned of and the compiled clip plays |
 | The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
 | The death sound | Nothing played one | A sound in the pack under `placewright://sounds/death`, which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
-| The terrain materials' images | Nothing drew terrain | The PNG files in `assets/terrain`, compiled into `placewright-assets` and put in the pack as they are under `placewright://terrain/<name>`; a client asks for those of the materials its terrain's ground is made of, as it first draws it; see [terrain](design/rendering.md#terrain) |
+| The terrain materials' images | Nothing drew terrain | The PNG files in `assets/terrain`, compiled into `placewright-assets` and put in the pack as they are under `placewright://terrain/<name>`, and those for steep faces in `assets/terrain/sides` under `<name>-side`; a client asks for those of the materials its terrain's ground is made of, as it first draws it; see [terrain](design/rendering.md#terrain) |
 
 What stays compiled in, and why:
 
@@ -215,7 +215,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 87 assets in 87 pieces, 14,022,192 bytes:
+The engine's own pack with the Baseplate's view is 108 assets in 108 pieces, 18,384,519 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -223,8 +223,11 @@ The engine's own pack with the Baseplate's view is 87 assets in 87 pieces, 14,02
 | The moon, the sun | 23,839; 8,110 |
 | The spawn mark, the grid | 5,731; 2,796 |
 | The eight avatar images | 866 to 3,827 each, 13,332 in all |
-| The 21 terrain materials' images, 3 each | 20,004 to 517,444 each, 13,369,125 in all |
-| The rig | 1,381 (5,194 decoded) |
+| The 21 terrain materials' colour images | 254,157 to 517,444 each, 9,783,836 in all |
+| Their normal and roughness maps | 20,004 to 183,371 each, 3,585,289 in all |
+| The seven side images | 275,221 to 518,740 each, 3,160,260 in all |
+| Their normal and roughness maps | 18,950 to 175,301 each, 1,202,067 in all |
+| The rig | 1,391 (5,284 decoded) |
 | The six clips | 10,168 (71,619 decoded); treading water is 4,885 of it |
 | The death sound | 28,268 |
 | The Baseplate's view | 3,111 (8,494 decoded) |

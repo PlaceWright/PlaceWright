@@ -46,7 +46,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 
 | Feature | Status | Note |
 |---|---|---|
-| The ground, with an image for each material | Built | Our own images, one tile to 16 studs, projected along the three axes, their colours measured against Studio's playtest. Studio's other images for steep faces of grass, leafy grass, ice, slate, asphalt, pavement and sandstone are made but not drawn |
+| The ground, with an image for each material | Built | Our own images, one tile to 16 studs, projected along the three axes, their colours measured against Studio's playtest. Steep faces of grass, leafy grass, sand, glacier, sandstone, asphalt, ice and pavement show [another image](../terrain-place.md#the-steep-faces), from the slope Studio does; limestone's and slate's, a shade apart, are not made |
 | Blending where materials meet | Built | A narrow, ragged edge |
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |
@@ -102,7 +102,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Partial | `ColorMap` and `StudsPerTile` are drawn, for a slot that names the variant and for an override. The normal, roughness, metalness and emissive maps and `MaterialPattern` are not |
 | `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Partial | The colour image and its studs per tile; no other map |
 | `MaterialService.Use2022Materials` | Not built | We have one set of images |
-| Grass blades on grass, moved by the wind | Partial | On the Grass material only, in tufts out to 360 studs, thinning with distance, with size, density and motion set against Studio. None on slopes over 60 degrees. Blades cast no shadow and a character does not push them aside |
+| Grass blades on grass, moved by the wind | Partial | On the Grass material only, in tufts out to 360 studs, thinning with distance, with size, density and motion set against Studio. None on slopes over 45 degrees, as in Studio. Blades cast no shadow and a character does not push them aside |
 
 ## The script API
 

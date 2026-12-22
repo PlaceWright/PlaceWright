@@ -712,6 +712,42 @@ fn faces_are_lit_flat_or_smoothly_as_studio_lights_them() {
     }
 }
 
+/// How far up a corner faces is what its smooth normal says, one number at one place
+/// however its faces are lit, so the triangles that meet there agree which of its
+/// material's images it shows.
+#[test]
+fn the_corners_at_one_place_agree_how_far_up_they_face() {
+    for kind in ["Pavement", "Rock", "Grass"] {
+        let mut grid = Grid::new();
+        let full = Voxel::full(Material::from_name(kind).unwrap());
+        grid.fill([4, 4, 4], [12, 8, 12], full);
+        let mesh = mesh_chunk(&grid, [0, 0, 0]).solid;
+        assert_eq!(mesh.ups.len(), mesh.positions.len());
+        let mut at = std::collections::HashMap::new();
+        for (place, up) in mesh.positions.iter().zip(&mesh.ups) {
+            let place = place.map(f32::to_bits);
+            assert_eq!(at.entry(place).or_insert(*up), up, "{kind}");
+        }
+        // The top's middle faces up, and a side's faces neither way.
+        let count = |near: f32| {
+            mesh.ups
+                .iter()
+                .filter(|up| (**up - near).abs() < 0.3)
+                .count()
+        };
+        assert!(
+            count(1.0) > 0 && count(0.0) > 0 && count(-1.0) > 0,
+            "{kind}"
+        );
+    }
+    let mesh = mesh_chunk(&slab("Grass", 128), [7, 7, 7]).solid;
+    assert!(mesh
+        .ups
+        .iter()
+        .zip(&mesh.normals)
+        .all(|(up, n)| *up == n[1]));
+}
+
 /// Brick in the air is a box: its faces at its voxels' faces with square corners,
 /// however full it is.
 #[test]

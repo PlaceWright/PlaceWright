@@ -34,6 +34,9 @@ impl Default for Grass {
 
 /// The material blades grow on, by its number: grass, slot 2.
 pub(crate) const GRASS_MATERIAL: u8 = 0;
+/// The least a triangle's normal faces up for blades to grow on it: a slope of 45
+/// degrees, as in Studio, well short of where the ground shows the sides' image.
+const BLADES_UP: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
 /// Blades to a square stud of level ground, at their thickest, near the camera.
 pub(crate) const BLADES_PER_STUD: f32 = 5.0;
@@ -143,7 +146,7 @@ pub(crate) fn ranks_wanted(distance: f32, reach: Reach) -> u16 {
 }
 
 /// The blades on a chunk's ground of rank below `kept`, out of 256. Blades grow in
-/// tufts on each triangle of grass that faces up more than sideways, as many as its
+/// tufts on each triangle of grass no steeper than 45 degrees, as many as its
 /// area holds, wherever the corner nearest them is grass too.
 pub(crate) fn blades(triangles: &TerrainTriangles, kept: u16) -> Sown {
     let mut found: Vec<Found> = Vec::new();
@@ -166,7 +169,7 @@ pub(crate) fn blades(triangles: &TerrainTriangles, kept: u16) -> Sown {
             e1[0] * e2[1] - e1[1] * e2[0],
         ];
         let twice = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-        if twice <= 1e-6 || n[1] / twice < 0.5 {
+        if twice <= 1e-6 || n[1] / twice < BLADES_UP {
             continue;
         }
         let material = |k: usize| {
@@ -432,6 +435,7 @@ mod tests {
                 [0.0, y, side],
             ],
             normals: vec![[0.0, if up { 1.0 } else { -1.0 }, 0.0]; 4],
+            ups: Vec::new(),
             materials: vec![material; 4],
             indices,
             triangle_materials: vec![material; 2],
@@ -473,6 +477,16 @@ mod tests {
         );
         assert_eq!(blades(&square(10.0, 5.0, 17, true), 256).count(), 0);
         assert_eq!(blades(&square(10.0, 5.0, 21, true), 256).count(), 0);
+        // On a slope of up to 45 degrees and no steeper, as in Studio.
+        let slope = |degrees: f32| {
+            let mut ramp = square(10.0, 0.0, GRASS_MATERIAL, true);
+            for p in &mut ramp.positions {
+                p[1] = p[0] * degrees.to_radians().tan();
+            }
+            blades(&ramp, 256).count()
+        };
+        assert!(slope(44.0) > 0);
+        assert_eq!(slope(46.0), 0);
         // The same ground gives the same blades.
         assert_eq!(grass, blades(&square(40.0, 5.0, GRASS_MATERIAL, true), 256));
         // Keeping fewer ranks keeps the first of them.

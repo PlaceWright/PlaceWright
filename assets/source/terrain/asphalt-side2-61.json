@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Dark brown packed earth and old tar with ragged pale grey flakes of broken stone embedded in it, a patch about 5 metres across, the pale flakes irregular and jagged, about 20 to 40 centimetres across, scattered evenly and covering about a fifth of the surface. Seamless tileable photographic albedo texture for a realistic game material, seen straight on, orthographic front view of a vertical face. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "asphalt-side2",
+	"seed": 61,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}

@@ -105,21 +105,20 @@ MATERIALS = {
                      relief=0.12, rough=0.8),
     "woodplanks": dict(pattern="woodplanks", detail="woodface-22", contrast=None, mean=0x8B7B5F,
                        relief=0.1, rough=0.75),
-    # Steep faces, not drawn yet: written to `sides/<name>.png` and its maps.
-    "grass-side": dict(source="grass-side2-51", saturation=0.6, contrast=20.0, mean=0x5C5850,
+    # Steep faces: written to `sides/<name>.png` and its maps. Grass's is leafy grass's too.
+    "grass-side": dict(source="leafygrass-side2-52", saturation=0.6, contrast=12.0, mean=0x575448,
                        relief=0.3, rough=0.9),
-    "leafygrass-side": dict(source="leafygrass-side2-52", saturation=0.6, contrast=18.0,
-                            mean=0x5C564E, relief=0.3, rough=0.9),
-    "ice-side": dict(source="ice-side2-52", contrast=22.0, mean=0xA0C5D8, relief=0.3, rough=0.3,
-                     rough_by=0.3),
-    "slate-side": dict(source="slate-side-41", contrast=18.0, mean=0x525558, relief=0.35,
-                       rough=0.65),
-    "asphalt-side": dict(source="asphalt-side-42", contrast=20.0, mean=0x5E5850, relief=0.15,
+    "sand-side": dict(source="sand-side-62", contrast=11.0, mean=0xB4AD90, relief=0.12, rough=0.9),
+    "glacier-side": dict(source="glacier-side-62", contrast=11.0, mean=0x6E8B99, relief=0.2,
+                         rough=0.35, rough_by=0.3),
+    "sandstone-side": dict(source="sandstone-side3-71", repeat=2, contrast=14.0, mean=0x7B6A52,
+                           relief=0.3, rough=0.85),
+    "asphalt-side": dict(source="asphalt-side2-61", contrast=17.0, mean=0x4F4C3E, relief=0.15,
                          rough=0.9),
-    "pavement-side": dict(source="pavement-side-41", contrast=18.0, mean=0x8A8862, relief=0.15,
-                          rough=0.85),
-    "sandstone-side": dict(source="sandstone-side-42", contrast=20.0, mean=0x94806A, relief=0.35,
-                           rough=0.85),
+    "ice-side": dict(source="ice-side4-73", contrast=13.0, mean=0xA2C3D4, relief=0.3, rough=0.3,
+                     rough_by=0.3),
+    "pavement-side": dict(pattern="mossypavement", detail="paverface-22", moss="mossface-62",
+                          contrast=10.0, mean=0x716D4F, relief=0.12, rough=0.85),
 }
 
 SIZE = 512
@@ -302,6 +301,15 @@ def pavement(detail):
     return colour, height
 
 
+def mossypavement(detail, moss):
+    """The pavers with moss grown over them, thin enough to show their joints through it."""
+    colour, height = pavement(detail)
+    shown = 0.3 + 0.14 * np.clip(noise(WORK, PX * 0.9, 31), -1.5, 1.5)
+    moss = moss / moss.mean(axis=(0, 1)) * np.array([0.52, 0.51, 0.24])
+    colour = moss + (colour * np.array([0.95, 1.0, 0.8]) - moss) * shown[..., None]
+    return colour, height
+
+
 def woodplanks(detail):
     """Planks running along X, 1 stud wide and 8 long, each row starting at a place of its own,
     with thin pale joints."""
@@ -345,7 +353,8 @@ def woodplanks(detail):
     return colour, height
 
 
-PATTERNS = {"brick": brick, "pavement": pavement, "woodplanks": woodplanks}
+PATTERNS = {"brick": brick, "pavement": pavement, "mossypavement": mossypavement,
+            "woodplanks": woodplanks}
 
 
 def shape_colour(srgb, name, m):
@@ -423,8 +432,8 @@ def make(name, folder, target):
         target.mkdir(exist_ok=True)
         name = name.removesuffix("-side")
     if "pattern" in m:
-        detail = tile(load(folder, m["detail"]))
-        colour, height = PATTERNS[m["pattern"]](detail)
+        surfaces = [tile(load(folder, m[k])) for k in ("detail", "moss") if k in m]
+        colour, height = PATTERNS[m["pattern"]](*surfaces)
     else:
         colour = tile(load(folder, m["source"], m["crop"]))
         if m["repeat"] > 1:

@@ -25,6 +25,10 @@ pub struct Mesh {
     pub positions: Vec<[f32; 3]>,
     /// Each corner's normal, of length 1, pointing out of the terrain.
     pub normals: Vec<[f32; 3]>,
+    /// How far up the ground faces at each corner, from -1 to 1: the upward part of the
+    /// normal it would have were its faces lit smoothly, as those lit flat are not.
+    /// Which of its material's images a corner shows goes by it.
+    pub ups: Vec<f32>,
     /// Each corner's material: the one its cell's eight voxels choose; with less
     /// detail, that of the least full wide voxel at its cell.
     pub materials: Vec<Material>,
@@ -715,6 +719,15 @@ impl Mesher {
             } else {
                 [[0, 1, 2], [0, 2, 3]]
             };
+            let smooth = |corner: u32| {
+                let sum = self.normals[corner as usize];
+                let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
+                if length > 1e-6 {
+                    sum.map(|s| s / length)
+                } else {
+                    [0.0, 1.0, 0.0]
+                }
+            };
             // A face at a corner lit flat has triangles with corners of their own,
             // with the triangle's normal.
             if corners.iter().any(|c| self.corners[*c as usize].flat) {
@@ -734,35 +747,26 @@ impl Mesher {
                     let normal = if length > 1e-6 {
                         normal.map(|s| s / length)
                     } else {
-                        let sum = self.normals[corners[triangle[0]] as usize];
-                        let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
-                        if length > 1e-6 {
-                            sum.map(|s| s / length)
-                        } else {
-                            [0.0, 1.0, 0.0]
-                        }
+                        smooth(corners[triangle[0]])
                     };
                     for i in triangle {
                         mesh.indices.push(mesh.positions.len() as u32);
                         mesh.positions.push(places[i]);
                         mesh.normals.push(normal);
+                        mesh.ups.push(smooth(corners[i])[1]);
                         mesh.materials
                             .push(self.corners[corners[i] as usize].material);
                     }
                 }
             } else {
                 let quad = corners.map(|corner| {
+                    let normal = smooth(corner);
                     let corner = corner as usize;
                     if self.placed[corner] == NONE {
                         self.placed[corner] = mesh.positions.len() as u32;
-                        let sum = self.normals[corner];
-                        let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
                         mesh.positions.push(self.corners[corner].place);
-                        mesh.normals.push(if length > 1e-6 {
-                            sum.map(|s| s / length)
-                        } else {
-                            [0.0, 1.0, 0.0]
-                        });
+                        mesh.normals.push(normal);
+                        mesh.ups.push(normal[1]);
                         mesh.materials.push(self.corners[corner].material);
                     }
                     self.placed[corner]
