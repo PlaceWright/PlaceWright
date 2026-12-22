@@ -832,7 +832,10 @@ impl App {
             return Err("the game's files have not come".to_owned());
         };
         let found = self.setup.found.as_ref();
-        let images = ImageFeed::new(content.open(found)?);
+        let mut images = ImageFeed::new(content.open(found)?);
+        // Images are decoded on threads of their own, leaving some for the game.
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        images.set_runner(graphics::runner(), (threads / 2).clamp(1, 8));
         // A hidden window opens no audio device.
         let sounds = content.open(found)?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));

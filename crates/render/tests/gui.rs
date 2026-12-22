@@ -483,6 +483,7 @@ fn ahead(distance: f32, on_top: bool, light: [f32; 3], colour: [f32; 4]) -> GuiL
 
 fn block(distance: f32) -> Block {
     Block {
+        model: None,
         transform: Transform::at([0.0, 0.0, -distance]),
         size: [1.0, 8.0, 1.0],
         shape: Shape::Block,

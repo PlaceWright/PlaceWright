@@ -1,6 +1,17 @@
-//! Images in a pack are PNG: lossless, with alpha, and already compressed.
+//! Images in a pack are PNG or JPEG, both already compressed. What the engine makes is
+//! PNG: lossless, with alpha. A JPEG a game is given is kept as it is, as it would only
+//! grow, and lose nothing it still has, by being written again as a PNG.
 
 use std::io::Cursor;
+
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_jpeg::JpegDecoder;
+
+/// The most pixels a side an image may have, far above what a game's images have, so
+/// that a damaged or hostile file cannot ask for more memory than there is.
+const MOST_SIDE: u32 = 8192;
 
 /// An image as rows of RGBA bytes from the top, colour in sRGB, alpha straight.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,12 +58,45 @@ pub fn encode_png_with(
     Ok(out)
 }
 
+/// Decodes an image of either kind a pack holds, told by its first bytes.
+pub fn decode(bytes: &[u8]) -> Result<Rgba, String> {
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        decode_jpeg(bytes)
+    } else {
+        decode_png(bytes)
+    }
+}
+
+/// Decodes a JPEG, baseline or progressive, grey or colour, to opaque 8-bit RGBA.
+pub fn decode_jpeg(bytes: &[u8]) -> Result<Rgba, String> {
+    let side = MOST_SIDE as usize;
+    let options = DecoderOptions::default()
+        .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_max_width(side)
+        .set_max_height(side);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    let rgba = decoder.decode().map_err(|error| error.to_string())?;
+    let (width, height) = decoder.dimensions().ok_or("the image has no size")?;
+    if rgba.len() != width * height * 4 {
+        return Err("the image's pixels do not fill it".to_owned());
+    }
+    Ok(Rgba {
+        width: width as u32,
+        height: height as u32,
+        rgba,
+    })
+}
+
 /// Decodes a PNG of 8 or 16 bits a channel, grey or colour, with alpha or without,
 /// to 8-bit RGBA.
 pub fn decode_png(bytes: &[u8]) -> Result<Rgba, String> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|error| error.to_string())?;
+    let info = reader.info();
+    if info.width.max(info.height) > MOST_SIDE {
+        return Err(format!("the image is over {MOST_SIDE} pixels a side"));
+    }
     let size = reader
         .output_buffer_size()
         .ok_or("the image is too large")?;

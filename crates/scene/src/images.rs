@@ -1,42 +1,141 @@
-//! The images a picture names, fetched from the game's pack as they are first named
-//! and given to the renderer as they arrive.
+//! The images and the custom meshes a picture names, fetched from the game's pack as they
+//! are first named and given to the renderer as they arrive.
 //!
 //! Until an image has come, a surface that names it is not drawn, so a part shows its
 //! own colour, and a sky face shows the clear colour: parts appear plain and fill in,
-//! as they do on Roblox while textures load.
+//! as they do on Roblox while textures load. A part that shows a mesh is not drawn until
+//! the mesh has come.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 use placewright_pack::{image, Loaded, Loader};
-use placewright_render::{Block, Frame, Image, Lighting, Renderer, Terrain};
+use placewright_render::{
+    Block, Frame, Image, Lighting, MapKind, ModelMap, ModelMesh, Renderer, Runner, Terrain,
+};
 
-/// Feeds a renderer the images its pictures name.
+/// What something in the pack is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Use {
+    /// An image on a face, in the sky or of the ground.
+    Image,
+    Mesh,
+    /// An image over a custom mesh.
+    Map(MapKind),
+}
+
+/// Something the renderer is given, or `None` where it is told it cannot be had.
+enum Made {
+    Image(Image),
+    Mesh(Option<ModelMesh>),
+    Map(MapKind, Option<ModelMap>),
+}
+
+/// What became of one thing that came: what was made of it, and what went wrong.
+type Done = (Vec<Made>, Option<String>);
+
+/// What a runner hands back: which thing, and what became of it.
+type Back = (String, Done);
+
+/// Feeds a renderer the images and meshes its pictures name.
 ///
 /// Decoding an image and handing it to the renderer each take a while for a large
 /// one, so a host that must not hold up a frame does both under a budget of its own
 /// clock, with [`poll_within`](ImageFeed::poll_within) and
-/// [`deliver_within`](ImageFeed::deliver_within); what is left waits for the next.
+/// [`deliver_within`](ImageFeed::deliver_within); what is left waits for the next. A
+/// host that can run work elsewhere has the decoding done there, with
+/// [`set_runner`](ImageFeed::set_runner).
 pub struct ImageFeed {
     loader: Loader,
-    asked: HashSet<Rc<str>>,
+    asked: HashSet<(Rc<str>, Use)>,
+    /// What each thing still to come, or come and not yet decoded, is wanted as.
+    uses: HashMap<Rc<str>, Vec<Use>>,
     /// What has come and is not yet decoded, in the order it came.
     arrived: VecDeque<Loaded>,
-    ready: VecDeque<(String, Image)>,
+    /// Where decoding is run, and how many at once, if the host gave somewhere.
+    runner: Option<(Runner, usize)>,
+    /// How many are being decoded there, and what they are handed back through.
+    away: usize,
+    back: (Sender<Back>, Receiver<Back>),
+    ready: VecDeque<(String, Made)>,
     /// The width and height of each image that has come.
     sizes: HashMap<Rc<str>, [u32; 2]>,
 }
 
+/// How many things that have come may wait to be decoded before no more are taken from
+/// the loader, so a game with many large images does not hold them all at once.
+const MOST_ARRIVED: usize = 32;
+
+/// Makes of what came each thing it is wanted as.
+fn make(id: &str, result: Result<Vec<u8>, String>, uses: &[Use]) -> Done {
+    let mut made = Vec::new();
+    let mut wrong = None;
+    let mut told = |what: &str, why: String| {
+        wrong.get_or_insert_with(|| format!("cannot load the {what} `{id}`: {why}"));
+    };
+    if uses.contains(&Use::Mesh) {
+        let read = result.clone().and_then(|bytes| {
+            placewright_mesh::read(&bytes)
+                .map(ModelMesh::new)
+                .map_err(|why| why.to_string())
+        });
+        made.push(Made::Mesh(read.map_err(|why| told("mesh", why)).ok()));
+    }
+    if uses.iter().any(|used| *used != Use::Mesh) {
+        let decoded = result
+            .and_then(|bytes| image::decode(&bytes))
+            .and_then(|image| {
+                Image::new(image.width, image.height, image.rgba)
+                    .ok_or_else(|| "its pixels do not fill it".to_owned())
+            })
+            .map_err(|why| told("image", why))
+            .ok();
+        for used in uses {
+            match (*used, &decoded) {
+                (Use::Image, Some(image)) => made.push(Made::Image(image.clone())),
+                (Use::Map(kind), image) => {
+                    let map = image.clone().map(|image| ModelMap::new(kind, image));
+                    made.push(Made::Map(kind, map));
+                }
+                _ => {}
+            }
+        }
+    }
+    (made, wrong)
+}
+
 impl ImageFeed {
-    /// Takes images from a loader over the game's pack.
+    /// Takes images and meshes from a loader over the game's pack.
     pub fn new(loader: Loader) -> ImageFeed {
         ImageFeed {
             loader,
             asked: HashSet::new(),
+            uses: HashMap::new(),
             arrived: VecDeque::new(),
+            runner: None,
+            away: 0,
+            back: channel(),
             ready: VecDeque::new(),
             sizes: HashMap::new(),
         }
+    }
+
+    /// Has what comes decoded by `runner`, at most `at_once` at a time, and not where
+    /// it is polled.
+    pub fn set_runner(&mut self, runner: Runner, at_once: usize) {
+        self.runner = Some((runner, at_once.max(1)));
+    }
+
+    /// Asks for something that has not been asked for as this before.
+    fn ask(&mut self, name: &Rc<str>, used: Use) {
+        let key = (name.clone(), used);
+        if self.asked.contains(&key) {
+            return;
+        }
+        self.asked.insert(key);
+        self.uses.entry(name.clone()).or_default().push(used);
+        self.loader.request(name);
     }
 
     /// Asks for every image the blocks and the lighting name that has not been
@@ -55,10 +154,7 @@ impl ImageFeed {
             .flatten()
         });
         for name in surfaces.chain(sky) {
-            if !self.asked.contains(name) {
-                self.asked.insert(name.clone());
-                self.loader.request(name);
-            }
+            self.ask(name, Use::Image);
         }
     }
 
@@ -76,16 +172,33 @@ impl ImageFeed {
             .filter(|(_, used)| *used)
             .flat_map(|(material, _)| material.images());
         for name in wanted {
-            if !self.asked.contains(name) {
-                self.asked.insert(name.clone());
-                self.loader.request(name);
+            self.ask(name, Use::Image);
+        }
+    }
+
+    /// Asks for the custom meshes the blocks show, and the images over them, that have
+    /// not been asked for before.
+    pub fn want_models(&mut self, blocks: &[Block]) {
+        for block in blocks {
+            let Some(model) = &block.model else {
+                continue;
+            };
+            self.ask(&model.mesh, Use::Mesh);
+            let maps = model
+                .skin
+                .iter()
+                .flat_map(|skin| skin.maps(block.transparency));
+            for (name, kind) in maps.flatten() {
+                self.ask(name, Use::Map(kind));
             }
         }
     }
 
-    /// Asks for every image a frame names: its blocks', its sky's and its terrain's.
+    /// Asks for everything a frame names: its blocks' images and meshes, its sky's
+    /// images and its terrain's.
     pub fn want_frame(&mut self, frame: &Frame) {
         self.want(&frame.blocks, &frame.lighting);
+        self.want_models(&frame.blocks);
         self.want_terrain(frame.terrain.as_ref());
     }
 
@@ -93,8 +206,8 @@ impl ImageFeed {
     /// that has not been asked for before.
     pub fn size_of(&mut self, name: &Rc<str>) -> Option<[u32; 2]> {
         let size = self.sizes.get(name).copied();
-        if size.is_none() && self.asked.insert(name.clone()) {
-            self.loader.request(name);
+        if size.is_none() {
+            self.ask(name, Use::Image);
         }
         size
     }
@@ -104,9 +217,9 @@ impl ImageFeed {
         self.sizes.len() as u64
     }
 
-    /// Takes what has come and decodes it, keeping each image until
+    /// Takes what has come and decodes it, keeping each thing until
     /// [`deliver`](Self::deliver). `now` is the host's clock in seconds. Returns a
-    /// warning for each image that cannot be had.
+    /// warning for each that cannot be had.
     pub fn poll(&mut self, now: f64) -> Vec<String> {
         self.poll_within(now, &mut || true)
     }
@@ -114,35 +227,64 @@ impl ImageFeed {
     /// As [`poll`](Self::poll), decoding the images that have come for as long as
     /// `more` says so, asked before each. The rest wait for the next call.
     pub fn poll_within(&mut self, now: f64, more: &mut dyn FnMut() -> bool) -> Vec<String> {
-        self.arrived.extend(self.loader.poll(now));
+        if self.arrived.len() < MOST_ARRIVED {
+            self.arrived.extend(self.loader.poll(now));
+        }
         let mut warnings = Vec::new();
-        while !self.arrived.is_empty() && more() {
-            let Some(loaded) = self.arrived.pop_front() else {
+        while let Ok((name, done)) = self.back.1.try_recv() {
+            self.away -= 1;
+            self.keep(name, done, &mut warnings);
+        }
+        let room = |away: usize, runner: &Option<(Runner, usize)>| {
+            runner.as_ref().is_none_or(|(_, at_once)| away < *at_once)
+        };
+        while !self.arrived.is_empty() && room(self.away, &self.runner) && more() {
+            let Some(Loaded { id, result }) = self.arrived.pop_front() else {
                 break;
             };
-            let image = loaded
-                .result
-                .map_err(|error| error.to_string())
-                .and_then(|bytes| {
-                    let decoded = image::decode_png(&bytes)?;
-                    Image::new(decoded.width, decoded.height, decoded.rgba)
-                        .ok_or_else(|| "its pixels do not fill it".to_owned())
-                });
-            match image {
-                Ok(image) => {
-                    let size = [image.width(), image.height()];
-                    self.sizes.insert(loaded.id.as_str().into(), size);
-                    self.ready.push_back((loaded.id, image));
+            // Asked for twice while on its way, it comes twice and is wanted once.
+            let Some(uses) = self.uses.remove(&*id) else {
+                continue;
+            };
+            let result = result.map_err(|error| error.to_string());
+            match &self.runner {
+                None => {
+                    let done = make(&id, result, &uses);
+                    self.keep(id, done, &mut warnings);
                 }
-                Err(error) => {
-                    warnings.push(format!("cannot load the image `{}`: {error}", loaded.id))
+                Some((run, _)) => {
+                    let back = self.back.0.clone();
+                    self.away += 1;
+                    run(Box::new(move || {
+                        // One that stops the work is told as one that does not load, and
+                        // not waited for for ever.
+                        let work = || make(&id, result, &uses);
+                        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                            .unwrap_or_else(|_| {
+                                make(&id, Err("it could not be read".to_owned()), &uses)
+                            });
+                        // The feed is gone if its game has been left.
+                        let _ = back.send((id, done));
+                    }));
                 }
             }
         }
         warnings
     }
 
-    /// Gives the renderer every image that has come.
+    fn keep(&mut self, name: String, (made, wrong): Done, warnings: &mut Vec<String>) {
+        warnings.extend(wrong);
+        for thing in &made {
+            if let Made::Image(image) = thing {
+                let size = [image.width(), image.height()];
+                self.sizes.insert(name.as_str().into(), size);
+            }
+        }
+        self.ready
+            .extend(made.into_iter().map(|made| (name.clone(), made)));
+    }
+
+    /// Gives the renderer everything that has come.
     pub fn deliver(&mut self, renderer: &mut dyn Renderer) {
         self.deliver_within(renderer, &mut || true);
     }
@@ -151,24 +293,27 @@ impl ImageFeed {
     /// asked before each. The rest wait for the next call.
     pub fn deliver_within(&mut self, renderer: &mut dyn Renderer, more: &mut dyn FnMut() -> bool) {
         while !self.ready.is_empty() && more() {
-            if let Some((name, image)) = self.ready.pop_front() {
-                renderer.set_image(&name, &image);
+            match self.ready.pop_front() {
+                Some((name, Made::Image(image))) => renderer.set_image(&name, &image),
+                Some((name, Made::Mesh(mesh))) => renderer.set_mesh(&name, mesh),
+                Some((name, Made::Map(kind, map))) => renderer.set_map(&name, kind, map),
+                None => {}
             }
         }
     }
 
-    /// How many images have come, are decoded and wait for [`deliver`](Self::deliver).
+    /// How many things have come, are decoded and wait for [`deliver`](Self::deliver).
     pub fn ready(&self) -> usize {
         self.ready.len()
     }
 
-    /// How many images are asked for and are not yet decoded: those still to come
+    /// How many things are asked for and are not yet decoded: those still to come
     /// and those that have come and wait for [`poll_within`](Self::poll_within).
     pub fn pending(&self) -> usize {
-        self.loader.pending() + self.arrived.len()
+        self.loader.pending() + self.arrived.len() + self.away
     }
 
-    /// How many images have been asked for in all.
+    /// How many things have been asked for in all.
     pub fn asked(&self) -> usize {
         self.asked.len()
     }

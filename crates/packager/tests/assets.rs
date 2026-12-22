@@ -191,6 +191,24 @@ fn a_supplied_image_and_sound_reach_the_clients_pack() {
 }
 
 #[test]
+fn a_supplied_mesh_reaches_the_clients_pack_and_a_damaged_one_does_not() {
+    let project = project_in("mesh", "");
+    let good = b"version 1.00\n1\n[0,0,0][0,0,1][0,0,0][2,0,0][0,0,1][1,0,0][0,2,0][0,0,1][0,1,0]";
+    supply(&project, "777", good);
+    supply(&project, "778", &good[..40]);
+    supply(&project, "779", b"<roblox>\n<texturepack_version>1");
+    let list = look(&project);
+    assert_eq!(find(&list, 777).packed(), Some(Ok(Kind::Mesh)));
+    let why = |id| find(&list, id).packed().unwrap().unwrap_err();
+    assert!(why(778).contains("cut short"), "{}", why(778));
+    assert!(why(779).contains("only lists the images"), "{}", why(779));
+    let built = build(&project).unwrap();
+    assert_eq!(load(&built.client, "rbxassetid://777"), good);
+    assert!(built.server.index.resolve("rbxassetid://777").is_none());
+    assert!(built.client.index.resolve("rbxassetid://778").is_none());
+}
+
+#[test]
 fn files_that_cannot_be_used_say_why() {
     let project = project_in("cannot", "");
     supply(&project, "501.png", &png()[..30]);

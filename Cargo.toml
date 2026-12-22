@@ -28,6 +28,7 @@ placewright-sound = { path = "crates/sound" }
 placewright-text = { path = "crates/text" }
 placewright-gui = { path = "crates/gui" }
 placewright-terrain = { path = "crates/terrain" }
+placewright-mesh = { path = "crates/mesh" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }
 placewright-login = { path = "crates/login" }
@@ -62,6 +63,8 @@ wasm-bindgen-futures = "0.4.80"
 web-sys = "0.3.107"
 js-sys = "0.3.107"
 png = "0.18"
+# Reads JPEG images: safe over untrusted bytes, and builds for the browser.
+zune-jpeg = "0.5.17"
 # Packs: the hash that names a piece, and the compression of a piece. Both pure Rust, so
 # the browser client links them.
 sha2 = { version = "0.11.3", default-features = false }

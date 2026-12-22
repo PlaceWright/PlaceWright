@@ -13,6 +13,7 @@ placewright-gui.workspace = true
 placewright-render.workspace = true
 placewright-text.workspace = true
 placewright-pack.workspace = true
+placewright-mesh.workspace = true
 placewright-terrain.workspace = true
 placewright-classdata.workspace = true
 

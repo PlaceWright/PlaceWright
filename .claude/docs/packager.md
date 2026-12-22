@@ -212,10 +212,12 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 
 | File | In the game |
 |---|---|
-| PNG image | Yes, wherever the engine draws an image: `Decal`, `Texture`, `Sky`, terrain's material variants |
+| PNG or JPEG image | Yes, wherever the engine draws an image: `Decal`, `Texture`, `Sky`, terrain's material variants, and over a mesh |
 | WAV sound | Yes, in a `Sound` |
-| JPEG, GIF, BMP or WebP image; Ogg, MP3 or FLAC sound | No: nothing is converted, and the report says which type to save it as |
-| Mesh, model, module, animation, font, video | No: the engine does not read them by asset id yet |
+| Mesh file | Yes, in a `MeshPart` or a `SpecialMesh`; one that does not [read](design/meshes.md#reading-a-mesh-file) is not used, and the report says why |
+| List of a `SurfaceAppearance`'s images (its `TexturePack`) | Not needed: the place names each image itself |
+| GIF, BMP or WebP image; Ogg, MP3 or FLAC sound | No: nothing is converted, and the report says which type to save it as |
+| Model, module, animation, font, video | No: the engine does not read them by asset id yet |
 
 `build` gives a line for each asset that is missing or whose file is not used, with why, and builds without it.
 
@@ -357,7 +359,7 @@ The runtime is not changed, so the id lives in the pack and is read at startup: 
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
 - **Ids the scan could tell and does not:** those in a text that is split or decoded (`string.split`, `JSONDecode`), sent through a `BindableEvent`, put in a value by a script (`value.Value = 5`), or given through a framework that finds modules by name.
-- **Converting assets:** JPEG and Ogg to what the engine reads; meshes, models, animations and fonts by asset id.
+- **Converting assets:** Ogg to what the engine reads; models, animations and fonts by asset id.
 - **A download from the real service:** the downloader has run against a stand-in alone.
 - **Assets the developer may fetch but does not own**, as free ones: the list does not tell them from their own.
 - **Slice 8**, the clean machine run.
