@@ -283,8 +283,8 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     let counts = wizard.assets().counts();
     ui.label(format!(
         "{} assets: {} missing, {} with a file in the game, {} with a file the engine does not \
-         use yet, {} with nothing to supply.",
-        counts.all, counts.missing, counts.used, counts.not_used, counts.ours
+         use yet.",
+        counts.all, counts.missing, counts.used, counts.not_used
     ));
     if counts.skipped > 0 {
         ui.label(format!("{} left out, as no assets.", counts.skipped));
@@ -304,11 +304,9 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::space_group(ui);
 
     let list = wizard.assets().list().to_vec();
-    let (ours, rest): (Vec<_>, Vec<_>) = list
+    let (have, missing): (Vec<_>, Vec<_>) = list
         .into_iter()
-        .partition(|asset| matches!(asset.status, Status::Ours(_) | Status::SetAside(_)));
-    let (have, missing): (Vec<_>, Vec<_>) = rest
-        .into_iter()
+        .filter(|asset| !matches!(asset.status, Status::Ours(_) | Status::SetAside(_)))
         .partition(|asset| matches!(asset.status, Status::Supplied(_)));
     let (possible, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(Asset::is_possible);
     for (title, about, assets) in [
@@ -332,24 +330,6 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             rows(ui, wizard, dialogs, title, &assets);
         });
         style::space_group(ui);
-    }
-    if !ours.is_empty() {
-        let title = format!("Nothing to supply: {}", ours.len());
-        style::fold(ui, &title, |ui| {
-            style::muted(
-                ui,
-                "These are the defaults every new place starts with. They are not yours to \
-                 download, and PlaceWright draws its own in their place.",
-            );
-            for asset in &ours {
-                let uses: Vec<String> = asset.uses.iter().map(ToString::to_string).collect();
-                let what = match &asset.status {
-                    Status::SetAside(why) => format!("not needed: {why}"),
-                    _ => format!("PlaceWright's own {} is used", asset.kinds_text()),
-                };
-                style::muted(ui, &format!("{}: {what}", uses.join(", ")));
-            }
-        });
     }
 }
 

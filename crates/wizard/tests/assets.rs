@@ -26,7 +26,7 @@ fn assets_are_listed_downloaded_and_retried() {
     wizard.next();
     assert_eq!(wizard.step(), Step::Assets);
     let counts = wizard.assets().counts();
-    assert_eq!((counts.all, counts.ours, counts.missing), (4, 1, 3));
+    assert_eq!((counts.all, counts.missing), (3, 3));
     assert!(wizard.can_next(), "a missing asset stops nothing");
 
     // Not saved yet, there is no folder to put a file in.

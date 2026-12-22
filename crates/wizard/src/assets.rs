@@ -51,8 +51,6 @@ pub enum Fetch {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub all: usize,
-    /// Those our own originals stand for, and those nothing is needed for.
-    pub ours: usize,
     /// Those the project has a file for that the engine uses.
     pub used: usize,
     /// Those whose file the engine does not use.
@@ -179,13 +177,14 @@ impl Assets {
     }
 
     pub fn counts(&self) -> Counts {
-        let mut counts = Counts {
-            all: self.list.len(),
-            ..Counts::default()
-        };
+        let mut counts = Counts::default();
         for asset in &self.list {
+            // What the engine has its own of is not the developer's to see to.
+            if matches!(asset.status, Status::Ours(_) | Status::SetAside(_)) {
+                continue;
+            }
+            counts.all += 1;
             match (&asset.status, asset.packed()) {
-                (Status::Ours(_) | Status::SetAside(_), _) => counts.ours += 1,
                 (Status::Skipped, _) => counts.skipped += 1,
                 (_, Some(Ok(_))) => counts.used += 1,
                 (_, Some(Err(_))) => counts.not_used += 1,
