@@ -53,7 +53,7 @@ fn assets_are_listed_downloaded_and_retried() {
         (typed.name, typed.key) = (name.into(), key.into());
         wizard.keep_key()
     };
-    assert!(type_key(&mut wizard, "", KEY).is_err());
+    assert!(type_key(&mut wizard, &"n".repeat(61), KEY).is_err());
     assert!(type_key(&mut wizard, "Mine", "two words").is_err());
     type_key(&mut wizard, "Group", "another").unwrap();
     type_key(&mut wizard, "Mine", "old").unwrap();

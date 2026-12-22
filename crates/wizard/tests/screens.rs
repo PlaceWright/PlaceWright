@@ -539,6 +539,47 @@ fn a_developer_downloads_the_assets_and_gives_the_rest() {
 }
 
 #[test]
+fn a_key_typed_and_not_added_is_kept_and_used_by_download() {
+    use eframe::egui::accesskit::Role;
+
+    let folder = common::folder("screens-typed-key");
+    let fake = common::Fake::new(&[801]);
+    let mut wizard = Wizard::new();
+    wizard.set_services(fake.services(&folder.join("cache")));
+    wizard.start_new();
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    let dialogs = TestDialogs {
+        save: Some(folder.join(project::FILE_NAME)),
+        ..TestDialogs::default()
+    };
+    let mut harness = harness((wizard, dialogs), eframe::egui::Theme::Dark);
+    harness.run();
+    button(&harness, "Next").click();
+    harness.run();
+
+    // Only the key is typed: no name, and Add the key is not pressed.
+    let key = harness.get_by_role_and_label(Role::PasswordInput, "API key");
+    key.focus();
+    key.type_text("made-up-secret-key-that-is-not-one-1234");
+    harness.run();
+    button(&harness, "Download 3 assets").click();
+    harness.step();
+    let started = std::time::Instant::now();
+    while harness.state().0.assets().is_fetching() {
+        assert!(started.elapsed().as_secs() < 60, "it did not end");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.step();
+    }
+    harness.run();
+    let keys = harness.state().0.assets().keys();
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys[0].name, "My account");
+    assert!(folder.join("assets/801.png").is_file());
+}
+
+#[test]
 fn a_developer_adds_ids_and_unticks_one_that_is_none() {
     use eframe::egui::accesskit::Role;
 

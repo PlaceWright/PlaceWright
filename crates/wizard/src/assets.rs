@@ -76,6 +76,9 @@ pub struct Typed {
     pub key: String,
 }
 
+/// The name a key is kept under when none is typed.
+pub const DEFAULT_KEY_NAME: &str = "My account";
+
 /// The step's state.
 #[derive(Default)]
 pub struct Assets {
@@ -326,7 +329,12 @@ impl Assets {
     /// Remembers the key typed, for every project, in place of one of the same name.
     /// Gives its name.
     pub(crate) fn keep_key(&mut self) -> Result<String, String> {
-        let key = NamedKey::new(&self.typed.name, &self.typed.key)?;
+        // With no name typed the key takes the one the field shows as its hint.
+        let name = match self.typed.name.trim() {
+            "" => DEFAULT_KEY_NAME,
+            name => name,
+        };
+        let key = NamedKey::new(name, &self.typed.key)?;
         if let Some(services) = &self.services {
             services.keys.save(&key)?;
         }
@@ -334,6 +342,11 @@ impl Assets {
         self.refused.remove(&key.name);
         self.typed = Typed::default();
         Ok(key.name)
+    }
+
+    /// Whether a key is typed and not yet kept.
+    pub(crate) fn key_is_typed(&self) -> bool {
+        !self.typed.key.trim().is_empty()
     }
 
     pub(crate) fn remove_key(&mut self, name: &str) -> Result<(), String> {

@@ -624,6 +624,10 @@ impl Wizard {
 
     fn fetch_assets(&mut self, ids: Vec<u64>, again: bool) -> Result<(), String> {
         let folder = self.needs_assets_folder()?;
+        // A key typed and not yet added is meant to be used: it is kept first.
+        if self.assets.key_is_typed() {
+            self.keep_key()?;
+        }
         self.notice = None;
         self.assets
             .start(ids, folder, again)

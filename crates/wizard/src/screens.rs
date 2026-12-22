@@ -336,8 +336,18 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     if !ours.is_empty() {
         let title = format!("Nothing to supply: {}", ours.len());
         style::fold(ui, &title, |ui| {
+            style::muted(
+                ui,
+                "These are the defaults every new place starts with. They are not yours to \
+                 download, and PlaceWright draws its own in their place.",
+            );
             for asset in &ours {
-                style::muted(ui, &asset.to_string());
+                let uses: Vec<String> = asset.uses.iter().map(ToString::to_string).collect();
+                let what = match &asset.status {
+                    Status::SetAside(why) => format!("not needed: {why}"),
+                    _ => format!("PlaceWright's own {} is used", asset.kinds_text()),
+                };
+                style::muted(ui, &format!("{}: {what}", uses.join(", ")));
             }
         });
     }
@@ -474,7 +484,7 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
             let label = ui.label("Key name");
             ui.add(
                 egui::TextEdit::singleline(&mut wizard.typed_key().name)
-                    .hint_text("My account")
+                    .hint_text(crate::assets::DEFAULT_KEY_NAME)
                     .desired_width(160.0),
             )
             .labelled_by(label.id);
