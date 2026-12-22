@@ -30,7 +30,7 @@ The screen goes once a whole frame of the world can be presented: the player is 
 
 ## Its timeline
 
-`--timings` prints the load's timeline on standard error, in seconds from the start: when the pack's index is read, the roles started, the window opened, the graphics device made, on its thread, the renderer made, the first frame drawn, each step the screen shows, the player let in, the game's files read, the steps held and run again, and the world shown; and every frame over 50 ms, with what it spent its time on (`join`, `terrain body`, `client`, `picture and terrain mesh`, `images`, `images to the renderer`, `graphics`, `draw`). So anyone can see where a load spends its time without changing code.
+`--timings` prints the load's timeline on standard error, in seconds from the start: when the pack's index is read, the roles started, the window opened, the graphics device made, on its thread, the renderer made, the first frame drawn, each step the screen shows, the player let in, the game's files read, the steps held and run again, and the world shown; and every frame over 50 ms, with what it spent its time on (`join`, `terrain body`, `client`, `picture and terrain mesh`, `images`, `images to the renderer`, `graphics`, `draw`); and at the end of the run what the frames of play cost, part by part ([how](rendering.md#the-player)). So anyone can see where a load spends its time without changing code.
 
 ## Faults
 

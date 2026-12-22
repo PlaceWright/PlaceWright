@@ -16,5 +16,9 @@ js-sys.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 
+# The tests that need a device wait for it.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+pollster.workspace = true
+
 [lints]
 workspace = true

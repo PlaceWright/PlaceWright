@@ -3867,6 +3867,7 @@ name = "placewright-render"
 version = "0.0.0"
 dependencies = [
  "js-sys",
+ "pollster",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wgpu 31.0.1",

@@ -607,22 +607,28 @@ impl App {
             Phase::Opening => "opening",
             Phase::Joining(_) => "joining",
             Phase::Entering(_) => "entering",
-            Phase::Playing(game) if game.shown => "playing",
+            Phase::Playing(game) if game.shown => timings::PLAYING,
             Phase::Playing(_) => "loading",
             Phase::Failed { .. } => "fault",
         };
         // Before there is a game the renderer readies nothing but takes in the
         // pipelines its threads have made, and draws only what is ready: the
         // loading screen at once.
+        // loading screen at once. A pipeline that cannot be made is a fault.
+        let mut fault = None;
         if matches!(
             phase,
             Phase::Opening | Phase::Joining(_) | Phase::Entering(_)
         ) {
             if let Some(view) = self.view.as_mut() {
-                view.renderer.prepare(&empty_frame(), &mut || false);
+                fault = view.renderer.prepare(&empty_frame(), &mut || false).err();
             }
         }
         self.phase = match phase {
+            _ if fault.is_some() => {
+                let words = fault.map(|fault| fault.to_string()).unwrap_or_default();
+                self.failed(words, None)
+            }
             Phase::Opening => {
                 self.draw_loading(Step::Joining, None, &empty_frame());
                 self.timings.mark("drew the first frame");
@@ -917,7 +923,15 @@ impl App {
         let Some(view) = self.view.as_mut() else {
             return Phase::Playing(game);
         };
-        self.timings.part("draw", || view.renderer.render(&frame));
+        // When the timeline is told, the draw waits for the device to finish it, so
+        // what it costs is the device's work too and not only handing it over.
+        let measured = self.timings.on();
+        self.timings.part("draw", || {
+            view.renderer.render(&frame);
+            if measured {
+                view.renderer.finish();
+            }
+        });
         if let Some(left) = self.frames_left.as_mut() {
             *left = left.saturating_sub(1);
             close |= *left == 0;
@@ -1137,10 +1151,12 @@ impl Game {
                 .deliver_within(view.renderer.as_mut(), &mut || images_turn && budget.more())
         });
         let graphics_turn = mine(self, Work::Graphics);
-        self.graphics_left = timings.part("graphics", || {
-            view.renderer
-                .prepare(&frame, &mut || graphics_turn && budget.more())
-        });
+        self.graphics_left = timings
+            .part("graphics", || {
+                view.renderer
+                    .prepare(&frame, &mut || graphics_turn && budget.more())
+            })
+            .map_err(|error| error.to_string())?;
         Ok(frame)
     }
 
@@ -1867,6 +1883,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     let ran = event_loop
         .run_app(&mut app)
         .map_err(|error| format!("the window failed: {error}"));
+    app.timings.tell_summary();
     // Closing the window closes the client's connection, and the run waits until the
     // coordinator is done with the seat.
     if let Phase::Playing(game)

@@ -219,6 +219,11 @@ const RULES: &[Rule] = &[
                 why: "gives back what a crate keeps with an instance, by its type, not a role",
             },
             Allow {
+                path: "crates/render/src/later.rs",
+                item: Some("fn done"),
+                why: "reads the message of a caught panic of a pipeline's work, not a role",
+            },
+            Allow {
                 path: "crates/server/src/host.rs",
                 item: Some("fn ended"),
                 why: "reads the message of a game server thread's panic, not a role",

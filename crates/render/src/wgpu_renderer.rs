@@ -263,6 +263,77 @@ pub struct WgpuRenderer {
     /// Whether the host readies what frames need, having called
     /// [`Renderer::prepare`].
     host_prepares: bool,
+    /// The first error the device reported.
+    faults: Faults,
+}
+
+/// The first error a device reported, kept for the host to be told.
+pub(crate) type Faults = std::sync::Arc<std::sync::Mutex<Option<String>>>;
+
+/// A shader made from WGSL `source`. One that does not compile is told in `faults`
+/// with the words of why, where the device gives them at once, as natively; the
+/// device's own error says only that it did not.
+pub(crate) fn shader(
+    device: &wgpu::Device,
+    label: &str,
+    source: &str,
+    faults: &Faults,
+) -> wgpu::ShaderModule {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let info = std::future::Future::poll(
+        std::pin::pin!(module.get_compilation_info()),
+        &mut std::task::Context::from_waker(std::task::Waker::noop()),
+    );
+    if let std::task::Poll::Ready(info) = info {
+        let errors: Vec<String> = info
+            .messages
+            .iter()
+            .filter(|said| said.message_type == wgpu::CompilationMessageType::Error)
+            .map(|said| match said.location {
+                Some(at) => format!(
+                    "line {} column {}: {}",
+                    at.line_number, at.line_position, said.message
+                ),
+                None => said.message.clone(),
+            })
+            .collect();
+        if !errors.is_empty() {
+            if let Ok(mut kept) = faults.lock() {
+                *kept = Some(format!(
+                    "the {label} shader does not compile: {}",
+                    errors.join("; ")
+                ));
+            }
+        }
+    }
+    module
+}
+
+/// The first error `faults` kept, else why the first of the `named` pipelines whose
+/// work failed did.
+fn fault_of(faults: &Faults, named: &[(&str, Option<&str>)]) -> Option<String> {
+    if let Some(error) = faults.lock().ok().and_then(|kept| kept.clone()) {
+        return Some(error);
+    }
+    named.iter().find_map(|(name, failed)| {
+        failed.map(|why| format!("the {name} pipeline could not be made: {why}"))
+    })
+}
+
+/// Has `device` keep its first error rather than panic on whichever thread caused it:
+/// natively a pipeline's thread, which nothing would then hear from again.
+fn catch_errors(device: &wgpu::Device) -> Faults {
+    let faults = Faults::default();
+    let kept = std::sync::Arc::clone(&faults);
+    device.on_uncaptured_error(std::sync::Arc::new(move |error: wgpu::Error| {
+        if let Ok(mut kept) = kept.lock() {
+            kept.get_or_insert_with(|| error.to_string());
+        }
+    }));
+    faults
 }
 
 /// Whether a shown picture waits for the display.
@@ -425,11 +496,9 @@ fn over_pipeline(
     source: &'static str,
     groups: &[wgpu::BindGroupLayout],
     format: wgpu::TextureFormat,
+    faults: &Faults,
 ) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(label),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
+    let shader = shader(device, label, source, faults);
     let groups: Vec<_> = groups.iter().map(Some).collect();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -483,11 +552,9 @@ fn sky_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    faults: &Faults,
 ) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("sky"),
-        source: wgpu::ShaderSource::Wgsl(sky_source().into()),
-    });
+    let shader = shader(device, "sky", &sky_source(), faults);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sky"),
         layout: Some(layout),
@@ -526,11 +593,12 @@ fn sky_pipeline(
 }
 
 /// The pipeline that draws the depth of blocks into a shadow map.
-fn shadow_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("shadow"),
-        source: wgpu::ShaderSource::Wgsl(SHADOW_SOURCE.into()),
-    });
+fn shadow_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    faults: &Faults,
+) -> wgpu::RenderPipeline {
+    let shader = shader(device, "shadow", SHADOW_SOURCE, faults);
     let buffers = block_buffers();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("shadow"),
@@ -628,6 +696,9 @@ impl WgpuRenderer {
             config,
             description,
         } = attached;
+        // From here an error of the device is kept to be told, not a panic of
+        // whichever thread made it.
+        let faults = catch_errors(&device);
         let targets = targets(&device, &config);
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -825,10 +896,12 @@ impl WgpuRenderer {
             let code = block_source(patterned);
             let maker = BlockMaker {
                 layout: layout.clone(),
-                shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some(if patterned { "block" } else { "plain block" }),
-                    source: wgpu::ShaderSource::Wgsl(code.as_str().into()),
-                }),
+                shader: shader(
+                    &device,
+                    if patterned { "block" } else { "plain block" },
+                    &code,
+                    &faults,
+                ),
                 format: config.format,
                 patterned,
             };
@@ -881,27 +954,40 @@ impl WgpuRenderer {
 
         let format = config.format;
         let pointer = {
+            let faults = std::sync::Arc::clone(&faults);
             let (device, groups) = (
                 device.clone(),
                 [pointer_layout.clone(), image_layout.clone()],
             );
             Later::new(Box::new(move || {
-                over_pipeline(&device, "pointer", POINTER_SOURCE, &groups, format)
+                over_pipeline(&device, "pointer", POINTER_SOURCE, &groups, format, &faults)
             }))
         };
         let vignette = {
+            let faults = std::sync::Arc::clone(&faults);
             let (device, groups) = (device.clone(), [pointer_layout.clone()]);
             Later::new(Box::new(move || {
-                over_pipeline(&device, "vignette", VIGNETTE_SOURCE, &groups, format)
+                over_pipeline(
+                    &device,
+                    "vignette",
+                    VIGNETTE_SOURCE,
+                    &groups,
+                    format,
+                    &faults,
+                )
             }))
         };
         let sky = {
+            let faults = std::sync::Arc::clone(&faults);
             let (device, layout) = (device.clone(), layout.clone());
-            Later::new(Box::new(move || sky_pipeline(&device, &layout, format)))
+            Later::new(Box::new(move || {
+                sky_pipeline(&device, &layout, format, &faults)
+            }))
         };
         let shadow = {
+            let faults = std::sync::Arc::clone(&faults);
             let (device, layout) = (device.clone(), shadow_layout.clone());
-            Later::new(Box::new(move || shadow_pipeline(&device, &layout)))
+            Later::new(Box::new(move || shadow_pipeline(&device, &layout, &faults)))
         };
 
         let mesh = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -912,7 +998,7 @@ impl WgpuRenderer {
         let instance_room = 256;
         let instances = instance_buffer(&device, instance_room);
 
-        let overlay = OverlayPainter::new(&device, config.format);
+        let overlay = OverlayPainter::new(&device, config.format, &faults);
         let terrain = TerrainPainter::new(
             &device,
             terrain_painter::Setup {
@@ -927,6 +1013,7 @@ impl WgpuRenderer {
                 sampler: &sampler,
                 source: terrain_source(),
                 shadow_source: TERRAIN_SHADOW_SOURCE,
+                faults: &faults,
             },
         );
 
@@ -965,7 +1052,24 @@ impl WgpuRenderer {
             instance_room,
             runner: None,
             host_prepares: false,
+            faults,
         }
+    }
+
+    /// Why the picture cannot be drawn as it should, if it cannot: the first error
+    /// the device reported, such as a shader that does not compile, or the reason a
+    /// pipeline's work stopped.
+    fn fault(&self) -> Option<String> {
+        let named = [
+            ("sky", self.sky.failed()),
+            ("vignette", self.vignette.failed()),
+            ("pointer", self.pointer.failed()),
+            ("shadow", self.shadow.failed()),
+            ("plain block", self.plain.made.failed()),
+            ("block", self.patterned.made.failed()),
+            ("terrain", self.terrain.failed()),
+        ];
+        fault_of(&self.faults, &named)
     }
 
     /// Whether the last frame drew every block as it looks. In a browser the block
@@ -1679,7 +1783,11 @@ impl Renderer for WgpuRenderer {
         Presented::Yes
     }
 
-    fn prepare(&mut self, frame: &Frame, more: &mut dyn FnMut() -> bool) -> usize {
+    fn prepare(
+        &mut self,
+        frame: &Frame,
+        more: &mut dyn FnMut() -> bool,
+    ) -> Result<usize, RenderError> {
         self.host_prepares = true;
         self.start_pipelines();
         let terrain = frame.terrain.as_ref();
@@ -1687,6 +1795,9 @@ impl Renderer for WgpuRenderer {
             self.make_pipelines(terrain.is_some(), more);
         }
         let pipelines = self.pipelines_waiting(terrain.is_some());
+        if let Some(fault) = self.fault() {
+            return Err(RenderError::Graphics(fault));
+        }
         let chunks = self
             .terrain
             .upload(&self.device, &self.queue, terrain, more);
@@ -1694,7 +1805,12 @@ impl Renderer for WgpuRenderer {
         let grass = self
             .terrain
             .follow_grass(&self.device, terrain, eye, Some(more));
-        pipelines + chunks + grass
+        Ok(pipelines + chunks + grass)
+    }
+
+    fn finish(&mut self) {
+        // A browser cannot wait; there this returns at once.
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }
 
     fn capture(&mut self, frame: &Frame) -> Result<Image, RenderError> {
@@ -1727,6 +1843,9 @@ impl Renderer for WgpuRenderer {
         });
         // A picture taken is of everything the frame wants, waited for if need be.
         self.ready_all(frame);
+        if let Some(fault) = self.fault() {
+            return Err(RenderError::Graphics(fault));
+        }
         self.draw(frame, &texture.create_view(&Default::default()));
 
         // Rows in the buffer are padded to the alignment a copy needs.
@@ -1957,6 +2076,50 @@ fn hold(
 mod tests {
     use super::*;
     use wgpu::naga;
+
+    /// A pipeline whose shader does not compile, made on a thread as the player makes
+    /// them, is told as a fault naming it, and nothing waits on it for ever.
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types)]
+    fn a_pipeline_that_cannot_be_made_is_a_fault_not_a_wait() {
+        let Ok(graphics) = pollster::block_on(Graphics::request(&Instance::new(), Gpu::Low)) else {
+            println!("SKIPPED: no graphics adapter");
+            return;
+        };
+        let device = graphics.device.clone();
+        let faults = catch_errors(&device);
+        let told = std::sync::Arc::clone(&faults);
+        let mut later: Later<wgpu::RenderPipeline> = Later::new(Box::new(move || {
+            over_pipeline(
+                &device,
+                "broken",
+                "@vertex fn vertex() -> this is not a shader",
+                &[],
+                wgpu::TextureFormat::Rgba8Unorm,
+                &told,
+            )
+        }));
+        let runner: Runner = Box::new(|job| {
+            std::thread::spawn(job);
+        });
+        later.start(&runner);
+        let started = std::time::Instant::now();
+        let fault = loop {
+            later.poll();
+            if let Some(fault) = fault_of(&faults, &[("broken", later.failed())]) {
+                break fault;
+            }
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(20),
+                "the pipeline's thread was waited on for ever"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert!(
+            fault.contains("the broken shader does not compile: line 1"),
+            "{fault}"
+        );
+    }
 
     /// Reads a shader and checks it as the device would, without a device.
     fn check(name: &str, source: &str) -> naga::Module {

@@ -185,6 +185,7 @@ pub(crate) struct Setup<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub source: String,
     pub shadow_source: &'static str,
+    pub faults: &'a crate::wgpu_renderer::Faults,
 }
 
 pub(crate) struct TerrainPainter {
@@ -440,6 +441,7 @@ impl TerrainPainter {
         let pipelines = {
             let device = device.clone();
             let maker = PipelineMaker {
+                faults: std::sync::Arc::clone(setup.faults),
                 format: setup.format,
                 depth: setup.depth,
                 samples: setup.samples,
@@ -501,6 +503,11 @@ impl TerrainPainter {
     /// ready.
     pub fn poll(&mut self) -> bool {
         self.pipelines.poll()
+    }
+
+    /// Why the pipelines could not be made, if they could not.
+    pub fn failed(&self) -> Option<&str> {
+        self.pipelines.failed()
     }
 
     /// Makes the pipelines here, or waits for the runner to.
@@ -922,6 +929,8 @@ impl TerrainPainter {
 
 /// What the terrain's pipelines are made from.
 struct PipelineMaker {
+    /// Where a shader that does not compile is told.
+    faults: crate::wgpu_renderer::Faults,
     format: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     samples: u32,
@@ -937,10 +946,7 @@ struct PipelineMaker {
 impl PipelineMaker {
     fn make(&self, device: &wgpu::Device) -> Pipelines {
         let module = |label: &str, source: &str| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            })
+            crate::wgpu_renderer::shader(device, label, source, &self.faults)
         };
         let shader = module("terrain", &self.source);
         let shadow_shader = module("terrain shadow", self.shadow_source);
