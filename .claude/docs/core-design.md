@@ -25,6 +25,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |
 | [sound.md](design/sound.md) | Working on `Sound` in scripts, the sound commands, the native or browser audio output, or the death sound |
 | [text.md](design/text.md) | Working on text: fonts and which family is drawn with which, rich text, wrapping, `TextScaled`, truncation, carets or glyph images |
+| [gui.md](design/gui.md) | Working on the interface: `StarterGui`, layout, GUIs in the world, drawing order, pointer input, typing or the painter |
 | [transport.md](design/transport.md) | Working on the transport interface, the message frame, the loopback or the transport conformance checks |
 | [quic-and-webtransport.md](design/quic-and-webtransport.md) | Working on QUIC, WebTransport, certificates and server addresses, or the browser's transport and its checks |
 | [roles.md](design/roles.md) | Working on the role traits, ids, the coordinator, its link, the launcher or how the player wires the roles |
@@ -47,10 +48,10 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
-| `placewright-script` | core, rig, players, roles, sound, `mlua` with the `luau` feature, `serde_json` | Yes |
+| `placewright-script` | core, rig, gui, text, players, roles, sound, terrain, `mlua` with the `luau` feature, `serde_json` | Yes |
 | `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
 | `placewright-render` | `wgpu` | Yes |
-| `placewright-scene` | core, render, pack | Yes |
+| `placewright-scene` | core, gui, text, render, pack, terrain | Yes |
 | `placewright-physics` | core, `rapier3d` | Yes |
 | `placewright-terrain` | Nothing | Yes |
 | `placewright-character` | core, physics | Yes |
@@ -59,6 +60,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-players` | core, rig | Yes |
 | `placewright-sound` | Nothing | Yes |
 | `placewright-text` | `skrifa`, `harfrust`, `ab_glyph_rasterizer`, `unicode-bidi`, `unicode-segmentation` | Yes |
+| `placewright-gui` | core, text, `unicode-segmentation` | Yes |
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
 | `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |

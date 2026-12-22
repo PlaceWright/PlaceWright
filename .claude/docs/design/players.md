@@ -18,14 +18,14 @@ The script runtime holds one `Server` and steps it. A game server calls `Runtime
 
 `Runtime::remove_player` fires `PlayerRemoving` and destroys the character and the `Player`; a game server calls it when a client's connection closes.
 
-The server copies nothing into the containers. The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](client-scripts.md#the-starter-containers), which listen to the player; `fill_player` and `fill_character` in the server are where `StarterGui` and `StarterPack` will be.
+The server copies nothing into the containers. The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](client-scripts.md#the-starter-containers), which listen to the player; `fill_player` and `fill_character` in the server are where `StarterPack` will be. `StarterGui` is [copied by the client](gui.md#startergui).
 
 ## Loading a character
 
 `Server::load_character`, which is `Player:LoadCharacter()`, the first spawn and every respawn:
 
 1. `CharacterRemoving(old)` fires and the old character is destroyed, if there is one.
-2. The `Backpack` and the `PlayerGui` are emptied.
+2. The `Backpack` and the `PlayerGui` are emptied, except of a GUI whose `ResetOnSpawn` is off. That is the server's tree; the client [renews its own interface](gui.md#startergui).
 3. A spawn point is chosen.
 4. The character is built: a copy of the `Model` named `StarterCharacter` under `StarterPlayer` if there is one, else the default rig. The rig's `Humanoid` is a copy of the `Humanoid` named `StarterHumanoid` under `StarterPlayer` if there is one, keeping the rig's `HipHeight`, `RigType` and `Animator`; otherwise it takes `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower` and `MaxSlopeAngle` from `StarterPlayer`'s `Character` properties.
 5. The model is named after the player, its `Humanoid.DisplayName` is the player's, and its `Health` is its `MaxHealth`.

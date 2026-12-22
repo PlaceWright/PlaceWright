@@ -12,8 +12,10 @@ The host tells the runtime what the keyboard, the mouse and the window did, and 
 |---|---|
 | `Key` | A key, named after its `KeyCode` item (`Key::W`, `Key::LeftShift`). `Key::name()` gives that name; the number comes from the class data. `Key::from_code` takes the UI Events `code` name a page and the native window both use (`KeyW`, `ShiftLeft`) |
 | `MouseButton` | `Left`, `Right`, `Middle`: `UserInputType.MouseButton1`, `2` and `3`. `from_index` takes a page's `MouseEvent.button` |
-| `InputEvent` | `KeyDown(Key)`, `KeyUp(Key)`, `MouseButtonDown(MouseButton)`, `MouseButtonUp(MouseButton)`, `MouseMove { position, delta }`, `MouseWheel(f32)`, `FocusLost`, `FocusGained` |
+| `InputEvent` | `KeyDown(Key)`, `KeyUp(Key)`, `MouseButtonDown(MouseButton)`, `MouseButtonUp(MouseButton)`, `MouseMove { position, delta }`, `MouseWheel(f32)`, `Text(char)`, `FocusLost`, `FocusGained` |
 | `MouseBehavior` | `Default`, `LockCenter`, `LockCurrentPosition` |
+
+`Text` is a letter as the keyboard layout makes it, for [text boxes](gui.md#typing) alone; it comes after the `KeyDown` of its key and fires nothing on `UserInputService`.
 
 Positions are pixels from the top left of the viewport, Y downwards. The wheel is positive away from the user, one per notch.
 
@@ -24,7 +26,7 @@ On the script crate's `Runtime`:
 | `push_input(InputEvent)` | Queues an event. It may be called at any time |
 | `render_step(dt)` | Runs the part of a frame that comes before it is drawn; see below |
 | `set_viewport_size([f32; 2])` | Sets the current camera's `ViewportSize`. If `Workspace.CurrentCamera` is nil, the workspace's first `Camera` becomes current, or one is made |
-| `mouse_behavior()` | `UserInputService.MouseBehavior`, for the host to lock or free the pointer |
+| `mouse_behavior()` | `UserInputService.MouseBehavior`, or `Default` while a `Modal` button shows, for the host to lock or free the pointer |
 | `mouse_icon_enabled()` | `UserInputService.MouseIconEnabled`, for the host to show or hide the pointer |
 | `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, its `CFrame` and its `FieldOfView`. None if there is no current camera |
 
@@ -34,7 +36,7 @@ While the mouse is locked the host reports the movement the user tried to make a
 
 `render_step(dt)` takes the seconds since the previous frame. It does not advance time and resumes no waiting task; `step` does that. In order:
 
-1. Each queued event is delivered in the order pushed: what is held and where the mouse is are updated, the event's `InputObject` is updated, the signal of `UserInputService` fires, and a resumption point follows. So a listener sees the state as of its own event, even when a key goes down and comes up in one frame.
+1. Each queued event is delivered in the order pushed: what is held and where the mouse is are updated, the event's `InputObject` is updated, [the interface](gui.md#input) takes it or lets it through, the signal of `UserInputService` fires, and a resumption point follows. So a listener sees the state as of its own event, even when a key goes down and comes up in one frame.
 2. The functions bound with `BindToRenderStep` are called with `dt`, lowest priority number first and, among equals, in the order bound. Each runs in its own thread; an error in one is reported and the rest still run.
 3. `PreRender(dt)`, then `RenderStepped(dt)`, fire on `RunService`.
 4. A resumption point.
@@ -50,10 +52,11 @@ The host calls it once a frame, then runs the scheduler steps that are due, then
 | `MouseMove` | `InputChanged` | `MouseMovement` | `Change` | The pointer, Z 0 | The movement, Z 0 |
 | `MouseWheel` | `InputChanged` | `MouseWheel` | `Change` | The pointer, Z the turn | 0, 0, 0 |
 
-- Each signal passes the `InputObject` and `gameProcessedEvent`, which is always false: nothing of the engine takes input yet.
+- Each signal passes the `InputObject` and `gameProcessedEvent`, which is true when [the interface](gui.md#input) took the event.
+- `Position` counts from below the 58 pixels of the top bar, as `GuiObject.AbsolutePosition` does; `GetMouseLocation` counts from the window's corner. **Proposed.**
 - An `InputObject` is an instance with no parent. `KeyCode` is the key for the keyboard and `Unknown` otherwise. There is one object for each key, each mouse button, the mouse's movement and the wheel; it is updated for each event, so its change signals fire.
-- A `KeyDown` for a key already held is ignored, which drops the repeats a held key sends. A `KeyUp` or `MouseButtonUp` for something not held is ignored.
-- `KeyDown(Space)` also fires `JumpRequest`, once.
+- A `KeyDown` for a key already held is ignored, which drops the repeats a held key sends, except by a text box with the focus. A `KeyUp` or `MouseButtonUp` for something not held is ignored.
+- `KeyDown(Space)` also fires `JumpRequest`, once, unless the interface took it.
 - `FocusLost` releases every key and then every button held, each with its `InputEnded`, in the order they went down, and then fires `WindowFocusReleased`. `FocusGained` fires `WindowFocused`.
 
 ## The script API

@@ -280,7 +280,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-script` | The Luau binding over the core | Yes |
 | `placewright-place` | Place files into the core tree. Takes bytes, not paths | No |
 | `placewright-render` | The renderer interface and the `wgpu` renderer behind it. Draws to a surface the host hands it | Yes |
-| `placewright-scene` | Reads the parts and the camera out of the tree as the plain data the renderer draws; makes the placeholder images | Yes |
+| `placewright-scene` | Reads the parts and the camera out of the tree, and paints the interface, as the plain data the renderer draws; makes the placeholder images | Yes |
 | `placewright-physics` | The physics interface, the Rapier world behind it, and the sync between a world and the parts in the tree | Yes |
 | `placewright-terrain` | Voxel terrain: the grid, reading the grid a place file stores, and the mesh of its surface; see [terrain](design/terrain.md) | Yes |
 | `placewright-character` | The smallest character a `Humanoid` can move, and the controller that walks, jumps and lands every character in the tree | Yes |
@@ -294,6 +294,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-roles` | The coordinator, launcher, data store and identity interfaces, and an in-process implementation of each | Yes |
 | `placewright-sound` | Sounds as plain samples: reading WAV files, the commands a runtime gives to play one, the output a host hears them through, and a mixer for a device's buffer; see [sound](design/sound.md) | Yes |
 | `placewright-text` | [Text](design/text.md): the fonts a game is given, rich text, shaping and laying out lines, carets, and glyphs as coverage | Yes |
+| `placewright-gui` | [The interface](design/gui.md): GUI objects laid out, what is under the pointer and what it does, and typing in text boxes | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and its renewal, and WebTransport for browsers on the same endpoint through `wtransport` | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |

@@ -1,0 +1,105 @@
+# The interface
+
+Part of the [headless core design](../core-design.md): GUI objects from the tree to the picture. What each class and property does is in the [feature list](../features/gui.md); the place that shows all of it is [the GUI place](../gui-place.md). Text is laid out by [the text crate](text.md), and quads are drawn by [the renderer](rendering.md#gui).
+
+**Proposed:** all of this. The public documentation says what properties are for, and seldom exact numbers or order; what to check in Studio is in [to-verify](to-verify.md), from 153 on.
+
+## Who does what
+
+| Piece | Does |
+|---|---|
+| `crates/starter/src/interface.rs` | Copies `StarterGui` into `PlayerGui` |
+| `crates/gui`, `Gui` | Keeps what the tree says of its interfaces, lays it out, finds what is under the pointer, and types in text boxes. It draws nothing and knows no Luau |
+| `crates/script/src/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
+| `crates/scene/src/gui.rs`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
+| `crates/client/src/fonts.rs`, `FontFeed` | Fetches the fonts text asks for from the pack |
+
+All of it is client-safe, and the native player and the browser client run the same code. A runtime with no local player has no interface: `start_client_scripts` attaches it.
+
+## StarterGui
+
+- The client copies each child of `StarterGui` into its player's `PlayerGui`, once it has a character and again with every new one. The server never hears of the copies. **Proposed**, for the reason that what an interface shows is its player's own business.
+- With a new character the last copies are destroyed first, except a `ScreenGui`, `SurfaceGui` or `BillboardGui` whose `ResetOnSpawn` is off, which stays as it is and is not copied again.
+- What a script put into `PlayerGui` itself stays. What the server put there goes as [players](players.md#loading-a-character) says.
+
+## Keeping up with the tree
+
+`Gui::refresh` takes the tree's [journal](instance-tree.md#the-instance-tree) and reads again only the instances that changed. It then lays out again only the objects whose place, size or words can have changed, and marks the layers they are in. It runs before each frame is drawn, before each input event, and when a script reads a worked-out property such as `AbsoluteSize` or `TextBounds`, so a script that sets a size and reads the result on the next line gets the new one.
+
+A game server's replicator takes its tree's journal; the interface takes the client's, which nothing else does.
+
+## Layers
+
+A layer is a `ScreenGui` in the local player's `PlayerGui`, or a `SurfaceGui` or `BillboardGui` there or in `Workspace`. A layer that is not `Enabled` is not laid out.
+
+- **Order.** World layers come before screen ones, the farthest first and those `AlwaysOnTop` last. Screen layers go by `DisplayOrder` and then by their order in the tree.
+- **The top bar.** Pixels count from 58 below the window's top. `ScreenInsets` `CoreUISafeInsets` gives the room below that bar, `DeviceSafeInsets` and `None` the whole window with its top at -58, and `TopbarSafeInsets` the bar itself. `GuiService:GetGuiInset` gives 0, 58 and 0, 0.
+- A GUI's pixel is a pixel of the window, whatever the display's scale.
+- **`SurfaceGui`.** On the face of its `Adornee`, or else its parent, 0.01 studs or so off it, and seen from the front only. `SizingMode` `FixedSize` stretches `CanvasSize` over the face; `PixelsPerStud` takes the size from the face.
+- **`BillboardGui`.** Its size's scale is in studs and its offset in pixels. It is worked out in the window's pixels, on whole ones, so its words stay sharp at every distance. `AlwaysOnTop` makes it a layer over the picture, under every `ScreenGui`.
+- A `MaxDistance` of 0 is no limit.
+- **Light.** `LightInfluence` mixes full light with the day's: the outdoor ambient plus the sun by its height, up to 1. `Brightness` multiplies the result. Shadows do not fall on a GUI.
+
+## Layout
+
+Each object is worked out from its parent's box:
+
+1. `Size` and `Position` of the room the parent gives, its box less its `UIPadding`, or the canvas of a `ScrollingFrame`.
+2. `SizeConstraint`, then `AutomaticSize`, which grows to the words and what is inside, then `UISizeConstraint`, then `UIAspectRatioConstraint`.
+3. `AnchorPoint`, and `UIScale`, which scales the object's size, its offsets inside, its words, corners and strokes. One in a `ScreenGui` scales what is in it and not the `ScreenGui`.
+4. A layout among the children places them in place of their `Position`. It skips an object that is not `Visible`.
+5. `Rotation` adds to the parent's and turns about the object's middle.
+
+- A folder between two objects is passed through: what is in it is laid out against the nearest GUI object above, but no layout places it.
+- Boxes are kept in fractions and drawn on whole pixels, unless they are turned.
+- **Clipping** is by upright boxes. A turned object clips nothing, as Roblox documents of `ClipsDescendants`.
+- Text is fitted by [the text crate](text.md); `TextScaled` picks the largest whole size that fits, up to 100 or the `UITextSizeConstraint`.
+- Where two components do the same job, the first counts. Every `UIStroke` is drawn.
+
+## Drawing order
+
+`Gui::steps` gives a layer's objects in the order to draw. Under `Sibling` an object is above its parent and, among siblings, goes by `ZIndex` and then by tree order. Under `Global` `ZIndex` counts over the whole layer. A `CanvasGroup` is drawn as one picture.
+
+Within an object: outline that a solid fill hides, background, border, image, words, then the outlines over them; the bars of a `ScrollingFrame` go over what is in it.
+
+- A `UICorner` does away with `BorderSizePixel`'s border, and a border fades with `BackgroundTransparency`.
+- `TextStrokeTransparency` draws an outline 1 pixel wide. A half-clear outline is drawn as one picture, so where letters meet it does not show twice.
+- A button with `AutoButtonColor` keeps 0.8 of its colour under the pointer and 0.65 pressed.
+- A scroll bar is a rounded thumb with no track.
+
+## Painting
+
+`GuiPainter::paint` gives the renderer one `GuiLayer` for each layer that shows. The shapes of a layer are kept until something in it looks different, so an interface at rest costs about 0.01 ms a frame. A layer that changed is painted whole: about 0.15 ms for the GUI place's gallery, and 2.7 ms for a layer of 3,000 labels. Letters lie in an atlas that starts 1024 pixels square and grows to 4096; when that is full it is started again with the letters that show.
+
+Images come through the same `ImageFeed` as a part's. A layer that shows an image not here yet is painted again when it comes.
+
+## Input
+
+Each event goes to the interface first. The objects under the pointer are found from the uppermost down, through what is not `Active`; the first `Active` one **sinks** the event. A sunk event still reaches `UserInputService`, with `gameProcessedEvent` true.
+
+- A `ScrollingFrame`, a button and a `TextBox` are `Active` unless set otherwise; a frame, a label and an image are not.
+- `MouseEnter`, `MouseLeave`, `MouseMoved` and `InputChanged` reach every object under the pointer, covered or not. The pointer coming and going also fires `InputBegan` and `InputEnded` with `MouseMovement`.
+- A press fires `InputBegan` down to the object that sinks it. The first button takes the click: `MouseButton1Down`, `MouseButton1Up`, and `MouseButton1Click` and `Activated` if it came up on the button it went down on. A button with `Active` off fires `MouseButton1Click` and not `Activated`, and does not sink.
+- `InputEnded` for a button goes to what is under the pointer when it comes up.
+- A button with `Interactable` off takes no press.
+- The wheel scrolls the uppermost `ScrollingFrame` that has room, by 100 pixels a notch, down before across, or else turns a `UIPageLayout`. The thumb can be dragged.
+- A press on a layer in the world goes along the camera's ray. What physics holds hides it when it is nearer, unless `AlwaysOnTop`. Only a layer whose `Active` is on takes input.
+- After each frame the pointer is looked at again, so a dialog that opened under a pointer at rest is noticed.
+- While the camera holds the mouse, the interface has no pointer. A `Modal` button that shows frees it.
+
+Positions a script is given, `InputObject.Position` and the numbers of the mouse signals, count from below the top bar, as `AbsolutePosition` does. `UserInputService:GetMouseLocation` counts from the window's corner.
+
+## Typing
+
+A `TextBox` takes the focus when pressed or by `CaptureFocus`, and loses it by a press elsewhere, Enter in a single-line box, Escape or `ReleaseFocus`. While it has it every key is sunk, and the default controls and camera ignore the keyboard.
+
+- Letters come as `InputEvent::Text`, one character at a time, as the system's keyboard layout makes them; keys such as the arrows come as `KeyDown`, repeated when held.
+- The arrows, Home and End move the caret; Shift selects; Control moves by words, and with A, C, X and V selects all, copies, cuts and pastes. The clipboard is the interface's own, not the system's.
+- `CursorPosition` and `SelectionStart` are byte positions from 1, and -1 with no focus or no selection.
+- A single-line box scrolls sideways to keep the caret in view.
+
+## Tests
+
+- `crates/gui/tests` holds layout, hits and sinking, with no window and no Luau.
+- `crates/scene/tests/gui.rs` holds what is painted, and that what is unchanged is not painted again.
+- `crates/player/src/tests/gui.rs` opens the GUI place as the player does and works every page: clicks, dragging, typing, scrolling, a dialog, tweens, respawning, and a button on a part.

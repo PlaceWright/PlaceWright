@@ -27,6 +27,8 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 **Proposed:** the server fills each player's `PlayerScripts` and tells it to that player alone, so that one rule covers every starter container. Roblox's reference pages label `PlayerScripts` "Not Replicated", which suggests that there the client fills it.
 
+`StarterGui` is copied by the client itself, with each new character: see [the interface](gui.md#startergui).
+
 ## The default scripts
 
 Four `LocalScript`s, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:

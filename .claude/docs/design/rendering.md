@@ -92,7 +92,7 @@ A `Level` is only a name for a `Detail`, plain numbers. The host gives them to `
 
 ## GUI
 
-`gui` draws a frame's interfaces from `GuiLayer`s: plain rectangles, already laid out, with no knowledge of instances, fonts or buttons. **Proposed:** all of this section; the public documentation says what an interface's properties do, not how they are drawn.
+`gui` draws a frame's interfaces from `GuiLayer`s: plain rectangles, already laid out, with no knowledge of instances, fonts or buttons; [the interface](gui.md#painting) makes them. **Proposed:** all of this section; the public documentation says what an interface's properties do, not how they are drawn.
 
 - A layer is a `GuiPlace` and an `Rc<GuiShapes>`. `Screen` is over the finished picture, moved by an offset in pixels. `World` is a plane: the pixel (x, y) is at `origin + x * right + y * down`, seen from both sides, its colours times `light` in linear light, hidden by what is before it unless `on_top`. The same `Rc` as the last frame's says the shapes have not changed, and nothing of them is sent again; a layer that only moves costs its place.
 - A `GuiQuad` is a centre, half a size and a turn in degrees clockwise; a clip, which does not turn; a colour in sRGB with straight alpha; a paint; four corner radii; an optional band, which draws only what lies between two distances outside the edge, as an outline with a round, bevelled or mitred join; and an optional gradient. Paint is solid, a glyph of the atlas, a part of an image, repeated or not, smooth or pixelated, or a group.
@@ -229,8 +229,9 @@ A file for `--input` is one event a line: the simulated second it is due at, the
 1.6 move 200 -40
 1.7 button up Right
 2.0 wheel 3
+2.2 text hello there
 2.5 screenshot target/walk.png
 3.0 close
 ```
 
-A key is named as its `KeyCode` item; a button is `Left`, `Right` or `Middle`. `move` is pixels to the right and down, `wheel` is notches away from the user. `screenshot` writes the frame drawn then to a PNG file and `close` ends the run. `#` starts a comment.
+A key is named as its `KeyCode` item; a button is `Left`, `Right` or `Middle`. `move` is pixels to the right and down, `wheel` is notches away from the user, `text` types the rest of its line. `screenshot` writes the frame drawn then to a PNG file and `close` ends the run. `#` starts a comment.

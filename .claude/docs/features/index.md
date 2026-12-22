@@ -27,8 +27,8 @@ Every game needs these.
 | Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio. No welds, constraints, collision groups or touch events | [physics](physics.md) |
 | Characters | Partial | A `Humanoid` walks, jumps, falls and dies, on our default rig or a `StarterCharacter`. It swims in terrain water. No climbing, sitting, `MoveTo`, avatars or accessories | [character](../design/character.md) |
 | Animation | Partial | `Animator:LoadAnimation`, tracks with weight, speed, priority and fades, keyframe animations. No markers or keyframe signals, no curve animations, no animation by asset id | [rig-and-animation](../design/rig-and-animation.md) |
-| Players | Partial | Joining, spawn locations, `CharacterAdded` and its kin, health, death, respawning, the starter scripts. No `Kick`, teams, `StarterGui`, `StarterPack` or loading of an appearance | [players](../design/players.md) |
-| Input | Partial | Keyboard and mouse through `UserInputService`, and the default keyboard controls. No touch, gamepad, `ContextActionService`, input actions or `Mouse` object | [input-and-camera](../design/input-and-camera.md) |
+| Players | Partial | Joining, spawn locations, `CharacterAdded` and its kin, health, death, respawning, the starter scripts and `StarterGui`. No `Kick`, teams, `StarterPack` or loading of an appearance | [players](../design/players.md) |
+| Input | Partial | Keyboard, mouse and typed text through `UserInputService`, with what the interface takes marked, and the default keyboard controls. No touch, gamepad, `ContextActionService`, input actions or `Mouse` object | [input-and-camera](../design/input-and-camera.md) |
 | Camera | Partial | The camera's properties and the default follow camera. No screen and world point methods, and only the `Custom` camera type | [input-and-camera](../design/input-and-camera.md) |
 | Replication | Partial | The server's tree reaches every client; a client owns its character; other characters are smoothed. No ownership of loose parts, and nothing a client makes reaches the server | [client-and-server](../design/client-and-server.md), [characters-over-the-wire](../design/characters-over-the-wire.md) |
 | Remote events and functions | Not built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | |
@@ -40,7 +40,7 @@ Most games use several of these.
 
 | Feature | Status | What works, and what is missing | Detail |
 |---|---|---|---|
-| GUI | Not built | `ScreenGui`, `Frame`, text and image objects, buttons, layouts, `SurfaceGui` and `BillboardGui`, `PlayerGui`, `GuiService` | |
+| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse and keyboard. No touch or gamepad, `ViewportFrame`, or core interface such as the player list and chat | [gui](gui.md) |
 | Touch events and spatial queries | Partial | `Workspace:Raycast` with an include or exclude list. No `Touched`, `TouchEnded`, `GetPartsInPart`, `GetPartBoundsInBox`, `Blockcast`, `Spherecast` or `Shapecast` | [physics](physics.md#queries-and-events) |
 | Welds and constraints | Not built | Only `Motor6D` joins parts. `Weld`, `WeldConstraint`, hinges, springs, ropes, the mover constraints and the older body movers are ignored | [physics](physics.md#joints-and-constraints) |
 | Tweens | Built | `TweenService`, `TweenInfo`, `Tween`, every easing style and type but `Vector2int16`, and `GuiObject:TweenPosition` and its like. No `SmoothDamp` | [tweens](../design/tweens.md) |
@@ -70,7 +70,7 @@ Some games need one or two of these.
 | Instance streaming | Not built | The setting is read; the whole place goes to every client | |
 | Pathfinding | Not built | `PathfindingService`, `Humanoid:MoveTo` | |
 | Purchases | Not built | `MarketplaceService`: game passes, developer products, `ProcessReceipt`, through a payment provider | |
-| Text filtering and localisation | Not built | `TextService` filtering through a moderation hook, text measuring, `LocalizationService` and its tables | |
+| Text filtering and localisation | Not built | `TextService` filtering through a moderation hook, `LocalizationService` and its tables | |
 | Material variants | Not built | `MaterialService`, `MaterialVariant`, custom terrain materials | |
 | Graphics quality | Partial | Levels 1 to 10 and automatic, as `--quality` sets. No settings menu, and scripts cannot read `UserGameSettings.SavedQualityLevel` or `settings().Rendering.QualityLevel` | [rendering](../design/rendering.md#quality-levels) |
 | Touch and gamepad controls | Not built | The default touch and gamepad controls and their GUI | |

@@ -63,7 +63,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 59. Where a character spawns in a place with no usable `SpawnLocation`. The design uses the origin.
 60. Whether `Player.RespawnLocation` must be enabled, and what a neutral player does with a team's spawn. The design does not ask `Enabled` of it, and opens a team's spawn only to a player of that team.
 61. Whether `StarterPlayer`'s walk and jump settings apply over a `StarterHumanoid` or a `StarterCharacter`. The design leaves both as the place made them.
-62. Whether `LoadCharacter` empties a `PlayerGui` whose contents ask to be kept (`ResetOnSpawn` false). The design empties it.
+62. When `LoadCharacter` empties the `PlayerGui`, against `CharacterRemoving` and `CharacterAdded`, and whether an interface a script made there goes too. The design keeps what has `ResetOnSpawn` off, and what the client's scripts made.
 63. When `Died` and `HealthChanged` fire after a script sets `Health`. The design looks once a step, after the simulation, so they fire in the step that follows the change; a `Health` set and set back within one step is not noticed.
 64. The order of `HealthChanged`, `Died` and `StateChanged` at a death. The design fires `HealthChanged`, then `Died`, and `StateChanged` in the next step.
 65. What `Health` and the `Humanoid` do when a character falls below `FallenPartsDestroyHeight`, and whether its parts go one at a time. The design destroys every part in one step, sets `Health` to 0 and fires `Died`.
@@ -120,3 +120,24 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 150. What `Clone` does with a service, and with `game`. The design raises an error.
 151. Whether `Changed` fires when an attribute is set. The design does not fire it. Also the words of the errors for a bad name and a bad type.
 152. What `RunService:IsServer` and `IsClient` give where one process plays the whole game. The design says true for both.
+153. The height of the top bar, which is the inset of a `ScreenGui`, and whether it is the same at every window size and display scale. The design has 58 pixels, and counts a GUI's pixel as one of the window's.
+154. Where a `ScreenGui` with each `ScreenInsets` begins and how large it is; above all `TopbarSafeInsets`, which the design gives the whole width of the bar.
+155. Whether `MouseEnter`, `MouseMoved` and `InputBegan` with `MouseMovement` fire on an object that another one covers. The design fires them on all.
+156. What a button with `Active` off fires. The design fires `MouseButton1Click` and not `Activated`, and lets the press through to the game.
+157. What a press tells: down to which object `InputBegan` goes, whether `InputEnded` goes to the object pressed or to the one the button comes up over, and whether `MouseButton1Up` fires on a button that was not pressed. The design goes by what is under the pointer.
+158. When a `TextBox` takes the focus, on the press or the release; what Escape does; and what `FocusLost` gives for each way of losing it. The design takes it on the press, and says Enter only for Enter.
+159. How far a notch of the wheel scrolls, whether it moves smoothly, and what it does on a frame that scrolls only across. The design moves 100 pixels at once, and scrolls across.
+160. How the bars of a `ScrollingFrame` look with the default images, how short a thumb gets, and when the insets take room.
+161. What `UIScale` does to offsets, words, corners and strokes inside, what `AbsoluteSize` reads under it, and what one directly in a `ScreenGui` does. The design scales all of them, and not the `ScreenGui`'s own size.
+162. The order `AutomaticSize`, `UISizeConstraint` and `UIAspectRatioConstraint` apply in, and how `AutomaticSize` treats a child sized by scale.
+163. Whether a layout leaves out a hidden object, and one inside a folder. The design leaves out both.
+164. The room between the pages of a `UIPageLayout`, what `CurrentPage` reads during a turn, and when `PageEnter`, `PageLeave` and `Stopped` fire.
+165. How `UITableLayout` shares out what is left with its two fills, and how `UIFlexItem` ratios divide a line.
+166. How much a button with `AutoButtonColor` darkens under the pointer and pressed, and whether its image and words do too. The design keeps 0.8 and 0.65 of the background and the image.
+167. Whether a `UICorner` hides the border of `BorderSizePixel`, whether that border fades with `BackgroundTransparency`, and how wide the outline of `TextStrokeTransparency` is. The design says yes, yes and 1 pixel.
+168. How a `UIGradient` at an angle spans its object, and which way `Offset` goes when it is turned.
+169. How a GUI in the world is lit: by day and night, in shadow, and with each `LightInfluence` and `Brightness`.
+170. What a `MaxDistance` of 0 means, whether a `SurfaceGui` shows from behind its face, and what `ZOffset` adds in studs. The design says no limit, no, and 0.01 each.
+171. Which pixels `DistanceLowerLimit` and `DistanceUpperLimit` hold a `BillboardGui` at, and which of two that overlap is in front. The design puts the nearer one in front.
+172. Whether an interface with `ResetOnSpawn` on is there before `CharacterAdded` fires on the client, and whether one is copied to a player with no character (`CharacterAutoLoads` off). The design copies with the character and not before.
+173. The errors of the interface's methods for wrong arguments, and what `SetCore` and `SetCoreGuiEnabled` say for a name they do not know.
