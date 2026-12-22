@@ -328,7 +328,8 @@ impl WgpuRenderer {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                // Grass is lit, and shaded, at its corners.
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Depth,
                     view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -338,7 +339,7 @@ impl WgpuRenderer {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 count: None,
             },
@@ -1138,13 +1139,14 @@ fn terrain_source() -> String {
     // The water turns the picture's depth back into distance with the nearest and
     // farthest distances drawn.
     let behind = format!(
-        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_REACH: f32 = {:?};\nconst REACH_FALLS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_REACH: f32 = {:?};\nconst GRASS_FULL: f32 = {:?};\nconst GRASS_THINS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
         shadow::BEHIND,
         SHADOW_GAP,
         math::NEAR,
         math::FAR,
         crate::grass::GRASS_REACH,
-        crate::grass::REACH_FALLS,
+        crate::grass::GRASS_FULL,
+        crate::grass::GRASS_THINS,
         crate::grass::BLADE_STUDS
     );
     [
