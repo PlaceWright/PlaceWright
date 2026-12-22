@@ -293,11 +293,16 @@ impl std::fmt::Debug for TerrainMesh {
 }
 
 /// An image laid over terrain, named as a surface names one, and how many studs one
-/// tile of it spans.
+/// tile of it spans, with the maps laid the same way over it, if it has them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainImage {
     pub name: Rc<str>,
     pub studs: f32,
+    /// How its surface faces at each pixel: red the share along the image's width,
+    /// green up its height, blue out of it, each from -1 at 0 to 1 at 255.
+    pub normal: Option<Rc<str>>,
+    /// How rough its surface is at each pixel, from 0 at black to 1 at white.
+    pub roughness: Option<Rc<str>>,
 }
 
 impl TerrainImage {
@@ -305,7 +310,16 @@ impl TerrainImage {
         TerrainImage {
             name: name.into(),
             studs,
+            normal: None,
+            roughness: None,
         }
+    }
+
+    /// The image with a normal map and a roughness map.
+    pub fn with_maps(mut self, normal: impl Into<Rc<str>>, roughness: impl Into<Rc<str>>) -> Self {
+        self.normal = Some(normal.into());
+        self.roughness = Some(roughness.into());
+        self
     }
 }
 
@@ -323,8 +337,9 @@ pub struct TerrainMaterial {
     /// The colour that tints the image. Its base material's colour in
     /// [`DEFAULT_TERRAIN_COLORS`] shows the image as it is.
     pub color: Color,
-    /// The default material it is made of, 0 for grass to 20 for pavement: how rough
-    /// its relief is, whether it glints, and which colour shows its image as it is.
+    /// The default material it is made of, 0 for grass to 20 for pavement: how rough it
+    /// is where no map says, how much it varies far off, whether it glows, how far it
+    /// reaches over another where they meet, and which colour shows its image as it is.
     pub base: u8,
 }
 
@@ -361,48 +376,83 @@ impl TerrainMaterial {
         ]
     }
 
-    /// The names of the images it is drawn with.
+    /// The names of the images it is drawn with, its maps included.
     pub fn images(&self) -> impl Iterator<Item = &Rc<str>> {
+        self.colour_images().chain(self.maps())
+    }
+
+    /// The names of its colour images, without their maps.
+    pub fn colour_images(&self) -> impl Iterator<Item = &Rc<str>> {
         [&self.side, &self.top, &self.bottom]
             .into_iter()
             .flatten()
             .map(|image| &image.name)
     }
+
+    /// The names of its images' normal and roughness maps.
+    pub fn maps(&self) -> impl Iterator<Item = &Rc<str>> {
+        [&self.side, &self.top, &self.bottom]
+            .into_iter()
+            .flatten()
+            .flat_map(|image| [&image.normal, &image.roughness])
+            .flatten()
+    }
 }
 
-/// How many studs of height a default material's relief spans from its image's darkest
-/// to its brightest, grass to pavement: rough for rock and stone, little for sand and
-/// none to speak of for snow and ice.
-const RELIEF: [f32; DEFAULT_MATERIALS] = [
-    0.22, // Grass
-    0.3,  // Slate
-    0.1,  // Concrete
-    0.25, // Brick
-    0.04, // Sand
-    0.15, // WoodPlanks
-    0.4,  // Rock
-    0.06, // Glacier
-    0.02, // Snow
-    0.25, // Sandstone
-    0.12, // Mud
-    0.35, // Basalt
-    0.15, // Ground
-    0.3,  // CrackedLava
-    0.08, // Asphalt
-    0.3,  // Cobblestone
-    0.02, // Ice
-    0.22, // LeafyGrass
-    0.05, // Salt
-    0.2,  // Limestone
-    0.15, // Pavement
+/// How rough a default material is where its image has no roughness map, 0 to 1, grass
+/// to pavement: ice is glassy, glacier a little less, and the rest matte, as their maps
+/// have them on the whole.
+const ROUGHNESS: [f32; DEFAULT_MATERIALS] = [
+    0.9,  // Grass
+    0.65, // Slate
+    0.85, // Concrete
+    0.85, // Brick
+    0.85, // Sand
+    0.85, // WoodPlanks
+    0.8,  // Rock
+    0.35, // Glacier
+    0.75, // Snow
+    0.85, // Sandstone
+    0.7,  // Mud
+    0.85, // Basalt
+    0.85, // Ground
+    0.85, // CrackedLava
+    0.85, // Asphalt
+    0.85, // Cobblestone
+    0.15, // Ice
+    0.9,  // LeafyGrass
+    0.85, // Salt
+    0.85, // Limestone
+    0.85, // Pavement
 ];
 
-/// How smooth a default material is, 0 to 1: ice is glassy, glacier a little less, and
-/// every other material matte.
-fn smoothness(base: usize) -> f32 {
+/// How much a default material's image is varied across wide ground, by a larger copy
+/// of itself and its widest patches: fully for natural ground, little for laid courses
+/// and planks, whose rows would show through as larger ones.
+fn variation(base: usize) -> f32 {
     match base {
-        16 => 0.85,
-        7 => 0.6,
+        3 | 5 | 20 => 0.15,
+        15 => 0.5,
+        _ => 1.0,
+    }
+}
+
+/// How brightly a default material's image glows of itself where it is bright red:
+/// only cracked lava's cracks do.
+fn glow(base: usize) -> f32 {
+    if base == 13 {
+        1.6
+    } else {
+        0.0
+    }
+}
+
+/// How far a default material reaches over another where the two meet, as a share
+/// of the way across a triangle: brick and wood planks keep their faces nearly to a
+/// corner of another material, which smudges only a little over them, as in Studio.
+fn reach(base: usize) -> f32 {
+    match base {
+        3 | 5 => 0.5,
         _ => 0.0,
     }
 }
@@ -579,21 +629,34 @@ pub(crate) fn seen(matrix: &Mat4, low: [f32; 3], high: [f32; 3]) -> bool {
     Sides::new(matrix).hold(low, high)
 }
 
-/// What the terrain shader is told of the materials: four arrays of a vector for each
-/// material, one after the other.
+/// How many arrays of a vector for each material the terrain shader is told.
+pub(crate) const MATERIAL_ARRAYS: usize = 6;
+
+/// What the terrain shader is told of the materials: [`MATERIAL_ARRAYS`] arrays of a
+/// vector for each material, one after the other.
 ///
 /// - The colour its images are multiplied by, linear: its colour over its base
 ///   material's default, so the default shows an image as it is.
 /// - Its own colour, linear, which a face with no image to read is drawn in.
 /// - The layer among the material images of its side's, top's and bottom's image, or
-///   -1 for none there to read; and how smooth it is.
-/// - How many studs a tile of each of the three spans, and how many studs of height
-///   its relief spans.
+///   -1 for none there to read; w unused.
+/// - How many studs a tile of each of the three spans; w unused.
+/// - The layer among the maps of the normal map of its side's, top's and bottom's
+///   image, or -1 for none; and of its side's roughness map.
+/// - How rough it is where no roughness map is read, how much its image is varied
+///   across wide ground, how brightly it glows, and how far it reaches over another
+///   material where the two meet.
 ///
-/// `layer` says where an image is, if it is there to read.
-pub(crate) fn material_floats(terrain: &Terrain, layer: &dyn Fn(&str) -> Option<u32>) -> Vec<f32> {
+/// `layer` says where an image is among the material images, and `map` where a map is
+/// among the maps, if it is there to read.
+pub(crate) fn material_floats(
+    terrain: &Terrain,
+    layer: &dyn Fn(&str) -> Option<u32>,
+    map: &dyn Fn(&str) -> Option<u32>,
+) -> Vec<f32> {
     use crate::plan::srgb_to_linear;
-    let mut arrays: [Vec<f32>; 4] = Default::default();
+    let mut arrays: [Vec<f32>; MATERIAL_ARRAYS] = Default::default();
+    let found = |at: Option<u32>| at.map_or(-1.0, |at| at as f32);
     for i in 0..TERRAIN_MATERIALS {
         let material = terrain.materials.get(i);
         let base = material.map_or(if i < DEFAULT_MATERIALS { i } else { 0 }, |m| {
@@ -612,14 +675,19 @@ pub(crate) fn material_floats(terrain: &Terrain, layer: &dyn Fn(&str) -> Option<
         arrays[1].extend([own[0], own[1], own[2], 0.0]);
         let faces = material.map_or([None; 3], TerrainMaterial::faces);
         for face in faces {
-            let at = face.and_then(|image| layer(&image.name));
-            arrays[2].push(at.map_or(-1.0, |at| at as f32));
-        }
-        arrays[2].push(smoothness(base));
-        for face in faces {
+            arrays[2].push(found(face.and_then(|image| layer(&image.name))));
             arrays[3].push(face.map_or(DEFAULT_TILE_STUDS, |image| image.studs.max(0.01)));
+            // A map is read only where its image is.
+            let read = face.filter(|image| layer(&image.name).is_some());
+            arrays[4].push(found(read.and_then(|image| map(image.normal.as_deref()?))));
         }
-        arrays[3].push(RELIEF[base]);
+        arrays[2].push(0.0);
+        arrays[3].push(0.0);
+        let side = faces[0].filter(|image| layer(&image.name).is_some());
+        arrays[4].push(found(
+            side.and_then(|image| map(image.roughness.as_deref()?)),
+        ));
+        arrays[5].extend([ROUGHNESS[base], variation(base), glow(base), reach(base)]);
     }
     arrays.concat()
 }
@@ -779,6 +847,8 @@ mod tests {
             .enumerate()
             .map(|(i, &color)| TerrainMaterial::plain("image", 16.0, color, i as u8))
             .collect();
+        // Ice with maps, one of which has come.
+        materials[16].side = Some(TerrainImage::new("image", 16.0).with_maps("normal", "rough"));
         // A slot of rock tinted red, with its own top, and one drawn purple.
         let mut red = TerrainMaterial::plain("image", 10.0, Color::new(1.0, 0.0, 0.0), 6);
         red.top = Some(TerrainImage::new("top", 4.0));
@@ -795,8 +865,9 @@ mod tests {
             "top" => Some(5),
             _ => None,
         };
-        let floats = material_floats(&terrain, &layer);
-        assert_eq!(floats.len(), 16 * TERRAIN_MATERIALS);
+        let map = |name: &str| (name == "normal").then_some(3);
+        let floats = material_floats(&terrain, &layer, &map);
+        assert_eq!(floats.len(), 4 * MATERIAL_ARRAYS * TERRAIN_MATERIALS);
         let vector = |array: usize, i: usize| {
             let at = (array * TERRAIN_MATERIALS + i) * 4;
             [floats[at], floats[at + 1], floats[at + 2], floats[at + 3]]
@@ -812,12 +883,20 @@ mod tests {
         // Red over rock's default.
         assert!(vector(0, 21)[0] > 1.0 && vector(0, 21)[1] == 0.0);
         assert_eq!(vector(2, 21), [0.0, 5.0, 0.0, 0.0]);
-        assert_eq!(vector(3, 21), [10.0, 4.0, 10.0, 0.4]);
+        assert_eq!(vector(3, 21), [10.0, 4.0, 10.0, 0.0]);
         // No image: its own colour, and no layers.
         assert_eq!(vector(1, 22), [1.0, 0.0, 1.0, 0.0]);
         assert_eq!(&vector(2, 22)[..3], &[-1.0; 3]);
-        // Ice glints.
-        assert_eq!(vector(2, 16)[3], 0.85);
+        // Ice's normal map is read on every face; its roughness map has not come, so it
+        // is as smooth as ice is.
+        assert_eq!(vector(4, 16), [3.0, 3.0, 3.0, -1.0]);
+        assert_eq!(vector(4, 0), [-1.0; 4]);
+        assert_eq!(vector(5, 16)[0], 0.15);
+        // Brick's courses vary little; lava glows.
+        assert!(vector(5, 3)[1] < 0.5 && vector(5, 0)[1] == 1.0);
+        assert!(vector(5, 13)[2] > 0.0 && vector(5, 0)[2] == 0.0);
+        // Brick reaches over grass where they meet.
+        assert!(vector(5, 3)[3] > 0.0 && vector(5, 0)[3] == 0.0);
     }
 
     #[test]

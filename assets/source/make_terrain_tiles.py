@@ -24,8 +24,9 @@ For each material:
    deviation `contrast`, in sRGB levels of 255, or by `gain` where `contrast` is None. The
    result is the material's target colour times those ratios: the default of
    `Terrain.MaterialColors` with its colour about its brightness scaled by `tone`, times
-   `bright`, or where `bright` is None the image's own mean. `bright` and `tone` were set by
-   eye against Studio's swatches seen from the same camera; the renderer tints an image by a
+   `bright`, or where `bright` is None the image's own mean, or `mean`, an sRGB colour, where
+   it is given. `bright`, `tone` and `mean` were set by eye against Studio's swatches and
+   fields seen from the same camera; the renderer tints an image by a
    place's colour over the default, so a place's colour still carries. Light ends are rolled
    off softly, not clipped. With `glow`, what is redder and bluer than green, the cracked
    lava's cracks, is spread a few pixels and added back in its own colour, so they glow wide.
@@ -68,8 +69,8 @@ COLOURS = {
 BASE = dict(crop=1.0, repeat=1, flatten=0.6, flatten_size=4.0, saturation=0.8, contrast=22.0,
             gain=1.0, glow=0.0, bright=0.92, tone=0.9, relief=0.15, rough=0.85, rough_by=0.2)
 MATERIALS = {
-    "grass": dict(source="grass-21", flatten=0.3, saturation=0.7, contrast=20.0, bright=0.5,
-                  tone=1.0, relief=0.12, rough=0.9),
+    "grass": dict(source="grass-21", flatten=0.3, saturation=0.6, contrast=20.0, mean=0x666542,
+                  relief=0.12, rough=0.9),
     "sand": dict(source="sand-23", repeat=2, contrast=11.0, bright=0.95, tone=0.8, relief=0.06,
                  rough=0.9),
     "rock": dict(source="rock-22", contrast=26.0, relief=0.4, rough=0.8),
@@ -344,7 +345,9 @@ def shape_colour(srgb, name, m):
         logs -= m["flatten"] * blur(logs, m["flatten_size"] * px_per_stud / 2.0)
     bright = logs @ LUMA
     logs = bright[..., None] + m["saturation"] * (logs - bright[..., None])
-    if m["bright"] is None:
+    if m.get("mean") is not None:
+        target = to_linear(hexcolour(m["mean"]))
+    elif m["bright"] is None:
         target = to_linear(srgb).mean(axis=(0, 1))
     else:
         own = to_linear(hexcolour(COLOURS[name]))

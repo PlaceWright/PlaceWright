@@ -116,7 +116,8 @@ Each of the 21 solid terrain materials has three images in `assets/terrain`, nam
 
 - Made by `assets/source/make_terrain_tiles.py`, whose notes give each step. Natural materials start from an image generated from a prompt of our own, kept as `assets/source/terrain/<name>-<seed>.json`. Brick, pavement and wood planks are laid out in code, so their joints are straight and tile exactly, each brick, paver or plank taking its surface from a generated close-up. The normal and roughness images are derived from a height: the colour's brightness, or a pattern's own height.
 - Feature sizes, measured on Studio's swatches seen from straight above: a brick 1 stud by half a stud with its mortar, 16 to a course; a herringbone paver 1 by half a stud; a plank about 0.6 studs wide and 2.5 to 5 long; sand ripples about 0.6 studs apart; cobbles about 0.8 studs across; sandstone's crack cells 1 to 2 studs.
-- The colours were set by eye against Studio's swatches seen from the same camera, not picked from them. A Studio capture is never an input to the generator, a crop of one is never used, and no Roblox texture is downloaded.
+- The engine's pack holds all three, the maps under the colour's id with `-normal` and `-roughness` after it. The renderer reads the normal map's red and green only and works out blue, and the roughness map's red, so a map saved as RGB or grey reads the same. The normal's slopes are in studs of height for each stud, so the relief is as deep as the height it was made from.
+- The colours were set by eye against Studio's swatches seen from the same camera, and grass's against Studio's bare field too, not picked from them. A Studio capture is never an input to the generator, a crop of one is never used, and no Roblox texture is downloaded.
 
 ## The default rig
 
