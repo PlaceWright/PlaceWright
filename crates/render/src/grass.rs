@@ -59,8 +59,8 @@ pub(crate) const GRASS_FULL: f32 = 26.0;
 pub(crate) const GRASS_THINS: f32 = 0.5;
 
 /// How tall the tallest blade is at `GrassLength` 1, in studs. A blade is 0.35 to 1
-/// times this, times 0.4 and 0.6 of `GrassLength`.
-pub(crate) const BLADE_STUDS: f32 = 3.6;
+/// times this, times 0.3 and 0.7 of `GrassLength`.
+pub(crate) const BLADE_STUDS: f32 = 4.4;
 
 /// How many chunks' blades are worked out in one frame at most.
 pub(crate) const BUILDS_PER_FRAME: usize = 4;

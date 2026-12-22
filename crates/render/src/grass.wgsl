@@ -100,7 +100,7 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     let rank = (in.own.x * 255.0 + 0.5) / 256.0;
     let reach = min(GRASS_FULL / rank, GRASS_REACH * mix(GRASS_THINS, 1.0, fract(in.own.w * 5.31 + in.own.z * 2.17)));
     let shown = 1.0 - smoothstep(reach * (1.0 - GRASS_FADE), reach, distance);
-    let length_share = 0.4 + 0.6 * terrain.grass.w;
+    let length_share = 0.3 + 0.7 * terrain.grass.w;
     let height = length_share * BLADE_STUDS * (0.35 + 0.65 * in.own.z) * shown;
     // Wider far off, where fewer blades are drawn, so the field still reads as grass.
     let widen = clamp(sqrt(distance / GRASS_FULL), 1.0, FAR_WIDEN);
