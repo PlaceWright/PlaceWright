@@ -627,53 +627,8 @@ const MIRROR_WAVER: f32 = 0.2;
 // How much of the sky the water mirrors looked at square on.
 const MIRROR_SQUARE: f32 = 0.35;
 
-// The sun caught by the steep sides of small ripples, as points of light that come
-// and go: how much of each pixel shines. A cell of the surface `GLITTER_CELL` studs
-// across holds at most one point, and it shines in turn, as often as the share of the
-// surface tipped to send the sun to the eye allows: few where the sun's mirror image
-// is far off, many near it. Where a pixel covers more than a point, the points are
-// evened out into their mean, so far water does not flicker.
-const GLITTER_CELL: f32 = 2.0;
-// How steep the ripples that catch the sun are, as the spread of their slopes.
-const GLITTER_SLOPE: f32 = 0.6;
-// How many cells shine at once, at most, and how wide a point is, in studs.
-const GLITTER_SHARE: f32 = 0.9;
-const GLITTER_RADIUS: f32 = 0.25;
-// How many times longer than wide a point is.
-const GLITTER_LONG: f32 = 2.5;
-// How many pixels wide a point is at most, half way across.
-const GLITTER_PIXELS: f32 = 4.0;
-// How bright a point is, for each unit of the sun's light.
-const GLITTER_BRIGHT: f32 = 3.0;
-
-fn glitter(at: vec2<f32>, across: vec2<f32>, tilt: f32, clock: f32, footprint: f32) -> f32 {
-    // Close by, a point is a few pixels across, not larger.
-    let radius = min(GLITTER_RADIUS, footprint * GLITTER_PIXELS);
-    let chance = exp(-tilt * tilt / (GLITTER_SLOPE * GLITTER_SLOPE)) * GLITTER_SHARE;
-    let scaled = at / GLITTER_CELL;
-    let cell = floor(scaled);
-    let c = vec3<i32>(i32(cell.x), 0, i32(cell.y));
-    let spot = vec2<f32>(hash(c + vec3<i32>(0, 1, 0)), hash(c + vec3<i32>(0, 2, 0))) * 0.6 + 0.2;
-    let phase = hash(c + vec3<i32>(0, 3, 0));
-    let pulse = pow(max(sin(6.2831853 * (clock * 0.8 + phase)), 0.0), 2.0);
-    let lit = step(hash(c), chance);
-    // A point is a short dash, the length of a ripple's crest, lying across the look.
-    let off = (scaled - cell - spot) * GLITTER_CELL;
-    let r = length(vec2<f32>(dot(off, across) / GLITTER_LONG, dot(off, vec2<f32>(-across.y, across.x))));
-    // Each point as bright as its own, from a third to all.
-    let bright = 0.35 + 0.65 * hash(c + vec3<i32>(0, 4, 0));
-    let point = (1.0 - smoothstep(radius * 0.2, radius, r)) * lit * pulse * bright;
-    // The mean over many cells: the share lit, the share of a cell a point covers, and
-    // the mean of the pulse.
-    let mean = chance * 3.14159 * GLITTER_RADIUS * GLITTER_RADIUS * GLITTER_LONG * 0.55
-        / (GLITTER_CELL * GLITTER_CELL) * 0.25 * 0.675;
-    return mix(point, mean, smoothstep(0.7, 2.0, footprint / GLITTER_RADIUS));
-}
-
 @fragment
 fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    // How many studs of the surface a pixel spans, the shorter way.
-    let footprint = min(length(dpdx(in.world.xz)), length(dpdy(in.world.xz)));
     // Water a mesh with less detail laps over the chunks beside it is not drawn: it
     // would show twice where theirs is drawn too.
     if in.outside > 0.0 {
@@ -745,14 +700,8 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let half_way = normalize(globals.towards_light.xyz + to_eye_unit);
     let spread = max(dot(normal, half_way), 0.0);
     let sharp = 3000.0;
-    // How far the surface, without its ripples, must tip to send the sun to the eye.
-    let calm = max(dot(half_way, flat_normal), 0.01);
-    let tilt = sqrt(max(1.0 - calm * calm, 0.0)) / calm;
-    let across = normalize(vec2<f32>(-to_eye_unit.z, to_eye_unit.x) + vec2<f32>(0.0001, 0.0));
-    let points = glitter(in.world.xz, across, tilt, terrain.waves.y, footprint);
     let glint = globals.light.rgb * (lit.share * terrain.waves.w * edge
-        * (pow(spread, sharp) * (sharp + 8.0) / 25.13 * 0.006 + pow(spread, 200.0) * 0.03
-            + points * GLITTER_BRIGHT));
+        * (pow(spread, sharp) * (sharp + 8.0) / 25.13 * 0.006 + pow(spread, 200.0) * 0.03));
 
     // Mixed as the picture shows it: the water's lit colour brought to the screen as
     // the ground is, and the sky as the sky is drawn.

@@ -53,7 +53,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Drawing only what changed and what is in view | Built | A changed chunk is meshed and sent to the graphics card by itself, at most 16 a frame and the nearest the camera first; chunks out of view, or out of the light's reach for shadows, are not drawn |
 | Relief of each material | Built | Each material has a normal and a roughness image of its own, drawn within 110 studs. Cracked lava glows |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
-| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, a surface that swells, waves of several sizes, the sky and the scene mirrored, what lies under it bent, the sun's glint and sparkles, and a plain surface seen from below. No foam and no fog under water; [its look is not yet compared with Studio](../design/to-verify.md) |
+| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, a surface that swells, waves of several sizes, the sky and the scene mirrored, what lies under it bent, the sun's glint, and a plain surface seen from below. No foam and no fog under water; [its look is not yet compared with Studio](../design/to-verify.md) |
 
 ## Client and server
 
