@@ -7,6 +7,7 @@ use placewright_assets::content;
 use placewright_core::{DataModel, Value};
 use placewright_pack::{Hash, Index, Kind, Pack, Side, Sides};
 
+use crate::assets::{self, Asset, Seen};
 use crate::icon;
 use crate::project::Project;
 use crate::report::{self, PlaceReport};
@@ -30,6 +31,8 @@ pub struct Built {
     pub server: Pack,
     /// What each place holds, in the project's order.
     pub places: Vec<PlaceReport>,
+    /// The assets the places name and the files the project has for them.
+    pub assets: Vec<Asset>,
     /// The game's icon as the packs hold it, a PNG, if the project gives one.
     pub icon: Option<Vec<u8>>,
 }
@@ -46,7 +49,7 @@ pub fn build(
     progress: &mut dyn FnMut(Progress<'_>),
 ) -> Result<Built, String> {
     let icon_path = project.icon_path();
-    let steps = 2 + 2 * project.places.len() + usize::from(icon_path.is_some());
+    let steps = 3 + 2 * project.places.len() + usize::from(icon_path.is_some());
     let mut step = 0;
     let mut say = |what: &str| {
         step += 1;
@@ -82,6 +85,10 @@ pub fn build(
         places.push(report);
     }
 
+    say("the project's own assets");
+    let (assets, _) = assets::of_project(project, &places, &mut Seen::default())?;
+    assets::pack(&mut builder, &assets)?;
+
     content::set_start(&mut builder, project.start_place().id);
     builder.set_game(&project.name);
     if let Some(saves) = &project.player_saves {
@@ -110,6 +117,7 @@ pub fn build(
         client,
         server,
         places,
+        assets,
         icon,
     })
 }

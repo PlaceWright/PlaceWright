@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
-use placewright_wizard::{screens, style, Dialogs, Wizard};
+use placewright_wizard::{screens, style, Dialogs, Services, Wizard};
 
 /// The system's own file dialogs.
 struct NativeDialogs;
@@ -45,6 +45,12 @@ impl Dialogs for NativeDialogs {
         rfd::FileDialog::new()
             .set_title("Choose the game's icon")
             .add_filter("PNG image", &["png"])
+            .pick_file()
+    }
+
+    fn pick_asset(&mut self, id: u64) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title(format!("Choose the file for asset {id}"))
             .pick_file()
     }
 
@@ -98,6 +104,7 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     let mut wizard = Wizard::new();
+    wizard.set_services(Services::of_user());
     if let Some(path) = std::env::args_os().nth(1) {
         // A refusal is shown in the window by the notice it sets.
         let _ = wizard.open(&PathBuf::from(path));

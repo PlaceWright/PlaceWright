@@ -31,6 +31,10 @@ pub const DEFAULT_KEY_FOLDER: &str = "game-key";
 /// say, from the server's folder.
 pub const DEFAULT_SAVES: &str = "save";
 
+/// Where the files for the project's assets are kept when it does not say, from the
+/// project file's folder.
+pub const DEFAULT_ASSETS: &str = "assets";
+
 /// What `game.player-saves` starts with for a folder beside the game's exe rather
 /// than in the player's application data.
 pub const BESIDE: &str = "./";
@@ -93,6 +97,9 @@ pub struct Project {
     /// word, `{file}` standing for the exe, which is added at the end if no word
     /// holds it.
     pub sign: Option<Vec<String>>,
+    /// The folder of files for the project's assets, from the project file's folder;
+    /// see [`crate::assets`].
+    pub assets: PathBuf,
     /// What the file says that is not acted on: fields kept for a later version,
     /// and fields this version does not know, each with its line.
     pub notes: Vec<Note>,
@@ -220,11 +227,12 @@ const OUTPUT_FIELDS: [(&str, bool); 9] = [
     ("hosting", true),
     ("coordinator-for-hosts", true),
 ];
+const ASSET_FIELDS: [(&str, bool); 1] = [("folder", true)];
 const TABLES: [(&str, bool); 5] = [
     ("game", true),
     ("places", true),
     ("outputs", true),
-    ("assets", false),
+    ("assets", true),
     ("avatar", false),
 ];
 
@@ -462,6 +470,23 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         return Err(checker.error(line, message));
     }
 
+    let mut assets = None;
+    if let Some(table) = checker.table(root, "assets", false)? {
+        checker.note_fields(table, "assets.", &ASSET_FIELDS, &mut notes);
+        assets = checker.string(
+            table,
+            "assets",
+            "folder",
+            "the folder of files for the game's assets, as folder = \"assets\"",
+        )?;
+        if assets.as_deref().is_some_and(|a| a.trim().is_empty()) {
+            return Err(checker.error(
+                checker.value_line(table, "folder"),
+                "assets.folder is empty. Give a folder, as folder = \"assets\", or remove it",
+            ));
+        }
+    }
+
     Ok(Project {
         path: path.to_owned(),
         name,
@@ -477,6 +502,7 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         hosting,
         coordinator_for_hosts,
         sign,
+        assets: PathBuf::from(assets.as_deref().unwrap_or(DEFAULT_ASSETS)),
         notes,
         document,
     })
@@ -644,6 +670,7 @@ impl Project {
             hosting: Hosting::Run,
             coordinator_for_hosts: None,
             sign: None,
+            assets: PathBuf::from(DEFAULT_ASSETS),
             notes: Vec::new(),
             document: DocumentMut::new(),
         }
@@ -662,6 +689,11 @@ impl Project {
     /// Where the game key is kept.
     pub fn key_folder(&self) -> PathBuf {
         self.folder().join(&self.key)
+    }
+
+    /// Where the files for the project's assets are.
+    pub fn assets_folder(&self) -> PathBuf {
+        self.folder().join(&self.assets)
     }
 
     /// Where the game's icon is, if it has one.
@@ -809,6 +841,14 @@ impl Project {
                         outputs.remove("coordinator-for-hosts");
                     }
                 }
+            }
+        }
+        let assets = self.assets.to_string_lossy().replace('\\', "/");
+        if root.contains_key("assets") || assets != DEFAULT_ASSETS {
+            let table = root.entry("assets").or_insert_with(toml_edit::table);
+            if let Some(table) = table.as_table_like_mut() {
+                let default = assets == DEFAULT_ASSETS;
+                put(table, "folder", default, assets.as_str().into());
             }
         }
         document.to_string()

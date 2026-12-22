@@ -9,7 +9,8 @@ use std::rc::Rc;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_place::{Format, SkipReason};
 
-use crate::references::{self, Resolution};
+use crate::references::{self, AssetKind, Resolution};
+use crate::scripts;
 
 /// What a place holds.
 #[derive(Clone, Debug)]
@@ -23,8 +24,13 @@ pub struct PlaceReport {
     pub services: Vec<(String, Vec<String>)>,
     /// The scripts, by full name, with their class.
     pub scripts: Vec<(String, String)>,
-    /// Every asset reference, in order of the reference.
+    /// Every asset reference in a property, in order of the reference.
     pub references: Vec<Reference>,
+    /// Every use of an asset, in properties and in scripts, in tree order.
+    pub uses: Vec<Use>,
+    /// Where a script puts a reference's id together as it runs, which cannot be read
+    /// from its source, as `Full.Name:line`.
+    pub made: Vec<String>,
     /// What the loader left out, as `Name (Class): why`.
     pub skipped: Vec<String>,
     /// The properties a pack cannot carry, as `Full.Name.Property (type)`: values of
@@ -41,6 +47,36 @@ pub struct Reference {
     pub used_by: Vec<String>,
     /// What stands for it in a pack.
     pub resolution: Resolution,
+}
+
+/// One use of an asset: a property that holds its reference, or a script that names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Use {
+    /// The reference as written.
+    pub reference: String,
+    /// The property, as `Workspace.Floor.Decal.TextureContent`, or the script's full
+    /// name.
+    pub at: String,
+    /// The line, for a use in a script.
+    pub line: Option<usize>,
+    /// What it is, when the property or the words round it say.
+    pub kind: Option<AssetKind>,
+    /// Whether it is only a number in a script that may be an asset's id.
+    pub possible: bool,
+    /// The id of the place it is in, for a project of several.
+    pub place: Option<u64>,
+}
+
+impl fmt::Display for Use {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(place) = self.place {
+            write!(f, "place {place}: ")?;
+        }
+        match self.line {
+            Some(line) => write!(f, "script {}:{line}", self.at),
+            None => f.write_str(&self.at),
+        }
+    }
 }
 
 impl PlaceReport {
@@ -121,13 +157,16 @@ fn describe(
             )
         })
         .collect();
+    let (uses, made) = find_uses(model);
     PlaceReport {
         file: path.to_owned(),
         format,
         instances: all.len(),
         services,
         scripts,
-        references: find_references(model),
+        references: group(&uses),
+        uses,
+        made,
         not_carried: not_carried(model),
         skipped: skipped
             .iter()
@@ -164,32 +203,69 @@ fn not_carried(model: &DataModel) -> Vec<String> {
     found
 }
 
-/// Every asset reference in a tree's properties, each with where it is used.
-pub fn find_references(model: &DataModel) -> Vec<Reference> {
-    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+/// Every use of an asset in a tree's properties and scripts, in tree order, and where a
+/// script makes a reference's id as it runs.
+fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<String>) {
+    let mut uses = Vec::new();
+    let mut made = Vec::new();
     for id in model.descendants(model.root()).unwrap_or_default() {
         let Ok(properties) = model.properties(id) else {
             continue;
         };
+        let class = model.class_name(id).ok();
+        let class = class.as_deref();
+        let is_script = matches!(class, Some("Script" | "LocalScript" | "ModuleScript"));
         for (property, value) in properties {
-            let text = match value {
-                Value::String(text) => Some(text.clone()),
-                Value::Content(Some(text)) => Some(text.clone()),
-                Value::Font(font) => Some(font.family.clone()),
-                _ => None,
+            let text: &str = match value {
+                Value::String(text) | Value::Content(Some(text)) => text,
+                Value::Font(font) => &font.family,
+                _ => continue,
             };
-            let Some(text) = text.filter(|text| references::is_reference(text)) else {
-                continue;
-            };
-            let at = format!("{}.{property}", model.full_name(id).unwrap_or_default());
-            found.entry(text.to_string()).or_default().push(at);
+            let full_name = || model.full_name(id).unwrap_or_default();
+            if is_script && property == "Source" {
+                let scan = scripts::scan(text);
+                uses.extend(scan.found.into_iter().map(|found| Use {
+                    reference: found.reference,
+                    at: full_name(),
+                    line: Some(found.line),
+                    kind: found.kind,
+                    possible: found.possible,
+                    place: None,
+                }));
+                made.extend(
+                    scan.made
+                        .iter()
+                        .map(|line| format!("{}:{line}", full_name())),
+                );
+            } else if references::is_reference(text) {
+                uses.push(Use {
+                    reference: text.to_owned(),
+                    at: format!("{}.{property}", full_name()),
+                    line: None,
+                    kind: references::kind_of(class, property),
+                    possible: false,
+                    place: None,
+                });
+            }
         }
+    }
+    (uses, made)
+}
+
+/// The references in properties, each once with everywhere it is used.
+fn group(uses: &[Use]) -> Vec<Reference> {
+    let mut found: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for used in uses.iter().filter(|used| used.line.is_none()) {
+        found
+            .entry(&used.reference)
+            .or_default()
+            .push(used.at.clone());
     }
     found
         .into_iter()
         .map(|(reference, used_by)| Reference {
-            resolution: references::resolve(&reference),
-            reference,
+            resolution: references::resolve(reference),
+            reference: reference.to_owned(),
             used_by,
         })
         .collect()
@@ -248,8 +324,22 @@ impl fmt::Display for PlaceReport {
         } else {
             writeln!(
                 f,
-                "unresolved: {unresolved}: nothing in the pack stands for these, so they show \
-                 as missing. Asset downloads are not built yet"
+                "unresolved: {unresolved}: nothing of the engine's own stands for these, so they \
+                 show as missing unless the project has files for them"
+            )?;
+        }
+        let in_scripts: Vec<_> = self.uses.iter().filter(|u| u.line.is_some()).collect();
+        if !in_scripts.is_empty() {
+            writeln!(f, "asset references in scripts: {}", in_scripts.len())?;
+            for used in in_scripts {
+                let possible = if used.possible { ", possible" } else { "" };
+                writeln!(f, "  {} ({used}{possible})", used.reference)?;
+            }
+        }
+        for at in &self.made {
+            writeln!(
+                f,
+                "asset id made as the script runs, which cannot be listed: {at}"
             )?;
         }
         for property in &self.not_carried {

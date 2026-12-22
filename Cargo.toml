@@ -38,6 +38,7 @@ placewright-client = { path = "crates/client" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
 placewright-packager = { path = "crates/packager" }
+placewright-download = { path = "crates/download" }
 placewright-wizard = { path = "crates/wizard" }
 placewright-netstore = { path = "crates/netstore" }
 rbx_types = "3.2.0"
@@ -111,6 +112,15 @@ egui = { version = "0.38.1", default-features = false, features = ["default_font
 # BSD-2-Clause. Without `images`, so it links no image library: the packager hands it
 # an icon file it makes itself.
 editpe = { version = "0.2.4", default-features = false, features = ["std"] }
+# Fetches the developer's own assets over HTTPS, with `ring` and the public roots.
+# `placewright-download` alone links it. MIT or Apache-2.0.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+# Unpacks an asset's content sent compressed; `ureq` links it already.
+flate2 = "1.1.11"
+# Keeps the developer's API key in the system's own credential store: Credential Manager
+# on Windows, the keychain on macOS. The wizard alone links it, and on Linux not at
+# all. MIT or Apache-2.0.
+keyring = "4.2.0"
 # The wizard's look, used only inside its `style` module. MIT or Apache-2.0.
 modern-egui = "0.3.0"
 # Runs the wizard's screens with no window, and renders each step to a picture.

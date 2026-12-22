@@ -1,0 +1,268 @@
+//! The assets step of the packager: finding what a project's places and scripts name,
+//! the files supplied for it, and those reaching the packs. Every id and file is made
+//! up.
+
+use std::path::{Path, PathBuf};
+
+use placewright_pack::{image, Kind, Loader, Location, MemoryFetch, Pack};
+use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
+use placewright_packager::{inspect, project, AssetKind, Project};
+
+const PLACE: &str = r#"<roblox version="4">
+  <Item class="Workspace" referent="W">
+    <Properties><string name="Name">Workspace</string></Properties>
+    <Item class="Part" referent="F">
+      <Properties><string name="Name">Floor</string></Properties>
+      <Item class="Texture" referent="T">
+        <Properties>
+          <Content name="Texture"><url>rbxassetid://6372755229</url></Content>
+        </Properties>
+      </Item>
+      <Item class="Decal" referent="D">
+        <Properties>
+          <Content name="Texture"><url>http://www.roblox.com/asset/?id=501</url></Content>
+        </Properties>
+      </Item>
+      <Item class="Sound" referent="S">
+        <Properties>
+          <string name="Name">Ding</string>
+          <Content name="SoundId"><url>rbxassetid://502</url></Content>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Script" referent="C">
+      <Properties>
+        <string name="Name">Main</string>
+        <ProtectedString name="Source"><![CDATA[local decal = workspace.Floor.Decal
+decal.Texture = "rbxassetid://501"
+local model = game:GetService("InsertService"):LoadAsset(503)
+local score = 1234567890
+decal.Texture = "rbxassetid://" .. score]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>
+"#;
+
+/// A project of one place, in a folder of its own under the build folder.
+fn project_in(name: &str, more: &str) -> Project {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("assets")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Test.rbxlx"), PLACE).unwrap();
+    let file = folder.join(project::FILE_NAME);
+    let text =
+        format!("[game]\nname = \"Test\"\n\n[[places]]\nid = 1\nfile = \"Test.rbxlx\"\n{more}");
+    std::fs::write(&file, text).unwrap();
+    project::read(&file).unwrap()
+}
+
+fn look(project: &Project) -> Vec<Asset> {
+    let report = inspect(&project.place_path(&project.places[0])).unwrap().1;
+    assets::of_project(project, &[report], &mut Seen::default())
+        .unwrap()
+        .0
+}
+
+fn find(list: &[Asset], id: u64) -> &Asset {
+    list.iter().find(|a| a.key == Key::Id(id)).unwrap()
+}
+
+fn png() -> Vec<u8> {
+    image::encode_png(2, 2, &[200; 16]).unwrap()
+}
+
+/// One second of quiet at 100 samples a second, 8 bits each.
+fn wav() -> Vec<u8> {
+    let mut out = b"RIFF\x88\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    out.extend(100u32.to_le_bytes());
+    out.extend(100u32.to_le_bytes());
+    out.extend(b"\x01\0\x08\0data\x64\0\0\0");
+    out.extend([128; 100]);
+    out
+}
+
+fn supply(project: &Project, name: &str, bytes: &[u8]) -> PathBuf {
+    let folder = project.assets_folder();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(name), bytes).unwrap();
+    folder.join(name)
+}
+
+fn load(pack: &Pack, id: &str) -> Vec<u8> {
+    let mut fetch = MemoryFetch::new();
+    fetch.insert_folder("pack", pack.folder());
+    let mut loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()));
+    loader.request(id);
+    loader.poll(0.0).remove(0).result.unwrap()
+}
+
+fn build(project: &Project) -> Result<placewright_packager::Built, String> {
+    placewright_packager::build(project, "test-build", &mut |_| {})
+}
+
+#[test]
+fn each_asset_is_listed_once_with_every_use() {
+    let project = project_in("list", "");
+    let list = look(&project);
+    let ids: Vec<_> = list.iter().map(|asset| asset.id().unwrap()).collect();
+    assert_eq!(ids, [501, 502, 503, 6372755229]);
+
+    // Written two ways, in a property and in a script: one asset.
+    let decal = find(&list, 501);
+    assert_eq!(decal.status, Status::Missing);
+    assert_eq!(decal.kinds.iter().collect::<Vec<_>>(), [&AssetKind::Image]);
+    assert_eq!(
+        decal.uses_text(),
+        "used by Workspace.Floor.Decal.TextureContent, script Workspace.Main:2"
+    );
+    assert!(!decal.is_possible());
+    let model = find(&list, 503);
+    assert!(model.is_possible() && model.kinds.contains(&AssetKind::Model));
+    assert!(matches!(find(&list, 6372755229).status, Status::Ours(_)));
+
+    let report = inspect(&project.place_path(&project.places[0])).unwrap().1;
+    assert_eq!(report.made, ["Workspace.Main:5"]);
+    let text = report.to_string();
+    assert!(
+        text.contains("  rbxassetid://503 (script Workspace.Main:3, possible)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn files_named_for_ids_are_picked_up_by_what_they_hold() {
+    let project = project_in("folder", "\n[assets]\nfolder = \"files\"\n");
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert!(project.assets_folder().ends_with("files"));
+    // A wrong extension, none, one no place names, and one named for no id.
+    supply(&project, "501.jpg", &png());
+    supply(&project, "502", &wav());
+    supply(&project, "777.png", &png());
+    supply(&project, "logo.png", &png());
+    supply(&project, "503.png.replaced", &png());
+    let list = look(&project);
+    let Status::Supplied(file) = &find(&list, 501).status else {
+        panic!("{list:?}");
+    };
+    assert_eq!(file.file_type, FileType::Png);
+    assert_eq!(find(&list, 501).packed(), Some(Ok(Kind::Image)));
+    assert_eq!(find(&list, 502).packed(), Some(Ok(Kind::Sound)));
+    assert_eq!(find(&list, 503).status, Status::Missing);
+    assert_eq!(find(&list, 777).uses_text(), "no place names it");
+    assert_eq!(find(&list, 777).packed(), Some(Ok(Kind::Image)));
+    let files = assets::Files::read(&project.assets_folder(), &mut Seen::default()).unwrap();
+    assert_eq!(files.unnamed, ["logo.png"]);
+}
+
+#[test]
+fn a_supplied_image_and_sound_reach_the_clients_pack() {
+    let project = project_in("pack", "");
+    supply(&project, "501.png", &png());
+    supply(&project, "502.wav", &wav());
+    supply(&project, "503.rbxm", b"<roblox!made up");
+    let built = build(&project).unwrap();
+    // Under every way the place writes it, and the way a script may make it.
+    for reference in ["http://www.roblox.com/asset/?id=501", "rbxassetid://501"] {
+        assert_eq!(load(&built.client, reference), png(), "{reference}");
+    }
+    assert_eq!(load(&built.client, "rbxassetid://502"), wav());
+    assert!(built.server.index.resolve("rbxassetid://501").is_none());
+    assert!(built.client.index.resolve("rbxassetid://503").is_none());
+    let lines = assets::report(&built.assets);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].starts_with("not used: rbxassetid://503 (possible model;"));
+    assert_eq!(lines[1], "assets: 2 of the project's own in the pack");
+
+    // The same files build the same game; another file, another.
+    let id = |built: &placewright_packager::Built| built.game.index.build.clone();
+    assert_eq!(id(&built), id(&build(&project).unwrap()));
+    supply(
+        &project,
+        "501.png",
+        &image::encode_png(1, 1, &[9; 4]).unwrap(),
+    );
+    assert_ne!(id(&built), id(&build(&project).unwrap()));
+}
+
+#[test]
+fn files_that_cannot_be_used_say_why() {
+    let project = project_in("cannot", "");
+    supply(&project, "501.png", &png()[..30]);
+    supply(&project, "502.png", &png());
+    let list = look(&project);
+    let why = |id| find(&list, id).packed().unwrap().unwrap_err();
+    assert!(why(501).starts_with("the file cannot be read: "));
+    assert_eq!(why(502), "it is used as sound, and the file is a PNG image");
+    // The build goes on without them, and says so.
+    let built = build(&project).unwrap();
+    assert!(built.client.index.resolve("rbxassetid://501").is_none());
+    assert_eq!(
+        assets::report(&built.assets)
+            .iter()
+            .filter(|line| line.starts_with("not used: "))
+            .count(),
+        2
+    );
+
+    // Two files for one asset: which is meant is not guessed.
+    supply(&project, "501.ogg", b"OggS");
+    let why = build(&project).unwrap_err();
+    assert!(why.contains("501.ogg, 501.png. Keep one"), "{why}");
+}
+
+#[test]
+fn a_file_attached_is_copied_under_its_id_and_the_old_one_kept_aside() {
+    let project = project_in("attach", "");
+    let folder = project.assets_folder();
+    let picture = project.folder().join("my picture.dat");
+    std::fs::write(&picture, png()).unwrap();
+    let attached = assets::attach(&folder, 501, &picture).unwrap();
+    assert_eq!(attached, folder.join("501.png"));
+    // Attached again, or from the folder itself: nothing more is made.
+    assets::attach(&folder, 501, &picture).unwrap();
+    assets::attach(&folder, 501, &attached).unwrap();
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+
+    let plain = project.folder().join("plain.xyz");
+    for text in ["one", "two"] {
+        std::fs::write(&plain, text).unwrap();
+        let attached = assets::attach(&folder, 501, &plain).unwrap();
+        assert_eq!(attached, folder.join("501.xyz"));
+    }
+    assert_eq!(
+        std::fs::read(folder.join("501.png.replaced")).unwrap(),
+        png()
+    );
+    assert_eq!(
+        std::fs::read(folder.join("501.xyz.replaced")).unwrap(),
+        b"one"
+    );
+    assert!(matches!(
+        find(&look(&project), 501).status,
+        Status::Supplied(_)
+    ));
+
+    std::fs::write(&plain, "").unwrap();
+    assert!(assets::attach(&folder, 501, &plain).is_err());
+    let default = assets::attach(&folder, 6372755229, &picture).unwrap_err();
+    assert!(default.contains("one of the defaults"), "{default}");
+}
+
+#[test]
+fn the_assets_folder_is_kept_in_the_project_file() {
+    let mut project = project_in("field", "");
+    let text = project.to_toml();
+    assert!(!text.contains("[assets]"), "a default is not written");
+    project.assets = "art/files".into();
+    let text = project.to_toml();
+    assert!(text.contains("[assets]\nfolder = \"art/files\""), "{text}");
+    let back = project::parse(&project.path, &text).unwrap();
+    assert_eq!(back.assets, Path::new("art/files"));
+    assert_eq!(back.to_toml(), text);
+    let empty = text.replace("art/files", " ");
+    let error = project::parse(&project.path, &empty).unwrap_err();
+    assert!(error.message.starts_with("assets.folder is empty"));
+}

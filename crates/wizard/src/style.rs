@@ -89,6 +89,11 @@ pub fn ghost_button(ui: &mut Ui, text: &str) -> Response {
     ui.ghost_button(text)
 }
 
+/// A part of a page that opens when its title is clicked.
+pub fn fold(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    egui::CollapsingHeader::new(title).show(ui, add);
+}
+
 /// A step's tab: the step shown is marked, one that cannot be reached yet is off.
 pub fn step_tab(ui: &mut Ui, text: &str, selected: bool, enabled: bool) -> Response {
     ui.add_enabled(enabled, egui::Button::selectable(selected, text))

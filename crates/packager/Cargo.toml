@@ -14,6 +14,7 @@ placewright-place.workspace = true
 placewright-script.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
+placewright-sound.workspace = true
 toml_edit.workspace = true
 placewright-http.workspace = true
 miniz_oxide.workspace = true

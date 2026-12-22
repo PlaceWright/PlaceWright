@@ -11,12 +11,14 @@ The packager turns a project file and its place files into a game's [packs](pack
 3. [The commands](#the-commands)
 4. [Baking](#baking)
 5. [Defaults from Roblox](#defaults-from-roblox)
-6. [What each pack holds](#what-each-pack-holds)
-7. [The outputs](#the-outputs)
-8. [The runtimes](#the-runtimes)
-9. [The build id](#the-build-id)
-10. [Checks of the outputs](#checks-of-the-outputs)
-11. [Not built yet](#not-built-yet)
+6. [The game's own assets](#the-games-own-assets)
+7. [Downloading assets](#downloading-assets)
+8. [What each pack holds](#what-each-pack-holds)
+9. [The outputs](#the-outputs)
+10. [The runtimes](#the-runtimes)
+11. [The build id](#the-build-id)
+12. [Checks of the outputs](#checks-of-the-outputs)
+13. [Not built yet](#not-built-yet)
 
 ## The project file
 
@@ -48,6 +50,9 @@ sign = ["signtool", "sign", "/a", "{file}"]   # run on the attached exe; no defa
 coordinator = "https://play.example.com:50000" # where clients join; the client output needs it
 hosting = "run"        # the server on one machine; "agents" for many. Default run
 coordinator-for-hosts = "https://10.0.0.2:50000"  # where host machines join, if not coordinator
+
+[assets]
+folder = "assets"      # the files of the game's own assets, each named for its id; default assets
 ```
 
 The single-player output's key is `standalone` because names that say single player are kept to startup by the [tier check guard](design/tier-guard.md).
@@ -58,7 +63,9 @@ The single-player output's key is `standalone` because names that say single pla
 
 `icon` is a square PNG of at least 16 pixels a side, as 256 by 256; a larger one is scaled down to 256, each pixel the alpha-weighted average of those it covers. `version` is one to four whole numbers from 0 to 65535 separated by dots; the exes' version information carries it. `player-saves` is where the single-player game and the client keep a player's saves: a folder in that player's own application data, as `"My Studio/My Game"`, or, starting `./`, one beside the game's exe, as `"./saves"`, for a game that keeps everything in its own folder; its parts are separated by `/`, and none may be empty, `.` or `..`, or hold `\ : * ? " < > |`. Without it they go in the player's application data in a folder named for the game. It is carried to the player by the pack index's [`saves` line](packs.md#the-index), and the player's `--save` still overrides it. `saves` is the server output's `save` folder. **Proposed:** the four fields, the icon's rules, the default version 1.0, and two fields for saves: `player-saves` for the player's side and `saves` for the server's, so a file written before `player-saves` keeps its meaning.
 
-Fields kept for a later version, accepted and not acted on: the tables `[assets]` (the extras list for assets named only in code) and `[avatar]` (avatar settings). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
+`assets.folder` is where [the game's own assets](#the-games-own-assets) are.
+
+Kept for a later version, accepted and not acted on: the table `[avatar]` (avatar settings). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 
 **Reading and writing.** The file is read with [`toml_edit`](https://crates.io/crates/toml_edit) 0.25 (MIT or Apache-2.0), once with the position of every key and value, for the errors, and once as a document that can be changed. `Project::to_toml` writes the project back into that document: comments, layout, order and every field it does not know are kept; a known field the file gives keeps its place and comment with its new value; a default the file did not give is not added. A file read and written back unchanged is the same text. `toml_edit` was chosen over `toml` with `serde` because `serde` drops what it does not know, which the wizard must keep.
 
@@ -73,6 +80,8 @@ Fields kept for a later version, accepted and not acted on: the tables `[assets]
 | `Project::new(path, name)` | A project with no file behind it yet, for the [wizard](wizard.md) |
 | `project::check_name(name)` | Whether a game's name can name the files built |
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
+| `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files not named for an id |
+| `assets::attach(folder, id, file)`, `assets::store(folder, id, bytes, extension)` | Puts a file in the assets folder as an asset's, named for its id and its type |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
 | `outputs::write(project, built, runtimes, out)` | Makes every [output](#the-outputs) the project asks for under `out` from the packs and the [runtimes](#the-runtimes); gives `Written`, what it made and what it skipped, each with why |
 | `outputs::report(built, written)` | What a build made, in the lines `placewright-cli build` prints |
@@ -92,7 +101,7 @@ placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]
 placewright-cli build-id
 ```
 
-`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
+`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
 
 ## Baking
 
@@ -118,9 +127,74 @@ Every reference in a place's properties (text, `Content` and a font's family) th
 |---|---|
 | One of the seven defaults the Baseplate names (`placewright_assets::content::REPLACEMENTS`) | Mapped by an `alias` line to our original image |
 | A font Studio ships, `rbxasset://fonts/...` | Not packed: the engine draws no text yet |
-| Anything else | Unresolved: reported, and shows as missing. Asset downloads are not built |
+| Anything else with an asset id | One of [the game's own assets](#the-games-own-assets): the project's file for it, or missing |
+| Anything else | Unresolved: reported, and shows as missing |
 
-Nothing is ever fetched from Roblox, and every asset in a pack is under `placewright://`, which `build::check` holds. For the Baseplate the report's unresolved list is empty, and a test checks that each of its seven defaults resolves in the client pack to our image.
+A default our originals stand for is never fetched, `check` and `build` fetch nothing, and every asset in a pack is under `placewright://`, which `build::check` holds. For the Baseplate the report's unresolved list is empty, and a test checks that each of its seven defaults resolves in the client pack to our image.
+
+## The game's own assets
+
+**Finding them.** The packager looks in every place's properties, as [above](#defaults-from-roblox), and reads every script's source, disabled ones and modules too, as Luau words, so a comment is not searched:
+
+| In a script | Taken as |
+|---|---|
+| A string holding a reference with an id, in any of the forms above | An asset; its kind is told from the property it is set to |
+| A plain number, or a number alone in a string, given to `LoadAsset`, `LoadAssetAsync`, `require`, `Content.fromAssetId` or `Font.fromId`, or of 5 digits or more set to a property that takes an asset | A **possible** asset, marked so |
+| A reference finished at run time, as `"rbxassetid://" .. id` | No id can be told: the script and line are reported as making an id |
+| Any other number | Nothing |
+
+The list has each asset once, however its uses write it, with its kinds, every use (`Workspace.Floor.Decal.TextureContent`, `script Workspace.Main:2`) and where it stands.
+
+**The assets folder** is the whole record of what is supplied: `assets` beside the project file, or `assets.folder`. A file is an asset's when its name, less one extension, is the id: `123456.png`, `123456.ogg`, `123456`. Nothing is written in the project file for it, so files can be put there by hand, by the [wizard](wizard.md) or by [downloading](#downloading-assets), and all are used alike.
+
+- The type is told from the file's first bytes, whatever its extension.
+- Two files for one id stop the build, which names both.
+- A file taken over by another, attached or downloaded, is kept beside it as `<name>.replaced`, which is not read.
+- A file whose id no place names is packed too: it is how an asset whose id is made at run time is supplied.
+- A file not named for an id is listed as not used.
+
+**Into the packs.** A file the engine can use is packed as it is, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
+
+| File | In the game |
+|---|---|
+| PNG image | Yes, wherever the engine draws an image: `Decal`, `Texture`, `Sky`, terrain's material variants |
+| WAV sound | Yes, in a `Sound` |
+| JPEG, GIF, BMP or WebP image; Ogg, MP3 or FLAC sound | No: nothing is converted, and the report says which type to save it as |
+| Mesh, model, module, animation, font, video | No: the engine does not read them by asset id yet |
+
+`build` gives a line for each asset that is missing or whose file is not used, with why, and builds without it.
+
+## Downloading assets
+
+The crate `placewright-download` fetches assets the project has no file for; the [wizard](wizard.md) calls it. Only the ids in the list above are asked for, by the developer's machine, from the service itself.
+
+**The endpoints** are documented Open Cloud ones, and no other is used:
+
+| Endpoint | Scope | For |
+|---|---|---|
+| [`GET https://apis.roblox.com/asset-delivery-api/v1/assetId/{id}`](https://create.roblox.com/docs/cloud/reference/features/assets) | `legacy-asset:manage` | An address of the content, good for a short time |
+| `GET https://apis.roblox.com/assets/v1/assets/{id}` | `asset:read` | Whose the asset is, to choose among keys and to say whose a refused one is. Without the scope this is left out |
+| [`GET https://apis.roblox.com/cloud/v2/groups/{id}`](https://create.roblox.com/docs/cloud/reference/features/groups) | None listed | A group's name |
+
+There is no download without a key: the service [answers 401](https://devforum.roblox.com/t/creator-action-required-new-asset-delivery-api-endpoints-for-community-tools/3574403) to a request with none. The key goes in the `x-api-key` header to that service alone; the content's own address is fetched without it. The `User-Agent` is `PlaceWright/<version>`.
+
+**Keys.** A key made on a user's account [has that user's permissions](https://create.roblox.com/docs/cloud/auth/api-keys), in their groups too, so one may be enough. There may be several, each with a name. An asset is asked for with each in turn until one gives it, the key that last worked for its owner first. A key refused outright is asked with no more in that run. Developers report on the forum that this endpoint refuses a key owned by a group; that has not been tried here.
+
+**Manners.** Four assets at once. An answer of 429 holds every request for as long as it asks, up to 60 seconds; a longer wait ends the run. What may pass (429, a server's error, the connection) is tried 3 times more, after 1, 3 and 9 seconds. Three assets in a row lost to the connection end the run.
+
+**Failures** say their cause: no key, the key refused, not permitted (with the owner where it is known), not found, moderated, told to wait, the service's error, the connection, or the disk. A run ended or stopped keeps all it had fetched, and the next asks only for what is missing.
+
+**The cache.** Everything downloaded is kept once for the user, for all their projects, and a good copy is never asked for again, as an asset's content does not change under its id:
+
+| System | Folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\PlaceWright\assets` |
+| macOS | `~/Library/Caches/PlaceWright/assets` |
+| Others | `$XDG_CACHE_HOME/PlaceWright/assets`, or `~/.cache/PlaceWright/assets` |
+
+A copy is `<id>`, with `<id>.record` holding its size, SHA-256 and type, written last. One that does not match its record, or has none, is fetched again. No failure is kept there, and no file the developer supplied by hand. The project gets its own copy in its assets folder, so it builds the same on another machine and with the cache cleared.
+
+**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the folder and the packs.
 
 ## What each pack holds
 
@@ -227,6 +301,8 @@ The runtime is not changed, so the id lives in the pack and is read at startup: 
 - **Places by id for joining:** clients ask for place 0 of game 0, so a game is served at place 0; the start place's own id names it within the packs.
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
-- **Assets that are not defaults:** downloading with the developer's credentials, converting to engine formats, sounds, and the extras list.
+- **Converting assets:** JPEG and Ogg to what the engine reads; meshes, models, animations and fonts by asset id.
+- **A download from the real service:** the downloader has run against a stand-in alone.
+- **Assets the developer may fetch but does not own**, as free ones: the list does not tell them from their own.
 - **Slice 8**, the clean machine run.
 - **A signed runtime:** the resource section is rebuilt for the game's name, version and icon, and the signature no longer holds, so each game exe must be signed again; `sign` runs only on the attached exe.

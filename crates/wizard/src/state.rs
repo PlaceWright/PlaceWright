@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use placewright_packager::assets::{id_of_file, Status};
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{
     self, Hosting, PlaceEntry, Project, Saves, AGENTS_NEED_COORDINATOR, CLIENT_NEEDS_COORDINATOR,
@@ -15,6 +16,7 @@ use placewright_packager::project::{
 };
 use placewright_packager::{icon, inspect, PlaceReport, Resolution};
 
+use crate::assets::{Assets, Services, Typed};
 use crate::build::{Report, Running};
 
 /// How the single-player game is made, if it is.
@@ -35,6 +37,8 @@ pub enum Step {
     Start,
     /// The place files and the start place.
     Places,
+    /// The assets the places name, and the files for them.
+    Assets,
     /// What to build, and how the game is hosted.
     Outputs,
     /// The game's name, icon and where saves go.
@@ -44,9 +48,10 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 5] = [
+    pub const ALL: [Step; 6] = [
         Step::Start,
         Step::Places,
+        Step::Assets,
         Step::Outputs,
         Step::Game,
         Step::Build,
@@ -57,6 +62,7 @@ impl Step {
         match self {
             Step::Start => "Project",
             Step::Places => "Places",
+            Step::Assets => "Assets",
             Step::Outputs => "Outputs",
             Step::Game => "Game",
             Step::Build => "Build",
@@ -114,6 +120,9 @@ pub struct Wizard {
     saved: Option<PathBuf>,
     /// What the packager found in each place, in the project's order.
     summaries: Vec<PlaceSummary>,
+    /// The packager's report of each place, in the project's order.
+    reports: Vec<PlaceReport>,
+    assets: Assets,
     step: Step,
     changed: bool,
     pub notice: Option<Notice>,
@@ -144,6 +153,8 @@ impl Wizard {
             project: Project::new(PathBuf::from(FILE_NAME), String::new()),
             saved: None,
             summaries: Vec::new(),
+            reports: Vec::new(),
+            assets: Assets::default(),
             step: Step::Start,
             changed: false,
             notice: None,
@@ -196,8 +207,11 @@ impl Wizard {
     /// Starts again with a new project.
     pub fn start_new(&mut self) {
         let runtimes = std::mem::take(&mut self.runtimes);
+        let mut assets = std::mem::take(&mut self.assets);
+        assets.start_again();
         *self = Wizard::new();
         self.runtimes = runtimes;
+        self.assets = assets;
         self.step = Step::Places;
     }
 
@@ -210,9 +224,13 @@ impl Wizard {
             Err(error) => return self.refuse(error.to_string()),
         };
         let mut summaries = Vec::new();
+        let mut reports = Vec::new();
         for place in &project.places {
             match inspect(&project.place_path(place)) {
-                Ok((_, report)) => summaries.push(PlaceSummary::of(&report)),
+                Ok((_, report)) => {
+                    summaries.push(PlaceSummary::of(&report));
+                    reports.push(report);
+                }
                 Err(message) => return self.refuse(message),
             }
         }
@@ -228,6 +246,8 @@ impl Wizard {
         self.project = project;
         self.saved = Some(path.to_owned());
         self.summaries = summaries;
+        self.reports = reports;
+        self.assets.start_again();
         self.step = Step::Places;
         self.changed = false;
         self.out = None;
@@ -241,7 +261,7 @@ impl Wizard {
             ));
         }
         self.done(message);
-        Ok(())
+        self.look_at_assets()
     }
 
     /// Adds a place file to the game, if the packager reads it as a place. The
@@ -282,6 +302,7 @@ impl Wizard {
             max_players: project::DEFAULT_MAX_PLAYERS,
         });
         self.summaries.push(PlaceSummary::of(&report));
+        self.reports.push(report);
         if self.project.name.trim().is_empty() {
             if let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
                 if project::check_name(stem).is_ok() {
@@ -291,7 +312,7 @@ impl Wizard {
         }
         self.changed = true;
         self.done(format!("Added {}.", path.display()));
-        Ok(())
+        self.look_at_assets()
     }
 
     /// Takes a place out of the game. If it was the start place, the first place
@@ -302,12 +323,15 @@ impl Wizard {
         }
         let removed = self.project.places.remove(index);
         self.summaries.remove(index);
+        self.reports.remove(index);
         if removed.start {
             if let Some(first) = self.project.places.first_mut() {
                 first.start = true;
             }
         }
         self.changed = true;
+        // A folder that cannot be read is told of by the notice it sets.
+        let _ = self.look_at_assets();
     }
 
     /// Makes a place the one players start in.
@@ -336,7 +360,7 @@ impl Wizard {
         }
         self.project.places[index].id = id;
         self.changed = true;
-        Ok(())
+        self.look_at_assets()
     }
 
     /// How many players one server of a place takes, from 1 to the most allowed.
@@ -481,6 +505,136 @@ impl Wizard {
         }
     }
 
+    /// Gives the wizard what fetching assets needs of the machine, and takes the keys it
+    /// remembers. Without it, as in most tests, nothing can be downloaded.
+    pub fn set_services(&mut self, services: Services) {
+        if let Err(why) = self.assets.set_services(services) {
+            self.notice = Some(Notice::Refused(capitalise(&why)));
+        }
+    }
+
+    /// The Assets step.
+    pub fn assets(&self) -> &Assets {
+        &self.assets
+    }
+
+    /// The API key being typed, and its name.
+    pub fn typed_key(&mut self) -> &mut Typed {
+        &mut self.assets.typed
+    }
+
+    /// Looks again at the assets the places name and the files the folder holds.
+    pub fn look_at_assets(&mut self) -> Result<(), String> {
+        let saved = self.saved.is_some();
+        let looked = self.assets.look(&self.project, saved, &self.reports);
+        looked.or_else(|why| self.refuse(capitalise(&why)))
+    }
+
+    /// The assets folder, once the project has a file for it to be beside.
+    pub fn assets_folder(&self) -> Option<PathBuf> {
+        self.saved.as_ref().map(|_| self.project.assets_folder())
+    }
+
+    fn needs_assets_folder(&mut self) -> Result<PathBuf, String> {
+        match self.assets_folder() {
+            Some(folder) => Ok(folder),
+            None => self.refuse(
+                "Save the project first: the files for its assets are kept beside it.".to_owned(),
+            ),
+        }
+    }
+
+    /// Has a file the developer chose stand for an asset: it is copied into the assets
+    /// folder.
+    pub fn attach_asset(&mut self, id: u64, file: &Path) -> Result<(), String> {
+        let folder = self.needs_assets_folder()?;
+        if let Err(why) = self.assets.attach(&folder, id, file) {
+            return self.refuse(capitalise(&why));
+        }
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        self.done(format!("Attached {name} to asset {id}."));
+        self.look_at_assets()
+    }
+
+    /// Fetches every asset that has no file; `retry` asks again for those refused too.
+    pub fn download_assets(&mut self, retry: bool) -> Result<(), String> {
+        let ids = self.assets.wanted(retry);
+        self.fetch_assets(ids, false)
+    }
+
+    /// Fetches one asset anew, in place of the copies the project and the cache have.
+    pub fn download_again(&mut self, id: u64) -> Result<(), String> {
+        self.fetch_assets(vec![id], true)
+    }
+
+    fn fetch_assets(&mut self, ids: Vec<u64>, again: bool) -> Result<(), String> {
+        let folder = self.needs_assets_folder()?;
+        self.notice = None;
+        self.assets
+            .start(ids, folder, again)
+            .or_else(|why| self.refuse(capitalise(&why)))
+    }
+
+    pub fn stop_downloading(&mut self) {
+        self.assets.stop();
+    }
+
+    /// Takes what fetching has done; called each frame. Whether it is still running.
+    pub fn poll_assets(&mut self) -> bool {
+        let (came, over) = self.assets.poll();
+        if came || over {
+            // A folder that cannot be read is told of by the notice it sets.
+            let _ = self.look_at_assets();
+        }
+        if over {
+            match self.assets.failed() {
+                0 => self.done("Every asset asked for has its file.".to_owned()),
+                failed => {
+                    self.notice = Some(Notice::Refused(format!(
+                        "{failed} assets could not be downloaded: each says why below. Retry \
+                         asks for those alone, or give their files yourself."
+                    )));
+                }
+            }
+        }
+        self.assets.is_fetching()
+    }
+
+    /// Remembers the API key typed, for this and every later project.
+    pub fn keep_key(&mut self) -> Result<(), String> {
+        let name = match self.assets.keep_key() {
+            Ok(name) => name,
+            Err(why) => return self.refuse(capitalise(&why)),
+        };
+        let place = self.assets.key_place().unwrap_or_default();
+        self.done(format!(
+            "The key {name} is kept {place}, for every project."
+        ));
+        Ok(())
+    }
+
+    pub fn remove_key(&mut self, name: &str) -> Result<(), String> {
+        if let Err(why) = self.assets.remove_key(name) {
+            return self.refuse(capitalise(&why));
+        }
+        self.done(format!("The key {name} is forgotten."));
+        Ok(())
+    }
+
+    /// Drops every asset the user's cache keeps. The projects' own files stay.
+    pub fn clear_cache(&mut self) -> Result<(), String> {
+        let Some(cache) = self.assets.cache().cloned() else {
+            return Ok(());
+        };
+        if let Err(why) = cache.clear() {
+            return self.refuse(capitalise(&why));
+        }
+        self.done(
+            "The cache is cleared. The files projects already have are still theirs.".to_owned(),
+        );
+        Ok(())
+    }
+
     /// The runtimes folder the outputs are made from.
     pub fn runtimes(&self) -> &Path {
         &self.runtimes
@@ -508,6 +662,16 @@ impl Wizard {
             Step::Places if self.project.places.is_empty() => {
                 Some("Add the place files that make up the game.".to_owned())
             }
+            Step::Assets => self.assets.list().iter().find_map(|asset| {
+                let Status::Clash(names) = &asset.status else {
+                    return None;
+                };
+                Some(format!(
+                    "The assets folder has several files for {}: {}. Keep one.",
+                    asset.key,
+                    names.join(", ")
+                ))
+            }),
             Step::Outputs => {
                 let outputs = &self.project.outputs;
                 if let Err((_, why)) = project::check_outputs(outputs) {
@@ -557,6 +721,9 @@ impl Wizard {
     pub fn start_build(&mut self) -> Result<(), String> {
         if self.running.is_some() {
             return self.refuse("a build is running already".to_owned());
+        }
+        if self.assets.is_fetching() {
+            return self.refuse("wait for the assets being downloaded, or stop them".to_owned());
         }
         if !self.can_reach(Step::Build) {
             return self.refuse("finish the steps before Build first".to_owned());
@@ -642,6 +809,10 @@ impl Wizard {
     fn show(&mut self, step: Step) {
         self.step = step;
         self.notice = None;
+        if step == Step::Assets {
+            // A folder that cannot be read is told of by the notice it sets.
+            let _ = self.look_at_assets();
+        }
     }
 
     /// Whether the project can be saved: the packager's own check of the file the
@@ -677,6 +848,10 @@ impl Wizard {
         for (place, file) in project.places.iter_mut().zip(files) {
             place.file = relative_to(&folder, &file);
         }
+        // Saved in another folder, the project still reads the assets folder it had.
+        if self.saved.is_some() && absolute(&folder) != absolute(self.project.folder()) {
+            project.assets = relative_to(&folder, &self.project.assets_folder());
+        }
         project.icon = icon.map(|icon| relative_to(&folder, &icon));
         let text = project.to_toml();
         let checked = match project::parse(path, &text) {
@@ -690,19 +865,23 @@ impl Wizard {
         self.saved = Some(path.to_owned());
         self.changed = false;
         self.done(format!("Saved {}.", path.display()));
-        Ok(())
+        self.look_at_assets()
     }
 
-    /// Files dropped on the window: a project file is opened, anything else is
-    /// added as a place.
+    /// Files dropped on the window: a project file is opened, and anything else is
+    /// added as a place; on the Assets step, a file named for an asset's id is attached
+    /// to it.
     pub fn dropped(&mut self, paths: &[PathBuf]) {
         for path in paths {
             let is_project = path
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));
+            let id = id_of_file(path).filter(|_| self.step == Step::Assets);
             // Each one sets the notice, which is how a refusal is shown.
             let _ = if is_project {
                 self.open(path)
+            } else if let Some(id) = id {
+                self.attach_asset(id, path)
             } else {
                 if self.step == Step::Start {
                     self.step = Step::Places;

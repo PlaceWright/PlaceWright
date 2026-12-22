@@ -22,6 +22,7 @@ struct TestDialogs {
     project: Option<PathBuf>,
     save: Option<PathBuf>,
     icon: Option<PathBuf>,
+    asset: Option<PathBuf>,
     runtimes: Option<PathBuf>,
     out: Option<PathBuf>,
     opened: Vec<PathBuf>,
@@ -39,6 +40,9 @@ impl Dialogs for TestDialogs {
     }
     fn pick_icon(&mut self) -> Option<PathBuf> {
         self.icon.clone()
+    }
+    fn pick_asset(&mut self, _id: u64) -> Option<PathBuf> {
+        self.asset.take()
     }
     fn pick_runtimes(&mut self) -> Option<PathBuf> {
         self.runtimes.clone()
@@ -214,8 +218,11 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
 
     button(&harness, "Next").click();
     harness.run();
+    assert_eq!(harness.state().0.step(), Step::Assets);
+    button(&harness, "Next").click();
+    harness.run();
     assert_eq!(harness.state().0.step(), Step::Outputs);
-    picture(&mut harness, "4-outputs");
+    picture(&mut harness, "5-outputs");
 
     // Every output: the single-player game beside its pack, the client, the server
     // and the browser client, hosted on one machine after many machines is tried.
@@ -268,7 +275,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
         Some("https://10.0.0.2:50000")
     );
     assert_eq!(harness.state().0.problem(Step::Outputs), None);
-    picture(&mut harness, "4-outputs-many-machines");
+    picture(&mut harness, "5-outputs-many-machines");
     let choice = "One machine: the server program runs the game's coordinator and its servers";
     labelled(&harness, Role::RadioButton, choice).scroll_to_me();
     harness.run();
@@ -279,7 +286,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     assert!(outputs.standalone && outputs.client && outputs.server && outputs.browser);
     assert!(!outputs.attach);
     assert_eq!(harness.state().0.problem(Step::Outputs), None);
-    picture(&mut harness, "4-outputs-chosen");
+    picture(&mut harness, "5-outputs-chosen");
 
     button(&harness, "Next").click();
     harness.run();
@@ -329,7 +336,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     player_saves.focus();
     player_saves.type_text("/mine");
     harness.run();
-    picture(&mut harness, "5-game");
+    picture(&mut harness, "6-game");
 
     button(&harness, "Next").click();
     harness.run();
@@ -340,7 +347,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     button(&harness, "Change output folder...").click();
     harness.run();
     assert_eq!(harness.state().0.out_folder(), out);
-    picture(&mut harness, "6-build");
+    picture(&mut harness, "7-build");
 
     // Build saves the project first, asking where, then builds off the window's
     // thread, the log filling as it goes.
@@ -363,11 +370,11 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     for line in &report.lines {
         harness.get_by_label(line);
     }
-    picture(&mut harness, "6-build-done");
+    picture(&mut harness, "7-build-done");
     // The report is longer than the window: the button is scrolled to, then clicked.
     button(&harness, "Open output folder").scroll_to_me();
     harness.run();
-    picture(&mut harness, "6-build-report");
+    picture(&mut harness, "7-build-report");
     button(&harness, "Open output folder").click();
     harness.run();
     assert_eq!(harness.state().1.opened, std::slice::from_ref(&out));
@@ -452,4 +459,116 @@ fn the_light_look_is_drawn_too() {
     harness.run();
     picture(&mut harness, "3-places-light");
     harness.get_by_label("Lobby.rbxlx");
+}
+
+#[test]
+fn a_developer_downloads_the_assets_and_gives_the_rest() {
+    use eframe::egui::accesskit::Role;
+
+    let folder = common::folder("screens-assets");
+    let fake = common::Fake::new(&[801]);
+    let mut wizard = Wizard::new();
+    wizard.set_services(fake.services(&folder.join("cache")));
+    wizard.start_new();
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    let sound = folder.join("ding.ogg");
+    std::fs::write(&sound, "OggS").unwrap();
+    let dialogs = TestDialogs {
+        save: Some(folder.join(project::FILE_NAME)),
+        asset: Some(sound),
+        ..TestDialogs::default()
+    };
+    let mut harness = harness((wizard, dialogs), eframe::egui::Theme::Dark);
+    harness.run();
+    button(&harness, "Next").click();
+    harness.run();
+    assert_eq!(harness.state().0.step(), Step::Assets);
+    harness.get_by_label("Missing: 3");
+    picture(&mut harness, "4-assets");
+
+    let name = labelled(&harness, Role::TextInput, "Key name");
+    name.focus();
+    name.type_text("My account");
+    harness.run();
+    let key = harness.get_by_role_and_label(Role::PasswordInput, "API key");
+    key.focus();
+    key.type_text("made-up-secret-key-that-is-not-one-1234");
+    harness.run();
+    picture(&mut harness, "4-assets-key");
+    button(&harness, "Add the key").click();
+    harness.run();
+    assert_eq!(harness.state().0.assets().keys().len(), 1);
+    harness.get_by_label("...1234");
+
+    // Downloading saves the project first, asking where, then runs off the window's
+    // thread.
+    button(&harness, "Download 3 assets").click();
+    harness.step();
+    let started = std::time::Instant::now();
+    while harness.state().0.assets().is_fetching() {
+        assert!(started.elapsed().as_secs() < 60, "it did not end");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.step();
+    }
+    harness.run();
+    assert!(folder.join("assets/801.png").is_file());
+    button(&harness, "Retry 2 assets");
+    picture(&mut harness, "4-assets-downloaded");
+
+    // The page is longer than the window: the row is scrolled to, then clicked.
+    harness
+        .get_all_by_role_and_label(Role::Button, "Attach a file...")
+        .next()
+        .unwrap()
+        .scroll_to_me();
+    harness.run();
+    picture(&mut harness, "4-assets-rows");
+    harness
+        .get_all_by_role_and_label(Role::Button, "Attach a file...")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    assert!(folder.join("assets/802.ogg").is_file());
+    harness.get_by_label("With a file: 2");
+    harness.get_by_label("Missing: 1").scroll_to_me();
+    harness.run();
+    picture(&mut harness, "4-assets-attached");
+}
+
+#[test]
+fn assets_of_an_owner_no_key_reaches_are_named() {
+    use placewright_download::NamedKey;
+
+    let folder = common::folder("screens-owners");
+    let mut services = common::Fake::new(&[]).services(&folder.join("cache"));
+    services.downloader = std::sync::Arc::new(common::Theirs);
+    let key = NamedKey::new("My account", "made-up-secret-key-that-is-not-one-1234").unwrap();
+    services.keys.save(&key).unwrap();
+    let mut wizard = Wizard::new();
+    wizard.set_services(services);
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.save_as(&folder.join(project::FILE_NAME)).unwrap();
+    wizard.go(Step::Assets);
+    wizard.download_assets(false).unwrap();
+    common::wait_for_assets(&mut wizard);
+    let mut harness = harness((wizard, TestDialogs::default()), eframe::egui::Theme::Dark);
+    harness.run();
+    harness.get_by_label_contains("2 missing assets belong to group Made Up Games (42)");
+    button(&harness, "Add another key").click();
+    harness.run();
+    let name = labelled(
+        &harness,
+        eframe::egui::accesskit::Role::TextInput,
+        "Key name",
+    );
+    name.focus();
+    name.type_text("The group's helper");
+    harness.run();
+    assert_eq!(harness.state_mut().0.typed_key().name, "The group's helper");
+    picture(&mut harness, "4-assets-owners");
 }

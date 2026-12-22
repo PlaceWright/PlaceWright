@@ -46,9 +46,9 @@ Most games use several of these.
 | Tweens | Not built | `TweenService`, `TweenInfo`, `Tween` | |
 | Sound | Partial | A `Sound` plays, loops and stops at its volume, from a WAV file. Not positioned; no `SoundGroup`, effects, MP3 or Ogg, and none of the newer audio API | [sound](../design/sound.md) |
 | Data stores | Partial | `DataStoreService` with `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. No ordered data stores, key listing, versions, metadata or budgets | [store-services](../design/store-services.md) |
-| Images and textures | Partial | `Decal` and `Texture` draw our own placeholder images only. No image is loaded from a place's assets | [rendering](../design/rendering.md#placeholder-images) |
+| Images and textures | Partial | `Decal`, `Texture` and `Sky` draw the project's own PNG images and our placeholders for the defaults. No JPEG or other type | [rendering](../design/rendering.md#placeholder-images) |
 | Meshes and unions | Not built | `MeshPart`, `SpecialMesh` beyond a head and a bevelled block, unions, `SurfaceAppearance` | |
-| Asset download | Not built | Fetching the developer's own meshes, images, sounds and animations into the pack | [packager](../packager.md) |
+| Asset download | Partial | Places and scripts are searched for asset ids, and the wizard downloads them with the developer's key or takes files by hand. PNG and WAV reach the game; other images and sounds, meshes, models and animations are kept and not used. Not yet run against the real service | [packager](../packager.md#the-games-own-assets) |
 | Utility services | Not built | `HttpService` (JSON, GUIDs, requests), `CollectionService`, `Debris`, `ContentProvider` | |
 | Tools | Not built | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated` | |
 | Teams and leaderboards | Not built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats` | |

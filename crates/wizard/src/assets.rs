@@ -1,0 +1,327 @@
+//! The wizard's Assets step, with no window: the assets the places name, the files the
+//! project has for them, and fetching the rest.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use placewright_download::{
+    Cache, Downloader, Event, Failure, Fetching, Job, NamedKey, OpenCloud, Owner, Pace,
+};
+use placewright_packager::assets::{self, Asset, Files, Seen, Status};
+use placewright_packager::{PlaceReport, Project};
+
+use crate::keys::{self, KeyStore};
+
+/// What fetching assets needs of the machine: the downloader, the user's cache and
+/// where their keys are remembered. A test gives stand-ins.
+pub struct Services {
+    pub downloader: Arc<dyn Downloader>,
+    pub cache: Cache,
+    pub keys: Box<dyn KeyStore>,
+    pub pace: Pace,
+}
+
+impl Services {
+    /// The user's own.
+    pub fn of_user() -> Services {
+        Services {
+            downloader: Arc::new(OpenCloud::new()),
+            cache: Cache::of_user()
+                .unwrap_or_else(|| Cache::at(std::env::temp_dir().join("PlaceWright/assets"))),
+            keys: keys::of_user(),
+            pace: Pace::default(),
+        }
+    }
+}
+
+/// How fetching an asset stands, since the project was opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// It is being asked for.
+    Asking,
+    /// It came from the user's cache.
+    Cached,
+    /// It was downloaded.
+    Downloaded,
+    Failed(Failure),
+}
+
+/// How many assets stand each way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub all: usize,
+    /// Those our own originals stand for, and those nothing is needed for.
+    pub ours: usize,
+    /// Those the project has a file for that the engine uses.
+    pub used: usize,
+    /// Those whose file the engine does not use.
+    pub not_used: usize,
+    /// Those with no file, or several.
+    pub missing: usize,
+    /// Those of the project's files that came from the cache.
+    pub cached: usize,
+    /// Those of the project's files that were downloaded.
+    pub downloaded: usize,
+}
+
+/// A key being typed.
+#[derive(Default)]
+pub struct Typed {
+    /// Whether the fields are shown beside keys already kept.
+    pub open: bool,
+    pub name: String,
+    pub key: String,
+}
+
+/// The step's state.
+#[derive(Default)]
+pub struct Assets {
+    list: Vec<Asset>,
+    unnamed: Vec<String>,
+    seen: Seen,
+    fetched: BTreeMap<u64, Fetch>,
+    running: Option<Fetching>,
+    pub(crate) services: Option<Services>,
+    keys: Vec<NamedKey>,
+    /// The names of the keys the service refused when they were last asked with.
+    refused: BTreeSet<String>,
+    /// The key being typed and its name, until it is kept.
+    pub(crate) typed: Typed,
+}
+
+impl Assets {
+    /// The step for another project: what was fetched for the last one is let go.
+    pub(crate) fn start_again(&mut self) {
+        let old = std::mem::take(self);
+        self.services = old.services;
+        self.keys = old.keys;
+        self.refused = old.refused;
+    }
+
+    /// Takes what the machine gives, and the keys it remembers.
+    pub(crate) fn set_services(&mut self, services: Services) -> Result<(), String> {
+        let keys = services.keys.load();
+        self.services = Some(services);
+        self.keys = keys?;
+        Ok(())
+    }
+
+    /// The assets the places name and the folder holds, by id.
+    pub fn list(&self) -> &[Asset] {
+        &self.list
+    }
+
+    /// The files in the folder that are not named for an id.
+    pub fn unnamed(&self) -> &[String] {
+        &self.unnamed
+    }
+
+    /// How fetching an asset stands, if it was fetched or tried.
+    pub fn fetch_of(&self, asset: &Asset) -> Option<&Fetch> {
+        self.fetched.get(&asset.id()?)
+    }
+
+    pub fn cache(&self) -> Option<&Cache> {
+        self.services.as_ref().map(|services| &services.cache)
+    }
+
+    /// The keys to ask with, in the order they were added.
+    pub fn keys(&self) -> &[NamedKey] {
+        &self.keys
+    }
+
+    /// Whether the service refused the key of a name when it was last asked with.
+    pub fn is_refused(&self, name: &str) -> bool {
+        self.refused.contains(name)
+    }
+
+    /// Whose the assets no key may have are, where that is known, with how many of each.
+    pub fn owners_without_a_key(&self) -> Vec<(Owner, usize)> {
+        let mut owners = BTreeMap::new();
+        for asset in &self.list {
+            if let (Status::Missing, Some(Fetch::Failed(Failure::NotPermitted(Some(owner))))) =
+                (&asset.status, self.fetch_of(asset))
+            {
+                *owners.entry(owner.clone()).or_default() += 1;
+            }
+        }
+        owners.into_iter().collect()
+    }
+
+    /// Where the keys are remembered, in words.
+    pub fn key_place(&self) -> Option<String> {
+        self.services.as_ref().map(|s| s.keys.place())
+    }
+
+    pub fn is_fetching(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub fn counts(&self) -> Counts {
+        let mut counts = Counts {
+            all: self.list.len(),
+            ..Counts::default()
+        };
+        for asset in &self.list {
+            match (&asset.status, asset.packed()) {
+                (Status::Ours(_) | Status::SetAside(_), _) => counts.ours += 1,
+                (_, Some(Ok(_))) => counts.used += 1,
+                (_, Some(Err(_))) => counts.not_used += 1,
+                _ => counts.missing += 1,
+            }
+            match self.fetch_of(asset) {
+                Some(Fetch::Cached) => counts.cached += 1,
+                Some(Fetch::Downloaded) => counts.downloaded += 1,
+                _ => {}
+            }
+        }
+        counts
+    }
+
+    /// Looks again at what the places name and what the folder holds. A project with no
+    /// file yet has no folder.
+    pub(crate) fn look(
+        &mut self,
+        project: &Project,
+        saved: bool,
+        places: &[PlaceReport],
+    ) -> Result<(), String> {
+        let uses = assets::uses(project, places);
+        let files = if saved {
+            Files::read(&project.assets_folder(), &mut self.seen)
+        } else {
+            Ok(Files::default())
+        };
+        let (files, result) = match files {
+            Ok(files) => (files, Ok(())),
+            Err(why) => (Files::default(), Err(why)),
+        };
+        self.list = assets::list(&uses, &files);
+        self.unnamed = files.unnamed;
+        result
+    }
+
+    /// The ids with no file that fetching would ask for. One refused for good is asked
+    /// for again only by a retry.
+    pub fn wanted(&self, retry: bool) -> Vec<u64> {
+        let missing = self
+            .list
+            .iter()
+            .filter(|asset| asset.status == Status::Missing);
+        missing
+            .filter_map(Asset::id)
+            .filter(|id| match self.fetched.get(id) {
+                Some(Fetch::Failed(why)) => retry || !why.is_definite(),
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// How many assets with no file were tried and failed.
+    pub fn failed(&self) -> usize {
+        let failed = |asset: &&Asset| {
+            asset.status == Status::Missing
+                && matches!(self.fetch_of(asset), Some(Fetch::Failed(_)))
+        };
+        self.list.iter().filter(failed).count()
+    }
+
+    /// Starts fetching `ids` into `folder`.
+    pub(crate) fn start(
+        &mut self,
+        ids: Vec<u64>,
+        folder: PathBuf,
+        again: bool,
+    ) -> Result<(), String> {
+        let Some(services) = &self.services else {
+            return Err("this window was started with nothing to download with".to_owned());
+        };
+        if self.running.is_some() {
+            return Err("assets are being downloaded already".to_owned());
+        }
+        for id in &ids {
+            self.fetched.remove(id);
+        }
+        self.refused.clear();
+        let job = Job {
+            ids,
+            folder,
+            cache: services.cache.clone(),
+            keys: self.keys.clone(),
+            again,
+        };
+        let downloader = Arc::clone(&services.downloader);
+        self.running = Some(Fetching::start(job, downloader, services.pace));
+        Ok(())
+    }
+
+    /// Takes what fetching has done since the last call: whether a file came, and
+    /// whether it is over just now.
+    pub(crate) fn poll(&mut self) -> (bool, bool) {
+        let Some(running) = &mut self.running else {
+            return (false, false);
+        };
+        let (events, over) = running.poll();
+        let mut came = false;
+        for event in events {
+            let (id, fetch) = match event {
+                Event::Started(id) => (id, Fetch::Asking),
+                Event::Cached(id) => (id, Fetch::Cached),
+                Event::Downloaded(id) => (id, Fetch::Downloaded),
+                Event::Failed(id, why) => (id, Fetch::Failed(why)),
+                Event::KeyRefused(name) => {
+                    self.refused.insert(name);
+                    continue;
+                }
+            };
+            if matches!(fetch, Fetch::Cached | Fetch::Downloaded) {
+                self.seen.forget(id);
+                came = true;
+            }
+            self.fetched.insert(id, fetch);
+        }
+        if over {
+            self.running = None;
+            // A run that was stopped leaves nothing being asked for.
+            self.fetched.retain(|_, fetch| *fetch != Fetch::Asking);
+        }
+        (came, over)
+    }
+
+    pub(crate) fn stop(&self) {
+        if let Some(running) = &self.running {
+            running.stop();
+        }
+    }
+
+    /// Copies a file into the folder as an asset's.
+    pub(crate) fn attach(&mut self, folder: &Path, id: u64, file: &Path) -> Result<(), String> {
+        assets::attach(folder, id, file)?;
+        self.seen.forget(id);
+        self.fetched.remove(&id);
+        Ok(())
+    }
+
+    /// Remembers the key typed, for every project, in place of one of the same name.
+    /// Gives its name.
+    pub(crate) fn keep_key(&mut self) -> Result<String, String> {
+        let key = NamedKey::new(&self.typed.name, &self.typed.key)?;
+        if let Some(services) = &self.services {
+            services.keys.save(&key)?;
+        }
+        keys::put(&mut self.keys, &key);
+        self.refused.remove(&key.name);
+        self.typed = Typed::default();
+        Ok(key.name)
+    }
+
+    pub(crate) fn remove_key(&mut self, name: &str) -> Result<(), String> {
+        if let Some(services) = &self.services {
+            services.keys.remove(name)?;
+        }
+        self.keys.retain(|key| key.name != name);
+        self.refused.remove(name);
+        Ok(())
+    }
+}
