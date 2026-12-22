@@ -1,7 +1,8 @@
 //! A load's timeline on standard error, with `--timings`: when each step of the
 //! startup ends, and every frame that takes longer than [`LONG_FRAME`], with what it
-//! spent its time on.
+//! spent its time on; and at the end of the run what the frames of play cost.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// A frame longer than this is told of.
@@ -17,7 +18,14 @@ pub struct Timings {
     frames: u64,
     /// What the frame going on has spent its time on so far.
     parts: Vec<(&'static str, Duration)>,
+    /// What each frame of play took in all, and each of its parts, a frame without
+    /// a part counting none of it.
+    played: Vec<Duration>,
+    played_parts: BTreeMap<&'static str, Vec<Duration>>,
 }
+
+/// The frame during which the world is shown, whose costs are summed up.
+pub const PLAYING: &str = "playing";
 
 impl Timings {
     pub fn new(on: bool) -> Timings {
@@ -27,7 +35,14 @@ impl Timings {
             said: String::new(),
             frames: 0,
             parts: Vec::new(),
+            played: Vec::new(),
+            played_parts: BTreeMap::new(),
         }
+    }
+
+    /// Whether the timeline is told.
+    pub fn on(&self) -> bool {
+        self.on
     }
 
     /// Tells of a step.
@@ -69,6 +84,23 @@ impl Timings {
     pub fn frame(&mut self, took: Duration, during: &str) {
         self.frames += 1;
         let parts = std::mem::take(&mut self.parts);
+        if self.on && during == PLAYING {
+            let before = self.played.len();
+            self.played.push(took);
+            for (name, _) in &parts {
+                self.played_parts
+                    .entry(name)
+                    .or_insert_with(|| vec![Duration::ZERO; before]);
+            }
+            for (name, times) in &mut self.played_parts {
+                let spent = parts
+                    .iter()
+                    .filter(|(part, _)| part == name)
+                    .map(|(_, took)| *took)
+                    .sum();
+                times.push(spent);
+            }
+        }
         if self.on && took > LONG_FRAME {
             let ms = |took: Duration| took.as_secs_f64() * 1000.0;
             let parts: Vec<String> = parts
@@ -85,4 +117,50 @@ impl Timings {
             );
         }
     }
+
+    /// What the frames of play cost, in lines to tell: for the whole frame's work,
+    /// the wait that paces frames left out, and each part, the mean, median, 95th
+    /// percentile and worst in milliseconds. Nothing without frames of play.
+    pub fn summary(&self) -> Vec<String> {
+        if self.played.is_empty() {
+            return Vec::new();
+        }
+        let line = |name: &str, times: &[Duration]| {
+            let [mean, median, high, worst] = spread(times);
+            format!("{name:<26}{mean:8.2}{median:8.2}{high:8.2}{worst:8.2}")
+        };
+        let mut lines = vec![
+            format!(
+                "over {} frames of play, ms:    mean  median    95th   worst",
+                self.played.len()
+            ),
+            line("frame", &self.played),
+        ];
+        for (name, times) in &self.played_parts {
+            lines.push(line(&format!("  {name}"), times));
+        }
+        lines
+    }
+
+    /// Tells [`summary`](Self::summary), if the timeline is told.
+    pub fn tell_summary(&self) {
+        if self.on {
+            for line in self.summary() {
+                eprintln!("placewright-player: timings {line}");
+            }
+        }
+    }
+}
+
+/// The mean, median, 95th percentile (the nearest rank) and greatest of `times`, in
+/// milliseconds.
+fn spread(times: &[Duration]) -> [f64; 4] {
+    let mut ms: Vec<f64> = times.iter().map(|t| t.as_secs_f64() * 1000.0).collect();
+    if ms.is_empty() {
+        return [0.0; 4];
+    }
+    ms.sort_by(f64::total_cmp);
+    let rank = |share: f64| ms[((share * ms.len() as f64).ceil() as usize).clamp(1, ms.len()) - 1];
+    let mean = ms.iter().sum::<f64>() / ms.len() as f64;
+    [mean, rank(0.5), rank(0.95), ms[ms.len() - 1]]
 }

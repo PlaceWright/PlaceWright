@@ -63,7 +63,11 @@ pub(crate) struct OverlayPainter {
 pub(crate) const SOURCE: &str = include_str!("overlay.wgsl");
 
 impl OverlayPainter {
-    pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> OverlayPainter {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        faults: &crate::wgpu_renderer::Faults,
+    ) -> OverlayPainter {
         let screen = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("overlay screen"),
             size: 16,
@@ -118,10 +122,7 @@ impl OverlayPainter {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("overlay"),
-            source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
-        });
+        let shader = crate::wgpu_renderer::shader(device, "overlay", SOURCE, faults);
         const VERTEX: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

@@ -433,7 +433,8 @@ impl BrowserClient {
         let mut first = true;
         self.graphics_waiting = self
             .renderer
-            .prepare(&frame, &mut || std::mem::take(&mut first) || more());
+            .prepare(&frame, &mut || std::mem::take(&mut first) || more())
+            .map_err(|error| JsError::new(&error.to_string()))?;
         self.renderer.render(&frame);
         self.frames += 1;
         Ok(())

@@ -27,21 +27,36 @@ pub(crate) type Work<T> = Box<dyn FnOnce() -> T>;
 
 /// What the work leaves, and what tells a waiter it has.
 struct Slot<T> {
-    made: Mutex<Option<T>>,
+    made: Mutex<Option<Result<T, String>>>,
     done: Condvar,
 }
 
 enum State<T> {
     /// Not started.
     Waiting(Work<T>),
-    /// Given to the runner.
+    /// Given to the runner, which a browser has none of.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Coming(Arc<Slot<T>>),
     Ready(T),
+    /// The work panicked, for the reason given.
+    Failed(String),
 }
 
 /// A `T` made by work that may run elsewhere.
 pub(crate) struct Later<T> {
     state: State<T>,
+}
+
+/// Does `work`, giving why it panicked if it did, so a failure is told rather than
+/// waited on.
+fn done<T>(work: Work<T>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|panic| {
+        panic
+            .downcast_ref::<&str>()
+            .map(|why| (*why).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "it stopped".to_owned())
+    })
 }
 
 impl<T: 'static> Later<T> {
@@ -59,9 +74,17 @@ impl<T: 'static> Later<T> {
         }
     }
 
-    /// Whether it is not yet ready to use.
+    /// Why the work failed, if it did.
+    pub fn failed(&self) -> Option<&str> {
+        match &self.state {
+            State::Failed(why) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Whether it is neither made nor failed.
     pub fn waits(&self) -> bool {
-        !matches!(self.state, State::Ready(_))
+        matches!(self.state, State::Waiting(_) | State::Coming(_))
     }
 
     /// Whether its work has not been started.
@@ -74,36 +97,42 @@ impl<T: 'static> Later<T> {
     pub fn poll(&mut self) -> bool {
         if let State::Coming(slot) = &self.state {
             let made = slot.made.lock().ok().and_then(|mut made| made.take());
-            if let Some(made) = made {
-                self.state = State::Ready(made);
+            match made {
+                Some(Ok(made)) => self.state = State::Ready(made),
+                Some(Err(why)) => self.state = State::Failed(why),
+                None => {}
             }
         }
-        !self.waits()
+        self.get().is_some()
     }
 
-    /// Makes it here and now, or waits for the runner to finish it.
-    pub fn now(&mut self) -> &T {
-        let state = std::mem::replace(&mut self.state, State::Coming(Arc::new(empty())));
+    /// Makes it here and now, or waits for the runner to finish it. `None` if the
+    /// work failed.
+    pub fn now(&mut self) -> Option<&T> {
+        let state = std::mem::replace(&mut self.state, State::Failed(String::new()));
         self.state = match state {
-            State::Waiting(work) => State::Ready(work()),
+            State::Waiting(work) => match done(work) {
+                Ok(made) => State::Ready(made),
+                Err(why) => State::Failed(why),
+            },
             State::Coming(slot) => {
                 let mut made = slot.made.lock().unwrap_or_else(|e| e.into_inner());
                 loop {
-                    if let Some(made) = made.take() {
-                        break State::Ready(made);
+                    match made.take() {
+                        Some(Ok(made)) => break State::Ready(made),
+                        Some(Err(why)) => break State::Failed(why),
+                        None => {}
                     }
                     made = slot.done.wait(made).unwrap_or_else(|e| e.into_inner());
                 }
             }
-            ready => ready,
+            other => other,
         };
-        match &self.state {
-            State::Ready(made) => made,
-            _ => unreachable!("the state was just made ready"),
-        }
+        self.get()
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn empty<T>() -> Slot<T> {
     Slot {
         made: Mutex::new(None),
@@ -125,7 +154,9 @@ impl<T: Send + 'static> Later<T> {
             return;
         };
         run(Box::new(move || {
-            let made = work();
+            // Whatever becomes of the work, the slot is filled, so nothing waits on
+            // it for ever.
+            let made = done(work);
             if let Ok(mut held) = slot.made.lock() {
                 *held = Some(made);
             }
@@ -153,7 +184,7 @@ mod tests {
         let mut later = Later::new(Box::new(|| 7));
         assert!(later.waits() && later.idle());
         assert!(!later.poll());
-        assert_eq!(*later.now(), 7);
+        assert_eq!(later.now(), Some(&7));
         assert_eq!(later.get(), Some(&7));
     }
 
@@ -177,5 +208,25 @@ mod tests {
         // Started once only.
         later.start(&runner);
         assert!(kept.borrow().is_empty());
+    }
+
+    #[test]
+    fn work_that_panics_is_a_failure_not_a_wait() {
+        let kept: Rc<RefCell<Vec<Job>>> = Rc::default();
+        let runner: Runner = {
+            let kept = Rc::clone(&kept);
+            Box::new(move |job| kept.borrow_mut().push(job))
+        };
+        let mut later: Later<u8> = Later::new(Box::new(|| panic!("the shader is wrong")));
+        later.start(&runner);
+        for job in kept.borrow_mut().drain(..) {
+            job();
+        }
+        assert!(!later.poll() && !later.waits());
+        assert_eq!(later.failed(), Some("the shader is wrong"));
+        // Made where it is needed, the same.
+        let mut here: Later<u8> = Later::new(Box::new(|| panic!("no")));
+        assert!(here.now().is_none());
+        assert_eq!(here.failed(), Some("no"));
     }
 }

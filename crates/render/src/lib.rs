@@ -53,6 +53,8 @@ pub enum RenderError {
     Device(String),
     /// The picture could not be read back.
     Capture(String),
+    /// The device could not draw the picture, as when a shader does not compile.
+    Graphics(String),
 }
 
 impl std::fmt::Display for RenderError {
@@ -62,6 +64,7 @@ impl std::fmt::Display for RenderError {
             RenderError::NoAdapter(why) => write!(f, "no graphics adapter: {why}"),
             RenderError::Device(why) => write!(f, "cannot open the graphics device: {why}"),
             RenderError::Capture(why) => write!(f, "cannot read the picture back: {why}"),
+            RenderError::Graphics(why) => write!(f, "cannot draw the picture: {why}"),
         }
     }
 }
@@ -100,10 +103,22 @@ pub trait Renderer {
     /// draws only what is ready, and a frame that leaves something out is not
     /// [whole](crate::WgpuRenderer::whole). A host that never calls it has each
     /// render ready everything its frame needs first.
-    fn prepare(&mut self, frame: &Frame, more: &mut dyn FnMut() -> bool) -> usize {
+    ///
+    /// An error is a fault the picture cannot be drawn past, such as a shader that
+    /// does not compile: the host ends the game with it.
+    fn prepare(
+        &mut self,
+        frame: &Frame,
+        more: &mut dyn FnMut() -> bool,
+    ) -> Result<usize, RenderError> {
         let _ = (frame, more);
-        0
+        Ok(0)
     }
+
+    /// Waits until the device has done all the drawing handed to it, so a host can
+    /// measure what a frame costs the device. A renderer that cannot wait returns at
+    /// once.
+    fn finish(&mut self) {}
 
     /// Draws a frame off screen, at the size of the picture, and returns its pixels.
     /// Nothing is shown. A renderer that cannot wait for the pixels returns an error.
