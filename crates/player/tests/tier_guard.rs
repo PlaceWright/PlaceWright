@@ -250,11 +250,25 @@ const RULES: &[Rule] = &[
         why: "an environment variable is a switch from outside the program that code after \
               startup could read to tell one deployment from another",
         instead: "read it at startup and hand the value in",
-        allow: &[Allow {
-            path: "crates/store/src/lib.rs",
-            item: Some("fn save_folder"),
-            why: "finds the user's application data folder, the default save folder",
-        }],
+        allow: &[
+            Allow {
+                path: "crates/store/src/lib.rs",
+                item: Some("fn save_folder"),
+                why: "finds the user's application data folder, the default save folder",
+            },
+            Allow {
+                path: "crates/download/src/cache.rs",
+                item: Some("fn of_user"),
+                why: "finds the user's cache folder, for the packager's downloads, which no \
+                      running game makes",
+            },
+            Allow {
+                path: "crates/wizard/src/keys.rs",
+                item: Some("fn of_user"),
+                why: "finds the user's configuration folder, for the wizard's API keys, which no \
+                      running game reads",
+            },
+        ],
     },
 ];
 

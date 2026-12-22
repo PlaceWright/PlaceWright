@@ -6,21 +6,25 @@
 //! - [`project::read`] reads and checks a project file, [`Project::to_toml`] writes
 //!   one back with every field it does not know kept;
 //! - [`report::inspect`] says what a place holds, and what stands for each asset it
-//!   refers to;
+//!   refers to, its scripts' among them;
+//! - [`assets`] lists the assets a project's places name with the files the developer
+//!   supplies for them, and puts those in the packs;
 //! - [`build::build`] bakes the packs, saying each step through a callback;
 //! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes,
 //!   and [`outputs::report`] says what it made in the command's words.
 
+pub mod assets;
 pub mod build;
 pub mod icon;
 pub mod outputs;
 pub mod project;
 pub mod references;
 pub mod report;
+pub mod scripts;
 pub mod version;
 mod zip;
 
 pub use build::{build, Built, Progress};
 pub use project::{read, Hosting, Outputs, PlaceEntry, Project, ProjectError};
-pub use references::Resolution;
-pub use report::{inspect, PlaceReport, Reference};
+pub use references::{AssetKind, Resolution};
+pub use report::{inspect, PlaceReport, Reference, Use};

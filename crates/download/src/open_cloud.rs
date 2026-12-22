@@ -1,0 +1,251 @@
+//! The downloader: the asset delivery endpoint of Roblox's Open Cloud, as its public
+//! documentation gives it.
+//!
+//! `GET https://apis.roblox.com/asset-delivery-api/v1/assetId/{assetId}`, with the key
+//! in `x-api-key` and the scope `legacy-asset:manage`, answers JSON whose `location` is a
+//! short-lived address of the asset's content. The content is then fetched from there,
+//! without the key. Nothing is given without a key.
+//! A key reaches what the account that made it may, its groups' assets too where its
+//! role allows.
+//!
+//! With the scope `asset:read` as well, which is not needed, `GET
+//! /assets/v1/assets/{assetId}` says whose an asset is, so that the right key of several
+//! is asked with first and a refusal can name the owner. `GET /cloud/v2/groups/{groupId}`
+//! gives a group's name and asks for no scope.
+//!
+//! See <https://create.roblox.com/docs/cloud/reference/features/assets>.
+
+use std::io::Read;
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustls::crypto::CryptoProvider;
+use ureq::http::{Response, StatusCode};
+use ureq::tls::{RootCerts, TlsConfig};
+use ureq::{Agent, Body};
+
+use crate::{ApiKey, Downloader, Failure, OwnerId};
+
+/// The scope that lets a key say whose an asset is; a key works without it.
+pub const OWNER_SCOPE: &str = "asset:read";
+
+/// The one scope a key needs.
+pub const SCOPE: &str = "legacy-asset:manage";
+
+const SERVICE: &str = "https://apis.roblox.com";
+
+/// The most an asset may hold.
+const LARGEST: u64 = 512 * 1024 * 1024;
+
+/// The most an answer that is not an asset may hold.
+const LARGEST_ANSWER: u64 = 1024 * 1024;
+
+/// The asset delivery endpoint.
+pub struct OpenCloud {
+    agent: Agent,
+    service: String,
+}
+
+impl Default for OpenCloud {
+    fn default() -> OpenCloud {
+        OpenCloud::new()
+    }
+}
+
+impl OpenCloud {
+    pub fn new() -> OpenCloud {
+        OpenCloud::with(SERVICE, true)
+    }
+
+    /// The endpoint on another service, over plain HTTP: a test's stand-in on this
+    /// machine.
+    pub fn at(service: &str) -> OpenCloud {
+        OpenCloud::with(service, false)
+    }
+
+    fn with(service: &str, https_only: bool) -> OpenCloud {
+        let tls = TlsConfig::builder()
+            .root_certs(RootCerts::WebPki)
+            .unversioned_rustls_crypto_provider(provider())
+            .build();
+        let agent = Agent::config_builder()
+            .https_only(https_only)
+            .http_status_as_error(false)
+            .user_agent(concat!("PlaceWright/", env!("CARGO_PKG_VERSION")))
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_recv_response(Some(Duration::from_secs(30)))
+            .timeout_recv_body(Some(Duration::from_secs(300)))
+            .tls_config(tls)
+            .build()
+            .new_agent();
+        OpenCloud {
+            agent,
+            service: service.trim_end_matches('/').to_owned(),
+        }
+    }
+
+    /// Asks the service itself, with the key, for a path's JSON.
+    fn ask(&self, path: &str, key: &ApiKey) -> Result<serde_json::Value, Failure> {
+        let mut answer = self
+            .agent
+            .get(format!("{}{path}", self.service))
+            .header("x-api-key", key.expose())
+            .config()
+            // The key goes to this service alone, wherever an answer points.
+            .max_redirects(0)
+            .build()
+            .call()
+            .map_err(|error| network(&error))?;
+        let status = answer.status();
+        let wait = asked_wait(&answer);
+        let text = answer
+            .body_mut()
+            .with_config()
+            .limit(LARGEST_ANSWER)
+            .read_to_string()
+            .unwrap_or_default();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        // An answer that lists errors is a refusal, whatever its status.
+        if status == StatusCode::OK && json["errors"].is_null() {
+            return Ok(json);
+        }
+        Err(failure(status, wait, &said(&json, key)))
+    }
+
+    /// Where the asset's content is.
+    fn locate(&self, id: u64, key: &ApiKey) -> Result<String, Failure> {
+        let json = self.ask(&format!("/asset-delivery-api/v1/assetId/{id}"), key)?;
+        match json["location"].as_str() {
+            Some(location) if !location.is_empty() => Ok(location.to_owned()),
+            _ => Err(Failure::Refused("the answer gives no content".to_owned())),
+        }
+    }
+
+    fn content(&self, location: &str) -> Result<Vec<u8>, Failure> {
+        let mut answer = self
+            .agent
+            .get(location)
+            .call()
+            .map_err(|error| network(&error))?;
+        let status = answer.status();
+        if status != StatusCode::OK {
+            // The address is short-lived: a refusal is of the address and not of the
+            // asset, so asking for a new one may pass.
+            return Err(match failure(status, asked_wait(&answer), "") {
+                limited @ Failure::RateLimited(_) => limited,
+                _ => Failure::Network(format!("the asset's content answered {status}")),
+            });
+        }
+        // A body shorter than its length is an error here, so no asset is cut short.
+        let bytes = answer
+            .body_mut()
+            .with_config()
+            .limit(LARGEST)
+            .read_to_vec()
+            .map_err(|error| network(&error))?;
+        if !bytes.starts_with(&[0x1f, 0x8b]) {
+            return Ok(bytes);
+        }
+        // Content stored compressed, and sent with no word of it.
+        let mut whole = Vec::new();
+        flate2::read::GzDecoder::new(&bytes[..])
+            .take(LARGEST)
+            .read_to_end(&mut whole)
+            .map_err(|error| Failure::Network(format!("the content is damaged: {error}")))?;
+        Ok(whole)
+    }
+}
+
+/// An id in JSON, which the service writes as a number or as text.
+fn id_in(json: &serde_json::Value) -> Option<u64> {
+    json.as_u64()
+        .or_else(|| json.as_str()?.parse().ok())
+        .filter(|&id| id > 0)
+}
+
+impl Downloader for OpenCloud {
+    fn download(&self, id: u64, key: &ApiKey) -> Result<Vec<u8>, Failure> {
+        let location = self.locate(id, key)?;
+        self.content(&location)
+    }
+
+    fn owner(&self, id: u64, key: &ApiKey) -> Result<Option<OwnerId>, Failure> {
+        let json = self.ask(&format!("/assets/v1/assets/{id}"), key)?;
+        let creator = &json["creationContext"]["creator"];
+        Ok(id_in(&creator["groupId"])
+            .map(OwnerId::Group)
+            .or_else(|| id_in(&creator["userId"]).map(OwnerId::User)))
+    }
+
+    fn group_name(&self, group: u64, key: &ApiKey) -> Option<String> {
+        let json = self.ask(&format!("/cloud/v2/groups/{group}"), key).ok()?;
+        let name = json["displayName"].as_str()?;
+        let line: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+        (!line.trim().is_empty()).then(|| line.trim().to_owned())
+    }
+}
+
+/// The crypto the connection uses: `ring`, as the engine's own connections do.
+#[expect(
+    deprecated,
+    reason = "ring is the provider the workspace links; post-quantum key exchange is a later choice"
+)]
+fn provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+fn network(error: &ureq::Error) -> Failure {
+    Failure::Network(match error {
+        ureq::Error::HostNotFound => "the service's address was not found".to_owned(),
+        ureq::Error::Timeout(_) => "it took too long".to_owned(),
+        // Never the address itself, which may carry a signature.
+        ureq::Error::BadUri(_) | ureq::Error::RequireHttpsOnly(_) => {
+            "the content's address is not one that can be used".to_owned()
+        }
+        other => other.to_string(),
+    })
+}
+
+/// How long the answer asks to be left alone: `retry-after`, or `x-ratelimit-reset`
+/// where nothing remains, in seconds.
+fn asked_wait(answer: &Response<Body>) -> Option<Duration> {
+    let seconds = |name: &str| {
+        let text = answer.headers().get(name)?.to_str().ok()?;
+        text.trim().parse().ok().map(Duration::from_secs)
+    };
+    seconds("retry-after").or_else(|| seconds("x-ratelimit-reset"))
+}
+
+/// What a refusal says, in one short line, with nothing of the key in it.
+fn said(json: &serde_json::Value, key: &ApiKey) -> String {
+    let error = &json["errors"][0];
+    let text = [&error["message"], &json["message"], &json["error"]]
+        .into_iter()
+        .find_map(|text| text.as_str())
+        .unwrap_or_default()
+        .replace(key.expose(), "(key)");
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(200)
+        .collect()
+}
+
+fn failure(status: StatusCode, wait: Option<Duration>, said: &str) -> Failure {
+    let lower = said.to_ascii_lowercase();
+    let code = status.as_u16();
+    match code {
+        429 => Failure::RateLimited(wait),
+        401 => Failure::KeyRefused,
+        // Creators report that the endpoint takes no key a group owns, and says so in
+        // these words: it is the key that is refused and not the asset.
+        _ if lower.contains("community api key") => Failure::KeyRefused,
+        408 | 500..=599 => Failure::Network(format!("the service answered {status}")),
+        _ if lower.contains("moderat") || lower.contains("archiv") => Failure::Moderated,
+        403 => Failure::NotPermitted(None),
+        404 => Failure::NotFound,
+        _ if said.is_empty() => Failure::Refused(format!("the service answered {status}")),
+        _ => Failure::Refused(format!("{said} ({code})")),
+    }
+}

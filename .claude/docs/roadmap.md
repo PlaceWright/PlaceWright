@@ -204,14 +204,13 @@ The asset track is the one most likely to be forgotten and to block M4. The rig 
 
 ## Gates
 
-A gate blocks the listed work until it is passed. Both come from the [legal review](project-overview.md#legal-review) decision. The repo is public ahead of the review.
+A gate blocks the listed work until it is passed. It comes from the [legal review](project-overview.md#legal-review) decision. The repo is public ahead of the review.
 
 | Gate | Blocks |
 |---|---|
 | Legal review complete | Accepting outside contributions |
-| Legal review complete | Building asset download (ladder rung 6) |
 
-Neither blocks work on M1 to M10.
+It blocks no work on M1 to M10 or on the ladder.
 
 ## Owner decisions and when they are needed
 
@@ -245,11 +244,11 @@ Each release is one rung of the [place ladder](project-overview.md#after-version
 | 1.2 | 3 Obstacle course | Many parts, moving platforms, touch events, tweens | The point to revisit Rapier |
 | 1.3 | 4 Place with a HUD | The GUI system | Large; no library to reuse |
 | 1.4 | 5 Saved progress | Datastores in real use, leaderboards | Account recovery becomes necessary here, because data is now worth losing |
-| 1.5 | 6 Developer's own assets | Asset download, meshes, sounds, custom animations | **Gated on the legal review** |
+| 1.5 | 6 Developer's own assets | Meshes, more image and sound types, custom animations | Finding, downloading and supplying assets is built |
 | 1.6 | 7 Two places with a teleport | Place id map, teleports, reserved servers | |
 | 1.7 | 8 Outdoor place | Terrain, particles, atmosphere | |
 | 2.0 | 9 A real published game | An API usage audit drives the gaps | Needs a developer partner and their game |
 
-The release numbers are placeholders. Rungs 3 to 8 can be reordered to suit the first real game that wants to move; rung 6 cannot move ahead of the legal review.
+The release numbers are placeholders. Rungs 3 to 8 can be reordered to suit the first real game that wants to move.
 
 The platform tier (isolation, metering, accounts) stays off this roadmap until there is a game worth hosting, as the overview says.

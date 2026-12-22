@@ -110,7 +110,7 @@ PlaceWright's default control, camera and animation code is written as Luau scri
 ## How a developer uses it
 
 1. Select the place files that make up the game, plus a small project file, `placewright.toml`, written in TOML; its fields are in [the packager](packager.md#the-project-file).
-2. PlaceWright downloads every referenced asset.
+2. PlaceWright lists every referenced asset and [downloads](packager.md#downloading-assets) those the developer has given no file for, once for all their projects.
 3. PlaceWright compiles and packages: scripts to Luau bytecode, places to binary snapshots, assets to engine formats.
 4. PlaceWright emits one of the [output modes](#output-modes).
 
@@ -123,8 +123,8 @@ The project file and extra tooling exist to cover these:
 | Missing piece | How it is supplied |
 |---|---|
 | Universe settings: start place, the place id map used by teleports, player limits, avatar settings | Project file |
-| Assets referenced only from code (ids built in scripts or loaded at run time) | Script scan, a manual extras list, and a "record what was loaded" run |
-| Permission to download | The developer's own credentials; the tool reports anything it could not fetch |
+| Assets referenced only from code (ids built in scripts or loaded at run time) | Script scan, files put in the project's assets folder by id, and a "record what was loaded" run |
+| Permission to download | The developer's own API keys, one or several; the tool reports anything it could not fetch and why |
 | Developer products, game passes, localisation tables | Export step |
 | Existing player data, for a live game | Optional datastore export and import |
 
@@ -299,6 +299,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-identity` | The identity role for guests: challenges, the check of a guest's proof, and the user records | No |
 | `placewright-http` | The coordinator's HTTP API: its paths, the game key that secures it, and a client's end of it, the `HttpsCoordinator` link | No |
 | `placewright-packager` | The [packager](packager.md): reads and checks a project file, reports what a place holds, and bakes a game's packs, as functions the command and the wizard both call | No |
+| `placewright-download` | [Fetches the developer's own assets](packager.md#downloading-assets) with their API keys, and keeps them in a cache for all their projects | No |
 | `placewright-cli` | The headless command, `placewright-cli`, which also writes a pack, serves a folder, and is the packager's face (`check`, `build`) | No |
 | `placewright-simulation` | The simulation each side of a game steps, physics and the characters that side moves, and the `Pace` that turns real time into steps | Yes |
 | `placewright-client` | The client: its own runtime over a tree the game server fills, on a connection it is handed, and its frame | Yes |
@@ -306,7 +307,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-server` | The game server, the loop that gives it turns, and the headless server executable, `placewright-server`. Links no renderer and no window | No |
 | `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the wiring that runs a game server on its own thread and joins it or joins a coordinator elsewhere (`--join`), and the free camera for development | No |
 
-Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, `placewright-store`, which touches only the database files and the guest key file it is given, `placewright-http`, which touches only the game key's files, `placewright-assets`, which touches only the pack files and folders it is given, and `placewright-packager`, which reads only the project file and the place files it names and writes only the pack folders it is told to.
+Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, `placewright-store`, which touches only the database files and the guest key file it is given, `placewright-http`, which touches only the game key's files, `placewright-assets`, which touches only the pack files and folders it is given, and `placewright-packager`, which reads only the project file and the place files and assets folder it names and writes only the pack folders it is told to and that assets folder, `placewright-download`, which touches only its cache and that assets folder, and `placewright-wizard`, which also keeps the user's API keys.
 
 A game saves in a folder named for it in the user's own application data: `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, `$XDG_DATA_HOME` or `~/.local/share` elsewhere. The player keeps a place opened from a file in `PlaceWright/<place file name>` there; `--save <folder>` puts it elsewhere, and automated runs and tests always give one.
 
@@ -338,7 +339,7 @@ These are hard rules for everyone working on the project, agents included.
 
 ### Legal review
 
-A games and IP lawyer reviews the project before outside contributions are accepted and before asset download (rung 6 of the place ladder) is built. The repo is already public; the review has not happened yet, so its answers may require changes to what is published.
+A games and IP lawyer reviews the project before outside contributions are accepted. The repo is already public and asset download is built; the review has not happened yet, so its answers may require changes to what is published. Asset download does not wait for it: developers fetch their own assets, over their own connection, with their own key.
 
 Questions for the review:
 

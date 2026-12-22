@@ -249,5 +249,5 @@ The scene is a development aid until the client joins a server. `scripts/check-w
 
 [The packager](packager.md) builds on this layout: it bakes each place to a `place` and a `place-view` under `placewright://places/<id>`, makes `placewright://places/start` and `placewright://places/start/view` stand for the start place's, names the game in the index, maps the defaults a place names by `alias`, cuts the client and server packs with `Pack::subset`, checking each with `Index::misplaced`, stamps the [game's build id](packager.md#the-build-id) on all three, and writes the [outputs](packager.md#the-outputs). The server executable reads its server pack's start place. Still to come:
 
-- Content from the place beyond the defaults: each asset fetched and baked to an engine format, in place of the fixed list in `content::engine`.
+- Assets of the game's own baked to an engine format; [PNG and WAV files](packager.md#the-games-own-assets) are packed as they are, as `placewright://assets/<id>`.
 - Dropping the drawing code from the player, now that the outputs carry a pack.

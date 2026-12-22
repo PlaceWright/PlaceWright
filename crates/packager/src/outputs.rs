@@ -522,19 +522,10 @@ fn player_exe(project: &Project, player: &Path, built: &Built) -> Result<Vec<u8>
     Ok(bytes)
 }
 
-/// What a build made, in the words `placewright build` prints: each reference
-/// nothing stands for, each output made and each skipped, one a line.
+/// What a build made, in the words `placewright build` prints: each asset that is
+/// missing or whose file is not used, each output made and each skipped, one a line.
 pub fn report(built: &Built, written: &Written) -> Vec<String> {
-    let mut lines = Vec::new();
-    for place in &built.places {
-        for reference in place.unresolved() {
-            lines.push(format!(
-                "unresolved: {} (used by {}): nothing in the pack stands for it",
-                reference.reference,
-                reference.used_by.join(", ")
-            ));
-        }
-    }
+    let mut lines = crate::assets::report(&built.assets);
     for (path, what) in &written.made {
         lines.push(format!("made {}: {what}", path.display()));
     }

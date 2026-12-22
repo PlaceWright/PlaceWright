@@ -6,11 +6,14 @@
 //! packager off the window's thread; [`screens`] draws them; [`style`] is the look,
 //! and the only place a styling library is called.
 
+pub mod assets;
 pub mod build;
+pub mod keys;
 pub mod screens;
 pub mod state;
 pub mod style;
 
+pub use assets::Services;
 pub use build::Report;
 pub use screens::Dialogs;
 pub use state::{Notice, PlaceSummary, Standalone, Step, Wizard};

@@ -24,13 +24,14 @@ The builds are not signed yet, so Windows SmartScreen may say it protected your 
 
 ## Quick start with the wizard
 
-Open **PlaceWright** from the Start menu (or `PlaceWright.exe` in the zip's folder). Its five steps:
+Open **PlaceWright** from the Start menu (or `PlaceWright.exe` in the zip's folder). Its six steps:
 
 1. **Project:** start a new project, or open a `placewright.toml` made earlier.
 2. **Places:** add your place files, by the button or by dropping them on the window. Each one is checked and shows what it holds; choose the start place.
-3. **Outputs:** the single-player game, and for a hosted game the client, the server and the browser client. For a hosted game, say where players join, as `https://play.example.com:50000`.
-4. **Game:** its name, an icon (a square PNG), a version, and where saves are kept.
-5. **Build:** saves the project file and builds, then opens the output folder.
+3. **Assets:** see the images, sounds and other assets your places name. Download your own with your API key, or give their files yourself; PNG images and WAV sounds are used in the game so far.
+4. **Outputs:** the single-player game, and for a hosted game the client, the server and the browser client. For a hosted game, say where players join, as `https://play.example.com:50000`.
+5. **Game:** its name, an icon (a square PNG), a version, and where saves are kept.
+6. **Build:** saves the project file and builds, then opens the output folder.
 
 ![The wizard's Outputs step](docs/wizard-outputs.png)
 

@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use eframe::egui::{self, Ui};
+use placewright_packager::assets::{Asset, Status};
 use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{Hosting, Saves};
 
+use crate::assets::Fetch;
 use crate::state::{Notice, Standalone, Step, Wizard};
 use crate::style;
 
@@ -23,6 +25,8 @@ pub trait Dialogs {
     fn save_project(&mut self) -> Option<PathBuf>;
     /// The game's icon, a PNG.
     fn pick_icon(&mut self) -> Option<PathBuf>;
+    /// The file for an asset.
+    fn pick_asset(&mut self, id: u64) -> Option<PathBuf>;
     /// The folder of prebuilt runtimes.
     fn pick_runtimes(&mut self) -> Option<PathBuf>;
     /// Where the outputs go.
@@ -44,7 +48,8 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     if !dropped.is_empty() {
         wizard.dropped(&dropped);
     }
-    if wizard.poll_build() {
+    let fetching = wizard.poll_assets();
+    if wizard.poll_build() || fetching {
         ui.ctx().request_repaint_after(Duration::from_millis(50));
     }
 
@@ -112,6 +117,7 @@ pub fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
         egui::ScrollArea::vertical().show(ui, |ui| match wizard.step() {
             Step::Start => start(ui, wizard, dialogs),
             Step::Places => places(ui, wizard, dialogs),
+            Step::Assets => assets(ui, wizard, dialogs),
             Step::Outputs => outputs(ui, wizard),
             Step::Game => game(ui, wizard, dialogs),
             Step::Build => build(ui, wizard, dialogs),
@@ -259,6 +265,371 @@ fn places(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
             // A refusal is shown by the notice it sets.
             let _ = wizard.add_place(&path);
         }
+    }
+}
+
+/// The most assets a part of the page shows at first: a large game names thousands.
+const SHOWN: usize = 100;
+
+fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
+    style::page_title(ui, "Assets");
+    style::muted(
+        ui,
+        "What the places and their scripts name by id: images, sounds, meshes and the rest. \
+         Download your own, or give their files yourself. A game built with one missing runs \
+         without it.",
+    );
+    style::space_section(ui);
+    let counts = wizard.assets().counts();
+    ui.label(format!(
+        "{} assets: {} missing, {} with a file in the game, {} with a file the engine does not \
+         use yet, {} with nothing to supply.",
+        counts.all, counts.missing, counts.used, counts.not_used, counts.ours
+    ));
+    if counts.cached + counts.downloaded > 0 {
+        ui.label(format!(
+            "Fetched: {} from the cache, {} downloaded.",
+            counts.cached, counts.downloaded
+        ));
+    }
+    style::space_group(ui);
+    download(ui, wizard, dialogs);
+    style::space_group(ui);
+    by_hand(ui, wizard, dialogs);
+    style::space_group(ui);
+
+    let list = wizard.assets().list().to_vec();
+    let (ours, rest): (Vec<_>, Vec<_>) = list
+        .into_iter()
+        .partition(|asset| matches!(asset.status, Status::Ours(_) | Status::SetAside(_)));
+    let (have, missing): (Vec<_>, Vec<_>) = rest
+        .into_iter()
+        .partition(|asset| matches!(asset.status, Status::Supplied(_)));
+    for (title, assets) in [("Missing", missing), ("With a file", have)] {
+        if assets.is_empty() {
+            continue;
+        }
+        style::card(ui, |ui| {
+            style::card_title(ui, &format!("{title}: {}", assets.len()));
+            rows(ui, wizard, dialogs, title, &assets);
+        });
+        style::space_group(ui);
+    }
+    if !ours.is_empty() {
+        let title = format!("Nothing to supply: {}", ours.len());
+        style::fold(ui, &title, |ui| {
+            for asset in &ours {
+                style::muted(ui, &asset.to_string());
+            }
+        });
+    }
+}
+
+/// The card that downloads: the keys, and the one action there is now.
+fn download(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
+    style::card(ui, |ui| {
+        style::card_title(ui, "Download your assets");
+        let fetching = wizard.assets().is_fetching();
+        keys(ui, wizard, fetching);
+        style::space_group(ui);
+        let new = wizard.assets().wanted(false).len();
+        let all = wizard.assets().wanted(true).len();
+        let tried = wizard.assets().failed();
+        let able = wizard.assets().cache().is_some() && all > 0;
+        ui.horizontal(|ui| {
+            if fetching {
+                if style::secondary_button(ui, "Stop", true).clicked() {
+                    wizard.stop_downloading();
+                }
+                ui.label(format!("Downloading: {all} to go."));
+                return;
+            }
+            let (text, retry) = match (new, tried) {
+                (_, 0) => (format!("Download {new} assets"), false),
+                (new, tried) if new > tried => (format!("Download {new} assets"), false),
+                _ => (format!("Retry {all} assets"), true),
+            };
+            if style::primary_button(ui, &text, able).clicked() {
+                if wizard.saved_path().is_none() {
+                    save_project(wizard, dialogs);
+                }
+                if wizard.saved_path().is_some() {
+                    // A refusal is shown by the notice it sets.
+                    let _ = wizard.download_assets(retry);
+                }
+            }
+        });
+        let Some(cache) = wizard.assets().cache().cloned() else {
+            return;
+        };
+        style::space_group(ui);
+        style::fold(ui, "The cache", |ui| {
+            let (count, bytes) = cache.size();
+            style::muted(
+                ui,
+                &format!(
+                    "Everything downloaded is kept once for all your projects, and is not \
+                     downloaded again: {count} assets, {:.1} MB, in {}.",
+                    bytes as f64 / 1e6,
+                    cache.folder().display()
+                ),
+            );
+            ui.horizontal(|ui| {
+                if style::secondary_button(ui, "Open the cache", count > 0).clicked() {
+                    dialogs.open_folder(cache.folder());
+                }
+                if style::secondary_button(ui, "Clear the cache", count > 0 && !fetching).clicked()
+                {
+                    // A refusal is shown by the notice it sets.
+                    let _ = wizard.clear_cache();
+                }
+            });
+        });
+    });
+}
+
+/// The API keys: those kept, and the fields for another.
+fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
+    let kept = wizard.assets().keys().to_vec();
+    if !kept.is_empty() {
+        let place = wizard.assets().key_place().unwrap_or_default();
+        style::muted(ui, &format!("Your API keys are kept {place}."));
+    }
+    for key in &kept {
+        ui.horizontal(|ui| {
+            ui.label(&key.name);
+            style::muted(ui, &key.key.hint());
+            if wizard.assets().is_refused(&key.name) {
+                style::error_text(
+                    ui,
+                    "refused: expired, a group's own, or for another address",
+                );
+            }
+            if fetching {
+                return;
+            }
+            if style::ghost_button(ui, "Replace").clicked() {
+                let typed = wizard.typed_key();
+                typed.name.clone_from(&key.name);
+                typed.key.clear();
+                typed.open = true;
+            }
+            if style::ghost_button(ui, "Remove").clicked() {
+                // A refusal is shown by the notice it sets.
+                let _ = wizard.remove_key(&key.name);
+            }
+        });
+    }
+    for (owner, count) in wizard.assets().owners_without_a_key() {
+        style::error_text(
+            ui,
+            &format!(
+                "{count} missing {} to {owner}: add a key made on an account that may \
+                 download from there, then retry.",
+                if count == 1 {
+                    "asset belongs"
+                } else {
+                    "assets belong"
+                }
+            ),
+        );
+    }
+    let add = |ui: &mut Ui, wizard: &mut Wizard| {
+        style::muted(
+            ui,
+            &format!(
+                "Make a key at create.roblox.com/dashboard/credentials, under API Keys, with the \
+                 scope {}. The scope {} is worth adding: with it a refusal says whose the asset \
+                 is. One key made on your own account is often enough, as it reaches what your \
+                 account may, the assets of your groups too where your role allows. Add another, \
+                 made on an account that may, for assets yours may not download. A key owned by \
+                 a group itself is reported not to work for downloads.",
+                placewright_download::SCOPE,
+                placewright_download::OWNER_SCOPE
+            ),
+        );
+        let replaces = {
+            let typed = wizard.typed_key();
+            kept.iter().any(|key| key.name == typed.name.trim())
+        };
+        ui.horizontal(|ui| {
+            let label = ui.label("Key name");
+            ui.add(
+                egui::TextEdit::singleline(&mut wizard.typed_key().name)
+                    .hint_text("My account")
+                    .desired_width(160.0),
+            )
+            .labelled_by(label.id);
+            let label = ui.label("API key");
+            ui.add(
+                egui::TextEdit::singleline(&mut wizard.typed_key().key)
+                    .password(true)
+                    .desired_width(240.0),
+            )
+            .labelled_by(label.id);
+            let text = if replaces {
+                "Replace the key"
+            } else {
+                "Add the key"
+            };
+            if style::secondary_button(ui, text, !fetching).clicked() {
+                // A refusal is shown by the notice it sets.
+                let _ = wizard.keep_key();
+            }
+            if !kept.is_empty() && style::ghost_button(ui, "Cancel").clicked() {
+                *wizard.typed_key() = Default::default();
+            }
+        });
+        style::muted(
+            ui,
+            "Keys stay on this machine for all your projects, and are never written in one. \
+             Assets already in the cache need none.",
+        );
+    };
+    if kept.is_empty() || wizard.typed_key().open {
+        add(ui, wizard);
+    } else if style::secondary_button(ui, "Add another key", !fetching).clicked() {
+        wizard.typed_key().open = true;
+    }
+}
+
+/// The card for files the developer gives.
+fn by_hand(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
+    style::card(ui, |ui| {
+        style::card_title(ui, "Give the files yourself");
+        style::muted(
+            ui,
+            "Attach a file to an asset below, or put files named for their ids, as 123456.png, \
+             in the assets folder, or drop them on this page.",
+        );
+        let Some(folder) = wizard.assets_folder() else {
+            style::muted(
+                ui,
+                "The folder is beside the project file: save the project first.",
+            );
+            return;
+        };
+        ui.label(folder.display().to_string());
+        ui.horizontal(|ui| {
+            if style::secondary_button(ui, "Open the folder", true).clicked()
+                && std::fs::create_dir_all(&folder).is_ok()
+            {
+                dialogs.open_folder(&folder);
+            }
+            if style::secondary_button(ui, "Look again", true).clicked() {
+                // A refusal is shown by the notice it sets.
+                let _ = wizard.look_at_assets();
+            }
+        });
+        let unnamed = wizard.assets().unnamed();
+        if !unnamed.is_empty() {
+            style::muted(
+                ui,
+                &format!(
+                    "Not named for an asset's id, so not used: {}.",
+                    unnamed.join(", ")
+                ),
+            );
+        }
+    });
+}
+
+/// A row for each asset, the first [`SHOWN`] until the rest are asked for.
+fn rows(
+    ui: &mut Ui,
+    wizard: &mut Wizard,
+    dialogs: &mut dyn Dialogs,
+    title: &str,
+    assets: &[Asset],
+) {
+    let all = ui.scope_id().with(("all", title));
+    let show_all = ui.data(|data| data.get_temp(all).unwrap_or(false));
+    let shown = if show_all { assets.len() } else { SHOWN };
+    for asset in assets.iter().take(shown) {
+        ui.separator();
+        row(ui, wizard, dialogs, asset);
+    }
+    if assets.len() > shown {
+        let text = format!("Show all {}", assets.len());
+        if style::secondary_button(ui, &text, true).clicked() {
+            ui.data_mut(|data| data.insert_temp(all, true));
+        }
+    }
+}
+
+fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asset) {
+    let fetch = wizard.assets().fetch_of(asset).cloned();
+    ui.horizontal(|ui| {
+        ui.monospace(asset.key.to_string());
+        let possible = if asset.is_possible() { "possible " } else { "" };
+        ui.label(format!("{possible}{}", asset.kinds_text()));
+        let Some(id) = asset.id() else {
+            return;
+        };
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if style::ghost_button(ui, "Attach a file...").clicked() {
+                if wizard.saved_path().is_none() {
+                    save_project(wizard, dialogs);
+                }
+                if wizard.saved_path().is_some() {
+                    if let Some(file) = dialogs.pick_asset(id) {
+                        // A refusal is shown by the notice it sets.
+                        let _ = wizard.attach_asset(id, &file);
+                    }
+                }
+            }
+            let fetched = matches!(fetch, Some(Fetch::Cached | Fetch::Downloaded));
+            if fetched
+                && !wizard.assets().is_fetching()
+                && style::ghost_button(ui, "Download again").clicked()
+            {
+                // A refusal is shown by the notice it sets.
+                let _ = wizard.download_again(id);
+            }
+        });
+    });
+    let uses = match asset.uses.as_slice() {
+        [first, second, rest @ ..] if !rest.is_empty() => {
+            format!("used by {first}, {second} and {} more", rest.len())
+        }
+        _ => asset.uses_text(),
+    };
+    style::muted(ui, &uses).on_hover_text(asset.uses_text());
+    let from = match &fetch {
+        Some(Fetch::Cached) => ", from the cache",
+        Some(Fetch::Downloaded) => ", downloaded",
+        _ => "",
+    };
+    match (&asset.status, asset.packed()) {
+        (Status::Supplied(file), Some(Err(why))) => {
+            ui.label(format!(
+                "{} ({}{from}). Not in the game: {why}",
+                file.name(),
+                file.file_type
+            ));
+        }
+        (Status::Supplied(file), _) => {
+            style::done_text(ui, &format!("{} ({}{from})", file.name(), file.file_type));
+        }
+        (Status::Clash(names), _) => {
+            style::error_text(
+                ui,
+                &format!("Several files: {}. Keep one", names.join(", ")),
+            );
+        }
+        (Status::NoFile(why), _) => {
+            style::muted(ui, &format!("No file: {why}"));
+        }
+        _ => {}
+    }
+    match &fetch {
+        Some(Fetch::Asking) => {
+            style::muted(ui, "Downloading...");
+        }
+        Some(Fetch::Failed(why)) => {
+            style::error_text(ui, &format!("Not downloaded: {why}"));
+        }
+        _ => {}
     }
 }
 

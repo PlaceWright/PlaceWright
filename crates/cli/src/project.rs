@@ -9,6 +9,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use placewright_packager::assets::{self, Seen};
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::project::Saves;
 use placewright_packager::{project, Hosting, Project};
@@ -82,10 +83,26 @@ pub(crate) fn check(args: &[String]) -> Result<(), CliError> {
     }
     let project = read_project(&path)?;
     let mut text = describe(&project);
+    let mut reports = Vec::new();
     for place in &project.places {
         let (_, report) =
             placewright_packager::inspect(&project.place_path(place)).map_err(CliError::failed)?;
         let _ = write!(text, "\nplace {}: {report}", place.id);
+        reports.push(report);
+    }
+    let (list, files) =
+        assets::of_project(&project, &reports, &mut Seen::default()).map_err(CliError::failed)?;
+    let _ = writeln!(
+        text,
+        "\nassets: {}, their files in {}",
+        list.len(),
+        project.assets_folder().display()
+    );
+    for asset in &list {
+        let _ = writeln!(text, "  {asset}");
+    }
+    for name in &files.unnamed {
+        let _ = writeln!(text, "  {name}: not named for an asset id, so not used");
     }
     crate::print(&text)
 }

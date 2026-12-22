@@ -3,7 +3,12 @@
 
 #![allow(dead_code)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use placewright_download::{ApiKey, Cache, Downloader, Failure, OwnerId, Pace};
 
 /// A small place file of our own: a workspace with one part.
 pub const SMALL_PLACE: &str = r#"<roblox version="4">
@@ -112,5 +117,127 @@ pub fn wait_for_build(wizard: &mut placewright_wizard::Wizard) {
             "the build did not end"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// A small place whose decal, sound and script name three assets, 801 to 803.
+pub fn place_with_assets(folder: &Path, name: &str) -> PathBuf {
+    let path = folder.join(name);
+    let text = SMALL_PLACE.replace(
+        "    </Item>\n  </Item>\n",
+        r#"      <Item class="Decal" referent="RBX2">
+        <Properties>
+          <Content name="Texture"><url>rbxassetid://801</url></Content>
+        </Properties>
+      </Item>
+      <Item class="Sound" referent="RBX3">
+        <Properties>
+          <Content name="SoundId"><url>rbxassetid://802</url></Content>
+        </Properties>
+      </Item>
+      <Item class="Texture" referent="RBX4">
+        <Properties>
+          <Content name="Texture"><url>rbxassetid://6372755229</url></Content>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Script" referent="RBX5">
+      <Properties>
+        <string name="Name">Main</string>
+        <ProtectedString name="Source"><![CDATA[local mesh = { MeshId = "rbxassetid://803" }]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+"#,
+    );
+    assert_ne!(text, SMALL_PLACE);
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// A small image of our own.
+pub fn png() -> Vec<u8> {
+    placewright_pack::image::encode_png(2, 2, &[120; 16]).unwrap()
+}
+
+/// A downloader that gives a small image for the ids it is told to, says the others are
+/// not there.
+pub struct Fake {
+    has: Mutex<BTreeSet<u64>>,
+    asked: Mutex<Vec<u64>>,
+    given: AtomicUsize,
+}
+
+impl Fake {
+    pub fn new(has: &[u64]) -> Arc<Fake> {
+        Arc::new(Fake {
+            has: Mutex::new(has.iter().copied().collect()),
+            asked: Mutex::default(),
+            given: AtomicUsize::new(0),
+        })
+    }
+
+    /// Has it give an id from now on.
+    pub fn give(&self, id: u64) {
+        self.has.lock().unwrap().insert(id);
+    }
+
+    /// The ids asked for since the last call, in order.
+    pub fn take_asked(&self) -> Vec<u64> {
+        let mut asked = std::mem::take(&mut *self.asked.lock().unwrap());
+        asked.sort_unstable();
+        asked
+    }
+
+    pub fn given(&self) -> usize {
+        self.given.load(Ordering::SeqCst)
+    }
+
+    /// The wizard's services with this downloader, a cache of the test's own and a key
+    /// kept in memory.
+    pub fn services(self: &Arc<Fake>, cache: &Path) -> placewright_wizard::Services {
+        placewright_wizard::Services {
+            downloader: self.clone(),
+            cache: Cache::at(cache.to_owned()),
+            keys: Box::new(placewright_wizard::keys::Held::default()),
+            pace: Pace::default(),
+        }
+    }
+}
+
+impl Downloader for Fake {
+    fn download(&self, id: u64, _key: &ApiKey) -> Result<Vec<u8>, Failure> {
+        self.asked.lock().unwrap().push(id);
+        if !self.has.lock().unwrap().contains(&id) {
+            return Err(Failure::NotFound);
+        }
+        self.given.fetch_add(1, Ordering::SeqCst);
+        Ok(png())
+    }
+}
+
+/// Waits for the assets being fetched, polling as the window does each frame.
+pub fn wait_for_assets(wizard: &mut placewright_wizard::Wizard) {
+    let started = std::time::Instant::now();
+    while wizard.poll_assets() {
+        assert!(started.elapsed().as_secs() < 60, "it did not end");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A downloader whose key may have asset 801 alone: the rest are a made-up group's.
+pub struct Theirs;
+impl Downloader for Theirs {
+    fn download(&self, id: u64, _key: &ApiKey) -> Result<Vec<u8>, Failure> {
+        match id {
+            801 => Ok(png()),
+            _ => Err(Failure::NotPermitted(None)),
+        }
+    }
+    fn owner(&self, _id: u64, _key: &ApiKey) -> Result<Option<OwnerId>, Failure> {
+        Ok(Some(OwnerId::Group(42)))
+    }
+    fn group_name(&self, _group: u64, _key: &ApiKey) -> Option<String> {
+        Some("Made Up Games".to_owned())
     }
 }

@@ -1,0 +1,243 @@
+//! The wizard's Assets step, with no window and no network: a fake downloader, a cache
+//! in the test's own folder and a key kept in memory. Every id and key is made up.
+
+mod common;
+
+use placewright_download::{Event, Failure, NamedKey};
+use placewright_packager::assets::Status;
+use placewright_wizard::assets::Fetch;
+use placewright_wizard::keys::{File, KeyStore};
+use placewright_wizard::{Notice, Step, Wizard};
+
+use common::{wait_for_assets, Fake};
+
+const KEY: &str = "made-up-secret-key";
+
+#[test]
+fn assets_are_listed_downloaded_and_retried() {
+    let folder = common::folder("assets-state");
+    let fake = Fake::new(&[801]);
+    let mut wizard = Wizard::new();
+    wizard.set_services(fake.services(&folder.join("cache")));
+    wizard.start_new();
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.next();
+    assert_eq!(wizard.step(), Step::Assets);
+    let counts = wizard.assets().counts();
+    assert_eq!((counts.all, counts.ours, counts.missing), (4, 1, 3));
+    assert!(wizard.can_next(), "a missing asset stops nothing");
+
+    // Not saved yet, there is no folder to put a file in.
+    assert!(wizard.download_assets(false).is_err());
+    assert!(wizard
+        .attach_asset(801, &folder.join("Lobby.rbxlx"))
+        .is_err());
+    let path = folder.join("placewright.toml");
+    wizard.save_as(&path).unwrap();
+
+    // With no key nothing is asked for, and each asset says it needs one.
+    wizard.download_assets(false).unwrap();
+    wait_for_assets(&mut wizard);
+    let state = |wizard: &Wizard, id| {
+        let list = wizard.assets().list();
+        let asset = list.iter().find(|asset| asset.id() == Some(id)).unwrap();
+        wizard.assets().fetch_of(asset).cloned()
+    };
+    assert_eq!(state(&wizard, 801), Some(Fetch::Failed(Failure::NeedsKey)));
+    assert_eq!(fake.given(), 0);
+
+    let type_key = |wizard: &mut Wizard, name: &str, key: &str| {
+        let typed = wizard.typed_key();
+        (typed.name, typed.key) = (name.into(), key.into());
+        wizard.keep_key()
+    };
+    assert!(type_key(&mut wizard, "", KEY).is_err());
+    assert!(type_key(&mut wizard, "Mine", "two words").is_err());
+    type_key(&mut wizard, "Group", "another").unwrap();
+    type_key(&mut wizard, "Mine", "old").unwrap();
+    type_key(&mut wizard, "Mine", &format!(" {KEY}\n")).unwrap();
+    assert!(wizard.typed_key().key.is_empty());
+    let names = |wizard: &Wizard| -> Vec<String> {
+        let keys = wizard.assets().keys();
+        keys.iter().map(|key| key.name.clone()).collect()
+    };
+    assert_eq!(names(&wizard), ["Group", "Mine"]);
+    assert_eq!(wizard.assets().keys()[1].key.expose(), KEY);
+    wizard.remove_key("Group").unwrap();
+    wizard.download_assets(false).unwrap();
+    wait_for_assets(&mut wizard);
+    assert_eq!(state(&wizard, 801), Some(Fetch::Downloaded));
+    assert_eq!(state(&wizard, 802), Some(Fetch::Failed(Failure::NotFound)));
+    assert!(folder.join("assets/801.png").is_file());
+    assert_eq!(wizard.assets().counts().used, 1);
+
+    // One refused for good is asked for again by a retry alone, and nothing else is.
+    assert_eq!(wizard.assets().wanted(false), [] as [u64; 0]);
+    assert_eq!(wizard.assets().wanted(true), [802, 803]);
+    fake.take_asked();
+    fake.give(802);
+    wizard.download_assets(true).unwrap();
+    wait_for_assets(&mut wizard);
+    assert_eq!(fake.take_asked(), [802, 803]);
+    assert_eq!(wizard.assets().counts().downloaded, 2);
+
+    // Asked for again, for a bad copy.
+    wizard.download_again(801).unwrap();
+    wait_for_assets(&mut wizard);
+    assert_eq!(fake.take_asked(), [801]);
+
+    // The key is in nothing the wizard wrote: not the project, its files or the cache.
+    for (name, bytes) in common::files(&folder) {
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(!text.contains(KEY), "{name} holds the key");
+    }
+
+    // A second project: its files come from the cache, with no request.
+    let other = common::folder("assets-state-other");
+    wizard.start_new();
+    assert_eq!(names(&wizard), ["Mine"], "a key is for every project");
+    wizard
+        .add_place(&common::place_with_assets(&other, "Arena.rbxlx"))
+        .unwrap();
+    wizard.save_as(&other.join("placewright.toml")).unwrap();
+    wizard.download_assets(false).unwrap();
+    wait_for_assets(&mut wizard);
+    let counts = wizard.assets().counts();
+    assert_eq!((counts.cached, counts.downloaded), (2, 0));
+    assert_eq!(fake.take_asked(), [803]);
+    wizard.clear_cache().unwrap();
+    assert_eq!(wizard.assets().cache().unwrap().size(), (0, 0));
+    assert!(other.join("assets/801.png").is_file());
+    wizard.remove_key("Mine").unwrap();
+    assert!(wizard.assets().keys().is_empty());
+}
+
+#[test]
+fn files_are_attached_dropped_and_looked_for() {
+    let folder = common::folder("assets-files");
+    let mut wizard = Wizard::new();
+    wizard.start_new();
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.save_as(&folder.join("placewright.toml")).unwrap();
+    wizard.next();
+    let picture = folder.join("picture.png");
+    std::fs::write(&picture, common::png()).unwrap();
+    wizard.attach_asset(801, &picture).unwrap();
+    assert!(folder.join("assets/801.png").is_file());
+
+    // Dropped on this step, a file named for an id is that asset's.
+    let named = folder.join("802.ogg");
+    std::fs::write(&named, "OggS").unwrap();
+    wizard.dropped(std::slice::from_ref(&named));
+    assert!(matches!(wizard.notice, Some(Notice::Done(_))));
+    assert_eq!(wizard.project().places.len(), 1);
+
+    // Put in the folder by hand, seen when it is looked at again.
+    std::fs::write(folder.join("assets/803.mesh"), "version 2.00").unwrap();
+    wizard.look_at_assets().unwrap();
+    let counts = wizard.assets().counts();
+    assert_eq!((counts.used, counts.not_used, counts.missing), (1, 2, 0));
+
+    // Two files for one asset stop the step until one goes.
+    std::fs::write(folder.join("assets/801.jpg"), "\u{ff}").unwrap();
+    wizard.look_at_assets().unwrap();
+    assert!(
+        wizard.assets().list()[0].status == Status::Clash(vec!["801.jpg".into(), "801.png".into()])
+    );
+    assert!(wizard.problem(Step::Assets).unwrap().contains("Keep one"));
+    assert!(!wizard.can_reach(Step::Build));
+
+    // Opened again, the folder is the whole record.
+    std::fs::remove_file(folder.join("assets/801.jpg")).unwrap();
+    let mut again = Wizard::new();
+    again.open(&folder.join("placewright.toml")).unwrap();
+    assert_eq!(again.assets().counts(), counts);
+}
+
+/// What every store does: keeps keys by name, in order, replaces one and removes one.
+fn check_store(store: &dyn KeyStore) -> Result<(), String> {
+    let key = |name: &str, key: &str| NamedKey::new(name, key).unwrap();
+    store.remove("Mine")?;
+    assert_eq!(store.load()?, []);
+    store.save(&key("Mine", "first"))?;
+    store.save(&key("Group Made Up", "second"))?;
+    // As long as a key gets.
+    let long = "k".repeat(1500);
+    store.save(&key("Mine", &long))?;
+    assert_eq!(
+        store.load()?,
+        [key("Mine", &long), key("Group Made Up", "second")]
+    );
+    store.remove("Mine")?;
+    assert_eq!(store.load()?, [key("Group Made Up", "second")]);
+    store.remove("Group Made Up")?;
+    assert_eq!(store.load()?, []);
+    Ok(())
+}
+
+#[test]
+fn keys_kept_in_a_file_are_for_its_user_alone() {
+    let folder = common::folder("assets-key-file");
+    let path = folder.join("config/api-keys");
+    let store = File::at(path.clone());
+    check_store(&store).unwrap();
+    assert!(!path.exists());
+    store.save(&NamedKey::new("Mine", KEY).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    assert!(path.exists());
+}
+
+/// The system's own store, under a name of the test's own; the check takes away all it
+/// puts there.
+#[cfg(windows)]
+#[test]
+fn keys_are_kept_in_the_systems_store() {
+    let store = placewright_wizard::keys::System::new("PlaceWright test, safe to delete");
+    let checked = std::panic::catch_unwind(|| check_store(&store));
+    for name in ["Mine", "Group Made Up"] {
+        store.remove(name).unwrap();
+    }
+    checked.unwrap().unwrap();
+}
+
+#[test]
+fn assets_no_key_may_have_are_counted_by_owner() {
+    let folder = common::folder("assets-owners");
+    let mut services = Fake::new(&[]).services(&folder.join("cache"));
+    services.downloader = std::sync::Arc::new(common::Theirs);
+    services
+        .keys
+        .save(&NamedKey::new("Mine", KEY).unwrap())
+        .unwrap();
+    let mut wizard = Wizard::new();
+    wizard.set_services(services);
+    wizard
+        .add_place(&common::place_with_assets(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.save_as(&folder.join("placewright.toml")).unwrap();
+    wizard.download_assets(false).unwrap();
+    wait_for_assets(&mut wizard);
+    let owners = wizard.assets().owners_without_a_key();
+    assert_eq!(owners.len(), 1);
+    assert_eq!(
+        (owners[0].0.to_string().as_str(), owners[0].1),
+        ("group Made Up Games (42)", 2)
+    );
+}
+
+#[test]
+fn nothing_printed_holds_the_key() {
+    let key = NamedKey::new("Mine", KEY).unwrap();
+    let event = Event::Failed(1, Failure::KeyRefused);
+    let printed = format!("{key:?} {event:?} {}", Failure::KeyRefused);
+    assert!(!printed.contains(KEY));
+}
