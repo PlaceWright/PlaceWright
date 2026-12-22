@@ -127,7 +127,8 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
         "AncestryChanged" => Signal::AncestryChanged,
         "Destroying" => Signal::Destroying,
         _ => {
-            let fires = SERVICE_SIGNALS.iter().any(|(class, names)| {
+            let all = SERVICE_SIGNALS.iter().chain(crate::gui::SIGNALS);
+            let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
             if !fires {
@@ -285,6 +286,9 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = key_text(args.get(1));
+            if crate::gui::is_worked_out(&key) {
+                crate::gui::refresh(&s);
+            }
             let model = s.model.borrow();
             if !model.contains(id) {
                 return tree(Err(TreeError::StaleInstance));

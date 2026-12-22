@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
-use placewright_core::value::CFrame;
+use placewright_core::value::{CFrame, EnumValue};
 use placewright_core::{EnumKey, Value};
 
 use crate::call::{fail, guard, Args};
@@ -98,8 +98,28 @@ pub(crate) fn to_lua(shared: &Shared, lua: &Lua, value: &Value) -> mlua::Result<
         Value::Bytes(bytes) => LuaValue::String(lua.create_string(&**bytes)?),
         Value::Content(uri) => LuaValue::String(lua.create_string(uri.as_deref().unwrap_or(""))?),
         Value::Instance(Some(id)) => shared.instance(lua, *id)?,
+        Value::Enum(item) => LuaValue::UserData(enum_item(shared, lua, item)?),
         other => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
     })
+}
+
+/// An enum's item as scripts hold it: the same object each time, so that a table can be
+/// keyed by it.
+fn enum_item(shared: &Shared, lua: &Lua, item: &EnumValue) -> mlua::Result<AnyUserData> {
+    let of_enum = match shared.enum_cache.raw_get(&*item.enum_name)? {
+        LuaValue::Table(of_enum) => of_enum,
+        _ => {
+            let of_enum = lua.create_table()?;
+            shared.enum_cache.raw_set(&*item.enum_name, &of_enum)?;
+            of_enum
+        }
+    };
+    if let LuaValue::UserData(held) = of_enum.raw_get(item.value)? {
+        return Ok(held);
+    }
+    let made = lua.create_userdata(ValueData(Value::Enum(item.clone())))?;
+    of_enum.raw_set(item.value, &made)?;
+    Ok(made)
 }
 
 /// A script value as a tree value. Fails with the value's type name for a table,
@@ -503,7 +523,11 @@ pub(crate) fn register(
                 },
                 Some(name) => match classes.enum_item(&name, EnumKey::Name(&key)) {
                     Some(item) => {
-                        lua.create_userdata(ValueData(Value::enum_item(name, item.value)))
+                        let item = EnumValue {
+                            enum_name: name,
+                            value: item.value,
+                        };
+                        enum_item(&s, lua, &item)
                     }
                     None => fail(format!("{key} is not a valid member of \"Enum.{name}\"")),
                 },

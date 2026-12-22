@@ -30,6 +30,16 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             Value::enum_item("MouseBehavior", 0),
         )
         .add_default(service, "MouseIconEnabled", Value::Bool(true))
+        .add_default("GuiBase2d", "AbsolutePosition", Value::Vector2([0.0; 2]))
+        .add_default("GuiBase2d", "AbsoluteSize", Value::Vector2([0.0; 2]))
+        .add_default("GuiBase2d", "AbsoluteRotation", Value::Number(0.0))
+        .add_default(
+            "UIGridStyleLayout",
+            "AbsoluteContentSize",
+            Value::Vector2([0.0; 2]),
+        )
+        .add_default("TextBox", "CursorPosition", Value::Int(-1))
+        .add_default("TextBox", "SelectionStart", Value::Int(-1))
         .add_default(service, "MouseIcon", Value::Content(None))
         .add_default(service, "MouseEnabled", Value::Bool(true))
         .add_default(service, "KeyboardEnabled", Value::Bool(true))

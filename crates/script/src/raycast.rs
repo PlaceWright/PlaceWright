@@ -62,6 +62,12 @@ impl RaycastState {
     pub(crate) fn set(&self, caster: Caster) {
         *self.caster.borrow_mut() = Some(caster);
     }
+
+    /// Casts a ray, if the host gave a way to.
+    pub(crate) fn cast(&self, query: &RaycastQuery) -> Option<RaycastHit> {
+        let caster = self.caster.borrow();
+        caster.as_ref().and_then(|cast| cast(query))
+    }
 }
 
 /// The instances a `RaycastParams` lists and whether they are the only ones to hit.

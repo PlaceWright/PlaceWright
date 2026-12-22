@@ -1,0 +1,603 @@
+//! The part of the instance tree an interface is made of, kept beside the tree and
+//! brought up to date from its journal of changes.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use placewright_core::value::UDim2;
+use placewright_core::{DataModel, InstanceId, TreeChange};
+use placewright_text::TextLayout;
+
+use crate::style::{kind_of, Object, Parts, Read};
+
+/// Where something is, in its layer's pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Placed {
+    /// The top left corner before it is turned about its centre: `AbsolutePosition`.
+    pub position: [f32; 2],
+    pub size: [f32; 2],
+    /// Degrees clockwise.
+    pub rotation: f32,
+    /// How much larger than its pixels say everything in it is, from `UIScale`.
+    pub scale: f32,
+    /// What of it shows: left, top, right, bottom. Not turned.
+    pub clip: [f32; 4],
+    /// What of its children shows.
+    pub inner_clip: [f32; 4],
+}
+
+impl Placed {
+    pub fn centre(&self) -> [f32; 2] {
+        [
+            self.position[0] + self.size[0] / 2.0,
+            self.position[1] + self.size[1] / 2.0,
+        ]
+    }
+}
+
+/// How a `ScrollingFrame`'s canvas lies.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Canvas {
+    /// The window the canvas is seen through, from the frame's corner.
+    pub window: [f32; 2],
+    /// How far from the frame's left the window starts: the width of a bar on the left.
+    pub left: f32,
+    pub canvas: [f32; 2],
+    pub position: [f32; 2],
+}
+
+impl Canvas {
+    /// How far the canvas can be scrolled.
+    pub fn reach(&self) -> [f32; 2] {
+        [0, 1].map(|axis| (self.canvas[axis] - self.window[axis]).max(0.0))
+    }
+}
+
+/// Which way a layer of the interface faces the player.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Where {
+    /// Over the picture, its pixel (0, 0) at `offset`.
+    Screen { offset: [f32; 2] },
+    /// In the world: pixel (x, y) is at `origin + x * right + y * down`.
+    World {
+        origin: [f32; 3],
+        right: [f32; 3],
+        down: [f32; 3],
+        on_top: bool,
+    },
+    /// Not to be seen now.
+    Nowhere,
+}
+
+/// What kind of `LayerCollector` one is, with what its kind says.
+#[derive(Clone, Debug)]
+pub(crate) enum LayerKind {
+    Screen {
+        insets: u32,
+        order: i64,
+    },
+    Billboard {
+        size: UDim2,
+        size_offset: [f32; 2],
+        studs: [f32; 3],
+        studs_world: [f32; 3],
+        extents: [f32; 3],
+        extents_world: [f32; 3],
+        nearest: f32,
+        farthest: f32,
+        hidden_from: Option<InstanceId>,
+    },
+    Surface {
+        face: u32,
+        canvas: [f32; 2],
+        pixels_per_stud: Option<f32>,
+        z_offset: f32,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Layer {
+    pub kind: LayerKind,
+    pub enabled: bool,
+    pub global: bool,
+    pub adornee: Option<InstanceId>,
+    pub on_top: bool,
+    pub max_distance: f32,
+    pub active: bool,
+    pub light_influence: f32,
+    pub brightness: f32,
+    pub clips: bool,
+    pub size: [f32; 2],
+    pub place: Where,
+    /// How far from the camera a layer in the world is, in studs.
+    pub distance: f32,
+    /// Rises whenever something in the layer looks different.
+    pub version: u64,
+}
+
+impl Layer {
+    fn read(read: Read) -> Layer {
+        let kind = if read.is("BillboardGui") {
+            LayerKind::Billboard {
+                size: read.udim2("Size"),
+                size_offset: read.pair("SizeOffset"),
+                studs: read.triple("StudsOffset"),
+                studs_world: read.triple("StudsOffsetWorldSpace"),
+                extents: read.triple("ExtentsOffset"),
+                extents_world: read.triple("ExtentsOffsetWorldSpace"),
+                nearest: read.number("DistanceLowerLimit", 0.0),
+                farthest: read.number("DistanceUpperLimit", -1.0),
+                hidden_from: read.instance("PlayerToHideFrom"),
+            }
+        } else if read.is("SurfaceGuiBase") {
+            LayerKind::Surface {
+                face: read.item("Face"),
+                canvas: read.pair("CanvasSize"),
+                pixels_per_stud: (read.item("SizingMode") == 1)
+                    .then(|| read.number("PixelsPerStud", 50.0).max(0.1)),
+                z_offset: read.number("ZOffset", 0.0),
+            }
+        } else {
+            LayerKind::Screen {
+                insets: read.item("ScreenInsets"),
+                order: read.whole("DisplayOrder", 0),
+            }
+        };
+        let in_world = !matches!(kind, LayerKind::Screen { .. });
+        Layer {
+            enabled: read.flag("Enabled", true),
+            global: read.item("ZIndexBehavior") == 0,
+            adornee: read.instance("Adornee"),
+            on_top: in_world && read.flag("AlwaysOnTop", false),
+            max_distance: read.number("MaxDistance", f32::INFINITY),
+            active: read.flag("Active", true),
+            light_influence: if in_world {
+                read.number("LightInfluence", 0.0).clamp(0.0, 1.0)
+            } else {
+                0.0
+            },
+            brightness: if in_world {
+                read.number("Brightness", 1.0).max(0.0)
+            } else {
+                1.0
+            },
+            clips: in_world && read.flag("ClipsDescendants", false),
+            kind,
+            size: [0.0; 2],
+            place: Where::Nowhere,
+            distance: 0.0,
+            version: 0,
+        }
+    }
+}
+
+pub(crate) enum What {
+    Layer(Box<Layer>),
+    Object(Box<Object>),
+    /// A `UIStroke`, a `UIListLayout` and the like: it is read as part of its owner.
+    Component,
+    /// A folder or a script: what is in it lies as if it were not there.
+    Passage,
+}
+
+/// How a button looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    #[default]
+    Idle,
+    Hover,
+    Press,
+}
+
+/// What the text of an object was last laid out from, and what came of it.
+pub(crate) struct Words {
+    pub bounds: [f32; 2],
+    pub scale: f32,
+    pub generation: u64,
+    pub placeholder: bool,
+    pub layout: Rc<TextLayout>,
+}
+
+/// An object, and where its box is in its parent's.
+pub(crate) type Item = (usize, [f32; 2], [f32; 2]);
+
+pub(crate) struct Node {
+    pub id: InstanceId,
+    pub parent: Option<usize>,
+    /// The layer it is in; itself for a layer.
+    pub layer: usize,
+    pub children: Vec<usize>,
+    pub what: What,
+    pub parts: Parts,
+    /// Whether it must be placed again, and whether something in it must.
+    pub stale: bool,
+    pub below: bool,
+    pub measured: Option<([f32; 2], f32, [f32; 2])>,
+    /// Where it was last put: its box in its parent's space, turned and clipped as its
+    /// parent said.
+    pub inputs: Option<crate::solve::Inputs>,
+    pub place: Placed,
+    pub canvas: Canvas,
+    /// Where a table put the cells of this row.
+    pub cells: Option<Vec<Item>>,
+    pub words: Option<Words>,
+    /// How far left a text box's words are moved so that its caret shows.
+    pub shift: f32,
+    pub state: State,
+    /// Where scripts were last told it is.
+    pub told: Option<Placed>,
+}
+
+/// Every layer and what is in it.
+#[derive(Default)]
+pub(crate) struct Tree {
+    nodes: Vec<Option<Node>>,
+    free: Vec<usize>,
+    by_id: HashMap<InstanceId, usize>,
+    /// The layers, in the order they came.
+    pub layers: Vec<usize>,
+    /// What layers may be in: the player's `PlayerGui` and the `Workspace`.
+    pub places: Vec<InstanceId>,
+    /// The last version given to a layer. No two are ever given the same.
+    versions: u64,
+}
+
+/// The properties of an object that change how it looks and not where anything is.
+fn only_looks(property: &str) -> bool {
+    matches!(
+        property,
+        "BackgroundColor3"
+            | "BackgroundTransparency"
+            | "BorderColor3"
+            | "BorderMode"
+            | "BorderSizePixel"
+            | "TextColor3"
+            | "TextTransparency"
+            | "TextStrokeColor3"
+            | "TextStrokeTransparency"
+            | "PlaceholderColor3"
+            | "ImageContent"
+            | "HoverImageContent"
+            | "PressedImageContent"
+            | "ImageColor3"
+            | "ImageTransparency"
+            | "ImageRectOffset"
+            | "ImageRectSize"
+            | "ScaleType"
+            | "SliceCenter"
+            | "SliceScale"
+            | "TileSize"
+            | "ResampleMode"
+            | "ScrollBarImageColor3"
+            | "ScrollBarImageTransparency"
+            | "GroupColor3"
+            | "GroupTransparency"
+            | "Active"
+            | "Interactable"
+            | "AutoButtonColor"
+            | "Modal"
+            | "ZIndex"
+            | "ClearTextOnFocus"
+            | "TextEditable"
+    )
+}
+
+/// The components that change how their owner looks and not where anything is.
+fn only_looks_component(class: &str) -> bool {
+    matches!(class, "UICorner" | "UIStroke" | "UIGradient")
+}
+
+impl Tree {
+    pub fn get(&self, index: usize) -> &Node {
+        match self.nodes.get(index) {
+            Some(Some(node)) => node,
+            _ => unreachable!("a node is asked for only while it is in the tree"),
+        }
+    }
+
+    pub fn get_mut(&mut self, index: usize) -> &mut Node {
+        match self.nodes.get_mut(index) {
+            Some(Some(node)) => node,
+            _ => unreachable!("a node is asked for only while it is in the tree"),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.by_id.len()
+    }
+
+    /// Lays out again the text that waited for a font.
+    pub fn fonts_came(&mut self) {
+        for index in 0..self.nodes.len() {
+            let waits = matches!(self.nodes.get(index), Some(Some(node))
+                if node.words.as_ref().is_some_and(|words| words.layout.pending));
+            if waits {
+                self.get_mut(index).words = None;
+                self.disturb(index);
+            }
+        }
+    }
+
+    pub fn find(&self, id: InstanceId) -> Option<usize> {
+        self.by_id.get(&id).copied()
+    }
+
+    pub fn object(&self, index: usize) -> Option<&Object> {
+        match &self.get(index).what {
+            What::Object(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    pub fn layer(&self, index: usize) -> &Layer {
+        match &self.get(index).what {
+            What::Layer(layer) => layer,
+            _ => unreachable!("a layer's number names a layer"),
+        }
+    }
+
+    pub fn layer_mut(&mut self, index: usize) -> &mut Layer {
+        match &mut self.get_mut(index).what {
+            What::Layer(layer) => layer,
+            _ => unreachable!("a layer's number names a layer"),
+        }
+    }
+
+    /// The objects right in a node, and whether each is in it without a folder between.
+    pub fn objects_in(&self, index: usize) -> Vec<(usize, bool)> {
+        let mut found = Vec::new();
+        self.gather(index, true, &mut found);
+        found
+    }
+
+    fn gather(&self, index: usize, direct: bool, found: &mut Vec<(usize, bool)>) {
+        for &child in &self.get(index).children {
+            match self.get(child).what {
+                What::Object(_) => found.push((child, direct)),
+                What::Passage => self.gather(child, false, found),
+                _ => {}
+            }
+        }
+    }
+
+    /// The nearest object or layer a node is in.
+    pub fn owner(&self, index: usize) -> Option<usize> {
+        let mut at = self.get(index).parent;
+        while let Some(up) = at {
+            if matches!(self.get(up).what, What::Object(_) | What::Layer(_)) {
+                return Some(up);
+            }
+            at = self.get(up).parent;
+        }
+        None
+    }
+
+    /// Says a node's layer looks different.
+    pub fn repaint(&mut self, index: usize) {
+        let layer = self.get(index).layer;
+        self.versions += 1;
+        self.layer_mut(layer).version = self.versions;
+    }
+
+    /// Says a node must be placed again, and so may everything round it.
+    pub fn disturb(&mut self, index: usize) {
+        self.repaint(index);
+        let node = self.get_mut(index);
+        node.stale = true;
+        node.measured = None;
+        let mut at = node.parent;
+        while let Some(up) = at {
+            let node = self.get_mut(up);
+            node.below = true;
+            node.measured = None;
+            at = node.parent;
+        }
+    }
+
+    fn add(&mut self, model: &DataModel, id: InstanceId, parent: Option<usize>) -> usize {
+        let read = Read { model, id };
+        let what = if parent.is_none() {
+            What::Layer(Box::new(Layer::read(read)))
+        } else if let Some(kind) = kind_of(read) {
+            What::Object(Box::new(Object::read(read, kind)))
+        } else if read.is("UIBase") {
+            What::Component
+        } else {
+            What::Passage
+        };
+        let parts = match what {
+            What::Layer(_) | What::Object(_) => Parts::read(model, id),
+            _ => Parts::default(),
+        };
+        let index = self.free.pop().unwrap_or(self.nodes.len());
+        let layer = parent.map_or(index, |parent| self.get(parent).layer);
+        let node = Node {
+            id,
+            parent,
+            layer,
+            children: Vec::new(),
+            what,
+            parts,
+            stale: true,
+            below: true,
+            measured: None,
+            inputs: None,
+            place: Placed::default(),
+            canvas: Canvas::default(),
+            cells: None,
+            words: None,
+            shift: 0.0,
+            state: State::Idle,
+            told: None,
+        };
+        if index == self.nodes.len() {
+            self.nodes.push(Some(node));
+        } else if let Some(slot) = self.nodes.get_mut(index) {
+            *slot = Some(node);
+        }
+        self.by_id.insert(id, index);
+        if parent.is_none() {
+            self.repaint(index);
+        }
+        for child in model.children(id).unwrap_or_default() {
+            if !self.by_id.contains_key(&child) {
+                let child = self.add(model, child, Some(index));
+                self.get_mut(index).children.push(child);
+            }
+        }
+        index
+    }
+
+    /// Takes a node and all in it out.
+    fn remove(&mut self, index: usize) {
+        if let Some(parent) = self.get(index).parent {
+            self.disturb(parent);
+            self.get_mut(parent).children.retain(|c| *c != index);
+        }
+        self.layers.retain(|layer| *layer != index);
+        let mut stack = vec![index];
+        while let Some(index) = stack.pop() {
+            if let Some(node) = self.nodes.get_mut(index).and_then(Option::take) {
+                self.by_id.remove(&node.id);
+                self.free.push(index);
+                stack.extend(node.children);
+            }
+        }
+    }
+
+    fn is_placed(&self, model: &DataModel, id: InstanceId) -> bool {
+        let mut at = model.parent(id).ok().flatten();
+        while let Some(up) = at {
+            if self.places.contains(&up) {
+                return true;
+            }
+            at = model.parent(up).ok().flatten();
+        }
+        false
+    }
+
+    /// Takes in every layer at or under an instance that is where layers show.
+    pub fn take_in(&mut self, model: &DataModel, id: InstanceId) {
+        let collects = |id| model.is_a(id, "LayerCollector").unwrap_or(false);
+        let mut stack = vec![id];
+        while let Some(id) = stack.pop() {
+            if collects(id) {
+                if !self.by_id.contains_key(&id) && self.is_placed(model, id) {
+                    let layer = self.add(model, id, None);
+                    self.layers.push(layer);
+                }
+                continue;
+            }
+            stack.extend(model.children(id).unwrap_or_default().into_iter().rev());
+        }
+    }
+
+    /// Brings the nodes up to date with what changed in the tree.
+    pub fn follow(&mut self, model: &DataModel, changes: Vec<TreeChange>) {
+        let mut moved = false;
+        for change in changes {
+            match change {
+                TreeChange::Property { id, property } => {
+                    if let Some(index) = self.find(id) {
+                        self.changed(model, index, &property);
+                    }
+                }
+                TreeChange::Parent { id } => {
+                    moved = true;
+                    self.moved(model, id);
+                }
+            }
+        }
+        if moved {
+            for layer in self.layers.clone() {
+                if !self.is_placed(model, self.get(layer).id) {
+                    self.remove(layer);
+                }
+            }
+        }
+    }
+
+    fn moved(&mut self, model: &DataModel, id: InstanceId) {
+        if let Some(index) = self.find(id) {
+            self.reread_owner(model, index);
+            self.remove(index);
+        }
+        if !model.contains(id) {
+            return;
+        }
+        let Ok(Some(parent)) = model.parent(id) else {
+            return;
+        };
+        if let Some(parent) = self.find(parent) {
+            let index = self.add(model, id, Some(parent));
+            self.get_mut(parent).children.push(index);
+            self.disturb(index);
+            self.reread_owner(model, index);
+        } else {
+            self.take_in(model, id);
+        }
+    }
+
+    /// If the node is a component, reads again what the components of its owner say.
+    fn reread_owner(&mut self, model: &DataModel, index: usize) {
+        if !matches!(self.get(index).what, What::Component) {
+            return;
+        }
+        if let Some(owner) = self.owner(index) {
+            self.reread_parts(model, owner);
+            self.disturb(owner);
+        }
+    }
+
+    fn reread_parts(&mut self, model: &DataModel, index: usize) {
+        let node = self.get(index);
+        if matches!(node.what, What::Object(_) | What::Layer(_)) {
+            let parts = Parts::read(model, node.id);
+            self.get_mut(index).parts = parts;
+        }
+    }
+
+    fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
+        let node = self.get_mut(index);
+        let id = node.id;
+        let read = Read { model, id };
+        match &mut node.what {
+            What::Layer(layer) => {
+                let new = Layer::read(read);
+                **layer = Layer {
+                    size: layer.size,
+                    place: layer.place,
+                    distance: layer.distance,
+                    version: layer.version,
+                    ..new
+                };
+                self.disturb(index);
+            }
+            What::Object(object) => {
+                **object = Object::read(read, object.kind);
+                if only_looks(property) {
+                    self.repaint(index);
+                } else {
+                    if !matches!(property, "Position" | "Size" | "AnchorPoint" | "Rotation") {
+                        node.words = None;
+                    }
+                    self.disturb(index);
+                }
+            }
+            What::Component => {
+                let Some(owner) = self.owner(index) else {
+                    return;
+                };
+                self.reread_parts(model, owner);
+                let class = model.class_name(id).ok();
+                if class.is_some_and(|class| only_looks_component(&class)) {
+                    self.repaint(owner);
+                } else {
+                    self.get_mut(owner).words = None;
+                    self.disturb(owner);
+                }
+            }
+            What::Passage => {}
+        }
+    }
+}

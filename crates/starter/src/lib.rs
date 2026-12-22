@@ -6,6 +6,8 @@
 //! - [`starter`]: what a player gets on joining and a character on spawning: the
 //!   camera and control settings of `StarterPlayer`, and copies of the scripts in
 //!   `StarterPlayerScripts` and `StarterCharacterScripts`.
+//! - [`interface`]: the interface of `StarterGui`, copied for each character by the
+//!   client.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that. The
@@ -14,4 +16,5 @@
 //! The design is in `.claude/docs/design/client-scripts.md`.
 
 pub mod defaults;
+pub mod interface;
 pub mod starter;

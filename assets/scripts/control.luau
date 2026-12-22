@@ -18,9 +18,14 @@ local BACK = { Enum.KeyCode.S, Enum.KeyCode.Down }
 local LEFT = { Enum.KeyCode.A }
 local RIGHT = { Enum.KeyCode.D }
 
+-- Whether a key is held for the game, and not to type in a text box.
+local function isDown(key)
+	return UserInputService:IsKeyDown(key) and not UserInputService:GetFocusedTextBox()
+end
+
 local function held(keys)
 	for _, key in keys do
-		if UserInputService:IsKeyDown(key) then
+		if isDown(key) then
 			return true
 		end
 	end
@@ -59,7 +64,7 @@ local function update()
 	steering = true
 	-- Relative to the camera: -Z is the way it faces along the ground.
 	humanoid:Move(Vector3.new(x, 0, z), true)
-	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+	if isDown(Enum.KeyCode.Space) then
 		humanoid.Jump = true
 	end
 end

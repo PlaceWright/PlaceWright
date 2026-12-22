@@ -199,6 +199,8 @@ pub(crate) struct Shared {
     pub(crate) methods: OnceCell<Table>,
     /// Instance userdata by number, held weakly.
     instance_cache: Table,
+    /// The enum items scripts have named, by enum and number.
+    pub(crate) enum_cache: Table,
     instance_keys: RefCell<HashMap<InstanceId, usize>>,
     pub(crate) modules: RefCell<HashMap<InstanceId, Module>>,
     /// Scheduled threads by address, for `task.cancel`.
@@ -230,6 +232,8 @@ pub(crate) struct Shared {
     pub(crate) tweens: crate::tween::TweenState,
     /// The attributes, as last told, of the instances scripts listen to.
     pub(crate) attributes: crate::attributes::AttributeState,
+    /// The local player's interface.
+    pub(crate) gui: crate::gui::GuiState,
     /// What `Debris` is to destroy.
     pub(crate) debris: crate::instance_methods::DebrisState,
 }
@@ -519,6 +523,7 @@ impl Runtime {
             close: coroutine.raw_get("close")?,
             methods: OnceCell::new(),
             instance_cache: cache,
+            enum_cache: lua.create_table()?,
             instance_keys: RefCell::new(HashMap::new()),
             modules: RefCell::new(HashMap::new()),
             scheduled: RefCell::new(HashMap::new()),
@@ -537,6 +542,7 @@ impl Runtime {
             tweens: crate::tween::TweenState::default(),
             attributes: crate::attributes::AttributeState::default(),
             debris: crate::instance_methods::DebrisState::default(),
+            gui: crate::gui::GuiState::default(),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -561,6 +567,7 @@ impl Runtime {
         crate::animation::register(&lua, &shared, &raw, &libraries)?;
         crate::sound::register(&lua, &shared, &raw)?;
         crate::tween::register(&lua, &shared, &raw)?;
+        crate::gui::register(&lua, &shared, &raw)?;
         crate::instance_methods::register(&lua, &shared, &raw)?;
         crate::attributes::register(&lua, &shared, &raw)?;
         crate::raycast::register(&lua, &shared, &raw, &libraries)?;
@@ -695,6 +702,7 @@ impl Runtime {
     /// Whether a runtime has a local player is the host's decision at startup; a
     /// runtime that is never given one never runs a client script.
     pub fn start_client_scripts(&self, player: InstanceId) -> usize {
+        crate::gui::attach(&self.shared, player);
         let started = crate::client::start(&self.shared, &self.lua, player);
         self.resumption_point();
         started
@@ -905,6 +913,8 @@ impl Runtime {
     ///    priority number first.
     /// 3. `PreRender(dt)` and then `RenderStepped(dt)` fire on `RunService`.
     /// 4. A resumption point.
+    /// 5. The interface is laid out, what came under the pointer is told, and a last
+    ///    resumption point follows.
     ///
     /// It does not advance time; [`step`](Self::step) does. The host calls it once a
     /// frame, before the steps of that frame, and draws with [`camera`](Self::camera)
@@ -930,6 +940,16 @@ impl Runtime {
             }
         }
         self.resumption_point();
+        crate::gui::frame(&self.shared, dt);
+        self.resumption_point();
+        // What scripts did on hearing of it shows in this frame too.
+        crate::gui::refresh(&self.shared);
+    }
+
+    /// The local player's interface, for the host to draw as the last
+    /// [`render_step`](Self::render_step) left it and to give fonts.
+    pub fn gui(&self) -> std::cell::RefMut<'_, placewright_gui::Gui> {
+        self.shared.gui.gui.borrow_mut()
     }
 
     /// What scripts asked the mouse to do: `UserInputService.MouseBehavior`. The host

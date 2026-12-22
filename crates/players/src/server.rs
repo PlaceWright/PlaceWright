@@ -245,7 +245,8 @@ impl Server {
     /// spawns a new one at once. In order:
     ///
     /// 1. `CharacterRemoving(old)` fires and the old character is destroyed.
-    /// 2. The `Backpack` and the `PlayerGui` are emptied.
+    /// 2. The `Backpack` and the `PlayerGui` are emptied, but for interfaces whose
+    ///    `ResetOnSpawn` is off.
     /// 3. A spawn location is chosen and the new character is built on it, under
     ///    `Workspace`.
     /// 4. `Player.Character` is set, and `CharacterAdded(new)` and then
@@ -270,7 +271,10 @@ impl Server {
         for class in ["Backpack", "PlayerGui"] {
             if let Ok(Some(container)) = model.find_first_child_of_class(player, class) {
                 for child in model.children(container).unwrap_or_default() {
-                    let _ = model.destroy(child);
+                    // An interface that is not reset on a spawn stays.
+                    if model.get(child, "ResetOnSpawn") != Ok(Value::Bool(false)) {
+                        let _ = model.destroy(child);
+                    }
                 }
             }
         }
@@ -377,6 +381,6 @@ fn remove_character(model: &mut DataModel, player: InstanceId) {
 fn fill_player(_model: &mut DataModel, _player: InstanceId) {}
 
 /// Where a new character and its player's containers are filled:
-/// `StarterCharacterScripts` into the character, `StarterGui` into the `PlayerGui` and
-/// `StarterPack` into the `Backpack`. Nothing is copied yet.
+/// `StarterCharacterScripts` into the character and `StarterPack` into the `Backpack`.
+/// Nothing is copied yet. `StarterGui` is the client's to copy.
 fn fill_character(_model: &mut DataModel, _player: InstanceId, _character: InstanceId) {}

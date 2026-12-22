@@ -26,6 +26,7 @@ placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
 placewright-sound = { path = "crates/sound" }
 placewright-text = { path = "crates/text" }
+placewright-gui = { path = "crates/gui" }
 placewright-terrain = { path = "crates/terrain" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }

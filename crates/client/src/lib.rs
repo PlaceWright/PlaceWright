@@ -27,6 +27,7 @@ use placewright_script::{
     OutputLevel, OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
+use placewright_starter::interface::attach_interface;
 use placewright_starter::starter;
 use placewright_transport::{Channel, Connection, ConnectionState, MessageConnection};
 
@@ -34,9 +35,11 @@ use placewright_simulation as simulation;
 use placewright_simulation::pace::Pace;
 use placewright_transport::close as transport_close;
 
+mod fonts;
 pub mod limits;
 pub mod sound;
 
+pub use fonts::FontFeed;
 pub use sound::Sounds;
 
 pub struct Client {
@@ -86,6 +89,8 @@ pub struct Client {
     /// The parts of the client's own character that are shown between two steps:
     /// each with where the simulation has it and where it is shown.
     shown_between: Vec<(InstanceId, CFrame, CFrame)>,
+    /// What brings the interface's fonts, if the host gave it anything.
+    fonts: Option<FontFeed>,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
 }
@@ -230,6 +235,7 @@ impl Client {
             into_next: 1.0,
             before_step: None,
             shown_between: Vec::new(),
+            fonts: None,
             sounds: None,
         })
     }
@@ -286,6 +292,7 @@ impl Client {
         }
         talked.and_then(|()| self.send())?;
         self.show_between();
+        self.load_fonts();
         self.runtime.render_step(passed);
         self.play_sounds();
         self.dead_for = match (self.is_dead(), self.dead_for) {
@@ -337,6 +344,30 @@ impl Client {
     /// built whole; see [`build_terrain`](Self::build_terrain).
     pub fn holds_steps(&self) -> bool {
         self.ground == Ground::Building && self.terrain_waiting() > 0
+    }
+
+    /// Gives the client the pack its interface's fonts come from. The host does it at
+    /// startup. A client given nothing lays words out and has no letters to draw.
+    pub fn set_fonts(&mut self, fonts: FontFeed) {
+        self.fonts = Some(fonts);
+    }
+
+    /// Asks for the fonts the interface needs and takes those that have come.
+    /// [`frame`](Self::frame) does it before the render step, which lays out the words
+    /// that waited for them.
+    pub fn load_fonts(&mut self) {
+        let Some(fonts) = self.fonts.as_mut() else {
+            return;
+        };
+        let warnings = fonts.run(&mut self.runtime.gui(), (self.clock)());
+        for warning in warnings {
+            self.warn(&warning);
+        }
+    }
+
+    /// Whether a font the interface needs has not come yet.
+    pub fn waits_for_fonts(&self) -> bool {
+        self.fonts.as_ref().is_some_and(|fonts| fonts.pending() > 0)
     }
 
     /// Gives the client what its sounds are heard through: the clips come from the
@@ -730,7 +761,8 @@ impl Client {
     }
 
     /// Puts this build's copy of the wanted default scripts into the place and into
-    /// the player and its characters, and starts the player's client scripts. The
+    /// the player and its characters, copies the interface of `StarterGui` for the
+    /// player's characters, and starts the player's client scripts. The
     /// server must have said which player is the client's. Everything else the
     /// starter containers give a player was copied by the server, and arrived.
     pub fn start_scripts(&self, wanted: Wanted) -> Result<(), String> {
@@ -742,6 +774,7 @@ impl Client {
         defaults::install(&mut runtime.model().borrow_mut(), wanted)
             .map_err(|error| fail(&error))?;
         starter::attach_defaults(runtime.model(), player).map_err(|error| fail(&error))?;
+        attach_interface(runtime.model(), player).map_err(|error| fail(&error))?;
         runtime.start_client_scripts(player);
         Ok(())
     }

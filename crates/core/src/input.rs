@@ -305,10 +305,13 @@ impl MouseButton {
 /// pixels from the top left corner of the viewport, with Y growing downwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InputEvent {
-    /// A key went down. A repeat of a key that is already down is ignored.
+    /// A key went down. A repeat of a key that is already down is for a text box alone.
     KeyDown(Key),
     /// A key came up.
     KeyUp(Key),
+    /// A character was typed, after the key that typed it went down. A key held down
+    /// types again and again.
+    Text(char),
     /// A mouse button went down.
     MouseButtonDown(MouseButton),
     /// A mouse button came up.

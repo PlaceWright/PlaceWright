@@ -202,10 +202,11 @@ local function update(dt)
 	yaw -= turn.X * TURN_PER_PIXEL * sensitivity
 	pitch -= turn.Y * TURN_PER_PIXEL * sensitivity
 	turn = Vector2.zero
-	if UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+	local typing = UserInputService:GetFocusedTextBox() ~= nil
+	if not typing and UserInputService:IsKeyDown(Enum.KeyCode.Left) then
 		yaw += KEY_TURN_RATE * dt
 	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+	if not typing and UserInputService:IsKeyDown(Enum.KeyCode.Right) then
 		yaw -= KEY_TURN_RATE * dt
 	end
 	pitch = math.clamp(pitch, -PITCH_LIMIT, PITCH_LIMIT)

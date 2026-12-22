@@ -26,6 +26,7 @@ use crate::pace::Pace;
 use crate::server::{Door, GameServer};
 
 mod friends;
+mod gui;
 mod join;
 mod loading;
 mod network;

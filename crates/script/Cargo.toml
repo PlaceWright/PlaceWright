@@ -10,7 +10,9 @@ publish.workspace = true
 [dependencies]
 placewright-core.workspace = true
 placewright-rig.workspace = true
+placewright-gui.workspace = true
 placewright-players.workspace = true
+placewright-text.workspace = true
 placewright-roles.workspace = true
 placewright-sound.workspace = true
 placewright-terrain.workspace = true

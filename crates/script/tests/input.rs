@@ -61,11 +61,11 @@ fn a_script_prints_key_and_mouse_events(world: World) {
         world.lines(),
         [
             "began W Keyboard Begin 0, 0, 0 0, 0, 0 false",
-            "changed None MouseMovement Change 120, 80, 0 5, -3, 0 false",
-            "began None MouseButton1 Begin 120, 80, 0 0, 0, 0 false",
-            "changed None MouseWheel Change 120, 80, 1 0, 0, 0 false",
-            "ended None MouseButton1 End 120, 80, 0 0, 0, 0 false",
-            "began None MouseButton2 Begin 120, 80, 0 0, 0, 0 false",
+            "changed None MouseMovement Change 120, 22, 0 5, -3, 0 false",
+            "began None MouseButton1 Begin 120, 22, 0 0, 0, 0 false",
+            "changed None MouseWheel Change 120, 22, 1 0, 0, 0 false",
+            "ended None MouseButton1 End 120, 22, 0 0, 0, 0 false",
+            "began None MouseButton2 Begin 120, 22, 0 0, 0, 0 false",
             "ended W Keyboard End 0, 0, 0 0, 0, 0 false",
         ]
     );
@@ -208,7 +208,7 @@ fn losing_focus_releases_every_key_and_button_held() {
         [
             "ended W Keyboard End 0, 0, 0 0, 0, 0 false",
             "ended LeftShift Keyboard End 0, 0, 0 0, 0, 0 false",
-            "ended None MouseButton1 End 10, 20, 0 0, 0, 0 false",
+            "ended None MouseButton1 End 10, -38, 0 0, 0, 0 false",
             "released false 0",
         ]
     );

@@ -330,3 +330,14 @@ fn fields_that_cannot_be_set_or_read_say_so() {
         "Left is not a valid member of Rect",
     );
 }
+
+#[test]
+fn a_table_keyed_by_an_enum_item_is_read_by_the_same_item() {
+    let source = r#"
+        local names = { [Enum.KeyCode.One] = "one", [Enum.Material.Wood] = "wood" }
+        local part = Instance.new("Part")
+        part.Material = Enum.Material.Wood
+        print(names[Enum.KeyCode.One], names[part.Material], names[Enum.KeyCode.Two])
+        "#;
+    assert_eq!(World::real().printed(source), ["one wood nil"]);
+}

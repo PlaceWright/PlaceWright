@@ -3896,6 +3896,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "placewright-gui"
+version = "0.0.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-text",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "placewright-http"
 version = "0.0.0"
 dependencies = [
@@ -4125,11 +4135,13 @@ dependencies = [
  "mlua",
  "placewright-classdata",
  "placewright-core",
+ "placewright-gui",
  "placewright-players",
  "placewright-rig",
  "placewright-roles",
  "placewright-sound",
  "placewright-terrain",
+ "placewright-text",
  "rbx_types",
  "serde_json",
 ]
