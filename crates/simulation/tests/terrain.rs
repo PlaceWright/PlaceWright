@@ -25,19 +25,23 @@ fn a_script_ray_down_names_the_terrain_and_its_material() {
     runtime.step(1.0 / 60.0);
     runtime.step(1.0 / 60.0);
     // Studio finds brick, ice and grass at these points, the ground at 8, 16.8 and 10.
+    // Ice is rough, by a noise of our own, so its ground is within a stud of Studio's.
     let outcome = runtime.run_source(
         "test",
         r#"
-        for _, at in { Vector3.new(-32.3, 100, 42.3), Vector3.new(-65.3, 100, -34.7), Vector3.new(300, 100, 300) } do
-            local hit = workspace:Raycast(at, Vector3.new(0, -200, 0))
-            print(hit.Instance == workspace.Terrain, hit.Material.Name, math.floor(hit.Position.Y + 0.5))
+        for _, case in { { Vector3.new(-32.3, 100, 42.3), 8, 0.01 }, { Vector3.new(-65.3, 100, -34.7), 16.8, 1 }, { Vector3.new(300, 100, 300), 10, 0.01 } } do
+            local hit = workspace:Raycast(case[1], Vector3.new(0, -200, 0))
+            print(hit.Instance == workspace.Terrain, hit.Material.Name, math.abs(hit.Position.Y - case[2]) < case[3])
         end
         "#,
     );
     let output = output.borrow();
     assert_ne!(outcome, Outcome::Failed, "{output:?}");
     let printed: Vec<&str> = output.iter().map(|(_, text)| text.as_str()).collect();
-    assert_eq!(printed, ["true Brick 8", "true Ice 17", "true Grass 10"]);
+    assert_eq!(
+        printed,
+        ["true Brick true", "true Ice true", "true Grass true"]
+    );
 }
 
 #[test]

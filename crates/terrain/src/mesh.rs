@@ -15,7 +15,7 @@
 //! water meets a voxel with none.
 
 use crate::grid::{Grid, Voxel, CHUNK, MESH_PAD, VOXEL_STUDS};
-use crate::Material;
+use crate::{Material, Shape};
 
 /// A mesh of triangles. Its corners are in studs, in the terrain's own space, and a
 /// triangle's corners run anticlockwise seen from outside.
@@ -25,7 +25,8 @@ pub struct Mesh {
     pub positions: Vec<[f32; 3]>,
     /// Each corner's normal, of length 1, pointing out of the terrain.
     pub normals: Vec<[f32; 3]>,
-    /// Each corner's material: that of the fullest voxel at its cell.
+    /// Each corner's material: the one its cell's eight voxels choose; with less
+    /// detail, that of the least full wide voxel at its cell.
     pub materials: Vec<Material>,
     /// Three corners for each triangle.
     pub indices: Vec<u32>,
@@ -64,33 +65,97 @@ const NONE: u32 = u32::MAX;
 
 struct Field {
     inside: fn(Voxel) -> bool,
-    /// How far towards an empty neighbour's centre the surface is, from 0 to 1, given
-    /// which slots are laid as cubes.
-    reach: fn(Voxel, u64) -> f32,
+    /// How far towards an empty neighbour's centre the surface is, from 0 to 1.
+    reach: fn(Voxel) -> f32,
     material: fn(Voxel) -> Material,
     /// Whether an empty voxel's spill moves the surface: see `Mesher::spill`.
     spills: bool,
+    /// Whether a cell's voxels choose its material, whose [`Shape`] lays the cell's
+    /// corner: see [`vote`].
+    shaped: bool,
 }
 
 const SOLID: Field = Field {
     inside: Voxel::is_solid,
-    reach: |v, cubic| {
-        if cubic >> (v.material.0 & 63) & 1 == 1 {
-            0.5
-        } else {
-            v.solid_occupancy()
-        }
-    },
+    reach: |v| occupancy(v.solid),
     material: |v| v.material,
     spills: true,
+    shaped: true,
 };
 
 const WATER: Field = Field {
     inside: Voxel::is_liquid,
-    reach: |v, _| v.liquid_occupancy() * 0.5,
+    reach: |v| v.liquid_occupancy() * 0.5,
     material: |_| Material::WATER,
     spills: false,
+    shaped: false,
 };
+
+/// How full a voxel is, as Studio's mesh takes it: 256ths, with 255 full.
+fn occupancy(amount: u8) -> f32 {
+    if amount == 255 {
+        1.0
+    } else {
+        f32::from(amount) / 256.0
+    }
+}
+
+/// The material a cell is made of, which lays the shape of its corner. Its voxels
+/// that hold solid are taken in pairs along X, then those pairs' winners in pairs
+/// along Y, then along Z. Each comes with its weight, at first its voxel's solid. Two
+/// of one material add their weights; of two that differ the heavier wins and keeps
+/// its weight; of two as heavy, the lower slot wins. So a cell half brick and half
+/// grass is grass, three quarters brick is brick, and which it is depends on how the
+/// voxels lie, not only on how many there are, as Studio's ray casts find it in every
+/// cell tried whose solid voxels lie in one layer, and in most of those with more.
+fn vote(voxels: &[Voxel; 8]) -> Material {
+    let weight = |v: Voxel| match v.solid {
+        0 => -1,
+        255 => 256,
+        s => i32::from(s),
+    };
+    let mut entries: [(u8, i32); 8] =
+        std::array::from_fn(|i| (voxels[i].material.0, weight(voxels[i])));
+    for bit in [1, 2, 4] {
+        for i in (0..8).step_by(2 * bit) {
+            let (p, q) = (entries[i], entries[i + bit]);
+            entries[i] = if q.1 < 0 {
+                p
+            } else if p.1 < 0 {
+                q
+            } else if p.0 == q.0 {
+                (p.0, p.1 + q.1)
+            } else if p.1 > q.1 {
+                p
+            } else if q.1 > p.1 {
+                q
+            } else {
+                (p.0.min(q.0), p.1)
+            };
+        }
+    }
+    Material(entries[0].0)
+}
+
+/// How far a rough corner moves along each axis, from -1 to 1: fixed for each place
+/// among voxel corners, given in voxels, and with nothing to do with its neighbours'.
+fn jitter(at: [i32; 3]) -> [f32; 3] {
+    let mut h = (at[0] as u32).wrapping_mul(0x8da6_b343)
+        ^ (at[1] as u32).wrapping_mul(0xd816_3841)
+        ^ (at[2] as u32).wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^= h >> 16;
+    [h & 1023, (h >> 10) & 1023, (h >> 20) & 1023].map(|b| b as f32 / 511.5 - 1.0)
+}
+
+/// An occupancy rounded to the steps of a stepped material, which lie either side of
+/// a half full voxel; half way between two, away from the half.
+fn stepped(amount: f32, first: f32, step: f32) -> f32 {
+    (0.5 + ((amount - 0.5) / step).round() * step).clamp(first, 1.0 - first)
+}
 
 /// Meshes one chunk of a grid. `chunk` is its place among chunks. To mesh many, keep
 /// a [`Mesher`], which does not ask for memory each time.
@@ -98,11 +163,15 @@ pub fn mesh_chunk(grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
     Mesher::new().mesh(grid, chunk)
 }
 
-/// A cell's corner of the net: where it is, and the material of its fullest voxel.
+/// A cell's corner of the net: where it is, the material it shows, whether the faces
+/// that meet at it are lit flat, each by itself, as at a cube's or a rough material's
+/// corner, and whether it is a cube's.
 #[derive(Clone, Copy, Debug)]
 struct Corner {
     place: [f32; 3],
     material: Material,
+    flat: bool,
+    cubic: bool,
 }
 
 /// Meshes chunks, keeping what it works in from one to the next.
@@ -126,8 +195,8 @@ pub struct Mesher {
     spill: Vec<u8>,
     /// For a mesh with less detail: each wide voxel's sums and fullest voxel.
     sums: Vec<(u32, u32, Voxel)>,
-    /// Which slots are laid as cubes, from the grid being meshed.
-    cubic: u64,
+    /// How each slot's surface is laid, from the grid being meshed.
+    shapes: Vec<Shape>,
     /// How many voxels a side the block being meshed has.
     side: usize,
 }
@@ -169,9 +238,14 @@ impl Mesher {
         Mesher::default()
     }
 
+    fn take_shapes(&mut self, grid: &Grid) {
+        self.shapes.clear();
+        self.shapes.extend_from_slice(&grid.shapes());
+    }
+
     /// Meshes one chunk of a grid. `chunk` is its place among chunks.
     pub fn mesh(&mut self, grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
-        self.cubic = grid.cubic();
+        self.take_shapes(grid);
         self.side = SIDE;
         let origin = Frame {
             origin: chunk.map(|c| c * CHUNK),
@@ -245,7 +319,7 @@ impl Mesher {
         if level == 0 {
             return self.mesh(grid, chunk);
         }
-        self.cubic = grid.cubic();
+        self.take_shapes(grid);
         let step = 1i32 << level.min(3);
         let home = (CHUNK / step) as usize;
         let side = home + 2 * PAD;
@@ -359,7 +433,7 @@ impl Mesher {
         self.spill.resize(volume, 0);
         for ((voxel, spill), sum) in self.block.iter_mut().zip(&mut self.spill).zip(&self.sums) {
             let mean = (sum.0 + count / 2) / count;
-            let solid = if self.cubic >> (sum.2.material.0 & 63) & 1 == 1 {
+            let solid = if self.shapes[usize::from(sum.2.material.0 & 63)] == Shape::Cubic {
                 // Cubes end at their faces, so half a wide voxel of them is solid.
                 if mean >= 128 {
                     255
@@ -407,9 +481,34 @@ impl Mesher {
         };
         let voxels: [Voxel; 8] = std::array::from_fn(|i| self.block[at(self.side, place(i))]);
         let inside: [bool; 8] = std::array::from_fn(|i| (field.inside)(voxels[i]));
+        let (won, shape) = if field.shaped {
+            let won = vote(&voxels);
+            (won, self.shapes[usize::from(won.0 & 63)])
+        } else {
+            (Material::WATER, Shape::Smooth)
+        };
+        // The corner the cell's eight voxels share.
+        let middle = centre(origin, cell).map(|v| v + origin.size * 0.5);
+        let index = self.corners.len() as u32;
+        self.normals.push([0.0; 3]);
+        self.cells[slot(self.side, cell)] = index;
+        let wide = origin.over > 0;
+        if shape == Shape::Cubic {
+            self.corners.push(Corner {
+                place: middle,
+                material: won,
+                flat: true,
+                cubic: true,
+            });
+            return index;
+        }
         let reach: [f32; 8] = std::array::from_fn(|i| {
             if inside[i] {
-                (field.reach)(voxels[i], self.cubic)
+                let reach = (field.reach)(voxels[i]);
+                match shape {
+                    Shape::Stepped { first, step } => stepped(reach, first, step),
+                    _ => reach,
+                }
             } else if field.spills {
                 f32::from(self.spill[at(self.side, place(i))]) / 255.0
             } else {
@@ -417,18 +516,12 @@ impl Mesher {
             }
         });
         let (mut sum, mut crossings) = ([0.0f32; 3], 0.0f32);
-        // The corner takes the material of its fullest voxel; with less detail, of its
-        // least full, as a wide voxel full throughout lies under the ground and the
+        // The corner shows the material its voxels chose; with less detail, that of
+        // its least full, as a wide voxel full throughout lies under the ground and the
         // ground shows what the wide voxels at the surface are made of.
         let mut fullest = (0.0f32, Material::AIR);
-        let wide = origin.over > 0;
         for i in 0..8 {
-            let better = if wide {
-                reach[i] < fullest.0
-            } else {
-                reach[i] > fullest.0
-            };
-            if inside[i] && (better || fullest.1 == Material::AIR) {
+            if wide && inside[i] && (reach[i] < fullest.0 || fullest.1 == Material::AIR) {
                 fullest = (reach[i], (field.material)(voxels[i]));
             }
             for axis in 0..3 {
@@ -449,21 +542,38 @@ impl Mesher {
                 crossings += 1.0;
             }
         }
-        let corner = if crossings > 0.0 {
+        let material = if wide { fullest.1 } else { won };
+        let mut corner = if crossings > 0.0 {
             Corner {
                 place: sum.map(|s| s / crossings),
-                material: fullest.1,
+                material,
+                flat: false,
+                cubic: false,
             }
         } else {
             Corner {
-                place: centre(origin, cell),
+                place: middle,
                 material: Material::AIR,
+                flat: false,
+                cubic: false,
             }
         };
-        let index = self.corners.len() as u32;
+        // A rough material's corner moves by a fixed amount for its place, the same at
+        // every level of detail, and stays within its cell.
+        if let Shape::Rough(reach) = shape {
+            let scale = (origin.size / VOXEL_STUDS) as i32;
+            let at: [i32; 3] = std::array::from_fn(|a| {
+                (origin.origin[a] + cell[a] as i32 - PAD as i32 + 1) * scale
+            });
+            let jitter = jitter(at);
+            let half = origin.size * 0.5;
+            for a in 0..3 {
+                corner.place[a] =
+                    (corner.place[a] + reach * jitter[a]).clamp(middle[a] - half, middle[a] + half);
+            }
+            corner.flat = true;
+        }
         self.corners.push(corner);
-        self.normals.push([0.0; 3]);
-        self.cells[slot(self.side, cell)] = index;
         index
     }
 
@@ -486,12 +596,14 @@ impl Mesher {
             c[v] = c[v] - 1 + dv;
             c
         };
-        // The four cells round the edge, anticlockwise seen from outside.
-        let cells = [cell(0, 0), cell(1, 0), cell(1, 1), cell(0, 1)];
+        // The four cells round the edge, anticlockwise seen from outside, starting so
+        // that the first and third are joined by the diagonal the face is cut along:
+        // as Studio cuts it, always from the corner low along the first of the face's
+        // axes in the order X, Y, Z and high along the other, to the opposite one.
         let cells = if here_inside {
-            cells
+            [cell(1, 0), cell(1, 1), cell(0, 1), cell(0, 0)]
         } else {
-            [cells[3], cells[2], cells[1], cells[0]]
+            [cell(0, 1), cell(1, 1), cell(1, 0), cell(0, 0)]
         };
         let quad = cells.map(|cell| self.corner(origin, field, cell));
         // A corner's normal is the sum of the faces that meet at it, each weighing by
@@ -578,34 +690,87 @@ impl Mesher {
         self.placed.resize(self.corners.len(), NONE);
         for index in 0..self.quads.len() {
             let (corners, owner) = self.quads[index];
-            let quad = corners.map(|corner| {
-                let corner = corner as usize;
-                if self.placed[corner] == NONE {
-                    self.placed[corner] = mesh.positions.len() as u32;
-                    let sum = self.normals[corner];
-                    let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
-                    mesh.positions.push(self.corners[corner].place);
-                    mesh.normals.push(if length > 1e-6 {
-                        sum.map(|s| s / length)
-                    } else {
-                        [0.0, 1.0, 0.0]
-                    });
-                    mesh.materials.push(self.corners[corner].material);
-                }
-                self.placed[corner]
-            });
-            // Cut along the shorter diagonal.
-            let distance = |a: u32, b: u32| {
-                let (p, q) = (mesh.positions[a as usize], mesh.positions[b as usize]);
-                (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f32>()
-            };
-            let triangles = if distance(quad[0], quad[2]) <= distance(quad[1], quad[3]) {
-                [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
-            } else {
-                [quad[0], quad[1], quad[3], quad[1], quad[2], quad[3]]
-            };
-            mesh.indices.extend_from_slice(&triangles);
             let material = (field.material)(owner);
+            let places = corners.map(|c| self.corners[c as usize].place);
+            let distance = |a: usize, b: usize| {
+                (0..3)
+                    .map(|i| (places[a][i] - places[b][i]).powi(2))
+                    .sum::<f32>()
+            };
+            // The face is cut along its first and third corners' diagonal, as Studio
+            // cuts it, unless a corner is a cube's: then along the shorter, the second
+            // and fourth corners' where they are as long. Water is cut along the
+            // shorter, the first and third corners' where they are as long: Studio
+            // cuts it as the ground, but its corners at a shore are not yet where
+            // Studio has them, and the shorter cut hides that.
+            let across = if !field.shaped {
+                distance(0, 2) > distance(1, 3)
+            } else if corners.iter().any(|c| self.corners[*c as usize].cubic) {
+                distance(0, 2) >= distance(1, 3)
+            } else {
+                false
+            };
+            let triangles = if across {
+                [[0, 1, 3], [1, 2, 3]]
+            } else {
+                [[0, 1, 2], [0, 2, 3]]
+            };
+            // A face at a cube's or a rough material's corner is lit flat: its
+            // triangles have corners of their own, with the triangle's normal.
+            if corners.iter().any(|c| self.corners[*c as usize].flat) {
+                for triangle in triangles {
+                    let [a, b, c] = triangle.map(|i| places[i]);
+                    let (u, v): ([f32; 3], [f32; 3]) = (
+                        std::array::from_fn(|i| b[i] - a[i]),
+                        std::array::from_fn(|i| c[i] - a[i]),
+                    );
+                    let normal = [
+                        u[1] * v[2] - u[2] * v[1],
+                        u[2] * v[0] - u[0] * v[2],
+                        u[0] * v[1] - u[1] * v[0],
+                    ];
+                    let length = normal.iter().map(|s| s * s).sum::<f32>().sqrt();
+                    // A triangle with no area is lit as its first corner is.
+                    let normal = if length > 1e-6 {
+                        normal.map(|s| s / length)
+                    } else {
+                        let sum = self.normals[corners[triangle[0]] as usize];
+                        let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
+                        if length > 1e-6 {
+                            sum.map(|s| s / length)
+                        } else {
+                            [0.0, 1.0, 0.0]
+                        }
+                    };
+                    for i in triangle {
+                        mesh.indices.push(mesh.positions.len() as u32);
+                        mesh.positions.push(places[i]);
+                        mesh.normals.push(normal);
+                        mesh.materials
+                            .push(self.corners[corners[i] as usize].material);
+                    }
+                }
+            } else {
+                let quad = corners.map(|corner| {
+                    let corner = corner as usize;
+                    if self.placed[corner] == NONE {
+                        self.placed[corner] = mesh.positions.len() as u32;
+                        let sum = self.normals[corner];
+                        let length = sum.iter().map(|s| s * s).sum::<f32>().sqrt();
+                        mesh.positions.push(self.corners[corner].place);
+                        mesh.normals.push(if length > 1e-6 {
+                            sum.map(|s| s / length)
+                        } else {
+                            [0.0, 1.0, 0.0]
+                        });
+                        mesh.materials.push(self.corners[corner].material);
+                    }
+                    self.placed[corner]
+                });
+                for triangle in triangles {
+                    mesh.indices.extend(triangle.map(|i| quad[i]));
+                }
+            }
             mesh.triangle_materials
                 .extend_from_slice(&[material, material]);
         }

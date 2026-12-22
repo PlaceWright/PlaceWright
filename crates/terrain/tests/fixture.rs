@@ -114,6 +114,9 @@ fn the_surface_is_where_studio_ray_casts_find_it() {
         .collect();
     let record = std::fs::read_to_string(folder().join("record/rays.csv")).unwrap();
     let (mut worst, mut sum, mut count, mut same_material) = (0.0f32, 0.0f32, 0, 0);
+    // Within a voxel of ice, which is rough: our corners move as far as Studio's, but
+    // not the same ways.
+    let (mut rough_worst, mut rough_count) = (0.0f32, 0);
     for line in record.lines().skip(1) {
         let f: Vec<&str> = line.split(',').collect();
         let (x, z, y): (f32, f32, f32) = (
@@ -126,11 +129,28 @@ fn the_surface_is_where_studio_ray_casts_find_it() {
             .filter_map(|m| drop_onto(&m.solid, x, z))
             .fold(f32::MIN, f32::max);
         let off = (ours - y).abs();
-        worst = worst.max(off);
-        sum += off;
-        count += 1;
+        let rough = (-1..=1).any(|i| {
+            (-1..=1).any(|j| {
+                (-1..=1).any(|k| {
+                    let at = [
+                        x + 4.0 * i as f32,
+                        ours + 4.0 * j as f32,
+                        z + 4.0 * k as f32,
+                    ];
+                    grid.voxel_at(at).material.name() == "Ice"
+                })
+            })
+        });
+        if rough {
+            rough_worst = rough_worst.max(off);
+            rough_count += 1;
+        } else {
+            worst = worst.max(off);
+            sum += off;
+            count += 1;
+        }
         assert!(
-            off < 1.0,
+            off < if rough { 1.0 } else { 0.02 },
             "at {x}, {z} Studio's ground is at {y} and ours at {ours}"
         );
         same_material += usize::from(grid.material_near([x, ours - 0.5, z]).name() == f[3]);
@@ -147,12 +167,13 @@ fn the_surface_is_where_studio_ray_casts_find_it() {
         }
     }
     println!(
-        "worst {worst}, mean {}, same material {same_material} of {count}",
+        "worst {worst}, mean {}, rough worst {rough_worst} of {rough_count}, same material \
+         {same_material}",
         sum / count as f32
     );
     // Where two materials meet, Studio blends them and names one; ours can name the other.
-    assert!(same_material * 100 >= count * 95);
-    assert!(sum / (count as f32) < 0.2);
+    assert!(same_material * 100 >= (count + rough_count) * 95);
+    assert!(sum / (count as f32) < 0.005);
 }
 
 #[test]

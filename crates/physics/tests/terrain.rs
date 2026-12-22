@@ -210,16 +210,16 @@ fn a_write_to_the_voxels_builds_again_only_the_chunks_it_changed() {
     let before = physics.terrain_chunk_builds();
     assert!((ground(&physics, 302.0, 302.0).unwrap() - 10.0).abs() < 0.01);
 
-    // A pillar of rock on the flat, in the middle of one chunk: voxels 74 to 76
+    // A pillar of limestone, which is smooth, on the flat, in the middle of one chunk: voxels 74 to 76
     // along X and Z, 3 to 10 up. Full voxels reach the centre of the empty one
     // above, so its top is at 46 studs.
-    let rock = Material::from_name("Rock").unwrap();
+    let stone = Material::from_name("Limestone").unwrap();
     let live = live(&model, terrain);
     let changed = {
         let mut live = live.borrow_mut();
         let revision = live.grid().revision();
         live.grid_mut()
-            .fill([74, 3, 74], [76, 10, 76], Voxel::full(rock));
+            .fill([74, 3, 74], [76, 10, 76], Voxel::full(stone));
         live.grid().meshes_changed_since(revision).count() as u64
     };
     assert_eq!(changed, 1);
@@ -227,7 +227,7 @@ fn a_write_to_the_voxels_builds_again_only_the_chunks_it_changed() {
     let materials = physics.terrain_materials().unwrap();
     assert_eq!(
         materials.material(BodyId::Instance(terrain), [302.0, 46.0, 302.0]),
-        Some(rock.enum_value())
+        Some(stone.enum_value())
     );
     physics.step(&mut model, DT);
     physics.step(&mut model, DT);
@@ -237,7 +237,7 @@ fn a_write_to_the_voxels_builds_again_only_the_chunks_it_changed() {
         .unwrap();
     assert_eq!(hit.part, terrain);
     assert!((hit.point[1] - 46.0).abs() < 0.01, "{:?}", hit.point);
-    assert_eq!(hit.material, Some(rock.enum_value()));
+    assert_eq!(hit.material, Some(stone.enum_value()));
     // The rest of the ground is where it was.
     assert!((ground(&physics, 340.0, 340.0).unwrap() - 10.0).abs() < 0.01);
 
@@ -261,13 +261,13 @@ fn many_chunks_written_at_once_are_built_over_several_syncs() {
     let mut physics = physics_of(&mut model);
     let before = physics.terrain_chunk_builds();
     let live = live(&model, terrain);
-    // A slab of rock high over the place, 12 by 12 chunks.
+    // A slab of limestone high over the place, 12 by 12 chunks.
     let changed = {
         let mut live = live.borrow_mut();
         let revision = live.grid().revision();
-        let rock = Material::from_name("Rock").unwrap();
+        let stone = Material::from_name("Limestone").unwrap();
         live.grid_mut()
-            .fill([-192, 40, -192], [191, 41, 191], Voxel::full(rock));
+            .fill([-192, 40, -192], [191, 41, 191], Voxel::full(stone));
         live.grid().meshes_changed_since(revision).count()
     };
     assert!(changed > 3 * TERRAIN_CHUNKS_PER_SYNC, "{changed}");

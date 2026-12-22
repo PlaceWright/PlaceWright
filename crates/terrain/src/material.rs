@@ -8,6 +8,23 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Material(pub u8);
 
+/// How the surface of a material is laid where a cell of the mesh is made of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// Where the voxels' occupancies put it.
+    Smooth,
+    /// Cubes: the cell's corner is the corner its voxels share, so the surface is at
+    /// the voxels' faces however full they are.
+    Cubic,
+    /// As smooth, then moved along each axis by up to this many studs, by an amount
+    /// fixed for each place, and kept within the cell.
+    Rough(f32),
+    /// As smooth, with each voxel's occupancy rounded to the nearest of the steps
+    /// `step` apart either side of half full, from `first` to `1 - first`; half way
+    /// between two, to the one further from half full.
+    Stepped { first: f32, step: f32 },
+}
+
 /// File number, name in `Enum.Material`, and that item's number.
 const TABLE: [(u8, &str, u32); 23] = [
     (0, "Air", 1792),
@@ -89,7 +106,32 @@ impl Material {
     /// Whether the material is laid as cubes: its surface is at its voxels' faces,
     /// however full they are. Studio's ray casts find brick and wood planks so.
     pub fn is_cubic(self) -> bool {
-        matches!(self.name(), "Brick" | "WoodPlanks")
+        self.shape() == Shape::Cubic
+    }
+
+    /// How the surface of ground made of this material is laid, as Studio's ray casts
+    /// find it. A slot of a place's own is grass: ask of its base instead.
+    pub fn shape(self) -> Shape {
+        match self.name() {
+            "Brick" | "WoodPlanks" => Shape::Cubic,
+            "Rock" => Shape::Rough(1.2),
+            "Basalt" => Shape::Rough(0.8),
+            "Ice" => Shape::Rough(0.6),
+            "Slate" | "CrackedLava" => Shape::Rough(0.4),
+            "Concrete" => Shape::Stepped {
+                first: 0.0,
+                step: 0.5,
+            },
+            "Pavement" => Shape::Stepped {
+                first: 0.0,
+                step: 0.25,
+            },
+            "Cobblestone" => Shape::Stepped {
+                first: 0.05,
+                step: 0.15,
+            },
+            _ => Shape::Smooth,
+        }
     }
 
     /// Where the material's colour is in `Terrain.MaterialColors`: 0 for grass. None
