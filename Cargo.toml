@@ -139,6 +139,11 @@ debug = false
 [profile.dev.package.placewright-terrain]
 opt-level = 2
 
+# The physics builds the terrain's body from those meshes, a chunk at a time:
+# unoptimised, a large terrain takes several times as long to load in a debug build.
+[profile.dev.package.placewright-physics]
+opt-level = 2
+
 # Our own crates keep file and line for backtraces and nothing more: full debug
 # information makes linking slower and the build folder nearly three times the size.
 [profile.dev]

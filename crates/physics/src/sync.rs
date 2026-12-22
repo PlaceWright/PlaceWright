@@ -99,6 +99,15 @@ struct TerrainBody {
     water_changed: BTreeSet<[i32; 3]>,
 }
 
+/// The `Terrain` under `Workspace`, if there is one.
+fn terrain_of(model: &DataModel) -> Option<InstanceId> {
+    let workspace = model.service("Workspace")?;
+    model
+        .find_first_child_of_class(workspace, TERRAIN_CLASS)
+        .ok()
+        .flatten()
+}
+
 /// A physics world kept in step with one `DataModel`.
 ///
 /// Every instance under `Workspace` whose class derives from `BasePart` is a box in the
@@ -109,7 +118,9 @@ struct TerrainBody {
 /// The `Terrain` under `Workspace` is one fixed body: the surface of its live voxel
 /// grid, one surface of triangles for each chunk and material, each made of that
 /// material. Water is no part of it. A change to the grid builds again only the
-/// chunks whose mesh changed, at most [`TERRAIN_CHUNKS_PER_SYNC`] a sync.
+/// chunks whose mesh changed, at most [`TERRAIN_CHUNKS_PER_SYNC`] a sync, or, for a
+/// host that [builds it itself](Physics::leave_terrain_to_host), as many as its
+/// budget allows.
 #[derive(Debug)]
 pub struct Physics<W: PhysicsWorld = RapierWorld> {
     world: W,
@@ -129,6 +140,8 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     claimed: BTreeSet<InstanceId>,
     /// Whether unanchored parts are held where the tree puts them.
     follows: bool,
+    /// Whether the terrain's body is built only by [`Physics::build_terrain`].
+    host_builds_terrain: bool,
     pass: u64,
     substeps: u32,
 }
@@ -166,6 +179,7 @@ impl<W: PhysicsWorld> Physics<W> {
             water_reads: 0,
             claimed: BTreeSet::new(),
             follows: false,
+            host_builds_terrain: false,
             pass: 0,
             substeps: SUBSTEPS,
         }
@@ -263,6 +277,24 @@ impl<W: PhysicsWorld> Physics<W> {
     /// character still stands on one and is blocked by it, but cannot push it.
     pub fn follow_unanchored(&mut self) {
         self.follows = true;
+    }
+
+    /// Leaves the building of the terrain's body to the host, which calls
+    /// [`build_terrain`](Self::build_terrain) with a budget of its own, as a client
+    /// does once a frame so that a large terrain never holds up a frame: from then on
+    /// [`sync`](Self::sync) only notes the chunks whose mesh changed.
+    pub fn leave_terrain_to_host(&mut self) {
+        self.host_builds_terrain = true;
+    }
+
+    /// Brings the terrain's body up to date with the tree, as [`sync`](Self::sync)
+    /// does, building the chunks that wait, the oldest change first, for as long as
+    /// `more` says so. Returns how many chunks still wait. The host's clock is the
+    /// budget: `more` is asked before each chunk.
+    pub fn build_terrain(&mut self, model: &DataModel, more: &mut dyn FnMut() -> bool) -> usize {
+        let terrain = terrain_of(model);
+        self.sync_terrain(model, terrain, &mut |_| more());
+        self.terrain_chunks_waiting()
     }
 
     /// Whether something else simulates the part.
@@ -431,13 +463,15 @@ impl<W: PhysicsWorld> Physics<W> {
                 }
             }
         }
-        let terrain = model.service("Workspace").and_then(|workspace| {
-            model
-                .find_first_child_of_class(workspace, TERRAIN_CLASS)
-                .ok()
-                .flatten()
+        let terrain = terrain_of(model);
+        // Once the body is there, a sync builds at most so many chunks again; a body
+        // that is not there yet is built whole. A host that builds the body itself
+        // has none built here.
+        let host = self.host_builds_terrain;
+        let new = !terrain.is_some_and(|id| self.world.contains(BodyId::Instance(id)));
+        self.sync_terrain(model, terrain, &mut |built| {
+            !host && (new || built < TERRAIN_CHUNKS_PER_SYNC)
         });
-        self.sync_terrain(model, terrain);
         let world = &mut self.world;
         self.tracked.retain(|id, tracked| {
             let keep = tracked.seen == pass;
@@ -450,10 +484,14 @@ impl<W: PhysicsWorld> Physics<W> {
 
     /// Gives the terrain the body of its live grid, after handing the grid the bytes
     /// of `SmoothGrid`. Only the chunks whose mesh changed are built again, the
-    /// oldest change first, at most [`TERRAIN_CHUNKS_PER_SYNC`] of them while the
-    /// body is there; a body that is not there yet is built whole. An empty grid
-    /// leaves the terrain with no body at once.
-    fn sync_terrain(&mut self, model: &DataModel, terrain: Option<InstanceId>) {
+    /// oldest change first, for as long as `build` says so of the number built so
+    /// far. An empty grid leaves the terrain with no body at once.
+    fn sync_terrain(
+        &mut self,
+        model: &DataModel,
+        terrain: Option<InstanceId>,
+        build: &mut dyn FnMut(usize) -> bool,
+    ) {
         let live = terrain.and_then(|id| Some((id, model.attached::<RefCell<Live>>(id).ok()?)));
         let Some((id, live)) = live else {
             if let Some(gone) = self.terrain.take() {
@@ -513,12 +551,9 @@ impl<W: PhysicsWorld> Physics<W> {
             terrain.water.clear();
             return;
         }
-        let most = if self.world.contains(body) {
-            TERRAIN_CHUNKS_PER_SYNC
-        } else {
-            usize::MAX
-        };
-        for _ in 0..most {
+        let mut built = 0;
+        while !terrain.waiting.is_empty() && build(built) {
+            built += 1;
             let Some(chunk) = terrain.waiting.pop_front() else {
                 break;
             };

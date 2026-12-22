@@ -9,8 +9,9 @@ use crate::join::Fault;
 
 /// What the screen shows.
 pub enum Shown<'a> {
-    /// Loading, on this step.
-    Loading(&'a str),
+    /// Loading, on this step, and how far along it is, from 0 to 1, where that is
+    /// known.
+    Loading(&'a str, Option<f32>),
     /// A fault, and whether the game is in sight behind it.
     Failed(&'a Fault, bool),
 }
@@ -64,7 +65,7 @@ pub fn draw(ui: &mut egui::Ui, name: &str, shown: &Shown, time: f64) -> Option<C
     let title = text(name, 28.0, TEXT);
     let mut rows = vec![Row::Text(title), Row::Gap(18.0), Row::Bar, Row::Gap(18.0)];
     match shown {
-        Shown::Loading(step) => rows.push(Row::Text(text(step, 16.0, QUIET))),
+        Shown::Loading(step, _) => rows.push(Row::Text(text(step, 16.0, QUIET))),
         Shown::Failed(fault, _) => {
             rows.push(Row::Text(text(&fault.heading, 22.0, TEXT)));
             if !fault.advice.is_empty() {
@@ -93,7 +94,19 @@ pub fn draw(ui: &mut egui::Ui, name: &str, shown: &Shown, time: f64) -> Option<C
                 let round = CornerRadius::same(3);
                 painter.rect_filled(bar, round, TRACK);
                 match shown {
-                    Shown::Loading(_) => {
+                    Shown::Loading(_, Some(share)) => {
+                        // How far along, from the left.
+                        let share = share.clamp(0.0, 1.0);
+                        let done = Rect::from_min_size(
+                            bar.min,
+                            Vec2::new(bar.width() * share, bar.height()),
+                        );
+                        if done.width() > 0.0 {
+                            painter.rect_filled(done, round, ACCENT);
+                        }
+                        ui.ctx().request_repaint();
+                    }
+                    Shown::Loading(_, None) => {
                         // A part a third as wide slides across it, easing in and out.
                         let part = bar.width() * 0.35;
                         let phase = ((time / BAR_CROSSING).fract()) as f32;

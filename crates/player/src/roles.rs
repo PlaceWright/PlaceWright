@@ -1,9 +1,11 @@
 //! The roles of the player. This is the one place the player decides how the roles
 //! are wired; everything after it calls the interfaces.
 //!
-//! A game played alone has every role in this process. The coordinator signs tickets
-//! with a key made at startup. The launcher starts each game server on a thread of
-//! its own, listening on an in-memory network, with its own handle on the SQLite file
+//! A game played alone has every role in this process. The coordinator, with the
+//! launcher, runs on a thread of its own, so that starting a game server, which
+//! loads its place first, never holds up the window; the client's link to it asks
+//! and answers over channels. The coordinator signs tickets with a key made at
+//! startup. The launcher starts each game server on a thread of its own, listening on an in-memory network, with its own handle on the SQLite file
 //! in the save folder and on the process's memory store and messaging hubs, which
 //! every server of the process shares; a client reaches it through that network's
 //! connector. A
@@ -35,8 +37,8 @@ use placewright_identity::GuestIdentity;
 use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
     Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
-    InProcessMemoryHub, InProcessMessageHub, LocalIdentity, Login, PlaceId, RunningServer,
-    ServerAddress, ServerNotice, ServerSpec,
+    InProcessMemoryHub, InProcessMessageHub, Joined, LocalIdentity, Login, PlaceId, RunningServer,
+    ServerAddress, ServerId, ServerNotice, ServerSpec, UserId,
 };
 use placewright_script::{Outcome, OutputLevel, Stores};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
@@ -123,48 +125,67 @@ impl Roles {
     /// launcher starts it; the data store is the SQLite file in the `save` folder.
     pub fn single_player(setup: ServerSetup, save: &Path) -> Result<Roles, String> {
         let network = LoopbackNetwork::new();
-        let (tell, notices) = mpsc::channel();
-        let hubs = Hubs::new();
-        let launcher = {
-            let network = network.clone();
-            let save = save.to_owned();
-            InProcessLauncher::new(move |spec| {
-                let address = ServerAddress(format!("local:{}", spec.server));
-                // The address is taken here, so a client can connect the moment the
-                // join is answered.
-                let listener = network
-                    .listen(&address.0)
-                    .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
-                let start = {
-                    let (spec, setup, save, tell, hubs) = (
-                        spec.clone(),
-                        setup.clone(),
-                        save.clone(),
-                        tell.clone(),
-                        hubs.clone(),
-                    );
-                    move || start_server(&spec, &setup, listener, &save, &hubs, tell)
-                };
-                Ok(Box::new(LocalServer {
-                    thread: ServerThread::spawn(address, start)?,
-                    failed: Arc::clone(&setup.failed),
-                }) as Box<dyn RunningServer>)
-            })
-        };
-        let signer = TicketSigner::generate(wall_clock())?;
-        let mut coordinator = InProcessCoordinator::new(Box::new(signer));
-        coordinator.add_launcher(Box::new(launcher));
-        coordinator.add_place(GAME, PLACE, 1);
-        let coordinator = Hearing::new(Box::new(coordinator), notices);
-        // Alone, the player is the fixed local user.
-        let identity = Box::new(LocalIdentity::default());
-        let link = InProcessLink::new(Box::new(coordinator), identity, Login::Local);
+        let connector = Box::new(network.connector());
+        let save = save.to_owned();
+        let link = LinkThread::start(move || single_player_link(setup, &save, &network))?;
         Ok(Roles {
             coordinator: Box::new(link),
-            connector: Box::new(network.connector()),
+            connector,
         })
     }
+}
 
+/// The link of one player to a coordinator and launcher of its own, made on the
+/// thread [`LinkThread`] runs them on: one place, whose server reads `setup` and keeps
+/// its data in `save`, listening on `network`.
+fn single_player_link(
+    setup: ServerSetup,
+    save: &Path,
+    network: &LoopbackNetwork,
+) -> Result<Box<dyn CoordinatorLink>, String> {
+    let (tell, notices) = mpsc::channel();
+    let hubs = Hubs::new();
+    let launcher = {
+        let network = network.clone();
+        let save = save.to_owned();
+        InProcessLauncher::new(move |spec| {
+            let address = ServerAddress(format!("local:{}", spec.server));
+            // The address is taken here, so a client can connect the moment the
+            // join is answered.
+            let listener = network
+                .listen(&address.0)
+                .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
+            let start = {
+                let (spec, setup, save, tell, hubs) = (
+                    spec.clone(),
+                    setup.clone(),
+                    save.clone(),
+                    tell.clone(),
+                    hubs.clone(),
+                );
+                move || start_server(&spec, &setup, listener, &save, &hubs, tell)
+            };
+            Ok(Box::new(LocalServer {
+                thread: ServerThread::spawn(address, start)?,
+                failed: Arc::clone(&setup.failed),
+            }) as Box<dyn RunningServer>)
+        })
+    };
+    let signer = TicketSigner::generate(wall_clock())?;
+    let mut coordinator = InProcessCoordinator::new(Box::new(signer));
+    coordinator.add_launcher(Box::new(launcher));
+    coordinator.add_place(GAME, PLACE, 1);
+    let coordinator = Hearing::new(Box::new(coordinator), notices);
+    // Alone, the player is the fixed local user.
+    let identity = Box::new(LocalIdentity::default());
+    Ok(Box::new(InProcessLink::new(
+        Box::new(coordinator),
+        identity,
+        Login::Local,
+    )))
+}
+
+impl Roles {
     /// The roles of a client joining the coordinator at `url`, trusted if it holds
     /// the game key `key`, as the guest whose key is kept in the `save` folder (made
     /// there on the first run). The client reaches game servers over QUIC.
@@ -251,6 +272,110 @@ impl Roles {
         let roles =
             Roles::joining_pinned(hosting.code.url.clone(), Some(KeyPin::Key(public)), save)?;
         Ok((roles, hosting))
+    }
+}
+
+/// How often the thread of a [`LinkThread`] polls its link for answers while it is
+/// asked nothing.
+const LINK_POLL: Duration = Duration::from_millis(5);
+
+/// What the window's thread asks of a [`LinkThread`].
+enum Ask {
+    Join(GameId, PlaceId),
+    Left(GameId, ServerId, UserId, mpsc::Sender<bool>),
+}
+
+/// A link to a coordinator that runs, with whatever it starts, on a thread of its
+/// own: an ask returns at once and its answer comes over a channel, however long the
+/// coordinator takes, as when it starts a game server that loads a large place.
+/// Dropping it ends the thread, which drops the coordinator and so stops its servers,
+/// and waits for that.
+pub struct LinkThread {
+    asks: Option<mpsc::Sender<Ask>>,
+    answers: mpsc::Receiver<Joined>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LinkThread {
+    /// Makes a link with `make` on a thread of its own, and waits until it is made.
+    pub fn start(
+        make: impl FnOnce() -> Result<Box<dyn CoordinatorLink>, String> + Send + 'static,
+    ) -> Result<LinkThread, String> {
+        let (asks, asked) = mpsc::channel::<Ask>();
+        let (answer, answers) = mpsc::channel();
+        let (ready, readied) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("coordinator".to_owned())
+            .spawn(move || {
+                let mut link = match make() {
+                    Ok(link) => link,
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                        return;
+                    }
+                };
+                let _ = ready.send(Ok(()));
+                loop {
+                    match asked.recv_timeout(LINK_POLL) {
+                        Ok(Ask::Join(game, place)) => link.ask_join(game, place),
+                        Ok(Ask::Left(game, server, user, reply)) => {
+                            let _ = reply.send(link.poll_left(game, server, user));
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                    while let Some(joined) = link.poll_join() {
+                        if answer.send(joined).is_err() {
+                            return;
+                        }
+                    }
+                }
+            })
+            .map_err(|error| format!("cannot start the coordinator's thread: {error}"))?;
+        readied
+            .recv()
+            .map_err(|_| "the coordinator stopped as it started".to_owned())??;
+        Ok(LinkThread {
+            asks: Some(asks),
+            answers,
+            thread: Some(thread),
+        })
+    }
+
+    fn ask(&self, ask: Ask) -> bool {
+        self.asks
+            .as_ref()
+            .is_some_and(|asks| asks.send(ask).is_ok())
+    }
+}
+
+impl CoordinatorLink for LinkThread {
+    fn ask_join(&mut self, game: GameId, place: PlaceId) {
+        if !self.ask(Ask::Join(game, place)) {
+            // The thread is gone; the join is answered that it cannot be made.
+            let (answer, answers) = mpsc::channel();
+            let _ = answer.send(Err("the game's coordinator has stopped".to_owned()));
+            self.answers = answers;
+        }
+    }
+
+    fn poll_join(&mut self) -> Option<Joined> {
+        self.answers.try_recv().ok()
+    }
+
+    fn poll_left(&mut self, game: GameId, server: ServerId, user: UserId) -> bool {
+        let (reply, replied) = mpsc::channel();
+        // A thread that is gone holds no seat.
+        !self.ask(Ask::Left(game, server, user, reply)) || replied.recv().unwrap_or(true)
+    }
+}
+
+impl Drop for LinkThread {
+    fn drop(&mut self) {
+        self.asks = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
 

@@ -212,6 +212,79 @@ fn a_join_goes_through_its_steps_to_the_player_let_in() {
     let _ = std::fs::remove_dir_all(save.parent().unwrap());
 }
 
+/// A coordinator whose join is answered only once the test lets it, as one that
+/// starts a game server loading a large place.
+struct Held {
+    release: std::sync::mpsc::Receiver<()>,
+    answered: bool,
+}
+
+impl CoordinatorLink for Held {
+    fn ask_join(&mut self, _: placewright_roles::GameId, _: placewright_roles::PlaceId) {
+        // The work of the ask, done where it is asked.
+        let _ = self.release.recv_timeout(Duration::from_secs(10));
+        self.answered = true;
+    }
+
+    fn poll_join(&mut self) -> Option<Answer> {
+        std::mem::take(&mut self.answered).then(|| answer("local:1"))
+    }
+
+    fn poll_left(
+        &mut self,
+        _: placewright_roles::GameId,
+        _: placewright_roles::ServerId,
+        _: placewright_roles::UserId,
+    ) -> bool {
+        true
+    }
+}
+
+/// A coordinator on a thread of its own answers on that thread: an ask that takes
+/// long holds up nothing on the window's, which goes on polling the join.
+#[test]
+fn a_coordinator_on_its_own_thread_never_holds_up_the_window() {
+    let (release, released) = std::sync::mpsc::channel();
+    let mut link = roles::LinkThread::start(move || {
+        Ok(Box::new(Held {
+            release: released,
+            answered: false,
+        }) as Box<dyn CoordinatorLink>)
+    })
+    .unwrap();
+    let mut join = Join::start(&mut link, roles::GAME, roles::PLACE, 0.0);
+    let network = LoopbackNetwork::new();
+    let mut connector = network.connector();
+    for turn in 0..5 {
+        assert_eq!(
+            step(join.poll(
+                &mut link,
+                &mut connector,
+                &mut client,
+                f64::from(turn) * 0.1
+            )),
+            Step::Joining
+        );
+    }
+    release.send(()).unwrap();
+    let started = Instant::now();
+    while link.poll_join().is_none() {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(link.poll_left(
+        roles::GAME,
+        placewright_roles::ServerId(1),
+        placewright_roles::UserId(1)
+    ));
+}
+
+#[test]
+fn the_loading_screens_own_steps_have_words() {
+    assert_eq!(Step::LoadingFiles.words(), "Loading the game's files…");
+    assert_eq!(Step::BuildingTerrain.words(), "Building the terrain…");
+}
+
 #[test]
 fn every_step_has_the_browsers_words() {
     assert_eq!(Step::Joining.words(), "Joining the game…");
