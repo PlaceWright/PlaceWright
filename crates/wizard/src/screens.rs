@@ -451,8 +451,8 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
                  scope {}. The scope {} is worth adding: with it a refusal says whose the asset \
                  is. One key made on your own account is often enough, as it reaches what your \
                  account may, the assets of your groups too where your role allows. Add another, \
-                 made on an account that may, for assets yours may not download. A key owned by \
-                 a group itself is reported not to work for downloads.",
+                 made on an account that may, for assets yours may not download. A key made for \
+                 a group cannot be given this scope, so it does not work for downloads.",
                 placewright_download::SCOPE,
                 placewright_download::OWNER_SCOPE
             ),

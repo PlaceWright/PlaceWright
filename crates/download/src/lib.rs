@@ -92,9 +92,10 @@ impl fmt::Display for Failure {
             ),
             Failure::MissingScope => write!(
                 f,
-                "the API key lacks the permission {SCOPE}: edit the key at \
-                 create.roblox.com/dashboard/credentials, add the API system Legacy Asset \
-                 with the operation manage, save it, then retry"
+                "the API key lacks the permission {SCOPE}. A key made for a group cannot be \
+                 given it: make a key on your own account at \
+                 create.roblox.com/dashboard/credentials with that permission, add it here, \
+                 then retry. It reaches your groups' assets too, where your role allows"
             ),
             Failure::NotPermitted(None) => {
                 f.write_str("not permitted: no key's account may download it")
