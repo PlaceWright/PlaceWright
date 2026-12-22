@@ -32,27 +32,33 @@ files! {
     Arimo = "Arimo.ttf",
     Balthazar = "Balthazar.ttf",
     Bangers = "Bangers.ttf",
-    ComicBold = "ComicNeue-Bold.ttf",
-    ComicLight = "ComicNeue-Light.ttf",
-    Comic = "ComicNeue-Regular.ttf",
+    ComicAngular = "ComicNeueAngular-Bold.ttf",
     Creepster = "Creepster.ttf",
     DenkOne = "DenkOne.ttf",
-    FigtreeItalic = "Figtree-Italic.ttf",
-    Figtree = "Figtree.ttf",
+    Electrolize = "Electrolize.ttf",
+    Fanwood = "FanwoodText.ttf",
     Fondamento = "Fondamento.ttf",
     FredokaOne = "FredokaOne.ttf",
     Gilda = "GildaDisplay.ttf",
     Grenze = "GrenzeGotisch.ttf",
+    FellDoublePica = "IMFellDoublePica.ttf",
     Inconsolata = "Inconsolata.ttf",
     IndieFlower = "IndieFlower.ttf",
     Josefin = "JosefinSans.ttf",
     Jura = "Jura.ttf",
+    KalamBold = "Kalam-Bold.ttf",
+    KalamLight = "Kalam-Light.ttf",
     Kalam = "Kalam.ttf",
     LuckiestGuy = "LuckiestGuy.ttf",
+    MerriweatherBlack = "Merriweather-Black.ttf",
     MerriweatherBold = "Merriweather-Bold.ttf",
+    MerriweatherLight = "Merriweather-Light.ttf",
     Merriweather = "Merriweather-Regular.ttf",
     Michroma = "Michroma.ttf",
     Montserrat = "Montserrat.ttf",
+    NobileBold = "Nobile-Bold.ttf",
+    NobileMedium = "Nobile-Medium.ttf",
+    Nobile = "Nobile-Regular.ttf",
     Nunito = "Nunito.ttf",
     Oswald = "Oswald.ttf",
     Overpass = "Overpass.ttf",
@@ -61,15 +67,22 @@ files! {
     PressStart = "PressStart2P.ttf",
     Roboto = "Roboto.ttf",
     RobotoMono = "RobotoMono.ttf",
-    Rosarivo = "Rosarivo.ttf",
+    SarpanchBlack = "Sarpanch-Black.ttf",
+    SarpanchBold = "Sarpanch-Bold.ttf",
+    SarpanchExtraBold = "Sarpanch-ExtraBold.ttf",
+    SarpanchMedium = "Sarpanch-Medium.ttf",
+    SarpanchSemibold = "Sarpanch-SemiBold.ttf",
     Sarpanch = "Sarpanch.ttf",
     SourceSansItalic = "SourceSans3-Italic.ttf",
     SourceSans = "SourceSans3.ttf",
     SpecialElite = "SpecialElite.ttf",
+    TitilliumBlack = "TitilliumWeb-Black.ttf",
     TitilliumBold = "TitilliumWeb-Bold.ttf",
+    TitilliumExtraLight = "TitilliumWeb-ExtraLight.ttf",
     TitilliumLight = "TitilliumWeb-Light.ttf",
     Titillium = "TitilliumWeb-Regular.ttf",
     TitilliumSemibold = "TitilliumWeb-SemiBold.ttf",
+    WixMadefor = "WixMadeforText.ttf",
 }
 
 impl File {
@@ -94,9 +107,9 @@ struct Family {
     cuts: &'static [Cut],
     /// The width asked of a file with a width axis, in percent.
     width: u16,
-    /// The ascent and descent, in ems, of the font Roblox shows for the family, from that
-    /// font's own public file, where ours has others: it makes the letters as large at
-    /// one text size.
+    /// The ascent and descent to take, in ems, where the file's own would make text of
+    /// one size larger or smaller than in the font the family is on Roblox, by that
+    /// font's own public file.
     line: Option<(f32, f32)>,
 }
 
@@ -141,13 +154,7 @@ static FAMILIES: &[Family] = &[
         &["Montserrat", "GothamSSm", "Gotham", "BuilderExtended"],
         &[upright(File::Montserrat, 100, 900)],
     ),
-    family(
-        &["BuilderSans"],
-        &[
-            upright(File::Figtree, 300, 900),
-            italic(File::FigtreeItalic, 300, 900),
-        ],
-    ),
+    family(&["BuilderSans"], &[upright(File::WixMadefor, 400, 800)]),
     family(
         &["Arimo", "LegacyArial", "Arial"],
         &[upright(File::Arimo, 400, 700)],
@@ -167,21 +174,19 @@ static FAMILIES: &[Family] = &[
     Family {
         names: &["Ubuntu"],
         cuts: &[
-            upright(File::Figtree, 300, 900),
-            italic(File::FigtreeItalic, 300, 900),
+            upright(File::Nobile, 400, 400),
+            upright(File::NobileMedium, 500, 500),
+            upright(File::NobileBold, 700, 700),
         ],
         width: 100,
-        line: Some((0.932, 0.189)),
+        line: Some((0.983, 0.199)),
     },
     family(&["HighwayGothic"], &[upright(File::Overpass, 100, 900)]),
-    family(&["Zekton", "Jura"], &[upright(File::Jura, 300, 700)]),
+    family(&["Zekton"], &[upright(File::Electrolize, 400, 400)]),
+    family(&["Jura"], &[upright(File::Jura, 300, 700)]),
     family(
         &["ComicNeueAngular"],
-        &[
-            upright(File::Comic, 400, 400),
-            upright(File::ComicLight, 300, 300),
-            upright(File::ComicBold, 700, 700),
-        ],
+        &[upright(File::ComicAngular, 700, 700)],
     ),
     family(&["Nunito"], &[upright(File::Nunito, 200, 1000)]),
     family(&["Oswald"], &[upright(File::Oswald, 200, 700)]),
@@ -191,16 +196,20 @@ static FAMILIES: &[Family] = &[
         &["Merriweather"],
         &[
             upright(File::Merriweather, 400, 400),
+            upright(File::MerriweatherLight, 300, 300),
             upright(File::MerriweatherBold, 700, 700),
+            upright(File::MerriweatherBlack, 900, 900),
         ],
     ),
     family(
         &["TitilliumWeb"],
         &[
             upright(File::Titillium, 400, 400),
+            upright(File::TitilliumExtraLight, 200, 200),
             upright(File::TitilliumLight, 300, 300),
             upright(File::TitilliumSemibold, 600, 600),
             upright(File::TitilliumBold, 700, 700),
+            upright(File::TitilliumBlack, 900, 900),
         ],
     ),
     family(
@@ -211,10 +220,11 @@ static FAMILIES: &[Family] = &[
         ],
     ),
     family(
-        &["AccanthisADFStd", "RomanAntique"],
-        &[upright(File::Rosarivo, 400, 400)],
+        &["RomanAntique"],
+        &[upright(File::FellDoublePica, 400, 400)],
     ),
-    family(&["Guru"], &[upright(File::Gilda, 400, 400)]),
+    family(&["AccanthisADFStd"], &[upright(File::Gilda, 400, 400)]),
+    family(&["Guru"], &[upright(File::Fanwood, 400, 400)]),
     family(&["Balthazar"], &[upright(File::Balthazar, 400, 400)]),
     family(&["Bangers"], &[upright(File::Bangers, 400, 400)]),
     family(&["Creepster"], &[upright(File::Creepster, 400, 400)]),
@@ -222,7 +232,14 @@ static FAMILIES: &[Family] = &[
     family(&["Fondamento"], &[upright(File::Fondamento, 400, 400)]),
     family(&["FredokaOne"], &[upright(File::FredokaOne, 400, 400)]),
     family(&["IndieFlower"], &[upright(File::IndieFlower, 400, 400)]),
-    family(&["Kalam"], &[upright(File::Kalam, 400, 400)]),
+    family(
+        &["Kalam"],
+        &[
+            upright(File::Kalam, 400, 400),
+            upright(File::KalamLight, 300, 300),
+            upright(File::KalamBold, 700, 700),
+        ],
+    ),
     family(&["LuckiestGuy"], &[upright(File::LuckiestGuy, 400, 400)]),
     family(&["Michroma"], &[upright(File::Michroma, 400, 400)]),
     family(&["PatrickHand"], &[upright(File::PatrickHand, 400, 400)]),
@@ -231,7 +248,17 @@ static FAMILIES: &[Family] = &[
         &[upright(File::PermanentMarker, 400, 400)],
     ),
     family(&["PressStart2P"], &[upright(File::PressStart, 400, 400)]),
-    family(&["Sarpanch"], &[upright(File::Sarpanch, 400, 400)]),
+    family(
+        &["Sarpanch"],
+        &[
+            upright(File::Sarpanch, 400, 400),
+            upright(File::SarpanchMedium, 500, 500),
+            upright(File::SarpanchSemibold, 600, 600),
+            upright(File::SarpanchBold, 700, 700),
+            upright(File::SarpanchExtraBold, 800, 800),
+            upright(File::SarpanchBlack, 900, 900),
+        ],
+    ),
     family(&["SpecialElite"], &[upright(File::SpecialElite, 400, 400)]),
 ];
 

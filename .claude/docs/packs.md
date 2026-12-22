@@ -68,7 +68,7 @@ end <hash>
 - `end`: the SHA-256 of every byte before its line. An index cut short or changed is refused.
 - The version is read from the first line before anything else, so an index of a newer version is named as one whatever else changed: `the game's files are a newer version (pack version 2) than this copy of the game reads (up to 1). Get the current version of the game and try again`.
 
-Text matches the rig and clip formats: written by hand in a test, readable in a diff, and read with no dependency. The index of the engine's own pack is 3 KB.
+Text matches the rig and clip formats: written by hand in a test, readable in a diff, and read with no dependency. The index of the engine's own client pack is 34 KB.
 
 ## The bundle
 
@@ -217,7 +217,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 151 assets in 151 pieces, 22,341,033 bytes:
+The engine's own pack with the Baseplate's view is 164 assets in 164 pieces, 23,766,636 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -229,7 +229,7 @@ The engine's own pack with the Baseplate's view is 151 assets in 151 pieces, 22,
 | Their normal and roughness maps | 20,004 to 183,371 each, 3,585,289 in all |
 | The seven side images | 275,221 to 518,740 each, 3,160,260 in all |
 | Their normal and roughness maps | 18,950 to 175,301 each, 1,202,067 in all |
-| The 43 fonts | 15,767 to 302,907 each, 3,956,514 in all (8,064,156 decoded) |
+| The 56 fonts | 15,767 to 302,907 each, 5,382,117 in all (11,314,100 decoded) |
 | The rig | 1,391 (5,284 decoded) |
 | The six clips | 10,168 (71,619 decoded); treading water is 4,885 of it |
 | The death sound | 28,268 |

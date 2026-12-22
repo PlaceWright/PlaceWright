@@ -13,11 +13,15 @@ fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts")
 }
 
+fn read(id: &str) -> Rc<[u8]> {
+    let name = id.strip_prefix("placewright://fonts/").unwrap();
+    Rc::from(std::fs::read(folder().join(name)).unwrap())
+}
+
 fn supply_wanted(fonts: &mut Fonts) {
     for id in fonts.take_wanted() {
-        let name = id.strip_prefix("placewright://fonts/").unwrap();
-        let bytes = std::fs::read(folder().join(name)).unwrap();
-        fonts.supply(&id, Rc::from(bytes)).unwrap();
+        let bytes = read(&id);
+        fonts.supply(&id, bytes).unwrap();
     }
 }
 
@@ -73,11 +77,128 @@ fn every_font_file_is_there_with_its_licence_and_reads() {
             "{base} has no licence"
         );
     }
-    assert!(total < 8_300_000, "{total}");
+    assert!(total < 11_500_000, "{total}");
     let listed = FONT_FILES.len();
     let there = std::fs::read_dir(folder()).unwrap().flatten();
     let there = there.filter(|entry| entry.path().extension().is_some_and(|e| e == "ttf"));
     assert_eq!(there.count(), listed);
+}
+
+/// Every family Roblox's public reference for `Font` lists, with the weights its
+/// samples show, and the two that only `Enum.Font.Legacy` and older places name.
+const DOCUMENTED: [(&str, &[u16]); 42] = [
+    ("AccanthisADFStd", &[400]),
+    ("AmaticSC", &[400, 700]),
+    ("Arimo", &[400, 500, 600, 700]),
+    ("Balthazar", &[400]),
+    ("Bangers", &[400]),
+    ("BuilderExtended", &[300, 400, 600, 700, 800]),
+    ("BuilderMono", &[300, 400, 700]),
+    ("BuilderSans", &[100, 300, 400, 500, 600, 700, 800]),
+    ("ComicNeueAngular", &[700]),
+    ("Creepster", &[400]),
+    ("DenkOne", &[400]),
+    ("Fondamento", &[400]),
+    ("FredokaOne", &[400]),
+    (
+        "GrenzeGotisch",
+        &[100, 200, 300, 400, 500, 600, 700, 800, 900],
+    ),
+    ("Guru", &[400]),
+    ("HighwayGothic", &[400]),
+    ("Inconsolata", &[200, 300, 400, 500, 600, 700, 800, 900]),
+    ("IndieFlower", &[400]),
+    ("JosefinSans", &[100, 200, 300, 400, 500, 600, 700]),
+    ("Jura", &[300, 400, 500, 600, 700]),
+    ("Kalam", &[300, 400, 700]),
+    ("LuckiestGuy", &[400]),
+    ("Merriweather", &[300, 400, 700, 900]),
+    ("Michroma", &[400]),
+    ("Montserrat", &[100, 200, 300, 400, 500, 600, 700, 900]),
+    ("Nunito", &[200, 300, 400, 600, 700, 800, 900]),
+    ("Oswald", &[200, 300, 400, 500, 600, 700]),
+    ("PatrickHand", &[400]),
+    ("PermanentMarker", &[400]),
+    ("PressStart2P", &[400]),
+    ("Roboto", &[100, 300, 400, 500, 700, 900]),
+    ("RobotoCondensed", &[300, 400, 700]),
+    ("RobotoMono", &[100, 200, 300, 400, 500, 600, 700]),
+    ("RomanAntique", &[400]),
+    ("Sarpanch", &[400, 500, 600, 700, 800, 900]),
+    ("SourceSansPro", &[200, 300, 400, 600, 700, 900]),
+    ("SpecialElite", &[400]),
+    ("TitilliumWeb", &[200, 300, 400, 600, 700, 900]),
+    ("Ubuntu", &[300, 400, 500, 700]),
+    ("Zekton", &[400]),
+    ("LegacyArial", &[400]),
+    ("GothamSSm", &[400, 500, 700, 900]),
+];
+
+/// The family a face names, which must be one the engine has a font for on purpose.
+fn known_family(face: &Face) -> &str {
+    let name = face.family.strip_prefix("rbxasset://fonts/families/");
+    let name = name.and_then(|name| name.strip_suffix(".json")).unwrap();
+    assert!(family_names().any(|known| known == name), "{name}");
+    name
+}
+
+#[test]
+fn every_item_of_the_font_enum_has_a_font_of_its_own() {
+    let database = rbx_reflection_database::get_bundled();
+    let items = &database.enums["Font"].items;
+    assert!(items.len() > 45);
+    for item in items.keys() {
+        match Face::from_legacy(item) {
+            Some(face) => {
+                let name = known_family(&face);
+                let weights = DOCUMENTED.iter().find(|family| family.0 == name).unwrap().1;
+                // Comic Neue Angular is bold alone, whatever is asked of it.
+                assert!(
+                    weights.contains(&face.weight) || name == "ComicNeueAngular",
+                    "{item}"
+                );
+            }
+            None => assert_eq!(*item, "Unknown"),
+        }
+    }
+}
+
+#[test]
+fn every_documented_family_and_weight_has_a_font_and_asks_for_no_other() {
+    let ascii: String = (' '..='~').collect();
+    for (name, weights) in DOCUMENTED {
+        let mut looks = Vec::new();
+        for weight in weights {
+            for italic in [false, true] {
+                let mut face = Face::from_name(name);
+                face.weight = *weight;
+                face.italic = italic;
+                known_family(&face);
+                // A page of plain Latin text fetches the one file its face needs.
+                let mut fonts = Fonts::new();
+                let request = Request::new(&ascii, &face, 20.0);
+                fonts.layout(&request);
+                let wanted = fonts.take_wanted();
+                assert_eq!(wanted.len(), 1, "{name}");
+                fonts.supply(&wanted[0], read(&wanted[0])).unwrap();
+                let text = fonts.layout(&request);
+                assert_eq!(fonts.take_wanted(), [], "{name} {weight}");
+                assert!(!text.pending);
+                if !italic {
+                    looks.push(text.glyphs[40].key);
+                }
+            }
+        }
+        // Each weight is its own, but for the two families no open font has all of.
+        let count = looks.len();
+        looks.dedup();
+        let missing = match name {
+            "BuilderSans" => 2,
+            "Ubuntu" => 1,
+            _ => 0,
+        };
+        assert_eq!(looks.len(), count - missing, "{name}");
+    }
 }
 
 #[test]

@@ -386,13 +386,14 @@ fn the_server_pack_has_no_images_or_sounds_and_the_client_pack_no_server_scripts
     let server = kinds(&built.server);
     assert!(!server
         .iter()
-        .any(|k| matches!(k, Kind::Image | Kind::Sound)));
+        .any(|k| matches!(k, Kind::Image | Kind::Sound | Kind::Font)));
     assert!(server.contains(&Kind::Place));
     let client = kinds(&built.client);
     assert!(!client
         .iter()
         .any(|k| matches!(k, Kind::ServerScript | Kind::Place)));
     assert!(client.contains(&Kind::Image));
+    assert!(client.contains(&Kind::Font));
     for pack in [&built.game, &built.client, &built.server] {
         assert!(placewright_packager::build::check(&pack.index).is_empty());
     }
