@@ -196,12 +196,13 @@ fn written(descriptor: &wgpu::RenderPipelineDescriptor<'_>) -> Option<String> {
         r#"{{"label":"{} warm-up",
         "vertex":{{"entryPoint":"{}","buffers":[{}]}},
         "primitive":{{"topology":"triangle-list","cullMode":"{cull}"}}{depth},
-        "multisample":{{"count":{}}},
+        "multisample":{{"count":{},"alphaToCoverageEnabled":{}}},
         "fragment":{{"entryPoint":"{}","targets":[{}]}}}}"#,
         descriptor.label.unwrap_or("pipeline"),
         descriptor.vertex.entry_point?,
         buffers.join(","),
         descriptor.multisample.count,
+        descriptor.multisample.alpha_to_coverage_enabled,
         fragment.entry_point?,
         targets.join(",")
     ))
@@ -255,12 +256,14 @@ fn texture_format(format: wgpu::TextureFormat) -> Option<&'static str> {
     })
 }
 
-/// A vertex format's name in WebGPU, for the ones the block mesh uses.
+/// A vertex format's name in WebGPU, for the ones blocks and custom meshes use.
 fn vertex_format(format: wgpu::VertexFormat) -> Option<&'static str> {
     Some(match format {
         wgpu::VertexFormat::Float32x2 => "float32x2",
         wgpu::VertexFormat::Float32x3 => "float32x3",
         wgpu::VertexFormat::Float32x4 => "float32x4",
+        wgpu::VertexFormat::Snorm16x4 => "snorm16x4",
+        wgpu::VertexFormat::Unorm8x4 => "unorm8x4",
         _ => return None,
     })
 }

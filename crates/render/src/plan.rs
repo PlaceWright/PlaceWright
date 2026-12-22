@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use crate::material::has_pattern;
 use crate::mesh::meshes;
+use crate::model_painter::Stand;
 use crate::{Block, Color, Face, Frame, Material, Shape, Surface, Tiling, Transform};
 
 /// Floats in one corner of the mesh: a position and a normal.
@@ -120,6 +121,9 @@ pub(crate) struct Draw {
     pub writes_depth: bool,
     /// Whether a block of a material with a pattern is among those drawn.
     pub patterned: bool,
+    /// The place among the frame's blocks of the one whose custom mesh is drawn here,
+    /// in place of all the above.
+    pub model: Option<usize>,
 }
 
 /// The instances and the draws of one frame, in the order to run them.
@@ -229,7 +233,9 @@ fn drawable<'a>(
 }
 
 /// Plans a frame. `has_image` says whether the renderer holds an image of that name;
-/// a surface naming any other is left out.
+/// a surface naming any other is left out. `stand` says which blocks a custom mesh is
+/// drawn in place of: of those only the ones that can be seen through are planned, in
+/// their place among the others that can.
 ///
 /// The solid blocks that cast shadows come first among the instances, as
 /// [`Plan::casters`].
@@ -238,7 +244,11 @@ fn drawable<'a>(
 /// shadows and one for each among the rest; the surfaces on solid blocks, one draw for
 /// each image, shape and face; then each block that can be seen through, farthest
 /// from the camera first, followed by its own surfaces.
-pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
+pub(crate) fn plan(
+    frame: &Frame,
+    has_image: &dyn Fn(&str) -> bool,
+    stand: &dyn Fn(&Block) -> Stand,
+) -> Plan {
     let mut plan = Plan::default();
     let sized = |block: &&Block| {
         block
@@ -250,6 +260,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
         .blocks
         .iter()
         .filter(sized)
+        .filter(|block| stand(block) == Stand::Block)
         .partition(|block| block.transparency <= 0.0 && block.material != Material::ForceField);
     let meshes = meshes();
     // Those that cast shadows first, and those of one shape together; otherwise in
@@ -267,6 +278,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
             instances: start..plan.count(),
             writes_depth: true,
             patterned: same.iter().any(|block| has_pattern(block.material)),
+            model: None,
         });
     }
     plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
@@ -293,6 +305,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
             instances: start..plan.count(),
             writes_depth: false,
             patterned,
+            model: None,
         });
     }
 
@@ -302,9 +315,26 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
         let p = block.transform.position;
         (p[0] - eye[0]).powi(2) + (p[1] - eye[1]).powi(2) + (p[2] - eye[2]).powi(2)
     };
-    let mut clear: Vec<(f32, &Block)> = clear.into_iter().map(|b| (distance(b), b)).collect();
+    let mut clear: Vec<(f32, &Block, Option<usize>)> =
+        clear.into_iter().map(|b| (distance(b), b, None)).collect();
+    clear.extend(frame.blocks.iter().enumerate().filter_map(|(at, block)| {
+        let seen_through = block.transparency > 0.0 || block.material == Material::ForceField;
+        (seen_through && alpha(block.transparency).is_some() && stand(block) == Stand::Model)
+            .then(|| (distance(block), block, Some(at)))
+    }));
     clear.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (_, block) in clear {
+    for (_, block, model) in clear {
+        if model.is_some() {
+            plan.draws.push(Draw {
+                image: None,
+                vertices: 0..0,
+                instances: 0..0,
+                writes_depth: false,
+                patterned: false,
+                model,
+            });
+            continue;
+        }
         let patterned = has_pattern(block.material);
         if alpha(block.transparency).is_some() {
             let start = plan.count();
@@ -315,6 +345,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
                 instances: start..plan.count(),
                 writes_depth: false,
                 patterned,
+                model: None,
             });
         }
         for (surface, alpha, uv) in drawable(block, has_image) {
@@ -326,6 +357,7 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
                 instances: start..plan.count(),
                 writes_depth: false,
                 patterned,
+                model: None,
             });
         }
     }
@@ -336,6 +368,11 @@ pub(crate) fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
 mod tests {
     use super::*;
     use crate::{Camera, Finish, Material};
+
+    /// The plan of a frame none of whose blocks shows a custom mesh.
+    fn plan(frame: &Frame, has_image: &dyn Fn(&str) -> bool) -> Plan {
+        super::plan(frame, has_image, &|_| Stand::Block)
+    }
 
     fn block(z: f32, transparency: f32, surfaces: Vec<Surface>) -> Block {
         Block {
@@ -349,6 +386,7 @@ mod tests {
             material: Material::Plastic,
             finish: [Finish::Smooth; 6],
             surfaces,
+            model: None,
         }
     }
 
@@ -492,6 +530,7 @@ mod tests {
                 instances: 0..2,
                 writes_depth: true,
                 patterned: false,
+                model: None,
             }]
         );
     }
@@ -717,5 +756,34 @@ mod tests {
         assert_eq!(srgb_to_linear(0.0), 0.0);
         assert!((srgb_to_linear(1.0) - 1.0).abs() < 1e-6);
         assert!((srgb_to_linear(0.5) - 0.214).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_custom_mesh_seen_through_is_drawn_among_the_other_blocks_by_distance() {
+        let blocks = vec![
+            block(3.0, 0.5, vec![]),
+            block(6.0, 0.5, vec![]),
+            block(9.0, 0.5, vec![]),
+            block(4.0, 0.0, vec![]),
+        ];
+        let frame = frame(blocks);
+        let as_model = |z: f32| {
+            move |block: &Block| match block.transform.position[2] == z {
+                true => Stand::Model,
+                false => Stand::Block,
+            }
+        };
+        let plan = super::plan(&frame, &|_| true, &as_model(6.0));
+        let models: Vec<_> = plan.draws.iter().map(|draw| draw.model).collect();
+        assert_eq!(models, [None, None, Some(1), None]);
+        // A solid one, and one whose mesh has not come, are not planned here at all.
+        assert_eq!(
+            super::plan(&frame, &|_| true, &as_model(4.0)).draws.len(),
+            3
+        );
+        assert_eq!(
+            super::plan(&frame, &|_| true, &|_| Stand::Waits),
+            Plan::default()
+        );
     }
 }

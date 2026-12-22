@@ -18,6 +18,9 @@ mod light;
 mod material;
 pub mod math;
 mod mesh;
+mod model;
+mod model_map;
+mod model_painter;
 mod overlay;
 mod plan;
 pub mod quality;
@@ -31,12 +34,14 @@ mod warm;
 mod wgpu_renderer;
 
 pub use frame::{
-    Atmosphere, Block, Camera, Color, Face, Finish, Frame, Lighting, Material, Pointer, Shape, Sky,
-    Surface, Tiling, Transform, Vignette,
+    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Frame, Lighting, Material,
+    Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
 };
 pub use grass::Grass;
 pub use image::Image;
 pub use later::{Job, Runner};
+pub use model::ModelMesh;
+pub use model_map::{MapKind, ModelMap};
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
 pub use quality::{Automatic, Detail, FrameTimes, Level, Quality};
@@ -94,6 +99,19 @@ pub trait Renderer {
     /// Gives the renderer the image that surfaces name as `name`, replacing any image
     /// already held under that name. A surface naming an image never given is not drawn.
     fn set_image(&mut self, name: &str, image: &Image);
+
+    /// Gives the renderer the custom mesh that [models](Model) name as `name`, or says
+    /// with `None` that it cannot be had. A renderer that draws none ignores it.
+    fn set_mesh(&mut self, name: &str, mesh: Option<ModelMesh>) {
+        let _ = (name, mesh);
+    }
+
+    /// Gives the renderer the image that the [skins](Skin) of models name as `name` and
+    /// hold as `kind`, or says with `None` that it cannot be had. A renderer that draws
+    /// no models ignores it.
+    fn set_map(&mut self, name: &str, kind: MapKind, map: Option<ModelMap>) {
+        let _ = (name, kind, map);
+    }
 
     /// Draws a frame and shows it.
     fn render(&mut self, frame: &Frame) -> Presented;

@@ -31,8 +31,10 @@ const MAGIC: &str = "placewright-pack";
 /// What an asset is, which decides the sides that carry it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
-    /// A PNG image. Client only.
+    /// A PNG or JPEG image. Client only.
     Image,
+    /// A mesh file, of any version the mesh crate reads. Client only.
+    Mesh,
     /// A sound: a WAV file. Client only.
     Sound,
     /// A rig in the rig format. Both sides: the server builds characters from it.
@@ -53,10 +55,11 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of their names.
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Animation,
         Kind::ClientScript,
         Kind::Image,
+        Kind::Mesh,
         Kind::Place,
         Kind::PlaceView,
         Kind::Rig,
@@ -68,6 +71,7 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Image => "image",
+            Kind::Mesh => "mesh",
             Kind::Sound => "sound",
             Kind::Rig => "rig",
             Kind::Animation => "animation",
@@ -86,7 +90,7 @@ impl Kind {
     /// The sides whose pack carries an asset of this kind.
     pub fn sides(self) -> Sides {
         match self {
-            Kind::Image | Kind::Sound | Kind::PlaceView => Sides::CLIENT,
+            Kind::Image | Kind::Mesh | Kind::Sound | Kind::PlaceView => Sides::CLIENT,
             Kind::ServerScript | Kind::Place => Sides::SERVER,
             Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
         }

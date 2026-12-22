@@ -11,16 +11,20 @@ pub mod avatar;
 pub mod cursors;
 pub mod images;
 mod lighting;
+mod models;
 pub mod placeholders;
 pub mod terrain;
 
 pub use lighting::{lighting, moon_direction, sun_direction};
 pub use terrain::TerrainCache;
 
+use std::rc::Rc;
+
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{
-    Block, Camera, Color, Face, Finish, Material, Shape, Surface, Tiling, Transform, Vignette,
+    Block, Camera, Color, Face, Finish, Material, Model, Shape, Surface, Tiling, Transform,
+    Vignette,
 };
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
@@ -30,8 +34,10 @@ use placewright_render::{
 /// wedge or a corner wedge, a ball or a cylinder as wide as its shortest side allows.
 /// A ball and a cylinder show no surface types. One that holds a `SpecialMesh` whose
 /// `MeshType` is `Head` or `Torso` is drawn as a head, or as a block with bevelled
-/// edges, as large as the part times the mesh's `Scale` and moved by its `Offset`. Its `Decal` and `Texture` children that name an image
-/// become the block's surfaces. A `ForceField` that shows is drawn as a
+/// edges, as large as the part times the mesh's `Scale` and moved by its `Offset`. A
+/// `MeshPart` that names a mesh, and a part whose `SpecialMesh` names one, are drawn as
+/// that mesh. Its `Decal` and `Texture` children that name an image become the block's
+/// surfaces. A `ForceField` that shows is drawn as a
 /// [glowing ball](FORCE_FIELD_SIZE) round what it protects.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
     let Some(workspace) = model.service("Workspace") else {
@@ -104,6 +110,7 @@ fn force_field(model: &DataModel, id: InstanceId) -> Option<Block> {
         material: Material::ForceField,
         finish: [Finish::Smooth; 6],
         surfaces: Vec::new(),
+        model: None,
     })
 }
 
@@ -139,7 +146,18 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         PartShape::CornerWedge => Shape::CornerWedge,
     };
     let mut bevel = 0.0;
-    if let Some((mesh, shaped)) = shaping_mesh(model, id) {
+    let mut custom = None;
+    if is("MeshPart") {
+        custom = models::of_mesh_part(model, id);
+    } else if let Some((mesh, file)) = file_mesh(model, id) {
+        custom = Some(file);
+        if let Ok(Value::Vector3(scale)) = model.get(mesh, "Scale") {
+            size = scale;
+        }
+        if let Ok(Value::Vector3(offset)) = model.get(mesh, "Offset") {
+            transform.position = transform.point_to_world(offset);
+        }
+    } else if let Some((mesh, shaped)) = shaping_mesh(model, id) {
         // A mesh fills the part's whole box, whatever the part's own shape.
         size = whole;
         shape = shaped;
@@ -174,6 +192,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
             .into_iter()
             .filter_map(|child| surface(model, child))
             .collect(),
+        model: custom,
     })
 }
 
@@ -183,19 +202,30 @@ pub const BEVEL: f32 = 0.08;
 const BEVEL_SHARE: f32 = 0.2;
 
 /// The part's first `SpecialMesh` child and the shape it gives the part: a head for
-/// a `MeshType` of `Head`, a bevelled block for `Torso`. A mesh of any other type
-/// changes nothing.
+/// a `MeshType` of `Head`, a bevelled block for `Torso`.
 fn shaping_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Shape)> {
+    match special_mesh(model, id)? {
+        (mesh, kind) if &*kind == "Head" => Some((mesh, Shape::Head)),
+        (mesh, kind) if &*kind == "Torso" => Some((mesh, Shape::Bevelled)),
+        _ => None,
+    }
+}
+
+/// The part's first `SpecialMesh` child, if it draws a mesh file, with what it draws.
+fn file_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Box<Model>)> {
+    let (mesh, kind) = special_mesh(model, id)?;
+    (&*kind == "FileMesh").then_some(())?;
+    Some((mesh, models::of_file_mesh(model, mesh)?))
+}
+
+/// The part's first `SpecialMesh` child and the name of its `MeshType`.
+fn special_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Rc<str>)> {
     let mesh = model.find_first_child_of_class(id, "SpecialMesh").ok()??;
     let Value::Enum(item) = model.get(mesh, "MeshType").ok()? else {
         return None;
     };
     let item = model.class_db().enum_item("MeshType", item.value)?;
-    match &*item.name {
-        "Head" => Some((mesh, Shape::Head)),
-        "Torso" => Some((mesh, Shape::Bevelled)),
-        _ => None,
-    }
+    Some((mesh, item.name.as_ref().into()))
 }
 
 /// What a part is made of: the item of the `Material` enum its `Material` names. A

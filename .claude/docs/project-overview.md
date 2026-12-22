@@ -279,6 +279,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-script` | The Luau binding over the core | Yes |
 | `placewright-place` | Place files into the core tree. Takes bytes, not paths | No |
 | `placewright-render` | The renderer interface and the `wgpu` renderer behind it. Draws to a surface the host hands it | Yes |
+| `placewright-mesh` | Reads mesh files and bends a skinned one to its bones; see [meshes](design/meshes.md) | Yes |
 | `placewright-scene` | Reads the parts and the camera out of the tree as the plain data the renderer draws; makes the placeholder images | Yes |
 | `placewright-physics` | The physics interface, the Rapier world behind it, and the sync between a world and the parts in the tree | Yes |
 | `placewright-terrain` | Voxel terrain: the grid, reading the grid a place file stores, and the mesh of its surface; see [terrain](design/terrain.md) | Yes |

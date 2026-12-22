@@ -37,6 +37,8 @@ pub enum FileType {
     Fbx,
     /// A model file, binary or XML: a model, a module or an animation.
     Model,
+    /// The list of a surface appearance's images, which its other properties name too.
+    TexturePack,
     Font,
     Video,
     /// A web page, which is never an asset.
@@ -72,6 +74,8 @@ impl FileType {
             FileType::Ogg
         } else if starts(b"fLaC") {
             FileType::Flac
+        } else if starts(b"<roblox>") {
+            FileType::TexturePack
         } else if starts(b"<roblox") {
             FileType::Model
         } else if starts(b"version ") && bytes.get(8).is_some_and(u8::is_ascii_digit) {
@@ -111,6 +115,7 @@ impl FileType {
             FileType::Mesh => "mesh",
             FileType::Fbx => "fbx",
             FileType::Model => "rbxm",
+            FileType::TexturePack => "xml",
             FileType::Font => "ttf",
             FileType::Video => "webm",
             FileType::Page => "html",
@@ -129,7 +134,7 @@ impl FileType {
             FileType::Model => &[AssetKind::Model, AssetKind::Module, AssetKind::Animation],
             FileType::Font => &[AssetKind::Font],
             FileType::Video => &[AssetKind::Video],
-            FileType::Page | FileType::Unknown => &[],
+            FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
         }
     }
 
@@ -137,17 +142,21 @@ impl FileType {
     /// none.
     fn packed_as(self) -> Result<Kind, &'static str> {
         match self {
-            FileType::Png => Ok(Kind::Image),
+            FileType::Png | FileType::Jpeg => Ok(Kind::Image),
             FileType::Wav => Ok(Kind::Sound),
-            FileType::Jpeg | FileType::Gif | FileType::Bmp | FileType::Webp => {
-                Err("the engine draws PNG images alone. Save it as a PNG to use it")
+            FileType::Gif | FileType::Bmp | FileType::Webp => {
+                Err("the engine draws PNG and JPEG images alone. Save it as a PNG to use it")
             }
             FileType::Ogg | FileType::Mp3 | FileType::Flac => {
                 Err("the engine plays WAV sounds alone. Save it as a WAV to use it")
             }
-            FileType::Mesh | FileType::Fbx => Err("the engine draws no meshes yet"),
+            FileType::Mesh => Ok(Kind::Mesh),
+            FileType::Fbx => Err("the engine reads mesh files, not models as they are made"),
             FileType::Model => {
                 Err("the engine loads no models, modules or animations by asset id yet")
+            }
+            FileType::TexturePack => {
+                Err("it only lists the images of a surface, which the place names one by one")
             }
             FileType::Font => Err("the engine draws no text yet"),
             FileType::Video => Err("the engine plays no video"),
@@ -172,6 +181,7 @@ impl fmt::Display for FileType {
             FileType::Mesh => "mesh",
             FileType::Fbx => "FBX model",
             FileType::Model => "model file",
+            FileType::TexturePack => "list of a surface's images",
             FileType::Font => "font",
             FileType::Video => "video",
             FileType::Page => "web page",
@@ -202,7 +212,10 @@ impl AssetFile {
             .and_then(|kind| {
                 match kind {
                     Kind::Sound => placewright_sound::wav::read(&bytes).map(|_| ()),
-                    _ => placewright_pack::image::decode_png(&bytes).map(|_| ()),
+                    Kind::Mesh => placewright_mesh::read(&bytes)
+                        .map(|_| ())
+                        .map_err(|why| why.to_string()),
+                    _ => placewright_pack::image::decode(&bytes).map(|_| ()),
                 }
                 .map(|()| kind)
                 .map_err(|why| format!("the file cannot be read: {why}"))
@@ -732,6 +745,7 @@ mod tests {
             (b"ID3\x04", FileType::Mp3),
             (b"\xff\xfb\x90\x00", FileType::Mp3),
             (b"version 2.00\n", FileType::Mesh),
+            (b"<roblox>\n<", FileType::TexturePack),
             (b"<roblox!\x89\xff", FileType::Model),
             (b"\n<!DOCTYPE html><p>", FileType::Page),
             (b"hello", FileType::Unknown),

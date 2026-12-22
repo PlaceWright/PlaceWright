@@ -1,0 +1,201 @@
+//! A custom mesh made ready for the device: its corners as the shader reads them, with
+//! the way its images run across it worked out.
+
+use placewright_mesh::{Mesh, Vertex};
+
+/// Bytes in one corner of a mesh: its place, its place in the images, its normal, its
+/// tangent and its colour.
+pub(crate) const MODEL_VERTEX_BYTES: usize = 40;
+
+/// A custom mesh ready for the device. Making one takes a while for a large mesh, and
+/// may be done on any thread.
+#[derive(Clone, Debug)]
+pub struct ModelMesh {
+    pub(crate) vertices: Vec<u8>,
+    pub(crate) indices: Vec<u32>,
+    /// The lowest and highest corner of the box round it.
+    pub(crate) low: [f32; 3],
+    pub(crate) high: [f32; 3],
+    /// The mesh it was made from, if it has bones to be bent by.
+    pub(crate) bends: Option<Box<Mesh>>,
+}
+
+impl ModelMesh {
+    pub fn new(mesh: Mesh) -> ModelMesh {
+        let (corners, indices) = corners(&mesh);
+        let mut vertices = Vec::with_capacity(corners.len() * MODEL_VERTEX_BYTES);
+        for (vertex, tangent, side) in &corners {
+            let floats = vertex.position.iter().chain(&vertex.uv);
+            vertices.extend(floats.flat_map(|n| n.to_le_bytes()));
+            let [x, y, z] = vertex.normal;
+            let [tx, ty, tz] = *tangent;
+            for n in [x, y, z, 0.0, tx, ty, tz, *side] {
+                let whole = (n.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+                vertices.extend(whole.to_le_bytes());
+            }
+            vertices.extend(vertex.color);
+        }
+        let (low, high) = mesh.bounds();
+        ModelMesh {
+            vertices,
+            indices,
+            low,
+            high,
+            bends: (!mesh.bones.is_empty()).then(|| Box::new(mesh)),
+        }
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Each corner with its tangent, which is the way its images' right runs, and the side
+/// of it their up is on: 1 where that is the normal crossed with the tangent, -1 where
+/// the images lie mirrored. A corner that triangles of both sides share is made two.
+/// With them, the triangles' corners.
+#[allow(clippy::type_complexity)]
+fn corners(mesh: &Mesh) -> (Vec<(Vertex, [f32; 3], f32)>, Vec<u32>) {
+    let count = mesh.vertices.len();
+    // What the triangles round each vertex say, of each side.
+    let mut sums = vec![[None::<[f32; 3]>; 2]; count];
+    let mut sides = Vec::with_capacity(mesh.triangles.len());
+    for triangle in &mesh.triangles {
+        let [a, b, c] = triangle.map(|v| &mesh.vertices[v as usize]);
+        let edge = |to: &Vertex| [0, 1, 2].map(|i| to.position[i] - a.position[i]);
+        let turn = |to: &Vertex| [to.uv[0] - a.uv[0], to.uv[1] - a.uv[1]];
+        let ((e1, e2), (t1, t2)) = ((edge(b), edge(c)), (turn(b), turn(c)));
+        let area = t1[0] * t2[1] - t2[0] * t1[1];
+        // Which way the triangle turns is left out, so a larger one counts for more.
+        let way = area.signum();
+        let right = [0, 1, 2].map(|i| (e1[i] * t2[1] - e2[i] * t1[1]) * way);
+        let up = [0, 1, 2].map(|i| (e1[i] * t2[0] - e2[i] * t1[0]) * way);
+        let known = area != 0.0 && right.iter().chain(&up).all(|n| n.is_finite());
+        sides.push(triangle.map(|v| {
+            let normal = mesh.vertices[v as usize].normal;
+            let mirrored = known && dot(cross(normal, right), up) < 0.0;
+            let sum = sums[v as usize][usize::from(mirrored)].get_or_insert([0.0; 3]);
+            if known {
+                for i in 0..3 {
+                    sum[i] += right[i];
+                }
+            }
+            mirrored
+        }));
+    }
+    let mut out = Vec::with_capacity(count);
+    let mut places = vec![[0u32; 2]; count];
+    for ((vertex, sums), places) in mesh.vertices.iter().zip(&sums).zip(&mut places) {
+        for (which, side) in [(0, 1.0), (1, -1.0)] {
+            if let Some(sum) = sums[which] {
+                places[which] = out.len() as u32;
+                out.push((*vertex, square_to(vertex.normal, sum), side));
+            }
+        }
+    }
+    let indices = mesh
+        .triangles
+        .iter()
+        .zip(&sides)
+        .flat_map(|(triangle, sides)| {
+            [0, 1, 2].map(|i| places[triangle[i] as usize][usize::from(sides[i])])
+        })
+        .collect();
+    (out, indices)
+}
+
+/// The part of `along` square to `normal`, of unit length, or some way square to it.
+fn square_to(normal: [f32; 3], along: [f32; 3]) -> [f32; 3] {
+    let level = |v: [f32; 3]| {
+        let lean = dot(v, normal);
+        let flat = [0, 1, 2].map(|i| v[i] - normal[i] * lean);
+        let length = dot(flat, flat).sqrt();
+        (length > 1e-3 * dot(v, v).sqrt() && length.is_normal()).then(|| flat.map(|n| n / length))
+    };
+    level(along)
+        .or_else(|| level([1.0, 0.0, 0.0]))
+        .or_else(|| level([0.0, 0.0, 1.0]))
+        .unwrap_or([1.0, 0.0, 0.0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A square facing +Z, two studs a side, with its image across it, mirrored or not.
+    fn square(mirrored: bool) -> Mesh {
+        let vertex = |x: f32, y: f32| Vertex {
+            position: [x, y, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            uv: [
+                if mirrored { 1.0 - x } else { 1.0 + x } / 2.0,
+                (1.0 - y) / 2.0,
+            ],
+            color: [255; 4],
+        };
+        Mesh {
+            vertices: vec![
+                vertex(-1.0, -1.0),
+                vertex(1.0, -1.0),
+                vertex(1.0, 1.0),
+                vertex(-1.0, 1.0),
+            ],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_tangent_runs_as_the_image_does_and_tells_a_mirrored_one() {
+        for (mirrored, right) in [(false, 1.0), (true, -1.0)] {
+            let (corners, indices) = corners(&square(mirrored));
+            assert_eq!(corners.len(), 4);
+            assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
+            for (vertex, tangent, side) in corners {
+                assert_eq!(tangent, [right, 0.0, 0.0]);
+                // The image's up is the world's.
+                let up = cross(vertex.normal, tangent).map(|n| n * side);
+                assert_eq!(up, [0.0, 1.0, 0.0]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_corner_shared_by_an_image_and_its_mirror_is_made_two() {
+        let mut mesh = square(false);
+        // A second square to the right, folded back over the same half of the image.
+        for y in [-1.0, 1.0] {
+            mesh.vertices.push(Vertex {
+                position: [3.0, y, 0.0],
+                uv: [0.0, (1.0 - y) / 2.0],
+                ..mesh.vertices[0]
+            });
+        }
+        mesh.triangles.extend([[1, 4, 5], [1, 5, 2]]);
+        let made = ModelMesh::new(mesh);
+        assert_eq!(made.vertices.len(), (6 + 2) * MODEL_VERTEX_BYTES);
+        assert_eq!(made.indices.len(), 12);
+        assert_eq!((made.low, made.high), ([-1.0, -1.0, 0.0], [3.0, 1.0, 0.0]));
+        assert!(made.bends.is_none());
+    }
+
+    #[test]
+    fn a_mesh_with_no_place_in_its_images_still_has_tangents() {
+        let mut mesh = square(false);
+        for vertex in &mut mesh.vertices {
+            vertex.uv = [0.0; 2];
+        }
+        for (vertex, tangent, _) in corners(&mesh).0 {
+            assert!(dot(tangent, vertex.normal).abs() < 1e-6);
+            assert!((dot(tangent, tangent) - 1.0).abs() < 1e-6);
+        }
+    }
+}
