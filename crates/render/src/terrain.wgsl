@@ -625,7 +625,7 @@ const REFRACTION_DEPTH: f32 = 4.0;
 const MIRROR_SQUARE: f32 = 0.26;
 const MIRROR_SQUARE_BELOW: f32 = 0.15;
 // How much of the ripples' slope turns what is mirrored.
-const MIRROR_WAVER: f32 = 0.33;
+const MIRROR_WAVER: f32 = 0.3;
 // How sharp the sun's glints are, and how bright where the sun is behind the eye; they
 // are up to 50 times as bright where it is ahead, as light that grazes water is.
 const GLINT_SHARP: f32 = 1000.0;
