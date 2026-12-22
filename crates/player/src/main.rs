@@ -57,6 +57,7 @@ use placewright_render::{
 use placewright_rig::{bundled, Clip};
 use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
+use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
 use placewright_scene::TerrainCache;
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
@@ -72,7 +73,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon, CustomCursor};
 use winit::window::{Window, WindowId};
 
-use client::{Client, Sounds};
+use client::{Client, FontFeed, Sounds};
 use fly_camera::{Control, FlyCamera};
 use join::{Fault, Join, Joined, Progress, Step};
 use pace::Pace;
@@ -451,6 +452,8 @@ struct Game {
     user: UserId,
     /// The images the pictures name, from the game's pack.
     images: ImageFeed,
+    /// The interface as it was last painted.
+    gui: GuiPainter,
     /// The terrain's mesh, kept while the terrain stays the same.
     terrain: RefCell<TerrainCache>,
     /// The client's clock started here.
@@ -833,6 +836,7 @@ impl App {
         // A hidden window opens no audio device.
         let sounds = content.open(found)?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
+        client.set_fonts(FontFeed::new(content.open(found)?));
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
         client.start_scripts(Wanted {
@@ -863,6 +867,7 @@ impl App {
             server,
             user,
             images,
+            gui: GuiPainter::new(),
             terrain: RefCell::new(terrain),
             started: self.client_started,
             pace: Pace::default(),
@@ -1221,8 +1226,14 @@ impl Game {
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode(view, focused);
         let meshing = mine(self, Work::Mesh);
-        let frame = timings.part("picture and terrain mesh", || {
+        let mut frame = timings.part("picture and terrain mesh", || {
             self.picture(pointer, &mut || meshing && budget.more())
+        });
+        frame.gui = timings.part("interface", || {
+            let mut gui = self.client.runtime.gui();
+            let layers = self.gui.paint(&mut gui, &mut self.images, &frame.lighting);
+            self.gui.deliver(view.renderer.as_mut());
+            layers
         });
         let images_turn = mine(self, Work::Images);
         // An image asked for now is drawn once it has come; until then its surface is
@@ -1290,6 +1301,11 @@ impl Game {
                     });
                 }
                 Action::Input(event) => self.client.runtime.push_input(event),
+                Action::Text(text) => {
+                    for letter in text.chars() {
+                        self.client.runtime.push_input(InputEvent::Text(letter));
+                    }
+                }
                 Action::Screenshot(path) => shots.push(path),
                 Action::Close => close = true,
             }
@@ -1407,6 +1423,11 @@ impl Game {
                             InputEvent::KeyUp(key)
                         });
                     }
+                }
+                // What the key types, by the user's own layout.
+                let typed = event.text.as_deref().filter(|_| event.state.is_pressed());
+                for letter in typed.unwrap_or_default().chars() {
+                    self.client.runtime.push_input(InputEvent::Text(letter));
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {

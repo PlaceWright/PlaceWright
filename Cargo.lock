@@ -4122,10 +4122,12 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-gui",
  "placewright-pack",
  "placewright-place",
  "placewright-render",
  "placewright-terrain",
+ "placewright-text",
 ]
 
 [[package]]

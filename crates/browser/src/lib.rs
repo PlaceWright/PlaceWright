@@ -31,11 +31,12 @@ mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, Client, Sounds};
+use placewright_client::{limits, Client, FontFeed, Sounds};
 use placewright_core::Value;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Automatic, Color, Frame, FrameTimes, Presented, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, GameId, PlaceId};
+use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
 use placewright_scene::TerrainCache;
 use placewright_script::{Outcome, OutputLevel};
@@ -96,6 +97,8 @@ pub struct BrowserClient {
     scene: Option<PackScene>,
     /// When joined, the images the picture names, from the client pack.
     images: Option<ImageFeed>,
+    /// The interface as it was last painted.
+    gui: GuiPainter,
     /// How many images the feed has given the renderer.
     images_given: usize,
     /// How many pieces of what the last frame needed the renderer had still to ready.
@@ -320,6 +323,9 @@ pub async fn start(
     if let (true, Some(pack)) = (joining, pack.as_deref()) {
         client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
     }
+    if let Some(pack) = pack.as_deref() {
+        client.set_fonts(FontFeed::new(scene::loader(pack)));
+    }
     Ok(BrowserClient {
         client: Some(client),
         scripts_started: false,
@@ -330,6 +336,7 @@ pub async fn start(
         far_end,
         scene,
         images,
+        gui: GuiPainter::new(),
         images_given: 0,
         graphics_waiting: 0,
         terrain: TerrainCache::new(),
@@ -402,7 +409,7 @@ impl BrowserClient {
                 })
                 .map_err(|error| JsError::new(&error))?;
         }
-        let frame = {
+        let mut frame = {
             let model = client.runtime.model().borrow();
             Frame {
                 clear: BACKGROUND,
@@ -416,6 +423,16 @@ impl BrowserClient {
                 pointer: None,
             }
         };
+        // The interface's images come from the pack, with the rest of the picture's.
+        let feed = match self.images.as_mut() {
+            Some(feed) => Some(feed),
+            None => self.scene.as_mut().and_then(PackScene::feed),
+        };
+        if let Some(feed) = feed {
+            let mut gui = client.runtime.gui();
+            frame.gui = self.gui.paint(&mut gui, feed, &frame.lighting);
+            self.gui.deliver(&mut self.renderer);
+        }
         if let Some(scene) = self.scene.as_mut() {
             let (warnings, said) = scene.images(now, &frame, &mut self.renderer);
             for line in warnings {

@@ -137,10 +137,12 @@
     const scale = () => window.devicePixelRatio || 1;
     const locked = () => document.pointerLockElement === canvas;
     const key = (down) => (event) => {
-      if (event.repeat && down) return event.preventDefault();
       // The browser keeps its own shortcuts: with Control or Meta held, and F5 and F12.
       const own = event.ctrlKey || event.metaKey || event.code === "F5" || event.code === "F12";
       if (client.key(event.code, down) && !own) event.preventDefault();
+      // A key that types is named by the character; the others have longer names.
+      const typed = down && !event.ctrlKey && !event.metaKey && [...event.key].length === 1;
+      if (typed) client.text(event.key);
     };
     window.addEventListener("keydown", key(true));
     window.addEventListener("keyup", key(false));

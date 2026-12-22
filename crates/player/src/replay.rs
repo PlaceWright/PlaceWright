@@ -12,13 +12,14 @@
 //! 1.6 move 200 -40
 //! 1.7 button up Right
 //! 2.0 wheel 3
+//! 2.2 text Hello there
 //! 2.5 screenshot target/walk.png
 //! 3.0 close
 //! ```
 //!
 //! A key is named as its `KeyCode` item and a button is `Left`, `Right` or `Middle`.
 //! `move` is in pixels, to the right and down. `wheel` is in notches, away from the
-//! user. `screenshot` writes the frame drawn at that moment to a PNG file, and
+//! user. `text` types the rest of its line. `screenshot` writes the frame drawn at that moment to a PNG file, and
 //! `close` ends the run.
 
 use placewright_script::{InputEvent, Key, MouseButton};
@@ -29,6 +30,8 @@ pub enum Action {
     /// An event for the runtime. A `MouseMove` holds only the movement: the window
     /// adds where the pointer is.
     Input(InputEvent),
+    /// These characters are typed.
+    Text(String),
     /// Write the frame to this file.
     Screenshot(String),
     /// End the run.
@@ -159,6 +162,10 @@ fn parse_line(line: &str) -> Result<(f64, Action), String> {
             }
             return Ok((at, Action::Screenshot(path.to_owned())));
         }
+        "text" => {
+            let text = line.split_once("text ").map_or("", |(_, text)| text);
+            return Ok((at, Action::Text(text.to_owned())));
+        }
         "close" => Action::Close,
         other => return Err(format!("`{other}` is not an event")),
     };
@@ -175,7 +182,7 @@ mod tests {
     #[test]
     fn events_come_out_in_time_order_and_keep_file_order_within_a_moment() {
         let text = "# walk\n1 key up W\n0.5 key down W # go\n1 button down Right\n\n1 move 20 -4\n\
-                    2 wheel -1.5\n2.5 screenshot target/a b.png\n3 close\n";
+                    2 wheel -1.5\n2.2 text to be\n2.5 screenshot target/a b.png\n3 close\n";
         let mut replay = Replay::parse(text).unwrap();
         assert!(replay.closes());
         assert_eq!(replay.due(0.4), []);
@@ -198,6 +205,7 @@ mod tests {
             replay.due(10.0),
             [
                 Action::Input(InputEvent::MouseWheel(-1.5)),
+                Action::Text("to be".to_owned()),
                 Action::Screenshot("target/a b.png".to_owned()),
                 Action::Close,
             ]

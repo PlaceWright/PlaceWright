@@ -5,7 +5,7 @@
 //! own colour, and a sky face shows the clear colour: parts appear plain and fill in,
 //! as they do on Roblox while textures load.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use placewright_pack::{image, Loaded, Loader};
@@ -23,6 +23,8 @@ pub struct ImageFeed {
     /// What has come and is not yet decoded, in the order it came.
     arrived: VecDeque<Loaded>,
     ready: VecDeque<(String, Image)>,
+    /// The width and height of each image that has come.
+    sizes: HashMap<Rc<str>, [u32; 2]>,
 }
 
 impl ImageFeed {
@@ -33,6 +35,7 @@ impl ImageFeed {
             asked: HashSet::new(),
             arrived: VecDeque::new(),
             ready: VecDeque::new(),
+            sizes: HashMap::new(),
         }
     }
 
@@ -86,6 +89,21 @@ impl ImageFeed {
         self.want_terrain(frame.terrain.as_ref());
     }
 
+    /// How large an image is, for what cuts or fits it, once it has come. Asks for one
+    /// that has not been asked for before.
+    pub fn size_of(&mut self, name: &Rc<str>) -> Option<[u32; 2]> {
+        let size = self.sizes.get(name).copied();
+        if size.is_none() && self.asked.insert(name.clone()) {
+            self.loader.request(name);
+        }
+        size
+    }
+
+    /// How many images have come in all.
+    pub fn came(&self) -> u64 {
+        self.sizes.len() as u64
+    }
+
     /// Takes what has come and decodes it, keeping each image until
     /// [`deliver`](Self::deliver). `now` is the host's clock in seconds. Returns a
     /// warning for each image that cannot be had.
@@ -111,7 +129,11 @@ impl ImageFeed {
                         .ok_or_else(|| "its pixels do not fill it".to_owned())
                 });
             match image {
-                Ok(image) => self.ready.push_back((loaded.id, image)),
+                Ok(image) => {
+                    let size = [image.width(), image.height()];
+                    self.sizes.insert(loaded.id.as_str().into(), size);
+                    self.ready.push_back((loaded.id, image));
+                }
                 Err(error) => {
                     warnings.push(format!("cannot load the image `{}`: {error}", loaded.id))
                 }

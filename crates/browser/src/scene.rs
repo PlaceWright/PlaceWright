@@ -141,6 +141,14 @@ impl PackScene {
         Ok(said)
     }
 
+    /// The images, once the place shows.
+    pub fn feed(&mut self) -> Option<&mut ImageFeed> {
+        match &mut self.stage {
+            Stage::Showing { feed, .. } => Some(feed),
+            _ => None,
+        }
+    }
+
     /// After the client's frame: asks for the images the picture names and gives the
     /// renderer those that came. Returns what to warn of and what to log.
     pub fn images(

@@ -69,7 +69,8 @@ impl BrowserClient {
 impl BrowserClient {
     /// A key went down or came up: `code` is the event's `KeyboardEvent.code`.
     /// Returns whether the engine has the key, so the page keeps it from the browser.
-    /// A key going down is when the browser lets the page's audio start.
+    /// A key going down is when the browser lets the page's audio start. One held down
+    /// goes down again and again, which typing alone heeds.
     pub fn key(&mut self, code: &str, down: bool) -> bool {
         if down {
             self.audio.unlock();
@@ -83,6 +84,14 @@ impl BrowserClient {
             InputEvent::KeyUp(key)
         });
         true
+    }
+
+    /// A key that went down typed `text`, by the user's own layout: `KeyboardEvent.key`,
+    /// where it is a character. The page says it after [`key`](Self::key).
+    pub fn text(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.push(InputEvent::Text(letter));
+        }
     }
 
     /// A mouse button went down or came up: `index` is the event's `MouseEvent.button`.

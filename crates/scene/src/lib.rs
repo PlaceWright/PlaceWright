@@ -9,6 +9,7 @@
 
 pub mod avatar;
 pub mod cursors;
+pub mod gui;
 pub mod images;
 mod lighting;
 pub mod placeholders;

@@ -9,7 +9,9 @@ publish.workspace = true
 
 [dependencies]
 placewright-core.workspace = true
+placewright-gui.workspace = true
 placewright-render.workspace = true
+placewright-text.workspace = true
 placewright-pack.workspace = true
 placewright-terrain.workspace = true
 placewright-classdata.workspace = true
