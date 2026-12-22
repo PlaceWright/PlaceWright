@@ -22,8 +22,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | The mesh of the ground | Built | Within a stud of Studio's ray casts on the terrain place, 0.06 studs off on average |
 | Brick and wood planks as cubes | Built | |
-| Rough materials: slate, rock, basalt, cracked lava, cobblestone, ice | Partial | Meshed as even materials, up to 0.6 studs from Studio's |
-| Concrete and pavement | Partial | Meshed as even materials; Studio flattens them |
+| Rough materials: slate, rock, basalt, cracked lava, ice | Partial | Each lattice point is pushed about by its own amount, as measured in Studio. Away from ice the fixture is within 0.02 studs of Studio's; some corners where four materials meet take a different material |
+| Concrete, pavement and cobblestone | Built | Flattened into steps, by the amounts measured in Studio |
 | The mesh of water | Built | |
 | Less detail far away | Built | Beyond 384, 768 and 1536 studs of the camera a chunk is meshed with voxels 2, 4 and 8 times as wide. The distances are ours, not compared with Studio |
 | Meshing only what changed | Built | A write meshes the chunks whose surface it changed, about half a millisecond each |
@@ -51,9 +51,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |
 | Drawing only what changed and what is in view | Built | A changed chunk is meshed and sent to the graphics card by itself, at most 16 a frame and the nearest the camera first; chunks out of view, or out of the light's reach for shadows, are not drawn |
-| Relief of each material | Partial | Taken from the brightness of the material's image. Each material has a normal and a roughness image of its own, which are not drawn yet |
+| Relief of each material | Built | Each material has a normal and a roughness image of its own, drawn within 110 studs. Cracked lava glows |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
-| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, waves of several sizes, the sky mirrored more at a glancing look, the sun's glint, and a plain surface seen from below. No refraction, nothing mirrored but the sky, no foam and no fog under water |
+| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, a surface that swells, waves of several sizes, the sky and the scene mirrored, what lies under it bent, the sun's glint and sparkles, and a plain surface seen from below. No foam and no fog under water; [its look is not yet compared with Studio](../design/to-verify.md) |
 
 ## Client and server
 
@@ -76,7 +76,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `WaterColor` | Built | The colour deep water takes |
 | `WaterTransparency` | Built | 1 is clear and 0 opaque; sets how quickly water takes its colour with depth |
 | `WaterReflectance` | Built | 1 mirrors the sky most and 0 not at all |
-| `WaterWaveSize` | Partial | 0 to 1. Sets how steep the waves look; the surface itself does not move up and down |
+| `WaterWaveSize` | Partial | 0 to 1. Sets how high the surface swells and how steep the waves look; the swell is lower than Studio's. Rays and floating parts meet a flat surface, as in Studio |
 | `WaterWaveSpeed` | Built | 0 is still and 100 turbulent |
 | `MaterialColors` | Built | Read from the place and tints each material. Not scriptable, as in Studio |
 | `Decoration` | Built | Turns grass blades on and off, at run time too |
@@ -86,7 +86,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `Materials` | Built | The material slots a place stores; hidden. Read and written byte for byte as Studio stores them |
 | `PhysicsGrid` | Not built | Hidden. Not read; collision comes from the voxels |
 | `IsSmooth` | Not built | Deprecated |
-| `Workspace.GlobalWind` on grass | Built | Leans the blades and sends gusts along the wind. The response is ours, not compared with Studio |
+| `Workspace.GlobalWind` on grass | Built | Leans the blades further as the wind grows and sends ripples downwind, set against Studio at several wind speeds; in still air the blades sway gently |
 
 ## Materials
 
@@ -102,7 +102,7 @@ Every property can be read and set from a script unless the note says otherwise,
 | `MaterialVariant`: `BaseMaterial`, `ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `StudsPerTile`, `MaterialPattern`, `CustomPhysicalProperties`, `EmissiveStrength`, `EmissiveTint`, the emissive mask | Partial | `ColorMap` and `StudsPerTile` are drawn, for a slot that names the variant and for an override. The normal, roughness, metalness and emissive maps and `MaterialPattern` are not |
 | `TerrainDetail`: other images for the top, side and bottom faces, by `Face` | Partial | The colour image and its studs per tile; no other map |
 | `MaterialService.Use2022Materials` | Not built | We have one set of images |
-| Grass blades on grass, moved by the wind | Partial | On the Grass material only, within 110 studs, thinning with distance. Blade size and density are ours, not compared with Studio. Blades cast no shadow and a character does not push them aside |
+| Grass blades on grass, moved by the wind | Partial | On the Grass material only, in tufts out to 360 studs, thinning with distance, with size, density and motion set against Studio. None on slopes over 60 degrees. Blades cast no shadow and a character does not push them aside |
 
 ## The script API
 
