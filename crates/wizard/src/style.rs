@@ -84,9 +84,9 @@ pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool) -> Response {
         .inner
 }
 
-/// A quiet button, as a row's own action.
+/// A row's own action. It is drawn as any other button: with no outline it read as text.
 pub fn ghost_button(ui: &mut Ui, text: &str) -> Response {
-    ui.ghost_button(text)
+    ui.secondary_button(text)
 }
 
 /// A part of a page that opens when its title is clicked.
