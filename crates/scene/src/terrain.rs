@@ -80,6 +80,43 @@ pub fn roughness_id(material: &str) -> String {
     format!("{}-roughness", image_id(material))
 }
 
+/// The default materials whose steep faces show another image, as in Studio, by their
+/// `Enum.Material` names.
+const SIDES: [(&str, Side); 8] = [
+    ("Grass", Side::new("grass-side", true)),
+    ("LeafyGrass", Side::new("grass-side", true)),
+    ("Sand", Side::new("sand-side", false)),
+    ("Glacier", Side::new("glacier-side", true)),
+    ("Sandstone", Side::new("sandstone-side", false)),
+    ("Asphalt", Side::new("asphalt-side", false)),
+    ("Ice", Side::new("ice-side", false)),
+    ("Pavement", Side::new("pavement-side", false)),
+];
+
+/// The image a default material shows on its steep faces.
+struct Side {
+    /// Its name, in place of a material's in [`image_id`] and its maps' ids.
+    image: &'static str,
+    /// Whether what faces down shows it too, in place of the top's.
+    under: bool,
+}
+
+impl Side {
+    const fn new(image: &'static str, under: bool) -> Side {
+        Side { image, under }
+    }
+}
+
+/// The names of the images the default materials show on their steep faces, each once:
+/// what [`image_id`], [`normal_id`] and [`roughness_id`] make their ids from.
+pub fn side_names() -> impl Iterator<Item = &'static str> {
+    SIDES
+        .iter()
+        .enumerate()
+        .filter(|(i, (_, side))| SIDES[..*i].iter().all(|(_, was)| was.image != side.image))
+        .map(|(_, (_, side))| side.image)
+}
+
 /// The names of the solid terrain materials, in the order of `Terrain.MaterialColors`.
 pub fn material_names() -> impl Iterator<Item = &'static str> {
     Material::solids().map(Material::name)
@@ -342,6 +379,7 @@ fn triangles(mesh: Mesh) -> TerrainTriangles {
     TerrainTriangles {
         positions: mesh.positions,
         normals: mesh.normals,
+        ups: mesh.ups,
         materials: mesh.materials.into_iter().map(number).collect(),
         indices: mesh.indices,
         triangle_materials: mesh.triangle_materials.into_iter().map(number).collect(),
@@ -376,7 +414,8 @@ fn color(rgb: [u8; 3]) -> Color {
 
 /// How each slot from 2 to 63 is drawn, by its number less two.
 ///
-/// A slot set is its base material's image tinted by its colour, unless it names a
+/// A slot set is its base material's images tinted by its colour, with another on steep
+/// faces where the material has one in [`SIDES`], unless it names a
 /// `MaterialVariant`, or names none and its base material is overridden in
 /// `MaterialService`: then the variant's images. A freed slot, or one never set, is
 /// bright purple.
@@ -393,15 +432,18 @@ fn materials(model: &DataModel, slots: &Slots) -> Vec<TerrainMaterial> {
                     find_variant(model, number, &look.variant)
                 };
                 let name = look.base.name();
-                let mut plain = TerrainMaterial::plain(
-                    image_id(name),
-                    DEFAULT_TILE_STUDS,
-                    color(look.color),
-                    base,
-                );
-                plain.side = plain
-                    .side
-                    .map(|image| image.with_maps(normal_id(name), roughness_id(name)));
+                let image = |name: &str| {
+                    TerrainImage::new(image_id(name), DEFAULT_TILE_STUDS)
+                        .with_maps(normal_id(name), roughness_id(name))
+                };
+                let mut plain = TerrainMaterial::colour_alone(color(look.color), base);
+                plain.side = Some(image(name));
+                if let Some((_, side)) = SIDES.iter().find(|(of, _)| *of == name) {
+                    plain.top = plain.side.replace(image(side.image));
+                    if !side.under {
+                        plain.bottom = plain.top.clone();
+                    }
+                }
                 match variant {
                     Some(variant) => from_variant(model, variant, plain),
                     None => plain,
@@ -419,8 +461,12 @@ fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) 
     let mut drawn = plain;
     if let Some(image) = variant_image(model, variant) {
         drawn.side = Some(image);
+        drawn.top = None;
+        drawn.bottom = None;
     }
+    let plain = drawn.clone();
     let mut side_set = false;
+    let (mut top_set, mut bottom_set) = (false, false);
     let details = model.children(variant).unwrap_or_default();
     for detail in details {
         if !model.is_a(detail, "TerrainDetail").unwrap_or(false) {
@@ -438,14 +484,25 @@ fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) 
         };
         // Only one of several for a face is used, as in Studio: the first.
         match face.as_deref() {
-            Some("Top") if drawn.top.is_none() => drawn.top = Some(image),
-            Some("Bottom") if drawn.bottom.is_none() => drawn.bottom = Some(image),
+            Some("Top") if !top_set => {
+                drawn.top = Some(image);
+                top_set = true;
+            }
+            Some("Bottom") if !bottom_set => {
+                drawn.bottom = Some(image);
+                bottom_set = true;
+            }
             Some("Side") if !side_set => {
                 drawn.side = Some(image);
                 side_set = true;
             }
             _ => {}
         }
+    }
+    // A detail of the sides' own leaves the other faces as they were.
+    if side_set {
+        drawn.top = drawn.top.or_else(|| plain.side.clone());
+        drawn.bottom = drawn.bottom.or(plain.side);
     }
     drawn
 }

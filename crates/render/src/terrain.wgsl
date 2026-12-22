@@ -19,9 +19,10 @@ struct Terrain {
     // w unused.
     tiles: array<vec4<f32>, 62>,
     // For each material: x, y and z the layers among the maps of the normal maps of the
-    // images of its sides, its top and its bottom, or -1 for none; w the layer of its
-    // sides' roughness map, or -1.
-    maps: array<vec4<f32>, 62>,
+    // images of its sides, its top and its bottom, or -1 for none; w unused.
+    normal_maps: array<vec4<f32>, 62>,
+    // The same of their roughness maps.
+    rough_maps: array<vec4<f32>, 62>,
     // For each material: x how rough it is where no roughness map is read, y how much
     // its image is varied across wide ground, z how brightly it glows where it is bright
     // red, w how far it reaches over another material where the two meet.
@@ -52,8 +53,9 @@ struct CornerIn {
     // xyz: the normal. w: how far the corner is outside its own chunk, as a share of
     // `OUTSIDE_STUDS`, or inside as a negative.
     @location(1) normal: vec4<f32>,
-    // The three corners' materials, and which corner this is with the chunk's level
-    // of detail over it.
+    // The three corners' materials, each with which of its images the corner shows in
+    // its top two bits: 0 the sides', 1 the top's, 2 the bottom's. Then which corner
+    // this is with the chunk's level of detail over it.
     @location(2) materials: vec4<u32>,
 }
 
@@ -96,7 +98,11 @@ fn corner(in: CornerIn) -> CornerOut {
         f32(which == 1u),
         f32(which == 2u),
     );
-    out.materials = in.materials.xyz;
+    out.materials = vec3<u32>(
+        face_read(in.materials.x),
+        face_read(in.materials.y),
+        face_read(in.materials.z),
+    );
     return out;
 }
 
@@ -128,28 +134,44 @@ struct Sampled {
     rough: f32,
 }
 
-// One material at a point: each face's image laid along its axis, the three blended by
-// `planes`, mixed with a larger copy of itself by `far`, times its tint. Looking along Y
-// it is the top's image where the ground faces up and the bottom's where it faces down;
-// along X and Z the sides'. A face with no image to read is the material's own colour.
-// The relief is the image's normal map, laid the same way, and its roughness its
+// A corner's material and the face whose image it reads, over it: the sides' where the
+// two are alike, so a material with one image all round has nothing to blend.
+fn face_read(corner: u32) -> u32 {
+    let material = corner & 63u;
+    let face = corner >> 6u;
+    let layers = terrain.layers[material];
+    let tiles = terrain.tiles[material];
+    if layers[face] == layers.x && tiles[face] == tiles.x {
+        return material;
+    }
+    return corner;
+}
+
+// One material at a point: the image of one of its faces, 0 the sides, 1 the top, 2 the
+// bottom, laid along each axis, the three blended by `planes`, mixed with a larger copy
+// of itself by `far`, times its tint. A face with no image to read is the material's own
+// colour. The relief is the image's normal map, laid the same way, and its roughness its
 // roughness map. `at` and its steps are in studs.
 fn material_at(
     material: u32,
+    face: u32,
     planes: vec3<f32>,
-    up: f32,
     at_studs: array<vec2<f32>, 3>,
     dx_studs: array<vec2<f32>, 3>,
     dy_studs: array<vec2<f32>, 3>,
     far_share: f32,
     detail: f32,
 ) -> Sampled {
-    let tint = terrain.tints[material].rgb;
-    let own = terrain.colors[material].rgb;
-    let layers = terrain.layers[material];
-    let tiles = terrain.tiles[material];
-    let mapped = terrain.maps[material];
     let surface = terrain.surface[material];
+    let found = terrain.layers[material][face];
+    if found < 0.0 {
+        return Sampled(terrain.colors[material].rgb, vec3<f32>(0.0), surface.x);
+    }
+    let layer = i32(found);
+    let tint = terrain.tints[material].rgb;
+    let span = terrain.tiles[material][face];
+    let relief = terrain.normal_maps[material][face];
+    let roughness = terrain.rough_maps[material][face];
     let far = far_share * surface.y;
     var color = vec3<f32>(0.0);
     var slope = vec3<f32>(0.0);
@@ -158,19 +180,6 @@ fn material_at(
         if planes[axis] <= 0.01 {
             continue;
         }
-        // Which face's image: 0 the sides, 1 the top, 2 the bottom.
-        var face = 0;
-        if axis == 1 {
-            face = select(2, 1, up >= 0.0);
-        }
-        let found = layers[face];
-        if found < 0.0 {
-            color += planes[axis] * own;
-            rough += planes[axis] * surface.x;
-            continue;
-        }
-        let layer = i32(found);
-        let span = tiles[face];
         let at = at_studs[axis] / span;
         let dx = dx_studs[axis] / span;
         let dy = dy_studs[axis] / span;
@@ -189,9 +198,9 @@ fn material_at(
 
         // Roughness changes little across a pixel: read plainly, at the copy whose
         // pixels are as large as the pixel's longer side.
-        if mapped.w >= 0.0 && detail > 0.0 {
+        if roughness >= 0.0 && detail > 0.0 {
             let level = log2(max(max(length(dx), length(dy)) * 256.0, 1.0));
-            let read = textureSampleLevel(maps, images_sampler, at, i32(mapped.w), level).r;
+            let read = textureSampleLevel(maps, images_sampler, at, i32(roughness), level).r;
             rough += planes[axis] * mix(surface.x, read, detail);
         } else {
             rough += planes[axis] * surface.x;
@@ -200,14 +209,14 @@ fn material_at(
         // The relief, from the normal map: none where there is none, as with a variant
         // with no normal map.
         var g = vec2<f32>(0.0);
-        if mapped[face] >= 0.0 && detail > 0.0 {
+        if relief >= 0.0 && detail > 0.0 {
             // The lean along the image's width and up its height, read plainly, without
             // the costly filtering across a slant, at the copy whose pixels are as large
             // as the pixel's longer side: at a slant, where that blurs it, the relief
             // shows little anyway. Smaller copies lean less, as their pixels' leans even
             // out, so the relief fades with distance as it should.
             let level = log2(max(max(length(dx), length(dy)) * 256.0, 1.0));
-            let n = textureSampleLevel(maps, images_sampler, at, i32(mapped[face]), level).rg * 2.0 - 1.0;
+            let n = textureSampleLevel(maps, images_sampler, at, i32(relief), level).rg * 2.0 - 1.0;
             let out = sqrt(max(1.0 - dot(n, n), 0.09));
             // Rows run down the image, up its height.
             g = vec2<f32>(-n.x, n.y) / out;
@@ -224,28 +233,22 @@ fn material_at(
         slope += planes[axis] * along;
     }
     // The widest patches, seen from above, against the image's mean, the smallest copy,
-    // so the image's own colour stays as it is on the whole: from the top's or the
-    // bottom's image as the ground faces, else the sides'.
-    var patches = 1.0;
-    var face = select(2, 1, up >= 0.0);
-    if layers[face] < 0.0 {
-        face = 0;
+    // so the image's own colour stays as it is on the whole. Less the steeper the ground,
+    // where seen from above they would draw out into streaks down it.
+    if planes.y <= 0.01 {
+        return Sampled(color, slope, rough);
     }
-    if layers[face] >= 0.0 {
-        let layer = i32(layers[face]);
-        let span = tiles[face];
-        let big = textureSampleGrad(
-            images,
-            images_sampler,
-            at_studs[1] / span * MACRO_SCALE + vec2<f32>(0.37, 0.71),
-            layer,
-            dx_studs[1] / span * MACRO_SCALE,
-            dy_studs[1] / span * MACRO_SCALE,
-        ).rgb;
-        let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), layer, 12.0).rgb;
-        patches = clamp(dot(big, LUMA) / max(dot(mean, LUMA), 0.001), 0.6, 1.4);
-    }
-    return Sampled(color * mix(1.0, patches, MACRO_SHARE * surface.y), slope, rough);
+    let big = textureSampleGrad(
+        images,
+        images_sampler,
+        at_studs[1] / span * MACRO_SCALE + vec2<f32>(0.37, 0.71),
+        layer,
+        dx_studs[1] / span * MACRO_SCALE,
+        dy_studs[1] / span * MACRO_SCALE,
+    ).rgb;
+    let mean = textureSampleLevel(images, images_sampler, vec2<f32>(0.5), layer, 12.0).rgb;
+    let patches = clamp(dot(big, LUMA) / max(dot(mean, LUMA), 0.001), 0.6, 1.4);
+    return Sampled(color * mix(1.0, patches, MACRO_SHARE * surface.y * planes.y), slope, rough);
 }
 
 // A number from 0 to 1 for each whole point of space, the same each time.
@@ -309,24 +312,27 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     // Each material's share: how near the pixel is to the corners that have it, raised
     // by how far it reaches, put out of line by a little noise and then sharpened, so
     // where two materials meet is a narrow, ragged edge, not a fade over the whole
-    // triangle.
-    let m = in.materials;
+    // triangle. Two images of one material meet as two materials do.
+    let shown = in.materials;
+    let m = shown & vec3<u32>(63u);
     var near = in.near;
-    if m.y == m.x {
+    let xy = shown.y == shown.x;
+    let xz = shown.z == shown.x;
+    if xy {
         near.x += near.y;
         near.y = 0.0;
     }
-    if m.z == m.x {
+    if xz {
         near.x += near.z;
         near.z = 0.0;
-    } else if m.z == m.y {
+    } else if shown.z == shown.y {
         near.y += near.z;
         near.z = 0.0;
     }
     let present = step(vec3<f32>(0.0001), near);
     // A triangle of one material has nothing to put out of line, and most are.
     var ragged = vec3<f32>(0.0);
-    if m.x != m.y || m.x != m.z {
+    if !xy || !xz {
         ragged = vec3<f32>(
             noise(in.world * 0.6),
             noise(in.world * 0.6 + vec3<f32>(31.0, 17.0, 5.0)),
@@ -365,7 +371,7 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     var glow = 0.0;
     for (var k = 0; k < 3; k++) {
         if near[k] > 0.004 {
-            let sampled = material_at(m[k], planes, normal.y, uv, dx, dy, far, detail);
+            let sampled = material_at(m[k], shown[k] >> 6u, planes, uv, dx, dy, far, detail);
             albedo += near[k] * sampled.color;
             slope += near[k] * sampled.slope;
             rough += near[k] * sampled.rough;
@@ -373,9 +379,10 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
         }
     }
     slope *= detail;
-    // Grass ground is in the shade of its blades, and a little darker past them.
+    // Grass ground is in the shade of its blades, which stand on slopes up to 45 degrees,
+    // and a little darker past them.
     if terrain.grass.w > 0.0 {
-        let grassed = dot(near, vec3<f32>(m == vec3<u32>(0u))) * smoothstep(0.4, 0.6, normal.y);
+        let grassed = dot(near, vec3<f32>(m == vec3<u32>(0u))) * smoothstep(0.66, 0.76, normal.y);
         let blades_to = globals.detail_more.y;
         var shade = GRASS_SHADE_FAR;
         if distance < blades_to {

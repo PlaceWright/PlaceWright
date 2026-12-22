@@ -59,8 +59,25 @@ fn the_terrain_is_meshed_into_ground_and_water() {
     assert!(used[0]);
     assert_eq!(used.iter().filter(|used| **used).count(), 1);
     assert_eq!(terrain.materials.len(), 62);
-    assert_eq!(side(&terrain, 0), "placewright://terrain/grass");
-    assert_eq!(side(&terrain, 20), "placewright://terrain/pavement");
+    let faces = |i: usize| {
+        terrain.materials[i]
+            .faces()
+            .map(|image| image.unwrap().name.to_string())
+    };
+    // Soil shows on grass's steep faces and under it, and moss on pavement's sides
+    // alone; mud is the same all round.
+    let id = |name: &str| format!("placewright://terrain/{name}");
+    assert_eq!(faces(0), ["grass-side", "grass", "grass-side"].map(id));
+    assert_eq!(
+        faces(17),
+        ["grass-side", "leafygrass", "grass-side"].map(id)
+    );
+    assert_eq!(faces(20), ["pavement-side", "pavement", "pavement"].map(id));
+    assert_eq!(faces(10), ["mud"; 3].map(id));
+    let soil = terrain.materials[0].side.as_ref().unwrap();
+    let map = |map: &Option<Rc<str>>| map.as_deref().unwrap().to_owned();
+    assert_eq!(map(&soil.normal), id("grass-side-normal"));
+    assert_eq!(map(&soil.roughness), id("grass-side-roughness"));
     // The slots a place sets itself are unset: purple, with no image.
     assert!(terrain.materials[21].side.is_none());
     // Unset, the water is as the class has it.
@@ -195,10 +212,7 @@ fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
         .filter(|&i| used[i])
         .map(|i| side(&terrain, i))
         .collect();
-    assert_eq!(
-        names,
-        [image_id("Grass"), image_id("Brick"), image_id("Ice")]
-    );
+    assert_eq!(names, ["grass-side", "Brick", "ice-side"].map(image_id));
     let (ground, water) = terrain.mesh.triangles();
     assert!(ground > 100_000 && water > 0, "{ground} {water}");
     // The place keeps the default colours and a water of its own.
@@ -538,8 +552,9 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
     assert_eq!(moss.top.as_ref().unwrap().name.as_ref(), "rbxassetid://2");
     assert_eq!(moss.top.as_ref().unwrap().studs, 10.0);
     assert!(moss.bottom.is_none());
-    // Grass, overridden.
+    // Grass, overridden: on every face, its own soil gone.
     assert_eq!(side(&terrain, 0), "rbxassetid://3");
+    assert!(terrain.materials[0].top.is_none() && terrain.materials[0].bottom.is_none());
     // Rock, not overridden: its own name names no variant.
     assert_eq!(side(&terrain, 6), image_id("Rock"));
 }

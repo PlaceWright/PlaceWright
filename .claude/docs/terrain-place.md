@@ -30,6 +30,17 @@ Found by ray casting in Studio; [the mesh](design/terrain.md#the-mesh) is built 
 - Full water stops at its voxel's faces.
 - Terrain written by a script collides a moment later, not at once.
 
+## The steep faces
+
+Measured in a playtest on ramps of every degree from 50 to 72 and from 114 to 130, facing along an axis and between two, on a cylinder of each material, and on the same ramps dry and standing in water.
+
+- Grass, leafy grass, sand, glacier, sandstone, asphalt, ice and pavement show another image on steep faces: brown soil on grass and leafy grass alike, level ripples with dark hollows on sand, blue ice on glacier, cracks on sandstone, brown earth with pale flakes on asphalt, cyan ice with white frost on ice, and moss over the pavers on pavement. Limestone's and slate's differ from their tops by a shade. The other eleven are the same all round.
+- Each corner of the mesh shows one image whole, as it shows one material: the top's where the upward part of its smooth normal is above about 0.4, a slope of 66 degrees, and the sides' below. So near that slope a ramp is banded, whole rows of corners changing, and a rough material such as ice is dappled. With our mesh's normals that bound parts 299 of 313 corners as Studio's do.
+- Facing down, grass, leafy grass and glacier keep the side image; the others show the top's again where the normal's upward part is below about -0.6, 53 degrees from straight down: 331 of 344 corners.
+- Two images meet across one triangle, 4 studs at most, as two materials do: ragged by the images' own relief at the higher quality levels, an even fade at the lower.
+- Only the slope counts. The ramps in water are banded exactly as those out of it, and a gentle grass shore stays grass down to the bed. A pond's edge shows soil because its banks are steep.
+- Grass blades stand on slopes up to 45 degrees: full on a ramp of 44, none on one of 46. Between that and 66 degrees the grass image is bare.
+
 ## The water
 
 Measured in a playtest from recordings of the pond, and of water against a white wall and in a white pool, at Studio's higher quality levels unless said. The Edit view differs.

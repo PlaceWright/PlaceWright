@@ -68,7 +68,7 @@ pub const REPLACEMENTS: [(&str, &str); 7] = [
 /// The images of a terrain material, as `assets/terrain` holds them: its colour, a tile
 /// 512 pixels square, and its normal map and roughness map, 256 pixels square.
 pub struct TerrainImages {
-    /// The material's `Enum.Material` name.
+    /// The material's `Enum.Material` name, or one of [`terrain::side_names`].
     pub name: &'static str,
     pub colour: &'static [u8],
     pub normal: &'static [u8],
@@ -117,6 +117,38 @@ pub const TERRAIN_IMAGES: [TerrainImages; 21] = {
     ]
 };
 
+/// The images some terrain materials show on their steep faces, as `assets/terrain/sides`
+/// holds them, each under its name in [`terrain::side_names`].
+pub const TERRAIN_SIDES: [TerrainImages; 7] = {
+    macro_rules! image {
+        ($name:literal, $file:literal) => {
+            TerrainImages {
+                name: $name,
+                colour: include_bytes!(concat!("../../../assets/terrain/sides/", $file, ".png")),
+                normal: include_bytes!(concat!(
+                    "../../../assets/terrain/sides/",
+                    $file,
+                    "-normal.png"
+                )),
+                roughness: include_bytes!(concat!(
+                    "../../../assets/terrain/sides/",
+                    $file,
+                    "-roughness.png"
+                )),
+            }
+        };
+    }
+    [
+        image!("grass-side", "grass"),
+        image!("sand-side", "sand"),
+        image!("glacier-side", "glacier"),
+        image!("sandstone-side", "sandstone"),
+        image!("asphalt-side", "asphalt"),
+        image!("ice-side", "ice"),
+        image!("pavement-side", "pavement"),
+    ]
+};
+
 /// Our own image for one of [`REPLACEMENTS`], drawn.
 fn draw(id: &str) -> Image {
     match id {
@@ -149,7 +181,7 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     for (id, image) in avatar::all() {
         pack.add(id, Kind::Image, png(&image)?);
     }
-    for images in &TERRAIN_IMAGES {
+    for images in TERRAIN_IMAGES.iter().chain(&TERRAIN_SIDES) {
         let name = images.name;
         pack.add(
             &terrain::image_id(name),
@@ -233,7 +265,9 @@ mod tests {
         let names: Vec<_> = TERRAIN_IMAGES.iter().map(|images| images.name).collect();
         let wanted: Vec<_> = terrain::material_names().collect();
         assert_eq!(names, wanted);
-        for images in &TERRAIN_IMAGES {
+        let sides: Vec<_> = TERRAIN_SIDES.iter().map(|images| images.name).collect();
+        assert_eq!(sides, terrain::side_names().collect::<Vec<_>>());
+        for images in TERRAIN_IMAGES.iter().chain(&TERRAIN_SIDES) {
             let name = images.name;
             for (bytes, side) in [
                 (images.colour, 512),
