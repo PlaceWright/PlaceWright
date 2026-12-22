@@ -3688,6 +3688,10 @@ name = "placewright-core"
 version = "0.0.0"
 
 [[package]]
+name = "placewright-dev"
+version = "0.0.0"
+
+[[package]]
 name = "placewright-http"
 version = "0.0.0"
 dependencies = [

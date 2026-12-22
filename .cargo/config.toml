@@ -1,0 +1,3 @@
+[alias]
+# cargo web <place>: play a place in the browser. See scripts/play-web.sh.
+web = "run -q -p placewright-dev -- web"
