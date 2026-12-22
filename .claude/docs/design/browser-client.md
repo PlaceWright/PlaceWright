@@ -79,7 +79,7 @@ The pointer is held as in the native player: while `MouseBehavior` is not `Defau
 
 **Proposed:** the same key table for page and window by `code` name, the wheel's 100 pixels and 3 lines to a notch, and the browser shortcuts left to the browser.
 
-**Playing a place.** `bash scripts/play-web.sh <place>` builds the client and a client pack of the engine's assets, starts a server for the place on this machine with `run --plain-http --web-root`, and opens `http://localhost:8080/?join` in the default browser once the server answers. `--dev` builds the debug client, `--port N` names another port and `--no-open` leaves the browser alone. The server runs until it is stopped.
+**Playing a place.** `cargo web <place>`, from any shell, runs `scripts/play-web.sh` through `placewright-dev`, which on Windows finds Git's bash. The script builds the client and a client pack of the engine's assets, starts a server for the place on this machine with `run --plain-http --web-root`, and opens `http://localhost:8080/?join` in the default browser once the server answers. `--dev` builds the debug client, `--port N` names another port and `--no-open` leaves the browser alone. The server runs until it is stopped.
 
 **Building.** `bash scripts/build-web.sh` builds the module with the `web` profile, which is release with `opt-level = "s"`, link-time optimisation, one code unit and symbols stripped; `--dev` builds the debug one. The `wasm-bindgen` tool, at the version `Cargo.lock` holds, makes the module's JavaScript; the script finds one or installs it into `<target>/tools`. There is no `wasm-opt` pass. The page, the shim and the module go to `<target>/web`, to be served over HTTP from a secure origin, which `localhost` and `127.0.0.1` are.
 
