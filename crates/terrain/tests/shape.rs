@@ -492,6 +492,7 @@ fn rough_corners_move_within_their_cells() {
     let tops = corners(&rock);
     assert!(!tops.is_empty());
     let (mut above, mut below) = (0, 0);
+    let (mut spread, mut moves) = (0.0f32, 0);
     for p in &tops {
         // Each corner is the smooth one, half way up the slab at a voxel corner, moved.
         let near = p.map(|v| (v / 4.0).round() * 4.0);
@@ -501,14 +502,37 @@ fn rough_corners_move_within_their_cells() {
         }
         let moved = [p[0] - near[0], p[1] - 1004.0, p[2] - near[2]];
         assert!(moved.iter().all(|m| m.abs() <= 1.2 + 1e-4), "{p:?}");
+        // Studio's moves are a byte each, (2b - 255) / 255 of the amount.
+        for m in moved {
+            let b = (m / 1.2 * 255.0 + 255.0) / 2.0;
+            assert!((b - b.round()).abs() < 0.02, "{p:?}");
+            spread += m.abs() / 1.2;
+            moves += 1;
+        }
         above += usize::from(moved[1] > 0.1);
         below += usize::from(moved[1] < -0.1);
     }
     assert!(above > 0 && below > 0);
-    // A full slab's top stays within its cells: never above 1006.
+    // Spread evenly, as Studio's are: 1416 corners of a half full slab of rock moved
+    // 0.65, 0.64 and 0.69 studs along X, Y and Z, root mean square, with no likeness
+    // between neighbours.
+    let spread = spread / moves as f32;
+    assert!((0.4..0.6).contains(&spread), "{spread}");
+    // A full slab's top stays within its cells: never above 1006, and those that
+    // would go higher stop there, about half of them.
     let full = corners(&slab("Rock", 255));
     assert!(full.iter().all(|p| p[1] <= 1006.0 + 1e-4));
     assert!(full.iter().any(|p| p[1] < 1005.0));
+    let inside: Vec<_> = full
+        .iter()
+        .filter(|p| p[0] > 1002.0 && p[0] < 1038.0 && p[2] > 1002.0 && p[2] < 1038.0)
+        .collect();
+    let at_top = inside.iter().filter(|p| p[1] > 1006.0 - 1e-4).count();
+    assert!(
+        at_top * 100 > inside.len() * 35 && at_top * 100 < inside.len() * 65,
+        "{at_top} of {}",
+        inside.len()
+    );
     // Slate moves a third as far as rock, at the same places.
     let inner = |points: Vec<[f32; 3]>| {
         points
@@ -542,11 +566,12 @@ fn rough_corners_move_within_their_cells() {
         .all(|(at, p)| *p == [at.0 as f32 * 4.0, 1004.0, at.1 as f32 * 4.0]));
 }
 
-/// A rough material's faces and a cube's are lit flat: each triangle's corners have
-/// its own normal.
+/// Rock, basalt, slate and cracked lava are lit flat, as is a cube: each triangle's
+/// corners have its own normal. Ice, though rough, is lit smoothly, as Studio lights
+/// it.
 #[test]
-fn rough_and_cubic_faces_are_lit_flat() {
-    for kind in ["Rock", "Brick"] {
+fn rough_and_cubic_faces_are_lit_flat_but_ice() {
+    for kind in ["Rock", "Basalt", "Slate", "CrackedLava", "Brick"] {
         let mesh = mesh_chunk(&slab(kind, 128), [7, 7, 7]).solid;
         assert!(!mesh.is_empty());
         for t in mesh.indices.chunks(3) {
@@ -554,6 +579,16 @@ fn rough_and_cubic_faces_are_lit_flat() {
             assert!(a == b && b == c, "{kind}");
         }
     }
+    let mesh = mesh_chunk(&slab("Ice", 128), [7, 7, 7]).solid;
+    let shared = mesh
+        .indices
+        .chunks(3)
+        .filter(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.normals[i as usize]);
+            a != b || b != c
+        })
+        .count();
+    assert!(shared * 2 > mesh.indices.len() / 3, "{shared}");
 }
 
 /// Brick in the air is a box: its faces at its voxels' faces with square corners,
