@@ -25,7 +25,8 @@ Part of the [headless core design](../core-design.md): the value type every prop
 | `Content` | A URI string, or none |
 | `Font` | Family, weight, style |
 | `PhysicalProperties` | Default, or the custom numbers |
-| `Other` | A type name and an opaque payload, for any type not listed. It loads and round-trips but scripts cannot use it |
+| `NumberSequenceKeypoint`, `ColorSequenceKeypoint`, `TweenInfo` | What scripts make sequences and [tweens](tweens.md) from. Only a `Tween` holds one, and none crosses the wire |
+| `Other` | A type name and an opaque payload, for any type not listed. It loads and round-trips. Scripts can use a `BrickColor`, `Region3`, `Region3int16` and `Vector3int16`, and no other |
 
 `Value::type_name()` gives the script-facing type name (`"number"`, `"Vector3"`, `"Instance"`). Values compare with `==`; a property set to an equal value changes nothing and fires nothing.
 
@@ -49,19 +50,28 @@ The core only runs links; it names no class. The classdata crate registers them:
 | `BasePart` | `AssemblyLinearVelocity` | `Velocity`, the name files store | `AssemblyLinearVelocity`, `Velocity` |
 | `BasePart` | `AssemblyAngularVelocity` | `RotVelocity`, the name files store | `AssemblyAngularVelocity`, `RotVelocity` |
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |
+| `BasePart` | `Color` | `BrickColor`, the palette colour nearest it | `Color`, `BrickColor` |
+| `TextLabel`, `TextButton`, `TextBox` | `FontFace` | `Font`, the item with that face, or `Unknown` | `FontFace`, `Font` |
+| `ScreenGui` | `ScreenInsets` | `IgnoreGuiInset` | `ScreenInsets`, `IgnoreGuiInset` |
 | Any class with a content-id property that files store as a `Content` | The `Content` property (`TextureContent`, `SkyboxBackContent`) | The content id, as a string (`Texture`, `SkyboxBk`) | The `Content` property, then the content id |
 
 The content pairs come from the migrations in the reflection database, which is every pair it describes; the other links and every firing order are listed by hand from observed behaviour, because the database does not describe them.
 
 - `Orientation` is the rotation's angles in degrees applied Z, then X, then Y; `Rotation` is its angles applied Z, then Y, then X. Setting either keeps the position; setting `Position` keeps the rotation. The maths is on the core's `CFrame`.
 - `ClockTime` is the hours after midnight as a 32-bit float; `TimeOfDay` is `HH:MM:SS`. A time is kept to the whole second. A `ClockTime` outside the day is midnight: 25.5, 24 and -1 read back as 0. A `TimeOfDay` past the day wraps round: `30:00:00` reads back as `06:00:00`. Text that is not a time changes nothing; Studio raises `bad lexical cast: source type value could not be interpreted as target`.
+- `Font` sets the family, weight and style [`Font.fromEnum`](https://create.roblox.com/docs/reference/engine/datatypes/Font#fromEnum) documents; `Unknown` changes nothing. `IgnoreGuiInset` true makes `CoreUISafeInsets` into `DeviceSafeInsets` and leaves the other two alone; false sets `CoreUISafeInsets`. It reads true for `DeviceSafeInsets` only. The firing orders of these three and of `BrickColor` are **Proposed**.
 - A view has no default; it reads the stored property's default.
+
+A **spread** is a property that stands for several stored ones: setting it sets each, reading it reads the first, and it changes when the first does. `UICorner.CornerRadius` is one, over `TopLeftRadius`, `TopRightRadius`, `BottomRightRadius` and `BottomLeftRadius`.
+
+A place file that stores an older name (`Font`, `IgnoreGuiInset`, `CornerRadius`) loads to the newer one: the file readers migrate some, and the links take the rest.
 
 The database has no methods or events. Those are listed by hand in the script crate for now and will come from the public API dump when the script API widens.
 
 ### What the database leaves out
 
-Two more things are listed by hand in the classdata crate, from observed behaviour:
+Three more things are listed by hand in the classdata crate, from observed behaviour:
 
 - **Defaults of properties files do not store.** The database learns defaults from saved files, so it has none for `UserInputService.MouseBehavior` (Default), `MouseIconEnabled`, `MouseEnabled` and `KeyboardEnabled` (true), `MouseIcon` (empty), `MouseDeltaSensitivity` (1) and `Camera.ViewportSize` (1, 1), nor for `Humanoid.Health` (100), `Jump`, `Sit` and `PlatformStand` (false), `MoveDirection` and `WalkToPoint` (zero) and `FloorMaterial` (Air), nor for a part's `AssemblyLinearVelocity` and `AssemblyAngularVelocity` (zero), nor for `Motor6D.Transform` (no turn and no move) and `Animation.AnimationId` (empty).
+- **The parts of a `Tween`.** `Tween.TweenInfo`, that a `Tween` is not creatable, and `PlaybackState`'s default, `Begin`.
 - **Older names of enum items.** The database lists an item under its current name only. `Enum.KeyCode.Unknown` finds the item numbered 0, which reads back as `Enum.KeyCode.None`, as in Studio.

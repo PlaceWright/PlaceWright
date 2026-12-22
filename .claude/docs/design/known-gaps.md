@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): what is not built yet, ac
 
 These are not built. Each is needed by the milestone named.
 
-1. **No `BrickColor` value.** `SpawnLocation.TeamColor` loads as an opaque value.
+1. **`BrickColor.palette` and `BrickColor.random`** are missing.
 2. **Hostile place files.** `rbx-dom`'s binary reader panics on some malformed input and sizes allocations from the file's own counts. The loader checks the framing first and catches panics, so truncated and corrupted copies of the Baseplate return errors, but a crafted file can still abort the process. Acceptable while the packager reads only the developer's own files.
 3. **`WaitForChild` in immediate mode** misses a child that is renamed to the awaited name after it was parented.
 4. **The script API's methods and events are listed by hand.** They move to the public API dump when the script API widens (rung 2).
@@ -22,7 +22,7 @@ These are not built. Each is needed by the milestone named.
 15. **The camera is only its properties.** No `ScreenPointToRay`, `ViewportPointToRay` or `WorldToScreenPoint`, no `Workspace.CurrentCamera` that replaces itself when destroyed, and `CameraType` and `CameraSubject` do nothing by themselves: the camera script reads them.
 16. **A client script starts once and is never stopped:** not when it is destroyed, disabled or moved out of its container, and enabling a disabled one does not start it. The headless command runs none. `RenderStepped` can be connected from any script. A server `Script` that arrives in `Workspace` after the place has started does not start either.
 17. **The default controls are the keyboard only.** `DevComputerMovementMode` is read only for `Scriptable`: there is no click to move, no touch and no gamepad, and no module for a place's scripts to ask for the controls or the camera.
-18. **Value arithmetic is partial.** `CFrame:ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `fromRotationBetweenVectors`, `fromEulerAngles` and `ToEulerAngles` with a rotation order, the lower-case older names, `Vector3:Abs`, `Ceil`, `Floor` and `Sign`, and most of `Vector2`'s methods are missing. Trigonometry is 64-bit where Studio's is 32-bit, so a result can differ in its last digits.
+18. **Value arithmetic is partial.** `CFrame:ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `fromRotationBetweenVectors`, `fromEulerAngles` and `ToEulerAngles` with a rotation order, and `Color3`'s `GetLuminance`, `GetContrastRatio` and `GetContrastingColor` are missing. Trigonometry is 64-bit where Studio's is 32-bit, so a result can differ in its last digits.
 19. **A `Humanoid` only walks, jumps, falls and swims.** `MoveTo`, `WalkToPoint` and `WalkToPart`, sitting, platform standing and climbing are not built, `SetStateEnabled` is heeded for `Swimming` alone, a swimmer's capsule stays upright while its body lies flat, and `Humanoid.RootPart` reads nil.
 20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity can be read, as the root part's `AssemblyLinearVelocity`, but not set by a script.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
@@ -39,7 +39,7 @@ These are not built. Each is needed by the milestone named.
 33. **Shadows are simple.** See-through blocks cast none, nothing past 520 studs is shadowed, and there is no darkening in corners. One light only: no `PointLight`, `SpotLight` or `SurfaceLight`.
 34. **Reflections are only the sky's six colours.** Nothing mirrors the scene or the sky images themselves.
 35. **Two surfaces on one face of a solid block** do not blend with each other: the later one is mixed with the block's colour alone.
-36. **Only scripts are copied to a player.** `StarterGui`, `StarterPack` and `StarterGear` are not copied; the places for it are `fill_player` and `fill_character` in the players crate. `Instance:Clone` is missing.
+36. **Only scripts are copied to a player.** `StarterGui`, `StarterPack` and `StarterGear` are not copied; the places for it are `fill_player` and `fill_character` in the players crate.
 37. **Health is only held and ended.** Nothing regenerates it, `Humanoid.RequiresNeck` is not read, `Model:BreakJoints` is missing, and a dead character whose joints are kept (`BreakJointsOnDeath` false) hangs where it died, in the air too.
 38. **`LoadCharacter` does not yield** and loads no appearance: no `HumanoidDescription`, no `CharacterAppearanceId`, no avatar from an account. `Player.Team`, `Teams`, `AllowTeamChangeOnTouch`, `Player:Kick`, `Players.MaxPlayers` and `Player.Presence` do nothing.
 39. **A `StarterCharacter` is only copied and stood up.** Its parts follow the root only through `Motor6D` joints, and for an R6 one the height of its legs is not added when it is placed.
