@@ -152,12 +152,6 @@ fn jitter(at: [i32; 3]) -> [f32; 3] {
     [h & 255, (h >> 8) & 255, (h >> 16) & 255].map(|b| (2 * b) as f32 / 255.0 - 1.0)
 }
 
-/// An occupancy rounded to the steps of a stepped material, which lie either side of
-/// a half full voxel; half way between two, away from the half.
-fn stepped(amount: f32, first: f32, step: f32) -> f32 {
-    (0.5 + ((amount - 0.5) / step).round() * step).clamp(first, 1.0 - first)
-}
-
 /// Meshes one chunk of a grid. `chunk` is its place among chunks. To mesh many, keep
 /// a [`Mesher`], which does not ask for memory each time.
 pub fn mesh_chunk(grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
@@ -165,8 +159,8 @@ pub fn mesh_chunk(grid: &Grid, chunk: [i32; 3]) -> ChunkMesh {
 }
 
 /// A cell's corner of the net: where it is, the material it shows, whether the faces
-/// that meet at it are lit flat, each by itself, as at a cube's or a rough material's
-/// corner, and whether it is a cube's.
+/// that meet at it are lit flat, each by itself, as at a cube's or a stepped
+/// material's corner or that of a rough one lit so, and whether it is a cube's.
 #[derive(Clone, Copy, Debug)]
 struct Corner {
     place: [f32; 3],
@@ -505,11 +499,7 @@ impl Mesher {
         }
         let reach: [f32; 8] = std::array::from_fn(|i| {
             if inside[i] {
-                let reach = (field.reach)(voxels[i]);
-                match shape {
-                    Shape::Stepped { first, step } => stepped(reach, first, step),
-                    _ => reach,
-                }
+                (field.reach)(voxels[i])
             } else if field.spills {
                 f32::from(self.spill[at(self.side, place(i))]) / 255.0
             } else {
@@ -559,6 +549,15 @@ impl Mesher {
                 cubic: false,
             }
         };
+        // A stepped material's corner moves to the nearest step either side of the
+        // cell's middle along each axis; half way between two, away from the middle.
+        if let Shape::Stepped { step } = shape {
+            let step = step * origin.size / VOXEL_STUDS;
+            for (place, middle) in corner.place.iter_mut().zip(middle) {
+                *place = middle + ((*place - middle) / step).round() * step;
+            }
+            corner.flat = true;
+        }
         // A rough material's corner moves by a fixed amount for its place, the same at
         // every level of detail, and stays within its cell.
         if let Shape::Rough { reach, flat } = shape {
@@ -716,8 +715,8 @@ impl Mesher {
             } else {
                 [[0, 1, 2], [0, 2, 3]]
             };
-            // A face at a cube's or a rough material's corner is lit flat: its
-            // triangles have corners of their own, with the triangle's normal.
+            // A face at a corner lit flat has triangles with corners of their own,
+            // with the triangle's normal.
             if corners.iter().any(|c| self.corners[*c as usize].flat) {
                 for triangle in triangles {
                     let [a, b, c] = triangle.map(|i| places[i]);

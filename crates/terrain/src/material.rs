@@ -20,10 +20,10 @@ pub enum Shape {
     /// fixed for each place, and kept within the cell. Where `flat`, each face is lit
     /// by its own normal rather than smoothly.
     Rough { reach: f32, flat: bool },
-    /// As smooth, with each voxel's occupancy rounded to the nearest of the steps
-    /// `step` apart either side of half full, from `first` to `1 - first`; half way
-    /// between two, to the one further from half full.
-    Stepped { first: f32, step: f32 },
+    /// As smooth, then moved along each axis to the nearest of the places `step` studs
+    /// apart either side of the corner the cell's voxels share; half way between two,
+    /// to the one further from it. Each face is lit by its own normal.
+    Stepped { step: f32 },
 }
 
 /// File number, name in `Enum.Material`, and that item's number.
@@ -129,20 +129,11 @@ impl Material {
             },
             "Slate" | "CrackedLava" => Shape::Rough {
                 reach: 0.4,
-                flat: true,
+                flat: false,
             },
-            "Concrete" => Shape::Stepped {
-                first: 0.0,
-                step: 0.5,
-            },
-            "Pavement" => Shape::Stepped {
-                first: 0.0,
-                step: 0.25,
-            },
-            "Cobblestone" => Shape::Stepped {
-                first: 0.05,
-                step: 0.15,
-            },
+            "Concrete" => Shape::Stepped { step: 2.0 },
+            "Pavement" => Shape::Stepped { step: 1.0 },
+            "Cobblestone" => Shape::Stepped { step: 0.6 },
             _ => Shape::Smooth,
         }
     }

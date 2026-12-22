@@ -22,14 +22,14 @@ For each material:
    tile does not show as one blotch repeating; its colour about its brightness is scaled by
    `saturation`; and the whole is scaled so the brightness of the result has the standard
    deviation `contrast`, in sRGB levels of 255, or by `gain` where `contrast` is None. The
-   result is the material's target colour times those ratios: the default of
-   `Terrain.MaterialColors` with its colour about its brightness scaled by `tone`, times
-   `bright`, or where `bright` is None the image's own mean, or `mean`, an sRGB colour, where
-   it is given. `bright`, `tone` and `mean` were set by eye against Studio's swatches and
-   fields seen from the same camera; the renderer tints an image by a
-   place's colour over the default, so a place's colour still carries. Light ends are rolled
-   off softly, not clipped. With `glow`, what is redder and bluer than green, the cracked
-   lava's cracks, is spread a few pixels and added back in its own colour, so they glow wide.
+   result is the material's target colour times those ratios: `mean`, an sRGB colour, or
+   where it is not given the default of `Terrain.MaterialColors` with its colour about its
+   brightness scaled by `tone`, times `bright`. Each `mean` is one number set until our
+   swatch, drawn from the camera Studio's was seen from in a playtest, came out as bright and
+   as warm as Studio's; the renderer tints an image by a place's colour over the default, so
+   a place's colour still carries. Light ends are rolled off softly, not clipped. With
+   `glow`, what is redder than green, the cracked lava's cracks, is spread by `glow_size`
+   studs and laid over in the material's default colour.
    The image is saved at 512 pixels; one over LIMIT bytes has its finest speckle softened
    only as far as it takes to fit.
 3. **Height.** The brightness of the colour image, or for a pattern its own height (joints
@@ -67,45 +67,59 @@ COLOURS = {
 # `pattern` one drawn here; `crop` the share of the generated image kept; the rest as in the
 # notes above. Contrast is in sRGB levels of 255; relief in studs; sizes in studs.
 BASE = dict(crop=1.0, repeat=1, flatten=0.6, flatten_size=4.0, saturation=0.8, contrast=22.0,
-            gain=1.0, glow=0.0, bright=0.92, tone=0.9, relief=0.15, rough=0.85, rough_by=0.2)
+            gain=1.0, glow=0.0, glow_size=0.03, bright=0.92, tone=0.9, relief=0.15, rough=0.85,
+            rough_by=0.2)
 MATERIALS = {
-    "grass": dict(source="grass-21", flatten=0.3, saturation=0.6, contrast=20.0, mean=0x666542,
+    "grass": dict(source="grass-21", flatten=0.3, saturation=0.6, contrast=20.0, mean=0x66724A,
                   relief=0.12, rough=0.9),
-    "sand": dict(source="sand-23", repeat=2, contrast=11.0, bright=0.95, tone=0.8, relief=0.06,
-                 rough=0.9),
-    "rock": dict(source="rock-22", contrast=26.0, relief=0.4, rough=0.8),
-    "ground": dict(source="ground-22", crop=0.5, contrast=28.0, bright=0.75, tone=0.6,
-                   relief=0.15, rough=0.9),
-    "leafygrass": dict(source="leafygrass2-31", saturation=0.6, contrast=22.0, bright=0.6,
-                       tone=0.95, relief=0.12, rough=0.9),
-    "snow": dict(source="snow-22", contrast=7.0, bright=0.9, tone=1.0, relief=0.05, rough=0.75),
-    "mud": dict(source="mud-22", contrast=20.0, bright=1.5, tone=0.2, relief=0.15, rough=0.7,
+    "sand": dict(source="sand-23", repeat=2, contrast=11.0, mean=0xB7B59A, relief=0.06, rough=0.9),
+    "rock": dict(source="rock-22", contrast=26.0, relief=0.4, rough=0.8, mean=0x626466),
+    "ground": dict(source="ground-22", crop=0.5, contrast=18.0, mean=0x6B6756, relief=0.15,
+                   rough=0.9),
+    "leafygrass": dict(source="leafygrass3-42", saturation=0.4, contrast=16.0, mean=0x606E49,
+                       relief=0.12, rough=0.9),
+    "snow": dict(source="snow-22", contrast=7.0, mean=0xD7EAEF, relief=0.05, rough=0.75),
+    "mud": dict(source="mud2-42", contrast=14.0, mean=0x605D57, relief=0.15, rough=0.7,
                 rough_by=0.4),
     "slate": dict(source="slate-23", crop=0.85, flatten=0.8, contrast=10.0, relief=0.25,
-                  rough=0.65),
-    "sandstone": dict(source="sandstone-22", crop=0.6, contrast=20.0, bright=0.85, tone=0.8,
-                      relief=0.2, rough=0.85),
-    "limestone": dict(source="limestone-22", contrast=10.0, bright=0.92, tone=1.15, relief=0.15,
-                      rough=0.8),
-    "basalt": dict(source="basalt-22", contrast=18.0, bright=1.6, tone=0.5, relief=0.3,
-                   rough=0.75),
-    "asphalt": dict(source="asphalt-22", contrast=16.0, bright=1.1, relief=0.06, rough=0.85),
-    "concrete": dict(source="concrete-23", crop=0.85, contrast=10.0, relief=0.06, rough=0.8),
-    "ice": dict(source="ice-23", contrast=9.0, bright=0.9, tone=1.5, relief=0.05, rough=0.15,
+                  rough=0.65, mean=0x5E6062),
+    "sandstone": dict(source="sandstone-22", crop=0.6, contrast=20.0, mean=0x9C8770, relief=0.2,
+                      rough=0.85),
+    "limestone": dict(source="limestone-22", contrast=10.0, mean=0xF1E7B7, relief=0.15, rough=0.8),
+    "basalt": dict(source="basalt-22", contrast=18.0, mean=0x474A4B, relief=0.3, rough=0.75),
+    "asphalt": dict(source="asphalt-22", contrast=16.0, mean=0x6D7171, relief=0.06, rough=0.85),
+    "concrete": dict(source="concrete-23", crop=0.85, contrast=10.0, bright=0.88, relief=0.06,
+                     rough=0.8),
+    "ice": dict(source="ice-23", contrast=9.0, mean=0xB9C3D5, relief=0.05, rough=0.15,
                 rough_by=0.3),
-    "glacier": dict(source="glacier-23", contrast=11.0, bright=0.92, tone=1.3, relief=0.08,
-                    rough=0.35, rough_by=0.4),
+    "glacier": dict(source="glacier-23", contrast=11.0, mean=0xC2CED4, relief=0.08, rough=0.35,
+                    rough_by=0.4),
     "salt": dict(source="salt-23", contrast=8.0, bright=0.88, relief=0.05, rough=0.6),
-    "crackedlava": dict(source="crackedlava-22", flatten=0.0, saturation=1.0, contrast=None,
-                        glow=2.5, bright=None, relief=0.3, rough=0.7),
-    "cobblestone": dict(source="cobblestone-23", contrast=34.0, bright=0.65, relief=0.3,
+    "crackedlava": dict(source="crackedlava3-52", crop=0.75, saturation=0.1, contrast=None,
+                        glow=3.5, mean=0x434248, relief=0.3, rough=0.7),
+    "cobblestone": dict(source="cobblestone-23", contrast=22.0, mean=0x87887A, relief=0.3,
                         rough=0.75),
-    "brick": dict(pattern="brick", detail="brickface-23", contrast=None, bright=1.0, tone=0.6,
-                  relief=0.2, rough=0.85),
-    "pavement": dict(pattern="pavement", detail="paverface-22", contrast=None, bright=0.6,
-                     tone=2.0, relief=0.12, rough=0.8),
-    "woodplanks": dict(pattern="woodplanks", detail="woodface-22", contrast=None, bright=0.95,
-                       tone=1.1, relief=0.1, rough=0.75),
+    "brick": dict(pattern="brick", detail="brickface-23", contrast=None, mean=0x967464, relief=0.2,
+                  rough=0.85),
+    "pavement": dict(pattern="pavement", detail="paverface-22", contrast=None, mean=0x91928C,
+                     relief=0.12, rough=0.8),
+    "woodplanks": dict(pattern="woodplanks", detail="woodface-22", contrast=None, mean=0x8B7B5F,
+                       relief=0.1, rough=0.75),
+    # Steep faces, not drawn yet: written to `sides/<name>.png` and its maps.
+    "grass-side": dict(source="grass-side2-51", saturation=0.6, contrast=20.0, mean=0x5C5850,
+                       relief=0.3, rough=0.9),
+    "leafygrass-side": dict(source="leafygrass-side2-52", saturation=0.6, contrast=18.0,
+                            mean=0x5C564E, relief=0.3, rough=0.9),
+    "ice-side": dict(source="ice-side2-52", contrast=22.0, mean=0xA0C5D8, relief=0.3, rough=0.3,
+                     rough_by=0.3),
+    "slate-side": dict(source="slate-side-41", contrast=18.0, mean=0x525558, relief=0.35,
+                       rough=0.65),
+    "asphalt-side": dict(source="asphalt-side-42", contrast=20.0, mean=0x5E5850, relief=0.15,
+                         rough=0.9),
+    "pavement-side": dict(source="pavement-side-41", contrast=18.0, mean=0x8A8862, relief=0.15,
+                          rough=0.85),
+    "sandstone-side": dict(source="sandstone-side-42", contrast=20.0, mean=0x94806A, relief=0.35,
+                           rough=0.85),
 }
 
 SIZE = 512
@@ -227,11 +241,11 @@ def brick(detail):
     joint = PX * 0.07
     face = bevel(edge, joint, PX * 0.06)
     grain = surface(detail, ids, lx, ly, 4)
-    tones = element_tones(int(ids.max()) + 1, 5, 0.08, 0.18, [0.72, 0.66, 0.70])
+    tones = element_tones(int(ids.max()) + 1, 5, 0.08, 0.1, [0.82, 0.78, 0.8])
     brick_colour = np.array([0.56, 0.36, 0.27]) * tones[ids]
     brick_colour = brick_colour * (1.0 + 0.10 * grain[..., None])
     brick_colour *= (1.0 + 0.08 * noise(WORK, PX * 0.8, 6))[..., None]
-    mortar = np.array([0.66, 0.62, 0.57]) * (1.0 + 0.06 * noise(WORK, PX * 0.1, 7))[..., None]
+    mortar = np.array([0.57, 0.53, 0.49]) * (1.0 + 0.06 * noise(WORK, PX * 0.1, 7))[..., None]
     colour = mortar + (brick_colour - mortar) * face[..., None]
     height = 0.25 + 0.75 * face + 0.05 * grain * face
     return colour, height
@@ -289,8 +303,9 @@ def pavement(detail):
 
 
 def woodplanks(detail):
-    """Planks running along X, 26 across a tile (about 0.6 studs), 2.5 to 5 studs long."""
-    rows = 26
+    """Planks running along X, 1 stud wide and 8 long, each row starting at a place of its own,
+    with thin pale joints."""
+    rows = 16
     bh = WORK / rows
     rng = np.random.default_rng(21)
     y, x = np.mgrid[0:WORK, 0:WORK].astype(np.float64)
@@ -301,11 +316,8 @@ def woodplanks(detail):
     ends = np.zeros((WORK, WORK))
     count = 0
     for r in range(rows):
-        # Cuts round the row that wrap: lengths from 2.5 to 5 studs, fitted to the tile.
-        lengths = []
-        while sum(lengths) < WORK:
-            lengths.append(rng.uniform(2.5, 5.0) * PX)
-        lengths = np.array(lengths) * WORK / sum(lengths)
+        # Cuts round the row that wrap.
+        lengths = np.full(2, WORK / 2)
         start = rng.uniform(0, WORK)
         cuts = (start + np.concatenate([[0.0], np.cumsum(lengths)[:-1]])) % WORK
         order = np.argsort(cuts)
@@ -321,13 +333,13 @@ def woodplanks(detail):
         ends[row == r] = np.minimum(local, lens[k] - local)
         count += len(cuts)
     edge = np.minimum(np.minimum(ly, bh - ly), ends)
-    joint = PX * 0.06
-    face = bevel(edge, joint, PX * 0.05)
+    joint = PX * 0.03
+    face = bevel(edge, joint, PX * 0.04)
     grain = surface(detail, ids, lx, ly, 22)
-    tones = element_tones(count, 23, 0.05, 0.1, [0.88, 0.86, 0.82])
-    wood = np.array([0.67, 0.58, 0.42]) * tones[ids] * (1.0 + 0.14 * grain[..., None])
-    wood *= (1.0 + 0.03 * noise(WORK, PX * 1.5, 24))[..., None]
-    gap = np.array([0.4, 0.35, 0.27])
+    tones = element_tones(count, 23, 0.04, 0.3, [0.88, 0.88, 0.89])
+    wood = np.array([0.67, 0.58, 0.42]) * tones[ids] * (1.0 + 0.09 * grain[..., None])
+    wood *= (1.0 + 0.04 * noise(WORK, PX * 0.5, 24))[..., None]
+    gap = np.array([0.70, 0.64, 0.54])
     colour = gap + (wood - gap) * face[..., None]
     height = 0.2 + 0.8 * face + 0.05 * grain * face
     return colour, height
@@ -347,8 +359,6 @@ def shape_colour(srgb, name, m):
     logs = bright[..., None] + m["saturation"] * (logs - bright[..., None])
     if m.get("mean") is not None:
         target = to_linear(hexcolour(m["mean"]))
-    elif m["bright"] is None:
-        target = to_linear(srgb).mean(axis=(0, 1))
     else:
         own = to_linear(hexcolour(COLOURS[name]))
         level = own @ LUMA
@@ -366,12 +376,11 @@ def shape_colour(srgb, name, m):
     if m["contrast"] is None:
         out = make(m["gain"])
         if m["glow"] > 0:
-            # Glowing cracks: how much redder and bluer than green a pixel is, spread and
-            # added back in its own colour, so thin cracks glow wider.
-            hot = np.clip((out[..., 0] + out[..., 2]) / 2 - out[..., 1], 0.0, 1.0)
-            halo = blur(hot, 3.0 * px_per_stud / 32.0)
-            colour = out.reshape(-1, 3)[np.argsort(hot.ravel())[-500:]].mean(axis=0)
-            out = np.clip(out + m["glow"] * halo[..., None] * colour, 0.0, 1.0)
+            # Glowing cracks: how much redder than green a pixel of the generated image is,
+            # spread a little and laid over in the material's default colour.
+            hot = np.clip(srgb[..., 0] - srgb[..., 1] - 0.05, 0.0, 1.0)
+            halo = np.clip(m["glow"] * blur(hot, m["glow_size"] * px_per_stud), 0.0, 1.0)
+            out = out + (hexcolour(COLOURS[name]) - out) * halo[..., None]
         return out
     lo, hi = 0.0, 4.0
     for _ in range(30):
@@ -407,7 +416,12 @@ def normal_map(height, relief):
 
 
 def make(name, folder, target):
+    """Makes one material's three images."""
     m = dict(BASE, **MATERIALS[name])
+    if name.endswith("-side"):
+        target = target / "sides"
+        target.mkdir(exist_ok=True)
+        name = name.removesuffix("-side")
     if "pattern" in m:
         detail = tile(load(folder, m["detail"]))
         colour, height = PATTERNS[m["pattern"]](detail)

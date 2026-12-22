@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Dark charcoal-grey lava rock surface, rough and lumpy, a patch about 4 metres across, covered by a fine connected web of thin bright glowing scarlet red cracks like a net, every crack only one or two centimetres wide and glowing along its whole length, the cells between them about 30 centimetres across and closed tight together, small brighter spots where cracks meet. Seamless tileable photographic albedo texture for a realistic game material, seen from directly above, orthographic top-down view. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "crackedlava3",
+	"seed": 52,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}
