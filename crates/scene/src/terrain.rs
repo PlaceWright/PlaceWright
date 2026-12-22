@@ -71,6 +71,18 @@ pub fn image_id(material: &str) -> String {
     format!("placewright://terrain/{}", material.to_ascii_lowercase())
 }
 
+/// The content id of a terrain material's normal map in the engine's pack: its
+/// [`image_id`] and `-normal`.
+pub fn normal_id(material: &str) -> String {
+    format!("{}-normal", image_id(material))
+}
+
+/// The content id of a terrain material's roughness map in the engine's pack: its
+/// [`image_id`] and `-roughness`.
+pub fn roughness_id(material: &str) -> String {
+    format!("{}-roughness", image_id(material))
+}
+
 /// The names of the solid terrain materials, in the order of `Terrain.MaterialColors`.
 pub fn material_names() -> impl Iterator<Item = &'static str> {
     Material::solids().map(Material::name)
@@ -356,12 +368,16 @@ fn materials(model: &DataModel, slots: &Slots) -> Vec<TerrainMaterial> {
                 } else {
                     find_variant(model, number, &look.variant)
                 };
-                let plain = TerrainMaterial::plain(
-                    image_id(look.base.name()),
+                let name = look.base.name();
+                let mut plain = TerrainMaterial::plain(
+                    image_id(name),
                     DEFAULT_TILE_STUDS,
                     color(look.color),
                     base,
                 );
+                plain.side = plain
+                    .side
+                    .map(|image| image.with_maps(normal_id(name), roughness_id(name)));
                 match variant {
                     Some(variant) => from_variant(model, variant, plain),
                     None => plain,

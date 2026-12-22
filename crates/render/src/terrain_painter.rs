@@ -13,7 +13,7 @@ use crate::grass::{
 use crate::math::Mat4;
 use crate::terrain::{
     material_floats, vertices_into, wave_image, Sides, Terrain, TerrainChunk, TerrainMesh,
-    TerrainTriangles, TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES, WAVE_SIDE,
+    TerrainTriangles, MATERIAL_ARRAYS, TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES, WAVE_SIDE,
 };
 use crate::wgpu_renderer::Held;
 use crate::Image;
@@ -24,9 +24,14 @@ pub(crate) const IMAGE_SIDE: u32 = 512;
 /// How many layers the material images have at first: room for the defaults and a
 /// few more. They double as more are wanted, up to what the device allows.
 const FIRST_LAYERS: u32 = 32;
-/// How many floats the terrain shader is told: four vectors for each material, then
-/// the water, the waves and the grass.
-pub(crate) const TERRAIN_FLOATS: usize = 4 * (4 * TERRAIN_MATERIALS + 3);
+/// The side of each layer of the maps, normal and roughness, in pixels: they show
+/// less than the colour, so half its size does.
+pub(crate) const MAP_SIDE: u32 = 256;
+/// How many layers the maps have at first: two for each default and a few more.
+const FIRST_MAP_LAYERS: u32 = 48;
+/// How many floats the terrain shader is told: vectors for each material, then the
+/// water, the waves and the grass.
+pub(crate) const TERRAIN_FLOATS: usize = 4 * (MATERIAL_ARRAYS * TERRAIN_MATERIALS + 3);
 
 /// The smallest buffer a chunk's triangles are put in, in bytes. A buffer is made a
 /// power of two in size, so a chunk that grows a little after an edit still fits.
@@ -150,8 +155,11 @@ struct Made {
     uniform: wgpu::Buffer,
     /// The material images, a layer for each image some material is drawn with.
     images: wgpu::Texture,
+    /// The maps of the material images, a layer for each, read as numbers.
+    maps: wgpu::Texture,
     waves: wgpu::Texture,
-    /// What `group` is made with, and the group, made again when `images` grows.
+    /// What `group` is made with, and the group, made again when `images` or `maps`
+    /// grows.
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
     /// What the water's group of the scene's depth is made with.
@@ -197,17 +205,198 @@ pub(crate) struct TerrainPainter {
     grounds: usize,
     waters: usize,
     buffers: Buffers,
-    /// The image each layer of the material images holds.
-    layers: Vec<Option<Rc<str>>>,
-    /// Images of another size than a layer, drawn at a layer's size, by name.
-    resized: HashMap<String, wgpu::Texture>,
+    /// What the layers of the material images hold.
+    colours: Stack,
+    /// What the layers of the maps hold.
+    maps: Stack,
     /// The blades of grass of the chunks near the camera, while the terrain has any.
     lawn: Lawn<Blades>,
     /// Whether the frame being drawn has grass.
     grass_on: bool,
+}
+
+/// What the layers of an array of images hold, which materials read by layer, and the
+/// images of another size drawn at a layer's size to be copied in.
+struct Stack {
+    side: u32,
+    /// What the array is made in. An image is copied in as its bytes are, so one in
+    /// sRGB goes into an array of numbers as it is.
+    format: wgpu::TextureFormat,
+    label: &'static str,
+    /// The image each layer holds.
+    layers: Vec<Option<Rc<str>>>,
+    /// Images of another size than a layer, drawn at a layer's size, by name.
+    resized: HashMap<String, wgpu::Texture>,
     /// Every image a material has been drawn with, so one that comes later at another
     /// size is drawn at a layer's size as it comes.
     named: HashSet<Rc<str>>,
+}
+
+impl Stack {
+    fn new(side: u32, format: wgpu::TextureFormat, label: &'static str, layers: u32) -> Stack {
+        Stack {
+            side,
+            format,
+            label,
+            layers: vec![None; layers as usize],
+            resized: HashMap::new(),
+            named: HashSet::new(),
+        }
+    }
+
+    /// The array on the device, with room for `layers` images and their smaller copies.
+    fn texture(&self, device: &wgpu::Device, layers: u32) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(self.label),
+            size: wgpu::Extent3d {
+                width: self.side,
+                height: self.side,
+                depth_or_array_layers: layers,
+            },
+            mip_level_count: mip_levels(self.side),
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+    }
+
+    /// Whether an image can be copied into a layer as it is: a layer's size, with each
+    /// smaller copy, and its bytes laid out as a layer's.
+    fn fits(&self, image: &wgpu::Texture) -> bool {
+        image.width() == self.side
+            && image.height() == self.side
+            && image.mip_level_count() == mip_levels(self.side)
+            && image.format().remove_srgb_suffix() == self.format.remove_srgb_suffix()
+    }
+
+    /// An image of this name was given, perhaps again: a layer that holds it is read
+    /// anew. One of another size than a layer, that a material is drawn with, is drawn
+    /// at a layer's size to be read from.
+    fn offer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, name: &str, image: &Image) {
+        for layer in &mut self.layers {
+            if layer.as_deref() == Some(name) {
+                *layer = None;
+            }
+        }
+        self.resized.remove(name);
+        let sized = image.width() == self.side && image.height() == self.side;
+        if !sized && self.named.contains(name) {
+            let mut source = image.clone();
+            // Halved first, so every pixel counts, then drawn at the layer's size.
+            while source.width() >= 2 * self.side && source.height() >= 2 * self.side {
+                match source.halved() {
+                    Some(half) => source = half,
+                    None => break,
+                }
+            }
+            let resized = source.resized(self.side, self.side);
+            let texture = layer_texture(device, queue, &resized, self.format);
+            self.resized.insert(name.to_owned(), texture);
+        }
+    }
+
+    /// Puts the images wanted into layers, those that have come: a layer that holds
+    /// one already keeps it, and one no longer wanted is free for another. Grows the
+    /// array when there are too few layers, saying so. Gives each image's layer.
+    fn place(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &mut wgpu::Texture,
+        wanted: &[Rc<str>],
+        images: &HashMap<String, Held>,
+    ) -> (HashMap<Rc<str>, u32>, bool) {
+        let mut at: HashMap<Rc<str>, u32> = HashMap::new();
+        let mut grown = false;
+        for (layer, held) in self.layers.iter_mut().enumerate() {
+            match held {
+                Some(name) if wanted.contains(name) => {
+                    at.insert(Rc::clone(name), layer as u32);
+                }
+                _ => *held = None,
+            }
+        }
+        for name in wanted {
+            if at.contains_key(name) {
+                continue;
+            }
+            let source = match self.resized.get(&**name) {
+                Some(texture) => texture,
+                None => match images.get(&**name) {
+                    Some(held) => &held.texture,
+                    None => continue,
+                },
+            };
+            if !self.fits(source) {
+                continue;
+            }
+            let free = match self.layers.iter().position(Option::is_none) {
+                Some(free) => free,
+                None => {
+                    if !self.grow(device, encoder, texture) {
+                        break;
+                    }
+                    grown = true;
+                    self.layers.iter().position(Option::is_none).unwrap_or(0)
+                }
+            };
+            let source = match self.resized.get(&**name) {
+                Some(texture) => texture,
+                None => &images[&**name].texture,
+            };
+            copy_layer(encoder, source, texture, free as u32);
+            self.layers[free] = Some(Rc::clone(name));
+            at.insert(Rc::clone(name), free as u32);
+        }
+        (at, grown)
+    }
+
+    /// Doubles the layers, keeping what they hold, unless the device allows no more.
+    /// Says whether it did.
+    fn grow(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        texture: &mut wgpu::Texture,
+    ) -> bool {
+        let now = self.layers.len() as u32;
+        let most = device.limits().max_texture_array_layers;
+        let next = (now * 2).min(most);
+        if next <= now {
+            return false;
+        }
+        let grown = self.texture(device, next);
+        for level in 0..grown.mip_level_count() {
+            let side = (self.side >> level).max(1);
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &grown,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: now,
+                },
+            );
+        }
+        *texture = grown;
+        self.layers.resize(next as usize, None);
+        true
+    }
 }
 
 impl TerrainPainter {
@@ -230,11 +419,20 @@ impl TerrainPainter {
             grounds: 0,
             waters: 0,
             buffers: Buffers::default(),
-            layers: vec![None; FIRST_LAYERS as usize],
-            resized: HashMap::new(),
+            colours: Stack::new(
+                IMAGE_SIDE,
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+                "terrain images",
+                FIRST_LAYERS,
+            ),
+            maps: Stack::new(
+                MAP_SIDE,
+                wgpu::TextureFormat::Rgba8Unorm,
+                "terrain maps",
+                FIRST_MAP_LAYERS,
+            ),
             lawn: Lawn::default(),
             grass_on: false,
-            named: HashSet::new(),
         }
     }
 
@@ -335,26 +533,8 @@ impl TerrainPainter {
     /// anew. One of another size than a layer, that a material is drawn with, is drawn
     /// at a layer's size to be read from.
     pub fn offer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, name: &str, image: &Image) {
-        for layer in &mut self.layers {
-            if layer.as_deref() == Some(name) {
-                *layer = None;
-            }
-        }
-        self.resized.remove(name);
-        let sized = image.width() == IMAGE_SIDE && image.height() == IMAGE_SIDE;
-        if !sized && self.named.contains(name) {
-            let mut source = image.clone();
-            // Halved first, so every pixel counts, then drawn at the layer's size.
-            while source.width() >= 2 * IMAGE_SIDE && source.height() >= 2 * IMAGE_SIDE {
-                match source.halved() {
-                    Some(half) => source = half,
-                    None => break,
-                }
-            }
-            let resized = source.resized(IMAGE_SIDE, IMAGE_SIDE);
-            self.resized
-                .insert(name.to_owned(), layer_texture(device, queue, &resized));
-        }
+        self.colours.offer(device, queue, name, image);
+        self.maps.offer(device, queue, name, image);
     }
 
     /// Readies the blades of grass of the chunks near `eye`, while the terrain has
@@ -413,11 +593,13 @@ impl TerrainPainter {
             }));
         }
         self.follow(device, queue, &terrain.mesh);
-        let at = self.place_images(device, encoder, terrain, images);
+        let (at, maps_at) = self.place_images(device, encoder, terrain, images);
         let Some(made) = &self.made else {
             return;
         };
-        let mut floats = material_floats(terrain, &|name| at.get(name).copied());
+        let mut floats = material_floats(terrain, &|name| at.get(name).copied(), &|name| {
+            maps_at.get(name).copied()
+        });
         let water = &terrain.water;
         let linear = [water.color.r, water.color.g, water.color.b].map(crate::plan::srgb_to_linear);
         floats.extend(linear);
@@ -435,120 +617,58 @@ impl TerrainPainter {
     }
 
     /// Puts the images of the materials some ground is drawn with into layers of the
-    /// material images, those that have come: a layer that holds one already keeps it,
-    /// and one no longer wanted is free for another. Grows the layers when there are
-    /// too few. Gives each image's layer.
+    /// material images, and their maps into layers of the maps, those that have come.
+    /// Gives each image's layer and each map's.
     fn place_images(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         terrain: &Terrain,
         images: &HashMap<String, Held>,
-    ) -> HashMap<Rc<str>, u32> {
+    ) -> (HashMap<Rc<str>, u32>, HashMap<Rc<str>, u32>) {
         let used = terrain.mesh.used_materials();
-        let mut wanted: Vec<Rc<str>> = Vec::new();
+        let mut colours: Vec<Rc<str>> = Vec::new();
+        let mut maps: Vec<Rc<str>> = Vec::new();
         for (material, used) in terrain.materials.iter().zip(used) {
-            for name in material.images() {
-                if !self.named.contains(name) {
-                    self.named.insert(Rc::clone(name));
-                }
-                if used && !wanted.contains(name) {
-                    wanted.push(Rc::clone(name));
-                }
-            }
-        }
-        let mut at: HashMap<Rc<str>, u32> = HashMap::new();
-        for (layer, held) in self.layers.iter_mut().enumerate() {
-            match held {
-                Some(name) if wanted.contains(name) => {
-                    at.insert(Rc::clone(name), layer as u32);
-                }
-                _ => *held = None,
-            }
-        }
-        for name in wanted {
-            if at.contains_key(&name) {
-                continue;
-            }
-            let source = match self.resized.get(&*name) {
-                Some(texture) => texture,
-                None => match images.get(&*name) {
-                    Some(held) => &held.texture,
-                    None => continue,
-                },
-            };
-            if !fits_layer(source) {
-                continue;
-            }
-            let free = match self.layers.iter().position(Option::is_none) {
-                Some(free) => free,
-                None => {
-                    if !self.grow(device, encoder) {
-                        break;
+            for (stack, wanted, names) in [
+                (
+                    &mut self.colours,
+                    &mut colours,
+                    material.colour_images().collect::<Vec<_>>(),
+                ),
+                (&mut self.maps, &mut maps, material.maps().collect()),
+            ] {
+                for name in names {
+                    if !stack.named.contains(name) {
+                        stack.named.insert(Rc::clone(name));
                     }
-                    self.layers.iter().position(Option::is_none).unwrap_or(0)
+                    if used && !wanted.contains(name) {
+                        wanted.push(Rc::clone(name));
+                    }
                 }
-            };
-            let Some(made) = &self.made else {
-                break;
-            };
-            let source = match self.resized.get(&*name) {
-                Some(texture) => texture,
-                None => &images[&*name].texture,
-            };
-            copy_layer(encoder, source, &made.images, free as u32);
-            self.layers[free] = Some(Rc::clone(&name));
-            at.insert(name, free as u32);
+            }
         }
-        at
-    }
-
-    /// Doubles the layers of the material images, keeping what they hold, unless the
-    /// device allows no more. Says whether it did.
-    fn grow(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) -> bool {
         let Some(made) = &mut self.made else {
-            return false;
+            return Default::default();
         };
-        let now = self.layers.len() as u32;
-        let most = device.limits().max_texture_array_layers;
-        let next = (now * 2).min(most);
-        if next <= now {
-            return false;
-        }
-        let images = material_images(device, next);
-        for level in 0..images.mip_level_count() {
-            let side = (IMAGE_SIDE >> level).max(1);
-            encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &made.images,
-                    mip_level: level,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyTextureInfo {
-                    texture: &images,
-                    mip_level: level,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: now,
-                },
+        let (at, grown) = self
+            .colours
+            .place(device, encoder, &mut made.images, &colours, images);
+        let (maps_at, maps_grown) = self
+            .maps
+            .place(device, encoder, &mut made.maps, &maps, images);
+        if grown || maps_grown {
+            made.group = group(
+                device,
+                &made.layout,
+                &made.uniform,
+                &made.images,
+                &made.maps,
+                &self.sampler,
+                &made.waves,
             );
         }
-        made.group = group(
-            device,
-            &made.layout,
-            &made.uniform,
-            &images,
-            &self.sampler,
-            &made.waves,
-        );
-        made.images = images;
-        self.layers.resize(next as usize, None);
-        true
+        (at, maps_at)
     }
 
     /// Draws the ground that `to_map` can see into a shadow map, whose pass has the
@@ -682,6 +802,16 @@ impl TerrainPainter {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let depth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -704,8 +834,19 @@ impl TerrainPainter {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let images = material_images(device, self.layers.len() as u32);
-        let group = group(device, &layout, &uniform, &images, &self.sampler, &waves);
+        let images = self
+            .colours
+            .texture(device, self.colours.layers.len() as u32);
+        let maps = self.maps.texture(device, self.maps.layers.len() as u32);
+        let group = group(
+            device,
+            &layout,
+            &uniform,
+            &images,
+            &maps,
+            &self.sampler,
+            &waves,
+        );
 
         let module = |label: &str, source: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -867,6 +1008,7 @@ impl TerrainPainter {
             shadow,
             uniform,
             images,
+            maps,
             waves,
             layout,
             group,
@@ -945,37 +1087,24 @@ fn wave_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
     texture
 }
 
-/// The material images, with room for `layers` images and their smaller copies.
-fn material_images(device: &wgpu::Device, layers: u32) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("terrain images"),
-        size: wgpu::Extent3d {
-            width: IMAGE_SIDE,
-            height: IMAGE_SIDE,
-            depth_or_array_layers: layers,
-        },
-        mip_level_count: mip_levels(IMAGE_SIDE),
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
-}
-
-/// The terrain's group: what the shader is told, the material images, their sampler
-/// and the waves.
+/// The terrain's group: what the shader is told, the material images, their sampler,
+/// the waves and the maps.
 fn group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform: &wgpu::Buffer,
     images: &wgpu::Texture,
+    maps: &wgpu::Texture,
     sampler: &wgpu::Sampler,
     waves: &wgpu::Texture,
 ) -> wgpu::BindGroup {
+    let array = |texture: &wgpu::Texture, label| {
+        texture.create_view(&wgpu::TextureViewDescriptor {
+            label: Some(label),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        })
+    };
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("terrain"),
         layout,
@@ -986,13 +1115,7 @@ fn group(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(&images.create_view(
-                    &wgpu::TextureViewDescriptor {
-                        label: Some("terrain images"),
-                        dimension: Some(wgpu::TextureViewDimension::D2Array),
-                        ..Default::default()
-                    },
-                )),
+                resource: wgpu::BindingResource::TextureView(&array(images, "terrain images")),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
@@ -1004,13 +1127,22 @@ fn group(
                     &waves.create_view(&Default::default()),
                 ),
             },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(&array(maps, "terrain maps")),
+            },
         ],
     })
 }
 
 /// An image on the device as a layer is copied from: a layer's size, with each
 /// smaller copy.
-fn layer_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> wgpu::Texture {
+fn layer_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    image: &Image,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
     let mut levels = vec![image.clone()];
     while let Some(next) = levels.last().and_then(Image::halved) {
         levels.push(next);
@@ -1025,7 +1157,7 @@ fn layer_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> w
         mip_level_count: levels.len() as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST,
@@ -1061,22 +1193,14 @@ fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, levels: &[Image]) 
     }
 }
 
-/// Whether an image can be copied into a layer of the material images as it is: a
-/// layer's size, with each smaller copy.
-fn fits_layer(image: &wgpu::Texture) -> bool {
-    image.width() == IMAGE_SIDE
-        && image.height() == IMAGE_SIDE
-        && image.mip_level_count() == mip_levels(IMAGE_SIDE)
-        && image.format() == wgpu::TextureFormat::Rgba8UnormSrgb
-}
-
 /// How many smaller copies an image of this side has, itself included.
 fn mip_levels(side: u32) -> u32 {
     32 - side.max(1).leading_zeros()
 }
 
-/// Copies an image, with its smaller copies, into one layer of the material images.
-/// Says whether it could: only an image of the layer's size can be.
+/// Copies an image, with its smaller copies, into one layer of an array of images.
+/// Says whether it could: only an image of the layer's size, its bytes laid out as the
+/// layer's, can be.
 fn copy_layer(
     encoder: &mut wgpu::CommandEncoder,
     image: &wgpu::Texture,
@@ -1084,15 +1208,16 @@ fn copy_layer(
     layer: u32,
 ) -> bool {
     let levels = layers.mip_level_count();
-    if image.width() != IMAGE_SIDE
-        || image.height() != IMAGE_SIDE
+    let side = layers.width();
+    if image.width() != side
+        || image.height() != side
         || image.mip_level_count() != levels
-        || image.format() != layers.format()
+        || image.format().remove_srgb_suffix() != layers.format().remove_srgb_suffix()
     {
         return false;
     }
     for level in 0..levels {
-        let side = (IMAGE_SIDE >> level).max(1);
+        let side = (side >> level).max(1);
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: image,

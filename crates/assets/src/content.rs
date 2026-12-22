@@ -65,16 +65,31 @@ pub const REPLACEMENTS: [(&str, &str); 7] = [
     (placeholders::MOON, MOON),
 ];
 
-/// The image of each terrain material, as `assets/terrain` holds it: a tile 512 pixels
-/// square, named by the material's `Enum.Material` name. Each goes in the pack as it
-/// is, under [`terrain::image_id`].
-pub const TERRAIN_IMAGES: [(&str, &[u8]); 21] = {
+/// The images of a terrain material, as `assets/terrain` holds them: its colour, a tile
+/// 512 pixels square, and its normal map and roughness map, 256 pixels square.
+pub struct TerrainImages {
+    /// The material's `Enum.Material` name.
+    pub name: &'static str,
+    pub colour: &'static [u8],
+    pub normal: &'static [u8],
+    pub roughness: &'static [u8],
+}
+
+/// The images of each terrain material. Each goes in the pack as it is, under
+/// [`terrain::image_id`], [`terrain::normal_id`] and [`terrain::roughness_id`].
+pub const TERRAIN_IMAGES: [TerrainImages; 21] = {
     macro_rules! image {
         ($name:literal, $file:literal) => {
-            (
-                $name,
-                include_bytes!(concat!("../../../assets/terrain/", $file, ".png")).as_slice(),
-            )
+            TerrainImages {
+                name: $name,
+                colour: include_bytes!(concat!("../../../assets/terrain/", $file, ".png")),
+                normal: include_bytes!(concat!("../../../assets/terrain/", $file, "-normal.png")),
+                roughness: include_bytes!(concat!(
+                    "../../../assets/terrain/",
+                    $file,
+                    "-roughness.png"
+                )),
+            }
         };
     }
     [
@@ -134,8 +149,23 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     for (id, image) in avatar::all() {
         pack.add(id, Kind::Image, png(&image)?);
     }
-    for (name, bytes) in TERRAIN_IMAGES {
-        pack.add(&terrain::image_id(name), Kind::Image, bytes.to_vec());
+    for images in &TERRAIN_IMAGES {
+        let name = images.name;
+        pack.add(
+            &terrain::image_id(name),
+            Kind::Image,
+            images.colour.to_vec(),
+        );
+        pack.add(
+            &terrain::normal_id(name),
+            Kind::Image,
+            images.normal.to_vec(),
+        );
+        pack.add(
+            &terrain::roughness_id(name),
+            Kind::Image,
+            images.roughness.to_vec(),
+        );
     }
     pack.add(
         bundled::DEFAULT_RIG,
@@ -199,13 +229,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_terrain_material_has_an_image_of_its_own_size() {
-        let names: Vec<_> = TERRAIN_IMAGES.iter().map(|(name, _)| *name).collect();
+    fn each_terrain_material_has_images_of_their_own_sizes() {
+        let names: Vec<_> = TERRAIN_IMAGES.iter().map(|images| images.name).collect();
         let wanted: Vec<_> = terrain::material_names().collect();
         assert_eq!(names, wanted);
-        for (name, bytes) in TERRAIN_IMAGES {
-            let image = image::decode_png(bytes).unwrap();
-            assert_eq!((image.width, image.height), (512, 512), "{name}");
+        for images in &TERRAIN_IMAGES {
+            let name = images.name;
+            for (bytes, side) in [
+                (images.colour, 512),
+                (images.normal, 256),
+                (images.roughness, 256),
+            ] {
+                let image = image::decode_png(bytes).unwrap();
+                assert_eq!((image.width, image.height), (side, side), "{name}");
+            }
+            // A normal map's normals point out of the face.
+            let normal = image::decode_png(images.normal).unwrap();
+            let out =
+                normal.rgba.chunks(4).map(|p| f64::from(p[2])).sum::<f64>() / f64::from(256 * 256);
+            assert!(out > 200.0, "{name}: {out}");
         }
     }
 }
