@@ -5,7 +5,7 @@ How work on this repo is carried out. These are the owner's standing preferences
 ## Subagents
 
 - Split work across subagents where slices can run in parallel, each in its own worktree, and merge each one's branch after running the check on the merged tree.
-- Run subagents on Opus 5.5 (`model: "opus"`). Keep the session's own model for one only when the task clearly needs it, and say so.
+- Run subagents on Opus 5.6 (`model: "opus"`). Keep the session's own model for one only when the task clearly needs it, and say so.
 - Say which model each subagent got.
 - Give two subagents running at once separate crates to work in. Two that edit the same crate are run one after the other: the second otherwise spends its time merging the first's work and running every check again.
 - Keep a brief to what the slice needs. Each extra measurement, document or check asked for is time the subagent spends.
