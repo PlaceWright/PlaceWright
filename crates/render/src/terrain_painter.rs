@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::grass::{
-    blades, box_distance, grass_floats, share_drawn, Lawn, BLADE_BYTES, BLADE_STUDS,
+    blades, box_distance, grass_floats, Cell, Lawn, Sown, BLADE_BYTES, BLADE_STUDS,
 };
 use crate::math::Mat4;
 use crate::terrain::{
@@ -131,10 +131,12 @@ impl Buffers {
     }
 }
 
-/// One chunk's blades of grass on the device, ranked, and the box round them.
+/// One chunk's blades of grass on the device, in cells, each ranked, and the box
+/// round them.
 struct Blades {
     buffer: wgpu::Buffer,
-    count: u32,
+    /// What was sown, without its bytes, which are on the device.
+    sown: Sown,
     low: [f32; 3],
     high: [f32; 3],
 }
@@ -365,9 +367,11 @@ impl TerrainPainter {
     ) {
         self.grass_on = terrain.is_some_and(|terrain| terrain.grass.is_some());
         match terrain {
-            Some(terrain) if self.grass_on => self
-                .lawn
-                .follow(&terrain.mesh, eye, |_, chunk| plant(device, &chunk.solid)),
+            Some(terrain) if self.grass_on => {
+                self.lawn.follow(&terrain.mesh, eye, |_, chunk, kept| {
+                    plant(device, &chunk.solid, kept)
+                })
+            }
             _ => self.lawn.clear(),
         }
     }
@@ -572,8 +576,9 @@ impl TerrainPainter {
         self.draw_grass(pass, view, eye);
     }
 
-    /// Draws the blades of grass of the chunks in view and in reach: for each chunk the
-    /// share of its ranked blades whose reach is past the chunk's distance.
+    /// Draws the blades of grass of the chunks in view and in reach: for each cell of
+    /// each chunk the share of its ranked blades whose reach is past the cell's
+    /// distance.
     fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
         let Some(made) = &self.made else {
             return;
@@ -584,18 +589,26 @@ impl TerrainPainter {
         let sides = Sides::new(view);
         let mut bound = false;
         for (_, blades) in self.lawn.made() {
-            let share = share_drawn(box_distance(blades.low, blades.high, eye));
-            let count = (blades.count as f32 * share).ceil() as u32;
-            if count == 0 || !sides.hold(blades.low, blades.high) {
+            if !sides.hold(blades.low, blades.high) {
                 continue;
             }
-            if !bound {
-                pass.set_pipeline(&made.grass);
-                pass.set_bind_group(1, &made.group, &[]);
-                bound = true;
+            for cell in &blades.sown.cells {
+                let (low, high) = blade_box(cell);
+                let count = blades.sown.drawn(cell, box_distance(low, high, eye));
+                if count == 0 || !sides.hold(low, high) {
+                    continue;
+                }
+                if !bound {
+                    pass.set_pipeline(&made.grass);
+                    pass.set_bind_group(1, &made.group, &[]);
+                    bound = true;
+                }
+                // The cell's blades are bound from its first, so the draw starts at
+                // instance 0, which every device takes.
+                let from = u64::from(cell.first) * BLADE_BYTES as u64;
+                pass.set_vertex_buffer(0, blades.buffer.slice(from..));
+                pass.draw(0..BLADE_CORNERS, 0..count);
             }
-            pass.set_vertex_buffer(0, blades.buffer.slice(..));
-            pass.draw(0..BLADE_CORNERS, 0..count);
         }
     }
 
@@ -866,36 +879,41 @@ impl TerrainPainter {
 /// heights and its tip.
 const BLADE_CORNERS: u32 = 7;
 
-/// A chunk's blades of grass on the device, or `None` for a chunk with none. The box
-/// round them reaches as high as the tallest blade.
-fn plant(device: &wgpu::Device, ground: &crate::TerrainTriangles) -> Option<Blades> {
+/// The box round the blades of a cell: round their roots, as high as the tallest and
+/// as wide as the most a blade leans.
+fn blade_box(cell: &Cell) -> ([f32; 3], [f32; 3]) {
+    (
+        cell.low.map(|v| v - BLADE_STUDS),
+        cell.high.map(|v| v + BLADE_STUDS),
+    )
+}
+
+/// A chunk's blades of grass on the device, those of rank below `kept`, or `None` for
+/// a chunk with none. The box round them reaches as high as the tallest blade.
+fn plant(device: &wgpu::Device, ground: &crate::TerrainTriangles, kept: u16) -> Option<Blades> {
     use wgpu::util::DeviceExt;
-    let bytes = blades(ground);
-    let count = (bytes.len() / BLADE_BYTES) as u32;
-    if count == 0 {
+    let mut sown = blades(ground, kept);
+    if sown.count() == 0 {
         return None;
     }
     let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
-    for blade in bytes.chunks_exact(BLADE_BYTES) {
+    for cell in &sown.cells {
+        let (l, h) = blade_box(cell);
         for a in 0..3 {
-            let v = f32::from_le_bytes([
-                blade[4 * a],
-                blade[4 * a + 1],
-                blade[4 * a + 2],
-                blade[4 * a + 3],
-            ]);
-            low[a] = low[a].min(v - BLADE_STUDS);
-            high[a] = high[a].max(v + BLADE_STUDS);
+            low[a] = low[a].min(l[a]);
+            high[a] = high[a].max(h[a]);
         }
     }
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("grass"),
-        contents: &bytes,
+        contents: &sown.bytes,
         usage: wgpu::BufferUsages::VERTEX,
     });
+    debug_assert_eq!(sown.bytes.len() % BLADE_BYTES, 0);
+    sown.bytes = Vec::new();
     Some(Blades {
         buffer,
-        count,
+        sown,
         low,
         high,
     })

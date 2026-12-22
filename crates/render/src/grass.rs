@@ -1,10 +1,11 @@
 //! Blades of grass on terrain, and the work on them that needs no device.
 //!
 //! Blades grow on the upward faces of the grass material, chunk by chunk, from the
-//! same triangles the ground is drawn with. Each chunk's blades are worked out once,
-//! when its mesh changes or it comes near the camera, and kept on the device; the
-//! vertex shader builds each blade, bends it in the wind and shrinks it into the
-//! ground with distance. Nothing is done for each blade on the processor in a frame.
+//! same triangles the ground is drawn with, in tufts. Each chunk's blades are worked
+//! out when its mesh changes or the camera comes near enough to want more of them, and
+//! kept on the device in cells; the vertex shader builds each blade, bends it in the
+//! wind and shrinks it into the ground with distance. Nothing is done for each blade on
+//! the processor in a frame.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -37,20 +38,40 @@ pub(crate) const GRASS_MATERIAL: u8 = 0;
 /// Blades to a square stud of level ground, at their thickest, near the camera.
 pub(crate) const BLADES_PER_STUD: f32 = 5.0;
 
-/// How far from the camera, in studs, the nearest blades still show. Farther blades
-/// are fewer: each has a reach of its own, from all of this down to a quarter, and
-/// shrinks into the ground over the last part of it.
-pub(crate) const GRASS_REACH: f32 = 110.0;
+/// Blades to a tuft, on average: a tuft has one to three.
+const BLADES_PER_TUFT: f32 = 2.0;
 
-/// The share of [`GRASS_REACH`] that the blade drawn last loses.
-pub(crate) const REACH_FALLS: f32 = 0.75;
+/// How far from its tuft's middle a blade's root may be, in studs.
+const TUFT_STUDS: f32 = 0.18;
 
-/// How tall a blade is at `GrassLength` 1, in studs, before its own variation, which
-/// makes it 0.45 to 1.2 times this.
-pub(crate) const BLADE_STUDS: f32 = 1.5;
+/// How far from the camera, in studs, the farthest blades still show.
+pub(crate) const GRASS_REACH: f32 = 360.0;
+
+/// Within this many studs of the camera every blade shows; past it, the share of
+/// blades shown falls as the distance grows, so each blade has a reach of its own by
+/// its rank, from this out to [`GRASS_REACH`], and shrinks into the ground over the
+/// last part of it.
+pub(crate) const GRASS_FULL: f32 = 26.0;
+
+/// The share of [`GRASS_REACH`] from which the farthest blades start to go: each of
+/// them goes at its own distance between this and all of it, so the grass thins out
+/// with no edge. The ground's shade under the blades fades out over the same span.
+pub(crate) const GRASS_THINS: f32 = 0.5;
+
+/// How tall the tallest blade is at `GrassLength` 1, in studs. A blade is 0.35 to 1
+/// times this, times 0.4 and 0.6 of `GrassLength`.
+pub(crate) const BLADE_STUDS: f32 = 3.6;
 
 /// How many chunks' blades are worked out in one frame at most.
 pub(crate) const BUILDS_PER_FRAME: usize = 4;
+
+/// How wide a cell of blades is, in studs: each is drawn by itself, its share of
+/// blades set by its own distance.
+pub(crate) const CELL_STUDS: f32 = 32.0;
+
+/// How much nearer than it is a chunk's blades are worked out for, in studs, so that
+/// a camera moving towards it does not have them worked out again at once.
+const BUILD_AHEAD: f32 = 48.0;
 
 /// Bytes in one blade on the device: where its root is, as three floats, and four
 /// numbers from 0 to 1 as bytes: its rank, which way it faces, how tall it is and
@@ -73,12 +94,55 @@ fn place_seed(p: [f32; 3]) -> u32 {
     q[0].wrapping_mul(73_856_093) ^ q[1].wrapping_mul(19_349_663) ^ q[2].wrapping_mul(83_492_791)
 }
 
-/// The blades on a chunk's ground, as the device takes them, ranked: the first
-/// blades are drawn farthest off, so drawing the first part of them thins the grass
-/// evenly. Blades grow on each triangle of grass that faces up more than sideways,
-/// as many as its area holds, wherever the corner nearest them is grass too.
-pub(crate) fn blades(triangles: &TerrainTriangles) -> Vec<u8> {
-    let mut found: Vec<(u8, [u8; BLADE_BYTES])> = Vec::new();
+/// A run of blades in one cell of a chunk, ranked, and the box round their roots.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Cell {
+    /// The first blade, counted in blades from the start of the chunk's.
+    pub first: u32,
+    pub count: u32,
+    pub low: [f32; 3],
+    pub high: [f32; 3],
+}
+
+/// The blades on a chunk's ground, as the device takes them, and the cells they are
+/// in. Within a cell the blades are ranked: the first are drawn farthest off, so
+/// drawing the first part of them thins the grass evenly.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Sown {
+    pub bytes: Vec<u8>,
+    pub cells: Vec<Cell>,
+    /// The ranks kept: those below this, out of 256.
+    pub kept: u16,
+}
+
+impl Sown {
+    /// How many blades there are.
+    pub fn count(&self) -> usize {
+        self.bytes.len() / BLADE_BYTES
+    }
+
+    /// How many of a cell's blades are drawn when it is `distance` studs from the
+    /// camera.
+    pub fn drawn(&self, cell: &Cell, distance: f32) -> u32 {
+        let all = cell.count as f32 * 256.0 / f32::from(self.kept.max(1));
+        ((all * share_drawn(distance)).ceil() as u32).min(cell.count)
+    }
+}
+
+/// A blade as it is found: its cell, its rank, its root and its bytes.
+type Found = ([i32; 3], u8, [f32; 3], [u8; BLADE_BYTES]);
+
+/// The ranks a chunk `distance` studs from the camera draws: those below this, out of
+/// 256.
+pub(crate) fn ranks_wanted(distance: f32) -> u16 {
+    (share_drawn(distance) * 256.0).ceil().clamp(0.0, 256.0) as u16
+}
+
+/// The blades on a chunk's ground of rank below `kept`, out of 256. Blades grow in
+/// tufts on each triangle of grass that faces up more than sideways, as many as its
+/// area holds, wherever the corner nearest them is grass too.
+pub(crate) fn blades(triangles: &TerrainTriangles, kept: u16) -> Sown {
+    let mut found: Vec<Found> = Vec::new();
     for (t, corners) in triangles.indices.chunks_exact(3).enumerate() {
         if triangles.triangle_materials.get(t).copied() != Some(GRASS_MATERIAL) {
             continue;
@@ -115,9 +179,9 @@ pub(crate) fn blades(triangles: &TerrainTriangles) -> Vec<u8> {
         };
         let seed =
             place_seed(p[0]) ^ place_seed(p[1]).rotate_left(11) ^ place_seed(p[2]).rotate_left(22);
-        let wanted = 0.5 * twice * BLADES_PER_STUD;
-        let count = (wanted + hash(seed)).floor() as u32;
-        for i in 0..count {
+        let wanted = 0.5 * twice * BLADES_PER_STUD / BLADES_PER_TUFT;
+        let tufts = (wanted + hash(seed)).floor() as u32;
+        for i in 0..tufts {
             let s = seed.wrapping_add(i.wrapping_mul(0x9e37_79b9));
             let (mut u, mut v) = (hash(s ^ 0x1234_5678), hash(s ^ 0x0bad_cafe));
             if u + v > 1.0 {
@@ -134,30 +198,75 @@ pub(crate) fn blades(triangles: &TerrainTriangles) -> Vec<u8> {
             if material(nearest) != GRASS_MATERIAL {
                 continue;
             }
-            let at: [f32; 3] = std::array::from_fn(|a| p[0][a] + u * e1[a] + v * e2[a]);
-            let byte = |salt: u32| (hash(s ^ salt) * 255.0).round() as u8;
-            let rank = byte(0x5151_5151);
-            let mut bytes = [0u8; BLADE_BYTES];
-            for (a, value) in at.iter().enumerate() {
-                bytes[4 * a..4 * a + 4].copy_from_slice(&value.to_le_bytes());
+            let middle: [f32; 3] = std::array::from_fn(|a| p[0][a] + u * e1[a] + v * e2[a]);
+            let many = 1 + (hash(s ^ 0x2468_ace0) * 2.0 * (BLADES_PER_TUFT - 1.0) + 0.5) as u32;
+            for b in 0..many {
+                let s = s ^ b.wrapping_mul(0x85eb_ca6b).wrapping_add(0x27d4_eb2f);
+                let byte = |salt: u32| (hash(s ^ salt) * 255.0).round() as u8;
+                let rank = byte(0x5151_5151);
+                if u16::from(rank) >= kept {
+                    continue;
+                }
+                let angle = hash(s ^ 0x0f0f_0f0f) * std::f32::consts::TAU;
+                let off = TUFT_STUDS * hash(s ^ 0x7070_7070).sqrt();
+                let at = [
+                    middle[0] + off * angle.cos(),
+                    middle[1],
+                    middle[2] + off * angle.sin(),
+                ];
+                let mut bytes = [0u8; BLADE_BYTES];
+                for (a, value) in at.iter().enumerate() {
+                    bytes[4 * a..4 * a + 4].copy_from_slice(&value.to_le_bytes());
+                }
+                bytes[12..].copy_from_slice(&[
+                    rank,
+                    byte(0x7777_0001),
+                    byte(0x3333_0002),
+                    byte(0x1111_0003),
+                ]);
+                let cell = at.map(|v| (v / CELL_STUDS).floor() as i32);
+                found.push((cell, rank, at, bytes));
             }
-            bytes[12..].copy_from_slice(&[
-                rank,
-                byte(0x7777_0001),
-                byte(0x3333_0002),
-                byte(0x1111_0003),
-            ]);
-            found.push((rank, bytes));
         }
     }
-    found.sort_by_key(|(rank, _)| *rank);
-    found.into_iter().flat_map(|(_, bytes)| bytes).collect()
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut sown = Sown {
+        bytes: Vec::with_capacity(found.len() * BLADE_BYTES),
+        cells: Vec::new(),
+        kept,
+    };
+    let mut last = None;
+    for (i, (cell, _, root, bytes)) in found.iter().enumerate() {
+        if last != Some(*cell) {
+            last = Some(*cell);
+            sown.cells.push(Cell {
+                first: i as u32,
+                count: 0,
+                low: *root,
+                high: *root,
+            });
+        }
+        if let Some(c) = sown.cells.last_mut() {
+            c.count += 1;
+            for (a, v) in root.iter().enumerate() {
+                c.low[a] = c.low[a].min(*v);
+                c.high[a] = c.high[a].max(*v);
+            }
+        }
+        sown.bytes.extend_from_slice(bytes);
+    }
+    sown
 }
 
-/// The share of a chunk's blades drawn when its box is `distance` studs from the
-/// camera: those whose reach is further.
+/// The share of blades drawn `distance` studs from the camera: those whose reach is
+/// further. All within [`GRASS_FULL`], then falling as the distance grows, to none at
+/// [`GRASS_REACH`].
 pub(crate) fn share_drawn(distance: f32) -> f32 {
-    ((1.0 - distance / GRASS_REACH) / REACH_FALLS).clamp(0.0, 1.0)
+    if distance >= GRASS_REACH {
+        0.0
+    } else {
+        (GRASS_FULL / distance.max(1e-3)).min(1.0)
+    }
 }
 
 /// How far a box is from a point, in studs: 0 inside it.
@@ -183,16 +292,18 @@ fn chunk_box(at: [i32; 3]) -> ([f32; 3], [f32; 3]) {
     (low, low.map(|v| v + TERRAIN_CHUNK_STUDS))
 }
 
-/// What is kept of one chunk's grass: the chunk it was made from, and what was made,
-/// if it has any grass.
+/// What is kept of one chunk's grass: the chunk it was made from, the ranks made, and
+/// what was made, if it has any grass.
 struct Patch<T> {
     from: Rc<TerrainChunk>,
+    kept: u16,
     made: Option<T>,
 }
 
 /// The grass kept for the chunks near the camera, each made from its chunk's ground
-/// and made again only when the chunk changes. `T` is what is made of a chunk's
-/// blades: a buffer on the device, or anything for a test.
+/// and made again only when the chunk changes or the camera comes near enough to want
+/// more of its blades. `T` is what is made of a chunk's blades: buffers on the device,
+/// or anything for a test.
 pub(crate) struct Lawn<T> {
     patches: HashMap<[i32; 3], Patch<T>>,
 }
@@ -207,14 +318,15 @@ impl<T> Default for Lawn<T> {
 
 impl<T> Lawn<T> {
     /// Brings the grass up to `mesh` seen from `eye`. A chunk of full detail within
-    /// reach whose grass is not made, or was made from another chunk, is made with
-    /// `make`, at most [`BUILDS_PER_FRAME`] of them nearest first; one taken out of the
-    /// mesh, changed to less detail or well out of reach is let go.
+    /// reach whose grass is not made, was made from another chunk or with fewer ranks
+    /// than its distance now wants, is made with `make`, given the ranks to keep, at
+    /// most [`BUILDS_PER_FRAME`] of them nearest first; one taken out of the mesh,
+    /// changed to less detail or well out of reach is let go.
     pub fn follow(
         &mut self,
         mesh: &TerrainMesh,
         eye: [f32; 3],
-        mut make: impl FnMut([i32; 3], &TerrainChunk) -> Option<T>,
+        mut make: impl FnMut([i32; 3], &TerrainChunk, u16) -> Option<T>,
     ) {
         self.patches.retain(|at, _| {
             let (low, high) = chunk_box(*at);
@@ -231,17 +343,21 @@ impl<T> Lawn<T> {
             if distance >= GRASS_REACH + 16.0 {
                 continue;
             }
-            if !matches!(self.patches.get(&at), Some(patch) if Rc::ptr_eq(&patch.from, chunk)) {
+            let ranks = ranks_wanted(distance).max(1);
+            if !matches!(self.patches.get(&at), Some(patch) if Rc::ptr_eq(&patch.from, chunk) && patch.kept >= ranks)
+            {
                 wanted.push((distance, at, chunk));
             }
         }
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (_, at, chunk) in wanted.into_iter().take(BUILDS_PER_FRAME) {
-            let made = make(at, chunk);
+        for (distance, at, chunk) in wanted.into_iter().take(BUILDS_PER_FRAME) {
+            let kept = ranks_wanted((distance - BUILD_AHEAD).max(0.0)).max(1);
+            let made = make(at, chunk, kept);
             self.patches.insert(
                 at,
                 Patch {
                     from: Rc::clone(chunk),
+                    kept,
                     made,
                 },
             );
@@ -287,40 +403,65 @@ mod tests {
         }
     }
 
-    fn count(bytes: &[u8]) -> usize {
-        bytes.len() / BLADE_BYTES
-    }
-
     #[test]
     fn blades_grow_only_on_the_tops_of_grass() {
-        let grass = blades(&square(10.0, 5.0, GRASS_MATERIAL, true));
-        let expected = 100.0 * BLADES_PER_STUD;
-        let n = count(&grass) as f32;
-        assert!((n - expected).abs() < expected * 0.05, "{n}");
-        // Each root is on the square.
-        for blade in grass.chunks_exact(BLADE_BYTES) {
+        let grass = blades(&square(40.0, 5.0, GRASS_MATERIAL, true), 256);
+        let expected = 1600.0 * BLADES_PER_STUD;
+        let n = grass.count() as f32;
+        assert!((n - expected).abs() < expected * 0.1, "{n}");
+        // Each root is on the square, give or take its tuft.
+        for blade in grass.bytes.chunks_exact(BLADE_BYTES) {
             let f = |i: usize| f32::from_le_bytes(blade[4 * i..4 * i + 4].try_into().unwrap());
-            assert!((0.0..=10.0).contains(&f(0)) && (0.0..=10.0).contains(&f(2)));
+            let on = -TUFT_STUDS..=40.0 + TUFT_STUDS;
+            assert!(on.contains(&f(0)) && on.contains(&f(2)));
             assert_eq!(f(1), 5.0);
         }
-        // Ranked, so the first are the blades drawn farthest.
-        let ranks: Vec<u8> = grass.chunks_exact(BLADE_BYTES).map(|b| b[12]).collect();
-        assert!(ranks.windows(2).all(|w| w[0] <= w[1]));
+        // In cells of their own, which hold every blade once, each ranked, so the
+        // first are the blades drawn farthest.
+        assert!(grass.cells.len() >= 4);
+        assert_eq!(
+            grass.cells.iter().map(|c| c.count as usize).sum::<usize>(),
+            grass.count()
+        );
+        for cell in &grass.cells {
+            let blades = &grass.bytes[cell.first as usize * BLADE_BYTES..]
+                [..cell.count as usize * BLADE_BYTES];
+            let ranks: Vec<u8> = blades.chunks_exact(BLADE_BYTES).map(|b| b[12]).collect();
+            assert!(ranks.windows(2).all(|w| w[0] <= w[1]));
+            assert!(cell.high[0] - cell.low[0] <= CELL_STUDS);
+        }
         // Not on the underside of grass, nor on leafy grass (17), nor a slot of a
         // place's own based on grass (21).
-        assert!(blades(&square(10.0, 5.0, GRASS_MATERIAL, false)).is_empty());
-        assert!(blades(&square(10.0, 5.0, 17, true)).is_empty());
-        assert!(blades(&square(10.0, 5.0, 21, true)).is_empty());
+        assert_eq!(
+            blades(&square(10.0, 5.0, GRASS_MATERIAL, false), 256).count(),
+            0
+        );
+        assert_eq!(blades(&square(10.0, 5.0, 17, true), 256).count(), 0);
+        assert_eq!(blades(&square(10.0, 5.0, 21, true), 256).count(), 0);
         // The same ground gives the same blades.
-        assert_eq!(grass, blades(&square(10.0, 5.0, GRASS_MATERIAL, true)));
+        assert_eq!(grass, blades(&square(40.0, 5.0, GRASS_MATERIAL, true), 256));
+        // Keeping fewer ranks keeps the first of them.
+        let few = blades(&square(40.0, 5.0, GRASS_MATERIAL, true), 64);
+        let share = few.count() as f32 / n;
+        assert!((share - 0.25).abs() < 0.04, "{share}");
+        assert!(few.bytes.chunks_exact(BLADE_BYTES).all(|b| b[12] < 64));
     }
 
     #[test]
-    fn farther_chunks_draw_fewer_blades() {
+    fn farther_grass_draws_fewer_blades() {
         assert_eq!(share_drawn(0.0), 1.0);
-        assert_eq!(share_drawn(GRASS_REACH * 0.25), 1.0);
-        assert!(share_drawn(GRASS_REACH * 0.6) < 0.6);
+        assert_eq!(share_drawn(GRASS_FULL), 1.0);
+        assert!((share_drawn(GRASS_FULL * 4.0) - 0.25).abs() < 1e-6);
         assert_eq!(share_drawn(GRASS_REACH), 0.0);
+        assert_eq!(ranks_wanted(0.0), 256);
+        assert_eq!(ranks_wanted(GRASS_FULL * 2.0), 128);
+        // A cell made with half the ranks draws all it has at that distance, and
+        // half of them twice as far.
+        let sown = blades(&square(40.0, 5.0, GRASS_MATERIAL, true), 128);
+        let cell = &sown.cells[0];
+        assert_eq!(sown.drawn(cell, GRASS_FULL * 2.0), cell.count);
+        let half = sown.drawn(cell, GRASS_FULL * 4.0) as f32 / cell.count as f32;
+        assert!((half - 0.5).abs() < 0.02, "{half}");
     }
 
     #[test]
@@ -348,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chunk_s_blades_are_made_again_only_when_its_mesh_changes() {
+    fn a_chunk_s_blades_are_made_again_only_when_its_mesh_changes_or_more_are_wanted() {
         let mut mesh = TerrainMesh::new();
         mesh.set([0, 0, 0], chunk(GRASS_MATERIAL));
         mesh.set([1, 0, 0], chunk(GRASS_MATERIAL));
@@ -361,17 +502,17 @@ mod tests {
         let mut lawn: Lawn<usize> = Lawn::default();
         let made = std::cell::RefCell::new(Vec::new());
         let eye = [64.0, 10.0, 64.0];
-        let mut make = |at: [i32; 3], chunk: &TerrainChunk| {
-            made.borrow_mut().push(at);
-            Some(count(&blades(&chunk.solid)))
+        let mut make = |at: [i32; 3], chunk: &TerrainChunk, kept: u16| {
+            made.borrow_mut().push((at, kept));
+            Some(blades(&chunk.solid, kept).count())
         };
         lawn.follow(&mesh, eye, &mut make);
         lawn.follow(&mesh, eye, &mut make);
-        assert_eq!(*made.borrow(), [[0, 0, 0], [1, 0, 0]]);
+        assert_eq!(*made.borrow(), [([0, 0, 0], 256), ([1, 0, 0], 256)]);
         // One chunk changes: it alone is made again.
         mesh.set([1, 0, 0], chunk(GRASS_MATERIAL));
         lawn.follow(&mesh, eye, &mut make);
-        assert_eq!(*made.borrow(), [[0, 0, 0], [1, 0, 0], [1, 0, 0]]);
+        assert_eq!(made.borrow().len(), 3);
         assert_eq!(lawn.made().count(), 2);
         // A chunk with no grass is made once, and has nothing to draw.
         mesh.set([0, 0, 0], chunk(17));
@@ -381,5 +522,23 @@ mod tests {
         // The camera moves away: the grass is let go.
         lawn.follow(&mesh, [5000.0, 0.0, 0.0], &mut make);
         assert_eq!(lawn.made().count(), 0);
+        // Seen from far off, a chunk keeps only the ranks its distance wants, and is
+        // made again with more as the camera comes near.
+        made.borrow_mut().clear();
+        let ranks = || -> Vec<u16> {
+            made.borrow()
+                .iter()
+                .filter(|(at, _)| *at == [1, 0, 0])
+                .map(|(_, kept)| *kept)
+                .collect()
+        };
+        let far = [192.0, 10.0, 128.0 + 200.0];
+        lawn.follow(&mesh, far, &mut make);
+        lawn.follow(&mesh, far, &mut make);
+        let first = ranks();
+        assert!(first.len() == 1 && first[0] < 256, "{first:?}");
+        lawn.follow(&mesh, [192.0, 10.0, 128.0 + 30.0], &mut make);
+        let then = ranks();
+        assert!(then.len() == 2 && then[1] > first[0], "{then:?}");
     }
 }

@@ -95,6 +95,9 @@ const FAR_TO: f32 = 140.0;
 const MACRO_SCALE: f32 = 0.055;
 const MACRO_SHARE: f32 = 0.4;
 
+// What grass ground under its blades is times, near the eye.
+const GRASS_SHADE: f32 = 0.6;
+
 const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
 
 // One material at a point: its colour, and the slope of its relief, in studs of height
@@ -313,6 +316,11 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
             slope += near[k] * sampled.slope;
             gloss += near[k] * terrain.layers[m[k]].w;
         }
+    }
+    // Grass ground is in the shade of its blades, as far as they reach.
+    if terrain.grass.w > 0.0 {
+        let grassed = dot(near, vec3<f32>(m == vec3<u32>(0u))) * smoothstep(0.4, 0.6, normal.y);
+        albedo *= mix(1.0, GRASS_SHADE, grassed * (1.0 - smoothstep(GRASS_THINS * GRASS_REACH, GRASS_REACH, distance)));
     }
     // The relief tips the normal against the way its height rises, along the ground.
     let bumped = normalize(normal - (slope - dot(slope, normal) * normal));
