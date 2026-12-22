@@ -481,6 +481,51 @@ mod tests {
         assert_eq!(grass_floats(None), [0.0; 4]);
     }
 
+    /// A number the blade shader sets as a constant, read from its source.
+    fn shader_number(name: &str) -> f32 {
+        let source = include_str!("grass.wgsl");
+        let line = source
+            .lines()
+            .find(|line| line.starts_with(&format!("const {name}: f32 = ")))
+            .unwrap_or_else(|| panic!("no `{name}` in grass.wgsl"));
+        line.split('=')
+            .nth(1)
+            .unwrap()
+            .trim()
+            .trim_end_matches(';')
+            .parse()
+            .unwrap()
+    }
+
+    /// How far the blade shader leans grass from upright, in degrees, in a wind of
+    /// `speed` studs a second: the rule it follows, with its own numbers.
+    fn wind_lean(speed: f32) -> f32 {
+        let strength = 1.0 - (-speed / shader_number("LEAN_EASE")).exp();
+        (shader_number("LEAN_MOST") * strength).to_degrees()
+    }
+
+    #[test]
+    fn grass_leans_with_the_wind_as_far_as_it_does_in_studio() {
+        // Studio's blades stand with no wind. Their lean grows fast and stops: about half
+        // of it in 5 studs a second, nearly all in 15 and all in 30, no more in 60 or
+        // 120, where the grass stands at about 0.6 of its height, a lean of about 54
+        // degrees from upright.
+        assert_eq!(wind_lean(0.0), 0.0);
+        let most = wind_lean(1000.0);
+        assert!((50.0..58.0).contains(&most), "{most}");
+        let share = |speed| wind_lean(speed) / most;
+        assert!((0.4..0.6).contains(&share(5.0)), "{}", share(5.0));
+        assert!((0.85..0.95).contains(&share(15.0)), "{}", share(15.0));
+        assert!(share(30.0) > 0.98, "{}", share(30.0));
+        assert!(most - wind_lean(60.0) < 0.1);
+        // On its own, with no wind, a blade sways about 9 degrees either way; in wind it
+        // flutters by less than its lean.
+        let calm = shader_number("CALM_SWAY").to_degrees();
+        assert!((7.0..11.0).contains(&calm), "{calm}");
+        assert!(shader_number("FLUTTER").to_degrees() < most / 3.0);
+        assert!(shader_number("LEAN_LAST") < std::f32::consts::FRAC_PI_2);
+    }
+
     fn chunk(material: u8) -> TerrainChunk {
         TerrainChunk {
             solid: square(10.0, 5.0, material, true),
