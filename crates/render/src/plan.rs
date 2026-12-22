@@ -369,6 +369,7 @@ mod tests {
             lighting: crate::Lighting::default(),
             blocks,
             vignette: None,
+            gui: Vec::new(),
             pointer: None,
             terrain: None,
             time: 0.0,

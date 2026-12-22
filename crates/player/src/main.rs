@@ -633,6 +633,7 @@ fn empty_frame() -> Frame {
         terrain: None,
         time: 0.0,
         vignette: None,
+        gui: Vec::new(),
         pointer: None,
     }
 }
@@ -1264,6 +1265,7 @@ impl Game {
             terrain: self.terrain.borrow_mut().read_within(&model, more),
             time: self.client.runtime.time(),
             vignette: placewright_scene::death_vignette(self.client.dying()),
+            gui: Vec::new(),
             pointer,
         }
     }

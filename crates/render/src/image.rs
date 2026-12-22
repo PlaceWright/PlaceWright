@@ -88,6 +88,41 @@ impl Image {
         })
     }
 
+    /// The picture with each wholly clear pixel given the mean colour of those beside
+    /// it that are not, so reading between the two does not darken or tint an edge.
+    /// `None` where it has no such pixel to change.
+    pub(crate) fn bled(&self) -> Option<Image> {
+        if !self.rgba.chunks_exact(4).any(|pixel| pixel[3] == 0) {
+            return None;
+        }
+        let mut out = self.rgba.clone();
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let at = (y as usize * self.width as usize + x as usize) * 4;
+                if self.rgba[at + 3] != 0 {
+                    continue;
+                }
+                let (mut sum, mut weight) = ([0u32; 3], 0u32);
+                for near_y in y.saturating_sub(1)..=(y + 1).min(self.height - 1) {
+                    for near_x in x.saturating_sub(1)..=(x + 1).min(self.width - 1) {
+                        let near = self.pixel(near_x, near_y);
+                        let alpha = u32::from(near[3]);
+                        for (sum, colour) in sum.iter_mut().zip(near) {
+                            *sum += u32::from(colour) * alpha;
+                        }
+                        weight += alpha;
+                    }
+                }
+                for (channel, sum) in sum.into_iter().enumerate() {
+                    if let Some(mean) = (sum + weight / 2).checked_div(weight) {
+                        out[at + channel] = mean as u8;
+                    }
+                }
+            }
+        }
+        Image::new(self.width, self.height, out)
+    }
+
     /// The picture at half the size each way, each pixel the mean of the four it
     /// covers. Colour is weighted by alpha, so a clear pixel lends none of its colour.
     /// `None` once the picture is a single pixel.
@@ -142,6 +177,19 @@ mod tests {
         // Weighted by alpha: (200 * 200 + 100 * 100) / 300.
         assert_eq!(half.pixel(0, 0), [167, 167, 167, 150]);
         assert!(half.halved().is_none());
+    }
+
+    #[test]
+    fn a_clear_pixel_takes_the_colour_beside_it() {
+        let image = Image::from_fn(3, 1, |x, _| match x {
+            0 => [200, 100, 0, 255],
+            _ => [0; 4],
+        });
+        let bled = image.bled().unwrap();
+        assert_eq!(bled.pixel(0, 0), [200, 100, 0, 255]);
+        assert_eq!(bled.pixel(1, 0), [200, 100, 0, 0]);
+        assert_eq!(bled.pixel(2, 0), [0; 4], "nothing beside it has a colour");
+        assert!(Image::from_fn(2, 2, |_, _| [9; 4]).bled().is_none());
     }
 
     #[test]
