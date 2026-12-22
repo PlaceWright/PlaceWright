@@ -20,7 +20,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [asset-brief.md](.claude/docs/asset-brief.md) | Making or importing the original images, the default rig or its animations: sizes, formats, names and clean-room rules. Proposed, not decided. |
 | [physics-places.md](.claude/docs/physics-places.md) | Comparing our physics with Studio's, or adding a physics test: the 32 station places in `fixtures/places/03-physics`, and the record of what Studio did with each. |
 | [terrain-place.md](.claude/docs/terrain-place.md) | Comparing our terrain with Studio's, or adding a terrain test: the place in `fixtures/places/04-terrain`, and the record of what Studio reads and ray casts there. |
-| [meshes-place.md](.claude/docs/meshes-place.md) | Working on the asset step, mesh loading or drawing meshes: the place in `fixtures/places/05-meshes`, with models that use custom meshes and images, and the script that builds it. |
+| [meshes-place.md](.claude/docs/meshes-place.md) | Working on the asset step, mesh loading or drawing meshes: the place in `fixtures/places/05-meshes`, with models that use custom meshes and images. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [release.md](.claude/docs/release.md) | Shipping PlaceWright itself: the two programs, the release folder, its zip and installer, `scripts/release.sh` and the release workflow. Proposed, not decided. |
 | [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |

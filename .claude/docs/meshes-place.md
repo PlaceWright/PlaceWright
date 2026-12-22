@@ -1,6 +1,6 @@
 # The meshes place
 
-`fixtures/places/05-meshes/Meshes.rbxlx` is the Baseplate fixture with models that use custom meshes and custom images, for work on the asset step, on mesh loading and on drawing meshes. `build.py` beside it writes the file.
+`fixtures/places/05-meshes/Meshes.rbxlx` is the Baseplate fixture with models that use custom meshes and custom images, for work on the asset step, on mesh loading and on drawing meshes. `placewright.toml` beside it makes the folder a project, so the place's assets are kept in `assets/` there.
 
 ## The place
 
@@ -20,7 +20,3 @@ The baseplate is 400 studs square. Each group below is a folder in Workspace.
 | `Trees` | Five trees at 0.3 of their stored size |
 
 It refers to 330 assets: meshes, the colour, normal, roughness and metalness images of each `SurfaceAppearance`, and animations. Every part is anchored.
-
-## Rebuilding
-
-`python fixtures/places/05-meshes/build.py <the game's assets folder>` writes the same file each time: the scatter is seeded. The lists of models, the patch and the rows are at the top of the script.
