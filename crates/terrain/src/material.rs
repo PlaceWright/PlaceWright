@@ -16,9 +16,10 @@ pub enum Shape {
     /// Cubes: the cell's corner is the corner its voxels share, so the surface is at
     /// the voxels' faces however full they are.
     Cubic,
-    /// As smooth, then moved along each axis by up to this many studs, by an amount
-    /// fixed for each place, and kept within the cell.
-    Rough(f32),
+    /// As smooth, then moved along each axis by up to `reach` studs, by an amount
+    /// fixed for each place, and kept within the cell. Where `flat`, each face is lit
+    /// by its own normal rather than smoothly.
+    Rough { reach: f32, flat: bool },
     /// As smooth, with each voxel's occupancy rounded to the nearest of the steps
     /// `step` apart either side of half full, from `first` to `1 - first`; half way
     /// between two, to the one further from half full.
@@ -114,10 +115,22 @@ impl Material {
     pub fn shape(self) -> Shape {
         match self.name() {
             "Brick" | "WoodPlanks" => Shape::Cubic,
-            "Rock" => Shape::Rough(1.2),
-            "Basalt" => Shape::Rough(0.8),
-            "Ice" => Shape::Rough(0.6),
-            "Slate" | "CrackedLava" => Shape::Rough(0.4),
+            "Rock" => Shape::Rough {
+                reach: 1.2,
+                flat: true,
+            },
+            "Basalt" => Shape::Rough {
+                reach: 0.8,
+                flat: true,
+            },
+            "Ice" => Shape::Rough {
+                reach: 0.6,
+                flat: false,
+            },
+            "Slate" | "CrackedLava" => Shape::Rough {
+                reach: 0.4,
+                flat: true,
+            },
             "Concrete" => Shape::Stepped {
                 first: 0.0,
                 step: 0.5,

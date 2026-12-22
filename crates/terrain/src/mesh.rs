@@ -139,6 +139,7 @@ fn vote(voxels: &[Voxel; 8]) -> Material {
 
 /// How far a rough corner moves along each axis, from -1 to 1: fixed for each place
 /// among voxel corners, given in voxels, and with nothing to do with its neighbours'.
+/// As Studio's, each axis is a byte `b` spread evenly as `(2b - 255) / 255`.
 fn jitter(at: [i32; 3]) -> [f32; 3] {
     let mut h = (at[0] as u32).wrapping_mul(0x8da6_b343)
         ^ (at[1] as u32).wrapping_mul(0xd816_3841)
@@ -148,7 +149,7 @@ fn jitter(at: [i32; 3]) -> [f32; 3] {
     h ^= h >> 13;
     h = h.wrapping_mul(0xc2b2_ae35);
     h ^= h >> 16;
-    [h & 1023, (h >> 10) & 1023, (h >> 20) & 1023].map(|b| b as f32 / 511.5 - 1.0)
+    [h & 255, (h >> 8) & 255, (h >> 16) & 255].map(|b| (2 * b) as f32 / 255.0 - 1.0)
 }
 
 /// An occupancy rounded to the steps of a stepped material, which lie either side of
@@ -560,7 +561,7 @@ impl Mesher {
         };
         // A rough material's corner moves by a fixed amount for its place, the same at
         // every level of detail, and stays within its cell.
-        if let Shape::Rough(reach) = shape {
+        if let Shape::Rough { reach, flat } = shape {
             let scale = (origin.size / VOXEL_STUDS) as i32;
             let at: [i32; 3] = std::array::from_fn(|a| {
                 (origin.origin[a] + cell[a] as i32 - PAD as i32 + 1) * scale
@@ -571,7 +572,7 @@ impl Mesher {
                 corner.place[a] =
                     (corner.place[a] + reach * jitter[a]).clamp(middle[a] - half, middle[a] + half);
             }
-            corner.flat = true;
+            corner.flat = flat;
         }
         self.corners.push(corner);
         index
