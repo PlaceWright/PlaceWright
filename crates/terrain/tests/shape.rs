@@ -427,12 +427,12 @@ fn slab(kind: &str, amount: u8) -> Grid {
     grid
 }
 
-/// Concrete, pavement and cobblestone keep each voxel's occupancy to steps. Studio's
+/// Concrete, pavement and cobblestone keep each corner to steps. Studio's
 /// heights at a corner inside a slab of each, for amounts from 5 to 255 by 5 and at
 /// the steps' edges: the last amount at each step, and the height there above the
 /// voxels' bottom.
 #[test]
-fn stepped_materials_round_the_occupancy_as_studio_does() {
+fn stepped_materials_round_the_height_as_studio_does() {
     let steps: [(&str, &[(u8, f32)]); 3] = [
         (
             "Cobblestone",
@@ -468,6 +468,117 @@ fn stepped_materials_round_the_occupancy_as_studio_does() {
     }
     // Grass is smooth: 26 of 256 is 0.406 studs above the voxels' middle.
     assert!((drop(&slab("Grass", 26), 1012.0, 1012.0) - 1002.406).abs() < 1e-3);
+}
+
+/// Studio's heights over a ball of radius 11 at a voxel corner, above its middle, made
+/// with `Terrain:FillBall`: rays straight down from 10 studs before the middle to the
+/// middle, 2.5 apart, along X in rows and along Z across. None where the ray misses.
+const BALLS: [(&str, [[Option<f32>; 5]; 5]); 3] = [
+    (
+        "Concrete",
+        [
+            [None, None, Some(6.0), Some(6.0), Some(6.0)],
+            [None, Some(4.5), Some(7.0), Some(8.5), Some(8.5)],
+            [Some(6.0), Some(7.0), Some(10.0), Some(10.0), Some(11.0)],
+            [Some(6.0), Some(8.5), Some(10.0), Some(11.5), Some(12.0)],
+            [Some(6.0), Some(8.5), Some(11.0), Some(12.0), Some(12.0)],
+        ],
+    ),
+    (
+        "Pavement",
+        [
+            [None, Some(0.5), Some(5.0), Some(5.833), Some(8.0)],
+            [Some(0.5), Some(5.5), Some(7.75), Some(8.9), Some(10.5)],
+            [
+                Some(5.0),
+                Some(7.75),
+                Some(10.0),
+                Some(11.042),
+                Some(11.667),
+            ],
+            [
+                Some(5.833),
+                Some(8.9),
+                Some(11.042),
+                Some(11.75),
+                Some(12.375),
+            ],
+            [
+                Some(8.0),
+                Some(10.5),
+                Some(11.667),
+                Some(12.375),
+                Some(13.0),
+            ],
+        ],
+    ),
+    (
+        "Cobblestone",
+        [
+            [None, None, Some(4.75), Some(6.296), Some(7.455)],
+            [None, Some(5.167), Some(7.625), Some(8.901), Some(9.944)],
+            [
+                Some(4.75),
+                Some(7.625),
+                Some(9.967),
+                Some(10.821),
+                Some(11.571),
+            ],
+            [
+                Some(6.296),
+                Some(8.901),
+                Some(10.821),
+                Some(11.7),
+                Some(12.225),
+            ],
+            [
+                Some(7.455),
+                Some(9.944),
+                Some(11.571),
+                Some(12.225),
+                Some(12.6),
+            ],
+        ],
+    ),
+];
+
+/// A stepped material's corners are kept to steps along every axis, not only in height,
+/// so a ball of one is faceted.
+#[test]
+fn a_ball_of_a_stepped_material_is_faceted_as_studios_is() {
+    for (kind, table) in BALLS {
+        let mut grid = Grid::new();
+        for x in 245..255 {
+            for y in 245..255 {
+                for z in 245..255 {
+                    let from_middle = [x, y, z].map(|v| (v as f32 + 0.5) * 4.0 - 1000.0);
+                    let distance = from_middle.iter().map(|v| v * v).sum::<f32>().sqrt();
+                    let part = ((11.0 - distance) / 4.0 + 0.5).clamp(0.0, 1.0);
+                    if part > 0.0 {
+                        let solid = ((part * 255.0).round() + 1.0).min(255.0) as u8;
+                        let material = Material::from_name(kind).unwrap();
+                        let voxel = Voxel {
+                            material,
+                            solid,
+                            liquid: 0,
+                        };
+                        grid.set([x, y, z], voxel);
+                    }
+                }
+            }
+        }
+        for (i, row) in table.iter().enumerate() {
+            for (k, studio) in row.iter().enumerate() {
+                let Some(studio) = studio else { continue };
+                let (x, z) = (990.0 + i as f32 * 2.5, 990.0 + k as f32 * 2.5);
+                let ours = drop(&grid, x, z) - 1000.0;
+                assert!(
+                    (ours - studio).abs() < 0.02,
+                    "{kind} at {x}, {z}: ours {ours}, Studio's {studio}"
+                );
+            }
+        }
+    }
 }
 
 /// The corners of a rough material move by up to 1.2 studs along each axis for rock,
@@ -566,12 +677,20 @@ fn rough_corners_move_within_their_cells() {
         .all(|(at, p)| *p == [at.0 as f32 * 4.0, 1004.0, at.1 as f32 * 4.0]));
 }
 
-/// Rock, basalt, slate and cracked lava are lit flat, as is a cube: each triangle's
-/// corners have its own normal. Ice, though rough, is lit smoothly, as Studio lights
-/// it.
+/// Rock and basalt are lit flat, as are cubes and the stepped materials: each
+/// triangle's corners have its own normal. Ice, slate and cracked lava, though rough,
+/// are lit smoothly, as Studio lights them in a playtest.
 #[test]
-fn rough_and_cubic_faces_are_lit_flat_but_ice() {
-    for kind in ["Rock", "Basalt", "Slate", "CrackedLava", "Brick"] {
+fn faces_are_lit_flat_or_smoothly_as_studio_lights_them() {
+    for kind in [
+        "Rock",
+        "Basalt",
+        "Concrete",
+        "Pavement",
+        "Cobblestone",
+        "Brick",
+        "WoodPlanks",
+    ] {
         let mesh = mesh_chunk(&slab(kind, 128), [7, 7, 7]).solid;
         assert!(!mesh.is_empty());
         for t in mesh.indices.chunks(3) {
@@ -579,16 +698,18 @@ fn rough_and_cubic_faces_are_lit_flat_but_ice() {
             assert!(a == b && b == c, "{kind}");
         }
     }
-    let mesh = mesh_chunk(&slab("Ice", 128), [7, 7, 7]).solid;
-    let shared = mesh
-        .indices
-        .chunks(3)
-        .filter(|t| {
-            let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.normals[i as usize]);
-            a != b || b != c
-        })
-        .count();
-    assert!(shared * 2 > mesh.indices.len() / 3, "{shared}");
+    for kind in ["Ice", "Slate", "CrackedLava"] {
+        let mesh = mesh_chunk(&slab(kind, 128), [7, 7, 7]).solid;
+        let shared = mesh
+            .indices
+            .chunks(3)
+            .filter(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.normals[i as usize]);
+                a != b || b != c
+            })
+            .count();
+        assert!(shared * 2 > mesh.indices.len() / 3, "{kind}: {shared}");
+    }
 }
 
 /// Brick in the air is a box: its faces at its voxels' faces with square corners,
