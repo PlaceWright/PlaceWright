@@ -241,11 +241,32 @@ fn failure(status: StatusCode, wait: Option<Duration>, said: &str) -> Failure {
         // Creators report that the endpoint takes no key a group owns, and says so in
         // these words: it is the key that is refused and not the asset.
         _ if lower.contains("community api key") => Failure::KeyRefused,
+        // The key is known and lacks the scope: every asset would be refused alike.
+        _ if lower.contains("scope not authorized") => Failure::MissingScope,
         408 | 500..=599 => Failure::Network(format!("the service answered {status}")),
         _ if lower.contains("moderat") || lower.contains("archiv") => Failure::Moderated,
         403 => Failure::NotPermitted(None),
         404 => Failure::NotFound,
         _ if said.is_empty() => Failure::Refused(format!("the service answered {status}")),
         _ => Failure::Refused(format!("{said} ({code})")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_without_the_scope_is_told_apart_from_an_asset_that_is_not_permitted() {
+        // The service's own words, as it answered a key with no such scope.
+        let said = "Scope not authorized.";
+        assert_eq!(
+            failure(StatusCode::FORBIDDEN, None, said),
+            Failure::MissingScope
+        );
+        assert_eq!(
+            failure(StatusCode::FORBIDDEN, None, "User is not authorized"),
+            Failure::NotPermitted(None)
+        );
     }
 }

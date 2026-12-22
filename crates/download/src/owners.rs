@@ -49,6 +49,8 @@ struct Learned {
     /// How often each key failed to tell an owner; absent once it told one.
     untold: HashMap<usize, usize>,
     told: HashSet<usize>,
+    /// Whether a key was refused for want of the scope.
+    no_scope: bool,
 }
 
 /// The keys of one run, and what it has learnt of them.
@@ -173,6 +175,10 @@ impl<'a> Keys<'a> {
                     return Ok(bytes);
                 }
                 Err(Failure::KeyRefused) => self.kill(at),
+                Err(Failure::MissingScope) => {
+                    lock(&self.learned).no_scope = true;
+                    self.kill(at);
+                }
                 Err(failure) if failure.passes() => return Err(failure),
                 Err(failure) => {
                     let of_asset = failure == Failure::Moderated;
@@ -191,6 +197,7 @@ impl<'a> Keys<'a> {
             _ => 3,
         });
         Err(match said {
+            None if lock(&self.learned).no_scope => Failure::MissingScope,
             None => Failure::KeyRefused,
             Some(Failure::NotPermitted(_)) => {
                 Failure::NotPermitted(self.owner(id)?.map(|owner| self.named(owner)))

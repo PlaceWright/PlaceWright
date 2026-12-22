@@ -410,7 +410,8 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
             if wizard.assets().is_refused(&key.name) {
                 style::error_text(
                     ui,
-                    "refused: expired, a group's own, or for another address",
+                    "refused: expired, without the permission legacy-asset:manage, a group's own, \
+                     or for another address",
                 );
             }
             if fetching {

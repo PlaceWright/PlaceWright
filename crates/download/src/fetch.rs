@@ -203,6 +203,7 @@ impl Shared<'_> {
         let ends_run = match &failure {
             Failure::NeedsKey
             | Failure::KeyRefused
+            | Failure::MissingScope
             | Failure::RateLimited(_)
             | Failure::Disk(_) => true,
             Failure::Network(_) => {

@@ -46,6 +46,8 @@ pub enum Failure {
     NeedsKey,
     /// Every key was refused.
     KeyRefused,
+    /// The keys are taken, and none has the scope downloads need.
+    MissingScope,
     /// No key may have this asset, with whose it is, where that is known.
     NotPermitted(Option<Owner>),
     /// There is no such asset, or none a key can see.
@@ -87,6 +89,12 @@ impl fmt::Display for Failure {
                 "every API key was refused: check that each is of an account and not of a \
                  group, has not expired, may be used from this address, and has the scope \
                  {SCOPE}"
+            ),
+            Failure::MissingScope => write!(
+                f,
+                "the API key lacks the permission {SCOPE}: edit the key at \
+                 create.roblox.com/dashboard/credentials, add the API system Legacy Asset \
+                 with the operation manage, save it, then retry"
             ),
             Failure::NotPermitted(None) => {
                 f.write_str("not permitted: no key's account may download it")
