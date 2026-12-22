@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::slots::SLOTS;
-use crate::{Material, Slots};
+use crate::{Material, Shape, Slots};
 
 /// How many voxels a chunk has along each side.
 pub const CHUNK: i32 = 32;
@@ -519,22 +519,18 @@ impl Grid {
             .unwrap_or(Material::GRASS)
     }
 
-    /// Which slots are laid as cubes, one bit for each.
-    pub fn cubic(&self) -> u64 {
-        self.bases
-            .iter()
-            .enumerate()
-            .filter(|(_, base)| base.is_cubic())
-            .fold(0, |mask, (slot, _)| mask | 1 << slot)
+    /// How the surface of each slot is laid: its base's [`Shape`].
+    pub fn shapes(&self) -> [Shape; SLOTS] {
+        self.bases.map(Material::shape)
     }
 
     /// Takes the default material each slot is made of, from the terrain's slots. If
-    /// that changes which slots are laid as cubes, every chunk's mesh counts as
+    /// that changes how any slot's surface is laid, every chunk's mesh counts as
     /// changed; its voxels do not.
     pub fn set_bases(&mut self, bases: [Material; SLOTS]) {
-        let cubic = self.cubic();
+        let shapes = self.shapes();
         self.bases = bases;
-        if self.cubic() == cubic {
+        if self.shapes() == shapes {
             return;
         }
         self.begin();

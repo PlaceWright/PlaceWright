@@ -20,12 +20,18 @@ The grid is 512 chunks. Its materials are grass, brick, ice and water.
 Found by ray casting in Studio; [the mesh](design/terrain.md#the-mesh) is built to match.
 
 - The ground is 2 studs outside the faces of a full voxel, on every side, with a bevel where two faces meet: under a full voxel whose top is at 8 the ground is at 10.
-- A voxel that is partly full under an empty one puts the ground at its centre plus 4 studs times its occupancy.
-- Brick and wood planks are cubes: the ground is at their voxels' faces, however full the voxels are.
-- Slate, rock, basalt, cracked lava, cobblestone and ice are rough: the ground is up to 0.6 studs off where an even material has it. Concrete and pavement differ too, concrete with its top at the voxel's face.
+- A voxel that is partly full under an empty one puts the ground at its centre plus 4 studs times its occupancy, the byte over 256: 26 puts it 2.406 above its voxel's bottom, 102 puts it 3.594 above.
+- Where voxels of several materials meet, the eight round a corner choose one, in pairs along X, then Y, then Z: the fuller wins, two alike add up, and a tie goes to the material earlier in `Terrain.Materials`. The choice gives the corner its shape.
+- Brick and wood planks are cubes: a corner they choose is where the voxels' faces meet, however full the voxels are, so a block of brick is a box.
+- Concrete, pavement and cobblestone are stepped: each voxel's occupancy is rounded to steps either side of half full, half way going away from half. Concrete's steps are 0.5 apart (bytes up to 64 count as none, 65 to 191 as half, 192 up as full), pavement's 0.25 (edges at 33, 97, 160, 224), cobblestone's 0.15 from 0.05 to 0.95 (edges at 33, 71, 109, 148, 186, 224).
+- Rock, basalt, ice, slate and cracked lava are rough: each corner moves by a fixed noise for its place, up to 1.2 studs along each axis for rock, 0.8 for basalt, 0.6 for ice and 0.4 for slate and cracked lava, staying within 2 studs of where the voxels' faces meet. The noise is the same pattern for every material, and its faces are lit flat.
+- Every other material is smooth: the corner is the mean of where the surface crosses the cell's edges.
+- Each square face between a solid voxel and an empty one is cut into two triangles along a fixed diagonal, from the corner low on its first axis and high on its second, X before Y before Z. Next to a cube corner the shorter diagonal is taken.
 - Full water stops at its voxel's faces.
 - Terrain written by a script collides a moment later, not at once.
 
 ## The tests
 
-`crates/terrain/tests/fixture.rs` reads the place's grid and holds every chunk to `voxels.csv`, which it matches exactly, and the mesh to `rays.csv`: each point within a stud, 0.2 studs off on average at most (0.06 now), and the water within a quarter stud.
+`crates/terrain/tests/fixture.rs` reads the place's grid and holds every chunk to `voxels.csv`, which it matches exactly, and the mesh to `rays.csv`: each point away from the ice within 0.02 studs and 0.005 off on average at most, each point within a voxel of the ice within a stud, as our noise is not Studio's, 95 in 100 points naming Studio's material, and the water within a quarter stud.
+
+`crates/terrain/tests/shape.rs` holds the mesh to what Studio did with voxels written by `Terrain:WriteVoxels` in the scratch area of the place, x 1000 to 1240 and z 700 to 800, and found by `Workspace:Raycast` and by reading the vertices off faces cast at from several sides: the corners where two to four materials meet in a layer, on top and on the walls, and in 24 cells of eight random voxels of four materials; corners of partly full voxels; the steps of each stepped material; how far rough corners move; a block of brick as a box; and where faces are cut. The values are in the test beside each case, with the cells our voting does not yet match named. The place was not saved after those writes.
