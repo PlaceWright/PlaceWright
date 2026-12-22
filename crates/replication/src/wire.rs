@@ -86,6 +86,10 @@ impl WireValue {
                 bytes: other?(opaque)?.into(),
             }),
             Value::Instance(target) => Some(WireValue::Instance(target.and_then(net))),
+            // No property that crosses holds one of these.
+            Value::NumberSequenceKeypoint(_)
+            | Value::ColorSequenceKeypoint(_)
+            | Value::TweenInfo(_) => None,
             plain => Some(WireValue::Plain(plain.clone())),
         }
     }
@@ -185,7 +189,12 @@ pub fn write_value(out: &mut Writer, value: &WireValue) {
         WireValue::Plain(plain) => plain,
     };
     match plain {
-        Value::Nil | Value::Instance(_) | Value::Other(_) => out.u8(NIL),
+        Value::Nil
+        | Value::Instance(_)
+        | Value::NumberSequenceKeypoint(_)
+        | Value::ColorSequenceKeypoint(_)
+        | Value::TweenInfo(_)
+        | Value::Other(_) => out.u8(NIL),
         Value::Bool(flag) => {
             out.u8(BOOL);
             out.u8(u8::from(*flag));

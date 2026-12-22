@@ -353,3 +353,43 @@ fn bad_input_is_an_error_not_a_panic() {
         }
     }
 }
+
+/// A place file that stores the older names of an interface's properties loads to the
+/// ones that took their place.
+#[test]
+fn older_interface_properties_load_to_the_newer_ones() {
+    use placewright_core::value::UDim;
+    use rbx_types::UDim as FileUDim;
+    let label = InstanceBuilder::new("TextLabel").with_property("Font", Enum::from_u32(19));
+    let corner =
+        InstanceBuilder::new("UICorner").with_property("CornerRadius", FileUDim::new(0.25, 3));
+    let gui = InstanceBuilder::new("ScreenGui")
+        .with_name("Gui")
+        .with_property("IgnoreGuiInset", true)
+        .with_children([label, corner]);
+    let starter = InstanceBuilder::new("StarterGui").with_child(gui);
+    let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_child(starter));
+    for bytes in [binary(&dom), xml(&dom)] {
+        let model = load(&bytes, &classes()).unwrap();
+        let read = |path: &str, name: &str| get(&model, path, name);
+        let label = "StarterGui.Gui.TextLabel";
+        let Value::Font(face) = read(label, "FontFace") else {
+            panic!("no face");
+        };
+        assert_eq!(&*face.family, "rbxasset://fonts/families/GothamSSm.json");
+        assert_eq!(face.weight, 700);
+        assert_eq!(read(label, "Font"), Value::enum_item("Font", 19));
+        let radius = Value::UDim(UDim {
+            scale: 0.25,
+            offset: 3,
+        });
+        for name in ["TopLeftRadius", "BottomRightRadius", "CornerRadius"] {
+            assert_eq!(read("StarterGui.Gui.UICorner", name), radius, "{name}");
+        }
+        assert_eq!(
+            read("StarterGui.Gui", "ScreenInsets"),
+            Value::enum_item("ScreenInsets", 1)
+        );
+        assert_eq!(read("StarterGui.Gui", "IgnoreGuiInset"), Value::Bool(true));
+    }
+}

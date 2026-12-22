@@ -53,6 +53,8 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     ("Players", crate::players::PLAYERS_SIGNALS),
     (crate::sound::CLASS, crate::sound::SIGNALS),
     ("Player", crate::players::PLAYER_SIGNALS),
+    crate::tween::SIGNALS,
+    ("Instance", &[crate::attributes::CHANGED]),
 ];
 
 /// A reference to one instance. The runtime hands out one userdata per instance.
@@ -104,7 +106,7 @@ fn not_a_member(model: &DataModel, id: InstanceId, member: &str) -> mlua::Error 
 
 /// The type of a property scripts may use, or `None` if the instance has no such
 /// property or scripts cannot see it.
-fn scriptable(model: &DataModel, id: InstanceId, name: &str) -> Option<ValueType> {
+pub(crate) fn scriptable(model: &DataModel, id: InstanceId, name: &str) -> Option<ValueType> {
     match name {
         "Name" | "ClassName" => return Some(ValueType::String),
         "Parent" => return Some(ValueType::Instance),
@@ -324,6 +326,10 @@ pub(crate) fn register(
                 }
             }
             if let Some(signal) = signal_named(&model, id, &key) {
+                if key == crate::attributes::CHANGED {
+                    drop(model);
+                    crate::attributes::watch(&s, id);
+                }
                 let signal = lua.create_userdata(SignalRef { id, signal })?;
                 return Ok(LuaValue::UserData(signal));
             }

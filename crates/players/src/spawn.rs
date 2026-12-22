@@ -5,8 +5,6 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 use placewright_rig::Rig;
 
-use crate::clone::clone_tree;
-
 /// The name of the `Model` under `StarterPlayer` that replaces the default rig.
 const STARTER_CHARACTER: &str = "StarterCharacter";
 
@@ -225,7 +223,7 @@ fn replace_humanoid(
     character: InstanceId,
     starter_humanoid: InstanceId,
 ) -> Result<(), Error> {
-    let humanoid = clone_tree(model, starter_humanoid)?;
+    let humanoid = model.clone_tree(starter_humanoid)?;
     model.set(humanoid, "Name", Value::string("Humanoid"))?;
     if let Some(old) = model.find_first_child_of_class(character, HUMANOID)? {
         for name in ["HipHeight", "RigType"] {
@@ -261,7 +259,7 @@ pub(crate) fn build(
 ) -> Result<InstanceId, Error> {
     let workspace = model.create_service("Workspace")?;
     let character = match starter(model, STARTER_CHARACTER, "Model") {
-        Some(custom) => clone_tree(model, custom)?,
+        Some(custom) => model.clone_tree(custom)?,
         None => {
             let character = rig.build(model)?;
             match starter(model, STARTER_HUMANOID, HUMANOID) {

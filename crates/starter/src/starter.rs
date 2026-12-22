@@ -4,7 +4,6 @@
 //! module is told the player and does the rest by listening to it.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_core::{DataModel, Error, InstanceId, Listener, Signal, Value};
@@ -31,41 +30,6 @@ pub const PLAYER_SETTINGS: [(&str, &str); 7] = [
     ("DevComputerMovementMode", "DevComputerMovementMode"),
     ("EnableMouseLockOption", "DevEnableMouseLock"),
 ];
-
-/// Copies an instance and everything under it. The copy has no parent. A reference
-/// from inside the subtree to an instance inside it points at that instance's copy.
-fn clone_tree(model: &mut DataModel, source: InstanceId) -> Result<InstanceId, Error> {
-    let mut originals = vec![source];
-    originals.extend(model.descendants(source)?);
-    let mut copies = BTreeMap::new();
-    for &original in &originals {
-        let class = model.class_name(original)?;
-        let copy = model.create_unchecked(&class)?;
-        let name = model.name(original)?;
-        model.set(copy, "Name", Value::String(name))?;
-        copies.insert(original, copy);
-    }
-    for &original in &originals {
-        let properties: Vec<(String, Value)> = model
-            .properties(original)?
-            .map(|(name, value)| (name.to_owned(), value.clone()))
-            .collect();
-        for (name, value) in properties {
-            let value = match value {
-                Value::Instance(Some(target)) => {
-                    Value::Instance(Some(copies.get(&target).copied().unwrap_or(target)))
-                }
-                other => other,
-            };
-            model.set_unchecked(copies[&original], &name, value)?;
-        }
-    }
-    for original in originals.iter().skip(1) {
-        let parent = model.parent(*original)?.and_then(|p| copies.get(&p));
-        model.set_parent(copies[original], parent.copied())?;
-    }
-    Ok(copies[&source])
-}
 
 /// The child of `StarterPlayer` whose class is exactly `class`.
 fn starter_container(model: &DataModel, class: &str) -> Option<InstanceId> {
@@ -98,7 +62,7 @@ fn copy_children(
         if present {
             continue;
         }
-        let copy = clone_tree(model, child)?;
+        let copy = model.clone_tree(child)?;
         model.set_parent(copy, Some(to))?;
         copied += 1;
     }

@@ -155,6 +155,17 @@ impl PropertyLink {
     }
 }
 
+/// A property that stands for several stored ones of its type: setting it sets each of
+/// them, and reading it reads the first. It holds no value of its own, and changes when
+/// the first does.
+#[derive(Clone, Debug)]
+pub struct PropertySpread {
+    /// The property's name. The class must also have it as a property.
+    pub name: Rc<str>,
+    /// The stored properties it sets, in the order they are set. The first is read.
+    pub over: Vec<Rc<str>>,
+}
+
 /// One class.
 #[derive(Clone, Debug)]
 pub struct ClassInfo {
@@ -167,6 +178,7 @@ pub struct ClassInfo {
     /// The links this class declares, and which one each linked name belongs to.
     links: Vec<PropertyLink>,
     linked: HashMap<Rc<str>, usize>,
+    spreads: Vec<PropertySpread>,
 }
 
 impl ClassInfo {
@@ -179,6 +191,7 @@ impl ClassInfo {
             default_overrides: HashMap::new(),
             links: Vec::new(),
             linked: HashMap::new(),
+            spreads: Vec::new(),
         }
     }
 
@@ -338,6 +351,31 @@ impl ClassDb {
             .find_map(|info| info.links.get(*info.linked.get(name)?))
     }
 
+    /// The spread that is the property `name` of `class`.
+    pub fn spread(&self, class: &str, name: &str) -> Option<&PropertySpread> {
+        self.chain(class)
+            .find_map(|info| info.spreads.iter().find(|spread| &*spread.name == name))
+    }
+
+    /// The spread of `class` that reads the stored property `name`, and so changes with
+    /// it.
+    pub fn spread_reading(&self, class: &str, name: &str) -> Option<&PropertySpread> {
+        self.chain(class).find_map(|info| {
+            let reads = |spread: &&PropertySpread| {
+                let first = spread.over.first();
+                first.is_some_and(|first| &**first == name)
+            };
+            info.spreads.iter().find(reads)
+        })
+    }
+
+    /// Whether the property `name` of `class` holds no value of its own: it is a view
+    /// of a stored property, or a spread over several.
+    pub fn is_view(&self, class: &str, name: &str) -> bool {
+        let link = self.link(class, name);
+        link.is_some_and(|link| link.view(name).is_some()) || self.spread(class, name).is_some()
+    }
+
     /// The item of `enum_name` with that name or number.
     pub fn enum_item<'a>(&self, enum_name: &str, key: impl Into<EnumKey<'a>>) -> Option<&EnumItem> {
         let info = self.enums.get(enum_name)?;
@@ -409,6 +447,21 @@ impl ClassDbBuilder {
             class.linked.insert(view.name.clone(), index);
         }
         class.links.push(link);
+        self
+    }
+
+    /// Adds a property that stands for several stored ones. The class must also have
+    /// each as a property.
+    pub fn add_spread<N: Into<Rc<str>>>(
+        &mut self,
+        class: impl Into<Rc<str>>,
+        name: impl Into<Rc<str>>,
+        over: impl IntoIterator<Item = N>,
+    ) -> &mut Self {
+        self.class_mut(class.into()).spreads.push(PropertySpread {
+            name: name.into(),
+            over: over.into_iter().map(Into::into).collect(),
+        });
         self
     }
 

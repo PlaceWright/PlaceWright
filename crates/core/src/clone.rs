@@ -1,0 +1,75 @@
+//! Copying an instance with everything under it.
+
+use std::collections::HashMap;
+
+use crate::datamodel::{DataModel, Error, InstanceId};
+use crate::value::Value;
+
+impl DataModel {
+    /// Copies an instance and everything under it. The copy has no parent. A reference
+    /// from inside the subtree to an instance inside it points at that instance's copy;
+    /// any other reference is kept as it is. `Archivable` is not asked: this is the
+    /// engine's own copy, of a starter container's contents or a character.
+    pub fn clone_tree(&mut self, source: InstanceId) -> Result<InstanceId, Error> {
+        let mut originals = vec![source];
+        originals.extend(self.descendants(source)?);
+        self.copy_all(source, &originals)
+    }
+
+    /// As [`clone_tree`](Self::clone_tree), but the way `Instance:Clone` does it: an
+    /// instance whose `Archivable` is false is left out, with everything under it.
+    /// `None` if that is the instance itself.
+    pub fn clone_archivable(&mut self, source: InstanceId) -> Result<Option<InstanceId>, Error> {
+        let mut originals = Vec::new();
+        let mut stack = vec![source];
+        while let Some(id) = stack.pop() {
+            if matches!(self.get(id, "Archivable"), Ok(Value::Bool(false))) {
+                continue;
+            }
+            originals.push(id);
+            stack.extend(self.children(id)?.into_iter().rev());
+        }
+        if originals.is_empty() {
+            return Ok(None);
+        }
+        self.copy_all(source, &originals).map(Some)
+    }
+
+    /// Copies the instances listed, `source` first and parents before their children.
+    fn copy_all(
+        &mut self,
+        source: InstanceId,
+        originals: &[InstanceId],
+    ) -> Result<InstanceId, Error> {
+        let mut copies: HashMap<InstanceId, InstanceId> = HashMap::new();
+        for &original in originals {
+            let class = self.class_name(original)?;
+            let copy = self.create_unchecked(&class)?;
+            let name = self.name(original)?;
+            self.set(copy, "Name", Value::String(name))?;
+            copies.insert(original, copy);
+        }
+        let copy_of = |id: InstanceId| copies.get(&id).copied().ok_or(Error::StaleInstance);
+        for &original in originals {
+            let copy = copy_of(original)?;
+            let properties: Vec<(String, Value)> = self
+                .properties(original)?
+                .map(|(name, value)| (name.to_owned(), value.clone()))
+                .collect();
+            for (name, value) in properties {
+                let value = match value {
+                    Value::Instance(Some(target)) => {
+                        Value::Instance(Some(copy_of(target).unwrap_or(target)))
+                    }
+                    other => other,
+                };
+                self.set_unchecked(copy, &name, value)?;
+            }
+        }
+        for &original in originals.iter().skip(1) {
+            let parent = self.parent(original)?.and_then(|id| copy_of(id).ok());
+            self.set_parent(copy_of(original)?, parent)?;
+        }
+        copy_of(source)
+    }
+}

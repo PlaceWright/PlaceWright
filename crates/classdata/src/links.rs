@@ -7,16 +7,24 @@
 //! - **Velocities.** `Velocity` and `RotVelocity`, the names files store, are views of
 //!   `AssemblyLinearVelocity` and `AssemblyAngularVelocity`.
 //! - **Time of day.** `ClockTime` is a view of `TimeOfDay`, the one files store.
+//! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
+//! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
+//! - **Screen insets.** `IgnoreGuiInset` is a view of `ScreenInsets`.
+//! - **Corners.** `CornerRadius` is spread over the radii of the four corners.
 //!
-//! The database does not describe the last three, nor the order change signals fire in.
-//! Both are listed here from observed behaviour.
+//! The database does not describe the ones after the content ids, nor the order change
+//! signals fire in. Both are listed here, from observed behaviour and the public docs.
 
 use std::collections::BTreeSet;
 
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, PropertyLink, Value};
 use rbx_reflection::{PropertyKind, PropertySerialization};
+use rbx_types::{BrickColor, Variant};
 
+use crate::bricks::{brick_color_rgb, nearest_brick_color};
+use crate::convert::{opaque, other_variant};
+use crate::fonts::{font_of_item, item_of_font, UNKNOWN_FONT};
 use crate::names;
 
 /// Adds every link to the class data being built.
@@ -49,6 +57,36 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("ClockTime", clock_time, set_clock_time)
             .with_fires(["TimeOfDay", "ClockTime"])
             .with_normalize(normalize_time_of_day),
+    );
+    builder.add_link(
+        "BasePart",
+        PropertyLink::new("Color")
+            .with_view("BrickColor", brick_color, set_brick_color)
+            .with_fires(["Color", "BrickColor"]),
+    );
+    for class in ["TextLabel", "TextButton", "TextBox"] {
+        builder.add_link(
+            class,
+            PropertyLink::new("FontFace")
+                .with_view("Font", font_item, set_font_item)
+                .with_fires(["FontFace", "Font"]),
+        );
+    }
+    builder.add_link(
+        "ScreenGui",
+        PropertyLink::new("ScreenInsets")
+            .with_view("IgnoreGuiInset", ignores_inset, set_ignores_inset)
+            .with_fires(["ScreenInsets", "IgnoreGuiInset"]),
+    );
+    builder.add_spread(
+        "UICorner",
+        "CornerRadius",
+        [
+            "TopLeftRadius",
+            "TopRightRadius",
+            "BottomRightRadius",
+            "BottomLeftRadius",
+        ],
     );
 }
 
@@ -158,6 +196,68 @@ fn same(value: &Value) -> Value {
 
 fn set_same(_: &Value, value: Value) -> Option<Value> {
     matches!(value, Value::Vector3(_)).then_some(value)
+}
+
+// ----- Brick colours -----
+
+fn brick_color(color: &Value) -> Value {
+    let color = match color {
+        Value::Color3(color) => nearest_brick_color(*color),
+        _ => BrickColor::MediumStoneGrey,
+    };
+    opaque(&Variant::BrickColor(color))
+}
+
+fn set_brick_color(_: &Value, color: Value) -> Option<Value> {
+    let Value::Other(color) = color else {
+        return None;
+    };
+    match other_variant(&color) {
+        Some(Variant::BrickColor(color)) => Some(Value::Color3(brick_color_rgb(*color))),
+        _ => None,
+    }
+}
+
+// ----- Fonts -----
+
+fn font_item(face: &Value) -> Value {
+    let item = match face {
+        Value::Font(face) => item_of_font(face),
+        _ => UNKNOWN_FONT,
+    };
+    Value::enum_item("Font", item)
+}
+
+/// The face of an item. `Unknown` stands for none, so setting it changes nothing.
+fn set_font_item(_: &Value, item: Value) -> Option<Value> {
+    match item {
+        Value::Enum(item) => font_of_item(item.value).map(Value::Font),
+        _ => None,
+    }
+}
+
+// ----- Screen insets -----
+
+const DEVICE_SAFE_INSETS: u32 = 1;
+const CORE_UI_SAFE_INSETS: u32 = 2;
+
+fn ignores_inset(insets: &Value) -> Value {
+    Value::Bool(matches!(insets, Value::Enum(item) if item.value == DEVICE_SAFE_INSETS))
+}
+
+/// True moves the insets from the interface's to the device's and leaves the other two
+/// kinds as they are; false is only ever set over the device's.
+fn set_ignores_inset(insets: &Value, ignores: Value) -> Option<Value> {
+    let now = match insets {
+        Value::Enum(item) => item.value,
+        _ => CORE_UI_SAFE_INSETS,
+    };
+    let then = match ignores {
+        Value::Bool(true) if now == CORE_UI_SAFE_INSETS => DEVICE_SAFE_INSETS,
+        Value::Bool(false) => CORE_UI_SAFE_INSETS,
+        _ => return None,
+    };
+    Some(Value::enum_item("ScreenInsets", then))
 }
 
 // ----- Time of day -----

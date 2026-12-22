@@ -5,6 +5,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::datamodel::InstanceId;
+use crate::tween::TweenInfo;
 
 /// A position and a row-major 3 by 3 rotation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -287,6 +288,12 @@ pub enum Value {
     Font(Font),
     /// The default physical material (`None`), or custom numbers.
     PhysicalProperties(Option<CustomPhysicalProperties>),
+    /// One point of a `NumberSequence`. No property holds one.
+    NumberSequenceKeypoint(NumberSequenceKeypoint),
+    /// One point of a `ColorSequence`. No property holds one.
+    ColorSequenceKeypoint(ColorSequenceKeypoint),
+    /// How a tween runs. Only a `Tween` holds one.
+    TweenInfo(TweenInfo),
     /// A value of any type not listed above.
     Other(OtherValue),
 }
@@ -327,6 +334,9 @@ impl Value {
             Value::Content(_) => "Content",
             Value::Font(_) => "Font",
             Value::PhysicalProperties(_) => "PhysicalProperties",
+            Value::NumberSequenceKeypoint(_) => "NumberSequenceKeypoint",
+            Value::ColorSequenceKeypoint(_) => "ColorSequenceKeypoint",
+            Value::TweenInfo(_) => "TweenInfo",
             Value::Other(other) => &other.type_name,
         }
     }

@@ -371,7 +371,7 @@ fn set_playing(shared: &Shared, id: InstanceId, playing: bool, from_start: bool)
 /// Wraps two functions of one method name: `mine` for an instance of `class`,
 /// `other` for anything else. Both report failure as the glue expects, so their
 /// results pass through as they are.
-fn by_class(
+pub(crate) fn by_class(
     lua: &Lua,
     shared: &Rc<Shared>,
     class: &'static str,

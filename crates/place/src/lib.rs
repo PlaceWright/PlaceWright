@@ -392,12 +392,7 @@ fn set_properties(
         .map(|(key, variant)| (key.as_str(), script_name(class, key.as_str()), variant))
         .collect();
     // Views go first, so that the stored property wins where the file states both.
-    let is_view = |name: Option<&str>| {
-        name.is_some_and(|name| {
-            let link = classes.link(class, name);
-            link.is_some_and(|link| link.view(name).is_some())
-        })
-    };
+    let is_view = |name: Option<&str>| name.is_some_and(|name| classes.is_view(class, name));
     stored.sort_unstable_by_key(|(key, name, _)| (!is_view(*name), *key));
 
     for (key, name, variant) in &stored {

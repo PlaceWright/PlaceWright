@@ -19,10 +19,10 @@ Every game needs these.
 | Feature | Status | What works, and what is missing | Detail |
 |---|---|---|---|
 | Place loading | Built | Binary and XML place files load into the tree with every property the class data knows | [place-loading](../design/place-loading.md) |
-| Instances | Partial | The tree, properties, `Instance.new`, `Destroy`, the find and list methods, `Changed` and the tree's signals, services. No `Clone`, attributes, tags, `ClearAllChildren`, `FindFirstAncestor` or pivots | [instance-tree](../design/instance-tree.md) |
+| Instances | Partial | The tree, properties, `Instance.new`, `Destroy`, the find and list methods, `Changed` and the tree's signals, services. `Clone`, `ClearAllChildren`, looking up the tree, attributes and their signals. No tags or pivots | [instance-tree](../design/instance-tree.md) |
 | Luau scripts | Partial | `Script`, `LocalScript` and `ModuleScript` run on the right side, with `require`, the sandbox and the script timeout. A script is never stopped, and one added or enabled later does not start. No parallel Luau | [scheduler-and-luau](../design/scheduler-and-luau.md), [client-scripts](../design/client-scripts.md) |
-| Task scheduler | Built | `task`, `wait`, deferred and immediate signals, and `RunService`'s step and render signals in Roblox's order. No `IsServer`, `IsClient` or `IsStudio` | [scheduler-and-luau](../design/scheduler-and-luau.md) |
-| Data types | Partial | `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim`, `UDim2`, `Enum`, with part of their arithmetic. No `BrickColor`, `TweenInfo`, `Random`, `NumberSequence`, `ColorSequence`, `NumberRange`, `Rect`, `Region3`, `DateTime` or `Font` | [values-and-class-data](../design/values-and-class-data.md), [input-and-camera](../design/input-and-camera.md#value-arithmetic) |
+| Task scheduler | Built | `task`, `wait`, deferred and immediate signals, and `RunService`'s step and render signals in Roblox's order; `IsServer`, `IsClient`, `IsStudio` and `IsRunning` | [scheduler-and-luau](../design/scheduler-and-luau.md) |
+| Data types | Partial | `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim`, `UDim2`, `Enum`, `Region3`, `NumberSequence`, `ColorSequence`, `NumberRange`, `Rect`, `Font`, `TweenInfo` and `BrickColor`. Part of `CFrame`'s methods and of `Color3`'s are missing. No `Random`, `DateTime` or `PhysicalProperties` | [values-and-class-data](../design/values-and-class-data.md), [input-and-camera](../design/input-and-camera.md#value-arithmetic) |
 | Parts | Partial | Blocks, balls, cylinders, wedges and corner wedges with colour, transparency, materials of our own and surfaces. A mesh, a union and a truss are drawn and collide as their boxes | [rendering](../design/rendering.md) |
 | Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio. No welds, constraints, collision groups or touch events | [physics](physics.md) |
 | Characters | Partial | A `Humanoid` walks, jumps, falls and dies, on our default rig or a `StarterCharacter`. It swims in terrain water. No climbing, sitting, `MoveTo`, avatars or accessories | [character](../design/character.md) |
@@ -43,13 +43,13 @@ Most games use several of these.
 | GUI | Not built | `ScreenGui`, `Frame`, text and image objects, buttons, layouts, `SurfaceGui` and `BillboardGui`, `PlayerGui`, `GuiService` | |
 | Touch events and spatial queries | Partial | `Workspace:Raycast` with an include or exclude list. No `Touched`, `TouchEnded`, `GetPartsInPart`, `GetPartBoundsInBox`, `Blockcast`, `Spherecast` or `Shapecast` | [physics](physics.md#queries-and-events) |
 | Welds and constraints | Not built | Only `Motor6D` joins parts. `Weld`, `WeldConstraint`, hinges, springs, ropes, the mover constraints and the older body movers are ignored | [physics](physics.md#joints-and-constraints) |
-| Tweens | Not built | `TweenService`, `TweenInfo`, `Tween` | |
+| Tweens | Built | `TweenService`, `TweenInfo`, `Tween`, every easing style and type but `Vector2int16`, and `GuiObject:TweenPosition` and its like. No `SmoothDamp` | [tweens](../design/tweens.md) |
 | Sound | Partial | A `Sound` plays, loops and stops at its volume, from a WAV file. Not positioned; no `SoundGroup`, effects, MP3 or Ogg, and none of the newer audio API | [sound](../design/sound.md) |
 | Data stores | Partial | `DataStoreService` with `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. No ordered data stores, key listing, versions, metadata or budgets | [store-services](../design/store-services.md) |
 | Images and textures | Partial | `Decal`, `Texture` and `Sky` draw the project's own PNG images and our placeholders for the defaults. No JPEG or other type | [rendering](../design/rendering.md#placeholder-images) |
 | Meshes and unions | Not built | `MeshPart`, `SpecialMesh` beyond a head and a bevelled block, unions, `SurfaceAppearance` | |
 | Asset download | Partial | Places and scripts are searched for asset ids, those joined to a prefix from a variable, table or module among them; ids can be added by hand; the wizard downloads them with the developer's key or takes files by hand. PNG and WAV reach the game; other images and sounds, meshes, models and animations are kept and not used. Not yet run against the real service | [packager](../packager.md#the-games-own-assets) |
-| Utility services | Not built | `HttpService` (JSON, GUIDs, requests), `CollectionService`, `Debris`, `ContentProvider` | |
+| Utility services | Partial | `Debris:AddItem`. No `HttpService` (JSON, GUIDs, requests), `CollectionService` or `ContentProvider` | [scheduler-and-luau](../design/scheduler-and-luau.md#the-luau-binding) |
 | Tools | Not built | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated` | |
 | Teams and leaderboards | Not built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats` | |
 | Click and prompt objects | Not built | `ClickDetector`, `ProximityPrompt`, `DragDetector` | |

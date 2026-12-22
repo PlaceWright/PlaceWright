@@ -107,3 +107,16 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 103. How long `Player:RequestStreamAroundAsync` keeps streaming a point with no time-out given. The design streams the point for the time the script gives, and for 30 seconds when it gives none; the call does not wait.
 104. How terrain water looks in light other than the terrain place's 14:30 and with an `Atmosphere` of another density. The design's [water](rendering.md#terrain) was held to [Studio's](../terrain-place.md#the-water) on the pond at 14:30, over time and at several values of each property; `WaterTransparency` between 0.3 and 1, a low sun, night, and the haze at a `Density` other than 0.3 are not compared. Studio also mirrors banks from closer in than ours, and shows more glints low across the pond, facing away from the sun.
 105. At what speed a swimmer goes from treading water to stroking, and which way it faces with the mouse locked. The design strokes above 2 studs a second, and turns it the way it swims.
+140. The curves of [tweens](tweens.md#curves): how far `Back` goes past the end, the period of `Elastic`, how `Elastic` and `Exponential` begin and end, and whether `InOut` is half of `In` and half of `Out` for `Back` and `Elastic`. `TweenService:GetValue` at steps of 0.05 for every style and direction settles it.
+141. When a tween moves within a frame, against `PreSimulation`, `Heartbeat` and a thread that `task.wait` resumes. The design moves it before the thread.
+142. Whether a tween with a delay reads its start values, and cancels an older tween, when it is played or when the delay is over; and whether the delay comes again before each repeat. The design says when it is over, and once.
+143. Whether a tween cancelled for one property goes on with its others. The design stops it altogether.
+144. When a tween of a time of 0 ends, and when a boolean and an enum item turn. The design says in the next step, and halfway.
+145. Whether `Cancel` on a tween in `Begin` or `Completed` fires `Completed`, and what a tween does when its instance is destroyed. The design fires nothing for the first and cancels the second.
+146. The words of the errors of `TweenService:Create`, for an unknown, a read-only and a mistyped property.
+147. `GuiObject:TweenPosition` and its like: what is cancelled with `override` true, whether the callback runs when the tween is overridden, and whether an object outside the game is refused.
+148. What `tostring` gives for a `NumberRange`, a `Rect`, a sequence, a keypoint, a `Font` and a `TweenInfo`, and the words of the errors for a sequence out of order, with 1 or 21 keypoints, or not from 0 to 1.
+149. The order `Color` and `BrickColor`, `FontFace` and `Font`, `ScreenInsets` and `IgnoreGuiInset`, and the four radii and `CornerRadius` of a `UICorner` fire in when one of them is set.
+150. What `Clone` does with a service, and with `game`. The design raises an error.
+151. Whether `Changed` fires when an attribute is set. The design does not fire it. Also the words of the errors for a bad name and a bad type.
+152. What `RunService:IsServer` and `IsClient` give where one process plays the whole game. The design says true for both.

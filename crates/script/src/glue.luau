@@ -95,7 +95,8 @@ local connection_meta = {
 
 -- Values and enums
 
-local value_index, value_call, arith = raw.value_index, raw.value_call, raw.arith
+local value_index, value_newindex = raw.value_index, raw.value_newindex
+local value_call, arith = raw.value_call, raw.arith
 
 -- One function per method name. Which values have the method is the host's business.
 local value_methods = {}
@@ -120,6 +121,9 @@ local value_meta = {
 			return value_method(key)
 		end
 		return found
+	end,
+	__newindex = function(self, key, value)
+		check(value_newindex(self, key, value))
 	end,
 	__add = function(a, b)
 		return check(arith("add", a, b))

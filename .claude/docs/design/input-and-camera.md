@@ -74,8 +74,17 @@ Rotation maths is done in 64-bit and stored as 32-bit floats. The numbers match 
 | `CFrame` fields | `Position`, `Rotation`, `X`, `Y`, `Z`, `LookVector`, `RightVector`, `UpVector`, `XVector`, `YVector`, `ZVector` |
 | `CFrame` methods | `Inverse`, `Lerp`, `ToWorldSpace`, `ToObjectSpace`, `PointToWorldSpace`, `PointToObjectSpace`, `VectorToWorldSpace`, `VectorToObjectSpace`, `GetComponents`, `components`, `ToEulerAnglesXYZ`, `ToEulerAnglesYXZ`, `ToOrientation`, `FuzzyEq` |
 | `CFrame` operators | `*` with a `CFrame` or a `Vector3`, `+` and `-` with a `Vector3` |
-| `Vector3` | `X`, `Y`, `Z`, `Magnitude`, `Unit`; `Dot`, `Cross`, `Lerp`, `FuzzyEq`, `Angle`, `Max`, `Min`; `+`, `-`, `*`, `/`, `//`, unary minus; `zero`, `one`, `xAxis`, `yAxis`, `zAxis` |
-| `Vector2` | `X`, `Y`, `Magnitude`, `Unit`; `Dot`, `Cross`, `Lerp`; the same operators; `zero`, `one`, `xAxis`, `yAxis` |
+| `Vector3` | `X`, `Y`, `Z`, `Magnitude`, `Unit`; `Dot`, `Cross`, `Lerp`, `FuzzyEq`, `Angle`, `Max`, `Min`, `Abs`, `Ceil`, `Floor`, `Sign`; `+`, `-`, `*`, `/`, `//`, unary minus; `zero`, `one`, `xAxis`, `yAxis`, `zAxis` |
+| `Vector2` | `X`, `Y`, `Magnitude`, `Unit`; the same methods, `Angle` with an optional `isSigned`; the same operators; `max` and `min`; `zero`, `one`, `xAxis`, `yAxis` |
+| `UDim`, `UDim2` | Their fields; `+`, `-`, unary minus; `UDim2.new` from numbers or two `UDim`s, `fromScale`, `fromOffset`, `Lerp` |
+| `Color3` | `R`, `G`, `B`; `new`, `fromRGB`, `fromHSV`, `fromHex`; `Lerp`, `ToHSV`, `ToHex` |
+| `NumberRange`, `Rect`, sequences and keypoints, `TweenInfo` | Every documented constructor and field |
+| `Font` | `new`, `fromEnum`, `fromName`, `fromId`; `Family`, `Weight`, `Style`, `Bold`, which can be set |
+| `BrickColor` | `new` from a name, a number, a `Color3` or three numbers, and the named ones such as `Red`; `Name`, `Number`, `Color`, `r`, `g`, `b`. No `palette` or `random` |
+
+The older lower-case names of vectors, colours and frames (`v.x`, `v.magnitude`, `frame.p`, `lerp`) read as the current ones.
+
 
 - A frame looking at a point straight above or below it takes the X axis as up, as Studio does. Looking at its own position gives a rotation that is not a number, as in Studio.
+- A sequence has 2 to 20 keypoints in order of time, the first at 0 and the last at 1. The errors for anything else, and what `tostring` gives for these types, are **Proposed**.
 - `Lerp` moves the position in a straight line and the rotation at a steady rate along the shortest turn; a fraction outside 0 to 1 carries on past either end.

@@ -226,6 +226,12 @@ pub(crate) struct Shared {
     pub(crate) stores: crate::stores::StoreState,
     /// Every `Sound` in the game and what the host's output was told of it.
     pub(crate) sound: crate::sound::SoundState,
+    /// Every tween and which of them move.
+    pub(crate) tweens: crate::tween::TweenState,
+    /// The attributes, as last told, of the instances scripts listen to.
+    pub(crate) attributes: crate::attributes::AttributeState,
+    /// What `Debris` is to destroy.
+    pub(crate) debris: crate::instance_methods::DebrisState,
 }
 
 /// What the host runs to simulate one step: the tree and the step's length.
@@ -262,6 +268,16 @@ impl Shared {
         let data = lua.create_userdata(InstanceRef { id })?;
         self.instance_cache.raw_set(key, &data)?;
         Ok(LuaValue::UserData(data))
+    }
+
+    /// Whether a script may still hold a reference to the instance. One that no script
+    /// holds may be reported as held until Luau has collected it.
+    pub(crate) fn is_held(&self, id: InstanceId) -> bool {
+        let key = self.instance_keys.borrow().get(&id).copied();
+        key.is_some_and(|key| {
+            let held = self.instance_cache.raw_get::<LuaValue>(key);
+            held.is_ok_and(|held| !held.is_nil())
+        })
     }
 
     /// A tree value as a script value.
@@ -518,6 +534,9 @@ impl Runtime {
             client: crate::client::ClientState::default(),
             stores: crate::stores::StoreState::default(),
             sound: crate::sound::SoundState::default(),
+            tweens: crate::tween::TweenState::default(),
+            attributes: crate::attributes::AttributeState::default(),
+            debris: crate::instance_methods::DebrisState::default(),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -541,6 +560,9 @@ impl Runtime {
         crate::players::register(&lua, &shared, &raw)?;
         crate::animation::register(&lua, &shared, &raw, &libraries)?;
         crate::sound::register(&lua, &shared, &raw)?;
+        crate::tween::register(&lua, &shared, &raw)?;
+        crate::instance_methods::register(&lua, &shared, &raw)?;
+        crate::attributes::register(&lua, &shared, &raw)?;
         crate::raycast::register(&lua, &shared, &raw, &libraries)?;
         crate::terrain::register(&lua, &shared, &raw)?;
         crate::materials::register(&lua, &shared, &raw)?;
@@ -549,6 +571,8 @@ impl Runtime {
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
         values::register(&lua, &shared, &raw, &libraries)?;
+        crate::value_types::register(&lua, &shared, &libraries)?;
+        crate::brick_color::register(&lua, &shared, &libraries)?;
         sandbox::register_os(&lua, &shared, &libraries)?;
         crate::require::register(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
@@ -798,8 +822,8 @@ impl Runtime {
         }
     }
 
-    /// Runs one scheduler step: advances time by `dt` seconds, resumes the threads
-    /// that are due, runs deferred threads and signals, fires the per-step signals of
+    /// Runs one scheduler step: advances time by `dt` seconds, moves the tweens, resumes
+    /// the threads that are due, runs deferred threads and signals, fires the per-step signals of
     /// `RunService`, and runs deferred threads and signals again.
     pub fn step(&self, dt: f64) -> StepReport {
         // What the stores answered resumes its threads in this step.
@@ -956,10 +980,12 @@ impl Runtime {
         scheduler.waiting_len() + scheduler.deferred_len()
     }
 
-    /// True when no task is scheduled and no signal is queued: further steps do
-    /// nothing unless a per-step signal has a listener.
+    /// True when no task is scheduled, no signal is queued and no tween plays: further
+    /// steps do nothing unless a per-step signal has a listener.
     pub fn is_idle(&self) -> bool {
-        self.shared.scheduler.borrow().is_idle() && !self.shared.model.borrow().has_pending()
+        self.shared.scheduler.borrow().is_idle()
+            && !self.shared.model.borrow().has_pending()
+            && !self.shared.tweens.is_active()
     }
 }
 
@@ -968,6 +994,10 @@ struct StepDriver<'a> {
 }
 
 impl StepHost<Task> for StepDriver<'_> {
+    fn time_advanced(&mut self) {
+        crate::tween::advance(self.shared);
+    }
+
     fn resume_due(&mut self, due: Due<Task>) {
         debug_assert!(matches!(due.kind, DueKind::Wait | DueKind::Delay));
         self.shared.run_task(due.task, due.waited);
