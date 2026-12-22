@@ -488,7 +488,7 @@ fn a_developer_downloads_the_assets_and_gives_the_rest() {
     harness.get_by_label("Missing: 3");
     picture(&mut harness, "4-assets");
 
-    let name = labelled(&harness, Role::TextInput, "Key name");
+    let name = labelled(&harness, Role::TextInput, "Key name (optional)");
     name.focus();
     name.type_text("My account");
     harness.run();
@@ -658,7 +658,7 @@ fn assets_of_an_owner_no_key_reaches_are_named() {
     let name = labelled(
         &harness,
         eframe::egui::accesskit::Role::TextInput,
-        "Key name",
+        "Key name (optional)",
     );
     name.focus();
     name.type_text("The group's helper");

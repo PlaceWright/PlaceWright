@@ -461,10 +461,11 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
             kept.iter().any(|key| key.name == typed.name.trim())
         };
         ui.horizontal(|ui| {
-            let label = ui.label("Key name");
+            let hint = wizard.assets().name_typed();
+            let label = ui.label("Key name (optional)");
             ui.add(
                 egui::TextEdit::singleline(&mut wizard.typed_key().name)
-                    .hint_text(crate::assets::DEFAULT_KEY_NAME)
+                    .hint_text(hint)
                     .desired_width(160.0),
             )
             .labelled_by(label.id);

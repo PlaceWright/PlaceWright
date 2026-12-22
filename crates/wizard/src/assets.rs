@@ -329,11 +329,7 @@ impl Assets {
     /// Gives its name.
     pub(crate) fn keep_key(&mut self) -> Result<String, String> {
         // With no name typed the key takes the one the field shows as its hint.
-        let name = match self.typed.name.trim() {
-            "" => DEFAULT_KEY_NAME,
-            name => name,
-        };
-        let key = NamedKey::new(name, &self.typed.key)?;
+        let key = NamedKey::new(&self.name_typed(), &self.typed.key)?;
         if let Some(services) = &self.services {
             services.keys.save(&key)?;
         }
@@ -341,6 +337,22 @@ impl Assets {
         self.refused.remove(&key.name);
         self.typed = Typed::default();
         Ok(key.name)
+    }
+
+    /// The name the key typed is kept under: the one typed, or one no kept key has.
+    pub(crate) fn name_typed(&self) -> String {
+        let typed = self.typed.name.trim();
+        if !typed.is_empty() {
+            return typed.to_owned();
+        }
+        let taken = |name: &str| self.keys.iter().any(|key| key.name == name);
+        if !taken(DEFAULT_KEY_NAME) {
+            return DEFAULT_KEY_NAME.to_owned();
+        }
+        (2..)
+            .map(|n| format!("Key {n}"))
+            .find(|name| !taken(name))
+            .unwrap_or_default()
     }
 
     /// Whether a key is typed and not yet kept.
