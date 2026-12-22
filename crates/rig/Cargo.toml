@@ -20,3 +20,7 @@ workspace = true
 [[example]]
 name = "make_walk"
 path = "../../assets/source/make_walk.rs"
+
+[[example]]
+name = "make_swim"
+path = "../../assets/source/make_swim.rs"

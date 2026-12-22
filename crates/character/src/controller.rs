@@ -1,5 +1,5 @@
-//! The movement of every character in the tree: walking, jumping, falling, staying
-//! upright, and the `Humanoid`'s states and signals.
+//! The movement of every character in the tree: walking, jumping, falling, swimming,
+//! staying upright, and the `Humanoid`'s states and signals.
 //!
 //! This is the client's half: it is the simulation of a player's own character. It
 //! makes no character and removes none.
@@ -65,27 +65,82 @@ const EDGE_NORMAL: f32 = 0.95;
 /// arithmetic of the sweep keeps a standing character moving by hairs.
 const HEIGHT_SLACK: f32 = 0.001;
 
-/// How far under the water's surface the centre of a swimming character's root part
-/// floats, in studs. A character whose root part's centre is this deep starts to
-/// swim, and one whose centre comes out of the water stops.
-pub const FLOAT_DEPTH: f32 = 1.0;
+/// How far past the surface the underside of a swimming character's root part may come
+/// before it stops swimming, in studs. One on the ground starts when that underside
+/// reaches the water, so that it does not start and stop in turn at the edge.
+pub const LEAVE_WATER: f32 = 0.2;
 
-/// How fast a swimming character moves, as a share of its `WalkSpeed`.
-pub const SWIM_SPEED: f32 = 1.0;
+/// How far above the water that underside may be, in studs, for one in the air to be
+/// taken into it.
+const FALL_INTO_WATER: f32 = 0.35;
 
-/// How fast a swimming character's velocity changes, in studs per second squared.
-pub const SWIM_ACCELERATION: f32 = 60.0;
+/// How far under the water's surface the centre of the root part of a character that
+/// treads water floats, in studs. One that swims along lies with it at the surface.
+pub const FLOAT_DEPTH: f32 = 0.75;
 
-/// How fast a swimming character rises or sinks to its floating depth, in studs per
-/// second for each stud it is off, and never faster than it swims.
-pub const FLOAT_GAIN: f32 = 4.0;
+/// How fast a character that treads water deeper than it floats rises, in studs per
+/// second, whatever its `WalkSpeed`, and how fast it sinks from above.
+pub const RISE_SPEED: f32 = 4.9;
+const SETTLE_SPEED: f32 = 6.0;
 
-/// How far below its floating depth a swimming character may be, in studs, and still
-/// jump out of the water. Deeper, a jump swims up.
-pub const JUMP_OUT_DEPTH: f32 = 0.5;
+/// How fast it closes on its floating depth, in studs per second for each stud off.
+const FLOAT_GAIN: f32 = 7.0;
 
-/// The number of `Water` in `Enum.Material`: a swimming character's `FloorMaterial`.
-const WATER_MATERIAL: u32 = 2048;
+/// How fast a swimming character moves, as a share of its `WalkSpeed`: under water, and
+/// lying at the surface.
+pub const SWIM_SPEED: f32 = 0.72;
+pub const SURFACE_SWIM_SPEED: f32 = 0.775;
+
+/// How fast one that swims is carried up as well, in studs per second, and the fastest
+/// it swims up, whatever its `WalkSpeed`.
+pub const SWIM_LIFT: f32 = 1.46;
+pub const SWIM_UP_LIMIT: f32 = 10.4;
+
+/// How steep a way to swim must be to leave the level, as the upward part of its
+/// direction: about 27 degrees. A flatter one is swum level.
+pub const DIVE_SLOPE: f32 = 0.46;
+
+/// How far above the surface the centre of the root part of one that swims up stays, in
+/// studs: swimming alone does not leave the water.
+const BREACH: f32 = 0.4;
+
+/// How fast a jump under water swims up, in studs per second, and how much it adds
+/// while the character swims along.
+pub const JUMP_SWIM_SPEED: f32 = 13.4;
+const JUMP_SWIM_LIFT: f32 = 1.7;
+
+/// How deep the centre of the root part may be, in studs, for a jump to leap from the
+/// water instead: a voxel.
+pub const JUMP_OUT_DEPTH: f32 = 4.0;
+
+/// How fast water takes away the difference between a character's velocity and the one
+/// it drifts at, per second, and how fast swimming brings it to the one it swims at.
+const WATER_DRAG: f32 = 14.0;
+const SWIM_RESPONSE: f32 = 40.0;
+
+/// How fast a swimming body tips towards the way it swims and back, per second.
+const TILT_RATE: f32 = 11.0;
+
+/// The share of the slope swum at that the body takes.
+const TILT_SHARE: f32 = 0.75;
+
+/// How much nearer the ground a character lying flat is held than one standing, in
+/// studs.
+const PRONE_DROP: f32 = 0.8;
+
+/// How fast a character that may not swim sinks, in studs per second, and how fast it
+/// comes to that speed, per second.
+pub const SINK_SPEED: f32 = 12.5;
+const SINK_DRAG: f32 = 5.5;
+
+/// The change of speed `Swimming` reports, as a share of the speed last told, and the
+/// speed under which it tells zero, in studs per second.
+const SWIM_SPEED_STEP: f32 = 0.05;
+const SWIM_STILL_SPEED: f32 = 0.5;
+
+/// The upward speed above which a character that has just left the water is not held by
+/// ground under it, in studs per second: it leapt.
+const LEAPING_SPEED: f32 = 20.0;
 
 /// A change of speed `Running` reports, in studs per second.
 const SPEED_STEP: f32 = 0.1;
@@ -116,6 +171,9 @@ struct Body {
     shape: Shape,
     /// The turn about the vertical, in radians. Zero looks along -Z.
     yaw: f32,
+    /// How far the body leans over the way it faces, in radians: zero upright, a
+    /// quarter turn face down along the water. Only swimming leans it.
+    tilt: f32,
     state: HumanoidState,
     /// The `CFrame` last written to the root part. Any other value is a script's.
     written: Option<CFrame>,
@@ -187,6 +245,38 @@ fn upright(position: [f32; 3], yaw: f32) -> CFrame {
         position,
         rotation: [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]],
     }
+}
+
+/// The frame of a root part at `position` turned by `yaw` and leaning `tilt` over the
+/// way it faces.
+fn leaning(position: [f32; 3], yaw: f32, tilt: f32) -> CFrame {
+    if tilt == 0.0 {
+        return upright(position, yaw);
+    }
+    let (sin, cos) = yaw.sin_cos();
+    let (st, ct) = tilt.sin_cos();
+    CFrame {
+        position,
+        rotation: [
+            [cos, -sin * st, sin * ct],
+            [0.0, ct, st],
+            [-sin, -cos * st, cos * ct],
+        ],
+    }
+}
+
+/// The turn and the lean of a frame: what [`leaning`] made it from.
+fn turn_and_lean(cframe: &CFrame) -> Option<(f32, f32)> {
+    let (look, up) = (cframe.look_vector(), cframe.up_vector());
+    // Lying flat it looks straight down, and its top points the way it faces.
+    let yaw = if up[1].abs() < 0.7 {
+        yaw_towards(up[0], up[2])?
+    } else {
+        yaw_towards(look[0] * up[1], look[2] * up[1])?
+    };
+    let (sin, cos) = yaw.sin_cos();
+    let ahead = -(up[0] * sin + up[2] * cos);
+    Some((yaw, ahead.atan2(up[1])))
 }
 
 /// The turn that looks along a direction over the ground, if it has one.
@@ -485,7 +575,12 @@ impl Characters {
                         cframe.position[2],
                     ];
                     world.set_transform(id, CFrame::from_position(centre));
-                    body.yaw = yaw_towards(look[0], look[2]).unwrap_or(body.yaw);
+                    // A swimmer moved keeps the lean it was given.
+                    (body.yaw, body.tilt) = if body.state == HumanoidState::Swimming {
+                        turn_and_lean(&cframe).unwrap_or((body.yaw, body.tilt))
+                    } else {
+                        (yaw_towards(look[0], look[2]).unwrap_or(body.yaw), 0.0)
+                    };
                     body.written = Some(cframe);
                 }
                 return;
@@ -514,6 +609,7 @@ impl Characters {
                 root,
                 shape,
                 yaw: yaw_towards(look[0], look[2]).unwrap_or(0.0),
+                tilt: 0.0,
                 state: humanoid::state(model, humanoid),
                 written: Some(cframe),
                 reported_speed: 0.0,
@@ -524,7 +620,7 @@ impl Characters {
     }
 
     /// After the world has stepped: writes where each body now is to its root part's
-    /// `CFrame`, upright and turned the way the character faces. No event is queued,
+    /// `CFrame`, turned the way the character faces, upright or leaning as it swims. No event is queued,
     /// as for any part the simulation moves.
     pub fn settle<W: PhysicsWorld>(&mut self, model: &mut DataModel, physics: &Physics<W>) {
         for body in self.bodies.values_mut() {
@@ -535,7 +631,7 @@ impl Characters {
             if !(x.is_finite() && y.is_finite() && z.is_finite()) {
                 continue;
             }
-            let cframe = upright([x, y + body.shape.root_offset, z], body.yaw);
+            let cframe = leaning([x, y + body.shape.root_offset, z], body.yaw, body.tilt);
             if body.written != Some(cframe)
                 && model
                     .set_quietly(body.root, "CFrame", Value::CFrame(cframe))
@@ -797,47 +893,59 @@ fn drive_one<W: PhysicsWorld>(
     }
     let was_jumping = body.state == HumanoidState::Jumping && !jump;
 
-    // Water: a character deep enough in it swims, unless it may not. A jump near the
-    // surface climbs out, and goes on below as any jump does.
+    // Water: a character whose root part reaches it swims, unless it may not. A jump
+    // near the surface leaps out, and goes on below as any jump does.
     let depth = tick.water.as_ref().and_then(|water| {
-        let centre = world.transform(id)?.position;
-        let root = [centre[0], centre[1] + body.shape.root_offset, centre[2]];
-        Some(water.surface_over(root)? - root[1])
-    });
-    let may_swim = !jump && humanoid::state_enabled(model, humanoid, HumanoidState::Swimming);
-    if let Some(depth) = depth.filter(|_| may_swim) {
-        let swims = if body.state == HumanoidState::Swimming {
-            depth >= 0.0
-        } else {
-            depth >= FLOAT_DEPTH
-                && velocity[1] <= RISING_SPEED
-                && body.state != HumanoidState::Jumping
+        let [x, y, z] = world.transform(id)?.position;
+        let root = y + body.shape.root_offset;
+        let slack = match body.state {
+            HumanoidState::Swimming => LEAVE_WATER,
+            HumanoidState::Freefall => FALL_INTO_WATER,
+            _ => 0.0,
         };
-        if swims {
-            let asked_jump = flag(model, humanoid, "Jump", false);
-            if asked_jump {
-                let _ = model.set(humanoid, "Jump", Value::Bool(false));
-            }
-            let near_top = depth <= FLOAT_DEPTH + JUMP_OUT_DEPTH;
-            if asked_jump
-                && near_top
-                && body.state == HumanoidState::Swimming
-                && jump_speed(model, humanoid, gravity) > 0.0
-            {
-                jump = true;
-            } else {
-                swim(model, world, humanoid, body, tick, depth, asked_jump);
-                return;
-            }
+        // Looked for where it was a step ago, as Studio finds it: one that leapt is in
+        // the water a moment longer, long enough for a jump still held to leap again.
+        let was = y - velocity[1] * dt;
+        let under = [x, was - body.shape.height / 2.0 - slack, z];
+        let surface = water
+            .surface_over(under)
+            .or_else(|| water.surface_over([x, root, z]))?;
+        Some(surface - root)
+    });
+    let may_swim = humanoid::state_enabled(model, humanoid, HumanoidState::Swimming);
+    if let Some(depth) = depth.filter(|_| may_swim && !jump && !was_jumping) {
+        let asked_jump = flag(model, humanoid, "Jump", false);
+        if asked_jump {
+            let _ = model.set(humanoid, "Jump", Value::Bool(false));
+        }
+        if asked_jump
+            && depth < JUMP_OUT_DEPTH
+            && before == HumanoidState::Swimming
+            && jump_speed(model, humanoid, gravity) > 0.0
+        {
+            jump = true;
+        } else {
+            swim(model, world, humanoid, body, tick, depth, asked_jump);
+            return;
         }
     }
+    let sinking = depth.is_some() && !may_swim;
+    body.tilt = lean_towards(body.tilt, 0.0, dt);
 
     // The floor. A character on the floor stays on it over a small drop; one in the
     // air lands when it would pass its standing height within this step, and not
     // while it rises.
     let on_floor = matches!(
         body.state,
-        HumanoidState::Running | HumanoidState::Landed | HumanoidState::RunningNoPhysics
+        HumanoidState::Running
+            | HumanoidState::Landed
+            | HumanoidState::RunningNoPhysics
+            | HumanoidState::Swimming
+            | HumanoidState::GettingUp
+    );
+    let left_water = matches!(
+        body.state,
+        HumanoidState::Swimming | HumanoidState::GettingUp
     );
     let in_air = matches!(body.state, HumanoidState::Jumping | HumanoidState::Freefall);
     let reach = if on_floor {
@@ -845,7 +953,8 @@ fn drive_one<W: PhysicsWorld>(
     } else {
         LAND_DISTANCE.max(-velocity[1] * dt)
     };
-    let rising = in_air && velocity[1] > RISING_SPEED;
+    let rising =
+        (in_air && velocity[1] > RISING_SPEED) || (left_water && velocity[1] > LEAPING_SPEED);
     let floor = if rising || jump {
         None
     } else {
@@ -875,6 +984,12 @@ fn drive_one<W: PhysicsWorld>(
         match (body.state, floor.is_some()) {
             (HumanoidState::Freefall, true) => enter(model, humanoid, body, HumanoidState::Landed),
             (HumanoidState::Freefall, false) => {}
+            // Out of the water it gets up first. One a script has just told to swim
+            // does so for the step.
+            (HumanoidState::Swimming, _) if before == HumanoidState::Swimming => {
+                enter(model, humanoid, body, HumanoidState::GettingUp);
+            }
+            (HumanoidState::Swimming, _) => {}
             (_, true) => enter(model, humanoid, body, HumanoidState::Running),
             (_, false) => enter(model, humanoid, body, HumanoidState::Freefall),
         }
@@ -948,10 +1063,13 @@ fn drive_one<W: PhysicsWorld>(
             floor.above
         };
         along - above * gain
+    } else if sinking {
+        // The water it may not swim in bears most of its weight and slows it.
+        velocity[1] + (-SINK_SPEED - velocity[1]) * closing(SINK_DRAG, dt)
     } else {
         velocity[1]
     };
-    let weightless = standing.is_some();
+    let weightless = standing.is_some() || (sinking && !jump);
     if weightless != body.weightless {
         world.set_gravity_scale(id, if weightless { 0.0 } else { 1.0 });
         body.weightless = weightless;
@@ -975,10 +1093,54 @@ fn drive_one<W: PhysicsWorld>(
     }
 }
 
-/// One step of a swimming character, `depth` studs under the water's surface at the
-/// centre of its root part: it moves the way it is asked, up and down too, at
-/// [`SWIM_SPEED`] times its `WalkSpeed`, rises when `up`, floats towards
-/// [`FLOAT_DEPTH`] otherwise, and is lifted by the ground near the shore.
+/// The share of a difference taken away in `dt` seconds at a rate per second.
+fn closing(rate: f32, dt: f32) -> f32 {
+    1.0 - (-rate * dt).exp()
+}
+
+/// `from` brought towards `to` as a swimming body tips, and set level once near.
+fn lean_towards(from: f32, to: f32, dt: f32) -> f32 {
+    let next = from + (to - from) * closing(TILT_RATE, dt);
+    if (next - to).abs() < 0.005 {
+        to
+    } else {
+        next
+    }
+}
+
+/// The velocity a character that swims `way`, of length 1 at most, comes to with the
+/// centre of its root part `depth` studs under the surface, and how far its body leans.
+fn swim_velocity(way: [f32; 3], length: f32, walk: f32, depth: f32, up: bool) -> ([f32; 3], f32) {
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let slope = way[1] / length;
+    let flat = (way[0] * way[0] + way[2] * way[2]).sqrt();
+    let speed = walk * SWIM_SPEED;
+    let lift = if up {
+        SWIM_LIFT + JUMP_SWIM_LIFT
+    } else {
+        SWIM_LIFT
+    };
+    if slope.abs() < DIVE_SLOPE {
+        // Level, as fast as it was asked to swim in all, and up until it lies at the
+        // surface, where it is a little faster.
+        let near = (1.0 - depth * 2.0).clamp(0.0, 1.0);
+        let speed = speed + walk * (SURFACE_SWIM_SPEED - SWIM_SPEED) * near;
+        let along = speed * length / flat;
+        let rise = (depth * FLOAT_GAIN).clamp(-SETTLE_SPEED, lift);
+        return ([way[0] * along, rise, way[2] * along], quarter);
+    }
+    let rise = (way[1] * speed + lift)
+        .min(SWIM_UP_LIMIT.max(lift))
+        .min((depth + BREACH) * FLOAT_GAIN);
+    let lean = quarter - slope.clamp(-1.0, 1.0).asin() * TILT_SHARE;
+    ([way[0] * speed, rise, way[2] * speed], lean)
+}
+
+/// One step of a swimming character, the centre of its root part `depth` studs under
+/// the water's surface, or above it when negative: it swims the way it is asked, up and
+/// down too if that way is steep enough, treads water at [`FLOAT_DEPTH`] when asked for
+/// none, rises faster when `up`, and is held off the ground near the shore. Its body
+/// lies along the way it swims.
 fn swim<W: PhysicsWorld>(
     model: &mut DataModel,
     world: &mut W,
@@ -995,41 +1157,45 @@ fn swim<W: PhysicsWorld>(
     // The way to swim, no longer than 1.
     let [wx, wy, wz] = humanoid::walk_direction(model, humanoid);
     let length = (wx * wx + wy * wy + wz * wz).sqrt();
-    let direction = if length.is_finite() && length > 1e-4 {
+    let moving = length.is_finite() && length > 1e-4;
+    let direction = if moving {
         let scale = 1.0 / length.max(1.0);
         [wx * scale, wy * scale, wz * scale]
     } else {
         [0.0; 3]
     };
     let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3(direction));
-    let water = Value::enum_item("Material", WATER_MATERIAL);
-    let _ = model.set_unchecked(humanoid, "FloorMaterial", water);
+    // Nothing holds it, as in Studio.
+    let air = Value::enum_item("Material", 1792);
+    let _ = model.set_unchecked(humanoid, "FloorMaterial", air);
 
-    let speed = number(model, humanoid, "WalkSpeed", 16.0).max(0.0) * SWIM_SPEED;
-    // Towards the floating depth, the less the more the swim is up or down.
-    let float =
-        ((depth - FLOAT_DEPTH) * FLOAT_GAIN).clamp(-speed, speed) * (1.0 - direction[1].abs());
-    let mut target = [
-        direction[0] * speed,
-        direction[1] * speed + float,
-        direction[2] * speed,
-    ];
-    if up {
-        target[1] = target[1].max(speed);
-    }
-    let velocity = world.linear_velocity(id).unwrap_or([0.0; 3]);
-    let error = [0, 1, 2].map(|axis| target[axis] - velocity[axis]);
-    let size = error.iter().map(|e| e * e).sum::<f32>().sqrt();
-    let reach = SWIM_ACCELERATION * dt;
-    let mut next = if size <= reach {
-        target
+    let walk = number(model, humanoid, "WalkSpeed", 16.0).max(0.0);
+    let (target, lean) = if moving {
+        swim_velocity(direction, length.min(1.0), walk, depth, up)
+    } else if up {
+        ([0.0, JUMP_SWIM_SPEED, 0.0], 0.0)
     } else {
-        [0, 1, 2].map(|axis| velocity[axis] + error[axis] * reach / size)
+        let rise = ((depth - FLOAT_DEPTH) * FLOAT_GAIN).clamp(-SETTLE_SPEED, RISE_SPEED);
+        ([0.0, rise, 0.0], 0.0)
     };
-    // Near the shore the ground lifts it to where it would stand.
+    let velocity = world.linear_velocity(id).unwrap_or([0.0; 3]);
+    let speed = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+    // Water takes hold of a body by how much of it is under. One that comes in faster
+    // than it swims is slowed by the water alone.
+    let wet = f32::midpoint(depth, 1.0).clamp(0.0, 1.0);
+    let swims = (moving || up) && speed < walk.max(SWIM_UP_LIMIT) * 1.5;
+    let rate = if swims { SWIM_RESPONSE } else { WATER_DRAG } * wet;
+    let share = closing(rate, dt);
+    let mut next = [0, 1, 2].map(|axis| velocity[axis] + (target[axis] - velocity[axis]) * share);
+    if !swims {
+        // What is above the surface weighs what it does in the air.
+        next[1] -= tick.gravity * (-depth).clamp(0.0, 1.0) * dt;
+    }
+    // Near the shore the ground holds it up, lower the flatter it lies.
     if let Some(floor) = floor_under(model, world, humanoid, body, STICK_DISTANCE) {
-        if floor.above < 0.0 {
-            next[1] = next[1].max(-floor.above * HEIGHT_GAIN.min(1.0 / dt));
+        let above = floor.above + PRONE_DROP * body.tilt.sin().max(0.0);
+        if above < 0.0 {
+            next[1] = next[1].max(-above * HEIGHT_GAIN.min(1.0 / dt));
         }
     }
     if !body.weightless {
@@ -1038,10 +1204,10 @@ fn swim<W: PhysicsWorld>(
     }
     world.set_linear_velocity(id, next);
 
-    if flag(model, humanoid, "AutoRotate", true) {
-        if let Some(target) = yaw_towards(direction[0], direction[2]) {
-            body.yaw = turn_towards(body.yaw, target, TURN_RATE * dt);
-        }
+    // It lies along the way it swims whatever `AutoRotate` says, as in Studio.
+    body.tilt = lean_towards(body.tilt, lean, dt);
+    if let Some(target) = yaw_towards(direction[0], direction[2]) {
+        body.yaw = turn_towards(body.yaw, target, TURN_RATE * dt);
     }
 
     // `Swimming` tells the speed when it changes.
@@ -1065,11 +1231,19 @@ pub(crate) fn running_due(velocity: [f32; 3], told: f32, entered: bool) -> Optio
     speed_due(measured, told, entered)
 }
 
-/// The speed `Swimming` is due to tell, if it is due: as [`running_due`], for the
-/// speed in every direction.
+/// The speed `Swimming` is due to tell, if it is due: on entering `Swimming`, and while
+/// in it whenever the speed in every direction differs from the one last told by more
+/// than a twentieth of it, or stops being zero, or becomes zero. Under half a stud a
+/// second counts as zero.
 pub(crate) fn swimming_due(velocity: [f32; 3], told: f32, entered: bool) -> Option<f32> {
     let measured = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
-    speed_due(measured, told, entered)
+    let now = if measured < SWIM_STILL_SPEED {
+        0.0
+    } else {
+        measured
+    };
+    let stopped = (now == 0.0) != (told == 0.0);
+    (entered || stopped || (now - told).abs() > told * SWIM_SPEED_STEP).then_some(now)
 }
 
 fn speed_due(measured: f32, told: f32, entered: bool) -> Option<f32> {

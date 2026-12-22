@@ -1,0 +1,986 @@
+placewright-animation 1
+
+# Made by assets/source/make_swim.rs; change that, not this.
+#
+# Treading water, upright.
+
+name swimidle
+length 3
+looped true
+priority Movement
+
+at 0.00
+  UpperTorso     rot -24.00 0.00 0.00
+  Head           rot 20.00 0.00 0.00
+  LeftUpperArm   rot 50.00 -32.00 -54.00
+  LeftLowerArm   rot 40.00 0.00 0.00
+  LeftHand       rot 0.00 0.00 0.00
+  LeftUpperLeg   rot 14.00 0.00 -12.00
+  LeftLowerLeg   rot -34.00 0.00 0.00
+  LeftFoot       rot -20.00 0.00 0.00
+  RightUpperArm  rot 48.00 34.00 46.00
+  RightLowerArm  rot 44.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00
+  RightUpperLeg  rot 58.00 0.00 10.00
+  RightLowerLeg  rot -62.00 0.00 0.00
+  RightFoot      rot -8.00 0.00 0.00
+
+at 0.05
+  UpperTorso     rot -23.97 0.63 0.00
+  Head           rot 19.97 -0.63 0.00
+  LeftUpperArm   rot 49.64 -32.50 -53.46
+  LeftLowerArm   rot 40.81 0.00 0.00
+  LeftHand       rot -0.42 0.00 0.00
+  LeftUpperLeg   rot 13.82 0.00 -11.78
+  LeftLowerLeg   rot -35.90 0.00 0.00
+  LeftFoot       rot -20.20 0.00 0.00
+  RightUpperArm  rot 48.36 33.50 46.52
+  RightLowerArm  rot 43.22 0.00 0.00
+  RightHand      rot 0.42 0.00 0.00
+  RightUpperLeg  rot 58.15 0.00 10.22
+  RightLowerLeg  rot -60.26 0.00 0.00
+  RightFoot      rot -7.88 0.00 0.00
+
+at 0.10
+  UpperTorso     rot -23.90 1.25 0.00
+  Head           rot 19.90 -1.25 0.00
+  LeftUpperArm   rot 49.22 -33.07 -52.78
+  LeftLowerArm   rot 41.75 0.00 0.00
+  LeftHand       rot -0.89 0.00 0.00
+  LeftUpperLeg   rot 13.94 0.00 -11.52
+  LeftLowerLeg   rot -38.33 0.00 0.00
+  LeftFoot       rot -20.39 0.00 0.00
+  RightUpperArm  rot 48.78 32.93 47.13
+  RightLowerArm  rot 42.35 0.00 0.00
+  RightHand      rot 0.89 0.00 0.00
+  RightUpperLeg  rot 57.97 0.00 10.48
+  RightLowerLeg  rot -58.26 0.00 0.00
+  RightFoot      rot -7.90 0.00 0.00
+
+at 0.15
+  UpperTorso     rot -23.79 1.85 0.00
+  Head           rot 19.79 -1.85 0.00
+  LeftUpperArm   rot 48.77 -33.70 -51.98
+  LeftLowerArm   rot 42.80 0.00 0.00
+  LeftHand       rot -1.39 0.00 0.00
+  LeftUpperLeg   rot 14.32 0.00 -11.23
+  LeftLowerLeg   rot -41.20 0.00 0.00
+  LeftFoot       rot -20.58 0.00 0.00
+  RightUpperArm  rot 49.23 32.30 47.81
+  RightLowerArm  rot 41.41 0.00 0.00
+  RightHand      rot 1.39 0.00 0.00
+  RightUpperLeg  rot 57.47 0.00 10.77
+  RightLowerLeg  rot -56.05 0.00 0.00
+  RightFoot      rot -8.05 0.00 0.00
+
+at 0.20
+  UpperTorso     rot -23.65 2.44 0.00
+  Head           rot 19.65 -2.44 0.00
+  LeftUpperArm   rot 48.28 -34.35 -51.10
+  LeftLowerArm   rot 43.93 0.00 0.00
+  LeftHand       rot -1.91 0.00 0.00
+  LeftUpperLeg   rot 14.94 0.00 -10.92
+  LeftLowerLeg   rot -44.43 0.00 0.00
+  LeftFoot       rot -20.74 0.00 0.00
+  RightUpperArm  rot 49.72 31.65 48.55
+  RightLowerArm  rot 40.42 0.00 0.00
+  RightHand      rot 1.91 0.00 0.00
+  RightUpperLeg  rot 56.71 0.00 11.08
+  RightLowerLeg  rot -53.68 0.00 0.00
+  RightFoot      rot -8.31 0.00 0.00
+
+at 0.25
+  UpperTorso     rot -23.48 3.00 0.00
+  Head           rot 19.48 -3.00 0.00
+  LeftUpperArm   rot 47.78 -35.04 -50.15
+  LeftLowerArm   rot 45.11 0.00 0.00
+  LeftHand       rot -2.44 0.00 0.00
+  LeftUpperLeg   rot 15.78 0.00 -10.59
+  LeftLowerLeg   rot -47.93 0.00 0.00
+  LeftFoot       rot -20.89 0.00 0.00
+  RightUpperArm  rot 50.22 30.96 49.33
+  RightLowerArm  rot 39.41 0.00 0.00
+  RightHand      rot 2.44 0.00 0.00
+  RightUpperLeg  rot 55.70 0.00 11.41
+  RightLowerLeg  rot -51.19 0.00 0.00
+  RightFoot      rot -8.67 0.00 0.00
+
+at 0.30
+  UpperTorso     rot -23.30 3.53 0.00
+  Head           rot 19.30 -3.53 0.00
+  LeftUpperArm   rot 47.26 -35.73 -49.15
+  LeftLowerArm   rot 46.32 0.00 0.00
+  LeftHand       rot -2.98 0.00 0.00
+  LeftUpperLeg   rot 16.80 0.00 -10.26
+  LeftLowerLeg   rot -51.60 0.00 0.00
+  LeftFoot       rot -21.01 0.00 0.00
+  RightUpperArm  rot 50.74 30.27 50.14
+  RightLowerArm  rot 38.38 0.00 0.00
+  RightHand      rot 2.98 0.00 0.00
+  RightUpperLeg  rot 54.50 0.00 11.74
+  RightLowerLeg  rot -48.62 0.00 0.00
+  RightFoot      rot -9.10 0.00 0.00
+
+at 0.35
+  UpperTorso     rot -23.10 4.01 0.00
+  Head           rot 19.10 -4.01 0.00
+  LeftUpperArm   rot 46.75 -36.41 -48.13
+  LeftLowerArm   rot 47.53 0.00 0.00
+  LeftHand       rot -3.50 0.00 0.00
+  LeftUpperLeg   rot 17.98 0.00 -9.92
+  LeftLowerLeg   rot -55.36 0.00 0.00
+  LeftFoot       rot -21.10 0.00 0.00
+  RightUpperArm  rot 51.25 29.59 50.97
+  RightLowerArm  rot 37.37 0.00 0.00
+  RightHand      rot 3.50 0.00 0.00
+  RightUpperLeg  rot 53.12 0.00 12.08
+  RightLowerLeg  rot -46.04 0.00 0.00
+  RightFoot      rot -9.61 0.00 0.00
+
+at 0.40
+  UpperTorso     rot -22.90 4.46 0.00
+  Head           rot 18.90 -4.46 0.00
+  LeftUpperArm   rot 46.25 -37.08 -47.12
+  LeftLowerArm   rot 48.71 0.00 0.00
+  LeftHand       rot -4.00 0.00 0.00
+  LeftUpperLeg   rot 19.30 0.00 -9.58
+  LeftLowerLeg   rot -59.13 0.00 0.00
+  LeftFoot       rot -21.14 0.00 0.00
+  RightUpperArm  rot 51.75 28.92 51.78
+  RightLowerArm  rot 36.39 0.00 0.00
+  RightHand      rot 4.00 0.00 0.00
+  RightUpperLeg  rot 51.60 0.00 12.42
+  RightLowerLeg  rot -43.47 0.00 0.00
+  RightFoot      rot -10.15 0.00 0.00
+
+at 0.45
+  UpperTorso     rot -22.70 4.85 0.00
+  Head           rot 18.70 -4.85 0.00
+  LeftUpperArm   rot 45.78 -37.71 -46.13
+  LeftLowerArm   rot 49.84 0.00 0.00
+  LeftHand       rot -4.46 0.00 0.00
+  LeftUpperLeg   rot 20.72 0.00 -9.26
+  LeftLowerLeg   rot -62.80 0.00 0.00
+  LeftFoot       rot -21.15 0.00 0.00
+  RightUpperArm  rot 52.22 28.29 52.58
+  RightLowerArm  rot 35.46 0.00 0.00
+  RightHand      rot 4.46 0.00 0.00
+  RightUpperLeg  rot 49.98 0.00 12.74
+  RightLowerLeg  rot -40.98 0.00 0.00
+  RightFoot      rot -10.74 0.00 0.00
+
+at 0.50
+  UpperTorso     rot -22.52 5.20 0.00
+  Head           rot 18.52 -5.20 0.00
+  LeftUpperArm   rot 45.33 -38.30 -45.19
+  LeftLowerArm   rot 50.89 0.00 0.00
+  LeftHand       rot -4.89 0.00 0.00
+  LeftUpperLeg   rot 22.22 0.00 -8.96
+  LeftLowerLeg   rot -66.30 0.00 0.00
+  LeftFoot       rot -21.11 0.00 0.00
+  RightUpperArm  rot 52.67 27.70 53.33
+  RightLowerArm  rot 34.59 0.00 0.00
+  RightHand      rot 4.89 0.00 0.00
+  RightUpperLeg  rot 48.30 0.00 13.04
+  RightLowerLeg  rot -38.59 0.00 0.00
+  RightFoot      rot -11.33 0.00 0.00
+
+at 0.55
+  UpperTorso     rot -22.35 5.48 0.00
+  Head           rot 18.35 -5.48 0.00
+  LeftUpperArm   rot 44.94 -38.82 -44.31
+  LeftLowerArm   rot 51.83 0.00 0.00
+  LeftHand       rot -5.26 0.00 0.00
+  LeftUpperLeg   rot 23.78 0.00 -8.69
+  LeftLowerLeg   rot -69.53 0.00 0.00
+  LeftFoot       rot -21.02 0.00 0.00
+  RightUpperArm  rot 53.06 27.18 54.04
+  RightLowerArm  rot 33.82 0.00 0.00
+  RightHand      rot 5.26 0.00 0.00
+  RightUpperLeg  rot 46.57 0.00 13.31
+  RightLowerLeg  rot -36.37 0.00 0.00
+  RightFoot      rot -11.93 0.00 0.00
+
+at 0.60
+  UpperTorso     rot -22.21 5.71 0.00
+  Head           rot 18.21 -5.71 0.00
+  LeftUpperArm   rot 44.59 -39.26 -43.54
+  LeftLowerArm   rot 52.64 0.00 0.00
+  LeftHand       rot -5.57 0.00 0.00
+  LeftUpperLeg   rot 25.36 0.00 -8.45
+  LeftLowerLeg   rot -72.40 0.00 0.00
+  LeftFoot       rot -20.86 0.00 0.00
+  RightUpperArm  rot 53.41 26.74 54.67
+  RightLowerArm  rot 33.15 0.00 0.00
+  RightHand      rot 5.57 0.00 0.00
+  RightUpperLeg  rot 44.85 0.00 13.55
+  RightLowerLeg  rot -34.35 0.00 0.00
+  RightFoot      rot -12.51 0.00 0.00
+
+at 0.65
+  UpperTorso     rot -22.10 5.87 0.00
+  Head           rot 18.10 -5.87 0.00
+  LeftUpperArm   rot 44.31 -39.62 -42.88
+  LeftLowerArm   rot 53.29 0.00 0.00
+  LeftHand       rot -5.80 0.00 0.00
+  LeftUpperLeg   rot 26.94 0.00 -8.25
+  LeftLowerLeg   rot -74.83 0.00 0.00
+  LeftFoot       rot -20.65 0.00 0.00
+  RightUpperArm  rot 53.69 26.38 55.22
+  RightLowerArm  rot 32.61 0.00 0.00
+  RightHand      rot 5.80 0.00 0.00
+  RightUpperLeg  rot 43.15 0.00 13.75
+  RightLowerLeg  rot -32.59 0.00 0.00
+  RightFoot      rot -13.06 0.00 0.00
+
+at 0.70
+  UpperTorso     rot -22.03 5.97 0.00
+  Head           rot 18.03 -5.97 0.00
+  LeftUpperArm   rot 44.11 -39.87 -42.36
+  LeftLowerArm   rot 53.75 0.00 0.00
+  LeftHand       rot -5.95 0.00 0.00
+  LeftUpperLeg   rot 28.50 0.00 -8.10
+  LeftLowerLeg   rot -76.73 0.00 0.00
+  LeftFoot       rot -20.36 0.00 0.00
+  RightUpperArm  rot 53.89 26.13 55.67
+  RightLowerArm  rot 32.22 0.00 0.00
+  RightHand      rot 5.95 0.00 0.00
+  RightUpperLeg  rot 41.53 0.00 13.90
+  RightLowerLeg  rot -31.12 0.00 0.00
+  RightFoot      rot -13.56 0.00 0.00
+
+at 0.75
+  UpperTorso     rot -22.00 6.00 0.00
+  Head           rot 18.00 -6.00 0.00
+  LeftUpperArm   rot 44.00 -40.00 -42.00
+  LeftLowerArm   rot 54.00 0.00 0.00
+  LeftHand       rot -6.00 0.00 0.00
+  LeftUpperLeg   rot 30.00 0.00 -8.00
+  LeftLowerLeg   rot -78.00 0.00 0.00
+  LeftFoot       rot -20.00 0.00 0.00
+  RightUpperArm  rot 54.00 26.00 56.00
+  RightLowerArm  rot 32.00 0.00 0.00
+  RightHand      rot 6.00 0.00 0.00
+  RightUpperLeg  rot 40.00 0.00 14.00
+  RightLowerLeg  rot -30.00 0.00 0.00
+  RightFoot      rot -14.00 0.00 0.00
+
+at 0.80
+  UpperTorso     rot -22.03 5.97 0.00
+  Head           rot 18.03 -5.97 0.00
+  LeftUpperArm   rot 43.97 -40.01 -41.79
+  LeftLowerArm   rot 54.03 0.00 0.00
+  LeftHand       rot -5.95 0.00 0.00
+  LeftUpperLeg   rot 31.61 0.00 -7.95
+  LeftLowerLeg   rot -78.71 0.00 0.00
+  LeftFoot       rot -19.51 0.00 0.00
+  RightUpperArm  rot 54.03 25.99 56.24
+  RightLowerArm  rot 31.94 0.00 0.00
+  RightHand      rot 5.95 0.00 0.00
+  RightUpperLeg  rot 38.41 0.00 14.05
+  RightLowerLeg  rot -29.14 0.00 0.00
+  RightFoot      rot -14.41 0.00 0.00
+
+at 0.85
+  UpperTorso     rot -22.10 5.87 0.00
+  Head           rot 18.10 -5.87 0.00
+  LeftUpperArm   rot 44.02 -39.92 -41.69
+  LeftLowerArm   rot 53.88 0.00 0.00
+  LeftHand       rot -5.80 0.00 0.00
+  LeftUpperLeg   rot 33.49 0.00 -7.95
+  LeftLowerLeg   rot -78.99 0.00 0.00
+  LeftFoot       rot -18.86 0.00 0.00
+  RightUpperArm  rot 53.98 26.08 56.41
+  RightLowerArm  rot 32.02 0.00 0.00
+  RightHand      rot 5.80 0.00 0.00
+  RightUpperLeg  rot 36.61 0.00 14.05
+  RightLowerLeg  rot -28.42 0.00 0.00
+  RightFoot      rot -14.85 0.00 0.00
+
+at 0.90
+  UpperTorso     rot -22.21 5.71 0.00
+  Head           rot 18.21 -5.71 0.00
+  LeftUpperArm   rot 44.13 -39.73 -41.68
+  LeftLowerArm   rot 53.57 0.00 0.00
+  LeftHand       rot -5.57 0.00 0.00
+  LeftUpperLeg   rot 35.57 0.00 -7.98
+  LeftLowerLeg   rot -78.90 0.00 0.00
+  LeftFoot       rot -18.08 0.00 0.00
+  RightUpperArm  rot 53.87 26.27 56.53
+  RightLowerArm  rot 32.22 0.00 0.00
+  RightHand      rot 5.57 0.00 0.00
+  RightUpperLeg  rot 34.64 0.00 14.02
+  RightLowerLeg  rot -27.86 0.00 0.00
+  RightFoot      rot -15.30 0.00 0.00
+
+at 0.95
+  UpperTorso     rot -22.35 5.48 0.00
+  Head           rot 18.35 -5.48 0.00
+  LeftUpperArm   rot 44.30 -39.46 -41.76
+  LeftLowerArm   rot 53.11 0.00 0.00
+  LeftHand       rot -5.26 0.00 0.00
+  LeftUpperLeg   rot 37.81 0.00 -8.05
+  LeftLowerLeg   rot -78.45 0.00 0.00
+  LeftFoot       rot -17.19 0.00 0.00
+  RightUpperArm  rot 53.70 26.54 56.59
+  RightLowerArm  rot 32.54 0.00 0.00
+  RightHand      rot 5.26 0.00 0.00
+  RightUpperLeg  rot 32.55 0.00 13.95
+  RightLowerLeg  rot -27.44 0.00 0.00
+  RightFoot      rot -15.76 0.00 0.00
+
+at 1.00
+  UpperTorso     rot -22.52 5.20 0.00
+  Head           rot 18.52 -5.20 0.00
+  LeftUpperArm   rot 44.52 -39.11 -41.93
+  LeftLowerArm   rot 52.52 0.00 0.00
+  LeftHand       rot -4.89 0.00 0.00
+  LeftUpperLeg   rot 40.15 0.00 -8.15
+  LeftLowerLeg   rot -77.70 0.00 0.00
+  LeftFoot       rot -16.22 0.00 0.00
+  RightUpperArm  rot 53.48 26.89 56.59
+  RightLowerArm  rot 32.96 0.00 0.00
+  RightHand      rot 4.89 0.00 0.00
+  RightUpperLeg  rot 30.37 0.00 13.85
+  RightLowerLeg  rot -27.19 0.00 0.00
+  RightFoot      rot -16.22 0.00 0.00
+
+at 1.05
+  UpperTorso     rot -22.70 4.85 0.00
+  Head           rot 18.70 -4.85 0.00
+  LeftUpperArm   rot 44.78 -38.70 -42.16
+  LeftLowerArm   rot 51.82 0.00 0.00
+  LeftHand       rot -4.46 0.00 0.00
+  LeftUpperLeg   rot 42.54 0.00 -8.27
+  LeftLowerLeg   rot -76.69 0.00 0.00
+  LeftFoot       rot -15.20 0.00 0.00
+  RightUpperArm  rot 53.22 27.30 56.54
+  RightLowerArm  rot 33.47 0.00 0.00
+  RightHand      rot 4.46 0.00 0.00
+  RightUpperLeg  rot 28.16 0.00 13.73
+  RightLowerLeg  rot -27.09 0.00 0.00
+  RightFoot      rot -16.69 0.00 0.00
+
+at 1.10
+  UpperTorso     rot -22.90 4.46 0.00
+  Head           rot 18.90 -4.46 0.00
+  LeftUpperArm   rot 45.09 -38.25 -42.46
+  LeftLowerArm   rot 51.04 0.00 0.00
+  LeftHand       rot -4.00 0.00 0.00
+  LeftUpperLeg   rot 44.94 0.00 -8.42
+  LeftLowerLeg   rot -75.44 0.00 0.00
+  LeftFoot       rot -14.15 0.00 0.00
+  RightUpperArm  rot 52.91 27.75 56.44
+  RightLowerArm  rot 34.06 0.00 0.00
+  RightHand      rot 4.00 0.00 0.00
+  RightUpperLeg  rot 25.96 0.00 13.58
+  RightLowerLeg  rot -27.15 0.00 0.00
+  RightFoot      rot -17.15 0.00 0.00
+
+at 1.15
+  UpperTorso     rot -23.10 4.01 0.00
+  Head           rot 19.10 -4.01 0.00
+  LeftUpperArm   rot 45.42 -37.75 -42.81
+  LeftLowerArm   rot 50.19 0.00 0.00
+  LeftHand       rot -3.50 0.00 0.00
+  LeftUpperLeg   rot 47.29 0.00 -8.59
+  LeftLowerLeg   rot -74.01 0.00 0.00
+  LeftFoot       rot -13.10 0.00 0.00
+  RightUpperArm  rot 52.58 28.25 56.29
+  RightLowerArm  rot 34.71 0.00 0.00
+  RightHand      rot 3.50 0.00 0.00
+  RightUpperLeg  rot 23.81 0.00 13.41
+  RightLowerLeg  rot -27.39 0.00 0.00
+  RightFoot      rot -17.60 0.00 0.00
+
+at 1.20
+  UpperTorso     rot -23.30 3.53 0.00
+  Head           rot 19.30 -3.53 0.00
+  LeftUpperArm   rot 45.78 -37.22 -43.20
+  LeftLowerArm   rot 49.30 0.00 0.00
+  LeftHand       rot -2.98 0.00 0.00
+  LeftUpperLeg   rot 49.54 0.00 -8.77
+  LeftLowerLeg   rot -72.43 0.00 0.00
+  LeftFoot       rot -12.08 0.00 0.00
+  RightUpperArm  rot 52.22 28.78 56.10
+  RightLowerArm  rot 35.41 0.00 0.00
+  RightHand      rot 2.98 0.00 0.00
+  RightUpperLeg  rot 21.76 0.00 13.23
+  RightLowerLeg  rot -27.79 0.00 0.00
+  RightFoot      rot -18.03 0.00 0.00
+
+at 1.25
+  UpperTorso     rot -23.48 3.00 0.00
+  Head           rot 19.48 -3.00 0.00
+  LeftUpperArm   rot 46.15 -36.67 -43.63
+  LeftLowerArm   rot 48.37 0.00 0.00
+  LeftHand       rot -2.44 0.00 0.00
+  LeftUpperLeg   rot 51.63 0.00 -8.96
+  LeftLowerLeg   rot -70.74 0.00 0.00
+  LeftFoot       rot -11.11 0.00 0.00
+  RightUpperArm  rot 51.85 29.33 55.85
+  RightLowerArm  rot 36.15 0.00 0.00
+  RightHand      rot 2.44 0.00 0.00
+  RightUpperLeg  rot 19.85 0.00 13.04
+  RightLowerLeg  rot -28.37 0.00 0.00
+  RightFoot      rot -18.44 0.00 0.00
+
+at 1.30
+  UpperTorso     rot -23.65 2.44 0.00
+  Head           rot 19.65 -2.44 0.00
+  LeftUpperArm   rot 46.53 -36.11 -44.09
+  LeftLowerArm   rot 47.44 0.00 0.00
+  LeftHand       rot -1.91 0.00 0.00
+  LeftUpperLeg   rot 53.52 0.00 -9.17
+  LeftLowerLeg   rot -68.98 0.00 0.00
+  LeftFoot       rot -10.22 0.00 0.00
+  RightUpperArm  rot 51.47 29.89 55.56
+  RightLowerArm  rot 36.91 0.00 0.00
+  RightHand      rot 1.91 0.00 0.00
+  RightUpperLeg  rot 18.13 0.00 12.83
+  RightLowerLeg  rot -29.13 0.00 0.00
+  RightFoot      rot -18.83 0.00 0.00
+
+at 1.35
+  UpperTorso     rot -23.79 1.85 0.00
+  Head           rot 19.79 -1.85 0.00
+  LeftUpperArm   rot 46.91 -35.55 -44.56
+  LeftLowerArm   rot 46.51 0.00 0.00
+  LeftHand       rot -1.39 0.00 0.00
+  LeftUpperLeg   rot 55.15 0.00 -9.38
+  LeftLowerLeg   rot -67.18 0.00 0.00
+  LeftFoot       rot -9.44 0.00 0.00
+  RightUpperArm  rot 51.09 30.45 55.23
+  RightLowerArm  rot 37.70 0.00 0.00
+  RightHand      rot 1.39 0.00 0.00
+  RightUpperLeg  rot 16.64 0.00 12.62
+  RightLowerLeg  rot -30.06 0.00 0.00
+  RightFoot      rot -19.18 0.00 0.00
+
+at 1.40
+  UpperTorso     rot -23.90 1.25 0.00
+  Head           rot 19.90 -1.25 0.00
+  LeftUpperArm   rot 47.29 -35.01 -45.04
+  LeftLowerArm   rot 45.62 0.00 0.00
+  LeftHand       rot -0.89 0.00 0.00
+  LeftUpperLeg   rot 56.48 0.00 -9.59
+  LeftLowerLeg   rot -65.40 0.00 0.00
+  LeftFoot       rot -8.79 0.00 0.00
+  RightUpperArm  rot 50.71 30.99 54.86
+  RightLowerArm  rot 38.48 0.00 0.00
+  RightHand      rot 0.89 0.00 0.00
+  RightUpperLeg  rot 15.43 0.00 12.41
+  RightLowerLeg  rot -31.19 0.00 0.00
+  RightFoot      rot -19.50 0.00 0.00
+
+at 1.45
+  UpperTorso     rot -23.97 0.63 0.00
+  Head           rot 19.97 -0.63 0.00
+  LeftUpperArm   rot 47.65 -34.49 -45.53
+  LeftLowerArm   rot 44.77 0.00 0.00
+  LeftHand       rot -0.42 0.00 0.00
+  LeftUpperLeg   rot 57.44 0.00 -9.80
+  LeftLowerLeg   rot -63.66 0.00 0.00
+  LeftFoot       rot -8.30 0.00 0.00
+  RightUpperArm  rot 50.35 31.51 54.45
+  RightLowerArm  rot 39.25 0.00 0.00
+  RightHand      rot 0.42 0.00 0.00
+  RightUpperLeg  rot 14.53 0.00 12.20
+  RightLowerLeg  rot -32.50 0.00 0.00
+  RightFoot      rot -19.77 0.00 0.00
+
+at 1.50
+  UpperTorso     rot -24.00 0.00 0.00
+  Head           rot 20.00 0.00 0.00
+  LeftUpperArm   rot 48.00 -34.00 -46.00
+  LeftLowerArm   rot 44.00 0.00 0.00
+  LeftHand       rot 0.00 0.00 0.00
+  LeftUpperLeg   rot 58.00 0.00 -10.00
+  LeftLowerLeg   rot -62.00 0.00 0.00
+  LeftFoot       rot -8.00 0.00 0.00
+  RightUpperArm  rot 50.00 32.00 54.00
+  RightLowerArm  rot 40.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00
+  RightUpperLeg  rot 14.00 0.00 12.00
+  RightLowerLeg  rot -34.00 0.00 0.00
+  RightFoot      rot -20.00 0.00 0.00
+
+at 1.55
+  UpperTorso     rot -23.97 -0.63 0.00
+  Head           rot 19.97 0.63 0.00
+  LeftUpperArm   rot 48.36 -33.50 -46.52
+  LeftLowerArm   rot 43.22 0.00 0.00
+  LeftHand       rot 0.42 0.00 0.00
+  LeftUpperLeg   rot 58.15 0.00 -10.22
+  LeftLowerLeg   rot -60.26 0.00 0.00
+  LeftFoot       rot -7.88 0.00 0.00
+  RightUpperArm  rot 49.64 32.50 53.46
+  RightLowerArm  rot 40.81 0.00 0.00
+  RightHand      rot -0.42 0.00 0.00
+  RightUpperLeg  rot 13.82 0.00 11.78
+  RightLowerLeg  rot -35.90 0.00 0.00
+  RightFoot      rot -20.20 0.00 0.00
+
+at 1.60
+  UpperTorso     rot -23.90 -1.25 0.00
+  Head           rot 19.90 1.25 0.00
+  LeftUpperArm   rot 48.78 -32.93 -47.13
+  LeftLowerArm   rot 42.35 0.00 0.00
+  LeftHand       rot 0.89 0.00 0.00
+  LeftUpperLeg   rot 57.97 0.00 -10.48
+  LeftLowerLeg   rot -58.26 0.00 0.00
+  LeftFoot       rot -7.90 0.00 0.00
+  RightUpperArm  rot 49.22 33.07 52.78
+  RightLowerArm  rot 41.75 0.00 0.00
+  RightHand      rot -0.89 0.00 0.00
+  RightUpperLeg  rot 13.94 0.00 11.52
+  RightLowerLeg  rot -38.33 0.00 0.00
+  RightFoot      rot -20.39 0.00 0.00
+
+at 1.65
+  UpperTorso     rot -23.79 -1.85 0.00
+  Head           rot 19.79 1.85 0.00
+  LeftUpperArm   rot 49.23 -32.30 -47.81
+  LeftLowerArm   rot 41.41 0.00 0.00
+  LeftHand       rot 1.39 0.00 0.00
+  LeftUpperLeg   rot 57.47 0.00 -10.77
+  LeftLowerLeg   rot -56.05 0.00 0.00
+  LeftFoot       rot -8.05 0.00 0.00
+  RightUpperArm  rot 48.77 33.70 51.98
+  RightLowerArm  rot 42.80 0.00 0.00
+  RightHand      rot -1.39 0.00 0.00
+  RightUpperLeg  rot 14.32 0.00 11.23
+  RightLowerLeg  rot -41.20 0.00 0.00
+  RightFoot      rot -20.58 0.00 0.00
+
+at 1.70
+  UpperTorso     rot -23.65 -2.44 0.00
+  Head           rot 19.65 2.44 0.00
+  LeftUpperArm   rot 49.72 -31.65 -48.55
+  LeftLowerArm   rot 40.42 0.00 0.00
+  LeftHand       rot 1.91 0.00 0.00
+  LeftUpperLeg   rot 56.71 0.00 -11.08
+  LeftLowerLeg   rot -53.68 0.00 0.00
+  LeftFoot       rot -8.31 0.00 0.00
+  RightUpperArm  rot 48.28 34.35 51.10
+  RightLowerArm  rot 43.93 0.00 0.00
+  RightHand      rot -1.91 0.00 0.00
+  RightUpperLeg  rot 14.94 0.00 10.92
+  RightLowerLeg  rot -44.43 0.00 0.00
+  RightFoot      rot -20.74 0.00 0.00
+
+at 1.75
+  UpperTorso     rot -23.48 -3.00 0.00
+  Head           rot 19.48 3.00 0.00
+  LeftUpperArm   rot 50.22 -30.96 -49.33
+  LeftLowerArm   rot 39.41 0.00 0.00
+  LeftHand       rot 2.44 0.00 0.00
+  LeftUpperLeg   rot 55.70 0.00 -11.41
+  LeftLowerLeg   rot -51.19 0.00 0.00
+  LeftFoot       rot -8.67 0.00 0.00
+  RightUpperArm  rot 47.78 35.04 50.15
+  RightLowerArm  rot 45.11 0.00 0.00
+  RightHand      rot -2.44 0.00 0.00
+  RightUpperLeg  rot 15.78 0.00 10.59
+  RightLowerLeg  rot -47.93 0.00 0.00
+  RightFoot      rot -20.89 0.00 0.00
+
+at 1.80
+  UpperTorso     rot -23.30 -3.53 0.00
+  Head           rot 19.30 3.53 0.00
+  LeftUpperArm   rot 50.74 -30.27 -50.14
+  LeftLowerArm   rot 38.38 0.00 0.00
+  LeftHand       rot 2.98 0.00 0.00
+  LeftUpperLeg   rot 54.50 0.00 -11.74
+  LeftLowerLeg   rot -48.62 0.00 0.00
+  LeftFoot       rot -9.10 0.00 0.00
+  RightUpperArm  rot 47.26 35.73 49.15
+  RightLowerArm  rot 46.32 0.00 0.00
+  RightHand      rot -2.98 0.00 0.00
+  RightUpperLeg  rot 16.80 0.00 10.26
+  RightLowerLeg  rot -51.60 0.00 0.00
+  RightFoot      rot -21.01 0.00 0.00
+
+at 1.85
+  UpperTorso     rot -23.10 -4.01 0.00
+  Head           rot 19.10 4.01 0.00
+  LeftUpperArm   rot 51.25 -29.59 -50.97
+  LeftLowerArm   rot 37.37 0.00 0.00
+  LeftHand       rot 3.50 0.00 0.00
+  LeftUpperLeg   rot 53.12 0.00 -12.08
+  LeftLowerLeg   rot -46.04 0.00 0.00
+  LeftFoot       rot -9.61 0.00 0.00
+  RightUpperArm  rot 46.75 36.41 48.13
+  RightLowerArm  rot 47.53 0.00 0.00
+  RightHand      rot -3.50 0.00 0.00
+  RightUpperLeg  rot 17.98 0.00 9.92
+  RightLowerLeg  rot -55.36 0.00 0.00
+  RightFoot      rot -21.10 0.00 0.00
+
+at 1.90
+  UpperTorso     rot -22.90 -4.46 0.00
+  Head           rot 18.90 4.46 0.00
+  LeftUpperArm   rot 51.75 -28.92 -51.78
+  LeftLowerArm   rot 36.39 0.00 0.00
+  LeftHand       rot 4.00 0.00 0.00
+  LeftUpperLeg   rot 51.60 0.00 -12.42
+  LeftLowerLeg   rot -43.47 0.00 0.00
+  LeftFoot       rot -10.15 0.00 0.00
+  RightUpperArm  rot 46.25 37.08 47.12
+  RightLowerArm  rot 48.71 0.00 0.00
+  RightHand      rot -4.00 0.00 0.00
+  RightUpperLeg  rot 19.30 0.00 9.58
+  RightLowerLeg  rot -59.13 0.00 0.00
+  RightFoot      rot -21.14 0.00 0.00
+
+at 1.95
+  UpperTorso     rot -22.70 -4.85 0.00
+  Head           rot 18.70 4.85 0.00
+  LeftUpperArm   rot 52.22 -28.29 -52.58
+  LeftLowerArm   rot 35.46 0.00 0.00
+  LeftHand       rot 4.46 0.00 0.00
+  LeftUpperLeg   rot 49.98 0.00 -12.74
+  LeftLowerLeg   rot -40.98 0.00 0.00
+  LeftFoot       rot -10.74 0.00 0.00
+  RightUpperArm  rot 45.78 37.71 46.13
+  RightLowerArm  rot 49.84 0.00 0.00
+  RightHand      rot -4.46 0.00 0.00
+  RightUpperLeg  rot 20.72 0.00 9.26
+  RightLowerLeg  rot -62.80 0.00 0.00
+  RightFoot      rot -21.15 0.00 0.00
+
+at 2.00
+  UpperTorso     rot -22.52 -5.20 0.00
+  Head           rot 18.52 5.20 0.00
+  LeftUpperArm   rot 52.67 -27.70 -53.33
+  LeftLowerArm   rot 34.59 0.00 0.00
+  LeftHand       rot 4.89 0.00 0.00
+  LeftUpperLeg   rot 48.30 0.00 -13.04
+  LeftLowerLeg   rot -38.59 0.00 0.00
+  LeftFoot       rot -11.33 0.00 0.00
+  RightUpperArm  rot 45.33 38.30 45.19
+  RightLowerArm  rot 50.89 0.00 0.00
+  RightHand      rot -4.89 0.00 0.00
+  RightUpperLeg  rot 22.22 0.00 8.96
+  RightLowerLeg  rot -66.30 0.00 0.00
+  RightFoot      rot -21.11 0.00 0.00
+
+at 2.05
+  UpperTorso     rot -22.35 -5.48 0.00
+  Head           rot 18.35 5.48 0.00
+  LeftUpperArm   rot 53.06 -27.18 -54.04
+  LeftLowerArm   rot 33.82 0.00 0.00
+  LeftHand       rot 5.26 0.00 0.00
+  LeftUpperLeg   rot 46.57 0.00 -13.31
+  LeftLowerLeg   rot -36.37 0.00 0.00
+  LeftFoot       rot -11.93 0.00 0.00
+  RightUpperArm  rot 44.94 38.82 44.31
+  RightLowerArm  rot 51.83 0.00 0.00
+  RightHand      rot -5.26 0.00 0.00
+  RightUpperLeg  rot 23.78 0.00 8.69
+  RightLowerLeg  rot -69.53 0.00 0.00
+  RightFoot      rot -21.02 0.00 0.00
+
+at 2.10
+  UpperTorso     rot -22.21 -5.71 0.00
+  Head           rot 18.21 5.71 0.00
+  LeftUpperArm   rot 53.41 -26.74 -54.67
+  LeftLowerArm   rot 33.15 0.00 0.00
+  LeftHand       rot 5.57 0.00 0.00
+  LeftUpperLeg   rot 44.85 0.00 -13.55
+  LeftLowerLeg   rot -34.35 0.00 0.00
+  LeftFoot       rot -12.51 0.00 0.00
+  RightUpperArm  rot 44.59 39.26 43.54
+  RightLowerArm  rot 52.64 0.00 0.00
+  RightHand      rot -5.57 0.00 0.00
+  RightUpperLeg  rot 25.36 0.00 8.45
+  RightLowerLeg  rot -72.40 0.00 0.00
+  RightFoot      rot -20.86 0.00 0.00
+
+at 2.15
+  UpperTorso     rot -22.10 -5.87 0.00
+  Head           rot 18.10 5.87 0.00
+  LeftUpperArm   rot 53.69 -26.38 -55.22
+  LeftLowerArm   rot 32.61 0.00 0.00
+  LeftHand       rot 5.80 0.00 0.00
+  LeftUpperLeg   rot 43.15 0.00 -13.75
+  LeftLowerLeg   rot -32.59 0.00 0.00
+  LeftFoot       rot -13.06 0.00 0.00
+  RightUpperArm  rot 44.31 39.62 42.88
+  RightLowerArm  rot 53.29 0.00 0.00
+  RightHand      rot -5.80 0.00 0.00
+  RightUpperLeg  rot 26.94 0.00 8.25
+  RightLowerLeg  rot -74.83 0.00 0.00
+  RightFoot      rot -20.65 0.00 0.00
+
+at 2.20
+  UpperTorso     rot -22.03 -5.97 0.00
+  Head           rot 18.03 5.97 0.00
+  LeftUpperArm   rot 53.89 -26.13 -55.67
+  LeftLowerArm   rot 32.22 0.00 0.00
+  LeftHand       rot 5.95 0.00 0.00
+  LeftUpperLeg   rot 41.53 0.00 -13.90
+  LeftLowerLeg   rot -31.12 0.00 0.00
+  LeftFoot       rot -13.56 0.00 0.00
+  RightUpperArm  rot 44.11 39.87 42.36
+  RightLowerArm  rot 53.75 0.00 0.00
+  RightHand      rot -5.95 0.00 0.00
+  RightUpperLeg  rot 28.50 0.00 8.10
+  RightLowerLeg  rot -76.73 0.00 0.00
+  RightFoot      rot -20.36 0.00 0.00
+
+at 2.25
+  UpperTorso     rot -22.00 -6.00 0.00
+  Head           rot 18.00 6.00 0.00
+  LeftUpperArm   rot 54.00 -26.00 -56.00
+  LeftLowerArm   rot 32.00 0.00 0.00
+  LeftHand       rot 6.00 0.00 0.00
+  LeftUpperLeg   rot 40.00 0.00 -14.00
+  LeftLowerLeg   rot -30.00 0.00 0.00
+  LeftFoot       rot -14.00 0.00 0.00
+  RightUpperArm  rot 44.00 40.00 42.00
+  RightLowerArm  rot 54.00 0.00 0.00
+  RightHand      rot -6.00 0.00 0.00
+  RightUpperLeg  rot 30.00 0.00 8.00
+  RightLowerLeg  rot -78.00 0.00 0.00
+  RightFoot      rot -20.00 0.00 0.00
+
+at 2.30
+  UpperTorso     rot -22.03 -5.97 0.00
+  Head           rot 18.03 5.97 0.00
+  LeftUpperArm   rot 54.03 -25.99 -56.24
+  LeftLowerArm   rot 31.94 0.00 0.00
+  LeftHand       rot 5.95 0.00 0.00
+  LeftUpperLeg   rot 38.41 0.00 -14.05
+  LeftLowerLeg   rot -29.14 0.00 0.00
+  LeftFoot       rot -14.41 0.00 0.00
+  RightUpperArm  rot 43.97 40.01 41.79
+  RightLowerArm  rot 54.03 0.00 0.00
+  RightHand      rot -5.95 0.00 0.00
+  RightUpperLeg  rot 31.61 0.00 7.95
+  RightLowerLeg  rot -78.71 0.00 0.00
+  RightFoot      rot -19.51 0.00 0.00
+
+at 2.35
+  UpperTorso     rot -22.10 -5.87 0.00
+  Head           rot 18.10 5.87 0.00
+  LeftUpperArm   rot 53.98 -26.08 -56.41
+  LeftLowerArm   rot 32.02 0.00 0.00
+  LeftHand       rot 5.80 0.00 0.00
+  LeftUpperLeg   rot 36.61 0.00 -14.05
+  LeftLowerLeg   rot -28.42 0.00 0.00
+  LeftFoot       rot -14.85 0.00 0.00
+  RightUpperArm  rot 44.02 39.92 41.69
+  RightLowerArm  rot 53.88 0.00 0.00
+  RightHand      rot -5.80 0.00 0.00
+  RightUpperLeg  rot 33.49 0.00 7.95
+  RightLowerLeg  rot -78.99 0.00 0.00
+  RightFoot      rot -18.86 0.00 0.00
+
+at 2.40
+  UpperTorso     rot -22.21 -5.71 0.00
+  Head           rot 18.21 5.71 0.00
+  LeftUpperArm   rot 53.87 -26.27 -56.53
+  LeftLowerArm   rot 32.22 0.00 0.00
+  LeftHand       rot 5.57 0.00 0.00
+  LeftUpperLeg   rot 34.64 0.00 -14.02
+  LeftLowerLeg   rot -27.86 0.00 0.00
+  LeftFoot       rot -15.30 0.00 0.00
+  RightUpperArm  rot 44.13 39.73 41.68
+  RightLowerArm  rot 53.57 0.00 0.00
+  RightHand      rot -5.57 0.00 0.00
+  RightUpperLeg  rot 35.57 0.00 7.98
+  RightLowerLeg  rot -78.90 0.00 0.00
+  RightFoot      rot -18.08 0.00 0.00
+
+at 2.45
+  UpperTorso     rot -22.35 -5.48 0.00
+  Head           rot 18.35 5.48 0.00
+  LeftUpperArm   rot 53.70 -26.54 -56.59
+  LeftLowerArm   rot 32.54 0.00 0.00
+  LeftHand       rot 5.26 0.00 0.00
+  LeftUpperLeg   rot 32.55 0.00 -13.95
+  LeftLowerLeg   rot -27.44 0.00 0.00
+  LeftFoot       rot -15.76 0.00 0.00
+  RightUpperArm  rot 44.30 39.46 41.76
+  RightLowerArm  rot 53.11 0.00 0.00
+  RightHand      rot -5.26 0.00 0.00
+  RightUpperLeg  rot 37.81 0.00 8.05
+  RightLowerLeg  rot -78.45 0.00 0.00
+  RightFoot      rot -17.19 0.00 0.00
+
+at 2.50
+  UpperTorso     rot -22.52 -5.20 0.00
+  Head           rot 18.52 5.20 0.00
+  LeftUpperArm   rot 53.48 -26.89 -56.59
+  LeftLowerArm   rot 32.96 0.00 0.00
+  LeftHand       rot 4.89 0.00 0.00
+  LeftUpperLeg   rot 30.37 0.00 -13.85
+  LeftLowerLeg   rot -27.19 0.00 0.00
+  LeftFoot       rot -16.22 0.00 0.00
+  RightUpperArm  rot 44.52 39.11 41.93
+  RightLowerArm  rot 52.52 0.00 0.00
+  RightHand      rot -4.89 0.00 0.00
+  RightUpperLeg  rot 40.15 0.00 8.15
+  RightLowerLeg  rot -77.70 0.00 0.00
+  RightFoot      rot -16.22 0.00 0.00
+
+at 2.55
+  UpperTorso     rot -22.70 -4.85 0.00
+  Head           rot 18.70 4.85 0.00
+  LeftUpperArm   rot 53.22 -27.30 -56.54
+  LeftLowerArm   rot 33.47 0.00 0.00
+  LeftHand       rot 4.46 0.00 0.00
+  LeftUpperLeg   rot 28.16 0.00 -13.73
+  LeftLowerLeg   rot -27.09 0.00 0.00
+  LeftFoot       rot -16.69 0.00 0.00
+  RightUpperArm  rot 44.78 38.70 42.16
+  RightLowerArm  rot 51.82 0.00 0.00
+  RightHand      rot -4.46 0.00 0.00
+  RightUpperLeg  rot 42.54 0.00 8.27
+  RightLowerLeg  rot -76.69 0.00 0.00
+  RightFoot      rot -15.20 0.00 0.00
+
+at 2.60
+  UpperTorso     rot -22.90 -4.46 0.00
+  Head           rot 18.90 4.46 0.00
+  LeftUpperArm   rot 52.91 -27.75 -56.44
+  LeftLowerArm   rot 34.06 0.00 0.00
+  LeftHand       rot 4.00 0.00 0.00
+  LeftUpperLeg   rot 25.96 0.00 -13.58
+  LeftLowerLeg   rot -27.15 0.00 0.00
+  LeftFoot       rot -17.15 0.00 0.00
+  RightUpperArm  rot 45.09 38.25 42.46
+  RightLowerArm  rot 51.04 0.00 0.00
+  RightHand      rot -4.00 0.00 0.00
+  RightUpperLeg  rot 44.94 0.00 8.42
+  RightLowerLeg  rot -75.44 0.00 0.00
+  RightFoot      rot -14.15 0.00 0.00
+
+at 2.65
+  UpperTorso     rot -23.10 -4.01 0.00
+  Head           rot 19.10 4.01 0.00
+  LeftUpperArm   rot 52.58 -28.25 -56.29
+  LeftLowerArm   rot 34.71 0.00 0.00
+  LeftHand       rot 3.50 0.00 0.00
+  LeftUpperLeg   rot 23.81 0.00 -13.41
+  LeftLowerLeg   rot -27.39 0.00 0.00
+  LeftFoot       rot -17.60 0.00 0.00
+  RightUpperArm  rot 45.42 37.75 42.81
+  RightLowerArm  rot 50.19 0.00 0.00
+  RightHand      rot -3.50 0.00 0.00
+  RightUpperLeg  rot 47.29 0.00 8.59
+  RightLowerLeg  rot -74.01 0.00 0.00
+  RightFoot      rot -13.10 0.00 0.00
+
+at 2.70
+  UpperTorso     rot -23.30 -3.53 0.00
+  Head           rot 19.30 3.53 0.00
+  LeftUpperArm   rot 52.22 -28.78 -56.10
+  LeftLowerArm   rot 35.41 0.00 0.00
+  LeftHand       rot 2.98 0.00 0.00
+  LeftUpperLeg   rot 21.76 0.00 -13.23
+  LeftLowerLeg   rot -27.79 0.00 0.00
+  LeftFoot       rot -18.03 0.00 0.00
+  RightUpperArm  rot 45.78 37.22 43.20
+  RightLowerArm  rot 49.30 0.00 0.00
+  RightHand      rot -2.98 0.00 0.00
+  RightUpperLeg  rot 49.54 0.00 8.77
+  RightLowerLeg  rot -72.43 0.00 0.00
+  RightFoot      rot -12.08 0.00 0.00
+
+at 2.75
+  UpperTorso     rot -23.48 -3.00 0.00
+  Head           rot 19.48 3.00 0.00
+  LeftUpperArm   rot 51.85 -29.33 -55.85
+  LeftLowerArm   rot 36.15 0.00 0.00
+  LeftHand       rot 2.44 0.00 0.00
+  LeftUpperLeg   rot 19.85 0.00 -13.04
+  LeftLowerLeg   rot -28.37 0.00 0.00
+  LeftFoot       rot -18.44 0.00 0.00
+  RightUpperArm  rot 46.15 36.67 43.63
+  RightLowerArm  rot 48.37 0.00 0.00
+  RightHand      rot -2.44 0.00 0.00
+  RightUpperLeg  rot 51.63 0.00 8.96
+  RightLowerLeg  rot -70.74 0.00 0.00
+  RightFoot      rot -11.11 0.00 0.00
+
+at 2.80
+  UpperTorso     rot -23.65 -2.44 0.00
+  Head           rot 19.65 2.44 0.00
+  LeftUpperArm   rot 51.47 -29.89 -55.56
+  LeftLowerArm   rot 36.91 0.00 0.00
+  LeftHand       rot 1.91 0.00 0.00
+  LeftUpperLeg   rot 18.13 0.00 -12.83
+  LeftLowerLeg   rot -29.13 0.00 0.00
+  LeftFoot       rot -18.83 0.00 0.00
+  RightUpperArm  rot 46.53 36.11 44.09
+  RightLowerArm  rot 47.44 0.00 0.00
+  RightHand      rot -1.91 0.00 0.00
+  RightUpperLeg  rot 53.52 0.00 9.17
+  RightLowerLeg  rot -68.98 0.00 0.00
+  RightFoot      rot -10.22 0.00 0.00
+
+at 2.85
+  UpperTorso     rot -23.79 -1.85 0.00
+  Head           rot 19.79 1.85 0.00
+  LeftUpperArm   rot 51.09 -30.45 -55.23
+  LeftLowerArm   rot 37.70 0.00 0.00
+  LeftHand       rot 1.39 0.00 0.00
+  LeftUpperLeg   rot 16.64 0.00 -12.62
+  LeftLowerLeg   rot -30.06 0.00 0.00
+  LeftFoot       rot -19.18 0.00 0.00
+  RightUpperArm  rot 46.91 35.55 44.56
+  RightLowerArm  rot 46.51 0.00 0.00
+  RightHand      rot -1.39 0.00 0.00
+  RightUpperLeg  rot 55.15 0.00 9.38
+  RightLowerLeg  rot -67.18 0.00 0.00
+  RightFoot      rot -9.44 0.00 0.00
+
+at 2.90
+  UpperTorso     rot -23.90 -1.25 0.00
+  Head           rot 19.90 1.25 0.00
+  LeftUpperArm   rot 50.71 -30.99 -54.86
+  LeftLowerArm   rot 38.48 0.00 0.00
+  LeftHand       rot 0.89 0.00 0.00
+  LeftUpperLeg   rot 15.43 0.00 -12.41
+  LeftLowerLeg   rot -31.19 0.00 0.00
+  LeftFoot       rot -19.50 0.00 0.00
+  RightUpperArm  rot 47.29 35.01 45.04
+  RightLowerArm  rot 45.62 0.00 0.00
+  RightHand      rot -0.89 0.00 0.00
+  RightUpperLeg  rot 56.48 0.00 9.59
+  RightLowerLeg  rot -65.40 0.00 0.00
+  RightFoot      rot -8.79 0.00 0.00
+
+at 2.95
+  UpperTorso     rot -23.97 -0.63 0.00
+  Head           rot 19.97 0.63 0.00
+  LeftUpperArm   rot 50.35 -31.51 -54.45
+  LeftLowerArm   rot 39.25 0.00 0.00
+  LeftHand       rot 0.42 0.00 0.00
+  LeftUpperLeg   rot 14.53 0.00 -12.20
+  LeftLowerLeg   rot -32.50 0.00 0.00
+  LeftFoot       rot -19.77 0.00 0.00
+  RightUpperArm  rot 47.65 34.49 45.53
+  RightLowerArm  rot 44.77 0.00 0.00
+  RightHand      rot -0.42 0.00 0.00
+  RightUpperLeg  rot 57.44 0.00 9.80
+  RightLowerLeg  rot -63.66 0.00 0.00
+  RightFoot      rot -8.30 0.00 0.00
+
+at 3.00
+  UpperTorso     rot -24.00 0.00 0.00
+  Head           rot 20.00 0.00 0.00
+  LeftUpperArm   rot 50.00 -32.00 -54.00
+  LeftLowerArm   rot 40.00 0.00 0.00
+  LeftHand       rot 0.00 0.00 0.00
+  LeftUpperLeg   rot 14.00 0.00 -12.00
+  LeftLowerLeg   rot -34.00 0.00 0.00
+  LeftFoot       rot -20.00 0.00 0.00
+  RightUpperArm  rot 48.00 34.00 46.00
+  RightLowerArm  rot 44.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00
+  RightUpperLeg  rot 58.00 0.00 10.00
+  RightLowerLeg  rot -62.00 0.00 0.00
+  RightFoot      rot -8.00 0.00 0.00

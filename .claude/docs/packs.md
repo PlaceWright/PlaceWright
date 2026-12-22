@@ -215,7 +215,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 43 assets in 43 pieces, 8,564,744 bytes:
+The engine's own pack with the Baseplate's view is 87 assets in 87 pieces, 14,022,192 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -223,9 +223,9 @@ The engine's own pack with the Baseplate's view is 43 assets in 43 pieces, 8,564
 | The moon, the sun | 23,839; 8,110 |
 | The spawn mark, the grid | 5,731; 2,796 |
 | The eight avatar images | 866 to 3,827 each, 13,332 in all |
-| The 21 terrain materials' images | 194,061 to 616,226 each, 7,918,357 in all |
+| The 21 terrain materials' images, 3 each | 20,004 to 517,444 each, 13,369,125 in all |
 | The rig | 1,381 (5,194 decoded) |
-| The four clips | 3,425 (24,927 decoded); the walk is 2,301 of it |
+| The six clips | 10,168 (71,619 decoded); treading water is 4,885 of it |
 | The death sound | 28,268 |
 | The Baseplate's view | 3,111 (8,494 decoded) |
 

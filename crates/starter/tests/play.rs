@@ -5,6 +5,7 @@ mod support;
 
 use placewright_core::Value;
 use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
+use placewright_starter::defaults::Wanted;
 use support::{add_script, anchored, dot, length, place, starter_container, sub, unit, World};
 
 /// How fast the character moves over the ground, in studs a second, measured over
@@ -342,6 +343,65 @@ fn the_animation_follows_what_the_character_does() {
         "#,
     );
     assert_eq!(weights, ["50 1"]);
+}
+
+#[test]
+fn a_swimmer_strokes_as_fast_as_it_swims_and_treads_water_when_still() {
+    let mut model = place();
+    let workspace = model.service("Workspace").unwrap();
+    let terrain = model.create_unchecked("Terrain").unwrap();
+    model.set_parent(terrain, Some(workspace)).unwrap();
+    let world = World::over(model, Wanted::ALL);
+    world.frames(30);
+    // Water 24 studs deep over the floor: it floats up, stroking slowly.
+    world.eval(
+        "workspace.Terrain:FillBlock(CFrame.new(0, 12, 0), Vector3.new(400, 24, 400), Enum.Material.Water)",
+    );
+    world.frames(60);
+    assert_eq!(world.playing(), ["idle", "swim"]);
+    let rate = || {
+        world.eval(
+            r#"
+            local animator = game:GetService("Players").LocalPlayer.Character.Humanoid.Animator
+            for _, track in animator:GetPlayingAnimationTracks() do
+                if track.Animation.Name == "swim" then
+                    print(math.round(track.Speed * 10))
+                end
+            end
+            "#,
+        )
+    };
+    assert_eq!(rate(), ["4"]);
+    world.frames(360);
+    assert_eq!(world.playing(), ["idle", "swimidle"]);
+
+    world.key(Key::W, true);
+    world.frames(60);
+    assert_eq!(world.playing(), ["idle", "swim"]);
+    assert_eq!(rate(), ["10"]);
+    // The camera looks down a little, and the swim is level all the same; looking
+    // further down, it dives.
+    let height = || world.position()[1];
+    let level = height();
+    assert!((level - 24.0).abs() < 0.3, "{level}");
+    world.push(InputEvent::MouseButtonDown(MouseButton::Right));
+    world.mouse([0.0, 200.0]);
+    world.frames(2);
+    world.push(InputEvent::MouseButtonUp(MouseButton::Right));
+    world.frames(60);
+    let dived = height();
+    assert!(dived < level - 3.0, "{dived} from {level}");
+
+    // A jump near the surface leaves the water for the jump and the fall.
+    world.key(Key::W, false);
+    world.frames(300);
+    world.key(Key::Space, true);
+    world.frames(2);
+    world.key(Key::Space, false);
+    world.frames(12);
+    assert_eq!(world.playing(), ["fall", "idle", "jump"]);
+    world.frames(180);
+    assert_eq!(world.playing(), ["idle", "swimidle"]);
 }
 
 #[test]

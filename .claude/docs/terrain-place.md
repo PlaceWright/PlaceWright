@@ -43,6 +43,37 @@ Measured in a playtest from recordings of the pond, and of water against a white
 - **From below** it is teal, (28, 99, 123), with the bed mirrored and pale ripples, and no sky seen through. There is no fog under water.
 - **By quality level**: at the lowest a flat colour with no waves; in the middle swell, ripples, the sky mirrored and glints; at the higher, banks mirrored and what is under it bent as well.
 
+## Swimming
+
+Measured in playtests with a default R15 character, `HipHeight` 2, in still water written beside the place's terrain and in the pond, the root part's `Position`, velocity and state read every step. Heights are of the root part's centre over the still surface, speeds in studs a second at `WalkSpeed` 16 unless said. [Our swimming](design/character.md#swimming) is built to match.
+
+- **Starting and stopping.** Walking in, it swims once the centre is about 1.0 above the surface, 0.83 to 1.1 over the runs. It leaves at 1.2 to 1.45, through `GettingUp`, then `Running`. On a flat bed it stands in water 1.5 to 2.1 deep and swims in 2.5; walking, it swims from 1.9.
+- **Treading water** the centre is 0.7 to 0.8 under. From deeper it rises at 4.9, at any `WalkSpeed`.
+- **Swimming level** the centre is at the surface, to 0.1 above.
+
+| Swum | Speed |
+|---|---|
+| Along the surface | 12.4 |
+| Level under water | 11.5 to 11.6, rising 1.46; 5.8 at `WalkSpeed` 8, 23.1 at 32; 5.75 with a direction half as long |
+| Straight down | 10.1; 21.6 at `WalkSpeed` 32 |
+| Straight up | 10.2 to 10.4; 7.2 at `WalkSpeed` 8, 10.3 at 32 |
+| 30 and 60 degrees down | 9.96 along and 4.31 down; 5.85 and 8.51 |
+| 30, 45 and 60 degrees up | 9.96 along and 7.16 up; 8.1 and 9.6; 5.76 and 9.98 |
+
+- **A direction up to 25 degrees from level** is swum level. So the camera's 15 degrees down at the start does not dive; steeper does, and `Move` with `relativeToCamera` follows the camera's pitch.
+- **Starting takes** 0.05 to 0.1 seconds and stopping about 0.1.
+- **The body** tips by three quarters of the slope swum at: -60 gives -47 degrees, -30 gives -22, 30 gives 21, 60 gives 42, 90 gives 65 and -90 gives -68. It takes about 0.1 seconds, and it turns with `AutoRotate` off too.
+- **`Jump`** less than 4 studs deep leaps out, to 6.1 above the surface, and to between 9.2 and 9.95 when held. Deeper it swims up at 13.4 upright, and 1.7 faster upwards while swimming along.
+- **Swimming up at the surface** it stays 0.3 to 0.9 above.
+- **Falling in** from 40 studs it goes 8.4 deep, from 5 studs 2.5.
+- **With `Swimming` disabled** it is in `Freefall`, sinks at 12.5 at most and moves across at 15.4.
+- **`FloorMaterial`** is `Air`, and `MoveDirection` the direction asked for.
+- **`Swimming`** fires when the speed has changed by more than a twentieth, and tells 0 under half a stud a second. On entering, it fires before `StateChanged`; ours fires after.
+- **The animation** seen from outside is a breaststroke of about one second at 11.5 studs a second, faster with speed: about 1.9 seconds at `WalkSpeed` 8 and 0.5 at 32. Still at the surface it treads water in a cycle of about 3 seconds. One fades into the other over 0.3 to 0.4 seconds.
+- **Banks.** It swims out onto ramps of 25 to 65 degrees. A nearly upright lip in the pond's bank holds it, which ours climbs.
+
+`crates/character/tests/terrain.rs` holds our character to these.
+
 ## The tests
 
 `crates/terrain/tests/fixture.rs` reads the place's grid and holds every chunk to `voxels.csv`, which it matches exactly, and the mesh to `rays.csv`: each point away from the ice within 0.02 studs and 0.005 off on average at most, each point within a voxel of the ice within a stud, as our noise is not Studio's, though it is spread as Studio's, 95 in 100 points naming Studio's material, and the water within a quarter stud.

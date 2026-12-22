@@ -1,4 +1,4 @@
-//! The four default clips: what they hold, and what the walk does to the feet.
+//! The default clips: what they hold, and what the walk does to the feet.
 
 mod support;
 
@@ -18,6 +18,14 @@ fn each_clip_has_its_stated_length_loop_and_priority() {
         (bundled::WALK, "walk", 0.5, true, Priority::Movement),
         (bundled::JUMP, "jump", 0.3, false, Priority::Action),
         (bundled::FALL, "fall", 0.6, true, Priority::Action),
+        (bundled::SWIM, "swim", 1.0, true, Priority::Movement),
+        (
+            bundled::SWIM_IDLE,
+            "swimidle",
+            3.0,
+            true,
+            Priority::Movement,
+        ),
     ];
     for (id, name, length, looped, priority) in stated {
         let clip = clip(id);
@@ -27,6 +35,7 @@ fn each_clip_has_its_stated_length_loop_and_priority() {
         assert_eq!(clip.priority, priority, "{name}");
     }
     assert_eq!(clip(bundled::WALK).authored_speed, Some(16.0));
+    assert_eq!(clip(bundled::SWIM).authored_speed, Some(11.5));
     assert_eq!(clip(bundled::IDLE).authored_speed, None);
 }
 
@@ -42,7 +51,13 @@ fn the_clips_move_only_joints_the_rig_has_and_never_the_root() {
 
 #[test]
 fn a_looped_clip_ends_on_the_pose_it_starts_on() {
-    for id in [bundled::IDLE, bundled::WALK, bundled::FALL] {
+    for id in [
+        bundled::IDLE,
+        bundled::WALK,
+        bundled::FALL,
+        bundled::SWIM,
+        bundled::SWIM_IDLE,
+    ] {
         let clip = clip(id);
         let names: Vec<_> = clip.joints().cloned().collect();
         for part in names {
@@ -71,6 +86,36 @@ fn the_jump_ends_on_the_falls_first_pose() {
             .expect("the jump moves it too");
         assert!(same(end, fall.sample(&part, 0.0).unwrap()), "{part}");
     }
+}
+
+#[test]
+fn the_swim_strokes_both_sides_alike_and_treading_water_pedals() {
+    // A breaststroke is its own mirror image; a tread is its own, half a cycle later.
+    for (id, behind) in [(bundled::SWIM, 0.0), (bundled::SWIM_IDLE, 0.5)] {
+        let clip = clip(id);
+        for part in ["UpperArm", "LowerArm", "UpperLeg", "LowerLeg"] {
+            for key in 0..20 {
+                let time = clip.length * f64::from(key) / 20.0;
+                let other = (time + clip.length * behind) % clip.length;
+                let left = clip.sample(&format!("Left{part}"), other).unwrap();
+                let right = clip.sample(&format!("Right{part}"), time).unwrap();
+                let [x, y, z, w] = right.rotation;
+                let mirrored = [x, -y, -z, w];
+                let turn: f64 = left.rotation.iter().zip(mirrored).map(|(a, b)| a * b).sum();
+                assert!(turn.abs() > 1.0 - 1e-6, "{id} {part} at {time}");
+            }
+        }
+    }
+    // The hands reach ahead of the head, along the top of the body, once a stroke, and
+    // sweep back below it.
+    let swim = clip(bundled::SWIM);
+    let mut stage = Stage::new();
+    let mut reach = |time: f64| {
+        stage.pose(&swim, time);
+        stage.cframe("RightHand").position[1] - stage.cframe("Head").position[1]
+    };
+    assert!(reach(0.0) > 0.0, "{}", reach(0.0));
+    assert!(reach(0.4) < -0.3, "{}", reach(0.4));
 }
 
 #[test]

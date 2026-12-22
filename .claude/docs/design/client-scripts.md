@@ -72,7 +72,7 @@ Bound to the render step at priority 200. When it starts it sets the current cam
 - **Turning.** The mouse turns it while the right button is down, and the left and right arrows turn it. While the button is down `MouseBehavior` is `LockCurrentPosition`.
 - **Zoom.** The wheel, or I and O, change the wanted distance, between `Player.CameraMinZoomDistance` and `CameraMaxZoomDistance`; the distance closes on it at a rate. `CameraMode` `LockFirstPerson` holds it at the nearest.
 - **First person.** A wanted distance under 1 stud goes to the nearest allowed. Then `MouseBehavior` is `LockCenter`, the mouse turns the view with no button, and the character is turned the way the camera faces: the script sets `Humanoid.AutoRotate` false and writes the root part's `CFrame`.
-- **Mouse lock.** Either Shift key switches it, unless `Player.DevEnableMouseLock` is false. It holds the mouse and turns the character as first person does, from 1.75 studs to the right of the followed point. While it is on, `UserInputService.MouseIcon` is `placewright://cursors/mouse-lock`, a white ring and dot edged in dark that `placewright-scene` draws in `cursors`; first person alone keeps the arrow.
+- **Mouse lock.** Either Shift key switches it, unless `Player.DevEnableMouseLock` is false. It holds the mouse and turns the character as first person does, but not one that swims, from 1.75 studs to the right of the followed point. While it is on, `UserInputService.MouseIcon` is `placewright://cursors/mouse-lock`, a white ring and dot edged in dark that `placewright-scene` draws in `cursors`; first person alone keeps the arrow.
 - **Hiding.** In first person, and whenever the camera is nearer than 1.5 studs, every part of the character gets `LocalTransparencyModifier` 1; 0 again afterwards.
 - **What is in the way.** Unless `Player.DevCameraOcclusionMode` is `Invisicam`, one ray is cast with `Workspace:Raycast` from the followed point to 2 studs past the camera, through the character. A hit pulls the camera in at once, to 0.7 studs off the surface and no nearer the point than 0.5; it moves back out at the zoom's rate.
 
@@ -88,7 +88,7 @@ Every number is a choice for the feel pass:
 
 ## The animation script
 
-One copy runs in each character. It loads the four [bundled clips](rig-and-animation.md#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged` and `Humanoid.Running`:
+One copy runs in each character. It loads the six [bundled clips](rig-and-animation.md#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
 
 | Clip | Plays |
 |---|---|
@@ -96,5 +96,7 @@ One copy runs in each character. It loads the four [bundled clips](rig-and-anima
 | walk | While on the ground and faster than 0.5 studs a second, at the speed divided by 16; fades over 0.15 seconds |
 | jump | From entering `Jumping`, fading in over 0.1 seconds; it ends by itself |
 | fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
+| swim | While swimming faster than 2 studs a second, at the speed divided by 11.5; fades over 0.3 seconds |
+| swimidle | While swimming slower than that; fades over 0.3 seconds |
 
-Any other state is the ground: jump and fall stop over 0.1 seconds. `Humanoid.Died` stops all four over 0.2 seconds and nothing plays again.
+Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim over 0.3. On entering `Swimming` only the fall stops: a jump out of the water is in it for a moment more, and plays to its end. `Humanoid.Died` stops all six over 0.2 seconds and nothing plays again.
