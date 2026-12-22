@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Rough surface of dark grey-brown earth, lumpy, with small stones, crumbs and short bits of root spread evenly everywhere, a patch about 4 metres across, same look from top to bottom. Seamless tileable photographic albedo texture for a realistic game material, seen straight on, orthographic front view of a vertical face. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "leafygrass-side2",
+	"seed": 52,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}

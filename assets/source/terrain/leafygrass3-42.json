@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Dense low ground cover of tiny round clover leaves and short grass, a patch about 4 metres across, thousands of very small mid-green leaves a few centimetres across with darker green gaps between them, all the same green, no flowers, no dry leaves, no stones. Seamless tileable photographic albedo texture for a realistic game material, seen from directly above, orthographic top-down view. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "leafygrass3",
+	"seed": 42,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}

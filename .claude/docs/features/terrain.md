@@ -46,7 +46,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 
 | Feature | Status | Note |
 |---|---|---|
-| The ground, with an image for each material | Built | Our own images, one tile to 16 studs, projected along the three axes |
+| The ground, with an image for each material | Built | Our own images, one tile to 16 studs, projected along the three axes, their colours measured against Studio's playtest. Studio's other images for steep faces of grass, leafy grass, ice, slate, asphalt, pavement and sandstone are made but not drawn |
 | Blending where materials meet | Built | A narrow, ragged edge |
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |

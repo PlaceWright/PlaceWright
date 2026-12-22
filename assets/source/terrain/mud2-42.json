@@ -1,0 +1,12 @@
+{
+	"model": "qwen21",
+	"prompt": "Damp packed dark grey-brown mud, a patch about 4 metres across, an even fine lumpy grain of small clods and crumbs a few centimetres across with tiny pits, uniform in colour, no cracks, no puddles, no large swirls. Seamless tileable photographic albedo texture for a realistic game material, seen from directly above, orthographic top-down view. Sharp and highly detailed with crisp fine grain, natural realistic colours, natural contrast with depth in the small crevices, uniform scale and even density everywhere, fills the frame edge to edge. Soft even overcast daylight with no cast shadows from outside the frame and no shiny highlights. No objects, no border, no text, no vignette.",
+	"name": "mud2",
+	"seed": 42,
+	"steps": 25,
+	"guidance": 1,
+	"negative": "",
+	"width": 1024,
+	"height": 1024,
+	"refs": []
+}
