@@ -328,11 +328,15 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
         near.z = 0.0;
     }
     let present = step(vec3<f32>(0.0001), near);
-    let ragged = vec3<f32>(
-        noise(in.world * 0.6),
-        noise(in.world * 0.6 + vec3<f32>(31.0, 17.0, 5.0)),
-        noise(in.world * 0.6 + vec3<f32>(11.0, 43.0, 23.0)),
-    );
+    // A triangle of one material has nothing to put out of line, and most are.
+    var ragged = vec3<f32>(0.0);
+    if m.x != m.y || m.x != m.z {
+        ragged = vec3<f32>(
+            noise(in.world * 0.6),
+            noise(in.world * 0.6 + vec3<f32>(31.0, 17.0, 5.0)),
+            noise(in.world * 0.6 + vec3<f32>(11.0, 43.0, 23.0)),
+        );
+    }
     let reach = vec3<f32>(terrain.surface[m.x].w, terrain.surface[m.y].w, terrain.surface[m.z].w);
     let raised = (near + reach + BLEND_RAGGED * ragged) * present;
     let top = max(raised.x, max(raised.y, raised.z));

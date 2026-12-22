@@ -40,8 +40,8 @@ pub enum Taken {
 
 impl Coming {
     /// Starts making the device of the adapter `gpu` names, to present as `present`
-    /// says.
-    pub fn start(gpu: Gpu, present: Present) -> Result<Coming, String> {
+    /// says, able to measure each part of a frame if `timed`.
+    pub fn start(gpu: Gpu, present: Present, timed: bool) -> Result<Coming, String> {
         let (surface, given) = mpsc::channel::<(WindowSurface, [u32; 2])>();
         let (send, sent) = mpsc::channel();
         std::thread::Builder::new()
@@ -49,7 +49,11 @@ impl Coming {
             .spawn(move || {
                 let instance = Instance::new();
                 let _ = send.send(Ok(Sent::Instance(instance.clone())));
-                let graphics = pollster::block_on(Graphics::request(&instance, gpu));
+                let graphics = if timed {
+                    pollster::block_on(Graphics::request_timed(&instance, gpu))
+                } else {
+                    pollster::block_on(Graphics::request(&instance, gpu))
+                };
                 let at = Instant::now();
                 let graphics = match graphics {
                     Ok(graphics) => graphics,

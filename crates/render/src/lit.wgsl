@@ -18,6 +18,28 @@ fn disc_tap(index: i32, count: i32) -> vec2<f32> {
     return vec2<f32>(cos(angle), sin(angle)) * radius;
 }
 
+// One tap of a shadow lookup: whether the point at `uv` in map `index` is lit, asked
+// at the tap's own place on the disc and its own gap in front.
+fn shadow_tap(
+    tap: i32,
+    uv: vec2<f32>,
+    index: i32,
+    depth: f32,
+    reach: f32,
+    side: f32,
+    studs_deep: f32,
+) -> f32 {
+    let off = disc_tap(tap, SHADOW_TAPS) * reach;
+    let gap = SHADOW_GAP * (f32(tap % 3) + 0.5) / 3.0;
+    return textureSampleCompareLevel(
+        shadow_map,
+        shadow_sampler,
+        uv + off / side,
+        index,
+        depth - gap / studs_deep,
+    );
+}
+
 // How much of the light reaches a point: 1 in the open, 0 in shadow. `ahead` is how
 // far the point is from the eye along its look.
 fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f32 {
@@ -50,19 +72,25 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
     // light, and less the nearer it is, as in Studio, where a small part resting on a
     // face hardly shades the face beside it. So the taps ask in turn whether something
     // stands a sixth, a half and five sixths of that gap in front.
-    var lit = 0.0;
-    for (var tap = 0; tap < SHADOW_TAPS; tap++) {
-        let off = disc_tap(tap, SHADOW_TAPS) * reach;
-        let gap = SHADOW_GAP * (f32(tap % 3) + 0.5) / 3.0;
-        lit += textureSampleCompareLevel(
-            shadow_map,
-            shadow_sampler,
-            uv + off / side,
-            index,
-            depth - gap / studs_deep,
-        );
+    //
+    // The middle tap and the outer ring's, from `RIM_FROM` on, are taken first: they
+    // lie all the way round the disc's edge and ask at each of the three gaps. Where
+    // they all agree the point is wholly lit or wholly shaded, as most points are, and
+    // the rest are not taken; only near a shadow's edge are they. A shadow narrower
+    // than the disc, as of a thin pole, may fall between the probes, and is then taken
+    // as lit where all 48 taps would shade it a little.
+    var lit = shadow_tap(0, uv, index, depth, reach, side, studs_deep);
+    for (var tap = RIM_FROM; tap < SHADOW_TAPS; tap++) {
+        lit += shadow_tap(tap, uv, index, depth, reach, side, studs_deep);
     }
-    let share = lit / f32(SHADOW_TAPS);
+    let probes = f32(1 + SHADOW_TAPS - RIM_FROM);
+    var share = lit / probes;
+    if lit > 0.0 && lit < probes {
+        for (var tap = 1; tap < RIM_FROM; tap++) {
+            lit += shadow_tap(tap, uv, index, depth, reach, side, studs_deep);
+        }
+        share = lit / f32(SHADOW_TAPS);
+    }
     // Shadows fade out over the last tenth of their reach.
     let fade = clamp((ahead / globals.shadow_reach.z - 0.9) * 10.0, 0.0, 1.0);
     return 1.0 - globals.towards_light.w * (1.0 - mix(share, 1.0, fade));
@@ -74,8 +102,10 @@ const SHADE_KEEPS: vec3<f32> = vec3<f32>(1.13, 1.09, 1.05);
 // The share of the sky's mirrored light such a point keeps.
 const SHADE_MIRRORS: f32 = 0.5;
 
-// How many taps a shadow lookup takes.
+// How many taps a shadow lookup takes, and the first of the outer ring's eight, which
+// with the middle one are taken first to see whether the rest are needed.
 const SHADOW_TAPS: i32 = 48;
+const RIM_FROM: i32 = 40;
 
 // Light of any strength brought into what a screen can show: the dim made a little
 // dimmer, and the bright eased towards white.
