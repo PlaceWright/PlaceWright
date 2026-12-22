@@ -70,8 +70,8 @@ fn this(shared: &Shared, args: &Args, method: &str) -> mlua::Result<InstanceId> 
 
 /// A direction given relative to the current camera, as a direction of the world:
 /// turned by the camera's turn about the vertical, so that -Z is the way the camera
-/// faces along the ground.
-fn from_camera(shared: &Shared, direction: [f32; 3]) -> [f32; 3] {
+/// faces along the ground; or, `swimming`, the way it looks, up and down too.
+fn from_camera(shared: &Shared, direction: [f32; 3], swimming: bool) -> [f32; 3] {
     let model = shared.model.borrow();
     let camera = model
         .service("Workspace")
@@ -83,6 +83,12 @@ fn from_camera(shared: &Shared, direction: [f32; 3]) -> [f32; 3] {
     let Some(Value::CFrame(camera)) = camera else {
         return direction;
     };
+    if swimming {
+        return [0, 1, 2].map(|axis| {
+            let row = camera.rotation[axis];
+            row[0] * direction[0] + row[1] * direction[1] + row[2] * direction[2]
+        });
+    }
     // A camera looking straight up or down has no look along the ground; its up
     // direction then points the way its top faces.
     let look = camera.look_vector();
@@ -142,7 +148,8 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
             };
             let direction = if relative {
-                from_camera(&s, direction)
+                let state = humanoid::state(&s.model.borrow(), id);
+                from_camera(&s, direction, state == HumanoidState::Swimming)
             } else {
                 direction
             };

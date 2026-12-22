@@ -256,7 +256,9 @@ local function update(dt)
 
 	local isCharacter = humanoid ~= nil
 	setHidden(if isCharacter and (firstPerson or distance < HIDE_BELOW) then ignore else nil)
-	if isCharacter and locked then
+	-- A swimmer lies along the way it swims, whichever way the camera looks.
+	local swims = isCharacter and humanoid:GetState() == Enum.HumanoidStateType.Swimming
+	if isCharacter and locked and not swims then
 		setFacing(humanoid, root)
 	else
 		setFacing(nil)

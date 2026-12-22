@@ -31,12 +31,12 @@ The script crate and the controller do not know each other. Both read and write 
 
 The two hidden properties are in the class data as hidden and not scriptable. `HumanoidState` is the `HumanoidStateType` enum in the core.
 
-Which states a `Humanoid` may enter is no property: `humanoid::set_state_enabled` and `humanoid::state_enabled` keep it [with the instance](instance-tree.md), every state enabled until something says otherwise. `Humanoid:SetStateEnabled` and `GetStateEnabled` are to write and read it; the controller reads it for `Swimming`.
+Which states a `Humanoid` may enter is no property: `humanoid::set_state_enabled` and `humanoid::state_enabled` keep it [with the instance](instance-tree.md), every state enabled until something says otherwise. `Humanoid:SetStateEnabled` and `GetStateEnabled` write and read it; the controller reads it for `Swimming`.
 
 ## The script API of a Humanoid
 
 - **Properties** are those of the class data. `Health`, `MaxHealth` and `BreakJointsOnDeath` are the server's; see [health and death](players.md#health-and-death). `Sit` and `PlatformStand` are held and do nothing.
-- **`Move(direction, relativeToCamera)`** keeps the direction to walk in. With `relativeToCamera` the direction is turned, when the call is made, by the turn of `Workspace.CurrentCamera` about the vertical, so that -Z is the way the camera faces along the ground. The errors are Studio's: `Argument 1 missing or nil`, `Unable to cast double to Vector3`, `Unable to cast string to bool`.
+- **`Move(direction, relativeToCamera)`** keeps the direction to walk in. With `relativeToCamera` the direction is turned, when the call is made, by the turn of `Workspace.CurrentCamera` about the vertical, so that -Z is the way the camera faces along the ground. While the state is `Swimming` it is turned by the whole of the camera's turn, so that looking down and moving forward dives. The errors are Studio's: `Argument 1 missing or nil`, `Unable to cast double to Vector3`, `Unable to cast string to bool`.
 - **`GetState()`** gives the state: `None` for a `Humanoid` nothing has simulated, as in Studio.
 - **`ChangeState(state)`** takes an item, an item's name or an item's number. Nil, `None` and a name that is no state do nothing. An item of another enum raises `Unable to cast Material to HumanoidStateType`, as in Studio.
 - **Signals:** `StateChanged(old, new)`, `Running(speed)`, `Swimming(speed)`, `Jumping(active)` and `FreeFalling(active)` are fired by the controller, and `Died` and `HealthChanged(health)` by the [server](players.md#health-and-death). `MoveToFinished`, `Seated`, `Climbing`, `GettingUp`, `FallingDown`, `PlatformStanding`, `Ragdoll` and `Strafing` can be connected and never fire.
@@ -47,11 +47,11 @@ The host calls `Characters::step(&mut DataModel, &mut Physics, dt)` where it wou
 
 1. `drive`: finds the characters, claims their parts, gives each a body, and turns what its `Humanoid` was asked into the body's velocity. Changes of state and their signals are queued here.
 2. `Physics::step`: the world moves.
-3. `settle`: each root part's `CFrame` is written from its body, upright and turned the way the character faces, with `set_quietly`.
+3. `settle`: each root part's `CFrame` is written from its body, turned the way the character faces and upright, or leaning as it [swims](#swimming), with `set_quietly`.
 
 Driving comes first so that a `Move` or a jump asked for in this step's `Stepped` moves the character in this step. Settling comes last so that the root part and every other part are where the same moment of the world has them. The signals queued in `drive` reach scripts at the step's last resumption point, or right after the simulation in immediate mode.
 
-A root part whose `CFrame` is not the one last written was moved by a script: the body is moved there, keeps its velocity, and takes the turn about the vertical from it. An anchored root part holds the character still.
+A root part whose `CFrame` is not the one last written was moved by a script: the body is moved there, keeps its velocity, and takes the turn about the vertical from it, and the lean too while it swims. An anchored root part holds the character still.
 
 ## The body
 
@@ -88,17 +88,22 @@ Every number here is a choice for the feel pass to tune, not a measurement.
 
 ## Swimming
 
-A character swims in the [terrain's water](physics.md#water), read each step from `Physics::terrain_water()` at the centre of its root part. Every number is a choice, not a measurement.
+A character swims in the [terrain's water](physics.md#water), read each step from `Physics::terrain_water()`. Its numbers are set to [what Studio does](../terrain-place.md#swimming); depths are of the root part's centre under the surface.
 
 | What | How |
 |---|---|
-| Starting | The root part's centre is at least `FLOAT_DEPTH` (1 stud) under the surface, the character is not jumping or rising, and `Swimming` is enabled |
-| Stopping | The root part's centre comes out of the water. A character whose `Swimming` is disabled is never in it: it sinks under gravity and walks on the bottom |
-| Floating | With no gravity, its vertical velocity moves towards `FLOAT_GAIN` (4) times how far it is from `FLOAT_DEPTH` under the surface, never faster than it swims |
-| Swimming | The velocity moves towards the walk direction, up and down included and no longer than 1, times `SWIM_SPEED` (1) times `WalkSpeed`, by at most `SWIM_ACCELERATION` (60 studs per second squared). Floating counts less the more the swim is up or down. `MoveDirection` is that direction and `FloorMaterial` is `Water` |
-| `Jump` | Within `JUMP_OUT_DEPTH` (half a stud) of its floating depth, it jumps out as from the floor. Deeper, it swims up at its full speed |
-| Near the shore | Where the ground under it is above its standing height, it is lifted to it as a standing character is, so it climbs a bank and leaves the water running |
-| Turning | As walking |
+| Starting | The root part's underside reaches the water, the character is not jumping, and `Swimming` is enabled. One in the air is taken in `FALL_INTO_WATER` (0.35 studs) sooner. The water is looked for where the character was a step ago, which lets a held `Jump` leap again from the surface |
+| Stopping | The underside is more than `LEAVE_WATER` (0.2 studs) over the water. The state goes through `GettingUp` for a step |
+| Treading water | Asked for no direction, it comes to `FLOAT_DEPTH` (0.75), rising at `RISE_SPEED` (4.9 studs a second) at most, whatever its `WalkSpeed` |
+| Swimming level | A direction less steep than `DIVE_SLOPE` (0.46 of its length, about 27 degrees) is swum level, at `SWIM_SPEED` (0.72) times `WalkSpeed`, rising at `SWIM_LIFT` (1.46) until the centre is at the surface, where it is `SURFACE_SWIM_SPEED` (0.775) times |
+| Swimming up and down | A steeper one is followed at `SWIM_SPEED` times `WalkSpeed` with `SWIM_LIFT` added upwards, and never faster up than `SWIM_UP_LIMIT` (10.4). Swimming up does not leave the water: it stops `BREACH` (0.4) above the surface |
+| Changing speed | It closes on the velocity it swims at by `SWIM_RESPONSE` (40 a second), and on the one it drifts at by `WATER_DRAG` (14), which also slows one that falls in |
+| `Jump` | Less than `JUMP_OUT_DEPTH` (4) deep, it leaps out as from the floor. Deeper, it swims up at `JUMP_SWIM_SPEED` (13.4), or `JUMP_SWIM_LIFT` (1.7) faster upwards while swimming along |
+| The body | It turns towards the way it swims, whatever `AutoRotate` says, and tips forward: lying flat when swimming level, by `TILT_SHARE` (0.75) of the slope when swimming up or down, upright when treading water. The root part's `CFrame` leans; the capsule stays upright |
+| Near the shore | Where the ground under it is above its standing height, less `PRONE_DROP` (0.8) when lying flat, it is lifted to it, so it climbs a bank and leaves the water running |
+| `Swimming` disabled | It sinks in `Freefall` at `SINK_SPEED` (12.5) and walks on the bottom |
+
+`MoveDirection` is the direction asked for, up and down included, and `FloorMaterial` is `Air`.
 
 ## States
 
@@ -108,8 +113,9 @@ A new character is in `None` until its first step.
 |---|---|---|
 | `Running`, `Landed` | `Jumping` | `Jump` is true and a floor holds it. `Jump` is set false in the same step, jump or no jump, so one asked for in the air is dropped |
 | Any | `Jumping` | A script called `ChangeState(Jumping)`: it jumps from where it is, the air included |
-| Any but `Jumping` | `Swimming` | It is deep enough in water, as [swimming](#swimming) says. This is looked at before the floor |
+| Any but `Jumping` | `Swimming` | It has reached the water, as [swimming](#swimming) says. This is looked at before the floor |
 | `Swimming` | `Jumping` | `Jump` is true near the surface |
+| `Swimming` | `GettingUp` | It is out of the water. The next step moves on by the rows below |
 | `Jumping` | `Freefall` | The next step |
 | `Freefall` | `Landed` | A floor holds it |
 | `Landed` | `Running` | The next step, if a floor still holds it |
@@ -119,4 +125,4 @@ A new character is in `None` until its first step.
 
 `ChangeState` to any other state sets it at once. The next step fires `StateChanged` for it and then moves on from it by the table. A jump with no speed, from a `JumpHeight` or `JumpPower` of zero, does not happen.
 
-A change fires, in order: `Jumping(false)` or `FreeFalling(false)` for the state left, `StateChanged(old, new)`, then `Jumping(true)` or `FreeFalling(true)` for the state entered. `Running(speed)` fires on entering `Running`, and while in it whenever the speed over the ground differs from the last one told by more than 0.1 studs a second or stops being zero or becomes zero. `Swimming(speed)` fires the same way for `Swimming`, with the speed in every direction. A `Follower` fires both from what the owner reports. `MoveDirection`, `FloorMaterial` and `Jump` fire their change signals when the controller changes them. `FloorMaterial` is the `Material` of the part that holds the character, and Air when none does. On the [terrain](physics.md#terrain) it is the material of the voxel nearest the ground under the middle of the capsule.
+A change fires, in order: `Jumping(false)` or `FreeFalling(false)` for the state left, `StateChanged(old, new)`, then `Jumping(true)` or `FreeFalling(true)` for the state entered. `Running(speed)` fires on entering `Running`, and while in it whenever the speed over the ground differs from the last one told by more than 0.1 studs a second or stops being zero or becomes zero. `Swimming(speed)` fires on entering `Swimming`, and while in it whenever the speed in every direction differs from the one last told by more than a twentieth of it or becomes or stops being zero; under half a stud a second is told as zero. A `Follower` fires both from what the owner reports. `MoveDirection`, `FloorMaterial` and `Jump` fire their change signals when the controller changes them. `FloorMaterial` is the `Material` of the part that holds the character, and Air when none does. On the [terrain](physics.md#terrain) it is the material of the voxel nearest the ground under the middle of the capsule.

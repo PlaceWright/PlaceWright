@@ -1706,8 +1706,8 @@ impl ApplicationHandler for App {
 }
 
 /// The default animations a developer has put beside the place to play in place of
-/// the bundled ones: `animations/idle.rbxm`, `walk`, `jump` and `fall`, each made in
-/// Studio and saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip.
+/// the bundled ones: `animations/idle.rbxm`, `walk`, `jump`, `fall`, `swim` and
+/// `swimidle`, each made in Studio and saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip.
 fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String> {
     let folder = Path::new(place).with_file_name("animations");
     let mut clips = Vec::new();
@@ -1716,6 +1716,8 @@ fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String> {
         ("walk", bundled::WALK),
         ("jump", bundled::JUMP),
         ("fall", bundled::FALL),
+        ("swim", bundled::SWIM),
+        ("swimidle", bundled::SWIM_IDLE),
     ] {
         for extension in ["rbxm", "rbxmx"] {
             let file = folder.join(name).with_extension(extension);
