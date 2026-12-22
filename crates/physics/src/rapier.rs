@@ -8,8 +8,8 @@ use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     ActiveHooks, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
-    ContactModificationContext, LockedAxes, PairContacts, PairFilterContext, PhysicsHooks,
-    QueryFilter, Ray, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
+    ContactModificationContext, LockedAxes, MassProperties, PairContacts, PairFilterContext,
+    PhysicsHooks, QueryFilter, Ray, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
 use crate::world::{
@@ -713,7 +713,15 @@ impl PhysicsWorld for RapierWorld {
                 }
                 let positions = mesh.positions.into_iter().map(vector).collect();
                 let shape = ColliderBuilder::trimesh(positions, mesh.triangles).ok()?;
-                Some(with_surface(shape, &mesh.surface).build())
+                // A body of pieces is fixed, so its mass is never used; given none,
+                // its colliders' masses are not worked out again from every triangle
+                // of every piece each time a piece is added.
+                let massless = MassProperties::new(Vector::ZERO, 0.0, Vector::ZERO);
+                Some(
+                    with_surface(shape, &mesh.surface)
+                        .mass_properties(massless)
+                        .build(),
+                )
             })
             .collect();
         // A body of one shape is replaced.
@@ -1091,5 +1099,40 @@ impl PhysicsWorld for RapierWorld {
             distance: hit.time_of_impact,
             normal: array(hit.normal1),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A body of many pieces, as a large terrain is, has no mass to work out again
+    /// from every triangle each time a piece is added: its colliders carry none.
+    #[test]
+    fn the_pieces_of_a_body_carry_no_mass() {
+        let mut world = RapierWorld::new();
+        let id = BodyId::Free(1);
+        for x in 0..4 {
+            let at = x as f32 * 4.0;
+            // A closed solid, which would have a mass.
+            let solid = MeshDesc {
+                positions: vec![
+                    [at, 0.0, 0.0],
+                    [at + 4.0, 0.0, 0.0],
+                    [at, 0.0, 4.0],
+                    [at, 4.0, 0.0],
+                ],
+                triangles: vec![[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]],
+                surface: Surface::PLASTIC,
+            };
+            world.set_piece(id, [x, 0, 0], vec![solid]);
+        }
+        let entry = &world.bodies[&id];
+        let colliders: Vec<_> = entry.pieces.values().flatten().collect();
+        assert_eq!(colliders.len(), 4);
+        for handle in colliders {
+            let collider = &world.world.colliders[*handle];
+            assert_eq!(collider.mass(), 0.0);
+        }
     }
 }

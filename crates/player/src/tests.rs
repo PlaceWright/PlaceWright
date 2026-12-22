@@ -1528,6 +1528,48 @@ fn a_streaming_place_sends_its_client_the_terrain_near_it() {
     }
 }
 
+/// The kinds of work spread over frames take turns at a frame's budget, skipping
+/// those with none; a later kind has what is left once the one whose turn it is is
+/// done, and an earlier one never has it.
+#[test]
+fn the_work_spread_over_frames_takes_turns() {
+    use crate::Work;
+    let every = |_: Work| true;
+    let mut turn = Work::Images;
+    let mut turns = Vec::new();
+    for _ in 0..4 {
+        turn = turn.next(every).unwrap();
+        turns.push(turn);
+    }
+    assert!(turns == [Work::Body, Work::Mesh, Work::Images, Work::Body]);
+    // Only the mesh has work: it has every turn.
+    let mesh = |work: Work| work == Work::Mesh;
+    assert!(Work::Body.next(mesh) == Some(Work::Mesh));
+    assert!(Work::Mesh.next(mesh) == Some(Work::Mesh));
+    assert!(Work::Images.next(|_| false).is_none());
+    // In the body's turn, with the body done, the mesh and the images may work.
+    let done = |work: Work| work != Work::Body;
+    assert!(Work::may(Work::Mesh, Some(Work::Body), done));
+    assert!(Work::may(Work::Images, Some(Work::Body), done));
+    // With the body not done, neither may; nor may the body in the images' turn.
+    assert!(!Work::may(Work::Mesh, Some(Work::Body), every));
+    assert!(!Work::may(Work::Body, Some(Work::Images), |work| work != Work::Images));
+    // With no one's turn, all may.
+    assert!(Work::may(Work::Body, None, every));
+}
+
+/// `--timings` asks for the load's timeline.
+#[test]
+fn timings_are_asked_for_with_a_flag() {
+    let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+    assert!(
+        crate::parse(&args(&["place.rbxlx", "--timings"]))
+            .unwrap()
+            .timings
+    );
+    assert!(!crate::parse(&args(&["place.rbxlx"])).unwrap().timings);
+}
+
 /// A client whose host builds the terrain's body a little each frame runs no steps
 /// until it is built whole, and then runs them; a budget holds each frame's share.
 #[test]

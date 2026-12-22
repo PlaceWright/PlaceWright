@@ -2,8 +2,9 @@
 //!
 //! Meshing takes a while, so a [`TerrainCache`] keeps the mesh and makes again only
 //! the chunks whose mesh the terrain's grid says changed, or whose detail the camera's
-//! distance changed, a few at a time, nearest the camera first. Everything else is read
-//! each frame.
+//! distance changed, a few at a time, nearest the camera first. A host with a clock
+//! gives each read a budget instead, so a large terrain is first meshed over many
+//! frames. Everything else is read each frame.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -111,6 +112,27 @@ impl TerrainCache {
     /// or whose detail is to change, those nearest the camera first, and leaves the
     /// rest to the reads after it. A chunk's old mesh is drawn until then.
     pub fn read(&mut self, model: &DataModel) -> Option<Terrain> {
+        self.read_as(model, None)
+    }
+
+    /// As [`read`](Self::read), but meshing the chunks that wait, the first read's
+    /// too, nearest the camera first, for as long as `more` says so, asked before each
+    /// chunk; the rest wait for the reads after it, and [`waiting`](Self::waiting)
+    /// counts them. A chunk not meshed yet is not drawn. A host spreads a large
+    /// terrain over its frames this way, under a budget of its own clock.
+    pub fn read_within(
+        &mut self,
+        model: &DataModel,
+        more: &mut dyn FnMut() -> bool,
+    ) -> Option<Terrain> {
+        self.read_as(model, Some(more))
+    }
+
+    fn read_as(
+        &mut self,
+        model: &DataModel,
+        more: Option<&mut dyn FnMut() -> bool>,
+    ) -> Option<Terrain> {
         let workspace = model.service("Workspace")?;
         let id = model
             .find_first_child_of_class(workspace, "Terrain")
@@ -144,7 +166,7 @@ impl TerrainCache {
             }
         }
         let camera = crate::camera(model).map_or([0.0; 3], |camera| camera.transform.position);
-        self.follow(live.borrow().grid(), camera);
+        self.follow(live.borrow().grid(), camera, more);
         if self.mesh.is_empty() {
             return None;
         }
@@ -159,8 +181,9 @@ impl TerrainCache {
 
     /// Takes in the chunks of `grid` whose mesh changed since the last read, and those
     /// whose detail `eye` now asks to change, and meshes as many of those waiting as
-    /// this read may, nearest `eye` first.
-    fn follow(&mut self, grid: &Grid, eye: [f32; 3]) {
+    /// this read may, nearest `eye` first: while `more` says so, if it is given, else
+    /// all of them with no mesh yet and [`CHUNKS_PER_READ`] after.
+    fn follow(&mut self, grid: &Grid, eye: [f32; 3], more: Option<&mut dyn FnMut() -> bool>) {
         let now = grid.revision();
         let mut grown = false;
         for at in grid.meshes_changed_since(self.revision) {
@@ -198,29 +221,40 @@ impl TerrainCache {
         if self.waiting.is_empty() {
             return;
         }
-        let chosen: Vec<[i32; 3]> = if self.mesh.is_empty() || self.waiting.len() <= CHUNKS_PER_READ
-        {
-            std::mem::take(&mut self.waiting).into_iter().collect()
-        } else {
-            let away = |at: &[i32; 3]| -> f32 {
-                (0..3)
-                    .map(|a| ((at[a] as f32 + 0.5) * CHUNK_STUDS - eye[a]).powi(2))
-                    .sum()
-            };
-            let mut waiting: Vec<_> = self.waiting.iter().copied().collect();
-            waiting.select_nth_unstable_by(CHUNKS_PER_READ - 1, |a, b| {
-                away(a).total_cmp(&away(b)).then(a.cmp(b))
-            });
-            waiting.truncate(CHUNKS_PER_READ);
-            for at in &waiting {
-                self.waiting.remove(at);
+        let away = |at: &[i32; 3]| -> f32 {
+            (0..3)
+                .map(|a| ((at[a] as f32 + 0.5) * CHUNK_STUDS - eye[a]).powi(2))
+                .sum()
+        };
+        let nearest = |a: &[i32; 3], b: &[i32; 3]| away(a).total_cmp(&away(b)).then(a.cmp(b));
+        let mut waiting: Vec<_> = self.waiting.iter().copied().collect();
+        let mut more: Box<dyn FnMut() -> bool + '_> = match more {
+            Some(more) => {
+                // Asked once before the chunks are put in order, which a read with no
+                // budget left need not do; the answer stands for the first chunk.
+                if !more() {
+                    return;
+                }
+                // A distance is never below zero, so its bits are in its order.
+                waiting.sort_by_cached_key(|at| (away(at).to_bits(), *at));
+                let mut first = true;
+                Box::new(move || std::mem::take(&mut first) || more())
             }
-            waiting
+            None if self.mesh.is_empty() || waiting.len() <= CHUNKS_PER_READ => Box::new(|| true),
+            None => {
+                waiting.select_nth_unstable_by(CHUNKS_PER_READ - 1, nearest);
+                waiting.truncate(CHUNKS_PER_READ);
+                Box::new(|| true)
+            }
         };
         // The renderer keeps no hold on the mesh between frames, so this changes it in
         // place rather than copying it.
         let mesh = Rc::make_mut(&mut self.mesh);
-        for at in chosen {
+        for at in waiting {
+            if !more() {
+                break;
+            }
+            self.waiting.remove(&at);
             let had = self.levels.get(&at).copied().flatten();
             let level = detail_level(distance_to(at, eye), had);
             self.levels.insert(at, Some(level));

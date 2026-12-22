@@ -28,6 +28,7 @@ mod roles;
 mod screen;
 #[cfg(test)]
 mod tests;
+mod timings;
 mod ui;
 
 // The game server and what both sides share, from the crate the server executable
@@ -43,6 +44,8 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
+
+use timings::Timings;
 
 use placewright_core::Value;
 use placewright_http::GamePublicKey;
@@ -96,7 +99,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--size <width>x<height>] [--gpu best|low]
                           [--save <folder>]
-                          [--loading-screenshot <file.png>]
+                          [--loading-screenshot <file.png>] [--timings]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
                           [--host [--host-address <ip>]]
        placewright-player --join <coordinator> --game-key <file or hex>
@@ -132,6 +135,8 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   --loading-screenshot <file>
                        write the loading screen, as it last looked, to this PNG
                        file when it goes: when the game is shown or a fault is
+  --timings            print when each step of the load ends, and every frame
+                       that takes over 50 ms, to standard error
   --input <file>       deliver the timed keyboard and mouse events in this file
   --fly                for development: leave out the default control and camera
                        scripts and look through a free camera instead
@@ -178,6 +183,8 @@ struct Options {
     frames: Option<u64>,
     screenshot: Option<String>,
     loading_screenshot: Option<String>,
+    /// Whether the load's timeline is printed.
+    timings: bool,
     input: Option<String>,
     fly: bool,
     /// Whether the window is kept off the screen.
@@ -204,6 +211,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut animations = Vec::new();
     let mut screenshot = None;
     let mut loading_screenshot = None;
+    let mut timings = false;
     let mut input = None;
     let mut fly = false;
     let mut hidden = false;
@@ -230,6 +238,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
+            "--timings" => timings = true,
             "--animation" => {
                 let (id, file) = rest
                     .next()
@@ -323,6 +332,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
         frames,
         screenshot,
         loading_screenshot,
+        timings,
         input,
         fly,
         hidden,
@@ -420,17 +430,19 @@ struct Game {
     pointer_image: Option<(&'static str, [f32; 2], [f32; 2])>,
     /// When the player was let in.
     let_in: Instant,
-    /// The most chunks of the terrain's body seen waiting at once while loading,
-    /// against which the loading screen measures how far along it is.
+    /// The most chunks of the terrain seen waiting at once while loading, to be
+    /// meshed or to have their body built, against which the loading screen
+    /// measures how far along it is.
     terrain_most: usize,
-    /// Whether the images, rather than the terrain's body, have this frame's
-    /// budget first.
-    images_turn: bool,
+    /// Which kind of work spread over frames has this frame's budget first.
+    turn: Work,
     /// Whether the world, ready to be shown, has been drawn once behind the loading
     /// screen.
     warmed: bool,
     /// Whether the loading screen has gone and the world is shown.
     shown: bool,
+    /// Whether the client held its steps at the last frame.
+    held: bool,
 }
 
 /// What the window shows.
@@ -476,6 +488,8 @@ struct App {
     failure: Option<(String, bool)>,
     /// Whether the seat of a game given up after a lost connection was not freed.
     left: Result<(), String>,
+    /// The load's timeline, told with `--timings`.
+    timings: Timings,
 }
 
 /// The game's client content: coming from the thread that makes it, or come.
@@ -508,6 +522,40 @@ impl Budget {
     }
 }
 
+/// The kinds of work spread over frames, in the order a frame does them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Work {
+    /// Building the terrain's body.
+    Body,
+    /// Meshing the terrain.
+    Mesh,
+    /// Decoding images and giving them to the renderer.
+    Images,
+}
+
+impl Work {
+    const ALL: [Work; 3] = [Work::Body, Work::Mesh, Work::Images];
+
+    /// Whose turn follows this one's: the first kind after it, going round, that
+    /// `has` work, or `None` if none has.
+    fn next(self, has: impl Fn(Work) -> bool) -> Option<Work> {
+        let at = self as usize;
+        (1..=Work::ALL.len())
+            .map(|n| Work::ALL[(at + n) % Work::ALL.len()])
+            .find(|&work| has(work))
+    }
+
+    /// Whether `work` may use the frame's budget when it is `turn`'s: it may in
+    /// its own turn, in no one's, and after the kind whose turn it is once that one
+    /// has nothing left, as `has` says.
+    fn may(work: Work, turn: Option<Work>, has: impl Fn(Work) -> bool) -> bool {
+        match turn {
+            None => true,
+            Some(turn) => turn == work || (turn < work && !has(turn)),
+        }
+    }
+}
+
 /// How long the loading screen waits for the images the world names before it shows
 /// the world without them, from when the player is let in.
 const IMAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -535,10 +583,20 @@ impl App {
         if self.view.is_none() || self.failure.is_some() || event_loop.exiting() {
             return;
         }
+        let started = Instant::now();
         let phase = std::mem::replace(&mut self.phase, Phase::Opening);
+        let during = match &phase {
+            Phase::Opening => "opening",
+            Phase::Joining(_) => "joining",
+            Phase::Entering(_) => "entering",
+            Phase::Playing(game) if game.shown => "playing",
+            Phase::Playing(_) => "loading",
+            Phase::Failed { .. } => "fault",
+        };
         self.phase = match phase {
             Phase::Opening => {
                 self.draw_loading(Step::Joining, None, &empty_frame());
+                self.timings.mark("drew the first frame");
                 let now = self.opened.elapsed().as_secs_f64();
                 let join = Join::start(&mut *self.coordinator, roles::GAME, roles::PLACE, now);
                 Phase::Joining(Box::new(join))
@@ -562,6 +620,7 @@ impl App {
                 self.phase = Phase::Failed { words, fault, game };
             }
         }
+        self.timings.frame(started.elapsed(), during);
     }
 
     /// Takes the join one step on, and shows where it is.
@@ -585,7 +644,9 @@ impl App {
                     move || started.elapsed().as_secs_f64(),
                 )
             };
-            join.poll(&mut **coordinator, &mut **connector, &mut make, now)
+            self.timings.part("join", || {
+                join.poll(&mut **coordinator, &mut **connector, &mut make, now)
+            })
         };
         match progress {
             Progress::Going(step) => {
@@ -595,7 +656,10 @@ impl App {
                 }
                 Phase::Joining(join)
             }
-            Progress::Joined(joined) => self.entering(joined),
+            Progress::Joined(joined) => {
+                self.timings.mark("let in");
+                self.entering(joined)
+            }
             Progress::Failed(words) => self.failed(words, None),
         }
     }
@@ -642,6 +706,7 @@ impl App {
         let content = thread
             .join()
             .map_err(|_| "the game's files could not be read".to_owned())??;
+        self.timings.mark("read the game's files");
         if let (Some(view), Some((rgba, width, height))) = (&self.view, &content.icon) {
             let icon = winit::window::Icon::from_rgba(rgba.clone(), *width, *height).ok();
             view.window.set_window_icon(icon);
@@ -727,9 +792,10 @@ impl App {
             pointer_image: None,
             let_in: Instant::now(),
             terrain_most: 0,
-            images_turn: false,
+            turn: Work::Images,
             warmed: false,
             shown: false,
+            held: false,
         })
     }
 
@@ -752,7 +818,15 @@ impl App {
         // after the terrain is built, which make the physics take in its body, are
         // run in a frame of their own before the world is drawn.
         let held = game.client.holds_steps();
-        let frame = match game.step(view, self.focused, &budget) {
+        if held != game.held {
+            game.held = held;
+            self.timings.mark(if held {
+                "steps held until the terrain's body is built"
+            } else {
+                "steps run"
+            });
+        }
+        let frame = match game.step(view, self.focused, &budget, &mut self.timings) {
             Ok(frame) => frame,
             Err(words) => return self.failed(words, Some(game)),
         };
@@ -763,11 +837,13 @@ impl App {
             // the world can move. Natively every frame is whole.
             let images_left = game.images.pending() + game.images.ready();
             let images = images_left == 0 || game.let_in.elapsed() > IMAGE_WAIT;
-            let ground = !held && !game.client.holds_steps();
+            let meshed = game.terrain.borrow().waiting() == 0;
+            let ground = !held && !game.client.holds_steps() && meshed;
             let ready = game.client.replicated() > 0 && images && ground;
             if ready && game.warmed {
                 self.take_loading_screenshot(&frame);
                 game.shown = true;
+                self.timings.mark("showed the world");
                 if let Some(view) = self.view.as_mut() {
                     view.renderer.set_overlay(Default::default());
                 }
@@ -779,7 +855,7 @@ impl App {
                     let share = 1.0 - images_left as f32 / asked as f32;
                     (Step::LoadingWorld, Some(share))
                 } else if !ground {
-                    let waiting = game.client.terrain_waiting();
+                    let waiting = game.client.terrain_waiting() + game.terrain.borrow().waiting();
                     game.terrain_most = game.terrain_most.max(waiting);
                     let share = 1.0 - waiting as f32 / game.terrain_most.max(1) as f32;
                     (Step::BuildingTerrain, Some(share))
@@ -805,7 +881,7 @@ impl App {
         let Some(view) = self.view.as_mut() else {
             return Phase::Playing(game);
         };
-        view.renderer.render(&frame);
+        self.timings.part("draw", || view.renderer.render(&frame));
         if let Some(left) = self.frames_left.as_mut() {
             *left = left.saturating_sub(1);
             close |= *left == 0;
@@ -832,12 +908,15 @@ impl App {
         let Some(view) = self.view.as_mut() else {
             return;
         };
+        self.timings.step(step.words());
         let size = view.size();
         let name = &self.setup.name;
-        view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
-            screen::draw(ui, name, &Shown::Loading(step.words(), share), time)
+        self.timings.part("draw", || {
+            view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
+                screen::draw(ui, name, &Shown::Loading(step.words(), share), time)
+            });
+            view.renderer.render(frame);
         });
-        view.renderer.render(frame);
     }
 
     /// Draws the fault screen, over the game if there is one. Returns the player's
@@ -851,7 +930,7 @@ impl App {
         let choice = view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
             screen::draw(ui, name, &shown, time)
         });
-        let frame = game.map_or_else(empty_frame, |game| game.picture(None));
+        let frame = game.map_or_else(empty_frame, |game| game.picture(None, &mut || false));
         view.renderer.render(&frame);
         if self.setup.hidden {
             if let Some(path) = &self.setup.screenshot {
@@ -953,7 +1032,13 @@ impl Game {
     /// Runs the client's frame and the steps that are due, and says what to draw.
     /// The work spread over frames, building the terrain's body and decoding and
     /// handing over images, stops once `budget` is spent.
-    fn step(&mut self, view: &mut View, focused: bool, budget: &Budget) -> Result<Frame, String> {
+    fn step(
+        &mut self,
+        view: &mut View,
+        focused: bool,
+        budget: &Budget,
+        timings: &mut Timings,
+    ) -> Result<Frame, String> {
         let now = self.started.elapsed().as_secs_f64();
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
         // The simulation steps that are due, then input and the render step, then the
@@ -972,39 +1057,54 @@ impl Game {
             });
         }
         self.client.set_into_next(self.pace.into_next());
-        // The work spread over frames is of two kinds, the terrain's body and the
-        // images. While both have some, they take turns, a frame each, so neither
-        // holds the other back and a frame overruns its budget by one piece at most.
-        self.images_turn = !self.images_turn;
-        let images_waiting = self.images.pending() + self.images.ready() > 0;
-        let terrain_turn = !self.images_turn || !images_waiting;
-        if terrain_turn {
-            self.client.build_terrain(&mut || budget.more());
-        }
-        let images_turn = !terrain_turn || self.client.terrain_waiting() == 0;
-        self.client.frame(steps, passed)?;
+        // The work spread over frames is of three kinds: building the terrain's body,
+        // meshing the terrain, and the images. Those with some take turns at the
+        // frame's budget, so none holds the others back; one that comes later in the
+        // frame has what the one whose turn it is leaves, once that one has nothing
+        // left. A frame overruns its budget by one piece at most.
+        let has = |game: &Game, work: Work| match work {
+            Work::Body => game.client.terrain_waiting() > 0,
+            Work::Mesh => game.terrain.borrow().waiting() > 0,
+            Work::Images => game.images.pending() + game.images.ready() > 0,
+        };
+        let turn = self.turn.next(|work| has(self, work));
+        self.turn = turn.unwrap_or(self.turn);
+        let mine = |game: &Game, work: Work| Work::may(work, turn, |work| has(game, work));
+        let building = mine(self, Work::Body);
+        timings.part("terrain body", || {
+            self.client.build_terrain(&mut || building && budget.more())
+        });
+        timings.part("client", || self.client.frame(steps, passed))?;
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode(view, focused);
-        let frame = self.picture(pointer);
+        let meshing = mine(self, Work::Mesh);
+        let frame = timings.part("picture and terrain mesh", || {
+            self.picture(pointer, &mut || meshing && budget.more())
+        });
+        let images_turn = mine(self, Work::Images);
         // An image asked for now is drawn once it has come; until then its surface is
         // not drawn.
         self.images.want_frame(&frame);
         if let Some(warning) = self.terrain.borrow_mut().take_warning() {
             eprintln!("placewright-player: {warning}");
         }
-        for warning in self
-            .images
-            .poll_within(now, &mut || images_turn && budget.more())
-        {
+        let warnings = timings.part("images", || {
+            self.images
+                .poll_within(now, &mut || images_turn && budget.more())
+        });
+        for warning in warnings {
             eprintln!("placewright-player: {warning}");
         }
-        self.images
-            .deliver_within(view.renderer.as_mut(), &mut || images_turn && budget.more());
+        timings.part("images to the renderer", || {
+            self.images
+                .deliver_within(view.renderer.as_mut(), &mut || images_turn && budget.more())
+        });
         Ok(frame)
     }
 
-    /// What the client's tree looks like now.
-    fn picture(&self, pointer: Option<Pointer>) -> Frame {
+    /// What the client's tree looks like now. The terrain's chunks that wait are
+    /// meshed while `more` says so.
+    fn picture(&self, pointer: Option<Pointer>, more: &mut dyn FnMut() -> bool) -> Frame {
         let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
         let model = self.client.runtime.model().borrow();
         Frame {
@@ -1012,7 +1112,7 @@ impl Game {
             camera,
             lighting: placewright_scene::lighting(&model),
             blocks: placewright_scene::blocks(&model),
-            terrain: self.terrain.borrow_mut().read(&model),
+            terrain: self.terrain.borrow_mut().read_within(&model, more),
             time: self.client.runtime.time(),
             vignette: placewright_scene::death_vignette(self.client.dying()),
             pointer,
@@ -1254,6 +1354,7 @@ impl ApplicationHandler for App {
             .create_window(attributes)
             .map_err(|error| format!("cannot open a window: {error}"))
             .and_then(|window| {
+                self.timings.mark("opened the window");
                 let window = Arc::new(window);
                 let size = window.inner_size();
                 let mut renderer = pollster::block_on(WgpuRenderer::on(
@@ -1263,6 +1364,7 @@ impl ApplicationHandler for App {
                     size.height,
                 ))
                 .map_err(|error| error.to_string())?;
+                self.timings.mark("made the renderer");
                 let cursors = placewright_scene::cursors::all()
                     .into_iter()
                     .filter_map(|(name, image, hot)| {
@@ -1455,6 +1557,7 @@ impl From<&str> for Failure {
 }
 
 fn run(options: &Options) -> Result<(), Failure> {
+    let timings = Timings::new(options.timings);
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
     for path in &options.scripts {
@@ -1495,6 +1598,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     let index = match &found {
         Some(found) => {
             let index = pack::index_of(found)?;
+            timings.mark("read the pack's index");
             placewright_roles::build::set_game(&index.build)?;
             Some(index)
         }
@@ -1538,19 +1642,14 @@ fn run(options: &Options) -> Result<(), Failure> {
     // The roles are wired here and nowhere else. The game starts the same way in
     // every wiring: log in, ask the coordinator to join, connect to the server.
     let server_failed = Arc::new(AtomicBool::new(false));
-    // A packaged game played here starts in its pack's start place, and keeps its
-    // saves where its pack says, else under its own name: the one its pack gives,
-    // else the executable's.
-    let mut start = match (&options.place, &options.join, &found) {
-        (None, None, Some(found)) => Some(pack::start_place(found)?),
-        _ => None,
-    };
+    // A packaged game played here starts in its pack's start place, which its server
+    // reads as it starts, and keeps its saves where its pack says, else under its
+    // own name: the one its pack gives, else the executable's.
     let game_name = match &options.place {
         Some(_) => None,
-        None => start
+        None => index
             .as_ref()
-            .and_then(|start| start.game.clone())
-            .or_else(|| index.as_ref().and_then(|index| index.game.clone()))
+            .and_then(|index| index.game.clone())
             .or_else(|| found.as_ref().map(pack::Found::game_name)),
     };
     let mut title = game_name
@@ -1561,13 +1660,12 @@ fn run(options: &Options) -> Result<(), Failure> {
         None => {
             let (place, save) = match (&options.place, &found) {
                 (Some(place), _) => (roles::PlaceFrom::File(place.clone()), save_folder(place)),
-                (None, Some(_)) => {
+                (None, Some(found)) => {
                     let name = game_name.clone().unwrap_or_default();
-                    let bytes = start.take().map(|start| start.bytes).unwrap_or_default();
                     (
-                        roles::PlaceFrom::Baked {
+                        roles::PlaceFrom::Pack {
                             name: name.clone(),
-                            bytes: Arc::new(bytes),
+                            found: found.clone(),
                         },
                         pack::save_folder(saves, &name, &program),
                     )
@@ -1641,6 +1739,7 @@ fn run(options: &Options) -> Result<(), Failure> {
             .map_err(|error| format!("cannot start reading the game's files: {error}"))?
     };
 
+    timings.mark("started the game's roles");
     let event_loop = EventLoop::new().map_err(|error| format!("cannot start: {error}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App {
@@ -1670,6 +1769,7 @@ fn run(options: &Options) -> Result<(), Failure> {
         frames_left: options.frames,
         failure: None,
         left: Ok(()),
+        timings,
     };
     let ran = event_loop
         .run_app(&mut app)

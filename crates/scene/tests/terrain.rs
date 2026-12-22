@@ -351,6 +351,58 @@ fn many_changed_chunks_are_meshed_nearest_the_camera_first_over_several_reads() 
 }
 
 #[test]
+fn a_read_with_a_budget_meshes_a_new_terrain_a_few_chunks_at_a_time_nearest_first() {
+    let side = 6;
+    let (mut model, _) = model(floor(side));
+    let eye = [100.0, 20.0, 600.0];
+    look_from(&mut model, eye);
+    let whole = TerrainCache::new().read(&model).unwrap();
+    let away = |at: &[i32; 3]| -> f32 {
+        (0..3)
+            .map(|a| ((at[a] as f32 + 0.5) * 128.0 - eye[a]).powi(2))
+            .sum()
+    };
+
+    // A budget of nothing meshes nothing, and counts every chunk the terrain may
+    // have a mesh in as waiting.
+    let mut cache = TerrainCache::new();
+    assert!(cache.read_within(&model, &mut || false).is_none());
+    assert_eq!(cache.meshed(), 0);
+    assert!(cache.waiting() >= whole.mesh.len());
+
+    // A budget of a few chunks a read meshes that many, nearest the camera first.
+    const SHARE: u64 = 5;
+    let mut batches: Vec<Vec<[i32; 3]>> = Vec::new();
+    let mut revision = 0;
+    while cache.waiting() > 0 {
+        let before = cache.meshed();
+        let mut asked = 0;
+        let terrain = cache
+            .read_within(&model, &mut || {
+                asked += 1;
+                asked <= SHARE
+            })
+            .unwrap();
+        let meshed = cache.meshed() - before;
+        assert!(meshed == SHARE || cache.waiting() == 0, "{meshed}");
+        batches.push(terrain.mesh.changed_since(revision).unwrap().collect());
+        revision = terrain.mesh.revision();
+        assert!(batches.len() < 100);
+    }
+    assert!(batches.len() > 2, "{}", batches.len());
+    for pair in batches.windows(2) {
+        let farthest = pair[0].iter().map(away).fold(0.0, f32::max);
+        assert!(pair[1].iter().all(|at| away(at) >= farthest));
+    }
+    // And it ends with the mesh a whole read makes.
+    let spread = cache.read_within(&model, &mut || true).unwrap();
+    assert_eq!(spread.mesh.len(), whole.mesh.len());
+    for (at, chunk) in whole.mesh.chunks() {
+        assert!(spread.mesh.chunk(at).is_some_and(|spread| spread == chunk));
+    }
+}
+
+#[test]
 fn a_chunk_emptied_by_a_write_goes_away() {
     let (model, id) = model(floor(2));
     let mut cache = TerrainCache::new();

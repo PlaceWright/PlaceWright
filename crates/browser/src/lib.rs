@@ -119,9 +119,10 @@ fn page_clock() -> Result<impl Fn() -> f64, JsError> {
     Ok(move || performance.now() / 1000.0)
 }
 
-/// How long a frame may spend building the body of the terrain, in seconds: the
-/// rest waits for the next frame.
-const TERRAIN_BUDGET: f64 = 0.008;
+/// How long a frame may spend on the work spread over frames, in seconds: building
+/// the terrain's body, meshing the terrain, decoding images and giving them to the
+/// renderer, in that order. The rest waits for the next frame.
+const WORK_BUDGET: f64 = 0.008;
 
 /// Where the client's output goes: the console. A script's error is a console error.
 fn console(level: OutputLevel, text: &str) {
@@ -356,11 +357,15 @@ impl BrowserClient {
                 log(&line);
             }
         }
-        // A large terrain's body takes seconds to build: a little each frame.
-        if let Ok(clock) = page_clock() {
-            let until = clock() + TERRAIN_BUDGET;
-            client.build_terrain(&mut || clock() < until);
-        }
+        // A large terrain takes seconds to build and mesh, and images to decode: a
+        // little each frame, while the budget lasts. With no clock, nothing is spread.
+        let clock = page_clock().ok();
+        let until = clock.as_ref().map(|clock| clock() + WORK_BUDGET);
+        let mut more = || match (&clock, until) {
+            (Some(clock), Some(until)) => clock() < until,
+            _ => true,
+        };
+        client.build_terrain(&mut more);
         client
             .frame(steps, passed)
             .map_err(|error| JsError::new(&error))?;
@@ -392,7 +397,7 @@ impl BrowserClient {
                 camera: placewright_scene::camera(&model).unwrap_or_default(),
                 lighting: placewright_scene::lighting(&model),
                 blocks: placewright_scene::blocks(&model),
-                terrain: self.terrain.read(&model),
+                terrain: self.terrain.read_within(&model, &mut more),
                 time: client.runtime.time(),
                 vignette: placewright_scene::death_vignette(client.dying()),
                 pointer: None,
@@ -411,13 +416,14 @@ impl BrowserClient {
         }
         if let Some(feed) = self.images.as_mut() {
             feed.want_frame(&frame);
-            for line in feed.poll(now) {
+            for line in feed.poll_within(now, &mut more) {
                 web_sys::console::warn_1(&JsValue::from_str(&format!(
                     "placewright-browser: {line}"
                 )));
             }
-            self.images_given += feed.ready();
-            feed.deliver(&mut self.renderer);
+            let ready = feed.ready();
+            feed.deliver_within(&mut self.renderer, &mut more);
+            self.images_given += ready - feed.ready();
         }
         self.renderer.render(&frame);
         self.frames += 1;
@@ -474,9 +480,18 @@ impl BrowserClient {
     }
 
     /// When joined with a pack, how many images the picture names that have not yet
-    /// come.
+    /// been given to the renderer.
     pub fn images_pending(&self) -> usize {
-        self.images.as_ref().map_or(0, ImageFeed::pending)
+        self.images
+            .as_ref()
+            .map_or(0, |feed| feed.pending() + feed.ready())
+    }
+
+    /// How many chunks of the terrain wait to be meshed or to have their body built:
+    /// the world is not ready to be shown until none do.
+    pub fn terrain_waiting(&self) -> usize {
+        let body = self.client.as_ref().map_or(0, Client::terrain_waiting);
+        body + self.terrain.waiting()
     }
 
     /// Leaves the game: closes the connection to the game server, which tells the
