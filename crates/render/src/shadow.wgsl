@@ -32,3 +32,11 @@ fn vertex(in: VertexIn, instance: InstanceIn) -> @builtin(position) vec4<f32> {
         + instance.axis_z.xyz * local.z;
     return to_map * vec4<f32>(world, 1.0);
 }
+
+// One triangle over the whole map at its farthest depth, which clears the part of it
+// the pass is held to, to draw that part again.
+@vertex
+fn clear(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+    let at = vec2<f32>(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0);
+    return vec4<f32>(at, 1.0, 1.0);
+}

@@ -22,6 +22,12 @@ pub struct Timings {
     /// a part counting none of it.
     played: Vec<Duration>,
     played_parts: BTreeMap<&'static str, Vec<Duration>>,
+    /// What each part of each frame of play cost the graphics device, in the order
+    /// drawn, where it was measured: in milliseconds, a frame without a part counting
+    /// none of it.
+    device_parts: Vec<(&'static str, Vec<f64>)>,
+    /// What the frame going on cost the device, part by part.
+    device: Vec<(&'static str, f64)>,
 }
 
 /// The frame during which the world is shown, whose costs are summed up.
@@ -37,6 +43,8 @@ impl Timings {
             parts: Vec::new(),
             played: Vec::new(),
             played_parts: BTreeMap::new(),
+            device_parts: Vec::new(),
+            device: Vec::new(),
         }
     }
 
@@ -79,12 +87,34 @@ impl Timings {
         done
     }
 
+    /// Notes what each part of the frame going on cost the graphics device, in
+    /// milliseconds.
+    pub fn device(&mut self, parts: Vec<(&'static str, f64)>) {
+        self.device.extend(parts);
+    }
+
     /// Counts a frame that took `took`, done while `during`, and tells of it if it
     /// was long, with the parts it spent the most on.
     pub fn frame(&mut self, took: Duration, during: &str) {
         self.frames += 1;
         let parts = std::mem::take(&mut self.parts);
+        let device = std::mem::take(&mut self.device);
         if self.on && during == PLAYING {
+            let before = self.played.len();
+            for (name, _) in &device {
+                if !self.device_parts.iter().any(|(known, _)| known == name) {
+                    self.device_parts.push((name, vec![0.0; before]));
+                }
+            }
+            for (name, times) in &mut self.device_parts {
+                times.push(
+                    device
+                        .iter()
+                        .filter(|(part, _)| part == name)
+                        .map(|(_, ms)| ms)
+                        .sum(),
+                );
+            }
             let before = self.played.len();
             self.played.push(took);
             for (name, _) in &parts {
@@ -138,6 +168,20 @@ impl Timings {
         ];
         for (name, times) in &self.played_parts {
             lines.push(line(&format!("  {name}"), times));
+        }
+        if !self.device_parts.is_empty() {
+            let as_times = |ms: &[f64]| -> Vec<Duration> {
+                ms.iter()
+                    .map(|ms| Duration::from_secs_f64(ms / 1000.0))
+                    .collect()
+            };
+            let totals: Vec<f64> = (0..self.played.len())
+                .map(|frame| self.device_parts.iter().map(|(_, ms)| ms[frame]).sum())
+                .collect();
+            lines.push(line("on the device", &as_times(&totals)));
+            for (name, ms) in &self.device_parts {
+                lines.push(line(&format!("  {name}"), &as_times(ms)));
+            }
         }
         lines
     }

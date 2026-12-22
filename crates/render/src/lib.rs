@@ -21,6 +21,7 @@ mod overlay;
 mod plan;
 pub mod shadow;
 pub mod sky;
+mod stamps;
 mod terrain;
 mod terrain_painter;
 #[cfg(target_arch = "wasm32")]
@@ -119,6 +120,14 @@ pub trait Renderer {
     /// measure what a frame costs the device. A renderer that cannot wait returns at
     /// once.
     fn finish(&mut self) {}
+
+    /// What each part of the last frame cost the device, in milliseconds, in the order
+    /// drawn, waiting for the device if need be; for a host that measures. Empty
+    /// unless the device was asked for with [`Graphics::request_timed`] and offers
+    /// what that needs.
+    fn pass_times(&mut self) -> Vec<(&'static str, f64)> {
+        Vec::new()
+    }
 
     /// Draws a frame off screen, at the size of the picture, and returns its pixels.
     /// Nothing is shown. A renderer that cannot wait for the pixels returns an error.

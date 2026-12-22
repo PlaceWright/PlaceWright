@@ -124,6 +124,206 @@ pub fn cascades(
     })
 }
 
+/// One block as a shadow map sees it: a key of where it is, its shape and its size,
+/// and the texels of the map it can draw into, from `low` up to `high`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Cast {
+    key: u64,
+    low: [f32; 2],
+    high: [f32; 2],
+}
+
+/// What a shadow map was drawn from: the map's place and the light's way, a number
+/// that changes whenever the terrain's ground does, and the blocks that can cast into
+/// it, in order of their keys.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Drawn {
+    matrix: [[u32; 4]; 4],
+    terrain: u64,
+    casts: Vec<Cast>,
+}
+
+impl Drawn {
+    /// What `map` would be drawn from now, with `casts` the blocks that can cast into
+    /// it (see [`casts`]) and `terrain` a number that changes whenever the ground drawn
+    /// into the maps does.
+    pub(crate) fn new(map: &Cascade, terrain: u64, mut casts: Vec<Cast>) -> Drawn {
+        casts.sort_by_key(|cast| cast.key);
+        Drawn {
+            matrix: map.matrix.map(|column| column.map(f32::to_bits)),
+            terrain,
+            casts,
+        }
+    }
+}
+
+/// How much of a shadow map must be drawn again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Redraw {
+    /// None: it would be drawn as it is.
+    Nothing,
+    /// All of it: it moved, the light turned, the terrain changed, or much moved.
+    All,
+    /// Only the texels from `x` and `y` across and down, `width` and `height` of them,
+    /// where blocks moved, came or went.
+    Part {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    },
+}
+
+/// How many texels round what moved are drawn again too: a tap reads a texel past
+/// where it falls, and a block's box is turned to the map's texels.
+const REDRAW_MARGIN: f32 = 2.0;
+
+/// How much of a map of `side` texels a square must, at the least, be drawn again
+/// for the whole map to be: drawing it all costs little more.
+const MOST_PART: f32 = 0.25;
+
+/// How much of a shadow map that was drawn from `was`, if anything, must be drawn
+/// again for it to show `now`. Only where a block that can cast into it moved, came
+/// or went, where it was and where it is, when nothing else changed.
+pub(crate) fn redraw(was: Option<&Drawn>, now: &Drawn, side: u32) -> Redraw {
+    let Some(was) = was else {
+        return Redraw::All;
+    };
+    if was.matrix != now.matrix || was.terrain != now.terrain {
+        return Redraw::All;
+    }
+    // The blocks in one and not the other, both being in order of their keys.
+    let mut low = [f32::INFINITY; 2];
+    let mut high = [f32::NEG_INFINITY; 2];
+    let mut take = |cast: &Cast| {
+        for axis in 0..2 {
+            low[axis] = low[axis].min(cast.low[axis]);
+            high[axis] = high[axis].max(cast.high[axis]);
+        }
+    };
+    let (mut a, mut b) = (was.casts.iter().peekable(), now.casts.iter().peekable());
+    loop {
+        match (a.peek(), b.peek()) {
+            (None, None) => break,
+            (Some(old), Some(new)) if old.key == new.key => {
+                a.next();
+                b.next();
+            }
+            (Some(old), Some(new)) if old.key < new.key => {
+                take(old);
+                a.next();
+            }
+            (Some(old), None) => {
+                take(old);
+                a.next();
+            }
+            (_, Some(new)) => {
+                take(new);
+                b.next();
+            }
+        }
+    }
+    if low[0] > high[0] {
+        return Redraw::Nothing;
+    }
+    let side = side as f32;
+    let from = low.map(|at| (at - REDRAW_MARGIN).floor().clamp(0.0, side));
+    let to = high.map(|at| (at + REDRAW_MARGIN).ceil().clamp(0.0, side));
+    let (width, height) = (to[0] - from[0], to[1] - from[1]);
+    if width <= 0.0 || height <= 0.0 {
+        return Redraw::Nothing;
+    }
+    if width * height > MOST_PART * side * side {
+        return Redraw::All;
+    }
+    Redraw::Part {
+        x: from[0] as u32,
+        y: from[1] as u32,
+        width: width as u32,
+        height: height as u32,
+    }
+}
+
+/// A matrix that takes what `map` takes to the texels of `part`, of a map of `side`
+/// texels, to the whole of clip space, for finding what can draw into that part.
+pub(crate) fn part_matrix(map: &Mat4, side: u32, part: [u32; 4]) -> Mat4 {
+    let side = side as f32;
+    let [x, y, width, height] = part.map(|n| n as f32);
+    // The part's middle and half size in the map's clip space, whose y runs up.
+    let (cx, hx) = ((x + width / 2.0) / side * 2.0 - 1.0, width / side);
+    let (cy, hy) = (1.0 - (y + height / 2.0) / side * 2.0, height / side);
+    map.map(|column| {
+        [
+            (column[0] - cx * column[3]) / hx,
+            (column[1] - cy * column[3]) / hy,
+            column[2],
+            column[3],
+        ]
+    })
+}
+
+/// Floats of an instance that place and shape what it casts: its axes and size, its
+/// centre, and the radius its edges are rounded with; see `plan::Plan::push`.
+const PLACING: [std::ops::Range<usize>; 2] = [0..15, 32..33];
+
+/// For each map of `side` texels, the blocks that can cast into it: of each draw of
+/// the shadow pass, given as its corners of the mesh and its instances, every instance
+/// whose box can reach into the map, with a key of where it is, its shape and its size.
+pub(crate) fn casts(
+    instances: &[f32],
+    floats_each: usize,
+    draws: &[(std::ops::Range<u32>, std::ops::Range<u32>)],
+    maps: &[Cascade; CASCADES],
+    side: u32,
+) -> [Vec<Cast>; CASCADES] {
+    let mut out: [Vec<Cast>; CASCADES] = Default::default();
+    let side = side as f32;
+    // How many studs one unit of each map's sides spans.
+    let spans = maps.map(|map| {
+        let m = map.matrix;
+        1.0 / (m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]).sqrt()
+    });
+    for (vertices, range) in draws {
+        for instance in range.clone() {
+            let Some(floats) = instances
+                .get(instance as usize * floats_each..)
+                .and_then(|rest| rest.get(..floats_each))
+            else {
+                continue;
+            };
+            let mut key = mix(0xcbf2_9ce4_8422_2325, u64::from(vertices.start));
+            key = mix(key, u64::from(vertices.end));
+            for range in PLACING {
+                for value in &floats[range] {
+                    key = mix(key, u64::from(value.to_bits()));
+                }
+            }
+            let centre = [floats[12], floats[13], floats[14]];
+            let size = [floats[3], floats[7], floats[11]];
+            let radius = 0.5 * dot(size, size).sqrt();
+            for ((casts, map), span) in out.iter_mut().zip(maps).zip(spans) {
+                let at = math::transform_point(&map.matrix, centre);
+                // In texels, across and down, as the map is drawn.
+                let middle = [(at[0] * 0.5 + 0.5) * side, (0.5 - at[1] * 0.5) * side];
+                let half = radius / span * 0.5 * side;
+                let low = middle.map(|m| m - half);
+                let high = middle.map(|m| m + half);
+                if high[0] >= 0.0 && high[1] >= 0.0 && low[0] <= side && low[1] <= side {
+                    casts.push(Cast { key, low, high });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One number stirred into another, for keys.
+fn mix(key: u64, value: u64) -> u64 {
+    (key ^ value)
+        .wrapping_mul(0x0000_0100_0000_01b3)
+        .rotate_left(29)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +422,114 @@ mod tests {
         let maps = cascades(&camera(), 16.0 / 9.0, SUN, 2048);
         assert!(maps[0].texel < 0.06);
         assert!(maps[0].texel < maps[1].texel && maps[1].texel < maps[2].texel);
+    }
+
+    /// One instance of a block of `size` at `centre`, laid out as the plan's.
+    fn block(centre: [f32; 3], size: f32) -> Vec<f32> {
+        let mut floats = vec![0.0; 36];
+        for axis in 0..3 {
+            floats[axis * 4 + axis] = 1.0;
+            floats[axis * 4 + 3] = size;
+        }
+        floats[12..15].copy_from_slice(&centre);
+        floats
+    }
+
+    /// What each map would be drawn from, for blocks in `instances`.
+    fn drawn(maps: &[Cascade; CASCADES], instances: &[f32], terrain: u64) -> Vec<Drawn> {
+        let draws = [(0..36, 0..(instances.len() / 36) as u32)];
+        let casts = casts(instances, 36, &draws, maps, 2048);
+        maps.iter()
+            .zip(casts)
+            .map(|(map, casts)| Drawn::new(map, terrain, casts))
+            .collect()
+    }
+
+    #[test]
+    fn a_map_is_drawn_again_only_where_what_casts_into_it_moved() {
+        let camera = camera();
+        let maps = cascades(&camera, 1.5, SUN, 2048);
+        // A block just ahead of the eye, in the nearest map, and one far off, in the
+        // farthest only.
+        let near = camera.transform.point_to_world([0.0, 0.0, -8.0]);
+        let far = camera.transform.point_to_world([0.0, 0.0, -400.0]);
+        let mut instances = block(near, 2.0);
+        instances.extend(block(far, 2.0));
+        let before = drawn(&maps, &instances, 7);
+
+        // Nothing changed: no map is drawn.
+        let same = drawn(&maps, &instances, 7);
+        for (was, now) in before.iter().zip(&same) {
+            assert_eq!(redraw(Some(was), now, 2048), Redraw::Nothing);
+        }
+        // A map never drawn is drawn whole.
+        assert_eq!(redraw(None, &same[0], 2048), Redraw::All);
+
+        // The far block moves a little: the nearest map is not drawn, the farthest only
+        // round where the block was and is.
+        let mut moved = instances.clone();
+        moved[36 + 12] += 1.0;
+        let after = drawn(&maps, &moved, 7);
+        assert_eq!(redraw(Some(&before[0]), &after[0], 2048), Redraw::Nothing);
+        let Redraw::Part {
+            x,
+            y,
+            width,
+            height,
+        } = redraw(Some(&before[2]), &after[2], 2048)
+        else {
+            panic!("the farthest map should be drawn in part");
+        };
+        let at = math::transform_point(&maps[2].matrix, far);
+        let middle = [(at[0] * 0.5 + 0.5) * 2048.0, (0.5 - at[1] * 0.5) * 2048.0];
+        assert!(
+            (x as f32) < middle[0] && middle[0] < (x + width) as f32,
+            "{x} {width} {middle:?}"
+        );
+        assert!((y as f32) < middle[1] && middle[1] < (y + height) as f32);
+        assert!(width < 32 && height < 32, "{width} {height}");
+
+        // The part's matrix takes the part to the whole of clip space.
+        let part = part_matrix(&maps[2].matrix, 2048, [x, y, width, height]);
+        let in_part = transform_point(&part, far);
+        assert!(
+            in_part[0].abs() <= 1.0 && in_part[1].abs() <= 1.0,
+            "{in_part:?}"
+        );
+        let elsewhere = transform_point(&part, near);
+        assert!(
+            elsewhere[0].abs() > 1.0 || elsewhere[1].abs() > 1.0,
+            "{elsewhere:?}"
+        );
+
+        // A block comes, or one goes: the same.
+        let mut more = instances.clone();
+        more.extend(block(far, 1.0));
+        assert!(matches!(
+            redraw(Some(&before[2]), &drawn(&maps, &more, 7)[2], 2048),
+            Redraw::Part { .. }
+        ));
+        assert!(matches!(
+            redraw(
+                Some(&before[2]),
+                &drawn(&maps, &instances[..36], 7)[2],
+                2048
+            ),
+            Redraw::Part { .. }
+        ));
+
+        // The camera moves, or the terrain changes: the whole map is drawn.
+        let mut moved = camera;
+        moved.transform.position[0] += 3.0;
+        let elsewhere = cascades(&moved, 1.5, SUN, 2048);
+        assert_eq!(
+            redraw(Some(&before[0]), &drawn(&elsewhere, &instances, 7)[0], 2048),
+            Redraw::All
+        );
+        assert_eq!(
+            redraw(Some(&before[0]), &drawn(&maps, &instances, 8)[0], 2048),
+            Redraw::All
+        );
     }
 
     #[test]

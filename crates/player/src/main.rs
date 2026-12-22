@@ -101,6 +101,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--hidden] [--size <width>x<height>] [--gpu best|low]
                           [--save <folder>]
                           [--loading-screenshot <file.png>] [--timings]
+                          [--device-timings] [--unpaced]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
                           [--host [--host-address <ip>]]
        placewright-player --join <coordinator> --game-key <file or hex>
@@ -138,11 +139,16 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        file when it goes: when the game is shown or a fault is
   --timings            print when each step of the load ends, and every frame
                        that takes over 50 ms, to standard error
+  --device-timings     --timings, and what each part of a frame costs the
+                       graphics device, where it can measure that
   --input <file>       deliver the timed keyboard and mouse events in this file
   --fly                for development: leave out the default control and camera
                        scripts and look through a free camera instead
   --hidden             do not show the window: for automated checks, which still
                        draw every frame and can take screenshots
+  --unpaced            with --hidden, draw the game's frames one after another
+                       instead of 60 a second, so a graphics device runs at its
+                       full speed while what a frame costs is measured
   --gpu best|low       draw with the machine's fastest graphics adapter (the
                        default) or, with `low`, its least powerful, to see how
                        the game runs on a lesser machine
@@ -186,10 +192,14 @@ struct Options {
     loading_screenshot: Option<String>,
     /// Whether the load's timeline is printed.
     timings: bool,
+    /// Whether what each part of a frame costs the device is measured too.
+    device_timings: bool,
     input: Option<String>,
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// Whether a hidden window's frames are drawn without keeping a display's pace.
+    unpaced: bool,
     /// The window's size in pixels, if not the usual one.
     size: Option<(u32, u32)>,
     /// Which graphics adapter draws.
@@ -213,9 +223,11 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut screenshot = None;
     let mut loading_screenshot = None;
     let mut timings = false;
+    let mut device_timings = false;
     let mut input = None;
     let mut fly = false;
     let mut hidden = false;
+    let mut unpaced = false;
     let mut size = None;
     let mut gpu = Gpu::Best;
     let mut save = None;
@@ -240,6 +252,10 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
             "--fly" => fly = true,
             "--timings" => timings = true,
+            "--device-timings" => {
+                timings = true;
+                device_timings = true;
+            }
             "--animation" => {
                 let (id, file) = rest
                     .next()
@@ -248,6 +264,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 animations.push((id.to_owned(), file.to_owned()));
             }
             "--hidden" => hidden = true,
+            "--unpaced" => unpaced = true,
             "--gpu" => {
                 gpu = match rest.next().map(String::as_str) {
                     Some("best") => Gpu::Best,
@@ -334,9 +351,11 @@ fn parse(args: &[String]) -> Result<Options, String> {
         screenshot,
         loading_screenshot,
         timings,
+        device_timings,
         input,
         fly,
         hidden,
+        unpaced,
         size,
         gpu,
         save,
@@ -389,6 +408,8 @@ struct Setup {
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// Whether a hidden window's frames are drawn without keeping a display's pace.
+    unpaced: bool,
     /// The window's size in pixels, if not the usual one.
     size: Option<(u32, u32)>,
     /// Recorded input to deliver to the first game, if a file of it was given.
@@ -932,6 +953,9 @@ impl App {
                 view.renderer.finish();
             }
         });
+        if measured {
+            self.timings.device(view.renderer.pass_times());
+        }
         if let Some(left) = self.frames_left.as_mut() {
             *left = left.saturating_sub(1);
             close |= *left == 0;
@@ -1578,6 +1602,7 @@ impl ApplicationHandler for App {
         // a frame under the loading screen already.
         let shortest = match (self.setup.hidden, self.shown_game().is_some()) {
             (false, _) => SHORTEST_FRAME,
+            (true, true) if self.setup.unpaced => std::time::Duration::ZERO,
             (true, true) => HIDDEN_FRAME,
             (true, false) => std::time::Duration::ZERO,
         };
@@ -1664,7 +1689,7 @@ fn run(options: &Options) -> Result<(), Failure> {
     } else {
         Present::Synced
     };
-    let graphics = graphics::Coming::start(options.gpu, present)?;
+    let graphics = graphics::Coming::start(options.gpu, present, options.device_timings)?;
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
     for path in &options.scripts {
@@ -1858,6 +1883,7 @@ fn run(options: &Options) -> Result<(), Failure> {
             sources,
             fly: options.fly,
             hidden: options.hidden,
+            unpaced: options.unpaced,
             size: options.size,
             replay,
             screenshot: options.screenshot.clone(),

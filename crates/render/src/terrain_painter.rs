@@ -223,6 +223,9 @@ pub(crate) struct TerrainPainter {
     grass_on: bool,
     /// The waves' clock, which `WaterWaveSpeed` runs faster or slower.
     waves: WaveClock,
+    /// How many times the ground on the device has changed: a chunk's put on, taken
+    /// off or changed, or all let go.
+    changes: u64,
 }
 
 /// What the layers of an array of images hold, which materials read by layer, and the
@@ -486,6 +489,7 @@ impl TerrainPainter {
             lawn: Lawn::default(),
             grass_on: false,
             waves: WaveClock::default(),
+            changes: 0,
         }
     }
 
@@ -528,9 +532,28 @@ impl TerrainPainter {
         self.drawing().is_some() && self.grounds > 0
     }
 
-    /// Whether there is water to draw.
-    pub fn has_water(&self) -> bool {
-        self.drawing().is_some() && self.waters > 0
+    /// A number that changes whenever the ground [`cast`](Self::cast) would draw into
+    /// a shadow map does, so a map need not be drawn again while it stays the same.
+    pub fn ground_key(&self) -> u64 {
+        if self.has_ground() {
+            self.changes
+        } else {
+            u64::MAX
+        }
+    }
+
+    /// Whether there is water to draw that `view` can see: the box of some chunk's
+    /// water is in it.
+    pub fn sees_water(&self, view: &Mat4) -> bool {
+        if self.drawing().is_none() || self.waters == 0 {
+            return false;
+        }
+        let sides = Sides::new(view);
+        self.chunks.values().any(|slot| {
+            slot.water
+                .as_ref()
+                .is_some_and(|part| sides.hold(part.low, part.high))
+        })
     }
 
     /// Brings the chunks on the device up to a frame's terrain while `more` says so,
@@ -545,6 +568,9 @@ impl TerrainPainter {
         more: &mut dyn FnMut() -> bool,
     ) -> usize {
         let Some(terrain) = terrain else {
+            if self.seen.is_some() || !self.chunks.is_empty() {
+                self.changes += 1;
+            }
             self.seen = None;
             self.chunks.clear();
             self.todo.clear();
@@ -615,6 +641,7 @@ impl TerrainPainter {
                 return;
             }
         }
+        self.changes += 1;
         let (ground, water) = match self.chunks.remove(&at) {
             Some(slot) => {
                 self.grounds -= usize::from(slot.ground.is_some());
@@ -800,7 +827,8 @@ impl TerrainPainter {
     }
 
     /// Draws the ground that `to_map` can see into a shadow map, whose pass has the
-    /// map's group bound at 0.
+    /// map's group bound at 0. `to_map` only culls: the map's group places what is
+    /// drawn, so it may be held to a part of the map.
     pub fn cast(&self, pass: &mut wgpu::RenderPass<'_>, to_map: &Mat4) {
         let Some((pipelines, _)) = self.drawing() else {
             return;
@@ -817,17 +845,17 @@ impl TerrainPainter {
         }
     }
 
-    /// Draws the ground the camera can see. The pass has the globals bound at 0; this
-    /// binds its own group at 1 and its own vertex buffer at 0.
-    pub fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
+    /// Draws the ground the camera can see, without its grass, which
+    /// [`draw_grass`](Self::draw_grass) draws after it. The pass has the globals bound
+    /// at 0; this binds its own group at 1 and its own vertex buffer at 0.
+    pub fn draw_land(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4) {
         self.draw(pass, view, false);
-        self.draw_grass(pass, view, eye);
     }
 
     /// Draws the blades of grass of the chunks in view and in reach: for each cell of
     /// each chunk the share of its ranked blades whose reach is past the cell's
     /// distance.
-    fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
+    pub fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
         let Some((pipelines, made)) = self.drawing() else {
             return;
         };

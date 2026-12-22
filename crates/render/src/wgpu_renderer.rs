@@ -11,8 +11,9 @@ use crate::math;
 use crate::mesh::meshes;
 use crate::overlay::OverlayPainter;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
-use crate::shadow::{self, CASCADES};
+use crate::shadow::{self, Drawn, Redraw, CASCADES};
 use crate::sky::{self, Small};
+use crate::stamps::Stamps;
 use crate::terrain_painter::{self, TerrainPainter};
 use crate::{Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky, Vignette};
 
@@ -227,8 +228,8 @@ pub struct WgpuRenderer {
     whole: bool,
     /// Draws the sky behind everything.
     sky: Later<wgpu::RenderPipeline>,
-    /// Draws the depth of blocks into a shadow map.
-    shadow: Later<wgpu::RenderPipeline>,
+    /// Draws the depth of blocks into a shadow map, and clears a part of one.
+    shadow: Later<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     /// Draws the mouse pointer over the picture, and where it tells the shader to.
     pointer: Later<wgpu::RenderPipeline>,
     pointer_place: wgpu::Buffer,
@@ -265,6 +266,10 @@ pub struct WgpuRenderer {
     host_prepares: bool,
     /// The first error the device reported.
     faults: Faults,
+    /// What each part of a frame costs the device, where it was asked to measure.
+    stamps: Option<Stamps>,
+    /// What each shadow map was last drawn from, if it holds a drawing.
+    drawn_maps: [Option<Drawn>; CASCADES],
 }
 
 /// The first error a device reported, kept for the host to be told.
@@ -385,19 +390,37 @@ pub struct Graphics {
     device: wgpu::Device,
     queue: wgpu::Queue,
     gpu: Gpu,
+    /// Whether the device was asked for what measuring a frame's parts needs.
+    timed: bool,
 }
 
 impl Graphics {
     /// The device of the adapter `gpu` names.
     pub async fn request(instance: &Instance, gpu: Gpu) -> Result<Graphics, RenderError> {
+        Self::requested(instance, gpu, false).await
+    }
+
+    /// [`Graphics::request`], with what measuring each part of a frame on the device
+    /// needs, where the adapter offers it: for a host that measures, never in a normal
+    /// run. See [`Renderer::pass_times`](crate::Renderer::pass_times).
+    pub async fn request_timed(instance: &Instance, gpu: Gpu) -> Result<Graphics, RenderError> {
+        Self::requested(instance, gpu, true).await
+    }
+
+    async fn requested(
+        instance: &Instance,
+        gpu: Gpu,
+        timed: bool,
+    ) -> Result<Graphics, RenderError> {
         let instance = instance.0.clone();
-        let (adapter, device, queue) = device_for(&instance, gpu, None).await?;
+        let (adapter, device, queue) = device_for(&instance, gpu, None, timed).await?;
         Ok(Graphics {
             instance,
             adapter,
             device,
             queue,
             gpu,
+            timed,
         })
     }
 
@@ -416,7 +439,7 @@ impl Graphics {
         let (adapter, device, queue) = if self.adapter.is_surface_supported(&surface) {
             (self.adapter, self.device, self.queue)
         } else {
-            device_for(&self.instance, self.gpu, Some(&surface)).await?
+            device_for(&self.instance, self.gpu, Some(&surface), self.timed).await?
         };
         Attached::new(surface, &adapter, device, queue, [width, height], present)
     }
@@ -466,6 +489,7 @@ async fn device_for(
     instance: &wgpu::Instance,
     gpu: Gpu,
     surface: Option<&wgpu::Surface<'static>>,
+    timed: bool,
 ) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), RenderError> {
     let adapter = instance
         .request_adapter(&wgpu::RequestAdapterOptions {
@@ -481,6 +505,11 @@ async fn device_for(
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("placewright"),
+            required_features: if timed {
+                adapter.features() & crate::stamps::FEATURES
+            } else {
+                wgpu::Features::empty()
+            },
             ..Default::default()
         })
         .await
@@ -565,11 +594,12 @@ fn sky_pipeline(
             buffers: &[],
         },
         primitive: Default::default(),
-        // Drawn first and behind everything: it neither reads depth nor writes it.
+        // Drawn after what is solid and behind everything: at the far plane, depth 0,
+        // only where the depth is still that, and it writes none.
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
+            depth_compare: Some(wgpu::CompareFunction::Equal),
             stencil: Default::default(),
             bias: Default::default(),
         }),
@@ -592,48 +622,58 @@ fn sky_pipeline(
     })
 }
 
-/// The pipeline that draws the depth of blocks into a shadow map.
+/// The pipelines that draw the depth of blocks into a shadow map, and that clear the
+/// part of one a pass is held to.
 fn shadow_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     faults: &Faults,
-) -> wgpu::RenderPipeline {
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
     let shader = shader(device, "shadow", SHADOW_SOURCE, faults);
     let buffers = block_buffers();
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("shadow"),
-        layout: Some(
-            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("shadow"),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let pipeline = |entry: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], clears: bool| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(if clears { "shadow clear" } else { "shadow" }),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                // Only the faces turned to the sun are drawn, so a shadow starts at
+                // the face that casts it. A lit face does not shade itself because
+                // shade fades in over `SHADOW_GAP` studs.
+                cull_mode: (!clears).then_some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(if clears {
+                    wgpu::CompareFunction::Always
+                } else {
+                    wgpu::CompareFunction::LessEqual
+                }),
+                stencil: Default::default(),
+                bias: Default::default(),
             }),
-        ),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vertex"),
-            compilation_options: Default::default(),
-            buffers: &buffers,
-        },
-        primitive: wgpu::PrimitiveState {
-            // Only the faces turned to the sun are drawn, so a shadow starts at the
-            // face that casts it. A lit face does not shade itself because shade fades
-            // in over `SHADOW_GAP` studs.
-            cull_mode: Some(wgpu::Face::Back),
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: Default::default(),
-        fragment: None,
-        multiview_mask: None,
-        cache: None,
-    })
+            multisample: Default::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    (
+        pipeline("vertex", &buffers, false),
+        pipeline("clear", &[], true),
+    )
 }
 
 /// Which of a machine's graphics adapters draws the picture.
@@ -672,7 +712,7 @@ impl WgpuRenderer {
         let surface = instance
             .create_surface(target)
             .map_err(|error| RenderError::Surface(error.to_string()))?;
-        let (adapter, device, queue) = device_for(&instance, gpu, Some(&surface)).await?;
+        let (adapter, device, queue) = device_for(&instance, gpu, Some(&surface), false).await?;
         let attached = Attached::new(
             surface,
             &adapter,
@@ -1017,6 +1057,7 @@ impl WgpuRenderer {
             },
         );
 
+        let stamps = Stamps::new(&device, &queue);
         Self {
             surface,
             device,
@@ -1053,6 +1094,8 @@ impl WgpuRenderer {
             runner: None,
             host_prepares: false,
             faults,
+            stamps,
+            drawn_maps: Default::default(),
         }
     }
 
@@ -1096,14 +1139,10 @@ impl WgpuRenderer {
         let Some(run) = &self.runner else {
             return;
         };
-        for later in [
-            &mut self.sky,
-            &mut self.vignette,
-            &mut self.pointer,
-            &mut self.shadow,
-        ] {
+        for later in [&mut self.sky, &mut self.vignette, &mut self.pointer] {
             later.start(run);
         }
+        self.shadow.start(run);
         for blocks in [&mut self.plain, &mut self.patterned] {
             if blocks.may_make() {
                 blocks.made.start(run);
@@ -1116,14 +1155,10 @@ impl WgpuRenderer {
     /// after taking in those the runner has finished.
     fn pipelines_waiting(&mut self, terrain: bool) -> usize {
         let mut waiting = 0;
-        for later in [
-            &mut self.sky,
-            &mut self.vignette,
-            &mut self.pointer,
-            &mut self.shadow,
-        ] {
+        for later in [&mut self.sky, &mut self.vignette, &mut self.pointer] {
             waiting += usize::from(!later.poll());
         }
+        waiting += usize::from(!self.shadow.poll());
         for blocks in [&mut self.plain, &mut self.patterned] {
             waiting += usize::from(!blocks.made.poll());
         }
@@ -1148,7 +1183,10 @@ impl WgpuRenderer {
         if terrain && self.terrain.waits() && more() {
             self.terrain.now();
         }
-        for later in [&mut self.shadow, &mut self.vignette, &mut self.pointer] {
+        if self.shadow.waits() && more() {
+            self.shadow.now();
+        }
+        for later in [&mut self.vignette, &mut self.pointer] {
             if later.waits() && more() {
                 later.now();
             }
@@ -1336,6 +1374,16 @@ impl WgpuRenderer {
             clear_from,
         } = planned;
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        // Stamps of what each part costs the device, where it was asked to measure.
+        let mut stamps = self.stamps.take();
+        if let Some(stamps) = &mut stamps {
+            stamps.begin();
+        }
+        let mut mark = |pass: &mut wgpu::RenderPass<'_>, label: &'static str| {
+            if let Some(stamps) = &mut stamps {
+                stamps.mark(pass, label);
+            }
+        };
         self.terrain.prepare(
             &self.device,
             &self.queue,
@@ -1380,8 +1428,34 @@ impl WgpuRenderer {
             .write_buffer(&self.instances, 0, &bytes(&instances));
 
         let view_projection = math::view_projection(&frame.camera, aspect);
-        if let Some(shadow_pipeline) = shadow_pipeline {
-            for (map, (view, buffer, group)) in maps.iter().zip(&self.shadow_maps) {
+        if let Some((shadow_pipeline, clear_pipeline)) = shadow_pipeline {
+            let casts = shadow::casts(
+                &instances,
+                INSTANCE_FLOATS,
+                &shadow_draws,
+                &maps,
+                SHADOW_SIZE,
+            );
+            let ground = self.terrain.ground_key();
+            for (((map, (view, buffer, group)), casts), drawn) in maps
+                .iter()
+                .zip(&self.shadow_maps)
+                .zip(casts)
+                .zip(&mut self.drawn_maps)
+            {
+                // A map is drawn again only where what it would show has changed.
+                let now = Drawn::new(map, ground, casts);
+                let part = match shadow::redraw(drawn.as_ref(), &now, SHADOW_SIZE) {
+                    Redraw::Nothing => continue,
+                    Redraw::All => None,
+                    Redraw::Part {
+                        x,
+                        y,
+                        width,
+                        height,
+                    } => Some([x, y, width, height]),
+                };
+                *drawn = Some(now);
                 let matrix: Vec<f32> = map.matrix.iter().flatten().copied().collect();
                 self.queue.write_buffer(buffer, 0, &bytes(&matrix));
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1390,50 +1464,76 @@ impl WgpuRenderer {
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view,
                         depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(1.0),
+                            load: if part.is_some() {
+                                wgpu::LoadOp::Load
+                            } else {
+                                wgpu::LoadOp::Clear(1.0)
+                            },
                             store: wgpu::StoreOp::Store,
                         }),
                         stencil_ops: None,
                     }),
                     ..Default::default()
                 });
-                pass.set_pipeline(shadow_pipeline);
+                mark(&mut pass, "between passes");
                 pass.set_bind_group(0, group, &[]);
+                // Only the part is cleared and drawn, and only what can reach it.
+                let reach = match part {
+                    Some([x, y, width, height]) => {
+                        pass.set_scissor_rect(x, y, width, height);
+                        pass.set_pipeline(clear_pipeline);
+                        pass.draw(0..3, 0..1);
+                        shadow::part_matrix(&map.matrix, SHADOW_SIZE, [x, y, width, height])
+                    }
+                    None => map.matrix,
+                };
+                pass.set_pipeline(shadow_pipeline);
                 pass.set_vertex_buffer(0, self.mesh.slice(..));
                 pass.set_vertex_buffer(1, self.instances.slice(..));
                 for (vertices, instances) in &shadow_draws {
                     pass.draw(vertices.clone(), instances.clone());
                 }
-                self.terrain.cast(&mut pass, &map.matrix);
+                mark(&mut pass, "shadow: blocks");
+                self.terrain.cast(&mut pass, &reach);
+                mark(&mut pass, "shadow: terrain");
             }
         }
-        // With water to draw, the picture is drawn in three passes: what is solid, then
-        // the water, which reads the depth the first left to see how deep it is, then
-        // what can be seen through. Without, in one.
-        let water = self.terrain.has_water();
+        // With water in view, the picture is drawn in three passes: what is solid, then
+        // the water, which reads the depth and the picture the first left, then what can
+        // be seen through. Without, in one, which keeps nothing and copies nothing.
+        let water = self.terrain.sees_water(&view_projection);
         let mut draws = draws;
-        let clear = if water {
-            draws.split_off(clear_from.min(draws.len()))
-        } else {
-            Vec::new()
-        };
+        let mut clear = draws.split_off(clear_from.min(draws.len()));
         {
             let mut pass = self.main_pass(&mut encoder, target, true, !water);
+            mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
             if let Some((_, sky, _)) = &self.sky_group {
                 pass.set_bind_group(2, sky, &[]);
             }
+            self.terrain.draw_land(&mut pass, &view_projection);
+            mark(&mut pass, "terrain ground");
+            self.terrain
+                .draw_grass(&mut pass, &view_projection, frame.camera.transform.position);
+            mark(&mut pass, "grass");
+            whole &= self.draw_blocks(&mut pass, draws);
+            mark(&mut pass, "blocks");
+            // The sky last of what is solid, where nothing is in front of it: only where
+            // the depth is still as cleared, at the far plane, so a pixel that something
+            // solid covers costs nothing.
+            pass.set_bind_group(1, &self.white.group, &[]);
             whole &= self.sky.get().is_some();
             if let Some(sky) = self.sky.get() {
                 pass.set_pipeline(sky);
                 pass.draw(0..3, 0..1);
             }
-            self.terrain
-                .draw_ground(&mut pass, &view_projection, frame.camera.transform.position);
-            whole &= self.draw_blocks(&mut pass, draws);
+            mark(&mut pass, "sky");
             if !water {
+                whole &= self.draw_blocks(&mut pass, std::mem::take(&mut clear));
+                mark(&mut pass, "see-through blocks");
                 whole &= self.draw_over(&mut pass, frame, encodes);
+                mark(&mut pass, "vignette and pointer");
             }
         }
         if water {
@@ -1457,13 +1557,16 @@ impl WgpuRenderer {
                     }),
                     ..Default::default()
                 });
+                mark(&mut pass, "solid: store and resolve");
                 pass.set_bind_group(0, &self.globals_group, &[]);
                 if let Some((_, sky, _)) = &self.sky_group {
                     pass.set_bind_group(2, sky, &[]);
                 }
                 self.terrain.draw_water(&mut pass, &view_projection);
+                mark(&mut pass, "water");
             }
             let mut pass = self.main_pass(&mut encoder, target, false, true);
+            mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
             if let Some((_, sky, _)) = &self.sky_group {
@@ -1471,6 +1574,7 @@ impl WgpuRenderer {
             }
             whole &= self.draw_blocks(&mut pass, clear);
             whole &= self.draw_over(&mut pass, frame, encodes);
+            mark(&mut pass, "see-through blocks");
         }
         self.whole = whole;
         self.overlay.draw(
@@ -1481,6 +1585,27 @@ impl WgpuRenderer {
             [self.config.width, self.config.height],
             encodes,
         );
+        if let Some(stamps) = &mut stamps {
+            // A pass that draws nothing, to stamp the end of the last pass's resolve
+            // and of the overlay.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("stamp"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            stamps.mark(&mut pass, "resolve and overlay");
+            drop(pass);
+            stamps.end(&mut encoder);
+        }
+        self.stamps = stamps;
         self.queue.submit([encoder.finish()]);
     }
 }
@@ -1811,6 +1936,13 @@ impl Renderer for WgpuRenderer {
     fn finish(&mut self) {
         // A browser cannot wait; there this returns at once.
         let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    fn pass_times(&mut self) -> Vec<(&'static str, f64)> {
+        match &mut self.stamps {
+            Some(stamps) => stamps.read(&self.device),
+            None => Vec::new(),
+        }
     }
 
     fn capture(&mut self, frame: &Frame) -> Result<Image, RenderError> {
