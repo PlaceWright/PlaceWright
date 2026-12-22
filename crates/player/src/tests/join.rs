@@ -352,7 +352,19 @@ fn a_join_through_the_roles_and_a_clean_leave() {
     };
     let mut roles = Roles::single_player(setup, &save).unwrap();
     roles.coordinator.ask_join(roles::GAME, roles::PLACE);
-    let (answer, user) = roles.coordinator.poll_join().unwrap().unwrap();
+    // The coordinator answers on its own thread.
+    let asked = Instant::now();
+    let answered = loop {
+        if let Some(answered) = roles.coordinator.poll_join() {
+            break answered;
+        }
+        assert!(
+            asked.elapsed().as_secs() < 10,
+            "the join was never answered"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    let (answer, user) = answered.unwrap();
     assert_eq!(
         user.name, "Player",
         "alone, the player is the fixed local user"

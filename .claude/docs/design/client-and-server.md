@@ -164,10 +164,10 @@ When the window closes, the player drops the client, which closes its connection
 
 ## One frame of both sides
 
-The server's turn is on its own thread, as the [wiring](roles.md#the-players-wiring) gives it. A frame of the client:
+The server's turn is on its own thread, as the [wiring](roles.md#the-players-wiring) gives it. Before each frame the host calls `Client::build_terrain(more)`, which builds the [body of the terrain](physics.md#terrain) it has been sent so far for as long as `more`, the host's budget on its own clock, says so: a large terrain takes seconds to build, so it is spread over frames. From the first call the body is the host's to build, and until it has first been built whole the client runs no steps (`Client::holds_steps`): the world stands still under the loading screen rather than a character falling through ground not yet there. A host that never calls it has its steps build the body, as a game server's do. The native player gives it 30 ms a frame under the loading screen and 4 ms once the world is shown; the browser 8 ms. **Proposed:** the budgets, and holding the steps. A frame of the client:
 
 1. The client takes what arrived and applies it, with a resumption point.
-2. The client runs its steps that are due.
+2. The client runs its steps that are due, none while it holds them.
 3. The client [says what its character did](characters-over-the-wire.md#the-character-across-the-wire).
 4. The client moves the parts of its own character back towards where the root part was before the last step, by the share of a step that has not passed yet, which the host says with `Client::set_into_next` from its `Pace`. So the character is shown moving evenly between steps, a step behind, whatever the display's rate; one that moved more than 20 studs in the step was put somewhere and is shown where it is. The parts go back at the start of the next frame, and one a script moved or turned meanwhile keeps that change.
 5. The client's [render step](input-and-camera.md#one-frame), and the picture. `Client::dying` is the flash at the death of the client's own character: from 0 to 1 over the 0.1 seconds after its `Humanoid` dies, and back to 0 over the next 0.5. The host [lays a red over the picture](rendering.md#the-scene) by it.

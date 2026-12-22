@@ -5,17 +5,24 @@
 //! own colour, and a sky face shows the clear colour: parts appear plain and fill in,
 //! as they do on Roblox while textures load.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
-use placewright_pack::{image, Loader};
+use placewright_pack::{image, Loaded, Loader};
 use placewright_render::{Block, Frame, Image, Lighting, Renderer, Terrain};
 
 /// Feeds a renderer the images its pictures name.
+///
+/// Decoding an image and handing it to the renderer each take a while for a large
+/// one, so a host that must not hold up a frame does both under a budget of its own
+/// clock, with [`poll_within`](ImageFeed::poll_within) and
+/// [`deliver_within`](ImageFeed::deliver_within); what is left waits for the next.
 pub struct ImageFeed {
     loader: Loader,
     asked: HashSet<Rc<str>>,
-    ready: Vec<(String, Image)>,
+    /// What has come and is not yet decoded, in the order it came.
+    arrived: VecDeque<Loaded>,
+    ready: VecDeque<(String, Image)>,
 }
 
 impl ImageFeed {
@@ -24,7 +31,8 @@ impl ImageFeed {
         ImageFeed {
             loader,
             asked: HashSet::new(),
-            ready: Vec::new(),
+            arrived: VecDeque::new(),
+            ready: VecDeque::new(),
         }
     }
 
@@ -78,12 +86,22 @@ impl ImageFeed {
         self.want_terrain(frame.terrain.as_ref());
     }
 
-    /// Takes what has come, keeping each image until [`deliver`](Self::deliver).
-    /// `now` is the host's clock in seconds. Returns a warning for each image that
-    /// cannot be had.
+    /// Takes what has come and decodes it, keeping each image until
+    /// [`deliver`](Self::deliver). `now` is the host's clock in seconds. Returns a
+    /// warning for each image that cannot be had.
     pub fn poll(&mut self, now: f64) -> Vec<String> {
+        self.poll_within(now, &mut || true)
+    }
+
+    /// As [`poll`](Self::poll), decoding the images that have come for as long as
+    /// `more` says so, asked before each. The rest wait for the next call.
+    pub fn poll_within(&mut self, now: f64, more: &mut dyn FnMut() -> bool) -> Vec<String> {
+        self.arrived.extend(self.loader.poll(now));
         let mut warnings = Vec::new();
-        for loaded in self.loader.poll(now) {
+        while !self.arrived.is_empty() && more() {
+            let Some(loaded) = self.arrived.pop_front() else {
+                break;
+            };
             let image = loaded
                 .result
                 .map_err(|error| error.to_string())
@@ -93,7 +111,7 @@ impl ImageFeed {
                         .ok_or_else(|| "its pixels do not fill it".to_owned())
                 });
             match image {
-                Ok(image) => self.ready.push((loaded.id, image)),
+                Ok(image) => self.ready.push_back((loaded.id, image)),
                 Err(error) => {
                     warnings.push(format!("cannot load the image `{}`: {error}", loaded.id))
                 }
@@ -104,18 +122,32 @@ impl ImageFeed {
 
     /// Gives the renderer every image that has come.
     pub fn deliver(&mut self, renderer: &mut dyn Renderer) {
-        for (name, image) in self.ready.drain(..) {
-            renderer.set_image(&name, &image);
+        self.deliver_within(renderer, &mut || true);
+    }
+
+    /// As [`deliver`](Self::deliver), giving images for as long as `more` says so,
+    /// asked before each. The rest wait for the next call.
+    pub fn deliver_within(&mut self, renderer: &mut dyn Renderer, more: &mut dyn FnMut() -> bool) {
+        while !self.ready.is_empty() && more() {
+            if let Some((name, image)) = self.ready.pop_front() {
+                renderer.set_image(&name, &image);
+            }
         }
     }
 
-    /// How many images have come and wait for [`deliver`](Self::deliver).
+    /// How many images have come, are decoded and wait for [`deliver`](Self::deliver).
     pub fn ready(&self) -> usize {
         self.ready.len()
     }
 
-    /// How many images are asked for and have not yet come.
+    /// How many images are asked for and are not yet decoded: those still to come
+    /// and those that have come and wait for [`poll_within`](Self::poll_within).
     pub fn pending(&self) -> usize {
-        self.loader.pending()
+        self.loader.pending() + self.arrived.len()
+    }
+
+    /// How many images have been asked for in all.
+    pub fn asked(&self) -> usize {
+        self.asked.len()
     }
 }

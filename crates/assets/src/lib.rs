@@ -66,6 +66,14 @@ pub fn open(address: &str) -> Result<(Box<dyn Fetch>, Location), String> {
 /// player that is given no pack reads. Its images are compressed quickly, since it
 /// is made as the player starts.
 pub fn built_in(build: &str, side: Side) -> Result<Loader, String> {
+    Ok(built_in_over(build, side, built_in_files(build, side)?))
+}
+
+/// The files of the engine's own pack for one side, made in memory: what
+/// [`built_in`] reads. Making them takes a while, as its images are compressed, so a
+/// player makes them once, away from its window, and reads them with
+/// [`built_in_over`].
+pub fn built_in_files(build: &str, side: Side) -> Result<Vec<(String, Vec<u8>)>, String> {
     let sides = match side {
         Side::Client => Sides::CLIENT,
         Side::Server => Sides::SERVER,
@@ -73,13 +81,16 @@ pub fn built_in(build: &str, side: Side) -> Result<Loader, String> {
     let pack = content::engine_with(placewright_pack::image::Effort::Quick)?
         .build(build, sides)
         .map_err(|error| error.to_string())?;
+    Ok(pack.folder())
+}
+
+/// A loader over files [`built_in_files`] made.
+pub fn built_in_over(build: &str, side: Side, files: Vec<(String, Vec<u8>)>) -> Loader {
     let mut fetch = MemoryFetch::new();
-    fetch.insert_folder("built-in", pack.folder());
-    Ok(
-        Loader::new(Box::new(fetch), Location::Folder("built-in".to_owned()))
-            .expect_build(build)
-            .expect_side(side),
-    )
+    fetch.insert_folder("built-in", files);
+    Loader::new(Box::new(fetch), Location::Folder("built-in".to_owned()))
+        .expect_build(build)
+        .expect_side(side)
 }
 
 /// Writes a pack as a folder, adding to what the folder holds: pieces already there

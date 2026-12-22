@@ -367,11 +367,10 @@ struct Setup {
     name: String,
     /// The window's title.
     title: String,
-    /// The window's icon: the game's, from its pack, if it has one.
-    icon: Option<winit::window::Icon>,
     /// The pack the game's images come from, if not the engine's own.
     found: Option<pack::Found>,
-    /// The animations the client plays, each with the id it answers to.
+    /// The animations the client plays, each with the id it answers to, given on
+    /// the command line or beside the place: they take the place of the pack's.
     clips: Vec<(String, Clip)>,
     /// The player's own scripts: each file's name and its source.
     sources: Vec<(String, String)>,
@@ -421,6 +420,15 @@ struct Game {
     pointer_image: Option<(&'static str, [f32; 2], [f32; 2])>,
     /// When the player was let in.
     let_in: Instant,
+    /// The most chunks of the terrain's body seen waiting at once while loading,
+    /// against which the loading screen measures how far along it is.
+    terrain_most: usize,
+    /// Whether the images, rather than the terrain's body, have this frame's
+    /// budget first.
+    images_turn: bool,
+    /// Whether the world, ready to be shown, has been drawn once behind the loading
+    /// screen.
+    warmed: bool,
     /// Whether the loading screen has gone and the world is shown.
     shown: bool,
 }
@@ -432,6 +440,8 @@ enum Phase {
     Opening,
     /// A join is going on.
     Joining(Box<Join>),
+    /// The player is let in, and the game's files are awaited before the game starts.
+    Entering(Box<Joined>),
     /// In the game; the loading screen covers it until [`Game::shown`].
     Playing(Box<Game>),
     /// A fault, in words, shown with **Retry** and **Close**, over the game if there
@@ -452,6 +462,8 @@ struct App {
     failed: Rc<Cell<bool>>,
     view: Option<View>,
     phase: Phase,
+    /// The game's client content, made on a thread of its own as the window opens.
+    content: Coming,
     /// The window's own clock, for what moves on the loading screen.
     opened: Instant,
     /// When the client being joined started its clock.
@@ -464,6 +476,36 @@ struct App {
     failure: Option<(String, bool)>,
     /// Whether the seat of a game given up after a lost connection was not freed.
     left: Result<(), String>,
+}
+
+/// The game's client content: coming from the thread that makes it, or come.
+enum Coming {
+    Thread(Option<std::thread::JoinHandle<Result<pack::Content, String>>>),
+    Come(pack::Content),
+}
+
+/// How long a frame under the loading screen may spend on the work it spreads over
+/// frames: building the terrain's body, decoding images and giving them to the
+/// renderer. A frame overruns it by one piece of work at most.
+const LOADING_WORK: std::time::Duration = std::time::Duration::from_millis(30);
+
+/// The same, once the world is shown, for what still comes, so the game keeps its
+/// pace.
+const PLAYING_WORK: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// A frame's budget for work spread over frames, from the player's clock: it lasts
+/// until a time.
+struct Budget(Instant);
+
+impl Budget {
+    fn of(length: std::time::Duration) -> Budget {
+        Budget(Instant::now() + length)
+    }
+
+    /// Whether there is time for more.
+    fn more(&self) -> bool {
+        Instant::now() < self.0
+    }
 }
 
 /// How long the loading screen waits for the images the world names before it shows
@@ -496,12 +538,13 @@ impl App {
         let phase = std::mem::replace(&mut self.phase, Phase::Opening);
         self.phase = match phase {
             Phase::Opening => {
-                self.draw_loading(Step::Joining, &empty_frame());
+                self.draw_loading(Step::Joining, None, &empty_frame());
                 let now = self.opened.elapsed().as_secs_f64();
                 let join = Join::start(&mut *self.coordinator, roles::GAME, roles::PLACE, now);
                 Phase::Joining(Box::new(join))
             }
             Phase::Joining(join) => self.joining(join),
+            Phase::Entering(joined) => self.entering(joined),
             Phase::Playing(game) => self.playing(game, event_loop),
             Phase::Failed { words, fault, game } => {
                 let choice = self.draw_failure(&fault, game.as_deref());
@@ -546,21 +589,65 @@ impl App {
         };
         match progress {
             Progress::Going(step) => {
-                self.draw_loading(step, &empty_frame());
+                self.draw_loading(step, None, &empty_frame());
                 if self.setup.hidden {
                     std::thread::sleep(JOIN_TURN);
                 }
                 Phase::Joining(join)
             }
-            Progress::Joined(joined) => match self.enter(*joined) {
-                Ok(game) => {
-                    self.draw_loading(Step::LoadingWorld, &empty_frame());
-                    Phase::Playing(Box::new(game))
-                }
-                Err(words) => self.failed(words, None),
-            },
+            Progress::Joined(joined) => self.entering(joined),
             Progress::Failed(words) => self.failed(words, None),
         }
+    }
+
+    /// Starts the game the player was let into once the game's files have come,
+    /// and shows where it is.
+    fn entering(&mut self, mut joined: Box<Joined>) -> Phase {
+        match self.content() {
+            Err(words) => return self.failed(words, None),
+            Ok(false) => {
+                // What the server sends meanwhile is taken, as during the join.
+                if let Err(words) = joined.client.receive() {
+                    return self.failed(words, None);
+                }
+                self.draw_loading(Step::LoadingFiles, None, &empty_frame());
+                if self.setup.hidden {
+                    std::thread::sleep(JOIN_TURN);
+                }
+                return Phase::Entering(joined);
+            }
+            Ok(true) => {}
+        }
+        match self.enter(*joined) {
+            Ok(game) => {
+                self.draw_loading(Step::LoadingWorld, None, &empty_frame());
+                Phase::Playing(Box::new(game))
+            }
+            Err(words) => self.failed(words, None),
+        }
+    }
+
+    /// Whether the game's content has come; takes it once it has, and gives the
+    /// window the game's icon.
+    fn content(&mut self) -> Result<bool, String> {
+        let Coming::Thread(thread) = &mut self.content else {
+            return Ok(true);
+        };
+        if !thread.as_ref().is_some_and(|thread| thread.is_finished()) {
+            return Ok(false);
+        }
+        let Some(thread) = thread.take() else {
+            return Ok(false);
+        };
+        let content = thread
+            .join()
+            .map_err(|_| "the game's files could not be read".to_owned())??;
+        if let (Some(view), Some((rgba, width, height))) = (&self.view, &content.icon) {
+            let icon = winit::window::Icon::from_rgba(rgba.clone(), *width, *height).ok();
+            view.window.set_window_icon(icon);
+        }
+        self.content = Coming::Come(content);
+        Ok(true)
     }
 
     /// The fault screen, after the loading screen's picture is taken if one was
@@ -587,9 +674,13 @@ impl App {
             server,
             user,
         } = joined;
-        let images = ImageFeed::new(pack::open(self.setup.found.as_ref())?);
+        let Coming::Come(content) = &self.content else {
+            return Err("the game's files have not come".to_owned());
+        };
+        let found = self.setup.found.as_ref();
+        let images = ImageFeed::new(content.open(found)?);
         // A hidden window opens no audio device.
-        let sounds = pack::open(self.setup.found.as_ref())?;
+        let sounds = content.open(found)?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
@@ -600,7 +691,7 @@ impl App {
             sounds: true,
         })?;
         let runtime = &client.runtime;
-        for (id, clip) in &self.setup.clips {
+        for (id, clip) in content.clips().iter().chain(&self.setup.clips) {
             runtime.add_animation(id, clip.clone());
         }
         for (path, source) in &self.setup.sources {
@@ -635,6 +726,9 @@ impl App {
             motion: [0.0, 0.0],
             pointer_image: None,
             let_in: Instant::now(),
+            terrain_most: 0,
+            images_turn: false,
+            warmed: false,
             shown: false,
         })
     }
@@ -649,23 +743,59 @@ impl App {
         } else {
             (Vec::new(), false)
         };
-        let frame = match game.step(view, self.focused) {
+        let budget = Budget::of(if game.shown {
+            PLAYING_WORK
+        } else {
+            LOADING_WORK
+        });
+        // Whether the client held its steps as the frame began: the first steps
+        // after the terrain is built, which make the physics take in its body, are
+        // run in a frame of their own before the world is drawn.
+        let held = game.client.holds_steps();
+        let frame = match game.step(view, self.focused, &budget) {
             Ok(frame) => frame,
             Err(words) => return self.failed(words, Some(game)),
         };
         if !game.shown {
             // The screen goes once a whole frame of the world can be presented: the
             // player is let in, the world has come, and so have its images, or they
-            // have been waited for long enough. Natively every frame is whole.
-            let images = game.images.pending() == 0 || game.let_in.elapsed() > IMAGE_WAIT;
-            if game.client.replicated() > 0 && images {
+            // have been waited for long enough, and the terrain's body is built, so
+            // the world can move. Natively every frame is whole.
+            let images_left = game.images.pending() + game.images.ready();
+            let images = images_left == 0 || game.let_in.elapsed() > IMAGE_WAIT;
+            let ground = !held && !game.client.holds_steps();
+            let ready = game.client.replicated() > 0 && images && ground;
+            if ready && game.warmed {
                 self.take_loading_screenshot(&frame);
                 game.shown = true;
                 if let Some(view) = self.view.as_mut() {
                     view.renderer.set_overlay(Default::default());
                 }
             } else {
-                self.draw_loading(Step::LoadingWorld, &frame);
+                let asked = game.images.asked();
+                let (step, share) = if ready {
+                    (Step::LoadingWorld, Some(1.0))
+                } else if !images && asked > 0 {
+                    let share = 1.0 - images_left as f32 / asked as f32;
+                    (Step::LoadingWorld, Some(share))
+                } else if !ground {
+                    let waiting = game.client.terrain_waiting();
+                    game.terrain_most = game.terrain_most.max(waiting);
+                    let share = 1.0 - waiting as f32 / game.terrain_most.max(1) as f32;
+                    (Step::BuildingTerrain, Some(share))
+                } else {
+                    (Step::LoadingWorld, None)
+                };
+                // The world is drawn behind the screen once, when it is ready, so
+                // that what the renderer makes of it the first time it is drawn is
+                // made before it is shown; until then the screen covers nothing, as
+                // drawing the world under it each frame would only slow it.
+                if ready {
+                    game.warmed = true;
+                    self.draw_loading(step, share, &frame);
+                } else {
+                    self.draw_loading(step, share, &empty_frame());
+                }
                 if self.setup.hidden {
                     std::thread::sleep(JOIN_TURN);
                 }
@@ -695,8 +825,9 @@ impl App {
         Phase::Playing(game)
     }
 
-    /// Draws the loading screen on `step` over `frame`.
-    fn draw_loading(&mut self, step: Step, frame: &Frame) {
+    /// Draws the loading screen on `step`, `share` of the way along if that is
+    /// known, over `frame`.
+    fn draw_loading(&mut self, step: Step, share: Option<f32>, frame: &Frame) {
         let time = self.opened.elapsed().as_secs_f64();
         let Some(view) = self.view.as_mut() else {
             return;
@@ -704,7 +835,7 @@ impl App {
         let size = view.size();
         let name = &self.setup.name;
         view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
-            screen::draw(ui, name, &Shown::Loading(step.words()), time)
+            screen::draw(ui, name, &Shown::Loading(step.words(), share), time)
         });
         view.renderer.render(frame);
     }
@@ -820,7 +951,9 @@ fn capture(renderer: &mut dyn Renderer, frame: &Frame, path: &str) -> Result<(),
 
 impl Game {
     /// Runs the client's frame and the steps that are due, and says what to draw.
-    fn step(&mut self, view: &mut View, focused: bool) -> Result<Frame, String> {
+    /// The work spread over frames, building the terrain's body and decoding and
+    /// handing over images, stops once `budget` is spent.
+    fn step(&mut self, view: &mut View, focused: bool, budget: &Budget) -> Result<Frame, String> {
         let now = self.started.elapsed().as_secs_f64();
         let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
         // The simulation steps that are due, then input and the render step, then the
@@ -839,6 +972,16 @@ impl Game {
             });
         }
         self.client.set_into_next(self.pace.into_next());
+        // The work spread over frames is of two kinds, the terrain's body and the
+        // images. While both have some, they take turns, a frame each, so neither
+        // holds the other back and a frame overruns its budget by one piece at most.
+        self.images_turn = !self.images_turn;
+        let images_waiting = self.images.pending() + self.images.ready() > 0;
+        let terrain_turn = !self.images_turn || !images_waiting;
+        if terrain_turn {
+            self.client.build_terrain(&mut || budget.more());
+        }
+        let images_turn = !terrain_turn || self.client.terrain_waiting() == 0;
         self.client.frame(steps, passed)?;
         self.camera.advance(passed as f32);
         let pointer = self.apply_pointer_mode(view, focused);
@@ -849,10 +992,14 @@ impl Game {
         if let Some(warning) = self.terrain.borrow_mut().take_warning() {
             eprintln!("placewright-player: {warning}");
         }
-        for warning in self.images.poll(now) {
+        for warning in self
+            .images
+            .poll_within(now, &mut || images_turn && budget.more())
+        {
             eprintln!("placewright-player: {warning}");
         }
-        self.images.deliver(view.renderer.as_mut());
+        self.images
+            .deliver_within(view.renderer.as_mut(), &mut || images_turn && budget.more());
         Ok(frame)
     }
 
@@ -1098,7 +1245,6 @@ impl ApplicationHandler for App {
         }
         let attributes = Window::default_attributes()
             .with_title(self.setup.title.clone())
-            .with_window_icon(self.setup.icon.clone())
             .with_visible(!self.setup.hidden);
         let attributes = match self.setup.size {
             Some((wide, high)) => attributes.with_inner_size(PhysicalSize::new(wide, high)),
@@ -1483,19 +1629,17 @@ fn run(options: &Options) -> Result<(), Failure> {
             }
         }
     };
-    // The game's content that the window and every join need: its icon, and the
-    // default clips before any script asks for one. Images come while the loading
-    // screen is shown.
-    let started = Instant::now();
-    let mut loader = pack::open(found.as_ref())?;
-    let pack_clips = pack::clips(&mut loader, started)?;
-    let icon = match &found {
-        Some(_) => pack::icon(&mut loader, started).and_then(|(rgba, width, height)| {
-            winit::window::Icon::from_rgba(rgba, width, height).ok()
-        }),
-        None => None,
+    // The game's content that every join needs, the default clips before any script
+    // asks for one, and the window's icon are read on a thread of their own while the
+    // window opens: given no pack, the engine's own is made, which takes a while.
+    // Images come while the loading screen is shown.
+    let content = {
+        let found = found.clone();
+        std::thread::Builder::new()
+            .name("content".to_owned())
+            .spawn(move || pack::Content::read(found.as_ref()))
+            .map_err(|error| format!("cannot start reading the game's files: {error}"))?
     };
-    drop(loader);
 
     let event_loop = EventLoop::new().map_err(|error| format!("cannot start: {error}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
@@ -1503,9 +1647,8 @@ fn run(options: &Options) -> Result<(), Failure> {
         setup: Setup {
             name: game_name.unwrap_or_else(|| "PlaceWright".to_owned()),
             title,
-            icon,
             found,
-            clips: pack_clips.into_iter().chain(clips).collect(),
+            clips,
             sources,
             fly: options.fly,
             hidden: options.hidden,
@@ -1520,6 +1663,7 @@ fn run(options: &Options) -> Result<(), Failure> {
         failed: Rc::new(Cell::new(false)),
         view: None,
         phase: Phase::Opening,
+        content: Coming::Thread(Some(content)),
         opened: Instant::now(),
         client_started: Instant::now(),
         focused: false,

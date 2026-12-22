@@ -20,6 +20,11 @@ pub enum Step {
     Connecting,
     /// The connection is open and the server is sending the world.
     LoadingWorld,
+    /// The player is let in and waits for the game's own files: the engine's pack,
+    /// made as the window opens, or the clips of the game's.
+    LoadingFiles,
+    /// The world has come and the body of its terrain is being built.
+    BuildingTerrain,
 }
 
 impl Step {
@@ -32,6 +37,8 @@ impl Step {
             }
             Step::Connecting => "Connecting to the game server…",
             Step::LoadingWorld => "Loading the world…",
+            Step::LoadingFiles => "Loading the game's files…",
+            Step::BuildingTerrain => "Building the terrain…",
         }
     }
 }

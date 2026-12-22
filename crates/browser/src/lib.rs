@@ -119,6 +119,10 @@ fn page_clock() -> Result<impl Fn() -> f64, JsError> {
     Ok(move || performance.now() / 1000.0)
 }
 
+/// How long a frame may spend building the body of the terrain, in seconds: the
+/// rest waits for the next frame.
+const TERRAIN_BUDGET: f64 = 0.008;
+
 /// Where the client's output goes: the console. A script's error is a console error.
 fn console(level: OutputLevel, text: &str) {
     let text = JsValue::from_str(text);
@@ -351,6 +355,11 @@ impl BrowserClient {
             {
                 log(&line);
             }
+        }
+        // A large terrain's body takes seconds to build: a little each frame.
+        if let Ok(clock) = page_clock() {
+            let until = clock() + TERRAIN_BUDGET;
+            client.build_terrain(&mut || clock() < until);
         }
         client
             .frame(steps, passed)

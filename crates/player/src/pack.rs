@@ -3,6 +3,7 @@
 //! where a packaged game finds its pack.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use placewright_assets::{FileFetch, BUNDLE_EXTENSION};
@@ -209,18 +210,79 @@ pub fn start_place(found: &Found) -> Result<StartPlace, String> {
     Err("the game's start place did not load in time".to_owned())
 }
 
-/// A loader over the game's client content: the pack found, or, if there is none,
-/// the engine's own pack.
-pub fn open(found: Option<&Found>) -> Result<Loader, String> {
-    match found {
-        Some(found) => found.loader(Side::Client),
-        None => placewright_assets::built_in(BUILD_ID, Side::Client),
+/// A pack's files, each its path in the pack and its bytes.
+type Files = Vec<(String, Vec<u8>)>;
+
+/// What the window and every join need of the game's client content, read away
+/// from the window, on a thread of its own, as it opens: the engine's own pack when
+/// the game has none, the default clips and the game's icon.
+pub struct Content {
+    /// The files of the engine's own pack, when the game has no pack of its own.
+    built_in: Option<Arc<Files>>,
+    /// The default clips the pack holds, each as its id and its text.
+    clip_texts: Vec<(String, String)>,
+    /// The game's icon, as RGBA pixels with its side, if its pack holds one.
+    pub icon: Option<(Vec<u8>, u32, u32)>,
+}
+
+impl Content {
+    /// Reads the content of the pack found, or makes the engine's own pack if there
+    /// is none. Takes a while: the engine's pack compresses its images.
+    pub fn read(found: Option<&Found>) -> Result<Content, String> {
+        let started = Instant::now();
+        let built_in = match found {
+            Some(_) => None,
+            None => Some(Arc::new(placewright_assets::built_in_files(
+                BUILD_ID,
+                Side::Client,
+            )?)),
+        };
+        let mut content = Content {
+            built_in,
+            clip_texts: Vec::new(),
+            icon: None,
+        };
+        let mut loader = content.open(found)?;
+        content.clip_texts = clip_texts(&mut loader, started)?;
+        if found.is_some() {
+            content.icon = icon(&mut loader, started);
+        }
+        Ok(content)
+    }
+
+    /// The default clips the pack holds. One that cannot be read is warned of, and
+    /// the clip compiled into the engine plays in its place.
+    pub fn clips(&self) -> Vec<(String, Clip)> {
+        let mut clips = Vec::new();
+        for (id, text) in &self.clip_texts {
+            match Clip::parse(text) {
+                Ok(clip) => clips.push((id.clone(), clip)),
+                Err(error) => {
+                    eprintln!("placewright-player: cannot load the animation `{id}`: {error}")
+                }
+            }
+        }
+        clips
+    }
+
+    /// A loader over the game's client content: the pack found, or, if there is
+    /// none, the engine's own pack.
+    pub fn open(&self, found: Option<&Found>) -> Result<Loader, String> {
+        match (found, &self.built_in) {
+            (Some(found), _) => found.loader(Side::Client),
+            (None, Some(files)) => Ok(placewright_assets::built_in_over(
+                BUILD_ID,
+                Side::Client,
+                files.as_ref().clone(),
+            )),
+            (None, None) => placewright_assets::built_in(BUILD_ID, Side::Client),
+        }
     }
 }
 
-/// The default clips from the pack. One that cannot be had is warned of, and the
-/// clip compiled into the engine plays in its place.
-pub fn clips(loader: &mut Loader, started: Instant) -> Result<Vec<(String, Clip)>, String> {
+/// The text of each default clip in the pack. One that cannot be had is warned of,
+/// and the clip compiled into the engine plays in its place.
+fn clip_texts(loader: &mut Loader, started: Instant) -> Result<Vec<(String, String)>, String> {
     for (id, _) in bundled::CLIP_TEXTS {
         loader.request(id);
     }
@@ -232,8 +294,7 @@ pub fn clips(loader: &mut Loader, started: Instant) -> Result<Vec<(String, Clip)
                 .result
                 .map_err(|error| error.to_string())
                 .and_then(|bytes| {
-                    let text = String::from_utf8(bytes).map_err(|_| "it is not text".to_owned())?;
-                    Clip::parse(&text).map_err(|error| error.to_string())
+                    String::from_utf8(bytes).map_err(|_| "it is not text".to_owned())
                 });
             match clip {
                 Ok(clip) => clips.push((loaded.id, clip)),

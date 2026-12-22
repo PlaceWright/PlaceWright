@@ -1527,3 +1527,59 @@ fn a_streaming_place_sends_its_client_the_terrain_near_it() {
         assert_eq!(theirs.chunk(at), Some(chunk));
     }
 }
+
+/// A client whose host builds the terrain's body a little each frame runs no steps
+/// until it is built whole, and then runs them; a budget holds each frame's share.
+#[test]
+fn a_client_builds_its_terrain_under_a_budget_and_steps_once_it_is_built() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
+    let bytes = std::fs::read(path).unwrap();
+    let classes = Rc::new(placewright_classdata::class_db());
+    let mut place = placewright_place::load(&bytes, &classes).unwrap();
+    let workspace = place.service("Workspace").unwrap();
+    place
+        .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let mut server =
+        GameServer::start(place, Box::new(listener), door(), stores(), quiet, || 0.0).unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&ticket(&user())).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+    // Until the host builds, the steps would: nothing is held.
+    assert!(!client.holds_steps());
+
+    // Each frame's budget is a share of chunks.
+    const SHARE: usize = 16;
+    let build = |client: &mut Client| {
+        let mut left = SHARE;
+        client.build_terrain(&mut || {
+            let more = left > 0;
+            left = left.saturating_sub(1);
+            more
+        })
+    };
+    let all = build(&mut client) + SHARE;
+    let mut frames = 0;
+    assert!(all > 4 * SHARE, "{all}");
+    let time = client.runtime.time();
+    loop {
+        frames += 1;
+        assert!(client.holds_steps());
+        client.frame(3, 0.05).unwrap();
+        assert_eq!(client.runtime.time(), time, "a held frame runs no steps");
+        let waiting = build(&mut client);
+        assert_eq!(waiting, all.saturating_sub((frames + 1) * SHARE));
+        if waiting == 0 {
+            break;
+        }
+    }
+    assert_eq!(frames + 1, all.div_ceil(SHARE));
+    assert!(!client.holds_steps());
+    client.frame(3, 0.05).unwrap();
+    assert!(client.runtime.time() > time);
+}

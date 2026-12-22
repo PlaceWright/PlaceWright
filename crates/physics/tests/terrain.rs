@@ -346,3 +346,43 @@ fn time_a_small_write() {
     }
     eprintln!("one chunk built again in {:?}", started.elapsed() / rounds);
 }
+
+#[test]
+fn a_host_that_builds_the_terrain_itself_spreads_it_over_its_budget() {
+    let (mut model, terrain) = place();
+    let mut physics = Physics::new();
+    physics.leave_terrain_to_host();
+    // A sync or a step builds none of it: the host does.
+    physics.sync(&model);
+    physics.step(&mut model, DT);
+    assert_eq!(physics.terrain_chunk_builds(), 0);
+    let all = physics.terrain_chunks_waiting();
+    assert!(all > 20, "{all}");
+    let hit = physics.cast_ray([0.0, 400.0, 0.0], [0.0, -800.0, 0.0], &|_| false);
+    assert!(hit.is_none_or(|hit| hit.part != terrain));
+    // Each call builds as many chunks as the budget allows.
+    let mut calls = 0;
+    loop {
+        let mut left = 9;
+        let waiting = physics.build_terrain(&model, &mut || {
+            left -= 1;
+            left >= 0
+        });
+        calls += 1;
+        let built = physics.terrain_chunk_builds() as usize;
+        assert_eq!(built, (calls * 9).min(all));
+        assert_eq!(waiting, all - built);
+        if waiting == 0 {
+            break;
+        }
+    }
+    assert_eq!(calls, all.div_ceil(9));
+    // A budget of nothing builds none.
+    assert_eq!(physics.build_terrain(&model, &mut || false), 0);
+    // Built, it is the same ground the whole build gives.
+    let whole = physics_of(&mut model);
+    physics.step(&mut model, DT);
+    for (x, z, _, _) in rays().into_iter().step_by(7) {
+        assert_eq!(ground(&physics, x, z), ground(&whole, x, z), "at {x}, {z}");
+    }
+}

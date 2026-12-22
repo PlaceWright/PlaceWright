@@ -23,18 +23,22 @@ pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool +
     attach_with(runtime, Physics::new(), mine, None);
 }
 
+/// The physics world a side's simulation runs, for what its host does between steps.
+pub type World = Rc<RefCell<Physics>>;
+
 /// As [`attach`], for a client: the unanchored parts are the server's to move and
 /// are held where it puts them, and the states its own character enters are kept
-/// for it to tell the server.
+/// for it to tell the server. Returns the states, and the world, which the client
+/// may build the terrain's body in itself, between steps.
 pub fn attach_client(
     runtime: &Runtime,
     mine: impl Fn(&DataModel, InstanceId) -> bool + 'static,
-) -> Entered {
+) -> (Entered, World) {
     let mut physics = Physics::new();
     physics.follow_unanchored();
     let entered = Entered::default();
-    attach_with(runtime, physics, mine, Some(Rc::clone(&entered)));
-    entered
+    let world = attach_with(runtime, physics, mine, Some(Rc::clone(&entered)));
+    (entered, world)
 }
 
 fn attach_with(
@@ -42,7 +46,7 @@ fn attach_with(
     physics: Physics,
     mine: impl Fn(&DataModel, InstanceId) -> bool + 'static,
     entered: Option<Entered>,
-) {
+) -> World {
     // Physics runs inside each step, where the runtime says the simulation goes.
     let physics = Rc::new(RefCell::new(physics));
     let mut characters = Characters::new();
@@ -56,8 +60,9 @@ fn attach_with(
         }
     });
     // A script's ray is cast through the same world.
+    let rays = Rc::clone(&physics);
     runtime.set_raycast(move |query| {
-        let physics = physics.borrow();
+        let physics = rays.borrow();
         let hit = physics.cast_ray_with(
             query.origin,
             query.direction,
@@ -72,6 +77,7 @@ fn attach_with(
             material: hit.material,
         })
     });
+    physics
 }
 
 /// The `Player` whose `Character` is that instance, if any.
