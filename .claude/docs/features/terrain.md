@@ -51,7 +51,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `MaterialColors` | Built | Tints the material's image |
 | Light, shadows on and from terrain, haze | Built | Lit as parts are |
 | Drawing only what changed and what is in view | Built | A changed chunk is meshed and sent to the graphics card by itself, at most 16 a frame and the nearest the camera first; chunks out of view, or out of the light's reach for shadows, are not drawn |
-| Relief of each material | Partial | Taken from the brightness of the material's image; no height or normal image of its own |
+| Relief of each material | Partial | Taken from the brightness of the material's image. Each material has a normal and a roughness image of its own, which are not drawn yet |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
 | Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, waves of several sizes, the sky mirrored more at a glancing look, the sun's glint, and a plain surface seen from below. No refraction, nothing mirrored but the sky, no foam and no fog under water |
 

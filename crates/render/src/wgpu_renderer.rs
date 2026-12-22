@@ -269,12 +269,34 @@ pub struct WgpuRenderer {
     instance_room: usize,
 }
 
+/// Which of a machine's graphics adapters draws the picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Gpu {
+    /// The fastest the machine has: a discrete adapter before an integrated one.
+    #[default]
+    Best,
+    /// The one that uses least power, an integrated adapter where there is one: how
+    /// the game runs on a lesser machine, for checking that it runs well there.
+    Low,
+}
+
 impl WgpuRenderer {
-    /// Sets up drawing to `target`, a window or canvas of the given size in pixels.
+    /// Sets up drawing to `target`, a window or canvas of the given size in pixels,
+    /// with the machine's best adapter.
     ///
     /// Asynchronous because a browser cannot block while the device is made. A native
     /// host blocks on it.
     pub async fn new(
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
+        Self::on(Gpu::Best, target, width, height).await
+    }
+
+    /// [`WgpuRenderer::new`], drawing with the adapter `gpu` names.
+    pub async fn on(
+        gpu: Gpu,
         target: impl Into<wgpu::SurfaceTarget<'static>>,
         width: u32,
         height: u32,
@@ -286,6 +308,10 @@ impl WgpuRenderer {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 compatible_surface: Some(&surface),
+                power_preference: match gpu {
+                    Gpu::Best => wgpu::PowerPreference::HighPerformance,
+                    Gpu::Low => wgpu::PowerPreference::LowPower,
+                },
                 ..Default::default()
             })
             .await
@@ -328,7 +354,8 @@ impl WgpuRenderer {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                // Grass is lit, and shaded, at its corners.
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Depth,
                     view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -338,7 +365,7 @@ impl WgpuRenderer {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 count: None,
             },
@@ -1138,13 +1165,14 @@ fn terrain_source() -> String {
     // The water turns the picture's depth back into distance with the nearest and
     // farthest distances drawn.
     let behind = format!(
-        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_REACH: f32 = {:?};\nconst REACH_FALLS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_REACH: f32 = {:?};\nconst GRASS_FULL: f32 = {:?};\nconst GRASS_THINS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
         shadow::BEHIND,
         SHADOW_GAP,
         math::NEAR,
         math::FAR,
         crate::grass::GRASS_REACH,
-        crate::grass::REACH_FALLS,
+        crate::grass::GRASS_FULL,
+        crate::grass::GRASS_THINS,
         crate::grass::BLADE_STUDS
     );
     [

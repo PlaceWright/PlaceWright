@@ -38,7 +38,7 @@ pub use terrain::{
     Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
     DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
-pub use wgpu_renderer::WgpuRenderer;
+pub use wgpu_renderer::{Gpu, WgpuRenderer};
 
 /// Why a renderer could not be made, or could not do what was asked.
 #[derive(Debug)]

@@ -46,7 +46,7 @@ use std::time::Instant;
 
 use placewright_core::Value;
 use placewright_http::GamePublicKey;
-use placewright_render::{Color, Frame, Image, Pointer, Renderer, WgpuRenderer};
+use placewright_render::{Color, Frame, Gpu, Image, Pointer, Renderer, WgpuRenderer};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
@@ -56,7 +56,7 @@ use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{
     DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
 };
@@ -94,7 +94,8 @@ const LEAVE_TURN: std::time::Duration = std::time::Duration::from_millis(5);
 const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
-                          [--hidden] [--save <folder>]
+                          [--hidden] [--size <width>x<height>] [--gpu best|low]
+                          [--save <folder>]
                           [--loading-screenshot <file.png>]
                           [--animation <id>=<file.rbxm>]... [--pack <pack>]
                           [--host [--host-address <ip>]]
@@ -136,6 +137,11 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                        scripts and look through a free camera instead
   --hidden             do not show the window: for automated checks, which still
                        draw every frame and can take screenshots
+  --gpu best|low       draw with the machine's fastest graphics adapter (the
+                       default) or, with `low`, its least powerful, to see how
+                       the game runs on a lesser machine
+  --size <w>x<h>       open the window this many pixels wide and high, so a
+                       screenshot has a known size (default: 1280x720)
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
   --animation <id>=<file>
@@ -176,6 +182,10 @@ struct Options {
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// The window's size in pixels, if not the usual one.
+    size: Option<(u32, u32)>,
+    /// Which graphics adapter draws.
+    gpu: Gpu,
     /// Where the game's saved data goes, if not the user's own folder for it.
     save: Option<String>,
     /// The client pack to read, if not the engine's own.
@@ -197,6 +207,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut input = None;
     let mut fly = false;
     let mut hidden = false;
+    let mut size = None;
+    let mut gpu = Gpu::Best;
     let mut save = None;
     let mut pack = None;
     let mut rest = args.iter();
@@ -226,6 +238,29 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 animations.push((id.to_owned(), file.to_owned()));
             }
             "--hidden" => hidden = true,
+            "--gpu" => {
+                gpu = match rest.next().map(String::as_str) {
+                    Some("best") => Gpu::Best,
+                    Some("low") => Gpu::Low,
+                    _ => return Err("`--gpu` needs `best` or `low`".to_owned()),
+                };
+            }
+            "--size" => {
+                let given = rest
+                    .next()
+                    .ok_or("`--size` needs a size, such as 1280x720")?;
+                let pixels = |text: &str| {
+                    text.parse::<u32>()
+                        .ok()
+                        .filter(|&n| (1..=8192).contains(&n))
+                };
+                size = Some(
+                    given
+                        .split_once('x')
+                        .and_then(|(wide, high)| Some((pixels(wide)?, pixels(high)?)))
+                        .ok_or("`--size` needs a size, such as 1280x720")?,
+                );
+            }
             "--host" => host = true,
             "--host-address" => {
                 let text = rest.next().ok_or("`--host-address` needs an IP address")?;
@@ -291,6 +326,8 @@ fn parse(args: &[String]) -> Result<Options, String> {
         input,
         fly,
         hidden,
+        size,
+        gpu,
         save,
         pack,
     })
@@ -342,6 +379,10 @@ struct Setup {
     fly: bool,
     /// Whether the window is kept off the screen.
     hidden: bool,
+    /// The window's size in pixels, if not the usual one.
+    size: Option<(u32, u32)>,
+    /// Which graphics adapter draws.
+    gpu: Gpu,
     /// Recorded input to deliver to the first game, if a file of it was given.
     replay: Option<Replay>,
     screenshot: Option<String>,
@@ -1058,17 +1099,24 @@ impl ApplicationHandler for App {
         let attributes = Window::default_attributes()
             .with_title(self.setup.title.clone())
             .with_window_icon(self.setup.icon.clone())
-            .with_inner_size(LogicalSize::new(1280.0, 720.0))
             .with_visible(!self.setup.hidden);
+        let attributes = match self.setup.size {
+            Some((wide, high)) => attributes.with_inner_size(PhysicalSize::new(wide, high)),
+            None => attributes.with_inner_size(LogicalSize::new(1280.0, 720.0)),
+        };
         let made = event_loop
             .create_window(attributes)
             .map_err(|error| format!("cannot open a window: {error}"))
             .and_then(|window| {
                 let window = Arc::new(window);
                 let size = window.inner_size();
-                let mut renderer =
-                    pollster::block_on(WgpuRenderer::new(window.clone(), size.width, size.height))
-                        .map_err(|error| error.to_string())?;
+                let mut renderer = pollster::block_on(WgpuRenderer::on(
+                    self.setup.gpu,
+                    window.clone(),
+                    size.width,
+                    size.height,
+                ))
+                .map_err(|error| error.to_string())?;
                 let cursors = placewright_scene::cursors::all()
                     .into_iter()
                     .filter_map(|(name, image, hot)| {
@@ -1461,6 +1509,8 @@ fn run(options: &Options) -> Result<(), Failure> {
             sources,
             fly: options.fly,
             hidden: options.hidden,
+            size: options.size,
+            gpu: options.gpu,
             replay,
             screenshot: options.screenshot.clone(),
             loading_screenshot: options.loading_screenshot.clone(),
