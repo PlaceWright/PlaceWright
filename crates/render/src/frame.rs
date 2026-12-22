@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::Terrain;
+use crate::{GuiLayer, Terrain};
 
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -491,6 +491,9 @@ pub struct Frame {
     pub time: f64,
     /// The colour laid over the picture's edges, if there is one.
     pub vignette: Option<Vignette>,
+    /// The interfaces, in the order drawn: those over the picture above the vignette
+    /// and beneath the pointer, those in the world among what can be seen through.
+    pub gui: Vec<GuiLayer>,
     /// The mouse pointer, if the picture is to hold one.
     pub pointer: Option<Pointer>,
 }

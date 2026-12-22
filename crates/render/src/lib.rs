@@ -12,6 +12,7 @@
 mod frame;
 mod frame_timer;
 mod grass;
+mod gui;
 mod image;
 mod later;
 mod light;
@@ -35,6 +36,10 @@ pub use frame::{
     Surface, Tiling, Transform, Vignette,
 };
 pub use grass::Grass;
+pub use gui::{
+    GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
+    GuiShapes,
+};
 pub use image::Image;
 pub use later::{Job, Runner};
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
@@ -153,6 +158,23 @@ pub trait Renderer {
 
     /// The adapter and backend in use, for logs.
     fn description(&self) -> String;
+
+    /// Gives the renderer a patch of the glyph atlas that a frame's interfaces read:
+    /// `width` by `height` bytes, rows from the top, each how much of its texel a glyph
+    /// covers. The atlas is `size` texels and the patch's top left is `at`; a patch
+    /// that does not fit is left out. The atlas is made, empty, when `size` is first
+    /// given or changes, so it must then be given anew. A renderer that draws no
+    /// interface ignores it.
+    fn set_gui_glyphs(
+        &mut self,
+        size: [u32; 2],
+        at: [u32; 2],
+        width: u32,
+        height: u32,
+        coverage: &[u8],
+    ) {
+        let _ = (size, at, width, height, coverage);
+    }
 
     /// Gives the renderer overlay image `id`, whose colour is sRGB with alpha
     /// premultiplied: the whole image, replacing any held under that id, or with `at`,

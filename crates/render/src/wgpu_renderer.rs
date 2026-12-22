@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 
 use crate::frame_timer::{self, FrameTimer};
 use crate::grass::Reach;
+use crate::gui::{self, GuiPainter};
 use crate::later::{Later, Runner};
 use crate::light::{self, Lit};
 use crate::math;
@@ -43,7 +44,7 @@ const STAR_CELLS: f32 = 64.0;
 pub(crate) struct Held {
     /// Ready to bind for a block's surface.
     group: wgpu::BindGroup,
-    view: wgpu::TextureView,
+    pub(crate) view: wgpu::TextureView,
     /// The image a few pixels each way, for working out the sky's light.
     small: Small,
     /// The image and its smaller copies, which terrain copies into its own.
@@ -221,7 +222,8 @@ fn block_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
 
 /// The `wgpu` renderer, drawing to one window or canvas.
 pub struct WgpuRenderer {
-    surface: wgpu::Surface<'static>,
+    /// `None` where pictures are only taken, never shown.
+    surface: Option<wgpu::Surface<'static>>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -243,6 +245,8 @@ pub struct WgpuRenderer {
     shadow: Later<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     /// Draws the mouse pointer over the picture, and where it tells the shader to.
     pointer: Later<wgpu::RenderPipeline>,
+    /// Draws it over the finished picture instead, where an interface is over that.
+    pointer_last: Later<wgpu::RenderPipeline>,
     pointer_place: wgpu::Buffer,
     pointer_group: wgpu::BindGroup,
     /// Draws the vignette over the picture, and the colour it tells the shader.
@@ -251,6 +255,11 @@ pub struct WgpuRenderer {
     vignette_group: wgpu::BindGroup,
     /// Draws the overlay over the finished picture.
     overlay: OverlayPainter,
+    /// Draws the frame's interfaces.
+    gui: GuiPainter,
+    /// The format the finished picture is viewed as to draw an interface over it: one
+    /// that takes sRGB numbers, where the device can view it so.
+    flat: wgpu::TextureFormat,
     /// Draws voxel terrain.
     terrain: TerrainPainter,
     globals: wgpu::Buffer,
@@ -458,15 +467,53 @@ impl Graphics {
         };
         Attached::new(surface, &adapter, device, queue, [width, height], present)
     }
+
+    /// Readies the device to take pictures of the given size in pixels with
+    /// [`Renderer::capture`](crate::Renderer::capture), with no window: a frame
+    /// rendered is drawn and never shown. `encodes` is whether what is drawn into encodes sRGB itself, as most
+    /// windows do and a browser's canvas does not.
+    pub fn off_screen(self, width: u32, height: u32, encodes: bool) -> Attached {
+        let format = if encodes {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        };
+        let info = self.adapter.get_info();
+        let flags = self.adapter.get_downlevel_capabilities().flags;
+        let flat = if flags.contains(wgpu::DownlevelFlags::VIEW_FORMATS) {
+            format.remove_srgb_suffix()
+        } else {
+            format
+        };
+        Attached {
+            surface: None,
+            device: self.device,
+            queue: self.queue,
+            config: wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                format,
+                width: width.max(1),
+                height: height.max(1),
+                present_mode: wgpu::PresentMode::AutoNoVsync,
+                desired_maximum_frame_latency: 2,
+                alpha_mode: wgpu::CompositeAlphaMode::Auto,
+                view_formats: view_formats(format, flat),
+                color_space: Default::default(),
+            },
+            flat,
+            description: format!("{} ({:?}), off screen", info.name, info.backend),
+        }
+    }
 }
 
 /// A device readied to draw to a window or canvas, which
 /// [`WgpuRenderer::attached`] draws with.
 pub struct Attached {
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
+    flat: wgpu::TextureFormat,
     description: String,
 }
 
@@ -487,14 +534,36 @@ impl Attached {
         if present == Present::Unsynced {
             config.present_mode = wgpu::PresentMode::AutoNoVsync;
         }
+        let flags = adapter.get_downlevel_capabilities().flags;
+        let viewed =
+            wgpu::DownlevelFlags::VIEW_FORMATS | wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS;
+        let flat = if flags.contains(viewed) {
+            config.format.remove_srgb_suffix()
+        } else {
+            config.format
+        };
+        config.view_formats = view_formats(config.format, flat);
         surface.configure(&device, &config);
         Ok(Attached {
-            surface,
+            surface: Some(surface),
             device,
             queue,
             config,
+            flat,
             description,
         })
+    }
+}
+
+/// What a texture of `format` must be made to be viewed as too, to be viewed as `flat`.
+fn view_formats(
+    format: wgpu::TextureFormat,
+    flat: wgpu::TextureFormat,
+) -> Vec<wgpu::TextureFormat> {
+    if flat == format {
+        Vec::new()
+    } else {
+        vec![flat]
     }
 }
 
@@ -535,13 +604,15 @@ async fn device_for(
 }
 
 /// A pipeline that draws a strip of four corners over the picture, whatever its
-/// depth: the pointer's or the vignette's.
+/// depth: the pointer's or the vignette's. If `last`, over the finished picture, which
+/// has no depth and one sample a pixel.
 fn over_pipeline(
     device: &wgpu::Device,
     label: &'static str,
     source: &'static str,
     groups: &[wgpu::BindGroupLayout],
     format: wgpu::TextureFormat,
+    last: bool,
     faults: &Faults,
 ) -> wgpu::RenderPipeline {
     let shader = shader(device, label, source, faults);
@@ -566,7 +637,7 @@ fn over_pipeline(
             ..Default::default()
         },
         // Over everything, whatever its depth.
-        depth_stencil: Some(wgpu::DepthStencilState {
+        depth_stencil: (!last).then_some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(false),
             depth_compare: Some(wgpu::CompareFunction::Always),
@@ -574,7 +645,7 @@ fn over_pipeline(
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState {
-            count: SAMPLES,
+            count: if last { 1 } else { SAMPLES },
             ..Default::default()
         },
         fragment: Some(wgpu::FragmentState {
@@ -789,6 +860,7 @@ impl WgpuRenderer {
             device,
             queue,
             config,
+            flat,
             description,
         } = attached;
         // From here an error of the device is kept to be told, not a panic of
@@ -1048,16 +1120,25 @@ impl WgpuRenderer {
         });
 
         let format = config.format;
-        let pointer = {
+        let pointer = |last: bool| {
             let faults = std::sync::Arc::clone(&faults);
             let (device, groups) = (
                 device.clone(),
                 [pointer_layout.clone(), image_layout.clone()],
             );
             Later::new(Box::new(move || {
-                over_pipeline(&device, "pointer", POINTER_SOURCE, &groups, format, &faults)
+                over_pipeline(
+                    &device,
+                    "pointer",
+                    POINTER_SOURCE,
+                    &groups,
+                    format,
+                    last,
+                    &faults,
+                )
             }))
         };
+        let (pointer, pointer_last) = (pointer(false), pointer(true));
         let vignette = {
             let faults = std::sync::Arc::clone(&faults);
             let (device, groups) = (device.clone(), [pointer_layout.clone()]);
@@ -1068,6 +1149,7 @@ impl WgpuRenderer {
                     VIGNETTE_SOURCE,
                     &groups,
                     format,
+                    false,
                     &faults,
                 )
             }))
@@ -1101,6 +1183,16 @@ impl WgpuRenderer {
         let instances = instance_buffer(&device, instance_room);
 
         let overlay = OverlayPainter::new(&device, config.format, &faults);
+        let gui = GuiPainter::new(
+            &device,
+            gui::Setup {
+                screen: flat,
+                world: config.format,
+                depth: DEPTH_FORMAT,
+                samples: SAMPLES,
+            },
+            &faults,
+        );
         let terrain = TerrainPainter::new(
             &device,
             terrain_painter::Setup {
@@ -1133,12 +1225,15 @@ impl WgpuRenderer {
             sky,
             stretch,
             pointer,
+            pointer_last,
             pointer_place,
             pointer_group,
             vignette,
             vignette_colour,
             vignette_group,
             overlay,
+            gui,
+            flat,
             terrain,
             shadow,
             globals,
@@ -1173,6 +1268,8 @@ impl WgpuRenderer {
             ("stretch", self.stretch.failed()),
             ("vignette", self.vignette.failed()),
             ("pointer", self.pointer.failed()),
+            ("pointer", self.pointer_last.failed()),
+            ("interface", self.gui.failed()),
             ("shadow", self.shadow.failed()),
             ("plain block", self.plain.made.failed()),
             ("block", self.patterned.made.failed()),
@@ -1209,11 +1306,13 @@ impl WgpuRenderer {
             &mut self.sky,
             &mut self.vignette,
             &mut self.pointer,
+            &mut self.pointer_last,
             &mut self.stretch,
         ] {
             later.start(run);
         }
         self.shadow.start(run);
+        self.gui.start(run);
         for blocks in [&mut self.plain, &mut self.patterned] {
             if blocks.may_make() {
                 blocks.made.start(run);
@@ -1230,11 +1329,13 @@ impl WgpuRenderer {
             &mut self.sky,
             &mut self.vignette,
             &mut self.pointer,
+            &mut self.pointer_last,
             &mut self.stretch,
         ] {
             waiting += usize::from(!later.poll());
         }
         waiting += usize::from(!self.shadow.poll());
+        waiting += usize::from(!self.gui.poll());
         for blocks in [&mut self.plain, &mut self.patterned] {
             waiting += usize::from(!blocks.made.poll());
         }
@@ -1262,7 +1363,15 @@ impl WgpuRenderer {
         if self.shadow.waits() && more() {
             self.shadow.now();
         }
-        for later in [&mut self.vignette, &mut self.pointer, &mut self.stretch] {
+        if self.gui.waits() && more() {
+            self.gui.now();
+        }
+        for later in [
+            &mut self.vignette,
+            &mut self.pointer,
+            &mut self.pointer_last,
+            &mut self.stretch,
+        ] {
             if later.waits() && more() {
                 later.now();
             }
@@ -1310,6 +1419,25 @@ impl WgpuRenderer {
         }
         self.terrain
             .set_depth(&self.targets.depth, &self.targets.solid);
+    }
+
+    /// A texture of the picture's size and format, to draw a frame into and read back.
+    fn picture_texture(&self) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d {
+                width: self.config.width,
+                height: self.config.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.config.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &self.config.view_formats,
+            texture_binding_view_dimension: None,
+        })
     }
 
     /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
@@ -1430,9 +1558,15 @@ impl WgpuRenderer {
         whole
     }
 
-    /// Draws the vignette and the pointer over the picture, and says whether each
-    /// was drawn that was wanted.
-    fn draw_over(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame, encodes: bool) -> bool {
+    /// Draws the vignette over the picture, and the pointer if `pointer`, and says
+    /// whether each was drawn that was wanted.
+    fn draw_over(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame: &Frame,
+        encodes: bool,
+        pointer: bool,
+    ) -> bool {
         let mut whole = true;
         if let Some(vignette) = frame.vignette.filter(|vignette| vignette.strength > 0.0) {
             whole &= self.vignette.get().is_some();
@@ -1445,13 +1579,28 @@ impl WgpuRenderer {
                 pass.draw(0..4, 0..1);
             }
         }
+        if pointer {
+            whole &= self.draw_pointer(pass, &self.pointer, frame, encodes);
+        }
+        whole
+    }
+
+    /// Draws the pointer with `made`, and says whether it was drawn if it was wanted.
+    fn draw_pointer(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        made: &Later<wgpu::RenderPipeline>,
+        frame: &Frame,
+        encodes: bool,
+    ) -> bool {
+        let mut whole = true;
         let pointer = frame
             .pointer
             .as_ref()
             .and_then(|pointer| Some((pointer, self.images.get(&*pointer.image)?)));
         let pointer = pointer.and_then(|(pointer, image)| {
-            whole &= self.pointer.get().is_some();
-            Some((pointer, image, self.pointer.get()?))
+            whole &= made.get().is_some();
+            Some((pointer, image, made.get()?))
         });
         if let Some((pointer, image, pipeline)) = pointer {
             let place = pointer_place(
@@ -1469,8 +1618,9 @@ impl WgpuRenderer {
         whole
     }
 
-    /// Draws a frame to a target of the picture's size and format.
-    fn draw(&mut self, frame: &Frame, shown: &wgpu::TextureView) {
+    /// Draws a frame to a texture of the picture's size and format.
+    fn draw(&mut self, frame: &Frame, picture: &wgpu::Texture) {
+        let shown = &picture.create_view(&Default::default());
         // Drawn smaller only once there is what stretches it.
         let resolution = match self.stretch.get() {
             Some(_) => self.detail.resolution,
@@ -1556,6 +1706,28 @@ impl WgpuRenderer {
         );
         debug_assert_eq!(globals.len(), GLOBALS_FLOATS);
         self.queue.write_buffer(&self.globals, 0, &bytes(&globals));
+
+        // The interfaces are sent, and their groups drawn, before the picture.
+        let rows = drawn_side(self.config.height, self.targets.resolution);
+        let images = &self.images;
+        whole &= self.gui.prepare(
+            gui::Job {
+                device: &self.device,
+                queue: &self.queue,
+                encoder: &mut encoder,
+                image: &|name| images.get(name).map(|held| held.view.clone()),
+                timed: &mut timed,
+                mark: &mut mark,
+            },
+            &frame.gui,
+            &frame.camera,
+            [self.config.width, self.config.height],
+            rows,
+        );
+        // Whether an interface is drawn over the finished picture, and the pointer
+        // over that.
+        let over = self.gui.has_screen(&frame.gui);
+        let pointer_last = over && frame.pointer.is_some();
 
         let count = instances.len() / INSTANCE_FLOATS;
         if count > self.instance_room {
@@ -1649,7 +1821,7 @@ impl WgpuRenderer {
                 target,
                 true,
                 !water,
-                timed(!water && small.is_none()),
+                timed(!water && small.is_none() && !over),
             );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
@@ -1681,7 +1853,9 @@ impl WgpuRenderer {
             if !water {
                 whole &= self.draw_blocks(&mut pass, std::mem::take(&mut clear));
                 mark(&mut pass, "see-through blocks");
-                whole &= self.draw_over(&mut pass, frame, encodes);
+                self.gui.draw_world(&mut pass, &frame.gui);
+                mark(&mut pass, "gui");
+                whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
                 mark(&mut pass, "vignette and pointer");
             }
         }
@@ -1714,8 +1888,13 @@ impl WgpuRenderer {
                 self.terrain.draw_water(&mut pass, &view_projection);
                 mark(&mut pass, "water");
             }
-            let mut pass =
-                self.main_pass(&mut encoder, target, false, true, timed(small.is_none()));
+            let mut pass = self.main_pass(
+                &mut encoder,
+                target,
+                false,
+                true,
+                timed(small.is_none() && !over),
+            );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
@@ -1723,10 +1902,12 @@ impl WgpuRenderer {
                 pass.set_bind_group(2, sky, &[]);
             }
             whole &= self.draw_blocks(&mut pass, clear);
-            whole &= self.draw_over(&mut pass, frame, encodes);
             mark(&mut pass, "see-through blocks");
+            self.gui.draw_world(&mut pass, &frame.gui);
+            mark(&mut pass, "gui");
+            whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
+            mark(&mut pass, "vignette and pointer");
         }
-        self.whole = whole;
         if let (Some((_, group)), Some(stretch)) = (&small, self.stretch.get()) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("stretch"),
@@ -1739,13 +1920,31 @@ impl WgpuRenderer {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                timestamp_writes: timed(true),
+                timestamp_writes: timed(!over),
                 ..Default::default()
             });
             pass.set_pipeline(stretch);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
         }
+        if over {
+            // Drawn as sRGB numbers, as an interface's colours are mixed, where the
+            // device can view the picture so.
+            let flat = picture.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("gui"),
+                format: Some(self.flat),
+                ..Default::default()
+            });
+            let mut pass = over_pass(&mut encoder, "gui", &flat, timed(!pointer_last));
+            mark(&mut pass, "between passes");
+            self.gui.draw_screen(&mut pass, &frame.gui);
+            mark(&mut pass, "gui");
+        }
+        if pointer_last {
+            let mut pass = over_pass(&mut encoder, "pointer", shown, timed(true));
+            whole &= self.draw_pointer(&mut pass, &self.pointer_last, frame, encodes);
+        }
+        self.whole = whole;
         self.overlay.draw(
             &self.device,
             &self.queue,
@@ -1785,6 +1984,29 @@ impl WgpuRenderer {
         }
         self.timer = timer;
     }
+}
+
+/// A pass that draws over the finished picture.
+fn over_pass<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    label: &str,
+    view: &wgpu::TextureView,
+    timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) -> wgpu::RenderPass<'e> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        timestamp_writes,
+        ..Default::default()
+    })
 }
 
 /// Put first in a shader that takes derivatives where WGSL's uniformity analysis
@@ -2050,13 +2272,28 @@ impl Renderer for WgpuRenderer {
         self.overlay.set(overlay);
     }
 
+    fn set_gui_glyphs(
+        &mut self,
+        size: [u32; 2],
+        at: [u32; 2],
+        width: u32,
+        height: u32,
+        coverage: &[u8],
+    ) {
+        let patch = [width, height];
+        self.gui
+            .set_glyphs(&self.device, &self.queue, size, at, patch, coverage);
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         if width == 0 || height == 0 {
             return;
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        if let Some(surface) = &self.surface {
+            surface.configure(&self.device, &self.config);
+        }
         self.remake_targets(self.targets.resolution);
     }
 
@@ -2080,6 +2317,7 @@ impl Renderer for WgpuRenderer {
             image,
         );
         self.images.insert(name.to_owned(), held);
+        self.gui.image_changed(name);
         // The sky may have been bound without it.
         self.sky_group = None;
         // Terrain may hold an older image of this name, or want it at another size.
@@ -2087,19 +2325,26 @@ impl Renderer for WgpuRenderer {
     }
 
     fn render(&mut self, frame: &Frame) -> Presented {
-        let target = match self.surface.get_current_texture() {
+        let Some(surface) = &self.surface else {
+            // Drawn all the same, so a host can measure what frames cost.
+            if !self.host_prepares {
+                self.ready_all(frame);
+            }
+            self.draw(frame, &self.picture_texture());
+            return Presented::Skipped;
+        };
+        let target = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(target)
             | wgpu::CurrentSurfaceTexture::Suboptimal(target) => target,
             _ => {
-                self.surface.configure(&self.device, &self.config);
+                surface.configure(&self.device, &self.config);
                 return Presented::Skipped;
             }
         };
         if !self.host_prepares {
             self.ready_all(frame);
         }
-        let view = target.texture.create_view(&Default::default());
-        self.draw(frame, &view);
+        self.draw(frame, &target.texture);
         self.queue.present(target);
         Presented::Yes
     }
@@ -2153,28 +2398,13 @@ impl Renderer for WgpuRenderer {
             }
         };
         let (width, height) = (self.config.width, self.config.height);
-        let size = wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("capture"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let texture = self.picture_texture();
         // A picture taken is of everything the frame wants, waited for if need be.
         self.ready_all(frame);
         if let Some(fault) = self.fault() {
             return Err(RenderError::Graphics(fault));
         }
-        self.draw(frame, &texture.create_view(&Default::default()));
+        self.draw(frame, &texture);
 
         // Rows in the buffer are padded to the alignment a copy needs.
         let row = width * 4;
@@ -2196,7 +2426,7 @@ impl Renderer for WgpuRenderer {
                     rows_per_image: None,
                 },
             },
-            size,
+            texture.size(),
         );
         self.queue.submit([encoder.finish()]);
 
@@ -2255,8 +2485,14 @@ fn bytes(floats: &[f32]) -> Vec<u8> {
 }
 
 /// Whether the surface encodes what is written to it as sRGB.
-fn is_srgb(format: wgpu::TextureFormat) -> bool {
+pub(crate) fn is_srgb(format: wgpu::TextureFormat) -> bool {
     format.remove_srgb_suffix() != format
+}
+
+/// How many pixels are drawn along a side of the picture this long, at this
+/// resolution.
+fn drawn_side(shown: u32, resolution: f32) -> u32 {
+    ((shown as f32 * resolution).round() as u32).max(1)
 }
 
 /// One image a frame is drawn into: its label, format and samples a pixel, at the
@@ -2268,7 +2504,7 @@ fn target(
     (label, format, sample_count): (&str, wgpu::TextureFormat, u32),
     usage: wgpu::TextureUsages,
 ) -> wgpu::TextureView {
-    let drawn = |shown: u32| ((shown as f32 * resolution).round() as u32).max(1);
+    let drawn = |shown: u32| drawn_side(shown, resolution);
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -2324,6 +2560,11 @@ fn hold(
     let mut levels = vec![image.clone()];
     while let Some(next) = levels.last().and_then(Image::halved) {
         levels.push(next);
+    }
+    for level in &mut levels {
+        if let Some(bled) = level.bled() {
+            *level = bled;
+        }
     }
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("image"),
@@ -2433,6 +2674,7 @@ mod tests {
                 "@vertex fn vertex() -> this is not a shader",
                 &[],
                 wgpu::TextureFormat::Rgba8Unorm,
+                false,
                 &told,
             )
         }));
@@ -2483,6 +2725,7 @@ mod tests {
         check("stretch", STRETCH_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
         check("overlay", crate::overlay::SOURCE);
+        check("gui", gui::SOURCE);
     }
 
     #[test]
