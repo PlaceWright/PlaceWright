@@ -1,0 +1,6 @@
+[game]
+name = "GUI"
+
+[[places]]
+id = 1
+file = "Gui.rbxlx"
