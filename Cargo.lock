@@ -3790,6 +3790,7 @@ dependencies = [
  "placewright-rig",
  "placewright-scene",
  "placewright-sound",
+ "placewright-text",
 ]
 
 [[package]]
@@ -4213,6 +4214,18 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-place",
+]
+
+[[package]]
+name = "placewright-text"
+version = "0.0.0"
+dependencies = [
+ "ab_glyph_rasterizer",
+ "harfrust",
+ "png",
+ "skrifa",
+ "unicode-bidi",
+ "unicode-segmentation",
 ]
 
 [[package]]

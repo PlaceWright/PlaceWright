@@ -63,8 +63,8 @@ pub fn open(address: &str) -> Result<(Box<dyn Fetch>, Location), String> {
 }
 
 /// The engine's own pack for one side, made in memory, and a loader over it: what a
-/// player that is given no pack reads. Its images are compressed quickly, since it
-/// is made as the player starts.
+/// player that is given no pack reads. Its images are compressed quickly and the rest
+/// not at all, since it is made as the player starts.
 pub fn built_in(build: &str, side: Side) -> Result<Loader, String> {
     Ok(built_in_over(build, side, built_in_files(build, side)?))
 }
@@ -78,7 +78,9 @@ pub fn built_in_files(build: &str, side: Side) -> Result<Vec<(String, Vec<u8>)>,
         Side::Client => Sides::CLIENT,
         Side::Server => Sides::SERVER,
     };
-    let pack = content::engine_with(placewright_pack::image::Effort::Quick)?
+    let mut builder = content::engine_with(placewright_pack::image::Effort::Quick)?;
+    builder.store_plain();
+    let pack = builder
         .build(build, sides)
         .map_err(|error| error.to_string())?;
     Ok(pack.folder())

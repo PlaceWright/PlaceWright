@@ -181,7 +181,7 @@ pub fn resolve(reference: &str) -> Resolution {
         return Resolution::Replaced(ours);
     }
     if after(trimmed, FONTS).is_some() {
-        return Resolution::NotNeeded("a font, and the engine draws no text yet");
+        return Resolution::NotNeeded("a font, and the engine has its own for it");
     }
     Resolution::Unresolved
 }

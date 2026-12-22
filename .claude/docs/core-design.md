@@ -24,6 +24,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera, animation and sounds scripts |
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |
 | [sound.md](design/sound.md) | Working on `Sound` in scripts, the sound commands, the native or browser audio output, or the death sound |
+| [text.md](design/text.md) | Working on text: fonts and which family is drawn with which, rich text, wrapping, `TextScaled`, truncation, carets or glyph images |
 | [transport.md](design/transport.md) | Working on the transport interface, the message frame, the loopback or the transport conformance checks |
 | [quic-and-webtransport.md](design/quic-and-webtransport.md) | Working on QUIC, WebTransport, certificates and server addresses, or the browser's transport and its checks |
 | [roles.md](design/roles.md) | Working on the role traits, ids, the coordinator, its link, the launcher or how the player wires the roles |
@@ -57,11 +58,12 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-starter` | core | Yes |
 | `placewright-players` | core, rig | Yes |
 | `placewright-sound` | Nothing | Yes |
+| `placewright-text` | `skrifa`, `harfrust`, `ab_glyph_rasterizer`, `unicode-bidi`, `unicode-segmentation` | Yes |
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
 | `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio` | No |
 | `placewright-replication` | core, transport | Yes |
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png` | Yes |
-| `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound | No |
+| `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-sound` | Nothing | Yes |
 | `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |

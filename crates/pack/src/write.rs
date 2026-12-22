@@ -16,6 +16,7 @@ pub struct PackBuilder {
     aliases: BTreeMap<String, String>,
     game: Option<String>,
     saves: Option<Saves>,
+    plain: bool,
 }
 
 /// Why a pack cannot be made.
@@ -55,6 +56,12 @@ impl PackBuilder {
     /// Adds an asset under a content id, replacing one of the same id.
     pub fn add(&mut self, id: &str, kind: Kind, bytes: Vec<u8>) {
         self.assets.insert(id.to_owned(), (kind, bytes));
+    }
+
+    /// Stores every piece as it is, uncompressed: for a pack made in memory as a program
+    /// starts, where the time to compress is worth more than the room.
+    pub fn store_plain(&mut self) {
+        self.plain = true;
     }
 
     /// Names the game the pack is for. The name must be one line.
@@ -97,7 +104,8 @@ impl PackBuilder {
             if !(carried.client && sides.client || carried.server && sides.server) {
                 continue;
             }
-            let (bytes_stored, encoding) = encoding::encode(bytes, kind.is_compressed());
+            let (bytes_stored, encoding) =
+                encoding::encode(bytes, self.plain || kind.is_compressed());
             let hash = Hash::of(&bytes_stored);
             pieces.insert(
                 hash,

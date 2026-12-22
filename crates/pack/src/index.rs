@@ -35,6 +35,8 @@ pub enum Kind {
     Image,
     /// A sound: a WAV file. Client only.
     Sound,
+    /// A font file, TrueType or OpenType. Client only.
+    Font,
     /// A rig in the rig format. Both sides: the server builds characters from it.
     Rig,
     /// A clip in the clip format. Both sides: either may play one.
@@ -53,9 +55,10 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of their names.
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Animation,
         Kind::ClientScript,
+        Kind::Font,
         Kind::Image,
         Kind::Place,
         Kind::PlaceView,
@@ -69,6 +72,7 @@ impl Kind {
         match self {
             Kind::Image => "image",
             Kind::Sound => "sound",
+            Kind::Font => "font",
             Kind::Rig => "rig",
             Kind::Animation => "animation",
             Kind::ClientScript => "client-script",
@@ -86,7 +90,7 @@ impl Kind {
     /// The sides whose pack carries an asset of this kind.
     pub fn sides(self) -> Sides {
         match self {
-            Kind::Image | Kind::Sound | Kind::PlaceView => Sides::CLIENT,
+            Kind::Image | Kind::Sound | Kind::Font | Kind::PlaceView => Sides::CLIENT,
             Kind::ServerScript | Kind::Place => Sides::SERVER,
             Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
         }

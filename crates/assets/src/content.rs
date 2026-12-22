@@ -1,5 +1,5 @@
 //! The engine's own assets, as a pack's content: the images drawn in code, the
-//! default rig and its clips, the death sound, under content ids of our own, and the references a
+//! default rig and its clips, the death sound and the fonts, under content ids of our own, and the references a
 //! place uses for the defaults they stand for.
 
 use std::rc::Rc;
@@ -149,6 +149,63 @@ pub const TERRAIN_SIDES: [TerrainImages; 7] = {
     ]
 };
 
+/// The bytes of each of [`placewright_text::FONT_FILES`], in its order, as
+/// `assets/fonts` holds them.
+pub const FONTS: [&[u8]; FONT_COUNT] = {
+    macro_rules! fonts {
+        ($($file:literal,)*) => {
+            [$(include_bytes!(concat!("../../../assets/fonts/", $file)),)*]
+        };
+    }
+    fonts![
+        "AmaticSC-Bold.ttf",
+        "AmaticSC-Regular.ttf",
+        "Arimo.ttf",
+        "Balthazar.ttf",
+        "Bangers.ttf",
+        "ComicNeue-Bold.ttf",
+        "ComicNeue-Light.ttf",
+        "ComicNeue-Regular.ttf",
+        "Creepster.ttf",
+        "DenkOne.ttf",
+        "Figtree-Italic.ttf",
+        "Figtree.ttf",
+        "Fondamento.ttf",
+        "FredokaOne.ttf",
+        "GildaDisplay.ttf",
+        "GrenzeGotisch.ttf",
+        "Inconsolata.ttf",
+        "IndieFlower.ttf",
+        "JosefinSans.ttf",
+        "Jura.ttf",
+        "Kalam.ttf",
+        "LuckiestGuy.ttf",
+        "Merriweather-Bold.ttf",
+        "Merriweather-Regular.ttf",
+        "Michroma.ttf",
+        "Montserrat.ttf",
+        "Nunito.ttf",
+        "Oswald.ttf",
+        "Overpass.ttf",
+        "PatrickHand.ttf",
+        "PermanentMarker.ttf",
+        "PressStart2P.ttf",
+        "Roboto.ttf",
+        "RobotoMono.ttf",
+        "Rosarivo.ttf",
+        "Sarpanch.ttf",
+        "SourceSans3-Italic.ttf",
+        "SourceSans3.ttf",
+        "SpecialElite.ttf",
+        "TitilliumWeb-Bold.ttf",
+        "TitilliumWeb-Light.ttf",
+        "TitilliumWeb-Regular.ttf",
+        "TitilliumWeb-SemiBold.ttf",
+    ]
+};
+
+const FONT_COUNT: usize = placewright_text::FONT_FILES.len();
+
 /// Our own image for one of [`REPLACEMENTS`], drawn.
 fn draw(id: &str) -> Image {
     match id {
@@ -164,7 +221,7 @@ fn draw(id: &str) -> Image {
 
 /// The engine's own assets: the default images under our ids, each place reference
 /// they stand for as an alias, the default character's images, the default rig, the
-/// default clips and the death sound. Images are compressed as small as they go.
+/// default clips, the death sound and the fonts. Images are compressed as small as they go.
 pub fn engine() -> Result<PackBuilder, String> {
     engine_with(Effort::Small)
 }
@@ -212,6 +269,9 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
         Kind::Sound,
         placewright_sound::DEATH_WAV.to_vec(),
     );
+    for (file, bytes) in placewright_text::FONT_FILES.iter().zip(FONTS) {
+        pack.add(file.id, Kind::Font, bytes.to_vec());
+    }
     Ok(pack)
 }
 
@@ -259,6 +319,18 @@ pub fn read_place(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_font_is_the_file_its_id_names() {
+        let mut fonts = placewright_text::Fonts::new();
+        for (file, bytes) in placewright_text::FONT_FILES.iter().zip(FONTS) {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/fonts")
+                .join(file.name);
+            assert!(std::fs::read(path).unwrap() == bytes, "{}", file.name);
+            fonts.supply(file.id, Rc::from(bytes)).unwrap();
+        }
+    }
 
     #[test]
     fn each_terrain_material_has_images_of_their_own_sizes() {

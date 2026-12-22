@@ -149,7 +149,7 @@ impl FileType {
             FileType::Model => {
                 Err("the engine loads no models, modules or animations by asset id yet")
             }
-            FileType::Font => Err("the engine draws no text yet"),
+            FileType::Font => Err("the engine draws text in its own fonts alone"),
             FileType::Video => Err("the engine plays no video"),
             FileType::Page => Err("it is a web page and not an asset"),
             FileType::Unknown => Err("its type is not one this knows"),

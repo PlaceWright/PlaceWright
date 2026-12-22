@@ -25,6 +25,7 @@ placewright-transport = { path = "crates/transport" }
 placewright-replication = { path = "crates/replication" }
 placewright-roles = { path = "crates/roles" }
 placewright-sound = { path = "crates/sound" }
+placewright-text = { path = "crates/text" }
 placewright-terrain = { path = "crates/terrain" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }
@@ -125,6 +126,14 @@ keyring = "4.2.0"
 modern-egui = "0.3.0"
 # Runs the wizard's screens with no window, and renders each step to a picture.
 egui_kittest = { version = "0.38.1", features = ["wgpu", "snapshot"] }
+# Text, all in `placewright-text`, in the versions `egui` already brings. `skrifa` reads
+# fonts and their outlines, MIT or Apache-2.0; `harfrust`, HarfBuzz in Rust, shapes, MIT;
+# `ab_glyph_rasterizer` fills outlines, Apache-2.0; the Unicode rules, MIT or Apache-2.0.
+skrifa = "0.49.0"
+harfrust = "0.15.0"
+ab_glyph_rasterizer = "0.1.10"
+unicode-segmentation = "1.14.0"
+unicode-bidi = "0.3.18"
 # The native player's sound output: the default audio device, through WASAPI on
 # Windows and ALSA on Linux. Apache-2.0. The player alone links it.
 cpal = "0.18.2"
@@ -158,6 +167,11 @@ opt-level = 2
 # and cell of grass each frame: unoptimised, a debug player spends tens of
 # milliseconds a frame on it.
 [profile.dev.package.placewright-render]
+opt-level = 2
+
+# Every label is laid out by the text crate, and glyphs grown for a stroke are drawn a
+# pixel at a time: unoptimised, a screen of text takes a debug player many frames.
+[profile.dev.package.placewright-text]
 opt-level = 2
 
 # Our own crates keep file and line for backtraces and nothing more: full debug

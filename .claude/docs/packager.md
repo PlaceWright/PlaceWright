@@ -130,7 +130,7 @@ Every reference in a place's properties (text, `Content` and a font's family) th
 | Reference | Resolution |
 |---|---|
 | One of the seven defaults the Baseplate names (`placewright_assets::content::REPLACEMENTS`) | Mapped by an `alias` line to our original image |
-| A font Studio ships, `rbxasset://fonts/...` | Not packed: the engine draws no text yet |
+| A font Studio ships, `rbxasset://fonts/...` | Mapped by family to one of [the engine's own fonts](design/text.md#the-families), which every client pack holds |
 | Anything else with an asset id | One of [the game's own assets](#the-games-own-assets): the project's file for it, or missing |
 | Anything else | Unresolved: reported, and shows as missing |
 

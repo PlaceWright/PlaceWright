@@ -36,7 +36,7 @@ The same pack can also be one file, a [bundle](#the-bundle), for the single-play
 | Integrity on load | The loader checks each piece's size and hash against the index before handing it over, and the index carries its own hash on its last line |
 | The build id tied in | The index names its build; a loader told its own build refuses another, but for a [game's build](packager.md#the-build-id) of it |
 | Client and server packs as subsets | Every asset has a [kind](#kinds-and-sides) that decides which sides carry it, so a side's pack is the index filtered by kind, with the same pieces. The check is a function a test calls |
-| Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text and sounds are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
+| Compression a browser decodes cheaply | Per piece: images are PNG, already compressed; text, sounds and fonts are raw DEFLATE when that saves an eighth. Both decode in pure Rust inside the module, with no browser API |
 | Read from a folder and from one file attached to the exe | The [bundle](#the-bundle) ends with a trailer, found from the end of whatever file holds it, or, in a signed Windows exe, from where its headers say the signature starts |
 | Versioned | The index's first line and the bundle's trailer carry the format version; a newer one is refused with words for the player |
 
@@ -91,6 +91,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | Kind | Holds | Client pack | Server pack |
 |---|---|---|---|
 | `image` | A PNG | Yes | No |
+| `font` | A font file, TrueType or OpenType, whole; see [text](design/text.md#fonts-in-the-pack) | Yes | No |
 | `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
@@ -174,12 +175,13 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 | The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
 | The death sound | Nothing played one | A sound in the pack under `placewright://sounds/death`, which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
 | The terrain materials' images | Nothing drew terrain | The PNG files in `assets/terrain`, compiled into `placewright-assets` and put in the pack as they are under `placewright://terrain/<name>`, and those for steep faces in `assets/terrain/sides` under `<name>-side`; a client asks for those of the materials its terrain's ground is made of, as it first draws it; see [terrain](design/rendering.md#terrain) |
+| The fonts | Nothing drew text | The files in `assets/fonts`, compiled into `placewright-assets` and put in the pack under `placewright://fonts/<file>`; a client is to ask for each when text first needs it; see [text](design/text.md#fonts-in-the-pack) |
 
 What stays compiled in, and why:
 
 - **The default scripts**: both sides carry their own copy by [decision](design/client-scripts.md#the-default-scripts), and the replicator recognises them by their exact source.
 - **The rig and clips in the rig crate**: the game server builds characters and plays clips from them until it reads a server pack (M8), and the client keeps them as a fallback.
-- **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression; once the packager attaches a pack to the exe (M8), the player can stop linking it.
+- **The drawing code for the images**: it makes the engine's own pack. A player given no pack makes it in memory at startup, with quick PNG compression and the other pieces as they are; once the packager attaches a pack to the exe (M8), the player can stop linking it.
 - **The pointer images**: the window system needs them before anything is loaded, and they are the engine's own interface, not a game's content.
 
 The player's `--pack <folder | file.pwpack | http://...>` reads a pack; a packaged game finds its own, [as below](#how-a-packaged-game-finds-its-pack); without one, it reads the engine's own, made in memory. Before its window opens it waits, at most `START_WAIT` (10 s), for the game's icon and the default clips; its [loading screen](design/loading-screen.md) waits for the images the first picture names, and everything later streams in.
@@ -215,7 +217,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 108 assets in 108 pieces, 18,384,519 bytes:
+The engine's own pack with the Baseplate's view is 151 assets in 151 pieces, 22,341,033 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -227,6 +229,7 @@ The engine's own pack with the Baseplate's view is 108 assets in 108 pieces, 18,
 | Their normal and roughness maps | 20,004 to 183,371 each, 3,585,289 in all |
 | The seven side images | 275,221 to 518,740 each, 3,160,260 in all |
 | Their normal and roughness maps | 18,950 to 175,301 each, 1,202,067 in all |
+| The 43 fonts | 15,767 to 302,907 each, 3,956,514 in all (8,064,156 decoded) |
 | The rig | 1,391 (5,284 decoded) |
 | The six clips | 10,168 (71,619 decoded); treading water is 4,885 of it |
 | The death sound | 28,268 |
