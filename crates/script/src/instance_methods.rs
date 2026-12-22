@@ -1,0 +1,197 @@
+//! More methods of every instance: copying, clearing, and looking up and down the tree.
+//! With them the small service methods that act on instances alone: `Debris:AddItem`,
+//! and what `RunService` says of the side a script runs on.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use mlua::{Lua, Table, Value as LuaValue};
+use placewright_core::{DataModel, Error as TreeError, InstanceId, Value};
+
+use crate::call::{fail, guard, Args};
+use crate::runtime::Shared;
+use crate::signal::flush_if_immediate;
+use crate::task::Task;
+
+/// The methods only some classes have.
+pub(crate) const METHODS: [(&str, &str); 6] = [
+    ("AddItem", "Debris"),
+    ("addItem", "Debris"),
+    ("IsClient", "RunService"),
+    ("IsServer", "RunService"),
+    ("IsStudio", "RunService"),
+    ("IsRunning", "RunService"),
+];
+
+/// Seconds an item given to `Debris` lasts unless the script says otherwise.
+const DEBRIS_LIFETIME: f64 = 10.0;
+
+/// The most items `Debris` holds. One more destroys the oldest.
+const DEBRIS_LIMIT: usize = 1000;
+
+/// What `Debris` is to destroy, oldest first. Each has a number of its own, since one
+/// instance may be added twice.
+#[derive(Default)]
+pub(crate) struct DebrisState {
+    items: RefCell<VecDeque<(u64, InstanceId)>>,
+    last: RefCell<u64>,
+}
+
+fn tree<T>(result: Result<T, TreeError>) -> mlua::Result<T> {
+    result.map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+}
+
+/// The instances above `id`, its parent first.
+fn ancestors(model: &DataModel, id: InstanceId) -> impl Iterator<Item = InstanceId> + '_ {
+    let above = |id: InstanceId| model.parent(id).ok().flatten();
+    std::iter::successors(above(id), move |id| above(*id))
+}
+
+fn clone(shared: &Shared, id: InstanceId) -> mlua::Result<Option<InstanceId>> {
+    let mut model = shared.model.borrow_mut();
+    let class = tree(model.class_name(id))?;
+    let classes = model.class_db().clone();
+    let is_service = classes.class(&class).is_some_and(|c| c.tags().service);
+    if id == model.root() || is_service {
+        return fail(format!("{class} cannot be cloned"));
+    }
+    tree(model.clone_archivable(id))
+}
+
+fn add_debris(shared: &Rc<Shared>, args: &Args) -> mlua::Result<()> {
+    let Some(item) = args.optional_instance(1)? else {
+        return args.bad(1, "Instance");
+    };
+    let lifetime = args.number_or(2, DEBRIS_LIFETIME)?;
+    let state = &shared.debris;
+    let number = {
+        let mut last = state.last.borrow_mut();
+        *last += 1;
+        *last
+    };
+    let oldest = {
+        let mut items = state.items.borrow_mut();
+        items.push_back((number, item));
+        (items.len() > DEBRIS_LIMIT)
+            .then(|| items.pop_front())
+            .flatten()
+    };
+    if let Some((_, oldest)) = oldest {
+        let _ = shared.model.borrow_mut().destroy(oldest);
+    }
+    let task = Task::Host(Box::new(move |shared: &Rc<Shared>| {
+        let found = {
+            let mut items = shared.debris.items.borrow_mut();
+            let at = items.iter().position(|(n, _)| *n == number);
+            at.and_then(|at| items.remove(at))
+        };
+        if let Some((_, item)) = found {
+            let _ = shared.model.borrow_mut().destroy(item);
+            flush_if_immediate(shared);
+        }
+    }));
+    shared.schedule(task, |scheduler, task| scheduler.delay(lifetime, task));
+    Ok(())
+}
+
+/// Whether this runtime plays a game for a player at this machine.
+fn has_local_player(shared: &Shared) -> bool {
+    let model = shared.model.borrow();
+    let players = model.service("Players");
+    let local = players.and_then(|players| model.get(players, "LocalPlayer").ok());
+    matches!(local, Some(Value::Instance(Some(_))))
+}
+
+/// Adds the methods to the method table the glue wraps.
+pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
+    let methods: Table = raw.raw_get("methods")?;
+    let changes =
+        |name: &'static str, change: fn(&Rc<Shared>, InstanceId, &Args) -> mlua::Result<()>| {
+            let s = shared.clone();
+            let function = guard(lua, name, move |_, args| {
+                change(&s, args.this()?, &args)?;
+                flush_if_immediate(&s);
+                Ok(())
+            })?;
+            methods.raw_set(name, function)
+        };
+    changes("ClearAllChildren", |s, id, _| {
+        let mut model = s.model.borrow_mut();
+        for child in tree(model.children(id))? {
+            tree(model.destroy(child))?;
+        }
+        Ok(())
+    })?;
+    changes("AddItem", |s, _, args| add_debris(s, args))?;
+    changes("addItem", |s, _, args| add_debris(s, args))?;
+
+    type Find = fn(&Shared, InstanceId, &Args) -> mlua::Result<Option<InstanceId>>;
+    let finds: [(&'static str, Find); 5] = [
+        ("Clone", |s, id, _| clone(s, id)),
+        ("FindFirstAncestor", |s, id, args| {
+            let name = args.string(1)?;
+            let model = s.model.borrow();
+            let found = ancestors(&model, id)
+                .find(|above| model.name(*above).is_ok_and(|found| *found == *name));
+            Ok(found)
+        }),
+        ("FindFirstAncestorOfClass", |s, id, args| {
+            let class = args.string(1)?;
+            let model = s.model.borrow();
+            let found = ancestors(&model, id)
+                .find(|above| model.class_name(*above).is_ok_and(|found| *found == *class));
+            Ok(found)
+        }),
+        ("FindFirstAncestorWhichIsA", |s, id, args| {
+            let class = args.string(1)?;
+            let model = s.model.borrow();
+            let found = ancestors(&model, id).find(|above| model.is_a(*above, &class) == Ok(true));
+            Ok(found)
+        }),
+        ("FindFirstChildWhichIsA", |s, id, args| {
+            let class = args.string(1)?;
+            let model = s.model.borrow();
+            let among = if matches!(args.get(2), LuaValue::Boolean(true)) {
+                tree(model.descendants(id))?
+            } else {
+                tree(model.children(id))?
+            };
+            let is = |child: &InstanceId| model.is_a(*child, &class) == Ok(true);
+            Ok(among.into_iter().find(is))
+        }),
+    ];
+    for (name, find) in finds {
+        let s = shared.clone();
+        let function = guard(lua, name, move |lua, args| {
+            match find(&s, args.this()?, &args)? {
+                Some(found) => s.instance(lua, found),
+                None => Ok(LuaValue::Nil),
+            }
+        })?;
+        methods.raw_set(name, function)?;
+    }
+
+    type Ask = fn(&Shared, InstanceId, &Args) -> mlua::Result<bool>;
+    let asks: [(&'static str, Ask); 5] = [
+        ("IsAncestorOf", |s, id, args| {
+            match args.optional_instance(1)? {
+                Some(below) => tree(s.model.borrow().is_descendant_of(below, id)),
+                None => Ok(false),
+            }
+        }),
+        // A runtime that plays a whole game by itself is both sides of it.
+        ("IsServer", |s, _, _| Ok(!s.players.borrow().follows())),
+        ("IsClient", |s, _, _| {
+            Ok(s.players.borrow().follows() || has_local_player(s))
+        }),
+        ("IsStudio", |_, _, _| Ok(false)),
+        ("IsRunning", |_, _, _| Ok(true)),
+    ];
+    for (name, ask) in asks {
+        let s = shared.clone();
+        let function = guard(lua, name, move |_, args| ask(&s, args.this()?, &args))?;
+        methods.raw_set(name, function)?;
+    }
+    Ok(())
+}

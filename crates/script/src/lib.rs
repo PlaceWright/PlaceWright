@@ -10,6 +10,7 @@
 //! The design is in `.claude/docs/design/scheduler-and-luau.md`, "The Luau binding".
 
 mod animation;
+mod attributes;
 mod brick_color;
 mod call;
 mod camera;
@@ -17,6 +18,7 @@ mod client;
 mod humanoid;
 mod input;
 mod instance;
+mod instance_methods;
 mod json;
 mod materials;
 mod players;
@@ -30,6 +32,7 @@ mod sound;
 mod stores;
 mod task;
 mod terrain;
+mod tween;
 mod value_methods;
 mod value_types;
 mod values;
