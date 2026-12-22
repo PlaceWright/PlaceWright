@@ -53,8 +53,8 @@ Measured in playtests with a default R15 character, `HipHeight` 2, in still wate
 
 | Swum | Speed |
 |---|---|
-| Along the surface | 12.4; 5.8 at `WalkSpeed` 8, 23.1 at 32; 5.75 with a direction half as long |
-| Level under water | 11.5 to 11.6, rising 1.46 |
+| Along the surface | 12.4 |
+| Level under water | 11.5 to 11.6, rising 1.46; 5.8 at `WalkSpeed` 8, 23.1 at 32; 5.75 with a direction half as long |
 | Straight down | 10.1; 21.6 at `WalkSpeed` 32 |
 | Straight up | 10.2 to 10.4; 7.2 at `WalkSpeed` 8, 10.3 at 32 |
 | 30 and 60 degrees down | 9.96 along and 4.31 down; 5.85 and 8.51 |
