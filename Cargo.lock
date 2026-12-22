@@ -4223,6 +4223,7 @@ dependencies = [
  "ab_glyph_rasterizer",
  "harfrust",
  "png",
+ "rbx_reflection_database",
  "skrifa",
  "unicode-bidi",
  "unicode-segmentation",
