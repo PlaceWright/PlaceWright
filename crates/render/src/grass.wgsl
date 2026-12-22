@@ -32,10 +32,25 @@ const BLADE_WIDTHS = array<f32, 4>(1.0, 0.66, 0.33, 0.0);
 const GRASS_FADE: f32 = 0.3;
 // How many times wider a blade is at most far off, where fewer are drawn.
 const FAR_WIDEN: f32 = 3.0;
-// The wind's strength at which grass bends its furthest.
-const WIND_FULL: f32 = 40.0;
-// How large one gust is along the wind, in studs.
-const GUST_STUDS: f32 = 24.0;
+// How far the wind leans a blade from upright at most, in radians, and the wind
+// speed, in studs a second, that leans it all but 1/e of the way there. The same
+// numbers are in `grass.rs`, whose test holds the rule.
+const LEAN_MOST: f32 = 0.95;
+const LEAN_EASE: f32 = 7.0;
+// How far a blade sways on its own with no wind, in radians, and how often, per
+// second, from the slowest blade to the fastest.
+const CALM_SWAY: f32 = 0.16;
+const CALM_RATE = vec2<f32>(0.6, 0.85);
+// How far a blade flutters about its lean in full wind, in radians, and how often,
+// per second, in light wind and in full wind.
+const FLUTTER: f32 = 0.25;
+const FLUTTER_RATE = vec2<f32>(0.75, 2.5);
+// In wind, neighbouring blades flutter more and more in step, at most this share of
+// it, in ripples this many studs long running downwind.
+const RIPPLE_SHARE: f32 = 0.75;
+const RIPPLE_STUDS: f32 = 16.0;
+// The most a blade leans, so it never lies flat.
+const LEAN_LAST: f32 = 1.4;
 // What the grass's colour is times for its blades, linear: yellower than the ground,
 // from the greenest blades to the yellowest.
 const BLADE_GREEN = vec3<f32>(0.7, 0.62, 0.42);
@@ -85,7 +100,7 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     let rank = (in.own.x * 255.0 + 0.5) / 256.0;
     let reach = min(GRASS_FULL / rank, GRASS_REACH * mix(GRASS_THINS, 1.0, fract(in.own.w * 5.31 + in.own.z * 2.17)));
     let shown = 1.0 - smoothstep(reach * (1.0 - GRASS_FADE), reach, distance);
-    let length_share = 0.4 + 0.6 * terrain.grass.w;
+    let length_share = 0.3 + 0.7 * terrain.grass.w;
     let height = length_share * BLADE_STUDS * (0.35 + 0.65 * in.own.z) * shown;
     // Wider far off, where fewer blades are drawn, so the field still reads as grass.
     let widen = clamp(sqrt(distance / GRASS_FULL), 1.0, FAR_WIDEN);
@@ -98,27 +113,41 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     let across = vec3<f32>(cos(turn), 0.0, sin(turn));
     let facing = vec3<f32>(-across.z, 0.0, across.x);
 
-    // Each blade leans its own way, mostly over its face, some far; the wind leans it
-    // the way it blows and gusts travel along it; with no wind, the blade only stirs a
-    // little on its own.
+    // Each blade leans its own way, mostly over its face, some far, and with no wind
+    // sways slowly on its own, out of step with the others. The wind leans every blade
+    // its way, nearly all the way by a moderate wind, and the blade flutters about that
+    // lean, faster as the wind grows and more in step with its neighbours, in short
+    // ripples that run downwind. A change of wind shows at once.
     let way = (way_own - 0.5) * 2.4;
     let own_lean = (facing.xz * cos(way) + across.xz * sin(way)) * (0.2 + 1.1 * lean_own * lean_own);
     let time = terrain.waves.z;
     let wind = terrain.grass.xyz;
     let flat_wind = vec2<f32>(wind.x, wind.z);
-    let strength = clamp(length(flat_wind) / WIND_FULL, 0.0, 1.0);
+    let speed = length(flat_wind);
+    let strength = 1.0 - exp(-speed / LEAN_EASE);
     var along = facing.xz;
-    if length(flat_wind) > 0.0001 {
-        along = normalize(flat_wind);
+    if speed > 0.0001 {
+        along = flat_wind / speed;
     }
-    let travel = dot(in.root.xz, along) / GUST_STUDS;
-    let gust = 0.5 + 0.5 * sin(6.2831853 * (travel - time * (0.25 + 0.6 * strength)) + in.own.w);
-    let stir = sin(time * 1.7 + in.own.y * 40.0) * 0.05;
-    let bend = own_lean * (1.0 - 0.6 * strength) + along * strength * (0.9 + 0.9 * gust)
-        + facing.xz * stir;
+    let phase = fract(in.own.w * 7.13 + in.own.y * 3.71) * 6.2831853;
+    let pace = fract(in.own.z * 13.7 + in.own.x * 5.9);
+    let calm_rate = mix(CALM_RATE.x, CALM_RATE.y, pace);
+    let calm = CALM_SWAY * sin(6.2831853 * calm_rate * time + phase);
+    let flutter_rate = mix(FLUTTER_RATE.x, FLUTTER_RATE.y, strength);
+    let own_at = 6.2831853 * flutter_rate * (0.85 + 0.3 * pace) * time + phase;
+    let ripple_at = 6.2831853 * (flutter_rate * time - dot(in.root.xz, along) / RIPPLE_STUDS);
+    let in_step = RIPPLE_SHARE * strength * strength * strength;
+    let flutter = FLUTTER * strength * mix(
+        (sin(own_at) + 0.5 * sin(2.3 * own_at + 1.7)) / 1.5,
+        sin(ripple_at) + 0.15 * sin(own_at),
+        in_step,
+    );
+    let lean = min(LEAN_MOST * strength + flutter, LEAN_LAST);
+    let sway_way = facing.xz * cos(phase) + across.xz * sin(phase);
+    let bend = (own_lean + sway_way * calm) * (1.0 - strength) + along * tan(lean);
     // The tip moves furthest, and the blade keeps about its length as it bends.
     let keep = inverseSqrt(1.0 + dot(bend, bend));
-    let sway = bend * mix(h, h * h, 0.6) * height * keep;
+    let sway = bend * mix(h, h * h, 0.3) * height * keep;
     let rise = h * height * keep;
 
     let world = in.root + across * (side * width) + vec3<f32>(sway.x, rise, sway.y);
