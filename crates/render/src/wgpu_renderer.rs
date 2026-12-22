@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use wgpu::util::DeviceExt;
 
+use crate::frame_timer::{self, FrameTimer};
+use crate::grass::Reach;
 use crate::later::{Later, Runner};
 use crate::light::{self, Lit};
 use crate::math;
@@ -15,7 +17,9 @@ use crate::shadow::{self, Drawn, Redraw, CASCADES};
 use crate::sky::{self, Small};
 use crate::stamps::Stamps;
 use crate::terrain_painter::{self, TerrainPainter};
-use crate::{Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky, Vignette};
+use crate::{
+    Detail, Frame, Image, Overlay, Pointer, Presented, RenderError, Renderer, Sky, Vignette,
+};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How many samples each pixel of the picture has, to smooth the edges of blocks.
@@ -52,6 +56,11 @@ struct Targets {
     depth: wgpu::TextureView,
     /// What is solid, one sample a pixel, which the water mirrors and is seen through.
     solid: wgpu::TextureView,
+    /// The share of the picture's width and height they are drawn at.
+    resolution: f32,
+    /// Where it is less than all, the picture as drawn, one sample a pixel, and that
+    /// ready to bind to be stretched over what is shown.
+    small: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 /// The two pipelines that draw blocks.
@@ -228,6 +237,8 @@ pub struct WgpuRenderer {
     whole: bool,
     /// Draws the sky behind everything.
     sky: Later<wgpu::RenderPipeline>,
+    /// Stretches a picture drawn smaller than it is shown.
+    stretch: Later<wgpu::RenderPipeline>,
     /// Draws the depth of blocks into a shadow map, and clears a part of one.
     shadow: Later<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     /// Draws the mouse pointer over the picture, and where it tells the shader to.
@@ -268,6 +279,10 @@ pub struct WgpuRenderer {
     faults: Faults,
     /// What each part of a frame costs the device, where it was asked to measure.
     stamps: Option<Stamps>,
+    /// How long the device takes over a whole frame, once the host has asked.
+    timer: Option<FrameTimer>,
+    /// How much detail is drawn.
+    detail: Detail,
     /// What each shadow map was last drawn from, if it holds a drawing.
     drawn_maps: [Option<Drawn>; CASCADES],
 }
@@ -505,11 +520,13 @@ async fn device_for(
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("placewright"),
-            required_features: if timed {
-                adapter.features() & crate::stamps::FEATURES
-            } else {
-                wgpu::Features::empty()
-            },
+            // Timing a whole frame costs nothing until a host asks for it.
+            required_features: adapter.features()
+                & if timed {
+                    frame_timer::FEATURES | crate::stamps::FEATURES
+                } else {
+                    frame_timer::FEATURES
+                },
             ..Default::default()
         })
         .await
@@ -569,6 +586,44 @@ fn over_pipeline(
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The pipeline that stretches the picture, bound as `layout` has an image, over a
+/// target of `format`.
+fn stretch_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    faults: &Faults,
+) -> wgpu::RenderPipeline {
+    let shader = shader(device, "stretch", STRETCH_SOURCE, faults);
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("stretch"),
+        layout: Some(
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("stretch"),
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            }),
+        ),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(format.into())],
         }),
         multiview_mask: None,
         cache: None,
@@ -739,7 +794,7 @@ impl WgpuRenderer {
         // From here an error of the device is kept to be told, not a panic of
         // whichever thread made it.
         let faults = catch_errors(&device);
-        let targets = targets(&device, &config);
+        let targets = targets(&device, &config, 1.0);
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -1024,6 +1079,13 @@ impl WgpuRenderer {
                 sky_pipeline(&device, &layout, format, &faults)
             }))
         };
+        let stretch = {
+            let faults = std::sync::Arc::clone(&faults);
+            let (device, layout) = (device.clone(), image_layout.clone());
+            Later::new(Box::new(move || {
+                stretch_pipeline(&device, &layout, format, &faults)
+            }))
+        };
         let shadow = {
             let faults = std::sync::Arc::clone(&faults);
             let (device, layout) = (device.clone(), shadow_layout.clone());
@@ -1069,6 +1131,7 @@ impl WgpuRenderer {
             patterned,
             whole: false,
             sky,
+            stretch,
             pointer,
             pointer_place,
             pointer_group,
@@ -1095,6 +1158,8 @@ impl WgpuRenderer {
             host_prepares: false,
             faults,
             stamps,
+            timer: None,
+            detail: Detail::FULL,
             drawn_maps: Default::default(),
         }
     }
@@ -1105,6 +1170,7 @@ impl WgpuRenderer {
     fn fault(&self) -> Option<String> {
         let named = [
             ("sky", self.sky.failed()),
+            ("stretch", self.stretch.failed()),
             ("vignette", self.vignette.failed()),
             ("pointer", self.pointer.failed()),
             ("shadow", self.shadow.failed()),
@@ -1139,7 +1205,12 @@ impl WgpuRenderer {
         let Some(run) = &self.runner else {
             return;
         };
-        for later in [&mut self.sky, &mut self.vignette, &mut self.pointer] {
+        for later in [
+            &mut self.sky,
+            &mut self.vignette,
+            &mut self.pointer,
+            &mut self.stretch,
+        ] {
             later.start(run);
         }
         self.shadow.start(run);
@@ -1155,7 +1226,12 @@ impl WgpuRenderer {
     /// after taking in those the runner has finished.
     fn pipelines_waiting(&mut self, terrain: bool) -> usize {
         let mut waiting = 0;
-        for later in [&mut self.sky, &mut self.vignette, &mut self.pointer] {
+        for later in [
+            &mut self.sky,
+            &mut self.vignette,
+            &mut self.pointer,
+            &mut self.stretch,
+        ] {
             waiting += usize::from(!later.poll());
         }
         waiting += usize::from(!self.shadow.poll());
@@ -1186,7 +1262,7 @@ impl WgpuRenderer {
         if self.shadow.waits() && more() {
             self.shadow.now();
         }
-        for later in [&mut self.vignette, &mut self.pointer] {
+        for later in [&mut self.vignette, &mut self.pointer, &mut self.stretch] {
             if later.waits() && more() {
                 later.now();
             }
@@ -1204,8 +1280,36 @@ impl WgpuRenderer {
         self.make_pipelines(terrain.is_some(), &mut || true);
         self.terrain
             .upload(&self.device, &self.queue, terrain, &mut || true);
+        let (eye, reach) = (frame.camera.transform.position, self.grass_reach());
         self.terrain
-            .follow_grass(&self.device, terrain, frame.camera.transform.position, None);
+            .follow_grass(&self.device, terrain, eye, reach, None);
+    }
+
+    /// How far grass is drawn.
+    fn grass_reach(&self) -> Reach {
+        Reach {
+            full: self.detail.grass_full,
+            most: self.detail.grass_reach,
+        }
+    }
+
+    /// Makes what a frame is drawn into anew, at the size the picture is drawn at.
+    fn remake_targets(&mut self, resolution: f32) {
+        self.targets = targets(&self.device, &self.config, resolution);
+        if resolution < 1.0 {
+            let view = target(
+                &self.device,
+                &self.config,
+                resolution,
+                ("small", self.config.format, 1),
+                wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            // Read as the sky's images are, so an edge does not take in the far one.
+            let group = bind_image(&self.device, &self.image_layout, &view, &self.sky_sampler);
+            self.targets.small = Some((view, group));
+        }
+        self.terrain
+            .set_depth(&self.targets.depth, &self.targets.solid);
     }
 
     /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
@@ -1253,6 +1357,7 @@ impl WgpuRenderer {
         target: &wgpu::TextureView,
         first: bool,
         last: bool,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> wgpu::RenderPass<'e> {
         let store = if last {
             wgpu::StoreOp::Discard
@@ -1287,6 +1392,7 @@ impl WgpuRenderer {
                 }),
                 stencil_ops: None,
             }),
+            timestamp_writes,
             ..Default::default()
         })
     }
@@ -1364,7 +1470,25 @@ impl WgpuRenderer {
     }
 
     /// Draws a frame to a target of the picture's size and format.
-    fn draw(&mut self, frame: &Frame, target: &wgpu::TextureView) {
+    fn draw(&mut self, frame: &Frame, shown: &wgpu::TextureView) {
+        // Drawn smaller only once there is what stretches it.
+        let resolution = match self.stretch.get() {
+            Some(_) => self.detail.resolution,
+            None => 1.0,
+        };
+        if self.targets.resolution != resolution {
+            self.remake_targets(resolution);
+        }
+        let small = self.targets.small.clone();
+        let target = small.as_ref().map_or(shown, |(view, _)| view);
+        // The frame's first pass and its last note the time, if the host asks for it.
+        let mut timer = self.timer.take();
+        let timing = timer.as_ref().filter(|timer| timer.free());
+        let mut first_pass = true;
+        let mut timed = |last: bool| {
+            let first = std::mem::take(&mut first_pass);
+            timing.and_then(|timer| timer.writes(first, last))
+        };
         let planned = plan::plan(frame, &|name| self.images.contains_key(name));
         let shadow_draws: Vec<_> = planned.shadow_draws().collect();
         let Plan {
@@ -1405,7 +1529,13 @@ impl WgpuRenderer {
         let sky_light = self.sky_group.as_ref().map_or([[0.0; 3]; 6], |sky| sky.2);
 
         let aspect = self.config.width as f32 / self.config.height as f32;
-        let maps = shadow::cascades(&frame.camera, aspect, lit.towards_light, SHADOW_SIZE);
+        let maps = shadow::cascades(
+            &frame.camera,
+            aspect,
+            lit.towards_light,
+            SHADOW_SIZE,
+            self.detail.shadow_reach,
+        );
         let shadows = lit.shadow > 0.0
             && (!casters.is_empty() || self.terrain.has_ground())
             && lit.light.iter().any(|c| *c > 0.0);
@@ -1414,7 +1544,15 @@ impl WgpuRenderer {
         let shadows = shadow_pipeline.is_some();
         let encodes = is_srgb(self.config.format);
         let globals = globals(
-            frame, &lit, &maps, &has, &sky_light, aspect, shadows, encodes,
+            frame,
+            &self.detail,
+            &lit,
+            &maps,
+            &has,
+            &sky_light,
+            aspect,
+            shadows,
+            encodes,
         );
         debug_assert_eq!(globals.len(), GLOBALS_FLOATS);
         self.queue.write_buffer(&self.globals, 0, &bytes(&globals));
@@ -1473,6 +1611,7 @@ impl WgpuRenderer {
                         }),
                         stencil_ops: None,
                     }),
+                    timestamp_writes: timed(false),
                     ..Default::default()
                 });
                 mark(&mut pass, "between passes");
@@ -1505,7 +1644,13 @@ impl WgpuRenderer {
         let mut draws = draws;
         let mut clear = draws.split_off(clear_from.min(draws.len()));
         {
-            let mut pass = self.main_pass(&mut encoder, target, true, !water);
+            let mut pass = self.main_pass(
+                &mut encoder,
+                target,
+                true,
+                !water,
+                timed(!water && small.is_none()),
+            );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
@@ -1514,8 +1659,12 @@ impl WgpuRenderer {
             }
             self.terrain.draw_land(&mut pass, &view_projection);
             mark(&mut pass, "terrain ground");
-            self.terrain
-                .draw_grass(&mut pass, &view_projection, frame.camera.transform.position);
+            self.terrain.draw_grass(
+                &mut pass,
+                &view_projection,
+                frame.camera.transform.position,
+                self.grass_reach(),
+            );
             mark(&mut pass, "grass");
             whole &= self.draw_blocks(&mut pass, draws);
             mark(&mut pass, "blocks");
@@ -1565,7 +1714,8 @@ impl WgpuRenderer {
                 self.terrain.draw_water(&mut pass, &view_projection);
                 mark(&mut pass, "water");
             }
-            let mut pass = self.main_pass(&mut encoder, target, false, true);
+            let mut pass =
+                self.main_pass(&mut encoder, target, false, true, timed(small.is_none()));
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
@@ -1577,11 +1727,30 @@ impl WgpuRenderer {
             mark(&mut pass, "see-through blocks");
         }
         self.whole = whole;
+        if let (Some((_, group)), Some(stretch)) = (&small, self.stretch.get()) {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("stretch"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: shown,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                timestamp_writes: timed(true),
+                ..Default::default()
+            });
+            pass.set_pipeline(stretch);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         self.overlay.draw(
             &self.device,
             &self.queue,
             &mut encoder,
-            target,
+            shown,
             [self.config.width, self.config.height],
             encodes,
         );
@@ -1591,7 +1760,7 @@ impl WgpuRenderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("stamp"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
+                    view: shown,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -1606,7 +1775,15 @@ impl WgpuRenderer {
             stamps.end(&mut encoder);
         }
         self.stamps = stamps;
+        let timed = timing.is_some();
+        if let Some(timer) = timing {
+            timer.end(&mut encoder);
+        }
         self.queue.submit([encoder.finish()]);
+        if let (true, Some(timer)) = (timed, &mut timer) {
+            timer.sent();
+        }
+        self.timer = timer;
     }
 }
 
@@ -1650,13 +1827,11 @@ fn terrain_source() -> String {
     // The water turns the picture's depth back into distance with the nearest and
     // farthest distances drawn.
     let behind = format!(
-        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_REACH: f32 = {:?};\nconst GRASS_FULL: f32 = {:?};\nconst GRASS_THINS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_THINS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
         shadow::BEHIND,
         SHADOW_GAP,
         math::NEAR,
         math::FAR,
-        crate::grass::GRASS_REACH,
-        crate::grass::GRASS_FULL,
         crate::grass::GRASS_THINS,
         crate::grass::BLADE_STUDS
     );
@@ -1689,6 +1864,7 @@ const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
 const TERRAIN_SHADOW_SOURCE: &str = include_str!("terrain_shadow.wgsl");
 const POINTER_SOURCE: &str = include_str!("pointer.wgsl");
 
+const STRETCH_SOURCE: &str = include_str!("stretch.wgsl");
 const VIGNETTE_SOURCE: &str = include_str!("vignette.wgsl");
 
 /// What the vignette's shader is told: its colour as the target takes it, which is
@@ -1763,6 +1939,7 @@ fn sky_names(sky: Option<&Sky>) -> Vec<Option<Rc<str>>> {
 #[allow(clippy::too_many_arguments)]
 fn globals(
     frame: &Frame,
+    detail: &Detail,
     lit: &Lit,
     maps: &[shadow::Cascade; CASCADES],
     has: &[bool],
@@ -1850,6 +2027,16 @@ fn globals(
     out.push(SHADOW_EDGE_PER_SOFTNESS * softness);
     out.extend(maps.map(|map| map.texel));
     out.push(SHADOW_SIZE as f32);
+    out.extend([
+        flag(detail.shadow_edges),
+        detail.relief[0],
+        detail.relief[1],
+        detail.mirror_steps as f32,
+        detail.grass_full,
+        detail.grass_reach,
+        0.0,
+        0.0,
+    ]);
     out
 }
 
@@ -1870,9 +2057,18 @@ impl Renderer for WgpuRenderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
-        self.targets = targets(&self.device, &self.config);
-        self.terrain
-            .set_depth(&self.targets.depth, &self.targets.solid);
+        self.remake_targets(self.targets.resolution);
+    }
+
+    fn set_detail(&mut self, detail: Detail) {
+        self.detail = detail;
+    }
+
+    fn device_time(&mut self) -> Option<f64> {
+        if self.timer.is_none() {
+            self.timer = FrameTimer::new(&self.device, &self.queue);
+        }
+        self.timer.as_mut()?.last(&self.device)
     }
 
     fn set_image(&mut self, name: &str, image: &Image) {
@@ -1926,10 +2122,10 @@ impl Renderer for WgpuRenderer {
         let chunks = self
             .terrain
             .upload(&self.device, &self.queue, terrain, more);
-        let eye = frame.camera.transform.position;
+        let (eye, reach) = (frame.camera.transform.position, self.grass_reach());
         let grass = self
             .terrain
-            .follow_grass(&self.device, terrain, eye, Some(more));
+            .follow_grass(&self.device, terrain, eye, reach, Some(more));
         Ok(pipelines + chunks + grass)
     }
 
@@ -2047,8 +2243,8 @@ impl Renderer for WgpuRenderer {
     }
 }
 
-/// Floats in the shaders' globals: four matrices and twenty-four groups of four.
-const GLOBALS_FLOATS: usize = 4 * 16 + 24 * 4;
+/// Floats in the shaders' globals: four matrices and twenty-six groups of four.
+const GLOBALS_FLOATS: usize = 4 * 16 + 26 * 4;
 
 /// Floats as the bytes the device takes.
 fn bytes(floats: &[f32]) -> Vec<u8> {
@@ -2063,48 +2259,48 @@ fn is_srgb(format: wgpu::TextureFormat) -> bool {
     format.remove_srgb_suffix() != format
 }
 
-fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Targets {
-    let texture = |label: &str, format: wgpu::TextureFormat, usage: wgpu::TextureUsages| {
-        device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: config.width.max(1),
-                    height: config.height.max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: SAMPLES,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .create_view(&Default::default())
-    };
+/// One image a frame is drawn into: its label, format and samples a pixel, at the
+/// picture's size times `resolution`, to be used as `usage` says too.
+fn target(
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+    resolution: f32,
+    (label, format, sample_count): (&str, wgpu::TextureFormat, u32),
+    usage: wgpu::TextureUsages,
+) -> wgpu::TextureView {
+    let drawn = |shown: u32| ((shown as f32 * resolution).round() as u32).max(1);
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: drawn(config.width),
+                height: drawn(config.height),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        })
+        .create_view(&Default::default())
+}
+
+fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, resolution: f32) -> Targets {
+    let read = wgpu::TextureUsages::TEXTURE_BINDING;
+    let make = |what, usage| target(device, config, resolution, what, usage);
     Targets {
-        color: texture("picture", config.format, wgpu::TextureUsages::empty()),
+        color: make(
+            ("picture", config.format, SAMPLES),
+            wgpu::TextureUsages::empty(),
+        ),
         // The water reads it.
-        depth: texture("depth", DEPTH_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING),
-        solid: device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("solid"),
-                size: wgpu::Extent3d {
-                    width: config.width.max(1),
-                    height: config.height.max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: config.format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .create_view(&Default::default()),
+        depth: make(("depth", DEPTH_FORMAT, SAMPLES), read),
+        solid: make(("solid", config.format, 1), read),
+        resolution,
+        small: None,
     }
 }
 
@@ -2182,26 +2378,35 @@ fn hold(
             .collect(),
     };
     let view = texture.create_view(&Default::default());
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+    Held {
+        group: bind_image(device, layout, &view, sampler),
+        view,
+        small,
+        texture,
+    }
+}
+
+/// An image and what reads it, ready to bind.
+fn bind_image(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("image"),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
+                resource: wgpu::BindingResource::TextureView(view),
             },
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
         ],
-    });
-    Held {
-        group,
-        view,
-        small,
-        texture,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -2275,6 +2480,7 @@ mod tests {
         check("terrain", &terrain_source());
         check("terrain shadow", TERRAIN_SHADOW_SOURCE);
         check("pointer", POINTER_SOURCE);
+        check("stretch", STRETCH_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
         check("overlay", crate::overlay::SOURCE);
     }

@@ -48,6 +48,14 @@ struct Globals {
     shadow_reach: vec4<f32>,
     // xyz: the studs one texel of each map covers. w: the maps' side in texels.
     shadow_texel: vec4<f32>,
+    // How much detail is drawn. x: 1 if a shadow lookup near an edge takes all its
+    // taps, 0 if only the first nine. y and z: between which distances the ground's
+    // relief and roughness maps fade out. w: how many steps a mirrored ray takes in
+    // water.
+    detail: vec4<f32>,
+    // x: within how many studs every blade of grass shows. y: how far the farthest
+    // blades show, or 0 for no blades. zw: 0.
+    detail_more: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;

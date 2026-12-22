@@ -300,6 +300,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
             flat_normal,
             max(dot(flat_normal, towards_light), 0.0),
             ahead,
+            shadow_edges(),
         );
         open = mix(SHADE_KEEPS, vec3<f32>(1.0), share);
         shade_share = share;

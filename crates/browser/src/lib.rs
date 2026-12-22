@@ -34,7 +34,7 @@ use coordinator::FetchCoordinator;
 use placewright_client::{limits, Client, Sounds};
 use placewright_core::Value;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
-use placewright_render::{Color, Frame, Renderer, WgpuRenderer};
+use placewright_render::{Automatic, Color, Frame, FrameTimes, Presented, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, GameId, PlaceId};
 use placewright_scene::images::ImageFeed;
 use placewright_scene::TerrainCache;
@@ -102,6 +102,11 @@ pub struct BrowserClient {
     graphics_waiting: usize,
     /// The terrain's mesh, kept while the terrain stays the same.
     terrain: TerrainCache,
+    /// Picks how much detail is drawn, by how long frames take.
+    quality: Automatic,
+    /// Whether a picture has been whole, from when frames are told to what picks it:
+    /// until then what is slow is readying the picture.
+    ready: bool,
     /// The user the coordinator logged the page in as, once joined.
     user: Option<i64>,
     /// The canvas's size in pixels.
@@ -328,6 +333,8 @@ pub async fn start(
         images_given: 0,
         graphics_waiting: 0,
         terrain: TerrainCache::new(),
+        quality: Automatic::new(),
+        ready: false,
         user: user_id,
         size: [width, height],
         pointer: Pointer::default(),
@@ -341,7 +348,9 @@ impl BrowserClient {
     /// the client's frame, then the picture of its tree.
     pub fn frame(&mut self, now: f64) -> Result<(), JsError> {
         let now = now / 1000.0;
-        let passed = (now - self.last_frame.replace(now).unwrap_or(now)).clamp(0.0, 0.25);
+        let began = page_clock().ok().map(|clock| clock());
+        let interval = now - self.last_frame.replace(now).unwrap_or(now);
+        let passed = interval.clamp(0.0, 0.25);
         let steps = self.pace.steps_due(now);
         let into_next = self.pace.into_next();
         let Some(client) = &mut self.client else {
@@ -435,8 +444,32 @@ impl BrowserClient {
             .renderer
             .prepare(&frame, &mut || std::mem::take(&mut first) || more())
             .map_err(|error| JsError::new(&error.to_string()))?;
-        self.renderer.render(&frame);
+        let presented = self.renderer.render(&frame);
         self.frames += 1;
+        let work = clock
+            .as_ref()
+            .zip(began)
+            .map_or(0.0, |(clock, began)| clock() - began);
+        self.ready |=
+            self.renderer.whole() && self.graphics_waiting == 0 && self.terrain.waiting() == 0;
+        let change = (self.ready && presented == Presented::Yes).then(|| {
+            self.quality.frame(FrameTimes {
+                interval,
+                work,
+                device: self.renderer.device_time(),
+            })
+        });
+        if let Some(change) = change.flatten() {
+            let detail = change.to.detail();
+            self.renderer.set_detail(detail);
+            self.terrain.set_detail(&detail);
+            log(&format!(
+                "placewright-browser: quality level {} to {}: a frame took {:.1} ms to draw",
+                change.from.number(),
+                change.to.number(),
+                change.took * 1000.0
+            ));
+        }
         Ok(())
     }
 

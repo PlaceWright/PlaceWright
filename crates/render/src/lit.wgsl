@@ -40,9 +40,16 @@ fn shadow_tap(
     );
 }
 
+// Whether shadow lookups near an edge take all their taps, by the detail drawn.
+fn shadow_edges() -> bool {
+    return globals.detail.x > 0.5;
+}
+
 // How much of the light reaches a point: 1 in the open, 0 in shadow. `ahead` is how
-// far the point is from the eye along its look.
-fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f32 {
+// far the point is from the eye along its look. `edges` is whether the taps near a
+// shadow's edge are all taken: `shadow_edges()`, or a plain `true` where the choice
+// costs more than the taps.
+fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32, edges: bool) -> f32 {
     if globals.towards_light.w <= 0.0 || ahead >= globals.shadow_reach.z {
         return 1.0;
     }
@@ -78,14 +85,16 @@ fn lit_share(world: vec3<f32>, normal: vec3<f32>, facing: f32, ahead: f32) -> f3
     // they all agree the point is wholly lit or wholly shaded, as most points are, and
     // the rest are not taken; only near a shadow's edge are they. A shadow narrower
     // than the disc, as of a thin pole, may fall between the probes, and is then taken
-    // as lit where all 48 taps would shade it a little.
+    // as lit where all 48 taps would shade it a little. With less detail drawn the rest
+    // are never taken. A choice of how many of them to take, which would be a loop of a
+    // length the compiler does not know, takes some devices half as long again.
     var lit = shadow_tap(0, uv, index, depth, reach, side, studs_deep);
     for (var tap = RIM_FROM; tap < SHADOW_TAPS; tap++) {
         lit += shadow_tap(tap, uv, index, depth, reach, side, studs_deep);
     }
     let probes = f32(1 + SHADOW_TAPS - RIM_FROM);
     var share = lit / probes;
-    if lit > 0.0 && lit < probes {
+    if lit > 0.0 && lit < probes && edges {
         for (var tap = 1; tap < RIM_FROM; tap++) {
             lit += shadow_tap(tap, uv, index, depth, reach, side, studs_deep);
         }

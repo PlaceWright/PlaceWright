@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::grass::{
-    blades, box_distance, grass_floats, Cell, Lawn, Sown, BLADE_BYTES, BLADE_STUDS,
+    blades, box_distance, grass_floats, Cell, Lawn, Reach, Sown, BLADE_BYTES, BLADE_STUDS,
 };
 use crate::later::Later;
 use crate::math::Mat4;
@@ -693,17 +693,20 @@ impl TerrainPainter {
         device: &wgpu::Device,
         terrain: Option<&Terrain>,
         eye: [f32; 3],
+        reach: Reach,
         more: Option<&mut dyn FnMut() -> bool>,
     ) -> usize {
-        self.grass_on = terrain.is_some_and(|terrain| terrain.grass.is_some());
+        self.grass_on = reach.most > 0.0 && terrain.is_some_and(|terrain| terrain.grass.is_some());
         match terrain {
             Some(terrain) if self.grass_on => {
                 let plant = |_: [i32; 3], chunk: &TerrainChunk, kept: u16| {
                     plant(device, &chunk.solid, kept)
                 };
                 match more {
-                    Some(more) => self.lawn.follow_within(&terrain.mesh, eye, more, plant),
-                    None => self.lawn.follow(&terrain.mesh, eye, plant),
+                    Some(more) => self
+                        .lawn
+                        .follow_within(&terrain.mesh, eye, reach, more, plant),
+                    None => self.lawn.follow(&terrain.mesh, eye, reach, plant),
                 }
             }
             _ => {
@@ -855,7 +858,13 @@ impl TerrainPainter {
     /// Draws the blades of grass of the chunks in view and in reach: for each cell of
     /// each chunk the share of its ranked blades whose reach is past the cell's
     /// distance.
-    pub fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>, view: &Mat4, eye: [f32; 3]) {
+    pub fn draw_grass(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &Mat4,
+        eye: [f32; 3],
+        reach: Reach,
+    ) {
         let Some((pipelines, made)) = self.drawing() else {
             return;
         };
@@ -870,7 +879,7 @@ impl TerrainPainter {
             }
             for cell in &blades.sown.cells {
                 let (low, high) = blade_box(cell);
-                let count = blades.sown.drawn(cell, box_distance(low, high, eye));
+                let count = blades.sown.drawn(cell, box_distance(low, high, eye), reach);
                 if count == 0 || !sides.hold(low, high) {
                     continue;
                 }

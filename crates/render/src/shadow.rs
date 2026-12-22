@@ -10,9 +10,6 @@ use crate::Camera;
 /// How many shadow maps the sun has.
 pub const CASCADES: usize = 3;
 
-/// How far from the eye each map reaches, in studs. Past the last there are no shadows.
-pub const REACH: [f32; CASCADES] = [28.0, 120.0, 520.0];
-
 /// How far towards the sun, beyond what the camera sees, a block still casts a shadow.
 pub const BEHIND: f32 = 2048.0;
 
@@ -66,7 +63,8 @@ fn slice_sphere(field_of_view: f32, aspect: f32, near: f32, far: f32) -> (f32, f
 }
 
 /// The shadow maps for a camera and a light. `towards_light` need not be unit length;
-/// `resolution` is the maps' side in texels.
+/// `resolution` is the maps' side in texels and `reach` how far from the eye each map
+/// reaches, in studs; past the last there are no shadows.
 ///
 /// Each map is square about the sphere round its slice, and moves in whole texels, so
 /// a shadow's edge does not crawl as the camera moves.
@@ -75,6 +73,7 @@ pub fn cascades(
     aspect: f32,
     towards_light: [f32; 3],
     resolution: u32,
+    reach: [f32; CASCADES],
 ) -> [Cascade; CASCADES] {
     let aspect = if aspect.is_finite() && aspect > 0.0 {
         aspect
@@ -94,7 +93,7 @@ pub fn cascades(
     let eye = camera.transform.position;
     let look = camera.transform.look();
     let mut near = math::NEAR;
-    REACH.map(|far| {
+    reach.map(|far| {
         let (ahead, radius) = slice_sphere(camera.field_of_view, aspect, near, far);
         near = far;
         let centre = [
@@ -327,6 +326,8 @@ fn mix(key: u64, value: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const REACH: [f32; CASCADES] = crate::Detail::FULL.shadow_reach;
     use crate::math::transform_point;
     use crate::Transform;
 
@@ -362,7 +363,7 @@ mod tests {
     #[test]
     fn each_map_holds_its_slice_of_the_view() {
         let (camera, aspect) = (camera(), 16.0 / 9.0);
-        let maps = cascades(&camera, aspect, SUN, 2048);
+        let maps = cascades(&camera, aspect, SUN, 2048, REACH);
         let mut near = math::NEAR;
         for map in maps {
             for distance in [near, map.far] {
@@ -382,7 +383,7 @@ mod tests {
     #[test]
     fn nearer_the_sun_is_less_deep_and_a_far_caster_is_kept() {
         let camera = camera();
-        let map = cascades(&camera, 1.5, SUN, 2048)[0];
+        let map = cascades(&camera, 1.5, SUN, 2048, REACH)[0];
         let ahead = camera.transform.point_to_world([0.0, 0.0, -10.0]);
         let towards = |studs: f32| {
             let sun = unit(SUN);
@@ -406,7 +407,7 @@ mod tests {
         for step in 0..5 {
             camera.transform.position[0] += 0.37 * step as f32;
             camera.transform.position[2] -= 0.11 * step as f32;
-            for map in cascades(&camera, 1.5, SUN, resolution) {
+            for map in cascades(&camera, 1.5, SUN, resolution, REACH) {
                 // Where the world's origin falls, in texels from the map's middle.
                 let origin = transform_point(&map.matrix, [0.0; 3]);
                 for along in [origin[0], origin[1]] {
@@ -419,7 +420,7 @@ mod tests {
 
     #[test]
     fn a_texel_is_small_near_the_eye() {
-        let maps = cascades(&camera(), 16.0 / 9.0, SUN, 2048);
+        let maps = cascades(&camera(), 16.0 / 9.0, SUN, 2048, REACH);
         assert!(maps[0].texel < 0.06);
         assert!(maps[0].texel < maps[1].texel && maps[1].texel < maps[2].texel);
     }
@@ -448,7 +449,7 @@ mod tests {
     #[test]
     fn a_map_is_drawn_again_only_where_what_casts_into_it_moved() {
         let camera = camera();
-        let maps = cascades(&camera, 1.5, SUN, 2048);
+        let maps = cascades(&camera, 1.5, SUN, 2048, REACH);
         // A block just ahead of the eye, in the nearest map, and one far off, in the
         // farthest only.
         let near = camera.transform.point_to_world([0.0, 0.0, -8.0]);
@@ -521,7 +522,7 @@ mod tests {
         // The camera moves, or the terrain changes: the whole map is drawn.
         let mut moved = camera;
         moved.transform.position[0] += 3.0;
-        let elsewhere = cascades(&moved, 1.5, SUN, 2048);
+        let elsewhere = cascades(&moved, 1.5, SUN, 2048, REACH);
         assert_eq!(
             redraw(Some(&before[0]), &drawn(&elsewhere, &instances, 7)[0], 2048),
             Redraw::All
@@ -534,7 +535,7 @@ mod tests {
 
     #[test]
     fn a_sun_straight_overhead_still_gives_maps() {
-        for map in cascades(&camera(), 1.0, [0.0, 1.0, 0.0], 1024) {
+        for map in cascades(&camera(), 1.0, [0.0, 1.0, 0.0], 1024, REACH) {
             assert!(map.matrix.iter().flatten().all(|value| value.is_finite()));
         }
     }

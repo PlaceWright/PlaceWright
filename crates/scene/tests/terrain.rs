@@ -546,7 +546,8 @@ fn slots_draw_as_their_base_tinted_or_purple_and_with_variants() {
 
 #[test]
 fn far_chunks_are_meshed_once_with_less_detail() {
-    use placewright_scene::terrain::{detail_level, LESS_DETAIL_FROM};
+    use placewright_scene::terrain::detail_level;
+    let coarse = placewright_render::Detail::FULL.coarse_terrain;
     let side = 16;
     let (mut model, id) = model(floor(side));
     look_from(&mut model, [0.0, 20.0, 0.0]);
@@ -569,7 +570,8 @@ fn far_chunks_are_meshed_once_with_less_detail() {
     let full = placewright_terrain::mesh_chunk(live(&model, id).borrow().grid(), [15, 0, 15]);
     assert!(far.solid.triangles() * 16 < full.solid.triangles());
     // A chunk at a boundary keeps the detail it has until it is well past it.
-    let at = LESS_DETAIL_FROM[0];
+    let at = coarse[0];
+    let detail_level = |distance, now| detail_level(distance, now, coarse);
     assert_eq!(detail_level(at - 10.0, None), 0);
     assert_eq!(detail_level(at + 10.0, None), 1);
     assert_eq!(detail_level(at + 10.0, Some(0)), 0);
@@ -578,6 +580,38 @@ fn far_chunks_are_meshed_once_with_less_detail() {
     assert_eq!(detail_level(at - 40.0, Some(1)), 0);
     // From far off, a level jumps as far as it must.
     assert_eq!(detail_level(5000.0, Some(0)), 3);
+}
+
+#[test]
+fn less_detail_meshes_far_chunks_again_a_few_a_read() {
+    use placewright_render::Level;
+    let (mut model, _) = model(floor(16));
+    look_from(&mut model, [0.0, 20.0, 0.0]);
+    let mut cache = TerrainCache::new();
+    cache.read(&model).unwrap();
+    let level = |cache: &TerrainCache| cache.level([2, 0, 0]);
+    assert_eq!(level(&cache), Some(0));
+    let made = cache.meshed();
+    // The same detail changes nothing.
+    cache.set_detail(&Level::HIGHEST.detail());
+    cache.read(&model).unwrap();
+    assert_eq!(cache.meshed(), made);
+    // Less is made under the same budget as any other change.
+    cache.set_detail(&Level::LOWEST.detail());
+    cache.read(&model).unwrap();
+    assert!(cache.waiting() > 0);
+    assert!(cache.meshed() - made <= CHUNKS_PER_READ as u64);
+    while cache.waiting() > 0 {
+        cache.read(&model).unwrap();
+    }
+    assert_eq!(level(&cache), Some(1));
+    // And all of it again once asked for.
+    cache.set_detail(&Level::HIGHEST.detail());
+    cache.read(&model).unwrap();
+    while cache.waiting() > 0 {
+        cache.read(&model).unwrap();
+    }
+    assert_eq!(level(&cache), Some(0));
 }
 
 #[test]

@@ -50,7 +50,10 @@ use timings::Timings;
 
 use placewright_core::Value;
 use placewright_http::GamePublicKey;
-use placewright_render::{Color, Frame, Gpu, Image, Pointer, Present, Renderer, WgpuRenderer};
+use placewright_render::{
+    Automatic, Color, Detail, Frame, FrameTimes, Gpu, Image, Level, Pointer, Present, Presented,
+    Quality, Renderer, WgpuRenderer,
+};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
@@ -99,6 +102,7 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--size <width>x<height>] [--gpu best|low]
+                          [--quality auto|1..10]
                           [--save <folder>]
                           [--loading-screenshot <file.png>] [--timings]
                           [--device-timings] [--unpaced]
@@ -152,6 +156,10 @@ const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
   --gpu best|low       draw with the machine's fastest graphics adapter (the
                        default) or, with `low`, its least powerful, to see how
                        the game runs on a lesser machine
+  --quality auto|1..10 how much detail to draw: a level from 1, the fastest, to 10,
+                       all there is, or `auto` (the default) to have it picked by
+                       how long frames take to draw. With --hidden the default is
+                       10, so a picture taken is the same on any machine
   --size <w>x<h>       open the window this many pixels wide and high, so a
                        screenshot has a known size (default: 1280x720)
   --save <folder>      keep the game's saved data in this folder instead of the
@@ -204,6 +212,8 @@ struct Options {
     size: Option<(u32, u32)>,
     /// Which graphics adapter draws.
     gpu: Gpu,
+    /// How much detail is drawn.
+    quality: Quality,
     /// Where the game's saved data goes, if not the user's own folder for it.
     save: Option<String>,
     /// The client pack to read, if not the engine's own.
@@ -230,6 +240,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
     let mut unpaced = false;
     let mut size = None;
     let mut gpu = Gpu::Best;
+    let mut quality = None;
     let mut save = None;
     let mut pack = None;
     let mut rest = args.iter();
@@ -271,6 +282,13 @@ fn parse(args: &[String]) -> Result<Options, String> {
                     Some("low") => Gpu::Low,
                     _ => return Err("`--gpu` needs `best` or `low`".to_owned()),
                 };
+            }
+            "--quality" => {
+                quality = Some(
+                    rest.next()
+                        .ok_or("`--quality` needs `auto` or a level from 1 to 10")?
+                        .parse()?,
+                );
             }
             "--size" => {
                 let given = rest
@@ -358,6 +376,12 @@ fn parse(args: &[String]) -> Result<Options, String> {
         unpaced,
         size,
         gpu,
+        // A run no one sees is a check, whose pictures are the same on any machine.
+        quality: quality.unwrap_or(if hidden {
+            Quality::Fixed(Level::HIGHEST)
+        } else {
+            Quality::Automatic
+        }),
         save,
         pack,
     })
@@ -514,6 +538,11 @@ struct App {
     left: Result<(), String>,
     /// The load's timeline, told with `--timings`.
     timings: Timings,
+    /// How much detail is drawn, and what picks it, if it is not fixed.
+    detail: Detail,
+    automatic: Option<Automatic>,
+    /// When the last frame of play was shown.
+    last_shown: Option<Instant>,
     /// The graphics device, made on a thread of its own from the start of the run.
     graphics: graphics::Coming,
     /// The window, open but not yet shown, while the device is readied to draw to
@@ -826,12 +855,14 @@ impl App {
                 runtime.set_viewport_size([width as f32, height as f32]);
             }
         }
+        let mut terrain = TerrainCache::new();
+        terrain.set_detail(&self.detail);
         Ok(Game {
             client,
             server,
             user,
             images,
-            terrain: RefCell::new(TerrainCache::new()),
+            terrain: RefCell::new(terrain),
             started: self.client_started,
             pace: Pace::default(),
             // The client's own camera starts with nothing to look at, so the free one
@@ -859,6 +890,7 @@ impl App {
 
     /// One frame of the game, under the loading screen until the world can be seen.
     fn playing(&mut self, mut game: Box<Game>, event_loop: &ActiveEventLoop) -> Phase {
+        let began = Instant::now();
         let Some(view) = self.view.as_mut() else {
             return Phase::Playing(game);
         };
@@ -946,12 +978,15 @@ impl App {
         };
         // When the timeline is told, the draw waits for the device to finish it, so
         // what it costs is the device's work too and not only handing it over.
+        // Drawing waits for the display, so what the frame did before it is what counts.
+        let worked = began.elapsed();
         let measured = self.timings.on();
-        self.timings.part("draw", || {
-            view.renderer.render(&frame);
+        let presented = self.timings.part("draw", || {
+            let presented = view.renderer.render(&frame);
             if measured {
                 view.renderer.finish();
             }
+            presented
         });
         if measured {
             self.timings.device(view.renderer.pass_times());
@@ -969,10 +1004,42 @@ impl App {
                 close = true;
             }
         }
+        if presented == Presented::Yes {
+            self.pick_detail(&game, worked);
+        }
         if close {
             event_loop.exit();
         }
         Phase::Playing(game)
+    }
+
+    /// Tells what picks the level, if it is not fixed, of a frame of play now shown,
+    /// for which the player `worked` so long before drawing it, and has the renderer
+    /// and the terrain draw as it says.
+    fn pick_detail(&mut self, game: &Game, worked: std::time::Duration) {
+        let (Some(automatic), Some(view)) = (self.automatic.as_mut(), self.view.as_mut()) else {
+            return;
+        };
+        let now = Instant::now();
+        let Some(last) = self.last_shown.replace(now) else {
+            return;
+        };
+        let change = automatic.frame(FrameTimes {
+            interval: (now - last).as_secs_f64(),
+            work: worked.as_secs_f64(),
+            device: view.renderer.device_time(),
+        });
+        if let Some(change) = change {
+            self.detail = change.to.detail();
+            view.renderer.set_detail(self.detail);
+            game.terrain.borrow_mut().set_detail(&self.detail);
+            self.timings.mark(&format!(
+                "quality level {} to {}: a frame took {:.1} ms to draw",
+                change.from.number(),
+                change.to.number(),
+                change.took * 1000.0
+            ));
+        }
     }
 
     /// Draws the loading screen on `step`, `share` of the way along if that is
@@ -1447,6 +1514,7 @@ impl App {
         let mut renderer = WgpuRenderer::attached(*attached);
         // Pipelines are made on threads of their own, started at once.
         renderer.set_runner(graphics::runner());
+        renderer.set_detail(self.detail);
         self.timings.mark("made the renderer");
         let cursors = placewright_scene::cursors::all()
             .into_iter()
@@ -1479,6 +1547,12 @@ impl App {
             "placewright-player: drawing with {}",
             view.renderer.description()
         );
+        // A display that shows fewer than 60 pictures a second gives each frame longer.
+        let display = view.window.current_monitor();
+        let rate = display.and_then(|display| display.refresh_rate_millihertz());
+        if let (Some(rate), Some(automatic)) = (rate, self.automatic.as_mut()) {
+            automatic.set_display(1000.0 / f64::from(rate));
+        }
         self.view = Some(view);
     }
 }
@@ -1902,6 +1976,12 @@ fn run(options: &Options) -> Result<(), Failure> {
         failure: None,
         left: Ok(()),
         timings,
+        detail: match options.quality {
+            Quality::Fixed(level) => level.detail(),
+            Quality::Automatic => Automatic::new().level().detail(),
+        },
+        automatic: (options.quality == Quality::Automatic).then(Automatic::new),
+        last_shown: None,
         graphics,
         opening: None,
         visible: false,

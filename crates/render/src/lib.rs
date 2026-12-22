@@ -10,6 +10,7 @@
 //! host makes the window or canvas and hands it over as a surface target.
 
 mod frame;
+mod frame_timer;
 mod grass;
 mod image;
 mod later;
@@ -19,6 +20,7 @@ pub mod math;
 mod mesh;
 mod overlay;
 mod plan;
+pub mod quality;
 pub mod shadow;
 pub mod sky;
 mod stamps;
@@ -37,6 +39,7 @@ pub use image::Image;
 pub use later::{Job, Runner};
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
+pub use quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use terrain::{
     Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
     DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
@@ -114,6 +117,21 @@ pub trait Renderer {
     ) -> Result<usize, RenderError> {
         let _ = (frame, more);
         Ok(0)
+    }
+
+    /// Draws frames with this much detail from now on; until told, with all there is.
+    /// Nothing is compiled for it, and the grass a change asks for is grown under
+    /// [`prepare`](Self::prepare)'s budget. The terrain's own detail is the scene's to
+    /// set.
+    fn set_detail(&mut self, detail: Detail) {
+        let _ = detail;
+    }
+
+    /// How long the device took over the last frame it has told of, in seconds,
+    /// without waiting for it: a frame or more ago. Frames are measured from the first
+    /// call. `None` until one has been, and for ever where the device cannot measure.
+    fn device_time(&mut self) -> Option<f64> {
+        None
     }
 
     /// Waits until the device has done all the drawing handed to it, so a host can

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_render::{
-    Color, Grass, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh,
+    Color, Detail, Grass, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh,
     TerrainTriangles, Water, DEFAULT_MATERIALS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
 use placewright_terrain::{
@@ -23,12 +23,7 @@ use placewright_terrain::{
 /// takes about a quarter of a millisecond.
 pub const CHUNKS_PER_READ: usize = 16;
 
-/// How far from the camera, in studs, a chunk is meshed with less detail: past the
-/// first from voxels twice as wide, past the second four times, past the third eight
-/// times. Measured to the nearest point of the chunk's box.
-pub const LESS_DETAIL_FROM: [f32; 3] = [384.0, 768.0, 1536.0];
-
-/// How far past a distance in [`LESS_DETAIL_FROM`] a chunk must go before its detail
+/// How far past a distance of [`Detail::coarse_terrain`] a chunk must go before its detail
 /// changes, either way, so one at the boundary does not change back and forth.
 pub const DETAIL_MARGIN: f32 = 32.0;
 
@@ -36,10 +31,12 @@ pub const DETAIL_MARGIN: f32 = 32.0;
 const LOOK_AGAIN: f32 = 8.0;
 
 /// The level of detail for a chunk at a distance from the camera, given the one it has
-/// now: 0 for its full mesh, 1 to 3 for less. A chunk with none yet gets the plain one.
-pub fn detail_level(distance: f32, now: Option<u8>) -> u8 {
+/// now: 0 for its full mesh, 1 to 3 for less, each past its distance in `coarse`,
+/// measured to the nearest point of the chunk's box. A chunk with none yet gets the
+/// plain one.
+pub fn detail_level(distance: f32, now: Option<u8>, coarse: [f32; 3]) -> u8 {
     let past = |margin: f32| {
-        LESS_DETAIL_FROM
+        coarse
             .iter()
             .filter(|&&from| distance > from + margin)
             .count() as u8
@@ -89,7 +86,6 @@ pub fn material_names() -> impl Iterator<Item = &'static str> {
 }
 
 /// Keeps a terrain's mesh between frames, and follows its grid.
-#[derive(Default)]
 pub struct TerrainCache {
     /// The `Terrain` followed and its grid.
     live: Option<(InstanceId, Rc<RefCell<Live>>)>,
@@ -102,6 +98,8 @@ pub struct TerrainCache {
     levels: HashMap<[i32; 3], Option<u8>>,
     /// Where the camera was when each chunk's detail was last looked at.
     looked_from: Option<[f32; 3]>,
+    /// How far off chunks are meshed with less detail.
+    coarse: [f32; 3],
     mesh: Rc<TerrainMesh>,
     mesher: Mesher,
     /// What went wrong reading the grid, until it is taken.
@@ -110,9 +108,35 @@ pub struct TerrainCache {
     made: u64,
 }
 
+impl Default for TerrainCache {
+    fn default() -> TerrainCache {
+        TerrainCache {
+            live: None,
+            revision: 0,
+            waiting: BTreeSet::new(),
+            levels: HashMap::new(),
+            looked_from: None,
+            coarse: Detail::FULL.coarse_terrain,
+            mesh: Default::default(),
+            mesher: Mesher::default(),
+            warning: None,
+            made: 0,
+        }
+    }
+}
+
 impl TerrainCache {
     pub fn new() -> TerrainCache {
         TerrainCache::default()
+    }
+
+    /// Meshes far chunks with less detail as `detail` says, from the next read on. The
+    /// chunks a change asks to mesh again wait their turn as any others do.
+    pub fn set_detail(&mut self, detail: &Detail) {
+        if self.coarse != detail.coarse_terrain {
+            self.coarse = detail.coarse_terrain;
+            self.looked_from = None;
+        }
     }
 
     /// The terrain under `Workspace`, if there is any to draw: its mesh, its materials'
@@ -224,7 +248,7 @@ impl TerrainCache {
             self.looked_from = Some(eye);
             for (at, level) in &self.levels {
                 if let Some(level) = *level {
-                    if detail_level(distance_to(*at, eye), Some(level)) != level {
+                    if detail_level(distance_to(*at, eye), Some(level), self.coarse) != level {
                         self.waiting.insert(*at);
                     }
                 }
@@ -268,7 +292,7 @@ impl TerrainCache {
             }
             self.waiting.remove(&at);
             let had = self.levels.get(&at).copied().flatten();
-            let level = detail_level(distance_to(at, eye), had);
+            let level = detail_level(distance_to(at, eye), had, self.coarse);
             self.levels.insert(at, Some(level));
             let made = self.mesher.mesh_coarse(grid, at, level);
             mesh.set(

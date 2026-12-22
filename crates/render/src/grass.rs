@@ -44,16 +44,18 @@ const BLADES_PER_TUFT: f32 = 2.0;
 /// How far from its tuft's middle a blade's root may be, in studs.
 const TUFT_STUDS: f32 = 0.18;
 
-/// How far from the camera, in studs, the farthest blades still show.
-pub(crate) const GRASS_REACH: f32 = 360.0;
+/// How far grass is drawn, in studs from the camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Reach {
+    /// Within this every blade shows; past it, the share of blades shown falls as the
+    /// distance grows, so each blade has a reach of its own by its rank, from this out
+    /// to `most`, and shrinks into the ground over the last part of it.
+    pub full: f32,
+    /// How far off the farthest blades still show, or 0 for no blades.
+    pub most: f32,
+}
 
-/// Within this many studs of the camera every blade shows; past it, the share of
-/// blades shown falls as the distance grows, so each blade has a reach of its own by
-/// its rank, from this out to [`GRASS_REACH`], and shrinks into the ground over the
-/// last part of it.
-pub(crate) const GRASS_FULL: f32 = 26.0;
-
-/// The share of [`GRASS_REACH`] from which the farthest blades start to go: each of
+/// The share of [`Reach::most`] from which the farthest blades start to go: each of
 /// them goes at its own distance between this and all of it, so the grass thins out
 /// with no edge. The ground's shade under the blades fades out over the same span.
 pub(crate) const GRASS_THINS: f32 = 0.5;
@@ -123,9 +125,9 @@ impl Sown {
 
     /// How many of a cell's blades are drawn when it is `distance` studs from the
     /// camera.
-    pub fn drawn(&self, cell: &Cell, distance: f32) -> u32 {
+    pub fn drawn(&self, cell: &Cell, distance: f32, reach: Reach) -> u32 {
         let all = cell.count as f32 * 256.0 / f32::from(self.kept.max(1));
-        ((all * share_drawn(distance)).ceil() as u32).min(cell.count)
+        ((all * share_drawn(distance, reach)).ceil() as u32).min(cell.count)
     }
 }
 
@@ -134,8 +136,10 @@ type Found = ([i32; 3], u8, [f32; 3], [u8; BLADE_BYTES]);
 
 /// The ranks a chunk `distance` studs from the camera draws: those below this, out of
 /// 256.
-pub(crate) fn ranks_wanted(distance: f32) -> u16 {
-    (share_drawn(distance) * 256.0).ceil().clamp(0.0, 256.0) as u16
+pub(crate) fn ranks_wanted(distance: f32, reach: Reach) -> u16 {
+    (share_drawn(distance, reach) * 256.0)
+        .ceil()
+        .clamp(0.0, 256.0) as u16
 }
 
 /// The blades on a chunk's ground of rank below `kept`, out of 256. Blades grow in
@@ -259,13 +263,13 @@ pub(crate) fn blades(triangles: &TerrainTriangles, kept: u16) -> Sown {
 }
 
 /// The share of blades drawn `distance` studs from the camera: those whose reach is
-/// further. All within [`GRASS_FULL`], then falling as the distance grows, to none at
-/// [`GRASS_REACH`].
-pub(crate) fn share_drawn(distance: f32) -> f32 {
-    if distance >= GRASS_REACH {
+/// further. All within [`Reach::full`], then falling as the distance grows, to none at
+/// [`Reach::most`].
+pub(crate) fn share_drawn(distance: f32, reach: Reach) -> f32 {
+    if distance >= reach.most {
         0.0
     } else {
-        (GRASS_FULL / distance.max(1e-3)).min(1.0)
+        (reach.full / distance.max(1e-3)).min(1.0)
     }
 }
 
@@ -327,6 +331,7 @@ impl<T> Lawn<T> {
         &mut self,
         mesh: &TerrainMesh,
         eye: [f32; 3],
+        reach: Reach,
         make: impl FnMut([i32; 3], &TerrainChunk, u16) -> Option<T>,
     ) -> usize {
         let mut built = 0;
@@ -334,7 +339,7 @@ impl<T> Lawn<T> {
             built += 1;
             built <= BUILDS_PER_FRAME
         };
-        self.follow_within(mesh, eye, &mut more, make)
+        self.follow_within(mesh, eye, reach, &mut more, make)
     }
 
     /// [`follow`](Self::follow), making grass while `more` says so, asked before each
@@ -343,13 +348,14 @@ impl<T> Lawn<T> {
         &mut self,
         mesh: &TerrainMesh,
         eye: [f32; 3],
+        reach: Reach,
         more: &mut dyn FnMut() -> bool,
         mut make: impl FnMut([i32; 3], &TerrainChunk, u16) -> Option<T>,
     ) -> usize {
         self.patches.retain(|at, _| {
             let (low, high) = chunk_box(*at);
             mesh.chunk(*at).is_some_and(|now| now.level == 0)
-                && box_distance(low, high, eye) < GRASS_REACH + 64.0
+                && box_distance(low, high, eye) < reach.most + 64.0
         });
         let mut wanted: Vec<(f32, [i32; 3], &Rc<TerrainChunk>)> = Vec::new();
         for (at, chunk) in mesh.chunks() {
@@ -358,10 +364,10 @@ impl<T> Lawn<T> {
             }
             let (low, high) = chunk_box(at);
             let distance = box_distance(low, high, eye);
-            if distance >= GRASS_REACH + 16.0 {
+            if distance >= reach.most + 16.0 {
                 continue;
             }
-            let ranks = ranks_wanted(distance).max(1);
+            let ranks = ranks_wanted(distance, reach).max(1);
             if !matches!(self.patches.get(&at), Some(patch) if Rc::ptr_eq(&patch.from, chunk) && patch.kept >= ranks)
             {
                 wanted.push((distance, at, chunk));
@@ -374,7 +380,7 @@ impl<T> Lawn<T> {
                 break;
             }
             left -= 1;
-            let kept = ranks_wanted((distance - BUILD_AHEAD).max(0.0)).max(1);
+            let kept = ranks_wanted((distance - BUILD_AHEAD).max(0.0), reach).max(1);
             let made = make(at, chunk, kept);
             self.patches.insert(
                 at,
@@ -404,6 +410,11 @@ impl<T> Lawn<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FAR: Reach = Reach {
+        full: 26.0,
+        most: 360.0,
+    };
 
     /// A flat square of ground `side` studs across at height `y`, of a material,
     /// facing up or down.
@@ -473,18 +484,25 @@ mod tests {
 
     #[test]
     fn farther_grass_draws_fewer_blades() {
-        assert_eq!(share_drawn(0.0), 1.0);
-        assert_eq!(share_drawn(GRASS_FULL), 1.0);
-        assert!((share_drawn(GRASS_FULL * 4.0) - 0.25).abs() < 1e-6);
-        assert_eq!(share_drawn(GRASS_REACH), 0.0);
-        assert_eq!(ranks_wanted(0.0), 256);
-        assert_eq!(ranks_wanted(GRASS_FULL * 2.0), 128);
+        assert_eq!(share_drawn(0.0, FAR), 1.0);
+        assert_eq!(share_drawn(FAR.full, FAR), 1.0);
+        assert!((share_drawn(FAR.full * 4.0, FAR) - 0.25).abs() < 1e-6);
+        assert_eq!(share_drawn(FAR.most, FAR), 0.0);
+        assert_eq!(ranks_wanted(0.0, FAR), 256);
+        assert_eq!(ranks_wanted(FAR.full * 2.0, FAR), 128);
+        // Drawn less far, half as many show past where all do, and none past its end.
+        let near = Reach {
+            full: FAR.full / 2.0,
+            most: 180.0,
+        };
+        assert_eq!(ranks_wanted(FAR.full * 2.0, near), 64);
+        assert_eq!(share_drawn(180.0, near), 0.0);
         // A cell made with half the ranks draws all it has at that distance, and
         // half of them twice as far.
         let sown = blades(&square(40.0, 5.0, GRASS_MATERIAL, true), 128);
         let cell = &sown.cells[0];
-        assert_eq!(sown.drawn(cell, GRASS_FULL * 2.0), cell.count);
-        let half = sown.drawn(cell, GRASS_FULL * 4.0) as f32 / cell.count as f32;
+        assert_eq!(sown.drawn(cell, FAR.full * 2.0, FAR), cell.count);
+        let half = sown.drawn(cell, FAR.full * 4.0, FAR) as f32 / cell.count as f32;
         assert!((half - 0.5).abs() < 0.02, "{half}");
     }
 
@@ -571,7 +589,7 @@ mod tests {
             left -= 1;
             left >= 0
         };
-        let waiting = lawn.follow_within(&mesh, eye, &mut more, |at, _, _| {
+        let waiting = lawn.follow_within(&mesh, eye, FAR, &mut more, |at, _, _| {
             made.push(at);
             Some(())
         });
@@ -579,10 +597,10 @@ mod tests {
         assert_eq!(waiting, 1);
         // With nothing to spend, nothing is made, and what waits is still told.
         assert_eq!(
-            lawn.follow_within(&mesh, eye, &mut || false, |_, _, _| None),
+            lawn.follow_within(&mesh, eye, FAR, &mut || false, |_, _, _| None),
             1
         );
-        assert_eq!(lawn.follow(&mesh, eye, |_, _, _| Some(())), 0);
+        assert_eq!(lawn.follow(&mesh, eye, FAR, |_, _, _| Some(())), 0);
     }
 
     #[test]
@@ -603,21 +621,21 @@ mod tests {
             made.borrow_mut().push((at, kept));
             Some(blades(&chunk.solid, kept).count())
         };
-        lawn.follow(&mesh, eye, &mut make);
-        lawn.follow(&mesh, eye, &mut make);
+        lawn.follow(&mesh, eye, FAR, &mut make);
+        lawn.follow(&mesh, eye, FAR, &mut make);
         assert_eq!(*made.borrow(), [([0, 0, 0], 256), ([1, 0, 0], 256)]);
         // One chunk changes: it alone is made again.
         mesh.set([1, 0, 0], chunk(GRASS_MATERIAL));
-        lawn.follow(&mesh, eye, &mut make);
+        lawn.follow(&mesh, eye, FAR, &mut make);
         assert_eq!(made.borrow().len(), 3);
         assert_eq!(lawn.made().count(), 2);
         // A chunk with no grass is made once, and has nothing to draw.
         mesh.set([0, 0, 0], chunk(17));
-        lawn.follow(&mesh, eye, &mut make);
-        lawn.follow(&mesh, eye, &mut make);
+        lawn.follow(&mesh, eye, FAR, &mut make);
+        lawn.follow(&mesh, eye, FAR, &mut make);
         assert_eq!(made.borrow().len(), 4);
         // The camera moves away: the grass is let go.
-        lawn.follow(&mesh, [5000.0, 0.0, 0.0], &mut make);
+        lawn.follow(&mesh, [5000.0, 0.0, 0.0], FAR, &mut make);
         assert_eq!(lawn.made().count(), 0);
         // Seen from far off, a chunk keeps only the ranks its distance wants, and is
         // made again with more as the camera comes near.
@@ -630,11 +648,11 @@ mod tests {
                 .collect()
         };
         let far = [192.0, 10.0, 128.0 + 200.0];
-        lawn.follow(&mesh, far, &mut make);
-        lawn.follow(&mesh, far, &mut make);
+        lawn.follow(&mesh, far, FAR, &mut make);
+        lawn.follow(&mesh, far, FAR, &mut make);
         let first = ranks();
         assert!(first.len() == 1 && first[0] < 256, "{first:?}");
-        lawn.follow(&mesh, [192.0, 10.0, 128.0 + 30.0], &mut make);
+        lawn.follow(&mesh, [192.0, 10.0, 128.0 + 30.0], FAR, &mut make);
         let then = ranks();
         assert!(then.len() == 2 && then[1] > first[0], "{then:?}");
     }

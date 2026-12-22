@@ -111,12 +111,6 @@ const FAR_TO: f32 = 140.0;
 const MACRO_SCALE: f32 = 0.055;
 const MACRO_SHARE: f32 = 0.4;
 
-// Between which distances the relief and the roughness map fade out. Past the second
-// neither is read: a pixel there covers much of the relief, and the maps cost most
-// where the most ground is seen.
-const DETAIL_FROM: f32 = 30.0;
-const DETAIL_TO: f32 = 110.0;
-
 // What grass ground under its blades is times, near the eye, and beyond where the
 // farthest blades stop, where the field still reads as grass seen from afar.
 const GRASS_SHADE: f32 = 0.6;
@@ -293,13 +287,13 @@ struct Lighting {
     share: f32,
 }
 
-fn lighting(world: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>) -> Lighting {
+fn lighting(world: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>, edges: bool) -> Lighting {
     let towards_light = globals.towards_light.xyz;
     let facing = max(dot(normal, towards_light), 0.0);
     var out = Lighting(vec3<f32>(0.0), vec3<f32>(1.0), 0.0);
     if facing > 0.0 {
         let ahead = dot(-to_eye, globals.eye_look.xyz);
-        out.share = lit_share(world, normal, facing, ahead);
+        out.share = lit_share(world, normal, facing, ahead, edges);
         out.open = mix(SHADE_KEEPS, vec3<f32>(1.0), out.share);
     }
     out.direct = globals.light.rgb * (facing * out.share);
@@ -356,7 +350,12 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     let distance = length(globals.eye.xyz - in.world);
     let far = mix(FAR_NEAR_SHARE, FAR_FAR_SHARE, smoothstep(FAR_FROM, FAR_TO, distance));
     // How much of the relief and the roughness map show.
-    let detail = 1.0 - smoothstep(DETAIL_FROM, DETAIL_TO, distance);
+    // They fade out between two distances, past which neither is read: a pixel there
+    // covers much of the relief, and the maps cost most where the most ground is seen.
+    var detail = 0.0;
+    if distance < globals.detail.z {
+        detail = 1.0 - smoothstep(globals.detail.y, globals.detail.z, distance);
+    }
 
     var albedo = vec3<f32>(0.0);
     var slope = vec3<f32>(0.0);
@@ -375,7 +374,11 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     // Grass ground is in the shade of its blades, and a little darker past them.
     if terrain.grass.w > 0.0 {
         let grassed = dot(near, vec3<f32>(m == vec3<u32>(0u))) * smoothstep(0.4, 0.6, normal.y);
-        let shade = mix(GRASS_SHADE, GRASS_SHADE_FAR, smoothstep(GRASS_THINS * GRASS_REACH, GRASS_REACH, distance));
+        let blades_to = globals.detail_more.y;
+        var shade = GRASS_SHADE_FAR;
+        if distance < blades_to {
+            shade = mix(GRASS_SHADE, GRASS_SHADE_FAR, smoothstep(GRASS_THINS * blades_to, blades_to, distance));
+        }
         albedo *= mix(1.0, shade, grassed);
     }
     // The relief tips the normal against the way its height rises, along the ground.
@@ -383,7 +386,7 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
 
     let to_eye = globals.eye.xyz - in.world;
     let to_eye_unit = normalize(to_eye);
-    let lit = lighting(in.world, normal, to_eye);
+    let lit = lighting(in.world, normal, to_eye, shadow_edges());
     // The light on the relief: the sun's by how the bumped normal faces it, though
     // never where the ground itself is turned away, and the sky's by the same.
     let facing = dot(normal, globals.towards_light.xyz);
@@ -462,9 +465,8 @@ fn on_screen(world: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(pixel, dot(world - globals.eye.xyz, globals.eye_look.xyz), clip.w);
 }
 
-// How many steps a mirrored ray takes through the picture, how long the first is in
-// studs, and how much longer each is than the last.
-const MIRROR_STEPS: i32 = 20;
+// How long a mirrored ray's first step through the picture is in studs, and how much
+// longer each is than the last. The globals say how many it takes.
 const MIRROR_FIRST: f32 = 0.4;
 const MIRROR_GROWTH: f32 = 1.3;
 
@@ -475,7 +477,7 @@ fn mirrored(start: vec3<f32>, way: vec3<f32>, level: f32) -> vec4<f32> {
     var stride = MIRROR_FIRST;
     var last = start;
     var at = start;
-    for (var i = 0; i < MIRROR_STEPS; i++) {
+    for (var i = 0; i < i32(globals.detail.w); i++) {
         at = last + way * stride;
         let seen = on_screen(at);
         let size = vec2<f32>(textureDimensions(solid));
@@ -704,7 +706,7 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     }
 
     // The water's own colour, lit as the ground is.
-    let lit = lighting(in.world, vec3<f32>(0.0, 1.0, 0.0), to_eye);
+    let lit = lighting(in.world, vec3<f32>(0.0, 1.0, 0.0), to_eye, shadow_edges());
     let body = terrain.water.rgb
         * (lit.direct + (globals.ambient.rgb + sky_light(vec3<f32>(0.0, 1.0, 0.0)) * globals.surface.x) * lit.open);
     let seen = clamp(dot(normal, to_eye_unit), 0.0, 1.0);
@@ -737,7 +739,7 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     towards.y = abs(towards.y);
     let sky = sky_seen(towards) * mix(SHADE_MIRRORS, 1.0, lit.share) * globals.eye.w;
     var seen_round = sky;
-    if glance > 0.004 {
+    if glance > 0.004 && globals.detail.w > 0.0 {
         let level = in.world.y - swell(in.world.xz, terrain.waves.x, terrain.waves.y).x;
         let found = mirrored(in.world, towards, level);
         seen_round = mix(sky, found.rgb, found.a);

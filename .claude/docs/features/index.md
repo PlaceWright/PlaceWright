@@ -72,6 +72,7 @@ Some games need one or two of these.
 | Purchases | Not built | `MarketplaceService`: game passes, developer products, `ProcessReceipt`, through a payment provider | |
 | Text filtering and localisation | Not built | `TextService` filtering through a moderation hook, text measuring, `LocalizationService` and its tables | |
 | Material variants | Not built | `MaterialService`, `MaterialVariant`, custom terrain materials | |
+| Graphics quality | Partial | Levels 1 to 10 and automatic, as `--quality` sets. No settings menu, and scripts cannot read `UserGameSettings.SavedQualityLevel` or `settings().Rendering.QualityLevel` | [rendering](../design/rendering.md#quality-levels) |
 | Touch and gamepad controls | Not built | The default touch and gamepad controls and their GUI | |
 
 ## Niche

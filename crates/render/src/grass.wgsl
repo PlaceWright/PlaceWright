@@ -98,12 +98,13 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     // share drawn falls as the distance grows. It shrinks into the ground over the last
     // part of its reach, so the grass thins out with no edge.
     let rank = (in.own.x * 255.0 + 0.5) / 256.0;
-    let reach = min(GRASS_FULL / rank, GRASS_REACH * mix(GRASS_THINS, 1.0, fract(in.own.w * 5.31 + in.own.z * 2.17)));
+    let full = globals.detail_more.x;
+    let reach = min(full / rank, globals.detail_more.y * mix(GRASS_THINS, 1.0, fract(in.own.w * 5.31 + in.own.z * 2.17)));
     let shown = 1.0 - smoothstep(reach * (1.0 - GRASS_FADE), reach, distance);
     let length_share = 0.3 + 0.7 * terrain.grass.w;
     let height = length_share * BLADE_STUDS * (0.35 + 0.65 * in.own.z) * shown;
     // Wider far off, where fewer blades are drawn, so the field still reads as grass.
-    let widen = clamp(sqrt(distance / GRASS_FULL), 1.0, FAR_WIDEN);
+    let widen = clamp(sqrt(distance / full), 1.0, FAR_WIDEN);
     let width = BLADE_WIDTH * (0.7 + 0.6 * way_own) * widen * shown;
 
     let level = min(in.corner / 2u, 3u);
@@ -165,7 +166,9 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     let albedo = terrain.colors[0].rgb * hue * grass_patches(in.root)
         * (0.5 + 0.55 * in.own.w) * mix(0.55, 1.15, sqrt(h));
     let to_eye = globals.eye.xyz - world;
-    let lit = lighting(world, normal, to_eye);
+    // Always with every tap: the choice alone makes blades take some devices half as
+    // long again.
+    let lit = lighting(world, normal, to_eye, true);
     let color = albedo * (lit.direct + (globals.ambient.rgb + sky_light(normal) * globals.surface.x) * lit.open);
     out.color = tonemap(hazed(color, to_eye) * globals.eye.w);
     return out;
