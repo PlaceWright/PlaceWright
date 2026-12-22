@@ -28,9 +28,12 @@ pub struct PlaceReport {
     pub references: Vec<Reference>,
     /// Every use of an asset, in properties and in scripts, in tree order.
     pub uses: Vec<Use>,
-    /// Where a script puts a reference's id together as it runs, which cannot be read
-    /// from its source, as `Full.Name:line`.
-    pub made: Vec<String>,
+    /// Where a script makes a reference whose id, or some of whose ids, cannot be told
+    /// from its source.
+    pub made: Vec<MadeId>,
+    /// The numbers looked at as ids and not taken for them, as `Full.Name:line: 12 is too
+    /// small to be taken as an asset id`.
+    pub refused: Vec<String>,
     /// What the loader left out, as `Name (Class): why`.
     pub skipped: Vec<String>,
     /// The properties a pack cannot carry, as `Full.Name.Property (type)`: values of
@@ -59,6 +62,9 @@ pub struct Use {
     pub at: String,
     /// The line, for a use in a script.
     pub line: Option<usize>,
+    /// How a script comes to it, when that is not a whole reference: ``from table `Ids`,
+    /// joined at line 9``.
+    pub via: Option<String>,
     /// What it is, when the property or the words round it say.
     pub kind: Option<AssetKind>,
     /// Whether it is only a number in a script that may be an asset's id.
@@ -73,9 +79,35 @@ impl fmt::Display for Use {
             write!(f, "place {place}: ")?;
         }
         match self.line {
-            Some(line) => write!(f, "script {}:{line}", self.at),
-            None => f.write_str(&self.at),
+            Some(line) => write!(f, "script {}:{line}", self.at)?,
+            None => f.write_str(&self.at)?,
         }
+        match &self.via {
+            Some(via) => write!(f, " ({via})"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A line of a script that makes a reference whose id cannot be told from its source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadeId {
+    /// The line, as `Full.Name:line`.
+    pub at: String,
+    /// What stopped the id being told.
+    pub why: String,
+    /// Whether some of the ids it makes were found all the same.
+    pub some: bool,
+}
+
+impl fmt::Display for MadeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let some = if self.some {
+            "some of its ids are found; "
+        } else {
+            ""
+        };
+        write!(f, "{}: {some}{}", self.at, self.why)
     }
 }
 
@@ -157,7 +189,7 @@ fn describe(
             )
         })
         .collect();
-    let (uses, made) = find_uses(model);
+    let (uses, made, refused) = find_uses(model);
     PlaceReport {
         file: path.to_owned(),
         format,
@@ -167,6 +199,7 @@ fn describe(
         references: group(&uses),
         uses,
         made,
+        refused,
         not_carried: not_carried(model),
         skipped: skipped
             .iter()
@@ -203,59 +236,74 @@ fn not_carried(model: &DataModel) -> Vec<String> {
     found
 }
 
-/// Every use of an asset in a tree's properties and scripts, in tree order, and where a
-/// script makes a reference's id as it runs.
-fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<String>) {
+/// Every use of an asset in a tree's properties and scripts, in tree order; where a
+/// script makes a reference's id as it runs; and the numbers not taken for ids.
+fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
+    let full_name = |id| model.full_name(id).unwrap_or_default();
+    let place = |spot: &scripts::Spot| match &spot.field {
+        Some(field) => format!("{}.{field}", full_name(spot.object)),
+        None => full_name(spot.object),
+    };
+    let scan = scripts::scan(model);
+    let mut in_scripts = scan.found.into_iter().peekable();
     let mut uses = Vec::new();
-    let mut made = Vec::new();
     for id in model.descendants(model.root()).unwrap_or_default() {
-        let Ok(properties) = model.properties(id) else {
-            continue;
-        };
         let class = model.class_name(id).ok();
         let class = class.as_deref();
         let is_script = matches!(class, Some("Script" | "LocalScript" | "ModuleScript"));
-        for (property, value) in properties {
+        for (property, value) in model.properties(id).into_iter().flatten() {
             let text: &str = match value {
                 Value::String(text) | Value::Content(Some(text)) => text,
                 Value::Font(font) => &font.family,
                 _ => continue,
             };
-            let full_name = || model.full_name(id).unwrap_or_default();
-            if is_script && property == "Source" {
-                let scan = scripts::scan(text);
-                uses.extend(scan.found.into_iter().map(|found| Use {
-                    reference: found.reference,
-                    at: full_name(),
-                    line: Some(found.line),
-                    kind: found.kind,
-                    possible: found.possible,
-                    place: None,
-                }));
-                made.extend(
-                    scan.made
-                        .iter()
-                        .map(|line| format!("{}:{line}", full_name())),
-                );
-            } else if references::is_reference(text) {
+            if references::is_reference(text) && !(is_script && property == "Source") {
                 uses.push(Use {
                     reference: text.to_owned(),
-                    at: format!("{}.{property}", full_name()),
+                    at: format!("{}.{property}", full_name(id)),
                     line: None,
+                    via: None,
                     kind: references::kind_of(class, property),
                     possible: false,
                     place: None,
                 });
             }
         }
+        while let Some(found) = in_scripts.next_if(|found| found.spot.object == id) {
+            uses.push(Use {
+                at: place(&found.spot),
+                reference: found.reference,
+                line: found.spot.line,
+                via: found.via,
+                kind: found.kind,
+                possible: found.possible,
+                place: None,
+            });
+        }
     }
-    (uses, made)
+    let made = scan.made.into_iter().map(|made| MadeId {
+        at: format!("{}:{}", full_name(made.script), made.line),
+        why: made.why,
+        some: made.some,
+    });
+    let refused = scan.refused.iter().map(|refused| {
+        let line = refused.spot.line.map(|line| format!(":{line}"));
+        format!(
+            "{}{}: {} {}",
+            place(&refused.spot),
+            line.unwrap_or_default(),
+            refused.number,
+            refused.why
+        )
+    });
+    (uses, made.collect(), refused.collect())
 }
 
 /// The references in properties, each once with everywhere it is used.
 fn group(uses: &[Use]) -> Vec<Reference> {
     let mut found: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for used in uses.iter().filter(|used| used.line.is_none()) {
+    let in_property = |used: &&Use| used.line.is_none() && used.via.is_none();
+    for used in uses.iter().filter(in_property) {
         found
             .entry(&used.reference)
             .or_default()
@@ -328,19 +376,29 @@ impl fmt::Display for PlaceReport {
                  show as missing unless the project has files for them"
             )?;
         }
-        let in_scripts: Vec<_> = self.uses.iter().filter(|u| u.line.is_some()).collect();
+        let in_scripts: Vec<_> = self
+            .uses
+            .iter()
+            .filter(|used| used.line.is_some() || used.via.is_some())
+            .collect();
         if !in_scripts.is_empty() {
             writeln!(f, "asset references in scripts: {}", in_scripts.len())?;
             for used in in_scripts {
-                let possible = if used.possible { ", possible" } else { "" };
-                writeln!(f, "  {} ({used}{possible})", used.reference)?;
+                let possible = if used.possible { "possible: " } else { "" };
+                writeln!(f, "  {possible}{} ({used})", used.reference)?;
             }
         }
         for at in &self.made {
+            writeln!(f, "asset id made as the script runs: {at}")?;
+        }
+        if !self.made.is_empty() {
             writeln!(
                 f,
-                "asset id made as the script runs, which cannot be listed: {at}"
+                "  give the ids these make in the project file, as extra-ids = [123] under [assets]"
             )?;
+        }
+        for number in &self.refused {
+            writeln!(f, "not taken as an asset id: {number}")?;
         }
         for property in &self.not_carried {
             writeln!(f, "not carried into a pack: {property}")?;

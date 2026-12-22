@@ -48,7 +48,7 @@ Most games use several of these.
 | Data stores | Partial | `DataStoreService` with `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. No ordered data stores, key listing, versions, metadata or budgets | [store-services](../design/store-services.md) |
 | Images and textures | Partial | `Decal`, `Texture` and `Sky` draw the project's own PNG images and our placeholders for the defaults. No JPEG or other type | [rendering](../design/rendering.md#placeholder-images) |
 | Meshes and unions | Not built | `MeshPart`, `SpecialMesh` beyond a head and a bevelled block, unions, `SurfaceAppearance` | |
-| Asset download | Partial | Places and scripts are searched for asset ids, and the wizard downloads them with the developer's key or takes files by hand. PNG and WAV reach the game; other images and sounds, meshes, models and animations are kept and not used. Not yet run against the real service | [packager](../packager.md#the-games-own-assets) |
+| Asset download | Partial | Places and scripts are searched for asset ids, those joined to a prefix from a variable, table or module among them; ids can be added by hand; the wizard downloads them with the developer's key or takes files by hand. PNG and WAV reach the game; other images and sounds, meshes, models and animations are kept and not used. Not yet run against the real service | [packager](../packager.md#the-games-own-assets) |
 | Utility services | Not built | `HttpService` (JSON, GUIDs, requests), `CollectionService`, `Debris`, `ContentProvider` | |
 | Tools | Not built | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated` | |
 | Teams and leaderboards | Not built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats` | |

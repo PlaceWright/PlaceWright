@@ -37,7 +37,7 @@ const PLACE: &str = r#"<roblox version="4">
 decal.Texture = "rbxassetid://501"
 local model = game:GetService("InsertService"):LoadAsset(503)
 local score = 1234567890
-decal.Texture = "rbxassetid://" .. score]]></ProtectedString>
+decal.Texture = "rbxassetid://" .. pick(score)]]></ProtectedString>
       </Properties>
     </Item>
   </Item>
@@ -124,10 +124,13 @@ fn each_asset_is_listed_once_with_every_use() {
     assert!(matches!(find(&list, 6372755229).status, Status::Ours(_)));
 
     let report = inspect(&project.place_path(&project.places[0])).unwrap().1;
-    assert_eq!(report.made, ["Workspace.Main:5"]);
+    assert_eq!(
+        report.made[0].to_string(),
+        "Workspace.Main:5: the id is a result of `pick`, which is only known as the game runs"
+    );
     let text = report.to_string();
     assert!(
-        text.contains("  rbxassetid://503 (script Workspace.Main:3, possible)\n"),
+        text.contains("  possible: rbxassetid://503 (script Workspace.Main:3)\n"),
         "{text}"
     );
 }
@@ -265,4 +268,61 @@ fn the_assets_folder_is_kept_in_the_project_file() {
     let empty = text.replace("art/files", " ");
     let error = project::parse(&project.path, &empty).unwrap_err();
     assert!(error.message.starts_with("assets.folder is empty"));
+}
+
+#[test]
+fn ids_added_by_hand_are_listed_and_packed_like_any_other() {
+    let mut project = project_in(
+        "extra",
+        "\n[assets]\n# from the shop's server\nextra-ids = [ 777, 501, 777 ] # mine\nskipped-ids = [503, 502]\n",
+    );
+    assert!(project.notes.is_empty(), "{:?}", project.notes);
+    assert_eq!(project.extra_ids, [777, 501]);
+    let list = look(&project);
+    let extra = find(&list, 777);
+    assert_eq!((extra.added, &extra.status), (true, &Status::Missing));
+    assert_eq!(extra.uses_text(), "added by hand");
+    assert!(!extra.is_possible());
+    assert!(find(&list, 501)
+        .uses_text()
+        .starts_with("added by hand; used by Workspace.Floor.Decal"));
+    // Only what is no more than possible can be left out.
+    assert_eq!(find(&list, 503).status, Status::Skipped);
+    assert_eq!(find(&list, 502).status, Status::Missing);
+    assert!(!assets::report(&list)
+        .iter()
+        .any(|line| line.contains("503")));
+
+    supply(&project, "777.png", &png());
+    let built = build(&project).unwrap();
+    assert_eq!(load(&built.client, "rbxassetid://777"), png());
+
+    // Written back, what has not changed is as it was.
+    let text = project.to_toml();
+    assert!(
+        text.contains("extra-ids = [ 777, 501, 777 ] # mine"),
+        "{text}"
+    );
+    project.extra_ids = vec![501, 888];
+    project.skipped_ids.clear();
+    let text = project.to_toml();
+    let back = project::parse(&project.path, &text).unwrap();
+    assert_eq!(back.extra_ids, [501, 888]);
+    assert!(text.contains("# from the shop's server") && text.contains("# mine"));
+    assert!(!text.contains("skipped-ids"), "{text}");
+
+    // A list with what is not an id in it says which, and why.
+    for (value, why) in [
+        ("[0]", "0 is never an asset id"),
+        ("[5, -3]", "-3 is below 0"),
+        ("[1.5]", "1.5 is not a whole number"),
+        ("[1000000000000000]", "1000000000000000 is out of range"),
+        ("[\"sword\"]", "sword is not a number"),
+        ("5", "must be a list of asset ids"),
+    ] {
+        let text = format!("{}extra-ids = {value}\n", text.replace("extra-ids", "# "));
+        let error = project::parse(&project.path, &text).unwrap_err();
+        assert!(error.message.contains(why), "{value}: {error}");
+        assert!(error.line.is_some());
+    }
 }

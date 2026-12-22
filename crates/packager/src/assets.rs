@@ -12,9 +12,10 @@ use std::time::SystemTime;
 
 use placewright_pack::{Kind, PackBuilder};
 
+use crate::ids::{self, Sure};
 use crate::project::Project;
 use crate::references::{self, AssetKind, Resolution};
-use crate::report::{PlaceReport, Use};
+use crate::report::{MadeId, PlaceReport, Use};
 
 /// What is added to the name of a file another has taken the place of. Such a file is
 /// no longer read.
@@ -233,7 +234,7 @@ pub fn id_of_file(path: &Path) -> Option<u64> {
     {
         return None;
     }
-    stem.parse().ok().filter(|&id| id > 0)
+    ids::check(stem, Sure::Meant).ok()
 }
 
 /// What each file held when it was last read, by its size and time, so that looking at
@@ -410,6 +411,8 @@ pub enum Status {
     Clash(Vec<String>),
     /// The project has no file for it.
     Missing,
+    /// The project has no file for it, and says it is not an asset: it was only possible.
+    Skipped,
     /// It names no asset id, so no file can stand for it.
     NoFile(&'static str),
 }
@@ -423,6 +426,8 @@ pub struct Asset {
     /// Where it is used, in the places' order: none for a file no place names, which
     /// is packed all the same, as a script may make its id as it runs.
     pub uses: Vec<Use>,
+    /// Whether the developer added it to the project by hand.
+    pub added: bool,
     pub status: Status,
 }
 
@@ -436,7 +441,7 @@ impl Asset {
 
     /// Whether every use of it is only a number that may be an id.
     pub fn is_possible(&self) -> bool {
-        !self.uses.is_empty() && self.uses.iter().all(|found| found.possible)
+        !self.added && !self.uses.is_empty() && self.uses.iter().all(|found| found.possible)
     }
 
     /// The kind of pack asset its file becomes, or why it becomes none.
@@ -469,11 +474,18 @@ impl Asset {
 
     /// Where it is used, in words.
     pub fn uses_text(&self) -> String {
-        if self.uses.is_empty() {
-            return "no place names it".to_owned();
-        }
         let uses: Vec<String> = self.uses.iter().map(Use::to_string).collect();
-        format!("used by {}", uses.join(", "))
+        self.uses_with(&uses.join(", "))
+    }
+
+    /// Where it is used, given its uses in words.
+    pub fn uses_with(&self, uses: &str) -> String {
+        match (self.added, uses) {
+            (true, "") => "added by hand".to_owned(),
+            (true, uses) => format!("added by hand; used by {uses}"),
+            (false, "") => "no place names it".to_owned(),
+            (false, uses) => format!("used by {uses}"),
+        }
     }
 }
 
@@ -491,6 +503,7 @@ impl fmt::Display for Asset {
             Status::Ours(id) => write!(f, "our own {id} stands for it"),
             Status::SetAside(why) => write!(f, "not packed: {why}"),
             Status::Missing => write!(f, "MISSING: the project has no file for it"),
+            Status::Skipped => write!(f, "left out: the project says it is not an asset"),
             Status::NoFile(why) => write!(f, "MISSING: {why}"),
             Status::Clash(names) => write!(f, "several files: {}. Keep one", names.join(", ")),
             Status::Supplied(file) => match self.packed() {
@@ -503,9 +516,13 @@ impl fmt::Display for Asset {
     }
 }
 
-/// Every asset the places name and every file the folder holds, each once: those by id
-/// in the ids' order, then the others.
-pub fn list<'u>(uses: impl IntoIterator<Item = &'u Use>, files: &Files) -> Vec<Asset> {
+/// Every asset the places name, every one the project adds and every file the folder
+/// holds, each once: those by id in the ids' order, then the others.
+pub fn list<'u>(
+    project: &Project,
+    uses: impl IntoIterator<Item = &'u Use>,
+    files: &Files,
+) -> Vec<Asset> {
     let mut found: BTreeMap<Key, Vec<Use>> = BTreeMap::new();
     for used in uses {
         let key = match references::asset_id(&used.reference) {
@@ -514,16 +531,28 @@ pub fn list<'u>(uses: impl IntoIterator<Item = &'u Use>, files: &Files) -> Vec<A
         };
         found.entry(key).or_default().push(used.clone());
     }
-    for id in files.by_id.keys() {
-        found.entry(Key::Id(*id)).or_default();
+    for &id in files.by_id.keys().chain(&project.extra_ids) {
+        found.entry(Key::Id(id)).or_default();
     }
     found
         .into_iter()
-        .map(|(key, uses)| Asset {
-            status: status(&key, files),
-            kinds: uses.iter().filter_map(|used| used.kind).collect(),
-            key,
-            uses,
+        .map(|(key, uses)| {
+            let id = match key {
+                Key::Id(id) => Some(id),
+                Key::Other(_) => None,
+            };
+            let mut asset = Asset {
+                status: status(&key, files),
+                kinds: uses.iter().filter_map(|used| used.kind).collect(),
+                added: id.is_some_and(|id| project.extra_ids.contains(&id)),
+                key,
+                uses,
+            };
+            let skipped = id.is_some_and(|id| project.skipped_ids.contains(&id));
+            if skipped && asset.status == Status::Missing && asset.is_possible() {
+                asset.status = Status::Skipped;
+            }
+            asset
         })
         .collect()
 }
@@ -558,7 +587,7 @@ pub fn of_project(
     seen: &mut Seen,
 ) -> Result<(Vec<Asset>, Files), String> {
     let files = Files::read(&project.assets_folder(), seen)?;
-    Ok((list(&uses(project, places), &files), files))
+    Ok((list(project, &uses(project, places), &files), files))
 }
 
 /// Every use of an asset in a project's places, by their reports in the project's
@@ -577,6 +606,47 @@ pub fn uses(project: &Project, places: &[PlaceReport]) -> Vec<Use> {
             })
         })
         .collect()
+}
+
+/// Every line that makes an id that cannot be told, in a project's places, each saying
+/// which place it is in when there are several.
+pub fn made(project: &Project, places: &[PlaceReport]) -> Vec<MadeId> {
+    of_each(
+        project,
+        places,
+        |report| &report.made,
+        |place, made| MadeId {
+            at: format!("{place}{}", made.at),
+            ..made.clone()
+        },
+    )
+}
+
+/// Every number not taken for an id in a project's places, with where it is and why.
+pub fn refused(project: &Project, places: &[PlaceReport]) -> Vec<String> {
+    of_each(
+        project,
+        places,
+        |report| &report.refused,
+        |place, refused| format!("{place}{refused}"),
+    )
+}
+
+fn of_each<T>(
+    project: &Project,
+    places: &[PlaceReport],
+    of: impl Fn(&PlaceReport) -> &Vec<T>,
+    say: impl Fn(&str, &T) -> T,
+) -> Vec<T> {
+    let mut all = Vec::new();
+    for (entry, report) in project.places.iter().zip(places) {
+        let place = match places.len() {
+            1 => String::new(),
+            _ => format!("place {}: ", entry.id),
+        };
+        all.extend(of(report).iter().map(|one| say(&place, one)));
+    }
+    all
 }
 
 /// The content id a supplied asset has in the packs.

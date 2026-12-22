@@ -53,6 +53,8 @@ coordinator-for-hosts = "https://10.0.0.2:50000"  # where host machines join, if
 
 [assets]
 folder = "assets"      # the files of the game's own assets, each named for its id; default assets
+extra-ids = [123456, 123457]  # assets to add that no place names in a way that can be read; no default
+skipped-ids = [1234567]       # possible assets that are none; no default
 ```
 
 The single-player output's key is `standalone` because names that say single player are kept to startup by the [tier check guard](design/tier-guard.md).
@@ -63,7 +65,7 @@ The single-player output's key is `standalone` because names that say single pla
 
 `icon` is a square PNG of at least 16 pixels a side, as 256 by 256; a larger one is scaled down to 256, each pixel the alpha-weighted average of those it covers. `version` is one to four whole numbers from 0 to 65535 separated by dots; the exes' version information carries it. `player-saves` is where the single-player game and the client keep a player's saves: a folder in that player's own application data, as `"My Studio/My Game"`, or, starting `./`, one beside the game's exe, as `"./saves"`, for a game that keeps everything in its own folder; its parts are separated by `/`, and none may be empty, `.` or `..`, or hold `\ : * ? " < > |`. Without it they go in the player's application data in a folder named for the game. It is carried to the player by the pack index's [`saves` line](packs.md#the-index), and the player's `--save` still overrides it. `saves` is the server output's `save` folder. **Proposed:** the four fields, the icon's rules, the default version 1.0, and two fields for saves: `player-saves` for the player's side and `saves` for the server's, so a file written before `player-saves` keeps its meaning.
 
-`assets.folder` is where [the game's own assets](#the-games-own-assets) are.
+`assets.folder` is where [the game's own assets](#the-games-own-assets) are. `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
 
 Kept for a later version, accepted and not acted on: the table `[avatar]` (avatar settings). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 
@@ -81,6 +83,8 @@ Kept for a later version, accepted and not acted on: the table `[avatar]` (avata
 | `project::check_name(name)` | Whether a game's name can name the files built |
 | `inspect(place)` | Loads a place file and gives a `PlaceReport`: its services and what is directly under each, its scripts, every asset reference with where it is used and [what stands for it](#defaults-from-roblox), the properties a pack cannot carry, and what the loader left out |
 | `assets::of_project(project, reports, seen)` | Every asset the places name and every file in the assets folder, each once, with its kinds, its uses and where it stands; and the files not named for an id |
+| `ids::check(text, sure)`, `ids::read_list(text)` | The id a text gives, or why it gives none; and every id in what is typed or pasted by hand |
+| `assets::made(project, reports)`, `assets::refused(project, reports)` | The lines that make ids that cannot be told, and the numbers not taken for ids, each with why |
 | `assets::attach(folder, id, file)`, `assets::store(folder, id, bytes, extension)` | Puts a file in the assets folder as an asset's, named for its id and its type |
 | `build(project, build_id, progress)` | Bakes the packs, calling `progress` with step, steps and what before each step; gives `Built`: both sides' pack, the client's, the server's, and each place's report |
 | `outputs::write(project, built, runtimes, out)` | Makes every [output](#the-outputs) the project asks for under `out` from the packs and the [runtimes](#the-runtimes); gives `Written`, what it made and what it skipped, each with why |
@@ -101,7 +105,7 @@ placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]
 placewright-cli build-id
 ```
 
-`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
+`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, the asset ids added by hand and left out, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
 
 ## Baking
 
@@ -134,23 +138,74 @@ A default our originals stand for is never fetched, `check` and `build` fetch no
 
 ## The game's own assets
 
-**Finding them.** The packager looks in every place's properties, as [above](#defaults-from-roblox), and reads every script's source, disabled ones and modules too, as Luau words, so a comment is not searched:
+**Finding them.** The packager looks in every place's properties, as [above](#defaults-from-roblox), in every attribute that holds a reference, and in every script's source, disabled ones and modules too. The source is read into a tree of expressions with each name tied to its own variable (`luau.rs`), so a comment is not searched and two variables of one name are never mixed up. Nothing is run. Luau's own parser is not used: `mlua` gives compiled bytecode and not the tree.
 
 | In a script | Taken as |
 |---|---|
-| A string holding a reference with an id, in any of the forms above | An asset; its kind is told from the property it is set to |
-| A plain number, or a number alone in a string, given to `LoadAsset`, `LoadAssetAsync`, `require`, `Content.fromAssetId` or `Font.fromId`, or of 5 digits or more set to a property that takes an asset | A **possible** asset, marked so |
-| A reference finished at run time, as `"rbxassetid://" .. id` | No id can be told: the script and line are reported as making an id |
-| Any other number | Nothing |
+| A string holding a reference with an id, in any of the forms above | An asset; its kind is told from the property it comes to |
+| A reference joined to its id, as `"rbxassetid://" .. id` | [What the id can be](#ids-joined-to-a-prefix), where that is told; else the line, with why not |
+| A number, straight or [followed](#ids-joined-to-a-prefix) from a variable, given to `LoadAsset`, `LoadAssetAsync`, `require`, `Content.fromAssetId` or `Font.fromId`, or set to a property that takes an asset | A **possible** asset, marked so |
+| A number in an attribute or an `IntValue`, `NumberValue` or `StringValue` whose name ends in `Id` and says it is an asset, as `SoundId` | A possible asset |
+| Where a join in a script could not be followed at all: a number that script, or a module it requires, keeps under a name that says it is an asset (`Sounds`, `IconIds`, `Ids`), and an object's under any name ending in `Id` | A possible asset |
+| Any other number | Nothing, however long |
 
-The list has each asset once, however its uses write it, with its kinds, every use (`Workspace.Floor.Decal.TextureContent`, `script Workspace.Main:2`) and where it stands.
+A name that says something else, as `UserId`, `GamePassId` or `Prices`, is never taken by its name.
+
+The list has each asset once, however its uses write it, with its kinds, every use (`Workspace.Floor.Decal.TextureContent`, ``script Workspace.Main:2 (from table `Ids`, joined at line 9)``) and where it stands. A use's line is where the id is written; the join's is in the brackets, with its script when that is another.
+
+### Ids joined to a prefix
+
+A join is a text that ends in `rbxassetid://`, or in `id=` of a `roblox.com/asset` URL, with something put after it: by `..` or `..=`, in an interpolated string, by `string.format` or `:format`, or by `table.concat` of a table written there. The prefix may be in a variable or a table itself. What comes after is followed back (`follow.rs`) to where it is written:
+
+| What it is | What it can be |
+|---|---|
+| A variable | Everything it is set to, `a or b` and `if` expressions being either |
+| `for _, id in ids`, with or without `pairs`, `ipairs` or `next`; the keys, too | Everything in the table |
+| `Ids.Sword`, `Ids["Sword"]`, `Ids[1]` | That field, from where the table is written or set later: `Ids.Axe = 5`, `table.insert(Ids, 5)`, `M.Sounds = {}`, `self.ids = {}`, `_G.Ids = {}` |
+| `Ids[key]`, the key not known | Everything in the table |
+| A function's argument | What every call gives it, from any script, `pcall` and `task.spawn` among them |
+| A function's result | What it returns, for the arguments of that call: in `asset(101)` with `return "rbxassetid://" .. id`, 101, of the kind that call's result is used as |
+| `require(module)` | What the module returns, found by its path in the place, by a path as text (`"./Ids"`, `"@game/..."`), or, when the path starts from what only running gives, as the one module of that name |
+| `object.Value`, `object:GetAttribute("SoundId")` | What the place's object at that path holds, or, when the path starts from what only running gives, every one of that name |
+| `tostring`, `tonumber`, `math.floor`, `table.freeze`, `setmetatable` and the like | What they are given |
+
+Which branch is taken and in what order things are set is not looked at, so it finds what an id may be at any time.
+
+An id found so is an asset, not a possible one, except where the scan had to guess: one of several unlike things in a table read by a key that is not known, a method matched by its name alone, or a [doubted table](#which-numbers-can-be-ids).
+
+What cannot be told is reported as `asset id made as the script runs`, with the line and what stopped it: a data store, a remote event or function, the web, a text box, arithmetic, an argument of a function nothing calls, a variable or module not found. A join with some ids found and some not says so. A line that makes a thumbnail (`rbxthumb://`) is reported as one, as no file can stand for it.
+
+A value is given up after 20,000 steps, or 60 inside one another. A script of 10,000 lines takes under a third of a second in a debug build.
+
+### Which numbers can be ids
+
+Every id passes one check, `ids::check`: those in references, those followed, those only possible and those added by hand.
+
+| Rule | Why |
+|---|---|
+| Digits alone, space round them let pass: no sign, fraction, exponent, hexadecimal or `inf` | An id is a positive whole number |
+| Not 0 | It is used for no asset, and by scripts for none yet |
+| At most 999,999,999,999,999, 15 digits (`ids::LARGEST`) | The [API](https://create.roblox.com/docs/cloud/reference/features/assets) holds an id in 64 bits, but a script holds it as a number that is exact only to 2^53, 9,007,199,254,740,992. [Since 2024](https://devforum.roblox.com/t/non-sequential-asset-id-generation-coming-soon/3082004) a new id has 14 digits or more, where the ones before had 11. 15 digits leave room above those, and more is likelier to be something else |
+| At least 1,000,000, 7 digits, when it is only possible because of a property or a name (`ids::LEAST_POSSIBLE`) | An index, a price or a size is most often shorter, and ids that short are of the first assets made. One joined to a prefix or given to a call that loads an asset may be as small as 1 |
+
+The values one table gives a join are judged together. When more than a quarter are no ids, those left are marked possible, must have 7 digits, and say so: `2 of the 5 values it gives there are no asset ids`. Among ids of 7 digits or more, a shorter one counts as none.
+
+A number that fails is reported with why, as `not taken as an asset id: Workspace.Main:3: 12 is too small to be taken as an asset id`, so it can be added by hand if it is one after all.
+
+**Proposed:** the bounds, the quarter, and their being constants rather than settings.
+
+### Ids added by hand
+
+`assets.extra-ids` holds ids the developer knows and the scan cannot tell. Each is listed, downloaded and packed like any other, its use given as `added by hand`. `assets.skipped-ids` holds ids that were only possible and are none: with no file, one is `left out`, and is neither downloaded nor reported as missing. It does nothing to an asset that is more than possible.
+
+### The files
 
 **The assets folder** is the whole record of what is supplied: `assets` beside the project file, or `assets.folder`. A file is an asset's when its name, less one extension, is the id: `123456.png`, `123456.ogg`, `123456`. Nothing is written in the project file for it, so files can be put there by hand, by the [wizard](wizard.md) or by [downloading](#downloading-assets), and all are used alike.
 
 - The type is told from the file's first bytes, whatever its extension.
 - Two files for one id stop the build, which names both.
 - A file taken over by another, attached or downloaded, is kept beside it as `<name>.replaced`, which is not read.
-- A file whose id no place names is packed too: it is how an asset whose id is made at run time is supplied.
+- A file whose id no place names is packed too.
 - A file not named for an id is listed as not used.
 
 **Into the packs.** A file the engine can use is packed as it is, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
@@ -194,7 +249,7 @@ There is no download without a key: the service [answers 401](https://devforum.r
 
 A copy is `<id>`, with `<id>.record` holding its size, SHA-256 and type, written last. One that does not match its record, or has none, is fetched again. No failure is kept there, and no file the developer supplied by hand. The project gets its own copy in its assets folder, so it builds the same on another machine and with the cache cleared.
 
-**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the folder and the packs.
+**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
 
 ## What each pack holds
 
@@ -301,6 +356,7 @@ The runtime is not changed, so the id lives in the pack and is read at startup: 
 - **Places by id for joining:** clients ask for place 0 of game 0, so a game is served at place 0; the start place's own id names it within the packs.
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
+- **Ids the scan could tell and does not:** those in a text that is split or decoded (`string.split`, `JSONDecode`), sent through a `BindableEvent`, put in a value by a script (`value.Value = 5`), or given through a framework that finds modules by name.
 - **Converting assets:** JPEG and Ogg to what the engine reads; meshes, models, animations and fonts by asset id.
 - **A download from the real service:** the downloader has run against a stand-in alone.
 - **Assets the developer may fetch but does not own**, as free ones: the list does not tell them from their own.

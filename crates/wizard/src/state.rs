@@ -14,7 +14,7 @@ use placewright_packager::project::{
     self, Hosting, PlaceEntry, Project, Saves, AGENTS_NEED_COORDINATOR, CLIENT_NEEDS_COORDINATOR,
     FILE_NAME, MOST_PLAYERS,
 };
-use placewright_packager::{icon, inspect, PlaceReport, Resolution};
+use placewright_packager::{icon, ids, inspect, PlaceReport, Resolution};
 
 use crate::assets::{Assets, Services, Typed};
 use crate::build::{Report, Running};
@@ -523,6 +523,61 @@ impl Wizard {
         &mut self.assets.typed
     }
 
+    /// The asset ids being typed or pasted.
+    pub fn typed_ids(&mut self) -> &mut String {
+        &mut self.assets.typed_ids
+    }
+
+    /// Adds the ids typed to the project's own list of assets. What is not an id is told
+    /// of, with why, and the rest is added all the same.
+    pub fn add_ids(&mut self) -> Result<(), String> {
+        let (ids, refused) = ids::read_list(&self.assets.typed_ids);
+        if ids.is_empty() && refused.is_empty() {
+            return self.refuse("Type or paste the ids to add first.".to_owned());
+        }
+        let before = self.project.extra_ids.len();
+        for id in ids {
+            if !self.project.extra_ids.contains(&id) {
+                self.project.extra_ids.push(id);
+            }
+        }
+        let added = self.project.extra_ids.len() - before;
+        self.changed |= added > 0;
+        self.look_at_assets()?;
+        let mut message = format!("Added {added} asset {}.", plural(added, "id", "ids"));
+        if refused.is_empty() {
+            self.assets.typed_ids.clear();
+            self.done(message);
+            return Ok(());
+        }
+        let more = refused.len().saturating_sub(SAID);
+        message.push_str(" Not added: ");
+        message.push_str(&refused[..refused.len() - more].join("; "));
+        if more > 0 {
+            message.push_str(&format!("; and {more} more"));
+        }
+        message.push('.');
+        self.refuse(message)
+    }
+
+    /// Takes an id added by hand out of the project's list. Its file, if it has one, stays.
+    pub fn remove_id(&mut self, id: u64) -> Result<(), String> {
+        self.project.extra_ids.retain(|&extra| extra != id);
+        self.changed = true;
+        self.look_at_assets()
+    }
+
+    /// Whether a number that is only possibly an asset's id is taken for one: if not, it
+    /// is not downloaded, and the project remembers it.
+    pub fn take_possible(&mut self, id: u64, is_asset: bool) -> Result<(), String> {
+        self.project.skipped_ids.retain(|&skipped| skipped != id);
+        if !is_asset {
+            self.project.skipped_ids.push(id);
+        }
+        self.changed = true;
+        self.look_at_assets()
+    }
+
     /// Looks again at the assets the places name and the files the folder holds.
     pub fn look_at_assets(&mut self) -> Result<(), String> {
         let saved = self.saved.is_some();
@@ -911,6 +966,17 @@ fn relative_to(folder: &Path, path: &Path) -> PathBuf {
 
 fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_owned())
+}
+
+/// How many ids that were not added a notice names.
+const SAID: usize = 4;
+
+pub(crate) fn plural(count: usize, one: &'static str, more: &'static str) -> &'static str {
+    if count == 1 {
+        one
+    } else {
+        more
+    }
 }
 
 fn capitalise(message: &str) -> String {

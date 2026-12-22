@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 pub use placewright_pack::Saves;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
+use crate::ids::{self, Sure};
+
 /// The project file's name.
 pub const FILE_NAME: &str = "placewright.toml";
 
@@ -100,6 +102,11 @@ pub struct Project {
     /// The folder of files for the project's assets, from the project file's folder;
     /// see [`crate::assets`].
     pub assets: PathBuf,
+    /// The assets the developer adds by hand, by id, in the order added: those the places
+    /// do not name in a way that can be read.
+    pub extra_ids: Vec<u64>,
+    /// The ids of possible assets the developer says are none.
+    pub skipped_ids: Vec<u64>,
     /// What the file says that is not acted on: fields kept for a later version,
     /// and fields this version does not know, each with its line.
     pub notes: Vec<Note>,
@@ -227,7 +234,8 @@ const OUTPUT_FIELDS: [(&str, bool); 9] = [
     ("hosting", true),
     ("coordinator-for-hosts", true),
 ];
-const ASSET_FIELDS: [(&str, bool); 1] = [("folder", true)];
+const ASSET_FIELDS: [(&str, bool); 3] =
+    [("folder", true), ("extra-ids", true), ("skipped-ids", true)];
 const TABLES: [(&str, bool); 5] = [
     ("game", true),
     ("places", true),
@@ -471,6 +479,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
     }
 
     let mut assets = None;
+    let mut extra_ids = Vec::new();
+    let mut skipped_ids = Vec::new();
     if let Some(table) = checker.table(root, "assets", false)? {
         checker.note_fields(table, "assets.", &ASSET_FIELDS, &mut notes);
         assets = checker.string(
@@ -485,6 +495,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
                 "assets.folder is empty. Give a folder, as folder = \"assets\", or remove it",
             ));
         }
+        extra_ids = checker.ids(table, "extra-ids")?;
+        skipped_ids = checker.ids(table, "skipped-ids")?;
     }
 
     Ok(Project {
@@ -503,6 +515,8 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         coordinator_for_hosts,
         sign,
         assets: PathBuf::from(assets.as_deref().unwrap_or(DEFAULT_ASSETS)),
+        extra_ids,
+        skipped_ids,
         notes,
         document,
     })
@@ -671,6 +685,8 @@ impl Project {
             coordinator_for_hosts: None,
             sign: None,
             assets: PathBuf::from(DEFAULT_ASSETS),
+            extra_ids: Vec::new(),
+            skipped_ids: Vec::new(),
             notes: Vec::new(),
             document: DocumentMut::new(),
         }
@@ -844,11 +860,14 @@ impl Project {
             }
         }
         let assets = self.assets.to_string_lossy().replace('\\', "/");
-        if root.contains_key("assets") || assets != DEFAULT_ASSETS {
+        let listed = !self.extra_ids.is_empty() || !self.skipped_ids.is_empty();
+        if root.contains_key("assets") || assets != DEFAULT_ASSETS || listed {
             let table = root.entry("assets").or_insert_with(toml_edit::table);
             if let Some(table) = table.as_table_like_mut() {
                 let default = assets == DEFAULT_ASSETS;
                 put(table, "folder", default, assets.as_str().into());
+                put_ids(table, "extra-ids", &self.extra_ids);
+                put_ids(table, "skipped-ids", &self.skipped_ids);
             }
         }
         document.to_string()
@@ -871,6 +890,29 @@ fn put(table: &mut dyn TableLike, field: &str, default: bool, mut value: toml_ed
         None if default => {}
         None => {
             table.insert(field, Item::Value(value));
+        }
+    }
+}
+
+/// Sets a list of ids. One that has not changed is left as it is written; an empty one
+/// is taken out.
+fn put_ids(table: &mut dyn TableLike, field: &str, ids: &[u64]) {
+    if ids.is_empty() {
+        table.remove(field);
+        return;
+    }
+    let old = table.get_mut(field).and_then(Item::as_array_mut);
+    let Some(old) = old else {
+        let list: toml_edit::Array = ids.iter().map(|&id| id as i64).collect();
+        table.insert(field, Item::Value(list.into()));
+        return;
+    };
+    // Those still wanted keep the comments beside them.
+    let id_of = |value: &toml_edit::Value| value.as_integer().and_then(|n| u64::try_from(n).ok());
+    old.retain(|value| id_of(value).is_some_and(|id| ids.contains(&id)));
+    for &id in ids {
+        if !old.iter().any(|value| id_of(value) == Some(id)) {
+            old.push(id as i64);
         }
     }
 }
@@ -1062,6 +1104,38 @@ impl Checker<'_> {
                     ),
                 )
             })
+    }
+
+    /// A list of asset ids, each once.
+    fn ids(&self, table: &dyn TableLike, field: &str) -> Result<Vec<u64>, ProjectError> {
+        let Some(item) = table.get(field) else {
+            return Ok(Vec::new());
+        };
+        let Some(array) = item.as_array() else {
+            return Err(self.error(
+                self.value_line(table, field),
+                &format!("assets.{field} must be a list of asset ids, as {field} = [123, 456]"),
+            ));
+        };
+        let mut ids = Vec::new();
+        for value in array {
+            let mut bare = value.clone();
+            bare.decor_mut().clear();
+            let text = value.as_str().map_or(bare.to_string(), str::to_owned);
+            let id = ids::check(&text.replace('_', ""), Sure::Meant).map_err(|why| {
+                self.error(
+                    self.line(value.span()),
+                    &format!(
+                        "assets.{field} holds what is not an asset id: {text} {why}. Give ids \
+                         alone, as {field} = [123, 456]"
+                    ),
+                )
+            })?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
     }
 
     /// The `[[places]]` entries, checked together.

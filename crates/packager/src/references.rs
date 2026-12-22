@@ -9,6 +9,8 @@ use std::fmt;
 
 use placewright_assets::content::REPLACEMENTS;
 
+use crate::ids::{self, Sure};
+
 /// What stands for a reference in a pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Resolution {
@@ -86,25 +88,83 @@ pub fn is_reference(text: &str) -> bool {
     SCHEMES.iter().any(|scheme| after(text, scheme).is_some()) || asset_url(text).is_some()
 }
 
-/// The digits a text starts with, as an id above 0.
-fn leading_id(text: &str) -> Option<u64> {
+/// The digits a text starts with, if any.
+fn leading_digits(text: &str) -> Option<&str> {
     let end = text
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(text.len());
-    text[..end].parse().ok().filter(|&id| id > 0)
+    (end > 0).then(|| &text[..end])
 }
 
-/// The asset id a reference names. `None` for one that names no id: a file Studio
-/// ships, or a thumbnail, which is a picture of an asset and not the asset.
-pub fn asset_id(reference: &str) -> Option<u64> {
-    let text = reference.trim();
+/// The digits of the id a reference names.
+fn id_digits(text: &str) -> Option<&str> {
     if let Some(rest) = after(text, "rbxassetid://") {
-        return leading_id(rest);
+        return leading_digits(rest);
     }
     let (_, query) = asset_url(text)?.split_once('?')?;
     query
         .split(['&', '#'])
-        .find_map(|pair| leading_id(after(pair, "id=")?))
+        .find_map(|pair| leading_digits(after(pair, "id=")?))
+}
+
+/// The asset id a reference names. `None` for one that names no id: a file Studio
+/// ships, or a thumbnail, which is a picture of an asset and not the asset; and for a
+/// number that [cannot be one](ids::check).
+pub fn asset_id(reference: &str) -> Option<u64> {
+    ids::check(id_digits(reference.trim())?, Sure::Meant).ok()
+}
+
+/// The digits of the id in a reference or in the address of an asset's page, as
+/// `create.roblox.com/store/asset/123/A-Name`.
+pub(crate) fn id_text(text: &str) -> Option<&str> {
+    if let Some(digits) = id_digits(text) {
+        return Some(digits);
+    }
+    let rest = after(text, "https://").or_else(|| after(text, "http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    if host != "roblox.com" && !host.ends_with(".roblox.com") {
+        return None;
+    }
+    const PAGES: [&str; 5] = ["asset", "library", "catalog", "store", "marketplace"];
+    let mut parts = path.split(['/', '?', '#']);
+    parts.find(|part| PAGES.iter().any(|page| part.eq_ignore_ascii_case(page)))?;
+    parts.find(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Where the reference starts that a text ends in the middle of, just before its id, as
+/// `Playing rbxassetid://` and `http://www.roblox.com/asset/?id=`.
+pub(crate) fn open_end(text: &str) -> Option<usize> {
+    let start = starts(text).last()?;
+    let reference = &text[start..];
+    let lower = reference.to_ascii_lowercase();
+    let open = lower == "rbxassetid://" || (lower.ends_with("id=") && is_reference(reference));
+    open.then_some(start)
+}
+
+/// Where a reference in a text may start: at `rbx` or `http`.
+pub(crate) fn starts(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let bytes = text.as_bytes();
+    (0..bytes.len()).filter(|&at| {
+        let starts = |word: &[u8]| {
+            bytes
+                .get(at..at + word.len())
+                .is_some_and(|run| run.eq_ignore_ascii_case(word))
+        };
+        (at == 0 || !bytes[at - 1].is_ascii_alphanumeric()) && (starts(b"rbx") || starts(b"http"))
+    })
+}
+
+/// How long the mark `string.format` puts a number or a text in place of is, if a text
+/// starts with one: `%d`, `%s`, `%.0f`, `%*`.
+pub(crate) fn format_mark(text: &str) -> Option<usize> {
+    let rest = text.strip_prefix('%')?;
+    let options = rest
+        .find(|c: char| !(c.is_ascii_digit() || ".-+ #".contains(c)))
+        .unwrap_or(rest.len());
+    rest[options..]
+        .starts_with(['d', 'i', 'u', 's', 'f', 'g', '*'])
+        .then_some(options + 2)
 }
 
 /// The reference an id is written as.
@@ -191,12 +251,38 @@ mod tests {
         for text in [
             "rbxassetid://",
             "rbxassetid://0",
+            "rbxassetid://1000000000000000",
             "rbxasset://textures/a.png",
             "rbxthumb://type=Asset&id=123&w=150&h=150",
             "https://example.com/asset/?id=123",
             "123",
         ] {
             assert_eq!(asset_id(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_ends_before_its_id_is_told() {
+        for (text, start) in [
+            ("rbxassetid://", Some(0)),
+            ("Playing RBXASSETID://", Some(8)),
+            ("http://www.roblox.com/asset/?id=", Some(0)),
+            ("rbxthumb://type=Asset&id=", Some(0)),
+            ("rbxassetid://5", None),
+            ("rbxassetid://5 rbxassetid://", Some(15)),
+            ("https://example.com/?id=", None),
+            ("rbxasset://", None),
+            ("", None),
+        ] {
+            assert_eq!(open_end(text), start, "{text}");
+        }
+        for (text, length) in [
+            ("%d", Some(2)),
+            ("%.0f&w=1", Some(4)),
+            ("%", None),
+            ("d", None),
+        ] {
+            assert_eq!(format_mark(text), length, "{text}");
         }
     }
 

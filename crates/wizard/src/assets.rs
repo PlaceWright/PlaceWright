@@ -9,7 +9,7 @@ use placewright_download::{
     Cache, Downloader, Event, Failure, Fetching, Job, NamedKey, OpenCloud, Owner, Pace,
 };
 use placewright_packager::assets::{self, Asset, Files, Seen, Status};
-use placewright_packager::{PlaceReport, Project};
+use placewright_packager::{MadeId, PlaceReport, Project};
 
 use crate::keys::{self, KeyStore};
 
@@ -59,6 +59,8 @@ pub struct Counts {
     pub not_used: usize,
     /// Those with no file, or several.
     pub missing: usize,
+    /// Those that were only possible, and that the developer says are none.
+    pub skipped: usize,
     /// Those of the project's files that came from the cache.
     pub cached: usize,
     /// Those of the project's files that were downloaded.
@@ -79,6 +81,8 @@ pub struct Typed {
 pub struct Assets {
     list: Vec<Asset>,
     unnamed: Vec<String>,
+    made: Vec<MadeId>,
+    refused_ids: Vec<String>,
     seen: Seen,
     fetched: BTreeMap<u64, Fetch>,
     running: Option<Fetching>,
@@ -88,6 +92,8 @@ pub struct Assets {
     refused: BTreeSet<String>,
     /// The key being typed and its name, until it is kept.
     pub(crate) typed: Typed,
+    /// The ids being typed or pasted, until they are added to the project.
+    pub(crate) typed_ids: String,
 }
 
 impl Assets {
@@ -115,6 +121,17 @@ impl Assets {
     /// The files in the folder that are not named for an id.
     pub fn unnamed(&self) -> &[String] {
         &self.unnamed
+    }
+
+    /// The lines of scripts that make an asset's id as they run, with why it cannot be
+    /// told.
+    pub fn made(&self) -> &[MadeId] {
+        &self.made
+    }
+
+    /// The numbers in scripts looked at as ids and not taken for them, with why.
+    pub fn refused_ids(&self) -> &[String] {
+        &self.refused_ids
     }
 
     /// How fetching an asset stands, if it was fetched or tried.
@@ -166,6 +183,7 @@ impl Assets {
         for asset in &self.list {
             match (&asset.status, asset.packed()) {
                 (Status::Ours(_) | Status::SetAside(_), _) => counts.ours += 1,
+                (Status::Skipped, _) => counts.skipped += 1,
                 (_, Some(Ok(_))) => counts.used += 1,
                 (_, Some(Err(_))) => counts.not_used += 1,
                 _ => counts.missing += 1,
@@ -197,7 +215,9 @@ impl Assets {
             Ok(files) => (files, Ok(())),
             Err(why) => (Files::default(), Err(why)),
         };
-        self.list = assets::list(&uses, &files);
+        self.list = assets::list(project, &uses, &files);
+        self.made = assets::made(project, places);
+        self.refused_ids = assets::refused(project, places);
         self.unnamed = files.unnamed;
         result
     }

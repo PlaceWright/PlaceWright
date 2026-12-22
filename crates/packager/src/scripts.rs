@@ -1,437 +1,901 @@
-//! Finds the assets a script names, by reading its source as Luau's words: strings,
-//! numbers, names and signs, with comments left out. Nothing is run.
+//! Finds the assets a place's scripts name, by reading their source. Nothing is run.
 //!
 //! - A reference written out in a string, as `"rbxassetid://123"`, is sure.
-//! - A plain number is only taken where the words round it say it is an asset: given
-//!   to a call that loads one (`LoadAsset(123)`, `require(123)`), or set to a property
-//!   that holds one (`SoundId = 123`). It is marked possible. Any other number is not
-//!   an asset, however long.
-//! - A reference whose id is put together as the script runs, as `"rbxassetid://" .. id`,
-//!   cannot be read; where it is made is said.
+//! - Where a reference's id is joined to it, as `"rbxassetid://" .. id`, what the id can
+//!   be is [followed](crate::follow) back to where it is written: a variable, a table, a
+//!   module, an object of the place. What is found is sure; where some or all of it
+//!   cannot be told, the line is given with why.
+//! - A number with no prefix is only taken where the words round it say it is an asset:
+//!   given to a call that loads one (`LoadAsset(123)`), set to a property that holds one
+//!   (`SoundId = 1234567`), or kept under a name that says so when a join could not be
+//!   followed. It is marked possible. Any other number is not an asset, however long.
+//!
+//! Every number passes [`ids::check`]; one that fails is given with why.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+use placewright_core::{DataModel, InstanceId, Value};
+
+use crate::follow::{loaded_by, At, Env, Follower, Origin, Script, Val, Why};
+use crate::ids::{self, Refusal, Sure};
+use crate::luau::{self, Node, Source};
 use crate::references::{self, AssetKind};
+
+/// Where an id is written.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Spot {
+    /// The script, or the object that keeps it.
+    pub object: InstanceId,
+    /// The line, from 1, in a script.
+    pub line: Option<usize>,
+    /// The attribute, or `Value`, in an object.
+    pub field: Option<Rc<str>>,
+}
 
 /// An asset a script names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
-    /// The line it is on, from 1.
-    pub line: usize,
-    /// The reference as written, or `rbxassetid://` and the number.
+    pub spot: Spot,
+    /// The reference as written or as the script makes it, or `rbxassetid://` and the
+    /// number.
     pub reference: String,
-    /// What it is, when the words round it say.
+    /// What it is, when its use says.
     pub kind: Option<AssetKind>,
     /// Whether it is only a number that may be an asset's id.
     pub possible: bool,
+    /// How it was found, when it is not a whole reference: ``from table `Ids`, joined at
+    /// line 9``.
+    pub via: Option<String>,
 }
 
-/// What a script's source names.
+/// A line that makes a reference whose id, or some of whose ids, cannot be told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Made {
+    pub script: InstanceId,
+    pub line: usize,
+    pub why: String,
+    /// Whether some of its ids were found.
+    pub some: bool,
+}
+
+/// A number that was looked at as an id and is not taken for one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub spot: Spot,
+    pub number: String,
+    pub why: Refusal,
+}
+
+/// What a place's scripts name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scan {
+    /// By where each is written, scripts in the tree's order.
     pub found: Vec<Found>,
-    /// The lines where a reference's id is put together as the script runs.
-    pub made: Vec<usize>,
+    pub made: Vec<Made>,
+    pub refused: Vec<Refused>,
 }
 
-/// The calls that load an asset by a plain id, with what they load. `require` is one
-/// only when it is not a method, and the others only when they are.
-const LOADERS: [(&str, Option<AssetKind>); 5] = [
-    ("LoadAsset", Some(AssetKind::Model)),
-    ("LoadAssetAsync", Some(AssetKind::Model)),
-    ("require", Some(AssetKind::Module)),
-    ("fromAssetId", None),
-    ("fromId", Some(AssetKind::Font)),
-];
+/// More than one in this many of the values a table gives a join being no ids is taken
+/// to mean that it is not a table of ids.
+const BAD_SHARE: usize = 4;
 
-/// The fewest digits of a plain number set to a property that is taken as an id: a
-/// shorter one is more likely an index into a list of the script's own.
-const LEAST_DIGITS: usize = 5;
-
-#[derive(Clone, Debug, PartialEq)]
-enum Word<'s> {
-    Name(&'s str),
-    /// What a string holds, escapes left as they are: none is used in a reference.
-    Text(&'s str),
-    /// A whole decimal number, its underscores taken out.
-    Number(String),
-    /// Any other number.
-    OtherNumber,
-    Sign(u8),
-    /// `..`
-    Join,
-}
-
-type Words<'s> = [(Word<'s>, usize)];
-
-/// The assets a script's source names.
-pub fn scan(source: &str) -> Scan {
-    let words = words(source);
-    let mut scan = Scan::default();
-    for (at, (word, line)) in words.iter().enumerate() {
-        match word {
-            Word::Text(text) => scan_text(text, *line, &words, at, &mut scan),
-            Word::Number(digits) => {
-                if let Some(kind) = number_kind(&words, at, digits) {
-                    push_id(digits, *line, kind, true, &mut scan);
-                }
-            }
-            _ => {}
+/// The assets a place's scripts name.
+pub fn scan(model: &DataModel) -> Scan {
+    let all = model.descendants(model.root()).unwrap_or_default();
+    let mut scripts = Vec::new();
+    for &id in &all {
+        let is_script = matches!(
+            model.class_name(id).as_deref(),
+            Ok("Script" | "LocalScript" | "ModuleScript")
+        );
+        let source = model.set_value(id, "Source");
+        if let (true, Ok(Some(Value::String(source)))) = (is_script, source) {
+            scripts.push(Script {
+                id,
+                name: model.full_name(id).unwrap_or_default(),
+                tree: luau::parse(source),
+            });
         }
     }
+    let mut scanner = Scanner {
+        follow: Follower::new(model, &scripts),
+        scripts: &scripts,
+        scan: Scan::default(),
+        taken: HashMap::new(),
+        kinds: HashMap::new(),
+        used: HashSet::new(),
+        lost: BTreeSet::new(),
+    };
+    scanner.joins();
+    scanner.properties();
+    scanner.texts();
+    scanner.named_like_assets();
+    scanner.objects(&all);
+    let mut scan = scanner.scan;
+    // One way of using a number may refuse it and another take it.
+    let taken: HashSet<_> = scan.found.iter().map(|found| found.spot.clone()).collect();
+    scan.refused.retain(|refused| {
+        let id = refused.number.parse().unwrap_or(0);
+        !taken.contains(&refused.spot)
+            || !scan.found.iter().any(|found| {
+                found.spot == refused.spot && references::asset_id(&found.reference) == Some(id)
+            })
+    });
+    let order: HashMap<_, _> = all.iter().enumerate().map(|(n, &id)| (id, n)).collect();
+    let place = |spot: &Spot| (order.get(&spot.object).copied(), spot.line);
+    scan.found.sort_by_key(|found| place(&found.spot));
+    scan.refused.sort_by_key(|refused| place(&refused.spot));
+    scan.made
+        .sort_by_key(|made| (order.get(&made.script).copied(), made.line));
+    scan.made.dedup();
     scan
 }
 
-fn push_id(digits: &str, line: usize, kind: Option<AssetKind>, possible: bool, scan: &mut Scan) {
-    if let Some(id) = digits.parse().ok().filter(|&id: &u64| id > 0) {
-        scan.found.push(Found {
-            line,
-            reference: references::reference_to(id),
-            kind,
-            possible,
+struct Scanner<'t> {
+    follow: Follower<'t>,
+    scripts: &'t [Script<'t>],
+    scan: Scan,
+    /// Where each number taken is, with the ways it was: places in [`Scan::found`].
+    taken: HashMap<Origin, Vec<usize>>,
+    /// What the whole references in strings are, by the properties they come to.
+    kinds: HashMap<At, AssetKind>,
+    /// The strings a join's prefix is in.
+    used: HashSet<At>,
+    /// The scripts with a join nothing was found for.
+    lost: BTreeSet<usize>,
+}
+
+/// Where and how numbers are used as ids.
+struct Usage {
+    /// Where the number is joined, set or given.
+    at: At,
+    /// `joined`, ``set to `SoundId` ``.
+    how: String,
+    /// What comes before the id in the reference and after it.
+    before: String,
+    after: String,
+    /// The value is the number itself, with nothing followed.
+    direct: bool,
+    /// How sure it is that a number is meant as an id, and whether to mark it.
+    sure: Sure,
+    possible: bool,
+}
+
+/// Each number found, with what it is used as.
+type Numbers = BTreeMap<(Origin, Rc<str>, bool), BTreeSet<Option<AssetKind>>>;
+
+const PREFIX: &str = "rbxassetid://";
+
+impl<'t> Scanner<'t> {
+    fn each_expr(&self) -> impl Iterator<Item = At> + 't {
+        let scripts = self.scripts;
+        scripts
+            .iter()
+            .enumerate()
+            .flat_map(|(script, s)| (0..s.tree.exprs.len()).map(move |expr| At { script, expr }))
+    }
+
+    fn spot(&self, origin: &Origin) -> Spot {
+        match origin {
+            Origin::Script(at) => Spot {
+                object: self.scripts[at.script].id,
+                line: Some(self.follow.line(*at)),
+                field: None,
+            },
+            Origin::Object(object, attribute) => Spot {
+                object: *object,
+                line: None,
+                field: Some(attribute.clone().unwrap_or_else(|| "Value".into())),
+            },
+        }
+    }
+
+    // ----- What is set to a property or given to a loader -----
+
+    fn properties(&mut self) {
+        let mut values = Vec::new();
+        for (script, Script { tree, .. }) in self.scripts.iter().enumerate() {
+            let mut property = |name: Option<&str>, expr| {
+                let Some(name) = name else {
+                    return;
+                };
+                if let Some(kind) = references::kind_of(None, name) {
+                    let how = format!("set to `{name}`");
+                    values.push((At { script, expr }, Some(kind), how, Sure::Possible));
+                }
+            };
+            for set in &tree.sets {
+                property(set.key.and_then(|key| tree.text(key)), set.value);
+            }
+            for made in &tree.exprs {
+                if let Node::Table(items) = &made.node {
+                    for (key, value) in items {
+                        property(key.and_then(|key| tree.text(key)), *value);
+                    }
+                }
+            }
+            for (call, made) in tree.exprs.iter().enumerate() {
+                let (Node::Call(_, args) | Node::Method(_, _, args)) = &made.node else {
+                    continue;
+                };
+                if let (Some(kind), Some(&expr)) = (loaded_by(tree, call), args.first()) {
+                    let how = "given to a call that loads an asset".to_owned();
+                    values.push((At { script, expr }, kind, how, Sure::Meant));
+                }
+            }
+        }
+        for (at, kind, how, sure) in values {
+            let seen = self.follow.follow(at, &None);
+            let mut numbers = Numbers::new();
+            for val in &seen.vals {
+                match val {
+                    Val::Number {
+                        origin,
+                        text,
+                        guess,
+                    } => {
+                        let key = (origin.clone(), text.clone(), *guess);
+                        numbers.entry(key).or_default().insert(kind);
+                    }
+                    Val::Text(_, Some(text)) => {
+                        if let Some(kind) = kind {
+                            self.kinds.entry(*text).or_insert(kind);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let direct = matches!(self.follow.node(at), Node::Number(_) | Node::Text(_));
+            let usage = Usage {
+                at,
+                how,
+                before: PREFIX.to_owned(),
+                after: String::new(),
+                direct,
+                sure,
+                possible: true,
+            };
+            self.take(numbers, &usage);
+        }
+    }
+
+    // ----- What is joined to a prefix -----
+
+    fn joins(&mut self) {
+        for at in self.each_expr() {
+            let of = |&expr: &usize| At { expr, ..at };
+            let tree = self.follow.tree(at);
+            match self.follow.node(at) {
+                Node::Join(parts) => self.chain(at, &parts.iter().map(of).collect::<Vec<_>>()),
+                Node::Call(callee, args) => match (tree.library(*callee), args.as_slice()) {
+                    (Some(("table", "concat")), [list]) => {
+                        if let Node::Table(items) = tree.node(*list) {
+                            let parts: Vec<_> = items.iter().map(|(_, value)| of(value)).collect();
+                            self.chain(at, &parts);
+                        }
+                    }
+                    (Some(("string", "format")), [text, args @ ..]) => {
+                        self.format(at, of(text), &args.iter().map(of).collect::<Vec<_>>());
+                    }
+                    _ => {}
+                },
+                Node::Method(text, "format", args) => {
+                    self.format(at, of(text), &args.iter().map(of).collect::<Vec<_>>());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The one text an expression can be, and the string it is written in. In
+    /// `s ..= id`, what `s` was before.
+    fn fixed(&mut self, part: At, join: At) -> Option<(Rc<str>, Option<At>)> {
+        let tree = self.follow.tree(part);
+        let mut seen = None;
+        if let Node::Name(bind) = self.follow.node(part) {
+            let sources = &tree.bindings[*bind].sources;
+            if sources
+                .iter()
+                .any(|s| matches!(s, Source::Expr(expr) if *expr == join.expr))
+            {
+                let before = sources.iter().find_map(|source| match source {
+                    Source::Expr(expr) if *expr != join.expr => Some(At {
+                        expr: *expr,
+                        ..part
+                    }),
+                    _ => None,
+                });
+                seen = Some(self.follow.follow(before?, &None));
+            }
+        }
+        let seen = seen.unwrap_or_else(|| self.follow.follow(part, &None));
+        let mut vals = seen.vals.iter();
+        match (vals.next(), vals.next()) {
+            (Some(Val::Text(text, at)), None) if seen.why.is_empty() => Some((text.clone(), *at)),
+            _ => None,
+        }
+    }
+
+    /// Parts put end to end: each that comes just after a prefix is an id.
+    fn chain(&mut self, at: At, parts: &[At]) {
+        let mut text = String::new();
+        let mut written = Vec::new();
+        for (n, &part) in parts.iter().enumerate() {
+            if let Some((more, from)) = self.fixed(part, at) {
+                text.push_str(&more);
+                written.extend(from);
+                continue;
+            }
+            if let Some(start) = references::open_end(&text) {
+                self.used.extend(written.drain(..));
+                let mut after = String::new();
+                let mut whole = true;
+                if let Some(&next) = parts.get(n + 1) {
+                    match self.fixed(next, at) {
+                        Some((rest, _)) => {
+                            let end = |c: char| c.is_whitespace() || "\"'`<>{}()[],;|".contains(c);
+                            after = rest.split(end).next().unwrap_or_default().to_owned();
+                            whole = !after.starts_with(|c: char| c.is_ascii_digit());
+                        }
+                        None => whole = false,
+                    }
+                }
+                self.join(at, &text[start..], after, whole.then_some(part));
+            }
+            // What is there now is not known, and ends no prefix.
+            text = "?".to_owned();
+            written.clear();
+        }
+    }
+
+    /// `string.format` with a mark just after a prefix.
+    fn format(&mut self, at: At, text: At, args: &[At]) {
+        let Some((format, from)) = self.fixed(text, at) else {
+            return;
+        };
+        let mut n = 0;
+        let mut from_here = 0;
+        while let Some(mark) = format[from_here..].find('%').map(|to| from_here + to) {
+            if format[mark..].starts_with("%%") {
+                from_here = mark + 2;
+                continue;
+            }
+            let Some(length) = references::format_mark(&format[mark..]) else {
+                from_here = mark + 1;
+                n += 1;
+                continue;
+            };
+            from_here = mark + length;
+            if let Some(start) = references::open_end(&format[..mark]) {
+                self.used.extend(from);
+                let rest = &format[from_here..];
+                let end = |c: char| c.is_whitespace() || "\"'`<>{}()[],;|".contains(c);
+                let after = rest.split(end).next().unwrap_or_default().to_owned();
+                self.join(at, &format[start..mark], after, args.get(n).copied());
+            }
+            n += 1;
+        }
+    }
+
+    /// Follows the id of one join, and takes what it finds. `id` is none when it is more
+    /// than one part.
+    fn join(&mut self, at: At, before: &str, after: String, id: Option<At>) {
+        if before.to_ascii_lowercase().starts_with("rbxthumb://") {
+            let why = "it makes a thumbnail, which has no file to supply".to_owned();
+            self.made(at, why, false);
+            return;
+        }
+        let mut numbers = Numbers::new();
+        let mut why = BTreeSet::new();
+        let mut whole = false;
+        let mut texts = false;
+        // In a function that gives the reference back, each call has its own ids, and its
+        // own use for them.
+        let mut ways: Vec<(Env, Option<AssetKind>, bool)> = Vec::new();
+        if let Some(function) = self.follow.returned_by(at) {
+            let sites = self.follow.sites(at.script, function);
+            for site in &sites.sites {
+                let kind = self.follow.kind(site.call);
+                let frame = self.follow.frame(at.script, function, site);
+                ways.push((frame, kind, site.guess));
+            }
+        }
+        if ways.is_empty() {
+            ways.push((None, self.follow.kind(at), false));
+        }
+        match id {
+            None => {
+                why.insert(Why::Parts);
+            }
+            Some(id) => {
+                for (env, kind, by_name) in ways {
+                    let seen = self.follow.follow(id, &env);
+                    why.extend(seen.why.iter().cloned());
+                    for val in &seen.vals {
+                        match val {
+                            Val::Number {
+                                origin,
+                                text,
+                                guess,
+                            } => {
+                                let key = (origin.clone(), text.clone(), *guess || by_name);
+                                numbers.entry(key).or_default().insert(kind);
+                            }
+                            Val::Text(text, _) if references::is_reference(text) => whole = true,
+                            Val::Text(text, _) if text.is_empty() => {}
+                            _ => texts = true,
+                        }
+                    }
+                }
+            }
+        }
+        let direct = id.is_some_and(|id| {
+            matches!(
+                self.follow.node(id),
+                Node::Number(_) | Node::Minus(_) | Node::Text(_)
+            )
+        });
+        let usage = Usage {
+            at,
+            how: "joined".to_owned(),
+            before: before.to_owned(),
+            after,
+            direct,
+            sure: Sure::Meant,
+            possible: false,
+        };
+        let any = !numbers.is_empty();
+        let some = self.take(numbers, &usage);
+        let mut why: Vec<String> = why.iter().take(2).map(Why::to_string).collect();
+        if why.is_empty() && !any && !whole {
+            why.push(if texts {
+                "what is joined is not a number".to_owned()
+            } else {
+                "the id is never given a value".to_owned()
+            });
+        }
+        if !why.is_empty() {
+            self.made(at, why.join(", or "), some);
+            if !some {
+                self.lost.insert(at.script);
+            }
+        }
+    }
+
+    fn made(&mut self, at: At, why: String, some: bool) {
+        self.scan.made.push(Made {
+            script: self.scripts[at.script].id,
+            line: self.follow.line(at),
+            why,
+            some,
         });
     }
-}
 
-fn all_digits(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
-}
+    // ----- Taking numbers -----
 
-/// The references a string holds: one, or several as in a list kept as text. A string
-/// that is a number alone is taken as a number is.
-fn scan_text(text: &str, line: usize, words: &Words<'_>, at: usize, scan: &mut Scan) {
-    if all_digits(text) {
-        if let Some(kind) = number_kind(words, at, text) {
-            push_id(text, line, kind, true, scan);
+    /// Checks numbers used one way, and takes those that can be ids. Whether any was.
+    fn take(&mut self, numbers: Numbers, usage: &Usage) -> bool {
+        // Those of one table are judged together.
+        let mut tables: BTreeMap<Option<At>, Vec<_>> = BTreeMap::new();
+        for number in numbers {
+            let table = match &number.0 .0 {
+                Origin::Script(at) => self.follow.root_table(*at),
+                Origin::Object(..) => None,
+            };
+            tables.entry(table).or_default().push(number);
         }
-        return;
+        let mut any = false;
+        for (table, numbers) in tables {
+            let long = |text: &str| ids::check(text, Sure::Possible).is_ok();
+            let has_long = numbers.iter().any(|((_, text, _), _)| long(text));
+            // Short numbers are ids too, but not among long ones.
+            let bad = numbers.iter().filter(|((_, text, _), _)| match has_long {
+                true => !long(text),
+                false => ids::check(text, usage.sure).is_err(),
+            });
+            let (bad, all) = (bad.count(), numbers.len());
+            let doubted = table.is_some() && usage.sure == Sure::Meant && bad * BAD_SHARE > all;
+            for ((origin, text, guess), kinds) in numbers {
+                let sure = if doubted || guess {
+                    Sure::Possible
+                } else {
+                    usage.sure
+                };
+                let id = match ids::check(&text, sure) {
+                    Ok(id) => id,
+                    Err(why) => {
+                        self.refuse(origin, &text, why);
+                        continue;
+                    }
+                };
+                any = true;
+                let possible = usage.possible || doubted || guess;
+                let form = (usage.before.as_str(), usage.after.as_str());
+                // One table may feed a join on every line: the first is enough to tell of.
+                if kinds
+                    .iter()
+                    .all(|&kind| self.is_known(&origin, form, kind, possible))
+                {
+                    continue;
+                }
+                let mut via = (!usage.direct).then(|| self.via(&origin, usage));
+                if let (true, Some(via)) = (doubted, &mut via) {
+                    via.push_str(&format!(
+                        "; {bad} of the {all} values it gives there are no asset ids"
+                    ));
+                }
+                let reference = format!("{}{id}{}", usage.before, usage.after);
+                for kind in kinds {
+                    self.found(
+                        Found {
+                            spot: self.spot(&origin),
+                            reference: reference.clone(),
+                            kind,
+                            possible,
+                            via: via.clone(),
+                        },
+                        &origin,
+                    );
+                }
+            }
+        }
+        any
     }
-    let mut from = 0;
-    while let Some(start) = next_start(text, from) {
-        let rest = &text[start..];
-        let end = rest
-            .find(|c: char| c.is_whitespace() || "\"'`<>{}()[],;|\\".contains(c))
-            .unwrap_or(rest.len());
-        let reference = &rest[..end];
-        from = start + end.max(1);
-        let line = line + text[..start].matches('\n').count();
-        if !references::is_reference(reference) {
-            continue;
+
+    /// Whether a number taken already says all that taking it again would.
+    fn is_known(
+        &self,
+        origin: &Origin,
+        (before, after): (&str, &str),
+        kind: Option<AssetKind>,
+        possible: bool,
+    ) -> bool {
+        self.taken.get(origin).is_some_and(|taken| {
+            taken.iter().any(|&n| {
+                let old = &self.scan.found[n];
+                (kind.is_none() || old.kind == kind)
+                    && (possible || !old.possible)
+                    && old.reference.starts_with(before)
+                    && old.reference.ends_with(after)
+            })
+        })
+    }
+
+    /// Notes a number taken. A use that says more of it takes the place of one that says
+    /// less.
+    fn found(&mut self, found: Found, origin: &Origin) {
+        let taken = self.taken.entry(origin.clone()).or_default();
+        for &n in taken.iter() {
+            let old = &mut self.scan.found[n];
+            if old.reference != found.reference {
+                continue;
+            }
+            if old.kind == found.kind || old.kind.is_none() || found.kind.is_none() {
+                old.kind = old.kind.or(found.kind);
+                if old.possible && !found.possible {
+                    old.possible = false;
+                    old.via = found.via;
+                }
+                return;
+            }
         }
-        let lower = reference.to_ascii_lowercase();
-        if !(lower.ends_with("rbxassetid://") || lower.ends_with("id=")) {
-            // A scheme with nothing after it names nothing.
-            if !lower.ends_with("://") {
-                scan.found.push(Found {
-                    line,
+        taken.push(self.scan.found.len());
+        self.scan.found.push(found);
+    }
+
+    fn refuse(&mut self, origin: Origin, number: &str, why: Refusal) {
+        let refused = Refused {
+            spot: self.spot(&origin),
+            number: number.to_owned(),
+            why,
+        };
+        if !self.scan.refused.contains(&refused) {
+            self.scan.refused.push(refused);
+        }
+    }
+
+    /// Where a number comes from and what is done with it: ``from table `Ids`, joined at
+    /// line 9``.
+    fn via(&self, origin: &Origin, usage: &Usage) -> String {
+        let script = &self.scripts[usage.at.script];
+        let line = self.follow.line(usage.at);
+        let here = matches!(origin, Origin::Script(at) if at.script == usage.at.script);
+        let to = if here {
+            format!("{} at line {line}", usage.how)
+        } else {
+            format!("{} at {}:{line}", usage.how, script.name)
+        };
+        match self.from(origin) {
+            Some(from) => format!("from {from}, {to}"),
+            None => to,
+        }
+    }
+
+    /// The table or variable a number is kept in, in words.
+    fn from(&self, origin: &Origin) -> Option<String> {
+        let Origin::Script(at) = origin else {
+            return None;
+        };
+        let names = self.follow.names_to(*at);
+        let table = self.follow.root_table(*at).is_some();
+        // The number's own name in its table is not the table's.
+        let names = match names.split_last() {
+            Some((_, names)) if table || names.len() > 1 => names,
+            _ => &names,
+        };
+        let names: Vec<&str> = names
+            .iter()
+            .map(String::as_str)
+            .filter(|name| !name.is_empty())
+            .collect();
+        let what = if table { "table " } else { "" };
+        (!names.is_empty()).then(|| format!("{what}`{}`", names.join(".")))
+    }
+
+    // ----- What is written whole -----
+
+    /// The references strings hold: one, or several as in a list kept as text.
+    fn texts(&mut self) {
+        for at in self.each_expr() {
+            let Node::Text(text) = self.follow.node(at) else {
+                continue;
+            };
+            let mut from = 0;
+            for start in references::starts(text) {
+                if start < from {
+                    continue;
+                }
+                let rest = &text[start..];
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || "\"'`<>{}()[],;|\\".contains(c))
+                    .unwrap_or(rest.len());
+                let reference = &rest[..end];
+                if !references::is_reference(reference) {
+                    continue;
+                }
+                from = start + end;
+                if reference.ends_with("://") || reference.contains('%') {
+                    // It names nothing yet.
+                    continue;
+                }
+                if references::open_end(reference).is_some() {
+                    continue;
+                }
+                let kind = match self.kinds.get(&at) {
+                    Some(kind) => Some(*kind),
+                    None => self.follow.kind(at),
+                };
+                self.scan.found.push(Found {
+                    spot: Spot {
+                        object: self.scripts[at.script].id,
+                        line: Some(self.follow.line(at) + text[..start].matches('\n').count()),
+                        field: None,
+                    },
                     reference: reference.to_owned(),
-                    kind: kind_before(words, at),
+                    kind,
                     possible: false,
+                    via: None,
                 });
             }
+            if references::open_end(text).is_some() && !self.used.contains(&at) && self.is_kept(at)
+            {
+                let why = "what this is joined with could not be followed".to_owned();
+                self.made(at, why, false);
+                self.lost.insert(at.script);
+            }
+        }
+    }
+
+    /// Whether a string goes into a variable or a table, from where it may be joined, and
+    /// not into a call that only looks for it, as `string.find(id, "rbxassetid://")`.
+    fn is_kept(&self, at: At) -> bool {
+        use luau::Goes;
+        match self.follow.tree(at).exprs[at.expr].goes {
+            Goes::Bound(_) | Goes::Set(_) | Goes::Returned(_) => true,
+            Goes::Into(into) => matches!(self.follow.tree(at).node(into), Node::Table(_)),
+            Goes::Nowhere => false,
+        }
+    }
+
+    // ----- What is only named like an asset -----
+
+    /// Where a join could not be followed at all, the long numbers its script and the
+    /// modules that script requires keep under a name that says they are assets.
+    fn named_like_assets(&mut self) {
+        let mut near = self.lost.clone();
+        for &script in &self.lost {
+            let tree = &self.scripts[script].tree;
+            for expr in 0..tree.exprs.len() {
+                if let Node::Call(callee, _) = tree.node(expr) {
+                    if tree.builtin(*callee) == Some("require") {
+                        let module = self.follow.follow(At { script, expr }, &None);
+                        near.extend(module.vals.iter().filter_map(|val| match val {
+                            Val::Table(at) | Val::Function(at) => Some(at.script),
+                            _ => None,
+                        }));
+                    }
+                }
+            }
+        }
+        for script in near {
+            let tree = &self.scripts[script].tree;
+            for expr in 0..tree.exprs.len() {
+                let at = At { script, expr };
+                let text = match tree.node(expr) {
+                    Node::Number(number) => ids::without_marks(number),
+                    Node::Text(text) if text.bytes().all(|b| b.is_ascii_digit()) => {
+                        (*text).to_owned()
+                    }
+                    _ => continue,
+                };
+                let origin = Origin::Script(at);
+                if self.taken.contains_key(&origin) {
+                    continue;
+                }
+                let names = self.follow.names_to(at);
+                let own = names.last().map_or("", String::as_str);
+                if !is_named_like_an_asset(names.iter().map(String::as_str)) {
+                    continue;
+                }
+                match ids::check(&text, Sure::Possible) {
+                    Ok(id) => {
+                        let from = self.from(&origin);
+                        let from = from.map(|from| format!("from {from}, which "));
+                        let found = Found {
+                            spot: self.spot(&origin),
+                            reference: references::reference_to(id),
+                            kind: references::kind_of(None, own),
+                            possible: true,
+                            via: Some(format!(
+                                "{}may be joined where the id could not be followed",
+                                from.unwrap_or_default()
+                            )),
+                        };
+                        self.found(found, &origin);
+                    }
+                    // A volume among the sounds is not worth a word.
+                    Err(why) if own.is_empty() || is_named_like_an_asset([own]) => {
+                        self.refuse(origin, &text, why);
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+    }
+
+    /// References in attributes, and the numbers objects keep under a name that ends in
+    /// `Id`.
+    fn objects(&mut self, all: &[InstanceId]) {
+        let model = self.follow.model;
+        let mut kept = Vec::new();
+        for (name, held) in &self.follow.attributes {
+            for (id, value) in held {
+                let origin = Origin::Object(*id, Some(name.as_str().into()));
+                kept.push((origin, Rc::from(name.as_str()), value.clone()));
+            }
+        }
+        for &id in all {
+            if model.is_a(id, "ValueBase").unwrap_or(false) {
+                let value = model.get(id, "Value").unwrap_or(Value::Nil);
+                kept.push((
+                    Origin::Object(id, None),
+                    model.name(id).unwrap_or_default(),
+                    value,
+                ));
+            }
+        }
+        for (origin, name, value) in kept {
+            let is_attribute = matches!(origin, Origin::Object(_, Some(_)));
+            let text = match value {
+                Value::Int(n) => n.to_string(),
+                Value::Number(n) => n.to_string(),
+                Value::String(text) => text.to_string(),
+                _ => continue,
+            };
+            let kind = references::kind_of(None, &name);
+            // A whole reference in a `StringValue` is a property like any other.
+            if is_attribute && references::is_reference(&text) {
+                self.scan.found.push(Found {
+                    spot: self.spot(&origin),
+                    reference: text.trim().to_owned(),
+                    kind,
+                    possible: false,
+                    via: None,
+                });
+                continue;
+            }
+            let words = words_of(&name);
+            let says_id = words.last().is_some_and(|word| word == "id");
+            let says_asset = kind.is_some() || is_named_like_an_asset([&*name]);
+            let may = !words.iter().any(|word| OTHER_IDS.contains(&word.as_str()))
+                && (says_asset || !self.lost.is_empty());
+            if !says_id || !may || self.taken.contains_key(&origin) {
+                continue;
+            }
+            if let Ok(id) = ids::check(&text, Sure::Possible) {
+                let found = Found {
+                    spot: self.spot(&origin),
+                    reference: references::reference_to(id),
+                    kind,
+                    possible: true,
+                    via: Some("by its name alone".to_owned()),
+                };
+                self.found(found, &origin);
+            }
+        }
+    }
+}
+
+/// The words of a name that say what it keeps are assets.
+const ASSET_WORDS: [&str; 15] = [
+    "asset",
+    "sound",
+    "sfx",
+    "music",
+    "song",
+    "audio",
+    "image",
+    "icon",
+    "decal",
+    "texture",
+    "anim",
+    "animation",
+    "mesh",
+    "picture",
+    "track",
+];
+
+/// The words of a name that say its numbers are something else.
+const OTHER_IDS: [&str; 21] = [
+    "user", "player", "group", "pass", "gamepass", "product", "badge", "place", "universe", "game",
+    "owner", "creator", "team", "price", "cost", "time", "seed", "max", "min", "count", "amount",
+];
+
+/// The words of a name, each lower case and without an `s` at its end: `SoundIDs` is
+/// `sound` and `id`.
+fn words_of(name: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let letters: Vec<char> = name.chars().collect();
+    let mut goes_on = false;
+    for (n, &letter) in letters.iter().enumerate() {
+        if !letter.is_alphabetic() {
+            goes_on = false;
             continue;
         }
-        // The id is not in the string: it may be a number joined to its end.
-        let ends_text = start + end == text.len();
-        let joined = match (words.get(at + 1), words.get(at + 2)) {
-            (Some((Word::Join, _)), Some((next, _))) if ends_text => match next {
-                Word::Number(digits) => Some(digits.as_str()),
-                Word::Text(digits) if all_digits(digits) => Some(*digits),
-                _ => None,
-            },
-            _ => None,
-        };
-        match joined {
-            Some(digits) => push_id(digits, line, kind_before(words, at), false, scan),
-            None => scan.made.push(line),
+        let before_lower = letters.get(n + 1).is_some_and(|next| next.is_lowercase());
+        let after_lower = n > 0 && letters[n - 1].is_lowercase();
+        // The `s` of `IDs` is not a word's second letter.
+        let plural = letters.get(n + 1) == Some(&'s')
+            && !letters.get(n + 2).is_some_and(|next| next.is_lowercase());
+        let starts = letter.is_uppercase() && (after_lower || (before_lower && !plural));
+        if starts || !goes_on {
+            words.push(String::new());
+        }
+        goes_on = true;
+        if let Some(word) = words.last_mut() {
+            word.extend(letter.to_lowercase());
         }
     }
-}
-
-/// Where the next reference in a text may start: at `rbx` or `http`.
-fn next_start(text: &str, from: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    (from..bytes.len()).find(|&at| {
-        let starts = |word: &[u8]| {
-            bytes
-                .get(at..at + word.len())
-                .is_some_and(|run| run.eq_ignore_ascii_case(word))
-        };
-        (at == 0 || !bytes[at - 1].is_ascii_alphanumeric()) && (starts(b"rbx") || starts(b"http"))
-    })
-}
-
-/// What the word at `at` is, from the property it is set to or the call it is given to.
-fn kind_before(words: &Words<'_>, at: usize) -> Option<AssetKind> {
-    if let Some(property) = property_before(words, at) {
-        return references::kind_of(None, property);
-    }
-    loader_before(words, at).flatten()
-}
-
-fn back<'w, 's>(words: &'w Words<'s>, at: usize, by: usize) -> Option<&'w Word<'s>> {
-    Some(&words[at.checked_sub(by)?].0)
-}
-
-/// The property or field the word at `at` is set to: `name =` or `["name"] =`.
-fn property_before<'s>(words: &Words<'s>, at: usize) -> Option<&'s str> {
-    if back(words, at, 1)? != &Word::Sign(b'=') {
-        return None;
-    }
-    match back(words, at, 2)? {
-        Word::Name(name) => Some(name),
-        Word::Sign(b']') => match back(words, at, 3)? {
-            Word::Text(name) => Some(name),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// What the call the word at `at` is the first argument of loads, if it loads an asset
-/// by id: `LoadAsset(` with the word next.
-fn loader_before(words: &Words<'_>, at: usize) -> Option<Option<AssetKind>> {
-    if back(words, at, 1)? != &Word::Sign(b'(') {
-        return None;
-    }
-    let Word::Name(name) = back(words, at, 2)? else {
-        return None;
-    };
-    let method = matches!(back(words, at, 3), Some(Word::Sign(b'.' | b':')));
-    let (_, kind) = LOADERS.iter().find(|(loader, _)| loader == name)?;
-    (method != (*name == "require")).then_some(*kind)
-}
-
-/// Whether a plain number at `at` may be an asset's id, and of what kind.
-fn number_kind(words: &Words<'_>, at: usize, digits: &str) -> Option<Option<AssetKind>> {
-    // The number must be the whole value: `SoundId = 12345 + n` is not an id.
-    let whole = match words.get(at + 1).map(|(word, _)| word) {
-        None | Some(Word::Name(_)) => true,
-        Some(Word::Sign(sign)) => b",;)}".contains(sign),
-        _ => false,
-    };
-    if !whole {
-        return None;
-    }
-    if let Some(kind) = loader_before(words, at) {
-        return Some(kind);
-    }
-    let kind = references::kind_of(None, property_before(words, at)?)?;
-    (digits.len() >= LEAST_DIGITS).then_some(Some(kind))
-}
-
-/// Splits a source into its words, each with its line.
-fn words(source: &str) -> Vec<(Word<'_>, usize)> {
-    let bytes = source.as_bytes();
-    let mut words = Vec::new();
-    let mut at = 0;
-    let mut line = 1;
-    while at < bytes.len() {
-        let start = at;
-        let first = bytes[at];
-        let next = bytes.get(at + 1).copied();
-        let word = match first {
-            b'-' if next == Some(b'-') => {
-                at = match long_bracket(bytes, at + 2) {
-                    Some((_, _, end)) => end,
-                    None => end_of_line(bytes, at),
-                };
-                None
-            }
-            b'"' | b'\'' | b'`' => {
-                at += 1;
-                // An interpolated string may run over lines; the others end with theirs.
-                while at < bytes.len()
-                    && bytes[at] != first
-                    && (bytes[at] != b'\n' || first == b'`')
-                {
-                    at += if bytes[at] == b'\\' { 2 } else { 1 };
-                }
-                let end = at.min(bytes.len());
-                at = end + 1;
-                source.get(start + 1..end).map(Word::Text)
-            }
-            b'0'..=b'9' => {
-                while at < bytes.len()
-                    && (bytes[at].is_ascii_alphanumeric()
-                        || bytes[at] == b'_'
-                        || (bytes[at] == b'.' && bytes.get(at + 1) != Some(&b'.')))
-                {
-                    at += 1;
-                }
-                let digits = source[start..at].replace('_', "");
-                Some(if all_digits(&digits) {
-                    Word::Number(digits)
-                } else {
-                    Word::OtherNumber
-                })
-            }
-            b'.' if next == Some(b'.') => {
-                at += 2;
-                Some(Word::Join)
-            }
-            b'=' | b'~' | b'<' | b'>' if next == Some(b'=') => {
-                // A comparison, which sets nothing.
-                at += 2;
-                Some(Word::Sign(b'~'))
-            }
-            _ if first.is_ascii_alphabetic() || first == b'_' => {
-                while at < bytes.len() && (bytes[at].is_ascii_alphanumeric() || bytes[at] == b'_') {
-                    at += 1;
-                }
-                Some(Word::Name(&source[start..at]))
-            }
-            _ => match long_bracket(bytes, at) {
-                Some((from, to, end)) => {
-                    at = end;
-                    source.get(from..to).map(Word::Text)
-                }
-                None => {
-                    at += 1;
-                    (!first.is_ascii_whitespace()).then_some(Word::Sign(first))
-                }
-            },
-        };
-        if let Some(word) = word {
-            words.push((word, line));
+    for word in &mut words {
+        if word.len() > 2 && word.ends_with('s') && !word.ends_with("ss") {
+            word.pop();
         }
-        at = at.min(bytes.len());
-        line += bytes[start..at].iter().filter(|&&b| b == b'\n').count();
     }
     words
 }
 
-fn end_of_line(bytes: &[u8], from: usize) -> usize {
-    bytes[from..]
-        .iter()
-        .position(|&b| b == b'\n')
-        .map_or(bytes.len(), |n| from + n)
-}
-
-/// A long bracket at `at`, as `[[ ]]` or `[=[ ]=]`: where what it holds starts and ends,
-/// and where it ends itself.
-fn long_bracket(bytes: &[u8], at: usize) -> Option<(usize, usize, usize)> {
-    if bytes.get(at) != Some(&b'[') {
-        return None;
-    }
-    let level = bytes[at + 1..].iter().take_while(|&&b| b == b'=').count();
-    if bytes.get(at + 1 + level) != Some(&b'[') {
-        return None;
-    }
-    let from = at + level + 2;
-    let mut close = vec![b'='; level + 2];
-    close[0] = b']';
-    close[level + 1] = b']';
-    let to = bytes[from..]
-        .windows(close.len())
-        .position(|run| run == close)
-        .map(|n| from + n);
-    Some(match to {
-        Some(to) => (from, to, to + close.len()),
-        None => (from, bytes.len(), bytes.len()),
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn found(source: &str) -> Vec<(usize, String, Option<AssetKind>, bool)> {
-        scan(source)
-            .found
-            .into_iter()
-            .map(|f| (f.line, f.reference, f.kind, f.possible))
-            .collect()
-    }
-
-    fn id(n: u64) -> String {
-        references::reference_to(n)
-    }
-
-    #[test]
-    fn references_in_strings_are_sure() {
-        let source = "local s = Instance.new('Sound')\n\
-                      s.SoundId = \"rbxassetid://101\"\n\
-                      decal.Texture = 'http://www.roblox.com/asset/?id=102'\n\
-                      local t = { [\"AnimationId\"] = `rbxassetid://103`, 'rbxassetid://104' }\n\
-                      local list = [[\nrbxassetid://105, rbxassetid://106\n]]\n\
-                      icon.Image = \"rbxthumb://type=Asset&id=107&w=150&h=150\"\n\
-                      x.MeshId = \"rbxassetid://\" .. 108\n";
-        use AssetKind::*;
-        let page = "http://www.roblox.com/asset/?id=102".to_owned();
-        let thumb = "rbxthumb://type=Asset&id=107&w=150&h=150".to_owned();
-        assert_eq!(
-            found(source),
-            [
-                (2, id(101), Some(Sound), false),
-                (3, page, Some(Image), false),
-                (4, id(103), Some(Animation), false),
-                (4, id(104), None, false),
-                (6, id(105), None, false),
-                (6, id(106), None, false),
-                (8, thumb, Some(Image), false),
-                (9, id(108), Some(Mesh), false),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_number_given_to_a_loader_or_an_asset_property_is_possible() {
-        let source = "game:GetService('InsertService'):LoadAsset(201)\n\
-                      local m = require(202)\n\
-                      sound.SoundId = 1234567\n\
-                      local t = { TextureId = \"7654321\"; MeshId = 1_234_568 }\n";
-        use AssetKind::*;
-        assert_eq!(
-            found(source),
-            [
-                (1, id(201), Some(Model), true),
-                (2, id(202), Some(Module), true),
-                (3, id(1234567), Some(Sound), true),
-                (4, id(7654321), Some(Image), true),
-                (4, id(1234568), Some(Mesh), true),
-            ]
-        );
-    }
-
-    #[test]
-    fn other_numbers_comments_and_comparisons_are_not_assets() {
-        let source = "local userId = 123456789\n\
-                      task.wait(1234567)\n\
-                      -- sound.SoundId = \"rbxassetid://301\"\n\
-                      --[==[ require(302)\n rbxassetid://303 ]==]\n\
-                      if sound.SoundId == 1234567 then end\n\
-                      row.Image = 3\n\
-                      player.UserId = 1234567\n\
-                      row.Texture = 1234567 + n\n\
-                      row.Texture = 12345.5\n\
-                      thing.require(1234567)\n\
-                      LoadAsset(1234567)\n\
-                      require(script.Parent.Module)\n\
-                      print('see roblox.com', 'https://example.com/asset/?id=304', '1234567')\n";
-        assert_eq!(found(source), []);
-    }
-
-    #[test]
-    fn an_id_made_as_the_script_runs_is_said() {
-        let source = "a.SoundId = 'rbxassetid://' .. id\n\
-                      b.SoundId = `rbxassetid://{id}`\n\
-                      c.Texture = 'http://www.roblox.com/asset/?id=' .. id\n";
-        let scan = scan(source);
-        assert_eq!(scan.found, []);
-        assert_eq!(scan.made, [1, 2, 3]);
-    }
-
-    #[test]
-    fn a_source_cut_short_is_read_as_far_as_it_goes() {
-        for source in [
-            "x = \"rbxassetid://1",
-            "[[ rbxassetid://1",
-            "--[[",
-            "'\\",
-            "[=",
-            "é = 'é\\é",
-            "",
-        ] {
-            let _ = scan(source);
+fn is_named_like_an_asset<'n>(names: impl IntoIterator<Item = &'n str>) -> bool {
+    let mut says = false;
+    for name in names {
+        let words = words_of(name);
+        if words.iter().any(|word| OTHER_IDS.contains(&word.as_str())) {
+            return false;
         }
+        says |= words == ["id"]
+            || words
+                .iter()
+                .any(|word| ASSET_WORDS.contains(&word.as_str()));
     }
+    says
 }

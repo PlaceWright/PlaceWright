@@ -12,7 +12,7 @@ use placewright_packager::outputs::Runtimes;
 use placewright_packager::project::{Hosting, Saves};
 
 use crate::assets::Fetch;
-use crate::state::{Notice, Standalone, Step, Wizard};
+use crate::state::{plural, Notice, Standalone, Step, Wizard};
 use crate::style;
 
 /// The native file dialogs and file manager, or a test's stand-in for them.
@@ -286,6 +286,9 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
          use yet, {} with nothing to supply.",
         counts.all, counts.missing, counts.used, counts.not_used, counts.ours
     ));
+    if counts.skipped > 0 {
+        ui.label(format!("{} left out, as no assets.", counts.skipped));
+    }
     if counts.cached + counts.downloaded > 0 {
         ui.label(format!(
             "Fetched: {} from the cache, {} downloaded.",
@@ -294,6 +297,8 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     }
     style::space_group(ui);
     download(ui, wizard, dialogs);
+    style::space_group(ui);
+    ids_by_hand(ui, wizard);
     style::space_group(ui);
     by_hand(ui, wizard, dialogs);
     style::space_group(ui);
@@ -305,12 +310,25 @@ fn assets(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     let (have, missing): (Vec<_>, Vec<_>) = rest
         .into_iter()
         .partition(|asset| matches!(asset.status, Status::Supplied(_)));
-    for (title, assets) in [("Missing", missing), ("With a file", have)] {
+    let (possible, missing): (Vec<_>, Vec<_>) = missing.into_iter().partition(Asset::is_possible);
+    for (title, about, assets) in [
+        ("Missing", "", missing),
+        (
+            "Possible",
+            "Numbers in scripts that may be asset ids. Untick those that are not, and they are \
+             not downloaded.",
+            possible,
+        ),
+        ("With a file", "", have),
+    ] {
         if assets.is_empty() {
             continue;
         }
         style::card(ui, |ui| {
             style::card_title(ui, &format!("{title}: {}", assets.len()));
+            if !about.is_empty() {
+                style::muted(ui, about);
+            }
             rows(ui, wizard, dialogs, title, &assets);
         });
         style::space_group(ui);
@@ -493,6 +511,88 @@ fn keys(ui: &mut Ui, wizard: &mut Wizard, fetching: bool) {
     }
 }
 
+/// The card for assets no script names in a way that can be read: the lines that make
+/// their ids, and the ids the developer adds.
+fn ids_by_hand(ui: &mut Ui, wizard: &mut Wizard) {
+    style::card(ui, |ui| {
+        style::card_title(ui, "Add ids by hand");
+        let made = wizard.assets().made().to_vec();
+        if made.is_empty() {
+            style::muted(
+                ui,
+                "For assets the places do not name, as ids your game is sent by a server of yours.",
+            );
+        } else {
+            let count = made.len();
+            ui.label(format!(
+                "{count} {} an asset's id as the game runs, and not every id could be told. If \
+                 you know them, add them here.",
+                plural(count, "line of a script makes", "lines of scripts make")
+            ));
+            let line = |ui: &mut Ui, made: &placewright_packager::MadeId| {
+                ui.monospace(made.to_string());
+            };
+            made.iter().take(MADE_SHOWN).for_each(|made| line(ui, made));
+            if count > MADE_SHOWN {
+                style::fold(ui, &format!("{} more", count - MADE_SHOWN), |ui| {
+                    made[MADE_SHOWN..].iter().for_each(|made| line(ui, made));
+                });
+            }
+        }
+        let refused = wizard.assets().refused_ids();
+        if !refused.is_empty() {
+            let title = format!("Numbers not taken as asset ids: {}", refused.len());
+            style::fold(ui, &title, |ui| {
+                for number in refused {
+                    style::muted(ui, number);
+                }
+            });
+        }
+        style::space_group(ui);
+        let label = ui.label("Asset ids");
+        ui.add(
+            egui::TextEdit::multiline(wizard.typed_ids())
+                .hint_text("123456, rbxassetid://123457, 123460-123470")
+                .desired_rows(2)
+                .desired_width(480.0),
+        )
+        .labelled_by(label.id);
+        if style::secondary_button(ui, "Add the ids", true).clicked() {
+            // A refusal is shown by the notice it sets.
+            let _ = wizard.add_ids();
+        }
+        let extra = wizard.project().extra_ids.clone();
+        if extra.is_empty() {
+            return;
+        }
+        let title = format!("Added by hand: {}", extra.len());
+        egui::CollapsingHeader::new(title)
+            .id_salt("added by hand")
+            .default_open(true)
+            .show(ui, |ui| {
+                let mut remove = None;
+                ui.horizontal_wrapped(|ui| {
+                    for &id in &extra {
+                        ui.monospace(id.to_string());
+                        if style::ghost_button(ui, "Remove")
+                            .on_hover_text(format!("Take {id} out of the list"))
+                            .clicked()
+                        {
+                            remove = Some(id);
+                        }
+                    }
+                });
+                if let Some(id) = remove {
+                    // A refusal is shown by the notice it sets.
+                    let _ = wizard.remove_id(id);
+                }
+            });
+    });
+}
+
+/// How many of the lines that make ids are shown before the rest are asked for.
+const MADE_SHOWN: usize = 5;
+
 /// The card for files the developer gives.
 fn by_hand(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
     style::card(ui, |ui| {
@@ -560,7 +660,20 @@ fn rows(
 fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asset) {
     let fetch = wizard.assets().fetch_of(asset).cloned();
     ui.horizontal(|ui| {
-        ui.monospace(asset.key.to_string());
+        let waits = matches!(asset.status, Status::Missing | Status::Skipped);
+        match asset.id().filter(|_| waits && asset.is_possible()) {
+            Some(id) => {
+                let mut is_asset = asset.status == Status::Missing;
+                let name = egui::RichText::new(asset.key.to_string()).monospace();
+                if ui.checkbox(&mut is_asset, name).changed() {
+                    // A refusal is shown by the notice it sets.
+                    let _ = wizard.take_possible(id, is_asset);
+                }
+            }
+            None => {
+                ui.monospace(asset.key.to_string());
+            }
+        }
         let possible = if asset.is_possible() { "possible " } else { "" };
         ui.label(format!("{possible}{}", asset.kinds_text()));
         let Some(id) = asset.id() else {
@@ -590,7 +703,7 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asse
     });
     let uses = match asset.uses.as_slice() {
         [first, second, rest @ ..] if !rest.is_empty() => {
-            format!("used by {first}, {second} and {} more", rest.len())
+            asset.uses_with(&format!("{first}, {second} and {} more", rest.len()))
         }
         _ => asset.uses_text(),
     };
@@ -616,6 +729,9 @@ fn row(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs, asset: &Asse
                 ui,
                 &format!("Several files: {}. Keep one", names.join(", ")),
             );
+        }
+        (Status::Skipped, _) => {
+            style::muted(ui, "Not an asset, so it is not downloaded.");
         }
         (Status::NoFile(why), _) => {
             style::muted(ui, &format!("No file: {why}"));

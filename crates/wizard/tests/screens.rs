@@ -539,6 +539,59 @@ fn a_developer_downloads_the_assets_and_gives_the_rest() {
 }
 
 #[test]
+fn a_developer_adds_ids_and_unticks_one_that_is_none() {
+    use eframe::egui::accesskit::Role;
+
+    let folder = common::folder("screens-ids");
+    let mut wizard = Wizard::new();
+    wizard.set_services(common::Fake::new(&[]).services(&folder.join("cache")));
+    wizard
+        .add_place(&common::place_with_made_ids(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    wizard.go(Step::Assets);
+    let mut harness = harness((wizard, TestDialogs::default()), eframe::egui::Theme::Dark);
+    harness.run();
+    harness.get_by_label("Workspace.Main:6: the id comes from a data store");
+    let field = harness.get_by_role_and_label(Role::MultilineTextInput, "Asset ids");
+    field.focus();
+    field.type_text("821, rbxassetid://822, 0");
+    harness.run();
+    button(&harness, "Add the ids").scroll_to_me();
+    harness.run();
+    button(&harness, "Add the ids").click();
+    harness.run();
+    assert_eq!(harness.state().0.project().extra_ids, [821, 822]);
+    harness.get_by_label("Added 2 asset ids. Not added: 0 is never an asset id.");
+    harness.get_by_label("Added by hand: 2").scroll_to_me();
+    harness.run();
+    picture(&mut harness, "4-assets-ids");
+    harness
+        .get_all_by_role_and_label(Role::Button, "Remove")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    assert_eq!(harness.state().0.project().extra_ids, [822]);
+
+    harness.get_by_label("Missing: 5").scroll_to_me();
+    harness.run();
+    picture(&mut harness, "4-assets-ids-found");
+    harness.get_by_label("Possible: 2").scroll_to_me();
+    harness.run();
+    let possible = "rbxassetid://7000001";
+    labelled(&harness, Role::CheckBox, possible).scroll_to_me();
+    harness.run();
+    labelled(&harness, Role::CheckBox, possible).click();
+    harness.run();
+    assert_eq!(harness.state().0.project().skipped_ids, [7000001]);
+    harness.get_by_label("Not an asset, so it is not downloaded.");
+    picture(&mut harness, "4-assets-possible");
+    labelled(&harness, Role::CheckBox, possible).click();
+    harness.run();
+    assert!(harness.state().0.project().skipped_ids.is_empty());
+}
+
+#[test]
 fn assets_of_an_owner_no_key_reaches_are_named() {
     use placewright_download::NamedKey;
 

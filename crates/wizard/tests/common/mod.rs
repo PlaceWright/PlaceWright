@@ -155,6 +155,29 @@ pub fn place_with_assets(folder: &Path, name: &str) -> PathBuf {
     path
 }
 
+/// A small place whose script keeps ids 811 and 812 in a table it joins, may name
+/// 7000001 and 7000002, and makes one id that cannot be told.
+pub fn place_with_made_ids(folder: &Path, name: &str) -> PathBuf {
+    let path = folder.join(name);
+    let script = r#"  <Item class="Script" referent="RBX5">
+      <Properties>
+        <string name="Name">Main</string>
+        <ProtectedString name="Source"><![CDATA[local Sounds = { Hit = 811, Run = 812, None = 0, Two = 813, Three = 814 }
+for _, id in Sounds do play("rbxassetid://" .. id) end
+sound.SoundId = 7000001
+local picture = { Image = 7000002 }
+local kept = store:GetAsync("skin")
+decal.Texture = "rbxassetid://" .. kept]]></ProtectedString>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>"#;
+    let text = SMALL_PLACE.replace("  </Item>\n</roblox>", script);
+    assert_ne!(text, SMALL_PLACE);
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
 /// A small image of our own.
 pub fn png() -> Vec<u8> {
     placewright_pack::image::encode_png(2, 2, &[120; 16]).unwrap()

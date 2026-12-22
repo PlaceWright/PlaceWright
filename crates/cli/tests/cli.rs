@@ -453,7 +453,8 @@ fn check_prints_the_game_and_hosting_fields() {
          [[places]]\nid = 1\nfile = \"Small.rbxlx\"\n\n\
          [outputs]\nclient = true\nserver = true\nhosting = \"agents\"\n\
          coordinator = \"https://play.example.com:50000\"\n\
-         coordinator-for-hosts = \"https://10.0.0.2:50000\"\n",
+         coordinator-for-hosts = \"https://10.0.0.2:50000\"\n\n\
+         [assets]\nextra-ids = [901]\nskipped-ids = [902]\n",
     )
     .unwrap();
     let output = run(&["check", project.to_str().unwrap()]);
@@ -461,6 +462,10 @@ fn check_prints_the_game_and_hosting_fields() {
     let text = stdout(&output);
     for line in [
         "icon: icon.png\n",
+        "asset ids added by hand: 901\n",
+        "possible asset ids left out: 902\n",
+        "  rbxassetid://901 (asset of a kind not told; added by hand): MISSING: the project has \
+         no file for it\n",
         "version: 1.2.3\n",
         "player saves: beside the game's exe, in `saves`\n",
         "server saves: data in the server's folder\n",

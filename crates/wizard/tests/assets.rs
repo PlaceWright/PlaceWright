@@ -241,3 +241,71 @@ fn nothing_printed_holds_the_key() {
     let printed = format!("{key:?} {event:?} {}", Failure::KeyRefused);
     assert!(!printed.contains(KEY));
 }
+
+#[test]
+fn ids_are_added_by_hand_and_possible_ones_left_out() {
+    let folder = common::folder("assets-ids");
+    let fake = Fake::new(&[]);
+    let mut wizard = Wizard::new();
+    wizard.set_services(fake.services(&folder.join("cache")));
+    wizard
+        .add_place(&common::place_with_made_ids(&folder, "Lobby.rbxlx"))
+        .unwrap();
+    let path = folder.join("placewright.toml");
+    wizard.save_as(&path).unwrap();
+    let made: Vec<_> = wizard
+        .assets()
+        .made()
+        .iter()
+        .map(|m| m.to_string())
+        .collect();
+    assert_eq!(made, ["Workspace.Main:6: the id comes from a data store"]);
+    assert_eq!(
+        wizard.assets().refused_ids(),
+        ["Workspace.Main:1: 0 is never an asset id"]
+    );
+    let all = [811, 812, 813, 814, 7000001, 7000002];
+    assert_eq!(wizard.assets().wanted(false), all);
+
+    // Left out, a possible one is not asked for; one that is sure stays.
+    wizard.take_possible(7000001, false).unwrap();
+    wizard.take_possible(811, false).unwrap();
+    assert!(wizard.changed());
+    assert_eq!(wizard.assets().wanted(false), [811, 812, 813, 814, 7000002]);
+    assert_eq!(wizard.assets().counts().skipped, 1);
+    wizard.take_possible(811, true).unwrap();
+
+    // What is typed is added; what is not an id says why, and the text stays.
+    assert!(wizard.add_ids().is_err(), "nothing is typed");
+    *wizard.typed_ids() = "821, rbxassetid://822\n0 1e20 sword".to_owned();
+    let why = wizard.add_ids().unwrap_err();
+    assert_eq!(
+        why,
+        "Added 2 asset ids. Not added: 0 is never an asset id; 1e20 is out of range: an asset \
+         id has at most 15 digits; sword is not a number."
+    );
+    assert_eq!(wizard.notice, Some(Notice::Refused(why)));
+    *wizard.typed_ids() = "822 823-824".to_owned();
+    wizard.add_ids().unwrap();
+    assert_eq!(
+        wizard.notice,
+        Some(Notice::Done("Added 2 asset ids.".into()))
+    );
+    assert_eq!(wizard.typed_ids(), "");
+    wizard.remove_id(823).unwrap();
+    assert_eq!(wizard.project().extra_ids, [821, 822, 824]);
+
+    // They are asked for with the rest, and the project remembers all of it.
+    wizard.save().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("[assets]\nextra-ids = [821, 822, 824]\nskipped-ids = [7000001]\n"),
+        "{text}"
+    );
+    let mut again = Wizard::new();
+    again.open(&path).unwrap();
+    assert_eq!(
+        again.assets().wanted(false),
+        [811, 812, 813, 814, 821, 822, 824, 7000002]
+    );
+}

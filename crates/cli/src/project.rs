@@ -156,6 +156,15 @@ fn describe(project: &Project) -> String {
         }
     }
     let _ = writeln!(text, "outputs: {}", outputs.join(", "));
+    for (ids, what) in [
+        (&project.extra_ids, "asset ids added by hand"),
+        (&project.skipped_ids, "possible asset ids left out"),
+    ] {
+        if !ids.is_empty() {
+            let ids: Vec<String> = ids.iter().map(u64::to_string).collect();
+            let _ = writeln!(text, "{what}: {}", ids.join(", "));
+        }
+    }
     if o.client || o.server {
         let joined = project.coordinator.as_deref().unwrap_or("not given");
         let _ = writeln!(text, "players join at: {joined}");

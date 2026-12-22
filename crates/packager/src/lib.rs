@@ -15,7 +15,10 @@
 
 pub mod assets;
 pub mod build;
+mod follow;
 pub mod icon;
+pub mod ids;
+mod luau;
 pub mod outputs;
 pub mod project;
 pub mod references;
@@ -27,4 +30,4 @@ mod zip;
 pub use build::{build, Built, Progress};
 pub use project::{read, Hosting, Outputs, PlaceEntry, Project, ProjectError};
 pub use references::{AssetKind, Resolution};
-pub use report::{inspect, PlaceReport, Reference, Use};
+pub use report::{inspect, MadeId, PlaceReport, Reference, Use};
