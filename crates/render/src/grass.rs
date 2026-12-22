@@ -321,13 +321,31 @@ impl<T> Lawn<T> {
     /// reach whose grass is not made, was made from another chunk or with fewer ranks
     /// than its distance now wants, is made with `make`, given the ranks to keep, at
     /// most [`BUILDS_PER_FRAME`] of them nearest first; one taken out of the mesh,
-    /// changed to less detail or well out of reach is let go.
+    /// changed to less detail or well out of reach is let go. Says how many chunks
+    /// still want their grass made.
     pub fn follow(
         &mut self,
         mesh: &TerrainMesh,
         eye: [f32; 3],
+        make: impl FnMut([i32; 3], &TerrainChunk, u16) -> Option<T>,
+    ) -> usize {
+        let mut built = 0;
+        let mut more = || {
+            built += 1;
+            built <= BUILDS_PER_FRAME
+        };
+        self.follow_within(mesh, eye, &mut more, make)
+    }
+
+    /// [`follow`](Self::follow), making grass while `more` says so, asked before each
+    /// chunk, in place of a few chunks.
+    pub fn follow_within(
+        &mut self,
+        mesh: &TerrainMesh,
+        eye: [f32; 3],
+        more: &mut dyn FnMut() -> bool,
         mut make: impl FnMut([i32; 3], &TerrainChunk, u16) -> Option<T>,
-    ) {
+    ) -> usize {
         self.patches.retain(|at, _| {
             let (low, high) = chunk_box(*at);
             mesh.chunk(*at).is_some_and(|now| now.level == 0)
@@ -350,7 +368,12 @@ impl<T> Lawn<T> {
             }
         }
         wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        for (distance, at, chunk) in wanted.into_iter().take(BUILDS_PER_FRAME) {
+        let mut left = wanted.len();
+        for (distance, at, chunk) in wanted {
+            if !more() {
+                break;
+            }
+            left -= 1;
             let kept = ranks_wanted((distance - BUILD_AHEAD).max(0.0)).max(1);
             let made = make(at, chunk, kept);
             self.patches.insert(
@@ -362,6 +385,7 @@ impl<T> Lawn<T> {
                 },
             );
         }
+        left
     }
 
     /// Lets every chunk's grass go.
@@ -531,6 +555,34 @@ mod tests {
             solid: square(10.0, 5.0, material, true),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn grass_is_made_nearest_first_while_a_budget_lasts() {
+        let mut mesh = TerrainMesh::new();
+        for x in 0..3 {
+            mesh.set([x, 0, 0], chunk(GRASS_MATERIAL));
+        }
+        let mut lawn: Lawn<()> = Lawn::default();
+        let eye = [0.0, 10.0, 64.0];
+        let mut made = Vec::new();
+        let mut left = 2;
+        let mut more = || {
+            left -= 1;
+            left >= 0
+        };
+        let waiting = lawn.follow_within(&mesh, eye, &mut more, |at, _, _| {
+            made.push(at);
+            Some(())
+        });
+        assert_eq!(made, [[0, 0, 0], [1, 0, 0]]);
+        assert_eq!(waiting, 1);
+        // With nothing to spend, nothing is made, and what waits is still told.
+        assert_eq!(
+            lawn.follow_within(&mesh, eye, &mut || false, |_, _, _| None),
+            1
+        );
+        assert_eq!(lawn.follow(&mesh, eye, |_, _, _| Some(())), 0);
     }
 
     #[test]

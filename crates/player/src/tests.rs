@@ -1535,13 +1535,13 @@ fn a_streaming_place_sends_its_client_the_terrain_near_it() {
 fn the_work_spread_over_frames_takes_turns() {
     use crate::Work;
     let every = |_: Work| true;
-    let mut turn = Work::Images;
+    let mut turn = Work::Graphics;
     let mut turns = Vec::new();
     for _ in 0..4 {
         turn = turn.next(every).unwrap();
         turns.push(turn);
     }
-    assert!(turns == [Work::Body, Work::Mesh, Work::Images, Work::Body]);
+    assert!(turns == [Work::Body, Work::Mesh, Work::Images, Work::Graphics]);
     // Only the mesh has work: it has every turn.
     let mesh = |work: Work| work == Work::Mesh;
     assert!(Work::Body.next(mesh) == Some(Work::Mesh));

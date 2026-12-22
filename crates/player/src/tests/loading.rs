@@ -294,6 +294,7 @@ fn every_step_has_the_browsers_words() {
     );
     assert_eq!(Step::Connecting.words(), "Connecting to the game server…");
     assert_eq!(Step::LoadingWorld.words(), "Loading the world…");
+    assert_eq!(Step::PreparingGraphics.words(), "Preparing the graphics…");
 }
 
 #[test]

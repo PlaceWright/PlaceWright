@@ -234,6 +234,7 @@
         status.images = client.images();
         status.imagesPending = client.images_pending();
         status.terrainWaiting = client.terrain_waiting();
+        status.graphicsWaiting = client.graphics_waiting();
         holdPointer(canvas, client);
         // The loading screen goes once a whole frame with something to see has been
         // presented: the world, its images and its terrain when joined, the static
@@ -265,7 +266,7 @@
                 // Measured against the most chunks seen waiting at once.
                 status.terrainMost = Math.max(status.terrainMost ?? 0, status.terrainWaiting);
                 loading.say("Building the terrain…", 1 - status.terrainWaiting / status.terrainMost);
-              } else if (status.whole) {
+              } else if (status.whole && status.graphicsWaiting === 0) {
                 status.drawnAt = status.frames;
               } else {
                 loading.say("Preparing the graphics…");
@@ -274,7 +275,7 @@
           } else if (pack === undefined) {
             status.drawnAt = status.frames;
           } else if (status.shown) {
-            if (status.whole) status.drawnAt = status.frames;
+            if (status.whole && status.graphicsWaiting === 0) status.drawnAt = status.frames;
             else loading.say("Preparing the graphics…");
           }
         }

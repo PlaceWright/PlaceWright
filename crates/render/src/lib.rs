@@ -12,6 +12,7 @@
 mod frame;
 mod grass;
 mod image;
+mod later;
 mod light;
 mod material;
 pub mod math;
@@ -32,13 +33,14 @@ pub use frame::{
 };
 pub use grass::Grass;
 pub use image::Image;
+pub use later::{Job, Runner};
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
 pub use terrain::{
     Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
     DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
-pub use wgpu_renderer::{Gpu, WgpuRenderer};
+pub use wgpu_renderer::{Attached, Gpu, Graphics, Instance, Present, WgpuRenderer, WindowSurface};
 
 /// Why a renderer could not be made, or could not do what was asked.
 #[derive(Debug)]
@@ -88,6 +90,20 @@ pub trait Renderer {
 
     /// Draws a frame and shows it.
     fn render(&mut self, frame: &Frame) -> Presented;
+
+    /// Readies what drawing `frame` needs, for as long as `more` says so, asked
+    /// before each piece: its pipelines, its terrain's chunks on the device and the
+    /// grass near the camera. Returns how many pieces still wait. A host spreads this
+    /// over its frames under a budget of its own clock.
+    ///
+    /// From the first call the readying is the host's: [`render`](Self::render)
+    /// draws only what is ready, and a frame that leaves something out is not
+    /// [whole](crate::WgpuRenderer::whole). A host that never calls it has each
+    /// render ready everything its frame needs first.
+    fn prepare(&mut self, frame: &Frame, more: &mut dyn FnMut() -> bool) -> usize {
+        let _ = (frame, more);
+        0
+    }
 
     /// Draws a frame off screen, at the size of the picture, and returns its pixels.
     /// Nothing is shown. A renderer that cannot wait for the pixels returns an error.

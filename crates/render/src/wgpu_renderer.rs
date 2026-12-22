@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use wgpu::util::DeviceExt;
 
+use crate::later::{Later, Runner};
 use crate::light::{self, Lit};
 use crate::math;
 use crate::mesh::meshes;
@@ -65,22 +66,9 @@ struct BlockMaker {
     format: wgpu::TextureFormat,
     /// Whether the shader draws the materials' patterns.
     patterned: bool,
-    /// In a browser, whether the shader has been compiled away from the page; see
-    /// [`crate::warm`]. `None` makes the pipelines at once.
-    #[cfg(target_arch = "wasm32")]
-    warmed: Option<Rc<std::cell::Cell<bool>>>,
 }
 
 impl BlockMaker {
-    /// Whether making the pipelines now costs no wait.
-    fn ready(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        if let Some(warmed) = &self.warmed {
-            return warmed.get();
-        }
-        true
-    }
-
     /// Calls `with` with the descriptor of a block pipeline that does or does not
     /// write depth.
     fn with_descriptor<R>(
@@ -149,16 +137,20 @@ impl BlockMaker {
     }
 }
 
-/// A pair of block pipelines, made or, in a browser, waiting for their shader.
-enum Blocks {
-    Waiting(BlockMaker),
-    Made(BlockPipelines),
+/// A pair of block pipelines, made later: on the host's runner, where it was given
+/// one; in a browser once the shader has been compiled away from the page.
+struct Blocks {
+    made: Later<BlockPipelines>,
+    /// In a browser, whether the shader has been compiled away from the page; see
+    /// [`crate::warm`]. `None` for a shader made where it is first needed.
+    #[cfg(target_arch = "wasm32")]
+    warmed: Option<Rc<std::cell::Cell<bool>>>,
 }
 
 impl Blocks {
-    /// Starts making the pipelines from `maker`, whose shader is `code` and whose
-    /// layout's bind groups have the entries `groups`: at once, or in a browser once
-    /// the shader has been compiled away from the page.
+    /// Readies the pipelines to be made from `maker`, whose shader is `code` and whose
+    /// layout's bind groups have the entries `groups`. In a browser the shader starts
+    /// compiling away from the page at once.
     #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
     fn new(
         device: &wgpu::Device,
@@ -167,31 +159,28 @@ impl Blocks {
         groups: &[&[wgpu::BindGroupLayoutEntry]],
     ) -> Self {
         #[cfg(target_arch = "wasm32")]
-        let maker = BlockMaker {
-            warmed: maker.with_descriptor(true, |descriptor| {
-                crate::warm::start(device, code, descriptor, groups)
-            }),
-            ..maker
-        };
-        let mut blocks = Blocks::Waiting(maker);
-        blocks.make(device);
-        blocks
+        let warmed = maker.with_descriptor(true, |descriptor| {
+            crate::warm::start(device, code, descriptor, groups)
+        });
+        let device = device.clone();
+        Blocks {
+            made: Later::new(Box::new(move || maker.make(&device))),
+            #[cfg(target_arch = "wasm32")]
+            warmed,
+        }
     }
 
-    /// Makes the pipelines if that costs no wait.
-    fn make(&mut self, device: &wgpu::Device) {
-        if let Blocks::Waiting(maker) = self {
-            if maker.ready() {
-                *self = Blocks::Made(maker.make(device));
-            }
+    /// Whether making the pipelines here costs no wait for their shader.
+    fn may_make(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(warmed) = &self.warmed {
+            return warmed.get();
         }
+        true
     }
 
     fn made(&self) -> Option<&BlockPipelines> {
-        match self {
-            Blocks::Made(pipelines) => Some(pipelines),
-            Blocks::Waiting(_) => None,
-        }
+        self.made.get()
     }
 }
 
@@ -235,15 +224,15 @@ pub struct WgpuRenderer {
     /// drawn with.
     whole: bool,
     /// Draws the sky behind everything.
-    sky: wgpu::RenderPipeline,
+    sky: Later<wgpu::RenderPipeline>,
     /// Draws the depth of blocks into a shadow map.
-    shadow: wgpu::RenderPipeline,
+    shadow: Later<wgpu::RenderPipeline>,
     /// Draws the mouse pointer over the picture, and where it tells the shader to.
-    pointer: wgpu::RenderPipeline,
+    pointer: Later<wgpu::RenderPipeline>,
     pointer_place: wgpu::Buffer,
     pointer_group: wgpu::BindGroup,
     /// Draws the vignette over the picture, and the colour it tells the shader.
-    vignette: wgpu::RenderPipeline,
+    vignette: Later<wgpu::RenderPipeline>,
     vignette_colour: wgpu::Buffer,
     vignette_group: wgpu::BindGroup,
     /// Draws the overlay over the finished picture.
@@ -267,6 +256,314 @@ pub struct WgpuRenderer {
     instances: wgpu::Buffer,
     /// How many instances the instance buffer has room for.
     instance_room: usize,
+    /// Where the host runs what is slow to make, if it gave somewhere.
+    runner: Option<Runner>,
+    /// Whether the host readies what frames need, having called
+    /// [`Renderer::prepare`].
+    host_prepares: bool,
+}
+
+/// Whether a shown picture waits for the display.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Present {
+    /// Each picture is shown when the display next shows one, so none is torn and
+    /// frames keep the display's pace.
+    #[default]
+    Synced,
+    /// Each picture is shown as soon as it is drawn: for a window no one sees, whose
+    /// frames would otherwise wait on a display, which on some machines takes far
+    /// longer than a frame.
+    Unsynced,
+}
+
+/// What the machine's graphics are reached through: the first thing made, from which
+/// a window's [`WindowSurface`] and the [`Graphics`] device are made.
+#[derive(Clone)]
+pub struct Instance(wgpu::Instance);
+
+impl Instance {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Instance {
+        Instance(wgpu::Instance::default())
+    }
+
+    /// What draws to `target`, a window or canvas. Made where the window's handle is
+    /// to be had: natively, the thread that runs the window's events.
+    pub fn surface(
+        &self,
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+    ) -> Result<WindowSurface, RenderError> {
+        self.0
+            .create_surface(target)
+            .map(WindowSurface)
+            .map_err(|error| RenderError::Surface(error.to_string()))
+    }
+}
+
+/// What draws to a window or canvas, before a device is readied to draw to it.
+pub struct WindowSurface(wgpu::Surface<'static>);
+
+/// A machine's graphics device, made before there is a window to draw to: a host
+/// can make it while its window opens. [`Graphics::attach`] then readies it to draw to
+/// the window.
+pub struct Graphics {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    gpu: Gpu,
+}
+
+impl Graphics {
+    /// The device of the adapter `gpu` names.
+    pub async fn request(instance: &Instance, gpu: Gpu) -> Result<Graphics, RenderError> {
+        let instance = instance.0.clone();
+        let (adapter, device, queue) = device_for(&instance, gpu, None).await?;
+        Ok(Graphics {
+            instance,
+            adapter,
+            device,
+            queue,
+            gpu,
+        })
+    }
+
+    /// Readies the device to draw to `surface`, made from the same [`Instance`], of
+    /// the given size in pixels, presenting as `present` says. Where the adapter
+    /// cannot draw to it, the one `gpu` names among those that can is asked for
+    /// instead.
+    pub async fn attach(
+        self,
+        surface: WindowSurface,
+        width: u32,
+        height: u32,
+        present: Present,
+    ) -> Result<Attached, RenderError> {
+        let surface = surface.0;
+        let (adapter, device, queue) = if self.adapter.is_surface_supported(&surface) {
+            (self.adapter, self.device, self.queue)
+        } else {
+            device_for(&self.instance, self.gpu, Some(&surface)).await?
+        };
+        Attached::new(surface, &adapter, device, queue, [width, height], present)
+    }
+}
+
+/// A device readied to draw to a window or canvas, which
+/// [`WgpuRenderer::attached`] draws with.
+pub struct Attached {
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    description: String,
+}
+
+impl Attached {
+    fn new(
+        surface: wgpu::Surface<'static>,
+        adapter: &wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        [width, height]: [u32; 2],
+        present: Present,
+    ) -> Result<Attached, RenderError> {
+        let info = adapter.get_info();
+        let description = format!("{} ({:?})", info.name, info.backend);
+        let mut config = surface
+            .get_default_config(adapter, width.max(1), height.max(1))
+            .ok_or_else(|| RenderError::Surface("the adapter cannot draw to it".to_owned()))?;
+        if present == Present::Unsynced {
+            config.present_mode = wgpu::PresentMode::AutoNoVsync;
+        }
+        surface.configure(&device, &config);
+        Ok(Attached {
+            surface,
+            device,
+            queue,
+            config,
+            description,
+        })
+    }
+}
+
+/// The adapter `gpu` names, among those that can draw to `surface` if one is given,
+/// and its device.
+async fn device_for(
+    instance: &wgpu::Instance,
+    gpu: Gpu,
+    surface: Option<&wgpu::Surface<'static>>,
+) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue), RenderError> {
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            compatible_surface: surface,
+            power_preference: match gpu {
+                Gpu::Best => wgpu::PowerPreference::HighPerformance,
+                Gpu::Low => wgpu::PowerPreference::LowPower,
+            },
+            ..Default::default()
+        })
+        .await
+        .map_err(|error| RenderError::NoAdapter(error.to_string()))?;
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("placewright"),
+            ..Default::default()
+        })
+        .await
+        .map_err(|error| RenderError::Device(error.to_string()))?;
+    Ok((adapter, device, queue))
+}
+
+/// A pipeline that draws a strip of four corners over the picture, whatever its
+/// depth: the pointer's or the vignette's.
+fn over_pipeline(
+    device: &wgpu::Device,
+    label: &'static str,
+    source: &'static str,
+    groups: &[wgpu::BindGroupLayout],
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let groups: Vec<_> = groups.iter().map(Some).collect();
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            }),
+        ),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        // Over everything, whatever its depth.
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: SAMPLES,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The pipeline that draws the sky, with the block layout so the sky's images stay
+/// bound.
+fn sky_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("sky"),
+        source: wgpu::ShaderSource::Wgsl(sky_source().into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sky"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: Default::default(),
+        // Drawn first and behind everything: it neither reads depth nor writes it.
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: SAMPLES,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fragment"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The pipeline that draws the depth of blocks into a shadow map.
+fn shadow_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("shadow"),
+        source: wgpu::ShaderSource::Wgsl(SHADOW_SOURCE.into()),
+    });
+    let buffers = block_buffers();
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("shadow"),
+        layout: Some(
+            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow"),
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            }),
+        ),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vertex"),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            // Only the faces turned to the sun are drawn, so a shadow starts at the
+            // face that casts it. A lit face does not shade itself because shade fades
+            // in over `SHADOW_GAP` studs.
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        fragment: None,
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// Which of a machine's graphics adapters draws the picture.
@@ -305,33 +602,30 @@ impl WgpuRenderer {
         let surface = instance
             .create_surface(target)
             .map_err(|error| RenderError::Surface(error.to_string()))?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: Some(&surface),
-                power_preference: match gpu {
-                    Gpu::Best => wgpu::PowerPreference::HighPerformance,
-                    Gpu::Low => wgpu::PowerPreference::LowPower,
-                },
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| RenderError::NoAdapter(error.to_string()))?;
-        let info = adapter.get_info();
-        let description = format!("{} ({:?})", info.name, info.backend);
+        let (adapter, device, queue) = device_for(&instance, gpu, Some(&surface)).await?;
+        let attached = Attached::new(
+            surface,
+            &adapter,
+            device,
+            queue,
+            [width, height],
+            Present::Synced,
+        )?;
+        Ok(Self::attached(attached))
+    }
 
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("placewright"),
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| RenderError::Device(error.to_string()))?;
-
-        let config = surface
-            .get_default_config(&adapter, width.max(1), height.max(1))
-            .ok_or_else(|| RenderError::Surface("the adapter cannot draw to it".to_owned()))?;
-        surface.configure(&device, &config);
-
+    /// Sets up drawing to a window or canvas the device has been attached to. Makes
+    /// only what the first frame needs, the overlay among it; what draws the world
+    /// is made later, on the host's runner if it gives one (see
+    /// [`set_runner`](Self::set_runner)), else where it is first needed.
+    pub fn attached(attached: Attached) -> Self {
+        let Attached {
+            surface,
+            device,
+            queue,
+            config,
+            description,
+        } = attached;
         let targets = targets(&device, &config);
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -514,25 +808,6 @@ impl WgpuRenderer {
             &Image::from_fn(1, 1, |_, _| [255; 4]),
         );
 
-        let module = |label: &str, source: String| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            })
-        };
-        let sky_shader = module("sky", sky_source());
-        let shadow_shader = module("shadow", SHADOW_SOURCE.to_owned());
-
-        let block_buffers = block_buffers();
-        let multisample = wgpu::MultisampleState {
-            count: SAMPLES,
-            ..Default::default()
-        };
-        let color_targets = [Some(wgpu::ColorTargetState {
-            format: config.format,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("block"),
             bind_group_layouts: &[
@@ -548,14 +823,12 @@ impl WgpuRenderer {
             let code = block_source(patterned);
             let maker = BlockMaker {
                 layout: layout.clone(),
-                shader: module(
-                    if patterned { "block" } else { "plain block" },
-                    code.clone(),
-                ),
+                shader: device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(if patterned { "block" } else { "plain block" }),
+                    source: wgpu::ShaderSource::Wgsl(code.as_str().into()),
+                }),
                 format: config.format,
                 patterned,
-                #[cfg(target_arch = "wasm32")]
-                warmed: None,
             };
             // The block layout's bind groups, written out for the browser.
             let groups: [&[wgpu::BindGroupLayoutEntry]; 3] =
@@ -588,45 +861,6 @@ impl WgpuRenderer {
                 resource: pointer_place.as_entire_binding(),
             }],
         });
-        let pointer_shader = module("pointer", POINTER_SOURCE.to_owned());
-        let pointer = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pointer"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("pointer"),
-                    bind_group_layouts: &[Some(&pointer_layout), Some(&image_layout)],
-                    immediate_size: 0,
-                }),
-            ),
-            vertex: wgpu::VertexState {
-                module: &pointer_shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            // Over everything, whatever its depth.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &pointer_shader,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &color_targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-
         // The vignette is told four floats, in a group laid out as the pointer's is.
         let vignette_colour = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("vignette"),
@@ -642,113 +876,31 @@ impl WgpuRenderer {
                 resource: vignette_colour.as_entire_binding(),
             }],
         });
-        let vignette_shader = module("vignette", VIGNETTE_SOURCE.to_owned());
-        let vignette = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("vignette"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("vignette"),
-                    bind_group_layouts: &[Some(&pointer_layout)],
-                    immediate_size: 0,
-                }),
-            ),
-            vertex: wgpu::VertexState {
-                module: &vignette_shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
-            // Over everything, whatever its depth.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &vignette_shader,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &color_targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
 
-        let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sky"),
-            // The same layout as a block's, so the sky's images stay bound.
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &sky_shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: Default::default(),
-            // Drawn first and behind everything: it neither reads depth nor writes it.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &sky_shader,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: config.format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-
-        let shadow_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("shadow"),
-                bind_group_layouts: &[Some(&shadow_layout)],
-                immediate_size: 0,
-            });
-        let shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow"),
-            layout: Some(&shadow_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shadow_shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &block_buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                // Only the faces turned to the sun are drawn, so a shadow starts at
-                // the face that casts it. A lit face does not shade itself because
-                // shade fades in over `SHADOW_GAP` studs.
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        });
+        let format = config.format;
+        let pointer = {
+            let (device, groups) = (
+                device.clone(),
+                [pointer_layout.clone(), image_layout.clone()],
+            );
+            Later::new(Box::new(move || {
+                over_pipeline(&device, "pointer", POINTER_SOURCE, &groups, format)
+            }))
+        };
+        let vignette = {
+            let (device, groups) = (device.clone(), [pointer_layout.clone()]);
+            Later::new(Box::new(move || {
+                over_pipeline(&device, "vignette", VIGNETTE_SOURCE, &groups, format)
+            }))
+        };
+        let sky = {
+            let (device, layout) = (device.clone(), layout.clone());
+            Later::new(Box::new(move || sky_pipeline(&device, &layout, format)))
+        };
+        let shadow = {
+            let (device, layout) = (device.clone(), shadow_layout.clone());
+            Later::new(Box::new(move || shadow_pipeline(&device, &layout)))
+        };
 
         let mesh = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("block mesh"),
@@ -759,20 +911,23 @@ impl WgpuRenderer {
         let instances = instance_buffer(&device, instance_room);
 
         let overlay = OverlayPainter::new(&device, config.format);
-        let terrain = TerrainPainter::new(terrain_painter::Setup {
-            format: config.format,
-            depth: DEPTH_FORMAT,
-            samples: SAMPLES,
-            globals: &globals_layout,
-            shadow: &shadow_layout,
-            sky: &sky_layout,
-            depth_view: &targets.depth,
-            sampler: &sampler,
-            source: terrain_source(),
-            shadow_source: TERRAIN_SHADOW_SOURCE,
-        });
+        let terrain = TerrainPainter::new(
+            &device,
+            terrain_painter::Setup {
+                format: config.format,
+                depth: DEPTH_FORMAT,
+                samples: SAMPLES,
+                globals: &globals_layout,
+                shadow: &shadow_layout,
+                sky: &sky_layout,
+                depth_view: &targets.depth,
+                sampler: &sampler,
+                source: terrain_source(),
+                shadow_source: TERRAIN_SHADOW_SOURCE,
+            },
+        );
 
-        Ok(Self {
+        Self {
             surface,
             device,
             queue,
@@ -805,22 +960,107 @@ impl WgpuRenderer {
             mesh,
             instances,
             instance_room,
-        })
+            runner: None,
+            host_prepares: false,
+        }
     }
 
     /// Whether the last frame drew every block as it looks. In a browser the block
     /// shaders are first compiled away from the page, the plain one in a fraction of
     /// a second and the one with the materials' patterns in a few seconds on some
     /// machines. Until the plain one is ready only the sky is drawn; until the other
-    /// is, a material with a pattern is drawn plain. Elsewhere every frame is whole.
+    /// is, a material with a pattern is drawn plain. A host that readies frames
+    /// itself (see [`Renderer::prepare`]) is drawn only what is ready. Otherwise
+    /// every frame is whole.
     pub fn whole(&self) -> bool {
         self.whole
     }
 
-    /// Makes the block pipelines whose shaders are ready.
-    fn make_ready(&mut self) {
-        self.plain.make(&self.device);
-        self.patterned.make(&self.device);
+    /// Gives the renderer somewhere to make what is slow to make, natively a thread
+    /// of the host's: each pipeline is started on it at once.
+    pub fn set_runner(&mut self, runner: Runner) {
+        self.runner = Some(runner);
+        self.start_pipelines();
+    }
+
+    /// Starts each pipeline not yet started on the runner, if there is one: the
+    /// block pipelines once their shader is ready.
+    fn start_pipelines(&mut self) {
+        let Some(run) = &self.runner else {
+            return;
+        };
+        for later in [
+            &mut self.sky,
+            &mut self.vignette,
+            &mut self.pointer,
+            &mut self.shadow,
+        ] {
+            later.start(run);
+        }
+        for blocks in [&mut self.plain, &mut self.patterned] {
+            if blocks.may_make() {
+                blocks.made.start(run);
+            }
+        }
+        self.terrain.start(run);
+    }
+
+    /// The pipelines, the terrain's among them if `terrain`, that are not yet ready,
+    /// after taking in those the runner has finished.
+    fn pipelines_waiting(&mut self, terrain: bool) -> usize {
+        let mut waiting = 0;
+        for later in [
+            &mut self.sky,
+            &mut self.vignette,
+            &mut self.pointer,
+            &mut self.shadow,
+        ] {
+            waiting += usize::from(!later.poll());
+        }
+        for blocks in [&mut self.plain, &mut self.patterned] {
+            waiting += usize::from(!blocks.made.poll());
+        }
+        if terrain {
+            waiting += usize::from(!self.terrain.poll());
+        }
+        waiting
+    }
+
+    /// Makes here the pipelines not yet ready while `more` says so, one at a time in
+    /// the order the picture needs them, the terrain's if `terrain`: the block
+    /// pipelines only once their shader is, and any the runner has been given by
+    /// waiting for it.
+    fn make_pipelines(&mut self, terrain: bool, more: &mut dyn FnMut() -> bool) {
+        let may = |blocks: &Blocks| blocks.made.waits() && blocks.may_make();
+        if self.sky.waits() && more() {
+            self.sky.now();
+        }
+        if may(&self.plain) && more() {
+            self.plain.made.now();
+        }
+        if terrain && self.terrain.waits() && more() {
+            self.terrain.now();
+        }
+        for later in [&mut self.shadow, &mut self.vignette, &mut self.pointer] {
+            if later.waits() && more() {
+                later.now();
+            }
+        }
+        if may(&self.patterned) && more() {
+            self.patterned.made.now();
+        }
+    }
+
+    /// Readies all `frame` needs, as a frame of a host that does not ready frames
+    /// itself does before it is drawn: the grass near the camera a few chunks a
+    /// frame, and all else at once.
+    fn ready_all(&mut self, frame: &Frame) {
+        let terrain = frame.terrain.as_ref();
+        self.make_pipelines(terrain.is_some(), &mut || true);
+        self.terrain
+            .upload(&self.device, &self.queue, terrain, &mut || true);
+        self.terrain
+            .follow_grass(&self.device, terrain, frame.camera.transform.position, None);
     }
 
     /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
@@ -938,21 +1178,30 @@ impl WgpuRenderer {
         whole
     }
 
-    /// Draws the vignette and the pointer over the picture.
-    fn draw_over(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame, encodes: bool) {
+    /// Draws the vignette and the pointer over the picture, and says whether each
+    /// was drawn that was wanted.
+    fn draw_over(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame, encodes: bool) -> bool {
+        let mut whole = true;
         if let Some(vignette) = frame.vignette.filter(|vignette| vignette.strength > 0.0) {
-            let colour = vignette_colour(&vignette, encodes);
-            self.queue
-                .write_buffer(&self.vignette_colour, 0, &bytes(&colour));
-            pass.set_pipeline(&self.vignette);
-            pass.set_bind_group(0, &self.vignette_group, &[]);
-            pass.draw(0..4, 0..1);
+            whole &= self.vignette.get().is_some();
+            if let Some(pipeline) = self.vignette.get() {
+                let colour = vignette_colour(&vignette, encodes);
+                self.queue
+                    .write_buffer(&self.vignette_colour, 0, &bytes(&colour));
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.vignette_group, &[]);
+                pass.draw(0..4, 0..1);
+            }
         }
         let pointer = frame
             .pointer
             .as_ref()
             .and_then(|pointer| Some((pointer, self.images.get(&*pointer.image)?)));
-        if let Some((pointer, image)) = pointer {
+        let pointer = pointer.and_then(|(pointer, image)| {
+            whole &= self.pointer.get().is_some();
+            Some((pointer, image, self.pointer.get()?))
+        });
+        if let Some((pointer, image, pipeline)) = pointer {
             let place = pointer_place(
                 pointer,
                 [self.config.width as f32, self.config.height as f32],
@@ -960,11 +1209,12 @@ impl WgpuRenderer {
             );
             self.queue
                 .write_buffer(&self.pointer_place, 0, &bytes(&place));
-            pass.set_pipeline(&self.pointer);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &self.pointer_group, &[]);
             pass.set_bind_group(1, &image.group, &[]);
             pass.draw(0..4, 0..1);
         }
+        whole
     }
 
     /// Draws a frame to a target of the picture's size and format.
@@ -986,11 +1236,8 @@ impl WgpuRenderer {
             &self.images,
             frame.time,
         );
-        self.terrain.follow_grass(
-            &self.device,
-            frame.terrain.as_ref(),
-            frame.camera.transform.position,
-        );
+        // Whether all the frame wants is drawn as it is meant to be.
+        let mut whole = frame.terrain.is_none() || !self.terrain.waits();
 
         let lit = Lit::new(&frame.lighting);
         let names = sky_names(frame.lighting.sky.as_ref());
@@ -1006,6 +1253,9 @@ impl WgpuRenderer {
         let shadows = lit.shadow > 0.0
             && (!casters.is_empty() || self.terrain.has_ground())
             && lit.light.iter().any(|c| *c > 0.0);
+        whole &= !shadows || self.shadow.get().is_some();
+        let shadow_pipeline = self.shadow.get().filter(|_| shadows);
+        let shadows = shadow_pipeline.is_some();
         let encodes = is_srgb(self.config.format);
         let globals = globals(
             frame, &lit, &maps, &has, &sky_light, aspect, shadows, encodes,
@@ -1022,7 +1272,7 @@ impl WgpuRenderer {
             .write_buffer(&self.instances, 0, &bytes(&instances));
 
         let view_projection = math::view_projection(&frame.camera, aspect);
-        if shadows {
+        if let Some(shadow_pipeline) = shadow_pipeline {
             for (map, (view, buffer, group)) in maps.iter().zip(&self.shadow_maps) {
                 let matrix: Vec<f32> = map.matrix.iter().flatten().copied().collect();
                 self.queue.write_buffer(buffer, 0, &bytes(&matrix));
@@ -1039,7 +1289,7 @@ impl WgpuRenderer {
                     }),
                     ..Default::default()
                 });
-                pass.set_pipeline(&self.shadow);
+                pass.set_pipeline(shadow_pipeline);
                 pass.set_bind_group(0, group, &[]);
                 pass.set_vertex_buffer(0, self.mesh.slice(..));
                 pass.set_vertex_buffer(1, self.instances.slice(..));
@@ -1059,7 +1309,6 @@ impl WgpuRenderer {
         } else {
             Vec::new()
         };
-        let mut whole = true;
         {
             let mut pass = self.main_pass(&mut encoder, target, true, !water);
             pass.set_bind_group(0, &self.globals_group, &[]);
@@ -1067,13 +1316,16 @@ impl WgpuRenderer {
             if let Some((_, sky, _)) = &self.sky_group {
                 pass.set_bind_group(2, sky, &[]);
             }
-            pass.set_pipeline(&self.sky);
-            pass.draw(0..3, 0..1);
+            whole &= self.sky.get().is_some();
+            if let Some(sky) = self.sky.get() {
+                pass.set_pipeline(sky);
+                pass.draw(0..3, 0..1);
+            }
             self.terrain
                 .draw_ground(&mut pass, &view_projection, frame.camera.transform.position);
             whole &= self.draw_blocks(&mut pass, draws);
             if !water {
-                self.draw_over(&mut pass, frame, encodes);
+                whole &= self.draw_over(&mut pass, frame, encodes);
             }
         }
         if water {
@@ -1110,7 +1362,7 @@ impl WgpuRenderer {
                 pass.set_bind_group(2, sky, &[]);
             }
             whole &= self.draw_blocks(&mut pass, clear);
-            self.draw_over(&mut pass, frame, encodes);
+            whole &= self.draw_over(&mut pass, frame, encodes);
         }
         self.whole = whole;
         self.overlay.draw(
@@ -1413,11 +1665,31 @@ impl Renderer for WgpuRenderer {
                 return Presented::Skipped;
             }
         };
-        self.make_ready();
+        if !self.host_prepares {
+            self.ready_all(frame);
+        }
         let view = target.texture.create_view(&Default::default());
         self.draw(frame, &view);
         self.queue.present(target);
         Presented::Yes
+    }
+
+    fn prepare(&mut self, frame: &Frame, more: &mut dyn FnMut() -> bool) -> usize {
+        self.host_prepares = true;
+        self.start_pipelines();
+        let terrain = frame.terrain.as_ref();
+        if self.runner.is_none() {
+            self.make_pipelines(terrain.is_some(), more);
+        }
+        let pipelines = self.pipelines_waiting(terrain.is_some());
+        let chunks = self
+            .terrain
+            .upload(&self.device, &self.queue, terrain, more);
+        let eye = frame.camera.transform.position;
+        let grass = self
+            .terrain
+            .follow_grass(&self.device, terrain, eye, Some(more));
+        pipelines + chunks + grass
     }
 
     fn capture(&mut self, frame: &Frame) -> Result<Image, RenderError> {
@@ -1448,7 +1720,8 @@ impl Renderer for WgpuRenderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        self.make_ready();
+        // A picture taken is of everything the frame wants, waited for if need be.
+        self.ready_all(frame);
         self.draw(frame, &texture.create_view(&Default::default()));
 
         // Rows in the buffer are padded to the alignment a copy needs.

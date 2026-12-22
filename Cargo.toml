@@ -144,6 +144,12 @@ opt-level = 2
 [profile.dev.package.placewright-physics]
 opt-level = 2
 
+# The renderer sows the grass near the camera a chunk at a time and walks every chunk
+# and cell of grass each frame: unoptimised, a debug player spends tens of
+# milliseconds a frame on it.
+[profile.dev.package.placewright-render]
+opt-level = 2
+
 # Our own crates keep file and line for backtraces and nothing more: full debug
 # information makes linking slower and the build folder nearly three times the size.
 [profile.dev]
