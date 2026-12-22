@@ -32,7 +32,7 @@ What is over it is a `Skin`. A `SurfaceAppearance` in the part gives it, with it
 
 ## Loading
 
-The `ImageFeed` asks for each mesh and image as a picture first names it, and has it read and decoded on the host's `Runner` where there is one, half the machine's threads at most, so the window's thread does not wait. A browser decodes on the page's thread, under its budget. An image wanted as two things is fetched once.
+The `ImageFeed` asks for each mesh and image as a picture first names it, and has it read and decoded on the host's `Runner` where there is one, half the machine's threads at most, so the window's thread does not wait. A browser decodes on the page's thread, under its budget, so a place of many large images takes far longer there: the meshes place about 15 seconds, where the native player takes 3. An image wanted as two things is fetched once.
 
 - A part is not drawn until its mesh has come, nor, where an image cuts it out, until that has. **Proposed.**
 - A mesh that cannot be had is warned of once and its part drawn as its box. **Proposed.** An image that cannot be had is left out.
@@ -51,6 +51,7 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 
 ## Not drawn
 
+- Lesser levels of detail: a mesh is drawn in full however far away it is, which an integrated adapter feels.
 - Animations of bones are not played: a creature stands as the place stores it.
 - `Decal`s and `Texture`s on a custom mesh.
 - `Reflectance`, and a material's pattern where an image covers it.
