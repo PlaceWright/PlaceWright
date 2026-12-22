@@ -1,0 +1,6 @@
+[game]
+name = "Meshes"
+
+[[places]]
+id = 1
+file = "Meshes.rbxlx"
