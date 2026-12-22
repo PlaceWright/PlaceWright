@@ -13,9 +13,9 @@ use crate::grass::{
 use crate::later::Later;
 use crate::math::Mat4;
 use crate::terrain::{
-    material_floats, vertices_into, wave_image, Sides, Terrain, TerrainChunk, TerrainMesh,
-    TerrainTriangles, WaveClock, MATERIAL_ARRAYS, TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES,
-    WAVE_SIDE,
+    material_floats, ripple_images, vertices_into, Sides, Terrain, TerrainChunk, TerrainMesh,
+    TerrainTriangles, WaveClock, Waves, MATERIAL_ARRAYS, RIPPLE_LAYERS, RIPPLE_SIDE,
+    TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES,
 };
 use crate::wgpu_renderer::Held;
 use crate::Image;
@@ -33,7 +33,7 @@ pub(crate) const MAP_SIDE: u32 = 256;
 const FIRST_MAP_LAYERS: u32 = 48;
 /// How many floats the terrain shader is told: vectors for each material, then the
 /// water, the waves and the grass.
-pub(crate) const TERRAIN_FLOATS: usize = 4 * (MATERIAL_ARRAYS * TERRAIN_MATERIALS + 3);
+pub(crate) const TERRAIN_FLOATS: usize = 4 * (MATERIAL_ARRAYS * TERRAIN_MATERIALS + 4);
 
 /// The smallest buffer a chunk's triangles are put in, in bytes. A buffer is made a
 /// power of two in size, so a chunk that grows a little after an edit still fits.
@@ -762,12 +762,10 @@ impl TerrainPainter {
         let linear = [water.color.r, water.color.g, water.color.b].map(crate::plan::srgb_to_linear);
         floats.extend(linear);
         floats.push(1.0 - water.transparency.clamp(0.0, 1.0));
-        floats.extend([
-            water.wave_size.clamp(0.0, 1.0),
-            self.waves.advance(time, water.wave_speed),
-            time as f32,
-            water.reflectance.clamp(0.0, 1.0),
-        ]);
+        let run = self.waves.advance(time, water.wave_speed);
+        let waves = Waves::new(water.wave_size, run);
+        floats.extend([waves.rise, waves.crests, waves.run, waves.ripple]);
+        floats.extend([time as f32, water.reflectance.clamp(0.0, 1.0), 0.0, 0.0]);
         floats.extend(grass_floats(terrain.grass));
         debug_assert_eq!(floats.len(), TERRAIN_FLOATS);
         let bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
@@ -933,7 +931,7 @@ impl TerrainPainter {
 
     /// What terrain is drawn with besides its pipelines.
     fn make(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Made {
-        let waves = wave_texture(device, queue);
+        let waves = ripple_texture(device, queue);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("terrain"),
             size: TERRAIN_FLOATS as u64 * 4,
@@ -1177,7 +1175,7 @@ fn group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
                     multisampled: false,
                 },
                 count: None,
@@ -1240,21 +1238,18 @@ fn plant(device: &wgpu::Device, ground: &crate::TerrainTriangles, kept: u16) -> 
     })
 }
 
-/// The water's waves on the device, with each smaller copy, which evens them out far
-/// off. Their slopes are numbers, not colours, so they are not decoded.
-fn wave_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
-    let mut levels = vec![wave_image()];
-    while let Some(next) = levels.last().and_then(crate::Image::halved) {
-        levels.push(next);
-    }
+/// The water's ripples on the device, with each smaller copy, which evens them out far
+/// off. Their slopes are numbers, not colours, so they are not decoded, nor weighted by
+/// the fourth as a colour by its alpha.
+fn ripple_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("waves"),
+        label: Some("ripples"),
         size: wgpu::Extent3d {
-            width: WAVE_SIDE,
-            height: WAVE_SIDE,
-            depth_or_array_layers: 1,
+            width: RIPPLE_SIDE,
+            height: RIPPLE_SIDE,
+            depth_or_array_layers: RIPPLE_LAYERS,
         },
-        mip_level_count: levels.len() as u32,
+        mip_level_count: mip_levels(RIPPLE_SIDE),
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -1262,7 +1257,24 @@ fn wave_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    write_levels(queue, &texture, &levels);
+    for (layer, image) in ripple_images().into_iter().enumerate() {
+        let mut levels = vec![image];
+        while levels.len() < mip_levels(RIPPLE_SIDE) as usize {
+            let last = &levels[levels.len() - 1];
+            let side = last.width() / 2;
+            let next = Image::from_fn(side, side, |x, y| {
+                let (x, y) = (x * 2, y * 2);
+                let four = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+                let four = four.map(|(x, y)| last.pixel(x, y));
+                [0, 1, 2, 3].map(|c| {
+                    let sum: u32 = four.iter().map(|p| u32::from(p[c])).sum();
+                    ((sum + 2) / 4) as u8
+                })
+            });
+            levels.push(next);
+        }
+        write_levels(queue, &texture, layer as u32, &levels);
+    }
     texture
 }
 
@@ -1302,9 +1314,7 @@ fn group(
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::TextureView(
-                    &waves.create_view(&Default::default()),
-                ),
+                resource: wgpu::BindingResource::TextureView(&array(waves, "ripples")),
             },
             wgpu::BindGroupEntry {
                 binding: 4,
@@ -1343,18 +1353,21 @@ fn layer_texture(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    write_levels(queue, &texture, &levels);
+    write_levels(queue, &texture, 0, &levels);
     texture
 }
 
-/// Writes an image and its smaller copies into a texture's levels.
-fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, levels: &[Image]) {
+/// Writes an image and its smaller copies into the levels of a texture's layer.
+fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, layer: u32, levels: &[Image]) {
     for (level, pixels) in levels.iter().enumerate() {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture,
                 mip_level: level as u32,
-                origin: wgpu::Origin3d::ZERO,
+                origin: wgpu::Origin3d {
+                    z: layer,
+                    ..Default::default()
+                },
                 aspect: wgpu::TextureAspect::All,
             },
             pixels.rgba(),

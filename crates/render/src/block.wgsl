@@ -272,7 +272,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     // Haze takes a share of the light for every stud and gives back its own: the
     // sky's light from the way one looks, tinted.
     let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
-    let clear = exp(-distance * globals.haze.w);
+    let clear = through_haze(distance);
     let haze = sky_light(level) * globals.haze.rgb;
 
     if kind == M_NEON || kind == M_FORCEFIELD {

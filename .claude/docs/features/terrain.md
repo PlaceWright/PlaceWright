@@ -53,7 +53,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | Drawing only what changed and what is in view | Built | A changed chunk is meshed and sent to the graphics card by itself, at most 16 a frame and the nearest the camera first; chunks out of view, or out of the light's reach for shadows, are not drawn |
 | Relief of each material | Built | Each material has a normal and a roughness image of its own, drawn within 110 studs. Cracked lava glows |
 | Less tiling far away | Built | Each image is mixed with a larger copy of itself as distance grows |
-| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | Clear where shallow and its own colour where deep, a soft edge at the shore, a surface that swells, waves of several sizes, the sky and the scene mirrored, what lies under it bent, the sun's glint, and a plain surface seen from below. No foam and no fog under water; [its look is not yet compared with Studio](../design/to-verify.md) |
+| Water: `WaterColor`, `WaterTransparency`, `WaterReflectance`, `WaterWaveSize`, `WaterWaveSpeed` | Partial | A surface that swells, ripples that play in place, the sky and the banks mirrored, what lies under it bent, the sun's glints, and the same seen from below, [set against Studio over many frames](../terrain-place.md#the-water). No foam; [other light is not compared](../design/to-verify.md) |
 
 ## Client and server
 
@@ -73,11 +73,11 @@ Every property can be read and set from a script unless the note says otherwise,
 
 | Property | Status | Note |
 |---|---|---|
-| `WaterColor` | Built | The colour deep water takes |
-| `WaterTransparency` | Built | 1 is clear and 0 opaque; sets how quickly water takes its colour with depth |
+| `WaterColor` | Built | The colour of the water itself, however deep |
+| `WaterTransparency` | Built | 1 is clear and 0 opaque; how much of what is behind shows, however deep the water, as in Studio |
 | `WaterReflectance` | Built | 1 mirrors the sky most and 0 not at all |
-| `WaterWaveSize` | Partial | 0 to 1. Sets how high the surface swells and how steep the waves look; the swell is lower than Studio's. Rays and floating parts meet a flat surface, as in Studio |
-| `WaterWaveSpeed` | Built | 0 is still and 100 turbulent |
+| `WaterWaveSize` | Built | 0 to 1. Sets how high and how long the swell is, as in Studio; the ripples do not depend on it. Rays and floating parts meet a flat surface, as in Studio |
+| `WaterWaveSpeed` | Built | How many studs a second the swell runs, and how fast the ripples play; 0 is still |
 | `MaterialColors` | Built | Read from the place and tints each material. Not scriptable, as in Studio |
 | `Decoration` | Built | Turns grass blades on and off, at run time too |
 | `GrassLength` | Built | 0.1 to 1; sets the height of the blades |

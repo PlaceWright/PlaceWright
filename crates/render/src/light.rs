@@ -26,8 +26,9 @@ const AMBIENT_SHARE: f32 = 1.62;
 const NIGHT_SKY: [f32; 3] = [0.0005, 0.0018, 0.0030];
 /// The haze's colour, as a multiple of the atmosphere's `Color` times the sky's light
 /// from the way one looks.
-const HAZE_GAIN: f32 = 2.2;
-/// The share of the light lost to haze in one stud, for each unit of `Density`.
+const HAZE_GAIN: f32 = 5.1;
+/// How thick the haze is in one stud, for each unit of `Density`: one over how many
+/// studs of it leave 1/e of the light. The shaders' `through_haze` is the rule.
 const HAZE_PER_STUD: f32 = 0.002;
 /// How rough a face is, 0 to 1: every part is drawn as plastic.
 const ROUGHNESS: f32 = 0.28;

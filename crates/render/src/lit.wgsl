@@ -116,11 +116,25 @@ const SHADE_MIRRORS: f32 = 0.5;
 const SHADOW_TAPS: i32 = 48;
 const RIM_FROM: i32 = 40;
 
+// How much of what is this many studs away shows through the haze. It thickens slowly at
+// first and faster further off, as Studio's does.
+fn through_haze(distance: f32) -> f32 {
+    return exp(-pow(distance * globals.haze.w, 1.55));
+}
+
 // Light of any strength brought into what a screen can show: the dim made a little
 // dimmer, and the bright eased towards white.
 fn tonemap(color: vec3<f32>) -> vec3<f32> {
-    let contrast = 1.332;
-    let bend = 1.293;
-    let held = pow(max(color, vec3<f32>(0.0)), vec3<f32>(contrast));
-    return held / pow(1.0 + pow(held, vec3<f32>(bend)), vec3<f32>(1.0 / bend));
+    let held = pow(max(color, vec3<f32>(0.0)), vec3<f32>(TONE_CONTRAST));
+    return held / pow(1.0 + pow(held, vec3<f32>(TONE_BEND)), vec3<f32>(1.0 / TONE_BEND));
 }
+
+// The light that `tonemap` brings to a shown colour. White stands for light of any
+// strength above it, so a colour near it gives the light of one a little below.
+fn untonemap(shown: vec3<f32>) -> vec3<f32> {
+    let bent = pow(clamp(shown, vec3<f32>(0.0), vec3<f32>(0.97)), vec3<f32>(TONE_BEND));
+    return pow(bent / (1.0 - bent), vec3<f32>(1.0 / (TONE_BEND * TONE_CONTRAST)));
+}
+
+const TONE_CONTRAST: f32 = 1.332;
+const TONE_BEND: f32 = 1.293;

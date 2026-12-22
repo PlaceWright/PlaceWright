@@ -25,8 +25,10 @@ pub struct Detail {
     /// How far off the farthest blades are drawn, in studs, or 0 for none.
     pub grass_reach: f32,
     /// How many steps a ray the water mirrors takes through the picture. With 0 the
-    /// water mirrors the sky alone.
+    /// water mirrors the sky alone, and what is under it is seen unbent.
     pub mirror_steps: u32,
+    /// Whether water has waves, a mirror and the sun's glints, or is a flat colour.
+    pub waves: bool,
     /// How far off terrain is meshed from voxels twice, four times and eight times as
     /// wide, in studs.
     pub coarse_terrain: [f32; 3],
@@ -42,6 +44,7 @@ impl Detail {
         grass_full: 26.0,
         grass_reach: 360.0,
         mirror_steps: 20,
+        waves: true,
         coarse_terrain: [384.0, 768.0, 1536.0],
     };
 }
@@ -95,12 +98,14 @@ impl Level {
                 grass_full: 7.0,
                 grass_reach: 0.0,
                 mirror_steps: 0,
+                waves: false,
                 coarse_terrain: coarse(128.0),
             },
             2 => Detail {
                 resolution: 0.6,
                 shadow_reach: [20.0, 50.0, 100.0],
                 grass_reach: 60.0,
+                waves: true,
                 ..Level(1).detail()
             },
             3 => Detail {
@@ -135,6 +140,7 @@ impl Level {
                 grass_full: 18.0,
                 grass_reach: 150.0,
                 mirror_steps: 12,
+                waves: true,
                 coarse_terrain: coarse(160.0),
             },
             7 => Detail {
@@ -438,6 +444,7 @@ mod tests {
             assert!(low.grass_full <= high.grass_full, "{number}");
             assert!(low.grass_reach <= high.grass_reach, "{number}");
             assert!(low.mirror_steps <= high.mirror_steps, "{number}");
+            assert!(low.waves <= high.waves, "{number}");
             for part in 0..3 {
                 assert!(low.shadow_reach[part] <= high.shadow_reach[part]);
                 assert!(low.coarse_terrain[part] <= high.coarse_terrain[part]);

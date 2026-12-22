@@ -53,8 +53,8 @@ const RIPPLE_STUDS: f32 = 16.0;
 const LEAN_LAST: f32 = 1.4;
 // What the grass's colour is times for its blades, linear: yellower than the ground,
 // from the greenest blades to the yellowest.
-const BLADE_GREEN = vec3<f32>(0.7, 0.62, 0.42);
-const BLADE_YELLOW = vec3<f32>(0.86, 0.64, 0.36);
+const BLADE_GREEN = vec3<f32>(0.66, 0.76, 0.68);
+const BLADE_YELLOW = vec3<f32>(0.86, 0.8, 0.6);
 
 // The grass's widest patches at a root, from the top image's brightness against its
 // mean, or 1 with no image.
@@ -121,7 +121,7 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     // ripples that run downwind. A change of wind shows at once.
     let way = (way_own - 0.5) * 2.4;
     let own_lean = (facing.xz * cos(way) + across.xz * sin(way)) * (0.2 + 1.1 * lean_own * lean_own);
-    let time = terrain.waves.z;
+    let time = terrain.moment.x;
     let wind = terrain.grass.xyz;
     let flat_wind = vec2<f32>(wind.x, wind.z);
     let speed = length(flat_wind);
@@ -164,7 +164,7 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     let hue = mix(BLADE_GREEN, BLADE_YELLOW, hue_own);
     // Darker near the root, where the blades shade each other, lighter at the tip.
     let albedo = terrain.colors[0].rgb * hue * grass_patches(in.root)
-        * (0.5 + 0.55 * in.own.w) * mix(0.55, 1.15, sqrt(h));
+        * (0.5 + 0.55 * in.own.w) * mix(0.32, 1.22, sqrt(h));
     let to_eye = globals.eye.xyz - world;
     // Always with every tap: the choice alone makes blades take some devices half as
     // long again.

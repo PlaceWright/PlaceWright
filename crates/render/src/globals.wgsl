@@ -22,8 +22,8 @@ struct Globals {
     // square on. z: how much more it mirrors seen at a glance. w: how rough a face
     // is, which spreads the light's glint.
     surface: vec4<f32>,
-    // rgb: what the sky's light is multiplied by to give the haze's colour. w: the
-    // share of light the haze takes in one stud.
+    // rgb: what the sky's light is multiplied by to give the haze's colour. w: how
+    // thick the haze is in one stud: `through_haze` is what it leaves.
     haze: vec4<f32>,
     // rgb: what shows where the sky has no image. w: how much of the day is in the
     // sky: 1 by day, when its images show as they are, 0 at night.
@@ -54,7 +54,8 @@ struct Globals {
     // water.
     detail: vec4<f32>,
     // x: within how many studs every blade of grass shows. y: how far the farthest
-    // blades show, or 0 for no blades. zw: 0.
+    // blades show, or 0 for no blades. z: 1 if water has waves, a
+    // mirror and glints, 0 if it is a flat colour. w: 0.
     detail_more: vec4<f32>,
 }
 

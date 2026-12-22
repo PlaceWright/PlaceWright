@@ -30,6 +30,19 @@ Found by ray casting in Studio; [the mesh](design/terrain.md#the-mesh) is built 
 - Full water stops at its voxel's faces.
 - Terrain written by a script collides a moment later, not at once.
 
+## The water
+
+Measured in a playtest from recordings of the pond, and of water against a white wall and in a white pool, at Studio's higher quality levels unless said. The Edit view differs.
+
+- **Swell.** One sine wave running along -X at `WaterWaveSpeed` studs a second, its crests along Z, 85.6 studs long times the square root of `WaterWaveSize`. Its crests rise above the still level by 0.03, 0.15, 0.41, 0.87, 1.16 and 1.47 studs at sizes 0.05, 0.15, 0.25, 0.5, 0.75 and 1. `GlobalWind` does nothing to it.
+- **Ripples** are the same at every `WaterWaveSize`. They play in place and repeat every 20 / `WaterWaveSpeed` seconds, stand still at 0, and drift less than a stud a second. Near water's brightness is spread by 11.3 of 255 levels over the surface and 6.5 over time at a point, and the pattern is half unlike itself after 0.17 seconds at speed 10.
+- **Soft white patches**, the low sky mirrored off tilted ripples: 8.5% of the surface where banks are mirrored too, 14% where they are not, about 1.7 studs long and 2.5 times longer than wide, none at `WaterReflectance` 0.
+- **Glints** of the sun: 1.3% of the pond seen from above, about 0.25 studs across, each lit about 0.13 seconds at speed 10, closer together towards the sun's mirror point, and there at `WaterReflectance` 0.
+- **Opacity** does not depend on depth: over a white floor at `WaterTransparency` 0.3 it reads (145, 178, 198) 4 studs deep and (143, 177, 196) 32 deep; at 0, with `WaterReflectance` 0, (18, 115, 143) everywhere. The shore is a hard edge.
+- **Banks** are mirrored in islands with sharp edges that change shape. What is under the water is bent by about a stud, in jagged edges that swirl.
+- **From below** it is teal, (28, 99, 123), with the bed mirrored and pale ripples, and no sky seen through. There is no fog under water.
+- **By quality level**: at the lowest a flat colour with no waves; in the middle swell, ripples, the sky mirrored and glints; at the higher, banks mirrored and what is under it bent as well.
+
 ## The tests
 
 `crates/terrain/tests/fixture.rs` reads the place's grid and holds every chunk to `voxels.csv`, which it matches exactly, and the mesh to `rays.csv`: each point away from the ice within 0.02 studs and 0.005 off on average at most, each point within a voxel of the ice within a stud, as our noise is not Studio's, though it is spread as Studio's, 95 in 100 points naming Studio's material, and the water within a quarter stud.

@@ -2034,7 +2034,7 @@ fn globals(
         detail.mirror_steps as f32,
         detail.grass_full,
         detail.grass_reach,
-        0.0,
+        flag(detail.waves),
         0.0,
     ]);
     out
