@@ -186,6 +186,7 @@ fn carry_out(launcher: &mut dyn Launcher, order: Do) -> Option<Event> {
             place,
             server,
             ticket_key,
+            max_players,
         } => {
             let Some(key) = hex::decode_array(&ticket_key) else {
                 return Some(Event::NotStarted {
@@ -199,6 +200,7 @@ fn carry_out(launcher: &mut dyn Launcher, order: Do) -> Option<Event> {
                 place: PlaceId(place),
                 server: ServerId(server),
                 ticket_key: TicketKey(key),
+                max_players,
             };
             Some(match launcher.start(&spec) {
                 Ok(address) => Event::Started {

@@ -554,6 +554,7 @@ fn start_server(
     )?;
     let door = Door {
         gate,
+        max_players: Some(spec.max_players),
         notices: Box::new(move |notice| {
             // A coordinator that is gone has nobody left to tell.
             let _ = tell.send(notice.clone());

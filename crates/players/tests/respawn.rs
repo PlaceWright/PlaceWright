@@ -318,3 +318,71 @@ fn immediate_signals_respawn_the_same_way() {
     assert_ne!(world.character(), Some(first));
     on_the_pad(&world);
 }
+
+#[test]
+fn a_hurt_character_heals_by_a_hundredth_a_second_unless_a_script_does_it() {
+    let world = World::joined();
+    world.steps(10);
+    world.run(r#"game.Players.LocalPlayer.Character.Humanoid.Health = 50"#);
+    world.steps(60 * 5 + 5);
+    assert_eq!(world.get(world.humanoid(), "Health"), Value::Number(55.0));
+    world.run(
+        r#"
+        local script = Instance.new("Script")
+        script.Name = "Health"
+        script.Parent = game.Players.LocalPlayer.Character
+        "#,
+    );
+    world.steps(120);
+    assert_eq!(world.get(world.humanoid(), "Health"), Value::Number(55.0));
+}
+
+#[test]
+fn a_neck_is_needed_and_death_can_be_turned_off() {
+    let world = World::joined();
+    world.steps(10);
+    world.run(
+        r#"
+        local character = game.Players.LocalPlayer.Character
+        character.Humanoid.RequiresNeck = false
+        character.Head.Neck:Destroy()
+        "#,
+    );
+    world.steps(5);
+    assert!(!world.is_dead());
+    world.run("game.Players.LocalPlayer.Character.Humanoid.RequiresNeck = true");
+    world.steps(2);
+    assert!(world.is_dead());
+
+    let world = World::joined();
+    world.steps(10);
+    world.run(
+        r#"
+        local humanoid = game.Players.LocalPlayer.Character.Humanoid
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+        humanoid.Health = 0
+        "#,
+    );
+    world.steps(5);
+    assert!(!world.is_dead());
+    assert_eq!(world.get(world.humanoid(), "Health"), Value::Number(0.0));
+}
+
+#[test]
+fn a_force_field_over_the_character_protects_it() {
+    let world = World::joined();
+    world.steps(10);
+    world.run(
+        r#"
+        local humanoid = game.Players.LocalPlayer.Character.Humanoid
+        local field = Instance.new("ForceField")
+        field.Parent = humanoid.RootPart
+        humanoid:TakeDamage(10)
+        print(humanoid.Health)
+        field:Destroy()
+        humanoid:TakeDamage(10)
+        print(humanoid.Health)
+        "#,
+    );
+    assert_eq!(world.printed(), ["100", "90"]);
+}

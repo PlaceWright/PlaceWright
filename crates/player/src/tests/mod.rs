@@ -36,6 +36,7 @@ mod highlight;
 mod join;
 mod loading;
 mod network;
+mod npcs;
 mod options;
 mod others;
 mod owners;
@@ -101,6 +102,7 @@ thread_local! {
 fn door() -> Door {
     let key = TicketSigner::from_seed(SEED, clock_at(NOW)).key();
     Door {
+        max_players: None,
         gate: TicketGate::new(&key, GAME, PLACE, SERVER, clock_at(NOW)).unwrap(),
         notices: Box::new(|_| {}),
     }

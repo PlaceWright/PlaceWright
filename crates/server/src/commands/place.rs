@@ -51,6 +51,7 @@ pub struct Options {
     host: Option<String>,
     launched: bool,
     ticket_key: Option<TicketKey>,
+    max_players: Option<usize>,
     game: GameId,
     place_id: PlaceId,
     server: ServerId,
@@ -69,6 +70,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut host = None;
     let mut launched = false;
     let mut ticket_key = None;
+    let mut max_players = None;
     let mut game = 0;
     let mut place_id = 0;
     let mut server = 0;
@@ -91,6 +93,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                     .ok_or_else(|| format!("`--ticket-key` needs 64 hex digits, not `{text}`"))?;
                 ticket_key = Some(TicketKey(key));
             }
+            "--max-players" => max_players = Some(flags::number(arg, &value("a number")?)?),
             "--game-id" => game = flags::number(arg, &value("a number")?)?,
             "--place-id" => place_id = flags::number(arg, &value("a number")?)?,
             "--server-id" => server = flags::number(arg, &value("a number")?)?,
@@ -123,6 +126,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         host,
         launched,
         ticket_key,
+        max_players,
         game: GameId(game),
         place_id: PlaceId(place_id),
         server: ServerId(server),
@@ -274,6 +278,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let launched = options.launched;
     let door = Door {
         gate,
+        max_players: options.max_players,
         notices: Box::new(
             move |notice: &ServerNotice| match control::notice_line(notice) {
                 Some(line) if launched => println!("{line}"),

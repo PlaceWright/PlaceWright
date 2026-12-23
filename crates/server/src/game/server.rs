@@ -6,14 +6,15 @@
 //! game server can run in a thread of its own or in another process.
 
 use placewright_character::Follower;
-use placewright_core::{DataModel, InstanceId};
+use placewright_core::ownership::Ownership;
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
     close, ClientView, MovementLimits, Replicator, ToClient, ToServer, Verdict,
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
-    CloseReason, ExitReason, Outcome, OutputSink, Runtime, SoundPlayed, Stores, TrackMirror, User,
-    DEFAULT_SCRIPT_TIMEOUT,
+    CloseReason, ExitReason, Outcome, OutputSink, Request, Runtime, SoundPlayed, Stores,
+    TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -54,6 +55,10 @@ pub struct Door {
     pub gate: TicketGate,
     /// The coordinator, as far as the server reaches it.
     pub notices: NoticeSink,
+    /// The most players the server takes, which scripts read as `Players.MaxPlayers`.
+    /// The coordinator seats no more; a server that is told none takes all who hold a
+    /// ticket.
+    pub max_players: Option<usize>,
 }
 
 /// The code a connection is closed with for each refusal of a ticket.
@@ -79,7 +84,7 @@ pub struct GameServer {
     pace: Pace,
     /// The players' characters, which their clients move: the signals of their
     /// `Humanoid`s fire here from what the clients say.
-    followers: Follower,
+    pub(super) followers: Follower,
     /// How far a client may say its character went.
     limits: MovementLimits,
     /// The loose parts the clients simulate.
@@ -89,6 +94,9 @@ pub struct GameServer {
 /// What a client is told when its server stops.
 pub const SHUT_DOWN_REASON: &str =
     "the game has ended: its server shut down, or the player hosting it left";
+
+/// What a client is told when the server has as many players as it takes.
+const FULL_REASON: &str = "the server is full";
 
 /// What a client is told when its user joins the same server again from elsewhere.
 pub const JOINED_ELSEWHERE_REASON: &str =
@@ -152,7 +160,15 @@ impl GameServer {
         // the characters nobody else does.
         let world = simulation::attach(&runtime, |model, character| {
             simulation::player_of(model, character).is_none()
+                && Ownership::of(model).is_none_or(|owners| !owners.is_given(character))
         });
+        if let Some(most) = door.max_players {
+            let mut model = runtime.model().borrow_mut();
+            let players = model.create_service("Players");
+            let players = players.map_err(|error| error.to_string())?;
+            let most = Value::Int(i64::try_from(most).unwrap_or(i64::MAX));
+            let _ = model.set_unchecked(players, "MaxPlayers", most);
+        }
         runtime.start_scripts();
         Ok(GameServer {
             runtime,
@@ -313,6 +329,17 @@ impl GameServer {
                         .close(close::JOINED_ELSEWHERE, JOINED_ELSEWHERE_REASON);
                     self.leave(other, ExitReason::Unknown);
                 }
+                let seated = self.clients.iter().filter(|c| c.here().is_some()).count();
+                if self.door.max_players.is_some_and(|most| seated >= most) {
+                    let connection = &mut self.clients[index].connection;
+                    connection.close(close::FULL, FULL_REASON);
+                    (self.door.notices)(&ServerNotice::Left {
+                        game: self.door.gate.game(),
+                        server: self.door.gate.server(),
+                        user: seat.user,
+                    });
+                    return;
+                }
                 let user = User {
                     name: seat.name,
                     display_name: seat.display_name,
@@ -408,6 +435,21 @@ impl GameServer {
                     }
                     let entered: Vec<_> = entered.into_iter().map(|(_, new)| new).collect();
                     self.replicator.states_entered(humanoid, &entered);
+                }
+            }
+            ToServer::Ask {
+                what,
+                about,
+                numbers,
+            } => {
+                // About an instance that is gone, it asks for nothing.
+                let about = about.map(|about| self.replicator.instance(about));
+                let player = self.clients[index].here();
+                if about != Some(None) {
+                    let request = Request::from_parts(what, about.flatten(), numbers);
+                    if let Some((player, request)) = player.zip(request) {
+                        self.runtime.answer(player, request);
+                    }
                 }
             }
             ToServer::Animation { animator, tracks } => {

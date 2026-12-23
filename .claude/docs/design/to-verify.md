@@ -194,13 +194,22 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 224. How far the sun's rays reach for each `Spread`, and how bright they are.
 225. How high and thick the clouds are, what `Cover` and `Density` do between 0 and 1, and whether they drift in still air. The design has them 1,800 studs up and 700 deep, drifting slowly.
 226. Whether a post effect blurs a GUI in the world. The design blurs that and not the screen's.
-227. What an instance used as a table's key becomes across a remote. The design writes `<Instance> (Name)`.
-228. How many events wait on a remote nothing listens to before more are dropped, and how many are reported. The design keeps 256 and says so once.
-229. Whether an error in `OnServerInvoke` is also printed on the side it ran on. The design prints it there and raises it in the invoker.
-230. What an `InvokeClient` does when its player leaves or its client lacks the `RemoteFunction`. The design raises an error.
-231. How near a player must be to be given a loose part, how long it is kept, and how soon after a part is made. The design gives it within 40 studs, keeps it to 50, and decides every 0.2 seconds.
-232. What `GetNetworkOwner` gives for a part of a character that is no player's near a player, and for a part just given with `SetNetworkOwner`. The design gives nil and the player.
-233. The `PlayerExitReason` a client's own `PlayerRemoving` is given, and that of a player whose own client kicked it. The design gives `Unknown`.
-234. Whether `Changed` on a value object fires for its `Name`, and whether `Changed` on another instance fires for an attribute. The design fires neither.
-235. How soon the default loading screen goes when there is something in `ReplicatedFirst`. The design waits 5 seconds.
-236. What `SoundService.RespectFilteringEnabled` is in a place that never set it: the reference pages say true and the class data false. The design gives the property the default true.
+227. What counts as a ladder: the space between rungs, how far one may stand ahead of another, and how near a character takes hold. The design says 0.25 to 2.5 studs, 0.5 and 0.75.
+228. How long a character lies in `FallingDown` and in `Ragdoll`, when one trips by itself, and whether `PlatformStand` tips it over. The design says 3 seconds, 1 second, never, and yes.
+229. How near `MoveTo` counts as there, and whether a `Move` ends its wait. The design says 1 stud over the ground, and no.
+230. How high a seat holds a character, and how soon one that got up may sit in it again. The design says half a stud of room for the legs, and 3 seconds.
+231. Where a dropped tool lands and how soon it can be picked up, and whether one picked up goes into an empty hand. The design says 5 studs ahead, 1 second, and yes.
+232. How `BodyTypeScale` and `BodyProportionScale` change a body. The design makes it a quarter taller, and then 0.85 times as wide.
+233. How an R15 limb shares its piece of the classic clothes template between its parts. The design goes by their heights.
+234. What `ApplyDescription` does with limb colours that were never set. The design leaves the limbs as they are.
+235. What `Running` tells on a floor that moves. The design tells the speed over that floor.
+236. What an instance used as a table's key becomes across a remote. The design writes `<Instance> (Name)`.
+237. How many events wait on a remote nothing listens to before more are dropped, and how many are reported. The design keeps 256 and says so once.
+238. Whether an error in `OnServerInvoke` is also printed on the side it ran on. The design prints it there and raises it in the invoker.
+239. What an `InvokeClient` does when its player leaves or its client lacks the `RemoteFunction`. The design raises an error.
+240. How near a player must be to be given a loose part, how long it is kept, and how soon after a part is made. The design gives it within 40 studs, keeps it to 50, and decides every 0.2 seconds.
+241. What `GetNetworkOwner` gives for a part of a character that is no player's near a player, and for a part just given with `SetNetworkOwner`. The design gives nil and the player.
+242. The `PlayerExitReason` a client's own `PlayerRemoving` is given, and that of a player whose own client kicked it. The design gives `Unknown`.
+243. Whether `Changed` on a value object fires for its `Name`, and whether `Changed` on another instance fires for an attribute. The design fires neither.
+244. How soon the default loading screen goes when there is something in `ReplicatedFirst`. The design waits 5 seconds.
+245. What `SoundService.RespectFilteringEnabled` is in a place that never set it: the reference pages say true and the class data false. The design gives the property the default true.

@@ -48,7 +48,7 @@ const MOST_WAITING: usize = 256;
 const MOST_WAITING_BYTES: usize = 4 * 1024 * 1024;
 
 /// The methods only these classes have.
-pub(crate) const METHODS: [(&str, &str); 18] = [
+pub(crate) const METHODS: [(&str, &str); 17] = [
     ("FireServer", BASE_EVENT),
     ("FireClient", BASE_EVENT),
     ("FireAllClients", BASE_EVENT),
@@ -62,7 +62,6 @@ pub(crate) const METHODS: [(&str, &str); 18] = [
     ("GetNetworkOwnershipAuto", ownership::PART),
     ("CanSetNetworkOwnership", ownership::PART),
     ("Kick", session::PLAYER),
-    ("GetNetworkPing", session::PLAYER),
     ("IsLoaded", session::DATA_MODEL),
     ("isLoaded", session::DATA_MODEL),
     ("BindToClose", session::DATA_MODEL),

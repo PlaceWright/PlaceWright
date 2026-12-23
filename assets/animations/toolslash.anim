@@ -1,0 +1,32 @@
+placewright-animation 1
+
+# A swing of what is held, from over the shoulder down across the front.
+
+name toolslash
+length 0.45
+looped false
+priority Action
+
+at 0.0000
+  UpperTorso     rot 0.00 0.00 0.00
+  RightUpperArm  rot 90.00 0.00 0.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00
+
+at 0.1000
+  UpperTorso     rot 6.00 -18.00 0.00
+  RightUpperArm  rot 150.00 0.00 18.00
+  RightLowerArm  rot 35.00 0.00 0.00
+  RightHand      rot 10.00 0.00 0.00
+
+at 0.2200
+  UpperTorso     rot -8.00 22.00 0.00
+  RightUpperArm  rot 55.00 0.00 -22.00
+  RightLowerArm  rot 5.00 0.00 0.00
+  RightHand      rot -15.00 0.00 0.00
+
+at 0.4500
+  UpperTorso     rot 0.00 0.00 0.00
+  RightUpperArm  rot 90.00 0.00 0.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00

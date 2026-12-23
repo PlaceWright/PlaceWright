@@ -23,9 +23,8 @@ const INFINITE_YIELD_SECONDS: f64 = 5.0;
 
 /// The signals a service fires itself, by the service's class: the per-step and
 /// per-frame signals of `RunService`, and the input signals of `UserInputService`.
-/// A `Humanoid`'s are here too: whoever simulates it fires them. So are those of
-/// `Players` and of a `Player`, which the server of the players fires, and those of
-/// a `Sound`, which the runtime's sound step fires.
+/// A `Sound`'s are here too, which the runtime's sound step fires. Those of characters
+/// and players are in `characters`.
 const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (
         "RunService",
@@ -50,19 +49,13 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        placewright_core::humanoid::CLASS,
-        crate::characters::humanoid::SIGNALS,
-    ),
-    (
         crate::playback::animation::TRACK_CLASS,
         crate::playback::animation::TRACK_SIGNALS,
     ),
-    ("Players", crate::characters::players::PLAYERS_SIGNALS),
     (
         crate::playback::sound::CLASS,
         crate::playback::sound::SIGNALS,
     ),
-    ("Player", crate::characters::players::PLAYER_SIGNALS),
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
     ("Instance", &[crate::instance::attributes::CHANGED]),
@@ -149,7 +142,8 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
             let all = SERVICE_SIGNALS
                 .iter()
                 .chain(crate::interface::gui::SIGNALS)
-                .chain(&crate::remote::SIGNALS);
+                .chain(&crate::remote::SIGNALS)
+                .chain(crate::characters::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
@@ -321,7 +315,9 @@ pub(crate) fn register(
                 return s.to_lua(lua, &crate::world::terrain::max_extents());
             }
             if scriptable(&model, id, &key).is_some() {
-                let mut value = match constraint::worked_out(&model, id, &key) {
+                let mut value = match constraint::worked_out(&model, id, &key)
+                    .or_else(|| crate::characters::worked_out(&model, id, &key))
+                {
                     Some(value) => value,
                     None => or_fail(model.get(id, &key))?,
                 };
@@ -413,6 +409,7 @@ pub(crate) fn register(
                 None => (key, value),
             };
             or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            crate::characters::was_set(&s, id, &key);
             flush_if_immediate(&s);
             Ok(())
         })?,

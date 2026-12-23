@@ -11,6 +11,7 @@ use super::*;
 mod coming;
 mod cost;
 mod death;
+mod playing;
 mod walking;
 mod welded;
 
@@ -74,6 +75,7 @@ impl Game {
         };
         let (tell, notices) = mpsc::channel();
         let door = Door {
+            max_players: None,
             notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
             ..door()
         };

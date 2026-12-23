@@ -28,6 +28,9 @@ pub struct Ownership {
     owners: RefCell<HashMap<InstanceId, InstanceId>>,
     /// The parts that are not anchored but held to one that is.
     held: RefCell<HashSet<InstanceId>>,
+    /// The characters that are no player's and that a client was given: on the server
+    /// all of them, on a client its own.
+    given: RefCell<HashSet<InstanceId>>,
     /// How many times something was asked, and whether that was since the last turn.
     asked: Cell<u64>,
     fresh: Cell<bool>,
@@ -61,6 +64,17 @@ impl Ownership {
     /// Whether something was asked since this was last called.
     pub fn take_asked(&self) -> bool {
         self.fresh.replace(false)
+    }
+
+    /// Says which characters that are no player's a client simulates.
+    pub fn give(&self, characters: HashSet<InstanceId>) {
+        *self.given.borrow_mut() = characters;
+    }
+
+    /// Whether a character that is no player's is a client's to simulate: on a client,
+    /// this one's.
+    pub fn is_given(&self, character: InstanceId) -> bool {
+        self.given.borrow().contains(&character)
     }
 
     /// Whether a part is held to an anchored one, as of the last turn.

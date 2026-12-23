@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::classes::constraint;
+use crate::classes::humanoid::SEAT_WELD;
 use crate::tree::datamodel::DataModel;
 use crate::InstanceId;
 
@@ -32,7 +33,9 @@ fn link(model: &DataModel, id: InstanceId) -> Option<Link> {
     }
     let (parts, welds) = if of_parts {
         let part = |name: &str| model.read(id).instance_of(name, "BasePart");
-        ([part("Part0")?, part("Part1")?], true)
+        // What holds a character in a seat holds two bodies together.
+        let seats = is("Weld") && model.name(id).is_ok_and(|name| *name == *SEAT_WELD);
+        ([part("Part0")?, part("Part1")?], !seats)
     } else {
         let [one, two] = constraint::attachments(model, id)?;
         let on = |attachment| constraint::seat(model, attachment)?.0;

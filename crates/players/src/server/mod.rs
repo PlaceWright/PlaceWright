@@ -1,13 +1,24 @@
 //! The players of one place: joining, loading a character, and respawning.
 
+mod acts;
+mod looks;
+
+use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::fmt;
 
 use placewright_core::humanoid::CLASS as HUMANOID;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::Rig;
 
+use crate::appearance::{self, Appearance};
 use crate::health::Health;
+use crate::request::Request;
+use crate::seats::Seats;
 use crate::spawn;
+use crate::teams::{self, Teams};
+use crate::tools::Tools;
+use crate::touch::touchers;
 
 /// Slack when a time is compared with a deadline, in seconds: steps of a sixtieth do
 /// not add up to whole seconds exactly.
@@ -34,6 +45,11 @@ impl Default for User {
         }
     }
 }
+
+/// How long a message takes to a player and back, in seconds, attached to its `Player`
+/// by a host that measures it.
+#[derive(Debug, Default)]
+pub struct Ping(pub Cell<f64>);
 
 /// A player could not be added or a character could not be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,8 +81,19 @@ pub struct Server {
     rig: Option<Rig>,
     players: Vec<Entry>,
     health: Health,
+    seats: Seats,
+    tools: Tools,
+    teams: Teams,
+    looks: Appearance,
+    /// On a side that follows: what the local player asks of the server, the pedals it
+    /// last told, and the `Humanoid` it last said is dead.
+    asked: Vec<Request>,
+    pedals: [f32; 2],
+    died: Option<InstanceId>,
     /// Each spawn `ForceField` and when it goes.
     fields: Vec<(InstanceId, f64)>,
+    /// What went wrong that the developer should hear of.
+    warnings: Vec<String>,
     /// Seconds stepped so far.
     time: f64,
     random: Box<dyn FnMut() -> u32>,
@@ -104,7 +131,15 @@ impl Server {
             rig: None,
             players: Vec::new(),
             health: Health::default(),
+            seats: Seats::default(),
+            tools: Tools::default(),
+            teams: Teams::default(),
+            looks: Appearance::default(),
+            asked: Vec::new(),
+            pedals: [0.0; 2],
+            died: None,
             fields: Vec::new(),
+            warnings: Vec::new(),
             time: 0.0,
             random: Box::new(move || {
                 state ^= state << 13;
@@ -159,16 +194,16 @@ impl Server {
             ("Name", Value::string(user.name.as_str())),
             ("DisplayName", Value::string(user.display_name.as_str())),
             ("UserId", Value::Int(user.user_id)),
+            ("CharacterAppearanceId", Value::Int(user.user_id)),
             ("Neutral", Value::Bool(true)),
         ];
         for (name, value) in set {
             model.set_unchecked(player, name, value).map_err(tree)?;
         }
-        for class in ["PlayerGui", "PlayerScripts", "Backpack"] {
+        for class in ["PlayerGui", "PlayerScripts", "Backpack", "StarterGear"] {
             let container = model.create_unchecked(class).map_err(tree)?;
             model.set_parent(container, Some(player)).map_err(tree)?;
         }
-        fill_player(model, player);
         model.set_parent(player, Some(players)).map_err(tree)?;
         if local {
             let local_player = Value::Instance(Some(player));
@@ -176,6 +211,8 @@ impl Server {
                 .set_unchecked(players, "LocalPlayer", local_player)
                 .map_err(tree)?;
         }
+        teams::auto_assign(model, player);
+        self.teams.refresh(model, false);
         self.players.push(Entry {
             player,
             respawn_at: None,
@@ -226,6 +263,8 @@ impl Server {
             }
         }
         remove_character(model, player);
+        let user = model.read(player).whole("UserId", 0);
+        self.looks.forget(model, user);
         let _ = model.destroy(player);
     }
 
@@ -243,6 +282,21 @@ impl Server {
         &mut self,
         model: &mut DataModel,
         player: InstanceId,
+    ) -> Result<InstanceId, Error> {
+        self.load_character_as(model, player, None)
+    }
+
+    /// `Player:LoadCharacterWithHumanoidDescription`: as
+    /// [`load_character`](Self::load_character), and the character looks as the
+    /// description says. With none given it looks as the place's
+    /// `StarterHumanoidDescription` says, or as the player
+    /// [chose](Self::set_appearance), and as our own rig does if neither is there. A
+    /// place's own `StarterCharacter` is dressed only when a description is given.
+    pub fn load_character_as(
+        &mut self,
+        model: &mut DataModel,
+        player: InstanceId,
+        description: Option<InstanceId>,
     ) -> Result<InstanceId, Error> {
         if self.follows() {
             return Err(Error(
@@ -267,19 +321,20 @@ impl Server {
             }
         }
 
-        if self.rig.is_none() {
-            let rig = placewright_rig::bundled::default_rig();
-            self.rig = Some(rig.map_err(|error| Error(error.to_string()))?);
-        }
-        let Some(rig) = &self.rig else {
-            return Err(Error("there is no default rig".to_owned()));
-        };
+        let description = description.or_else(|| self.look_of(model, player));
+        let rig = own_rig(&mut self.rig)?;
         let point = spawn::choose(model, player, &mut *self.random);
         let character = spawn::build(model, rig, player, &point).map_err(tree)?;
         if let Ok(Some(field)) = model.find_first_child_of_class(character, "ForceField") {
             self.fields.push((field, self.time + point.protection));
         }
-        fill_character(model, player, character);
+        fill_backpack(model, player).map_err(tree)?;
+        if let Some(description) = description {
+            if let Some(humanoid) = appearance::humanoid_of(model, character) {
+                let dressed = self.looks.dress(model, humanoid, description, false);
+                self.warnings.extend(dressed.map_err(tree)?);
+            }
+        }
 
         let value = Value::Instance(Some(character));
         model
@@ -295,11 +350,14 @@ impl Server {
     ///
     /// 1. A spawn `ForceField` whose time is up is destroyed.
     /// 2. Health: every `Humanoid`'s `Health` is held in range, and one with none
-    ///    left, or whose character fell below `Workspace.FallenPartsDestroyHeight`,
-    ///    dies.
+    ///    left, or whose character fell below `Workspace.FallenPartsDestroyHeight` or
+    ///    lost its neck, dies. A player's character heals by a hundredth each second,
+    ///    unless it holds a script named `Health`.
     /// 3. A player whose character died is given `Players.RespawnTime` seconds, if
     ///    `Players.CharacterAutoLoads` is true.
     /// 4. A player whose time is up gets a new character, as `LoadCharacter` does.
+    /// 5. Teams, tools and seats: who changed teams, by script or by a spawn location;
+    ///    what each character holds, and what it picks up; who sits down and gets up.
     pub fn step(&mut self, model: &mut DataModel, dt: f64) {
         if dt.is_finite() && dt > 0.0 {
             self.time += dt;
@@ -313,7 +371,13 @@ impl Server {
             keep
         });
 
-        self.health.step(model);
+        let heals = if self.follows() {
+            BTreeSet::new()
+        } else {
+            self.healing(model)
+        };
+        let step = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        self.health.step(model, &heals, step);
 
         let players = model.service("Players");
         let auto =
@@ -340,7 +404,83 @@ impl Server {
             // Fails for a player who has left, who needs no character.
             let _ = self.load_character(model, player);
         }
+
+        let follows = self.follows();
+        self.tools.now = now;
+        if !follows {
+            let touchers = touchers(model);
+            teams::touch_spawns(model, &touchers);
+            self.tools.pick_up(model, &touchers);
+            self.seats.step(model, now, &touchers);
+            self.looks.step(model);
+        }
+        self.teams.refresh(model, follows);
+        self.tools.step(model, follows);
+        if follows {
+            self.watch_own(model);
+        }
     }
+
+    /// Notes for the server what this side did to its own character that is the
+    /// server's to do: how it drives, and that it died here.
+    fn watch_own(&mut self, model: &DataModel) {
+        let player = model.service("Players");
+        let player = player.and_then(|players| model.read(players).instance("LocalPlayer"));
+        let character = player.and_then(|player| character_of(model, player));
+        let humanoid = character.and_then(|c| model.find_first_child_of_class(c, HUMANOID).ok()?);
+        let Some(humanoid) = humanoid else {
+            return;
+        };
+        let seat = placewright_core::humanoid::seat_of(model, humanoid);
+        let pedals = seat
+            .filter(|seat| model.is_a(*seat, "VehicleSeat") == Ok(true))
+            .map_or([0.0; 2], |seat| {
+                ["ThrottleFloat", "SteerFloat"].map(|name| model.read(seat).number(name, 0.0))
+            });
+        if pedals != self.pedals {
+            self.pedals = pedals;
+            self.asked.push(Request::Drive(pedals));
+        }
+        if self.health.is_dead(humanoid) && self.died != Some(humanoid) {
+            self.died = Some(humanoid);
+            self.asked.push(Request::Die);
+        }
+    }
+
+    /// What a script should be warned of since this was last called.
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
+    }
+
+    /// What the local player asked of the server since this was last called. Nothing on
+    /// a side that decides for itself.
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.asked)
+    }
+
+    /// The `Humanoid`s of the players' characters that heal by themselves: those with no
+    /// script named `Health`, which does it instead.
+    fn healing(&self, model: &DataModel) -> BTreeSet<InstanceId> {
+        let characters = self.players.iter();
+        let characters = characters.filter_map(|entry| character_of(model, entry.player));
+        characters
+            .filter(|character| {
+                let script = model.find_first_child(*character, "Health");
+                !matches!(script, Ok(Some(script)) if model.is_a(script, "BaseScript") == Ok(true))
+            })
+            .filter_map(|character| model.find_first_child_of_class(character, HUMANOID).ok()?)
+            .collect()
+    }
+}
+
+/// The default rig, read when it is first needed.
+fn own_rig(kept: &mut Option<Rig>) -> Result<&Rig, Error> {
+    if kept.is_none() {
+        let rig = placewright_rig::bundled::default_rig();
+        *kept = Some(rig.map_err(|error| Error(error.to_string()))?);
+    }
+    let missing = || Error("there is no default rig".to_owned());
+    kept.as_ref().ok_or_else(missing)
 }
 
 /// Fires `CharacterRemoving` and destroys the player's character, if it has one.
@@ -352,11 +492,19 @@ fn remove_character(model: &mut DataModel, player: InstanceId) {
     let _ = model.destroy(old);
 }
 
-/// Where a joining player's containers are filled: `StarterPlayerScripts` into the
-/// `PlayerScripts`. Nothing is copied yet.
-fn fill_player(_model: &mut DataModel, _player: InstanceId) {}
-
-/// Where a new character and its player's containers are filled:
-/// `StarterCharacterScripts` into the character and `StarterPack` into the `Backpack`.
-/// Nothing is copied yet. `StarterGui` is the client's to copy.
-fn fill_character(_model: &mut DataModel, _player: InstanceId, _character: InstanceId) {}
+/// Puts a copy of each thing in `StarterPack`, and of each in the player's
+/// `StarterGear`, into its `Backpack`. `StarterGui` is the client's to copy, and the
+/// starter scripts are `placewright_starter`'s.
+fn fill_backpack(model: &mut DataModel, player: InstanceId) -> Result<(), placewright_core::Error> {
+    let Some(pack) = model.find_first_child_of_class(player, "Backpack")? else {
+        return Ok(());
+    };
+    let gear = model.find_first_child_of_class(player, "StarterGear")?;
+    for from in [model.service("StarterPack"), gear].into_iter().flatten() {
+        for item in model.children(from)? {
+            let copy = model.clone_tree(item)?;
+            model.set_parent(copy, Some(pack))?;
+        }
+    }
+    Ok(())
+}

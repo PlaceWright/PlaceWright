@@ -7,11 +7,12 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
 use placewright_core::mechanism::{mechanisms, Mechanism};
 use placewright_core::ownership::{Ownership, Wish};
 use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId};
-use placewright_replication::{PartLimits, PartReport};
+use placewright_replication::{OwnedBody, PartLimits, PartReport};
 
 use super::server::GameServer;
 use crate::simulation::World;
@@ -37,8 +38,8 @@ struct Given {
 /// The mechanisms the clients of a game server simulate.
 pub(super) struct Owners {
     world: World,
-    /// Each by the parts of its bodies.
-    given: HashMap<Vec<Vec<InstanceId>>, Given>,
+    /// Each by its bodies.
+    given: HashMap<Vec<OwnedBody>, Given>,
     groups: u32,
     decided: Option<f64>,
     limits: PartLimits,
@@ -66,12 +67,28 @@ struct Near {
     has: usize,
 }
 
-/// Whose character a part is in: a player's, or with no player that of a model with a
-/// `Humanoid` which the server moves.
+/// What a part is of: a player's character, or one that is no player's.
 enum Body {
     Loose,
     Of(InstanceId),
-    ServersOwn,
+    Npc(Npc),
+}
+
+/// A character that is no player's.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Npc {
+    character: InstanceId,
+    humanoid: InstanceId,
+}
+
+impl Npc {
+    /// Its root part, if it lives and that is among `parts`: these are then the
+    /// character's own body, which a client can be given.
+    fn root_in(self, model: &DataModel, parts: &[InstanceId]) -> Option<InstanceId> {
+        let root = model.find_first_child(self.character, ROOT_PART_NAME);
+        let alive = humanoid::state(model, self.humanoid) != HumanoidState::Dead;
+        root.ok()?.filter(|root| alive && parts.contains(root))
+    }
 }
 
 fn body_of(
@@ -84,19 +101,23 @@ fn body_of(
         if let Some(player) = characters.get(&parent) {
             return Body::Of(*player);
         }
-        let humanoid = model.find_first_child_of_class(parent, "Humanoid");
-        if matches!(humanoid, Ok(Some(_))) {
-            return Body::ServersOwn;
+        let humanoid = model.find_first_child_of_class(parent, HUMANOID);
+        if let Ok(Some(humanoid)) = humanoid {
+            let character = parent;
+            return Body::Npc(Npc {
+                character,
+                humanoid,
+            });
         }
         at = parent;
     }
     Body::Loose
 }
 
-fn distance(model: &DataModel, assemblies: &[Vec<InstanceId>], from: [f32; 3]) -> f32 {
-    assemblies
+fn distance(model: &DataModel, bodies: &[OwnedBody], from: [f32; 3]) -> f32 {
+    bodies
         .iter()
-        .filter_map(|parts| model.read(*parts.first()?).cframe("CFrame"))
+        .filter_map(|body| model.read(*body.parts.first()?).cframe("CFrame"))
         .map(|at| length([0, 1, 2].map(|axis| at.position[axis] - from[axis])))
         .fold(f32::INFINITY, f32::min)
 }
@@ -104,12 +125,12 @@ fn distance(model: &DataModel, assemblies: &[Vec<InstanceId>], from: [f32; 3]) -
 /// The player nearest a mechanism, if one is near enough and has room for it.
 fn nearest(
     model: &DataModel,
-    assemblies: &[Vec<InstanceId>],
+    bodies: &[OwnedBody],
     now: Option<InstanceId>,
     players: &[Near],
 ) -> Option<InstanceId> {
     let reach = |near: &Near| {
-        let far = distance(model, assemblies, near.at?);
+        let far = distance(model, bodies, near.at?);
         let limit = if Some(near.player) == now {
             STAYS
         } else {
@@ -135,7 +156,10 @@ impl GameServer {
             if let Some(part) = self.replicator.instance(report.part) {
                 let limits = &self.owners.limits;
                 let view = &mut self.clients[index].view;
-                view.accept_part(&mut model, part, report, sequence, limits, now);
+                let moved = view.accept_part(&mut model, part, report, sequence, limits, now);
+                if let Some(humanoid) = moved {
+                    self.followers.moved(&mut model, humanoid, report.linear);
+                }
             }
         }
     }
@@ -156,6 +180,7 @@ impl GameServer {
 
         let mut characters = HashMap::new();
         let mut players = Vec::new();
+        let mut drivers = HashSet::new();
         for (index, client) in self.clients.iter().enumerate() {
             // One that has not been told of the place yet simulates nothing.
             let Some(player) = client.here().filter(|player| client.view.knows(*player)) else {
@@ -164,12 +189,15 @@ impl GameServer {
             let character = model.read(player).instance("Character");
             let root = character.and_then(|character| {
                 characters.insert(character, player);
-                let humanoid = model.find_first_child_of_class(character, "Humanoid");
-                let alive = humanoid.ok()?.is_some_and(|humanoid| {
-                    placewright_core::humanoid::state(&model, humanoid)
-                        != placewright_core::humanoid::HumanoidState::Dead
-                });
-                let root = model.find_first_child(character, "HumanoidRootPart");
+                let humanoid = model
+                    .find_first_child_of_class(character, HUMANOID)
+                    .ok()??;
+                let seat = humanoid::seat_of(&model, humanoid);
+                if seat.is_some_and(|seat| model.read(seat).is("VehicleSeat")) {
+                    drivers.insert(player);
+                }
+                let alive = humanoid::state(&model, humanoid) != HumanoidState::Dead;
+                let root = model.find_first_child(character, ROOT_PART_NAME);
                 alive.then_some(root.ok()??)
             });
             let at = root.and_then(|root| model.read(root).cframe("CFrame"));
@@ -185,6 +213,7 @@ impl GameServer {
         let mut owners = HashMap::new();
         let mut held = HashSet::new();
         let mut simulated = BTreeSet::new();
+        let mut led = HashSet::new();
         let mut fresh = Vec::new();
         for Mechanism {
             assemblies,
@@ -197,32 +226,47 @@ impl GameServer {
                 continue;
             }
             // What is one body with a character goes where that goes, and is no body here.
-            let mut of = None;
+            let mut of: Option<InstanceId> = None;
             let mut servers = false;
             let mut bodies = Vec::new();
+            let mut npcs = Vec::new();
             for parts in assemblies {
-                let mut loose = true;
+                let mut players_own = None;
+                let mut npc: Option<Npc> = None;
                 for part in &parts {
                     match body_of(&model, &characters, *part) {
                         Body::Loose => {}
-                        Body::Of(player) => {
-                            of = Some(player);
-                            loose = false;
+                        Body::Of(player) => players_own = Some(player),
+                        Body::Npc(found) => {
+                            // Two that are one body are nobody's to walk.
+                            servers |= npc.is_some_and(|npc| npc != found);
+                            npc = Some(found);
                         }
-                        Body::ServersOwn => servers = true,
                     }
                 }
-                if loose {
-                    bodies.push(parts);
-                } else if let Some(player) = of {
+                if let Some(player) = players_own {
+                    servers |= npc.is_some();
+                    // Of more than one who sit in it, whoever drives has it.
+                    if of.is_none_or(|of| !drivers.contains(&of) && drivers.contains(&player)) {
+                        of = Some(player);
+                    }
                     owners.extend(parts.into_iter().map(|part| (part, player)));
+                    continue;
                 }
+                let character = npc.and_then(|npc| {
+                    let root = npc.root_in(&model, &parts);
+                    servers |= root.is_none();
+                    npcs.push(npc);
+                    Some((npc.humanoid, root?))
+                });
+                bodies.push(OwnedBody { parts, character });
             }
             if servers || bodies.is_empty() {
                 continue;
             }
-            let now_with = ownership.owner(bodies[0][0]);
-            let wish = ownership.wish(bodies.iter().flatten());
+            let parts = || bodies.iter().flat_map(|body| &body.parts);
+            let now_with = parts().next().and_then(|part| ownership.owner(*part));
+            let wish = ownership.wish(parts());
             let owner = match (of, wish) {
                 (Some(player), _) => Some(player),
                 (None, Wish::Player(player)) => Some(player),
@@ -233,14 +277,16 @@ impl GameServer {
                 continue;
             };
             let view = &self.clients[near.index].view;
-            if !bodies.iter().flatten().all(|part| view.knows(*part)) {
+            let humanoids = npcs.iter().map(|npc| &npc.humanoid);
+            if !parts().chain(humanoids).all(|id| view.knows(*id)) {
                 continue;
             }
             near.has += 1;
-            for part in bodies.iter().flatten() {
-                owners.insert(*part, near.player);
-                simulated.insert(*part);
-            }
+            owners.extend(parts().map(|part| (*part, near.player)));
+            // The parts of a character are no bodies of the world's own.
+            let of_world = bodies.iter().filter(|body| body.character.is_none());
+            simulated.extend(of_world.flat_map(|body| &body.parts));
+            led.extend(npcs.iter().map(|npc| npc.character));
             match before.remove(&bodies) {
                 Some(given) if given.player == near.player => {
                     self.owners.given.insert(bodies, given);
@@ -268,6 +314,7 @@ impl GameServer {
                 client.view.disown(given.group);
             }
         }
+        ownership.give(led);
         ownership.settle(owners, held, |part| {
             model.is_destroyed(part) == Ok(false) && !model.read(part).flag("Anchored", false)
         });

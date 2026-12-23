@@ -13,6 +13,7 @@
 //! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
 //! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
 //! - **Screen insets.** `IgnoreGuiInset` is a view of `ScreenInsets`.
+//! - **Characters, players and tools.** Theirs are in `people`.
 //! - **Corners.** `CornerRadius` is spread over the radii of the four corners.
 //!
 //! The database does not describe the ones after the content ids, nor the order change
@@ -34,6 +35,7 @@ use crate::names;
 /// Adds every link to the class data being built.
 pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
     add_content_links(builder);
+    crate::people::add_links(builder);
     builder.add_link(
         "BasePart",
         PropertyLink::new("CFrame")
@@ -265,7 +267,7 @@ fn set_same(_: &Value, value: Value) -> Option<Value> {
 
 // ----- Brick colours -----
 
-fn brick_color(color: &Value) -> Value {
+pub(crate) fn brick_color(color: &Value) -> Value {
     let color = match color {
         Value::Color3(color) => nearest_brick_color(*color),
         _ => BrickColor::MediumStoneGrey,
@@ -273,7 +275,7 @@ fn brick_color(color: &Value) -> Value {
     opaque(&Variant::BrickColor(color))
 }
 
-fn set_brick_color(_: &Value, color: Value) -> Option<Value> {
+pub(crate) fn set_brick_color(_: &Value, color: Value) -> Option<Value> {
     let Value::Other(color) = color else {
         return None;
     };

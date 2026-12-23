@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 placewright-core.workspace = true
 placewright-rig.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 placewright-testkit = { workspace = true, features = ["world"] }

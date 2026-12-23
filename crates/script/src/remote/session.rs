@@ -3,11 +3,11 @@
 //! `DataModel:BindToClose`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::{InstanceId, Value};
+use placewright_players::Ping;
 
 use crate::remote::callback::{outcome, run_function};
 use crate::remote::{decides, needs};
@@ -27,8 +27,6 @@ const MOST_MESSAGE: usize = 500;
 pub(crate) struct SessionState {
     /// The players to disconnect, each with the words for it, if a script gave any.
     kicked: RefCell<Vec<(InstanceId, Option<String>)>>,
-    /// Each player's round trip in seconds, as last told by the host.
-    pings: RefCell<HashMap<InstanceId, f64>>,
     /// Whether the game has loaded, on a client.
     loaded: Cell<bool>,
     screen_removed: Cell<bool>,
@@ -87,7 +85,6 @@ pub(crate) fn is_here(shared: &Shared, player: InstanceId) -> bool {
 
 pub(crate) fn player_left(shared: &Shared, player: InstanceId) {
     let session = &shared.remote.session;
-    session.pings.borrow_mut().remove(&player);
     session.kicked.borrow_mut().retain(|(id, _)| *id != player);
 }
 
@@ -122,17 +119,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, methods: &Table) -> mlua:
         Ok(())
     })?;
     methods.raw_set("Kick", kick)?;
-
-    let s = shared.clone();
-    let ping = guard(lua, "GetNetworkPing", move |_, args| {
-        let player = args.this_of(&s, PLAYER)?;
-        if !decides(&s) && local_player(&s) != Some(player) {
-            return fail("GetNetworkPing can only be called on the local player from a client");
-        }
-        let pings = s.remote.session.pings.borrow();
-        Ok(pings.get(&player).copied().unwrap_or(0.0))
-    })?;
-    methods.raw_set("GetNetworkPing", ping)?;
 
     for name in ["IsLoaded", "isLoaded"] {
         let s = shared.clone();
@@ -270,8 +256,9 @@ impl Runtime {
     /// Says how long a message takes to a player's client and back, in seconds, for
     /// `Player:GetNetworkPing`.
     pub fn set_ping(&self, player: InstanceId, seconds: f64) {
-        let mut pings = self.shared.remote.session.pings.borrow_mut();
-        pings.insert(player, seconds);
+        if let Ok(ping) = self.shared.model.borrow().attached::<Ping>(player) {
+            ping.0.set(seconds);
+        }
     }
 
     /// Whether a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`.

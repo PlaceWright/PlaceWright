@@ -84,6 +84,11 @@ impl Welds {
             if !model.read(*id).flag("Enabled", true) {
                 continue;
             }
+            // What holds a character in a seat holds the character, not the seat.
+            let named = |name: &str| model.name(*id).is_ok_and(|own| *own == *name);
+            if kind == "Weld" && named(placewright_core::humanoid::SEAT_WELD) {
+                continue;
+            }
             let weld = match kind {
                 "WeldConstraint" => {
                     let Some(parts) = two_parts(model, *id) else {

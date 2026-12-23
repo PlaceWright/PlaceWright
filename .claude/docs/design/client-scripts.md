@@ -17,7 +17,7 @@ An enabled client script runs when it is under the local player's `PlayerScripts
 
 `placewright_starter::starter::attach(&Rc<RefCell<DataModel>>, player)` gives a player what the starter containers hold, now and for as long as it lasts:
 
-1. The player takes these properties of `StarterPlayer`: `CameraMaxZoomDistance`, `CameraMinZoomDistance`, `CameraMode`, `DevCameraOcclusionMode`, `DevComputerMovementMode`, `DevComputerCameraMovementMode` as `DevComputerCameraMode`, and `EnableMouseLockOption` as `DevEnableMouseLock`.
+1. The player takes these properties of `StarterPlayer`: `CameraMaxZoomDistance`, `CameraMinZoomDistance`, `CameraMode`, `DevCameraOcclusionMode`, `DevComputerMovementMode`, `DevComputerCameraMovementMode` as `DevComputerCameraMode`, `DevTouchMovementMode`, `DevTouchCameraMovementMode` as `DevTouchCameraMode`, `EnableMouseLockOption` as `DevEnableMouseLock`, `AutoJumpEnabled`, `NameDisplayDistance`, `HealthDisplayDistance`, and `LoadCharacterAppearance` as `CanLoadCharacterAppearance`.
 2. Each child of `StarterPlayerScripts` is copied into the player's `PlayerScripts`.
 3. Each child of `StarterCharacterScripts` is copied into the player's character, if it has one, and into every later one: `attach` listens to the player's `CharacterAdded` and to the change of its `Character`.
 
@@ -31,24 +31,26 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Four `LocalScript`s, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Six `LocalScript`s, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
 | `DefaultControl` | `control.luau` | `StarterPlayerScripts` | It holds a child named `PlayerModule` or `DefaultControl`, or `StarterPlayer.CreateDefaultPlayerModule` is false |
 | `DefaultCamera` | `camera.luau` | `StarterPlayerScripts` | The same, with `DefaultCamera` |
+| `DefaultTools` | `tools.luau` | `StarterPlayerScripts` | It holds a child named `DefaultTools` |
+| `DefaultNames` | `names.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNames` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
 | `DefaultSounds` | `sounds.luau` | `StarterPlayerScripts` | It holds a child named `RbxCharacterSounds` or `DefaultSounds` |
 
-So a place's own `PlayerModule`, `Animate` or `RbxCharacterSounds` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of the four out. The sounds script plays the [death sound](sound.md#the-death-sound).
+So a place's own `PlayerModule`, `Animate` or `RbxCharacterSounds` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of them out. The sounds script plays the [death sound](sound.md#the-death-sound).
 
-**Both sides carry a copy, and none crosses.** A game server installs all four when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: a `LocalScript` with a default's name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
+**Both sides carry a copy, and none crosses.** A game server installs all of them when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: a `LocalScript` with a default's name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
 
 ## Starting a client
 
 The `Client` does this once the server has said which `Player` is its own, in `Client::start_scripts`, the one place that decides its runtime has a local player:
 
-1. `defaults::install` on its copy of the tree, with all four scripts, or the animation and sounds scripts alone under `--fly`.
+1. `defaults::install` on its copy of the tree, with every script, or without the control and camera scripts under `--fly`.
 2. `starter::attach_defaults`.
 3. `Runtime::start_client_scripts`.
 
@@ -90,7 +92,7 @@ Every number is a choice for the feel pass:
 
 ## The animation script
 
-One copy runs in each character. It loads the six [bundled clips](rig-and-animation.md#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
+One copy runs in each character. It loads the [bundled clips](rig-and-animation.md#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
 
 | Clip | Plays |
 |---|---|
@@ -100,5 +102,19 @@ One copy runs in each character. It loads the six [bundled clips](rig-and-animat
 | fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
 | swim | While swimming faster than 2 studs a second, at the speed divided by 11.5; fades over 0.3 seconds |
 | swimidle | While swimming slower than that; fades over 0.3 seconds |
+| climb | While climbing, at the speed divided by 11.2; fades over 0.15 seconds |
+| sit | While sitting; fades over 0.2 seconds |
+| toolnone | While a tool with a handle is held, over the rest: the arm straight ahead |
+| toolslash, toollunge | Once, when a `StringValue` named `toolanim` whose value is `Slash` or `Lunge` is put in the tool, as Roblox's own script does |
 
-Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim over 0.3. On entering `Swimming` only the fall stops: a jump out of the water is in it for a moment more, and plays to its end. `Humanoid.Died` stops all six over 0.2 seconds and nothing plays again.
+Where the `Humanoid`'s [`HumanoidDescription`](appearance.md#descriptions) names an animation, that one takes the place of the clip of its kind.
+
+Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim over 0.3. On entering `Swimming` only the fall stops: a jump out of the water is in it for a moment more, and plays to its end. `Humanoid.Died` stops them all over 0.2 seconds and nothing plays again.
+
+## The tool bar
+
+`DefaultTools` shows the player's tools in a row along the bottom of the screen, in the order they came: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. Its look is our own.
+
+## Names and health
+
+`DefaultNames` puts a sign over the head of each character but the player's own: its `DisplayName`, or else the model's name, and a bar of its health. It looks ten times a second at who is near enough, by `DisplayDistanceType`, `NameDisplayDistance`, `HealthDisplayDistance`, `HealthDisplayType` and `NameOcclusion`, as documented.

@@ -1,9 +1,11 @@
 //! The loose parts the server gave this client to simulate: its physics moves them, and
 //! the server is told where they are.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use placewright_core::InstanceId;
+use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::ownership::Ownership;
+use placewright_core::{DataModel, InstanceId};
 use placewright_replication::{NetId, PartReport, ToServer, MAX_REPORTS};
 use placewright_transport::{Channel, MessageConnection};
 
@@ -26,6 +28,9 @@ struct Told {
 pub(crate) struct Parts {
     groups: BTreeMap<u32, Group>,
     told: HashMap<NetId, Told>,
+    /// The characters among them, which are no player's: the root part and the
+    /// `Humanoid` of each.
+    led: Vec<(InstanceId, InstanceId)>,
     sequence: u32,
 }
 
@@ -56,7 +61,48 @@ impl Client {
         let own: BTreeSet<InstanceId> = parts
             .filter_map(|part| self.mirror.instance(*part))
             .collect();
+        let model = self.runtime.model().borrow();
+        let mut characters = HashSet::new();
+        self.parts.led.clear();
+        for root in &own {
+            if model.name(*root).is_ok_and(|name| &*name == ROOT_PART_NAME) {
+                let character = model.parent(*root).ok().flatten();
+                let humanoid = character.and_then(|character| {
+                    let found = model.find_first_child_of_class(character, HUMANOID);
+                    Some((character, found.ok()??))
+                });
+                if let Some((character, humanoid)) = humanoid {
+                    characters.insert(character);
+                    self.parts.led.push((*root, humanoid));
+                }
+            }
+        }
+        if let Some(owners) = Ownership::of(&model) {
+            owners.give(characters);
+        }
         self.world.borrow_mut().follow_all_but(own);
+    }
+
+    /// The `Humanoid`s of the living characters the client simulates that are no
+    /// player's.
+    pub(crate) fn led_humanoids<'a>(
+        &'a self,
+        model: &'a DataModel,
+    ) -> impl Iterator<Item = InstanceId> + 'a {
+        let all = self.parts.led.iter().map(|(_, humanoid)| *humanoid);
+        all.filter(|humanoid| {
+            model.contains(*humanoid) && humanoid::state(model, *humanoid) != HumanoidState::Dead
+        })
+    }
+
+    /// Whether a part is the root part of a character the client walks: one that lives
+    /// and is not where a seat has it.
+    fn is_walked(&self, model: &DataModel, part: InstanceId) -> bool {
+        self.parts.led.iter().any(|(root, humanoid)| {
+            *root == part
+                && humanoid::state(model, *humanoid) != HumanoidState::Dead
+                && humanoid::seated_frame(model, *humanoid, *root).is_none()
+        })
     }
 
     /// Tells the server where each body of the client's own is, if that changed since it
@@ -73,7 +119,7 @@ impl Client {
                         continue;
                     };
                     // Each body is told of by its root part.
-                    if world.body_of(id) != Some(id) {
+                    if world.body_of(id) != Some(id) && !self.is_walked(&model, id) {
                         continue;
                     }
                     let read = model.read(id);

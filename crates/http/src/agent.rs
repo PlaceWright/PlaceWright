@@ -191,6 +191,8 @@ pub enum Do {
         place: u64,
         server: u64,
         ticket_key: String,
+        /// The most players it takes.
+        max_players: usize,
     },
     Stop {
         game: u64,

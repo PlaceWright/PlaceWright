@@ -644,6 +644,10 @@ impl Replicator {
                 return None;
             }
         }
+        // Nor which way a character walks that it simulates.
+        if !fresh && property == "MoveDirection" && view.leads(id) {
+            return None;
+        }
         // The state of another player's living character crosses with its stream.
         if !fresh && property == humanoid::STATE {
             let owner = self.streams.humanoids.get(&id);
@@ -761,8 +765,12 @@ impl ClientView {
         }
     }
 
-    /// The `Humanoid` of the client's own character, if that is what `id` is.
+    /// Whether `id` is the `Humanoid` of a character the client simulates: its own, or
+    /// one that is no player's.
     fn own_humanoid(&self, model: &DataModel, id: InstanceId) -> bool {
+        if self.leads(id) {
+            return true;
+        }
         let Some(character) = self.character(model) else {
             return false;
         };
@@ -816,7 +824,11 @@ impl ClientView {
             .find_first_child_of_class(character, HUMANOID)
             .ok()
             .flatten();
-        if humanoid.is_some_and(|h| humanoid::state(model, h) == HumanoidState::Dead) {
+        // The dead lie where they fell, and one in a seat is where the seat is.
+        if humanoid.is_some_and(|h| {
+            humanoid::state(model, h) == HumanoidState::Dead
+                || humanoid::seated_frame(model, h, part).is_some()
+        }) {
             return Verdict::Stale;
         }
         let elapsed = self.last_taken.map(|at| (now - at) as f32);
@@ -914,8 +926,10 @@ impl ClientView {
         let character = self.alive_character(model)?;
         let root = model.find_first_child(character, ROOT_PART_NAME).ok()??;
         let cframe = model.read(root).cframe("CFrame")?;
+        let humanoid = model.find_first_child_of_class(character, HUMANOID).ok()?;
+        let seated = humanoid.is_some_and(|h| humanoid::seated_frame(model, h, root).is_some());
         let moved = match self.placed {
-            Some((placed, at)) if placed == root => at != cframe,
+            Some((placed, at)) if placed == root && !seated => at != cframe,
             _ => {
                 self.placed = Some((root, cframe));
                 self.refused = false;

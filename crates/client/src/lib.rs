@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use placewright_character::Follower;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::ownership::Ownership;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
@@ -65,8 +66,8 @@ pub struct Client {
     /// The last movement told, and whether it has also gone on the reliable channel,
     /// as it does once the character comes to rest.
     told_movement: Option<(Movement, bool)>,
-    /// The `FloorMaterial` last told, with the `Humanoid` it is of.
-    told_floor: Option<(NetId, u32)>,
+    /// The `FloorMaterial` last told of each `Humanoid` the client simulates.
+    told_floors: HashMap<NetId, u32>,
     /// The tracks last told, with the `Animator` they play on.
     told_tracks: Option<(NetId, Vec<TrackReport>)>,
     /// The loose parts it simulates.
@@ -106,10 +107,11 @@ const FURTHEST_STEP: f32 = 20.0;
 const FLASH_IN_SECONDS: f64 = 0.1;
 const FLASH_OUT_SECONDS: f64 = 0.5;
 
-/// What the client says of its own character in one frame.
+/// What the client says of its own character in one frame, and of the `Humanoid`s of
+/// the others it simulates.
 struct Said {
     movement: Option<Movement>,
-    humanoid: Option<(NetId, u32)>,
+    humanoids: Vec<(NetId, u32)>,
     tracks: Option<(NetId, Vec<TrackReport>)>,
 }
 
@@ -165,11 +167,14 @@ impl Client {
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
         runtime.carry_remotes();
-        // A client moves its own player's character and no other, and leaves loose
-        // parts to the server.
+        // A client moves its own player's character, and those the server gives it
+        // that are no player's.
         let (entered, world) = simulation::attach_client(&runtime, |model, character| {
             let owner = simulation::player_of(model, character);
-            owner.is_some() && owner == simulation::local_player(model)
+            match owner {
+                Some(owner) => Some(owner) == simulation::local_player(model),
+                None => Ownership::of(model).is_some_and(|owners| owners.is_given(character)),
+            }
         });
         Ok(Client {
             runtime,
@@ -184,7 +189,7 @@ impl Client {
             sequence: 0,
             correction: 0,
             told_movement: None,
-            told_floor: None,
+            told_floors: HashMap::new(),
             told_tracks: None,
             parts: parts::Parts::default(),
             remotes: HashMap::new(),
@@ -727,7 +732,9 @@ impl Client {
             if humanoid.is_some_and(|h| humanoid::state(&model, h) == HumanoidState::Dead) {
                 return false;
             }
-            if let Some((cframe, velocity)) = remote.at(now) {
+            // One in a seat is where this side has the seat.
+            let seated = humanoid.and_then(|h| humanoid::seated_frame(&model, h, root));
+            if let Some((cframe, velocity)) = remote.at(now).filter(|_| seated.is_none()) {
                 // As the simulation moves a part: no event.
                 let _ = model.set_quietly(root, "CFrame", Value::CFrame(cframe));
                 let velocity_value = Value::Vector3(velocity);
@@ -803,7 +810,8 @@ impl Client {
     /// - the states the `Humanoid` entered, its `FloorMaterial` and whether it
     ///   jumped, reliably, when there is something to say;
     /// - the tracks playing on its `Animator`, reliably, when one starts, stops or
-    ///   changes.
+    ///   changes;
+    /// - what the player asks for its character, such as a tool in its hand, reliably.
     ///
     /// Where the loose parts it simulates are goes after it, and then what its scripts used
     /// of remotes.
@@ -811,6 +819,23 @@ impl Client {
         let entered = std::mem::take(&mut *self.entered.borrow_mut());
         let said = self.read_own_character();
         let failed = |error| format!("cannot reach the game server: {error}");
+
+        for request in self.runtime.take_requests() {
+            let (what, about, numbers) = request.parts();
+            let named = about.map(|about| self.mirror.name(about));
+            // What the server has not made it knows nothing of.
+            if named == Some(None) {
+                continue;
+            }
+            let message = ToServer::Ask {
+                what,
+                about: named.flatten(),
+                numbers,
+            };
+            self.connection
+                .send_message(Channel::Reliable, &message)
+                .map_err(failed)?;
+        }
 
         if let Some(now) = said.movement {
             let unchanged = self.told_movement.is_some_and(|(told, _)| {
@@ -842,14 +867,16 @@ impl Client {
             }
         }
 
-        if let Some((humanoid, floor)) = said.humanoid {
+        self.told_floors
+            .retain(|told, _| said.humanoids.iter().any(|(humanoid, _)| humanoid == told));
+        for (humanoid, floor) in said.humanoids {
             let own = self.mirror.instance(humanoid);
             let states: Vec<u32> = entered
                 .iter()
                 .filter(|(of, state)| Some(*of) == own && *state != HumanoidState::Dead)
                 .map(|(_, state)| state.number())
                 .collect();
-            if !states.is_empty() || self.told_floor != Some((humanoid, floor)) {
+            if !states.is_empty() || self.told_floors.get(&humanoid) != Some(&floor) {
                 let jump = states.contains(&HumanoidState::Jumping.number());
                 let message = ToServer::Humanoid {
                     humanoid,
@@ -860,7 +887,7 @@ impl Client {
                 self.connection
                     .send_message(Channel::Reliable, &message)
                     .map_err(failed)?;
-                self.told_floor = Some((humanoid, floor));
+                self.told_floors.insert(humanoid, floor);
             }
         }
 
@@ -884,16 +911,24 @@ impl Client {
         self.send_remotes()
     }
 
-    /// Reads what there is to say of the client's own living character.
+    /// Reads what there is to say of the client's own living character, and of the
+    /// `Humanoid`s of the others it simulates.
     fn read_own_character(&self) -> Said {
         let mut said = Said {
             movement: None,
-            humanoid: None,
+            humanoids: Vec::new(),
             tracks: None,
         };
         let animator = {
             let model = self.runtime.model().borrow();
-            let Some((character, humanoid)) = self.own_living(&model) else {
+            let own = self.own_living(&model);
+            let humanoids = own.map(|(_, humanoid)| humanoid).into_iter();
+            for humanoid in humanoids.chain(self.led_humanoids(&model)) {
+                let floor = model.read(humanoid).item("FloorMaterial", 0);
+                said.humanoids
+                    .extend(self.mirror.name(humanoid).map(|name| (name, floor)));
+            }
+            let Some((character, humanoid)) = own else {
                 return said;
             };
             let vector = |id, name| model.read(id).vector(name).unwrap_or_default();
@@ -912,8 +947,6 @@ impl Client {
                     move_direction: vector(humanoid, "MoveDirection"),
                 })
             });
-            let floor = model.read(humanoid).item("FloorMaterial", 0);
-            said.humanoid = self.mirror.name(humanoid).map(|name| (name, floor));
             let animator = model.find_first_child_of_class(humanoid, "Animator");
             animator.ok().flatten()
         };

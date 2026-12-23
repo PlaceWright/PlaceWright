@@ -206,6 +206,14 @@ pub enum ToServer {
         playing: bool,
         from_start: bool,
     },
+    /// Something the player's character is to do that is the server's to decide, such
+    /// as taking a tool in its hand: `placewright_players::Request` as its parts.
+    Ask {
+        what: u8,
+        /// The instance it is about, if it is about one.
+        about: Option<NetId>,
+        numbers: [f32; 2],
+    },
 }
 
 const CHANGES: u8 = 1;
@@ -227,6 +235,7 @@ const ANIMATION: u8 = 4;
 const CLIENT_REMOTE: u8 = 5;
 const PARTS: u8 = 6;
 const SOUND: u8 = 7;
+const ASK: u8 = 8;
 
 const SERVICE: u8 = 1;
 const CREATE: u8 = 2;
@@ -533,6 +542,7 @@ impl Message for ToServer {
             ToServer::Remote(_) => CLIENT_REMOTE,
             ToServer::Parts { .. } => PARTS,
             ToServer::Sound { .. } => SOUND,
+            ToServer::Ask { .. } => ASK,
         }
     }
 
@@ -586,6 +596,18 @@ impl Message for ToServer {
                     floats(out, &part.angular);
                 }
             }
+            ToServer::Ask {
+                what,
+                about,
+                numbers,
+            } => {
+                out.u8(*what);
+                out.u8(u8::from(about.is_some()));
+                if let Some(about) = about {
+                    out.u64(about.0);
+                }
+                floats(out, numbers);
+            }
         }
     }
 
@@ -632,6 +654,14 @@ impl Message for ToServer {
                         })
                     })
                     .collect::<Result<_, FrameError>>()?,
+            },
+            ASK => ToServer::Ask {
+                what: payload.u8()?,
+                about: match payload.u8()? {
+                    0 => None,
+                    _ => Some(NetId(payload.u64()?)),
+                },
+                numbers: read_floats(payload)?,
             },
             other => return Err(FrameError::UnknownKind(other)),
         })

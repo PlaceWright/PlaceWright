@@ -40,6 +40,6 @@ pub use messages::message::{
     MAX_REPORTS, MAX_STATES, MAX_TRACKS,
 };
 pub use messages::wire::{DecodeOther, EncodeOther, NetId, WireValue};
-pub use server_end::ownership::PartLimits;
+pub use server_end::ownership::{OwnedBody, PartLimits};
 pub use server_end::remote::tracks_differ;
 pub use server_end::server::{ClientView, MovementLimits, Replicator, Skip, Verdict};

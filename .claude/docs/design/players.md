@@ -10,28 +10,29 @@ The script runtime holds one `Server` and steps it. A game server calls `Runtime
 
 `add_player` and `add_local_player` do, in order:
 
-1. Make a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts` and `Backpack`.
+1. Make a `Player` under `Players` with `Name`, `DisplayName`, `UserId` and `Neutral` true, holding an empty `PlayerGui`, `PlayerScripts`, `Backpack` and `StarterGear`. Its `CharacterAppearanceId` is its `UserId`.
 2. `add_local_player` alone sets `Players.LocalPlayer`; a game server has none. `PlayerAdded(player)` fires.
 3. A resumption point, so a listener of `PlayerAdded` can connect to `CharacterAdded` in time.
-4. If `Players.CharacterAutoLoads` is true, loads the character as below.
+4. If `Players.CharacterAutoLoads` is true, loads the character as below. By then the player is on a [team](seats-tools-teams.md#teams).
 5. A resumption point.
 
 `Runtime::remove_player` fires `PlayerRemoving` with the player and the reason, lets its listeners run, and then destroys the character and the `Player`; a game server calls it on [every way out](remotes.md#disconnecting-a-player).
 
-The server copies nothing into the containers. The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](client-scripts.md#the-starter-containers), which listen to the player; `fill_player` and `fill_character` in the server are where `StarterPack` will be. `StarterGui` is [copied by the client](gui.md#startergui).
+The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](client-scripts.md#the-starter-containers), which listen to the player. `StarterGui` is [copied by the client](gui.md#startergui).
 
 ## Loading a character
 
 `Server::load_character`, which is `Player:LoadCharacter()`, the first spawn and every respawn:
 
 1. `CharacterRemoving(old)` fires and the old character is destroyed, if there is one.
-2. The `Backpack` and the `PlayerGui` are emptied, except of a GUI whose `ResetOnSpawn` is off. That is the server's tree; the client [renews its own interface](gui.md#startergui).
+2. The `Backpack` is emptied and [filled again](seats-tools-teams.md#tools) from `StarterPack` and `StarterGear`, and the `PlayerGui` is emptied, except of a GUI whose `ResetOnSpawn` is off. That is the server's tree; the client [renews its own interface](gui.md#startergui).
 3. A spawn point is chosen.
-4. The character is built: a copy of the `Model` named `StarterCharacter` under `StarterPlayer` if there is one, else the default rig. The rig's `Humanoid` is a copy of the `Humanoid` named `StarterHumanoid` under `StarterPlayer` if there is one, keeping the rig's `HipHeight`, `RigType` and `Animator`; otherwise it takes `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower` and `MaxSlopeAngle` from `StarterPlayer`'s `Character` properties.
+4. The character is built: a copy of the `Model` named `StarterCharacter` under `StarterPlayer` if there is one, else the default rig. The rig's `Humanoid` is a copy of the `Humanoid` named `StarterHumanoid` under `StarterPlayer` if there is one, keeping the rig's `HipHeight`, `RigType` and `Animator`; otherwise it takes `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower`, `MaxSlopeAngle`, `BreakJointsOnDeath`, `AutoJumpEnabled` and the two display distances from `StarterPlayer`.
 5. The model is named after the player, its `Humanoid.DisplayName` is the player's, and its `Health` is its `MaxHealth`.
-6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, which is where it stands, and turned the way the spawn faces along the ground. The rest of the model goes with it, and the jointed parts are placed from it.
+6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, and for an R6 body the length of a leg as well, which is where it stands, and turned the way the spawn faces along the ground. The rest of the model goes with it, and the jointed parts are placed from it.
 7. If the spawn's `Duration` is above zero, the character gets a `ForceField`, destroyed that many seconds later. The scene [draws it](rendering.md#the-scene). The Baseplate's spawn has a `Duration` of 0, so a character there gets none; a `SpawnLocation` new from Studio has 10.
-8. The character is parented to `Workspace`, `Player.Character` is set, and `CharacterAdded(character)` and then `CharacterAppearanceLoaded(character)` fire.
+8. It is dressed, if there is [a look](appearance.md#a-players-own-look) for it.
+9. The character is parented to `Workspace`, `Player.Character` is set, and `CharacterAdded(character)` and then `CharacterAppearanceLoaded(character)` fire.
 
 The call does not yield: the character is there when it returns.
 
@@ -55,7 +56,9 @@ The server's `health` module looks at every `Humanoid` under `Workspace` once a 
 - Dying sets `Health` to 0 and the state to `Dead`, stops the walk and fires `Died`. From then on `Health` is put back to 0 and the state to `Dead` every step.
 - With `BreakJointsOnDeath` true, every joint under the character is destroyed and every part but the root is tipped 20 degrees, each another way, so that the rig is seen to come apart. The parts are then the world's own. A rig's parts collide with nothing, so they drop through the floor and are destroyed as they pass `Workspace.FallenPartsDestroyHeight`, a little over two seconds later on the Baseplate. This is what Studio shows of a dead R15 character: its limbs drop through the floor and only its root part lies there. The tip is ours.
 - A character whose root part is unanchored and below `Workspace.FallenPartsDestroyHeight` has every part destroyed, all in the same step, which kills its `Humanoid`. The physics step never sees a character's parts, so the two do not meet.
-- `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is beside the `Humanoid` or in its root part, or the `Humanoid` is dead. A negative amount heals.
+- With `RequiresNeck` on, a `Humanoid` whose character had a joint named `Neck` and lost it dies. One whose `Dead` state is disabled does not die.
+- A player's character that lives and is hurt gains a hundredth of its `MaxHealth` each second, unless it holds a script named `Health`, which then does the healing. This is what Roblox's own default script does.
+- `Humanoid:TakeDamage(amount)` takes the amount from `Health`, within the same range, unless a `ForceField` is in the character, its root part or a model around it, or the `Humanoid` is dead. A negative amount heals.
 
 A runtime that [follows a server](client-and-server.md#which-side-does-what) does all of this to its own copy but the fall and the breaking of joints: a character below the height keeps its parts there until the server, which is told where it is, takes them away, and a dead character's joints go, and its parts lie, where the server's changes say. So `HealthChanged` and `Died` fire on a client too, and its copy of a character that died comes apart as the server's does.
 
@@ -69,6 +72,7 @@ When the `Humanoid` of a player's character has died and `Players.CharacterAutoL
 
 - **`Players`:** `LocalPlayer`, `RespawnTime` and `CharacterAutoLoads` are properties from the class data. `GetPlayers()` lists the `Player` children in the order they joined. `GetPlayerFromCharacter(model)` gives the player whose `Character` is that instance, or nil. Signals: `PlayerAdded(player)`, `PlayerRemoving(player, reason)`.
 - **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. On a client they raise `LoadCharacter failed: a character can only be loaded by the game server`. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
+- The other methods and what each answers are in [the feature list](../features/players.md). Those that ask the platform about people are in `characters/social` of the script crate.
 - In deferred mode a listener of `CharacterRemoving` runs once the new character is in place, and one of `CharacterAdded` at the next resumption point, when the character is already in `Workspace`.
 
 ## One step of the server
@@ -79,3 +83,5 @@ The runtime runs `Server::step` inside [a scheduler step](scheduler-and-luau.md#
 2. Health and death, as above.
 3. A player whose character died starts its respawn time.
 4. A player whose respawn time is up gets a new character.
+5. Accessories, colours and sizes that scripts changed, as [appearance](appearance.md) says.
+6. [Teams, tools and seats](seats-tools-teams.md).

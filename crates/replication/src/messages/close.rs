@@ -26,3 +26,5 @@ pub const JOINED_ELSEWHERE: u32 = 10;
 /// A script of the game disconnected the player. The reason is the script's, or our own
 /// words if it gave none.
 pub const KICKED: u32 = 11;
+/// The server has as many players as it takes.
+pub const FULL: u32 = 12;

@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
+use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::vector::length;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -51,10 +52,20 @@ impl Default for PartLimits {
     }
 }
 
+/// A body a client is given: its parts, and if it is a character that is no player's,
+/// its `Humanoid` and its root part. Of such a one the client says where the root part
+/// is, and the states and the rest of the `Humanoid`, as it does of its own.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct OwnedBody {
+    pub parts: Vec<InstanceId>,
+    pub character: Option<(InstanceId, InstanceId)>,
+}
+
 /// A body of a group, and what the client last said of it.
 #[derive(Debug)]
 struct Body {
     parts: Vec<InstanceId>,
+    character: Option<(InstanceId, InstanceId)>,
     /// The part it was said of, and what.
     said: InstanceId,
     cframe: CFrame,
@@ -78,6 +89,8 @@ pub(crate) struct Owned {
     groups: BTreeMap<u32, Group>,
     /// Each part of them, with its group and its body's place in that.
     pub(crate) parts: HashMap<InstanceId, (u32, usize)>,
+    /// The `Humanoid`s of the characters among them, each with its group.
+    humanoids: HashMap<InstanceId, u32>,
     /// What the client is told of its own parts this once.
     pub(crate) again: HashSet<(InstanceId, Rc<str>)>,
     /// The groups taken from it that it has not been told of.
@@ -115,16 +128,38 @@ fn write(model: &mut DataModel, id: InstanceId, name: &str, value: Value) {
 }
 
 impl Body {
-    fn now(model: &DataModel, parts: Vec<InstanceId>, now: f64) -> Option<Body> {
-        let said = *parts.first()?;
+    fn now(model: &DataModel, body: OwnedBody, now: f64) -> Option<Body> {
+        let OwnedBody { parts, character } = body;
+        let said = match character {
+            Some((_, root)) => root,
+            None => *parts.first()?,
+        };
         Some(Body {
             cframe: model.read(said).cframe(PLACE)?,
             linear: vector(model, said, LINEAR),
             angular: vector(model, said, ANGULAR),
             said,
             parts,
+            character,
             sequence: None,
             heard: now,
+        })
+    }
+
+    /// The parts whose velocities are the body's: of a character the root part alone.
+    fn led(&self) -> &[InstanceId] {
+        match &self.character {
+            Some((_, root)) => std::slice::from_ref(root),
+            None => &self.parts,
+        }
+    }
+
+    /// Whether it is a character that lies dead or is where a seat has it, which no
+    /// client's word moves.
+    fn is_elsewhere(&self, model: &DataModel) -> bool {
+        self.character.is_some_and(|(humanoid, root)| {
+            humanoid::state(model, humanoid) == HumanoidState::Dead
+                || humanoid::seated_frame(model, humanoid, root).is_some()
         })
     }
 
@@ -156,14 +191,17 @@ impl ClientView {
     /// Gives the client a mechanism to simulate, as the bodies it is made of, under a
     /// number no other group had. The client must have been told of every part. It hears
     /// of it with [`Replicator::owned`].
-    pub fn own(&mut self, model: &DataModel, group: u32, bodies: &[Vec<InstanceId>], now: f64) {
+    pub fn own(&mut self, model: &DataModel, group: u32, bodies: &[OwnedBody], now: f64) {
         let bodies: Vec<Body> = bodies
             .iter()
-            .filter_map(|parts| Body::now(model, parts.clone(), now))
+            .filter_map(|body| Body::now(model, body.clone(), now))
             .collect();
         for (index, body) in bodies.iter().enumerate() {
             for part in &body.parts {
                 self.owned.parts.insert(*part, (group, index));
+            }
+            if let Some((humanoid, _)) = body.character {
+                self.owned.humanoids.insert(humanoid, group);
             }
         }
         let (epoch, untold) = (0, true);
@@ -180,6 +218,7 @@ impl ClientView {
         let Some(taken) = self.owned.groups.remove(&group) else {
             return;
         };
+        self.owned.humanoids.retain(|_, of| *of != group);
         for part in taken.bodies.into_iter().flat_map(|body| body.parts) {
             // It may have been given again in another group.
             if self
@@ -202,7 +241,8 @@ impl ClientView {
     /// Takes the client's word for where a body of its own is and how it moves. `part` is
     /// the part the report names, and `now` the server's clock. What is not the client's,
     /// or was said before something later, is dropped; what is impossible is answered by
-    /// giving the client the group anew.
+    /// giving the client the group anew. Gives the `Humanoid` of the character it moved,
+    /// if it is one's root part.
     pub fn accept_part(
         &mut self,
         model: &mut DataModel,
@@ -211,25 +251,23 @@ impl ClientView {
         sequence: u32,
         limits: &PartLimits,
         now: f64,
-    ) {
-        let Some((group, index)) = self.owned.parts.get(&part).copied() else {
-            return;
-        };
-        let Some(group) = self.owned.groups.get_mut(&group) else {
-            return;
-        };
+    ) -> Option<InstanceId> {
+        let (group, index) = self.owned.parts.get(&part).copied()?;
+        let group = self.owned.groups.get_mut(&group)?;
         let body = &mut group.bodies[index];
         let late = body.sequence.is_some_and(|last| sequence <= last);
         if late || report.epoch != group.epoch || group.untold {
-            return;
+            return None;
         }
-        let Some(from) = model.read(part).cframe(PLACE) else {
-            return;
-        };
+        let of_root = body.character.is_none_or(|(_, root)| root == part);
+        if !of_root || body.is_elsewhere(model) {
+            return None;
+        }
+        let from = model.read(part).cframe(PLACE)?;
         body.sequence = Some(sequence);
         if !body.may_go(&from, report, now, limits) {
             self.give_anew(model, part, now);
-            return;
+            return None;
         }
         body.heard = now;
         body.said = part;
@@ -238,10 +276,11 @@ impl ClientView {
         body.angular = report.angular;
         // The physics takes the rest of the body along.
         write(model, part, PLACE, Value::CFrame(report.cframe));
-        for part in &body.parts {
+        for part in body.led() {
             write(model, *part, LINEAR, Value::Vector3(report.linear));
             write(model, *part, ANGULAR, Value::Vector3(report.angular));
         }
+        body.character.map(|(humanoid, _)| humanoid)
     }
 
     /// Tells the client where every part of a group is, and gives it the group under a
@@ -257,10 +296,13 @@ impl ClientView {
         group.untold = true;
         let mut tell = Vec::new();
         for body in &mut group.bodies {
-            tell.extend(body.parts.iter().copied());
-            let parts = std::mem::take(&mut body.parts);
+            tell.extend(body.led().iter().copied());
             let sequence = body.sequence;
-            if let Some(at) = Body::now(model, parts, now) {
+            let given = OwnedBody {
+                parts: body.parts.clone(),
+                character: body.character,
+            };
+            if let Some(at) = Body::now(model, given, now) {
                 *body = at;
                 body.sequence = sequence;
             }
@@ -287,11 +329,16 @@ impl ClientView {
         for group in self.owned.groups.values_mut() {
             for body in &mut group.bodies {
                 let place = model.read(body.said).cframe(PLACE);
+                if body.is_elsewhere(model) {
+                    // Where the seat has it is where it gets up from.
+                    body.cframe = place.unwrap_or(body.cframe);
+                    continue;
+                }
                 if place.is_some_and(|place| !same_place(&place, &body.cframe)) {
                     moved.push(body.said);
                     break;
                 }
-                for part in &body.parts {
+                for part in body.led() {
                     for (name, said) in [(LINEAR, body.linear), (ANGULAR, body.angular)] {
                         if vector(model, *part, name) != said {
                             pushed.push((*part, name));
@@ -318,6 +365,12 @@ impl ClientView {
                 }
             }
         }
+    }
+
+    /// Whether the client simulates the character of that `Humanoid`, which is no
+    /// player's.
+    pub(crate) fn leads(&self, humanoid: InstanceId) -> bool {
+        self.owned.humanoids.contains_key(&humanoid)
     }
 
     /// Whether the client simulates that part, which it is then not told the place of.
