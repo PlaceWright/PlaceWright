@@ -19,7 +19,7 @@ use mlua::{Variadic, VmState, WeakLua};
 use placewright_core::input::{InputEvent, MouseBehavior};
 use placewright_core::scheduler::{run_resumption_point, run_step, Deferred, Due, DueKind};
 use placewright_core::scheduler::{Scheduler, StepHost, StepReport, TaskHandle};
-use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::instance::{self, InstanceRef};
 use crate::interface::input::{self, InputState};
@@ -954,14 +954,7 @@ impl Runtime {
         let run_service = self.shared.model.borrow().service("RunService");
         if let Some(run_service) = run_service {
             for name in ["PreRender", "RenderStepped"] {
-                let fired = self.shared.model.borrow_mut().fire(
-                    run_service,
-                    &Signal::named(name),
-                    &[Value::Number(dt)],
-                );
-                if fired.is_ok() {
-                    signal::flush_if_immediate(&self.shared);
-                }
+                signal::fire(&self.shared, run_service, name, &[Value::Number(dt)]);
             }
         }
         self.resumption_point();
@@ -1078,14 +1071,7 @@ impl StepHost<Task> for StepDriver<'_> {
         for (name, args) in moments {
             // A tree with no `RunService` has nobody to tell, but is still simulated.
             if let Some(run_service) = run_service {
-                let fired =
-                    self.shared
-                        .model
-                        .borrow_mut()
-                        .fire(run_service, &Signal::named(name), args);
-                if fired.is_ok() {
-                    signal::flush_if_immediate(self.shared);
-                }
+                signal::fire(self.shared, run_service, name, args);
             }
             if name == "Stepped" {
                 // Taken out while it runs, so it may not be replaced from inside.

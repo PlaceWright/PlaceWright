@@ -9,9 +9,9 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::runtime::call::{fail, guard, instance_of};
+use crate::runtime::call::{cannot_cast, guard, instance_of};
 use crate::runtime::Shared;
-use crate::values::{from_lua, script_type_name};
+use crate::values::from_lua;
 
 const CLASS: &str = "Workspace";
 const FILTER_ENUM: &str = "RaycastFilterType";
@@ -75,12 +75,7 @@ fn filter_of(params: &LuaValue) -> mlua::Result<(Vec<InstanceId>, bool)> {
     let table = match params {
         LuaValue::Nil => return Ok((Vec::new(), false)),
         LuaValue::Table(table) => table,
-        other => {
-            return fail(format!(
-                "Unable to cast {} to RaycastParams",
-                script_type_name(other)
-            ))
-        }
+        other => return cannot_cast(other, "RaycastParams"),
     };
     let mut listed = Vec::new();
     if let LuaValue::Table(instances) = table.raw_get::<LuaValue>("FilterDescendantsInstances")? {
@@ -120,24 +115,8 @@ pub(crate) fn register(
     methods.raw_set(
         "Raycast",
         guard(lua, "Raycast", move |lua, args| {
-            let id = args.this()?;
-            if !s.model.borrow().is_a(id, CLASS).unwrap_or(false) {
-                return fail("Expected ':' not '.' calling member function Raycast");
-            }
-            let mut rays = [[0.0; 3]; 2];
-            for (index, ray) in rays.iter_mut().enumerate() {
-                let given = args.get(index + 1);
-                if given.is_nil() {
-                    return fail(format!("Argument {} missing or nil", index + 1));
-                }
-                let Ok(Value::Vector3(v)) = from_lua(given) else {
-                    return fail(format!(
-                        "Unable to cast {} to Vector3",
-                        script_type_name(given)
-                    ));
-                };
-                *ray = v;
-            }
+            args.this_of(&s, CLASS)?;
+            let (origin, direction) = (args.cast_vector3(1)?, args.cast_vector3(2)?);
             let (listed, include) = filter_of(args.get(3))?;
             let ignore_water = match args.get(3) {
                 LuaValue::Table(params) => {
@@ -153,8 +132,8 @@ pub(crate) fn register(
                 let model = s.model.borrow();
                 let skip = |part: InstanceId| is_listed(&model, &listed, part) != include;
                 caster(&RaycastQuery {
-                    origin: rays[0],
-                    direction: rays[1],
+                    origin,
+                    direction,
                     skip: &skip,
                     ignore_water,
                 })

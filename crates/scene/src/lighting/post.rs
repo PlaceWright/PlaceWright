@@ -1,10 +1,12 @@
 //! The post effects under `Lighting` and the camera, and the terrain's `Clouds`, read
 //! into frame data.
 
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::workspace::{current_camera, wind};
+use placewright_core::{DataModel, InstanceId};
 use placewright_render::{Bloom, Clouds, Color, Focus, Post, SunRays, NO_GRADE};
 
-use crate::lighting::{child, color, flag, number};
+use crate::color;
+use crate::lighting::child;
 
 /// The parts of red, green and blue that make a colour's grey.
 const GREY: [f32; 3] = [0.2126, 0.7152, 0.0722];
@@ -19,25 +21,16 @@ pub fn post(model: &DataModel, time: f64) -> Post {
         ..Post::default()
     };
     let lighting = model.service("Lighting");
-    let camera = model.service("Workspace").and_then(|workspace| {
-        match model.get(workspace, "CurrentCamera") {
-            Ok(Value::Instance(camera)) => camera,
-            _ => None,
-        }
-    });
+    let camera = current_camera(model);
     for parent in lighting.into_iter().chain(camera) {
         for id in model.children(parent).unwrap_or_default() {
-            if flag(model, id, "Enabled") != Some(true) {
+            if !model.read(id).flag("Enabled", false) {
                 continue;
             }
             let Ok(class) = model.class_name(id) else {
                 continue;
             };
-            let number = |name: &str| {
-                number(model, id, name)
-                    .filter(|n| n.is_finite())
-                    .unwrap_or(0.0)
-            };
+            let number = |name: &str| model.read(id).number(name, 0.0);
             match &*class {
                 "BlurEffect" => post.blur = post.blur.max(number("Size")),
                 "BloomEffect" => {
@@ -54,7 +47,7 @@ pub fn post(model: &DataModel, time: f64) -> Post {
                     }
                 }
                 "ColorCorrectionEffect" => {
-                    let tint = color(model, id, "TintColor").unwrap_or(Color::WHITE);
+                    let tint = color(model.read(id), "TintColor", Color::WHITE);
                     let corrected = correction(
                         number("Brightness"),
                         number("Contrast"),
@@ -64,9 +57,7 @@ pub fn post(model: &DataModel, time: f64) -> Post {
                     post.grade = after(&corrected, &post.grade);
                 }
                 "ColorGradingEffect" if Some(parent) == lighting => {
-                    if let Ok(Value::Enum(preset)) = model.get(id, "TonemapperPreset") {
-                        post.plain_tones |= preset.value == 1;
-                    }
+                    post.plain_tones |= model.read(id).item("TonemapperPreset", 0) == 1;
                 }
                 "DepthOfFieldEffect" if post.focus.is_none() => {
                     post.focus = Some(Focus {
@@ -124,14 +115,11 @@ fn clouds(model: &DataModel, time: f64) -> Option<Clouds> {
     let workspace = model.service("Workspace")?;
     let terrain = child(model, workspace, "Terrain")?;
     let id: InstanceId = child(model, terrain, "Clouds")?;
-    if flag(model, id, "Enabled") != Some(true) {
+    if !model.read(id).flag("Enabled", false) {
         return None;
     }
-    let share = |name: &str| number(model, id, name).unwrap_or(0.0).clamp(0.0, 1.0);
-    let wind = match model.get(workspace, "GlobalWind") {
-        Ok(Value::Vector3(wind)) if wind.iter().all(|n| n.is_finite()) => wind,
-        _ => [0.0; 3],
-    };
+    let share = |name: &str| model.read(id).number(name, 0.0).clamp(0.0, 1.0);
+    let wind = wind(model);
     // They drift a little in still air. The noise they are made of is looked up
     // against the wind, so they go with it.
     let carried = |along: f32, still: f64| {
@@ -139,7 +127,7 @@ fn clouds(model: &DataModel, time: f64) -> Option<Clouds> {
         -((speed * time) % 1.0e6) as f32
     };
     Some(Clouds {
-        color: color(model, id, "Color").unwrap_or(Color::WHITE),
+        color: color(model.read(id), "Color", Color::WHITE),
         cover: share("Cover"),
         density: share("Density"),
         carried: [carried(wind[0], 6.0), carried(wind[2], 2.0)],
@@ -149,6 +137,7 @@ fn clouds(model: &DataModel, time: f64) -> Option<Clouds> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use placewright_core::Value;
     use std::rc::Rc;
 
     fn graded(grade: &[[f32; 4]; 3], color: [f32; 3]) -> [f32; 3] {

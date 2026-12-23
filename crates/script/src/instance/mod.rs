@@ -12,7 +12,7 @@ use placewright_core::constraint;
 use placewright_core::{ClassDb, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
-use crate::runtime::call::{fail, guard, instance_of, Args};
+use crate::runtime::call::{fail, guard, instance_of, key_text, or_fail, Args};
 use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::task::{HostAction, Task};
 use crate::runtime::{OutputLevel, Shared};
@@ -90,16 +90,24 @@ impl UserData for InstanceRef {
     }
 }
 
-fn tree<T>(result: Result<T, TreeError>) -> mlua::Result<T> {
-    result.map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+/// Sets a property a script may not, or may.
+pub(crate) fn set_any(
+    model: &mut DataModel,
+    id: InstanceId,
+    name: &str,
+    value: Value,
+) -> mlua::Result<()> {
+    if model.set(id, name, value.clone()).is_err() {
+        or_fail(model.set_unchecked(id, name, value))?;
+    }
+    Ok(())
 }
 
-fn key_text(value: &LuaValue) -> String {
-    match value {
-        LuaValue::String(text) => text.to_string_lossy(),
-        LuaValue::Integer(n) => n.to_string(),
-        LuaValue::Number(n) => n.to_string(),
-        other => other.type_name().to_owned(),
+/// Writes a property scripts cannot set, if it changed.
+pub(crate) fn set_if_changed(model: &mut DataModel, id: InstanceId, name: &str, value: Value) {
+    if model.get(id, name).ok().as_ref() != Some(&value) {
+        // Fails only for an instance already gone, which needs nothing more.
+        let _ = model.set_unchecked(id, name, value);
     }
 }
 
@@ -302,7 +310,7 @@ pub(crate) fn register(
             }
             let model = s.model.borrow();
             if !model.contains(id) {
-                return tree(Err(TreeError::StaleInstance));
+                return or_fail(Err(TreeError::StaleInstance));
             }
             // How far a terrain reaches is fixed, not a value the tree keeps.
             if key == "MaxExtents" && model.is_a(id, "Terrain").unwrap_or(false) {
@@ -312,7 +320,7 @@ pub(crate) fn register(
             if scriptable(&model, id, &key).is_some() {
                 let mut value = match constraint::worked_out(&model, id, &key) {
                     Some(value) => value,
-                    None => tree(model.get(id, &key))?,
+                    None => or_fail(model.get(id, &key))?,
                 };
                 // A file does not store `Workspace.Terrain`: it is the workspace's
                 // one `Terrain`, wherever that is among its children.
@@ -320,7 +328,8 @@ pub(crate) fn register(
                     && !matches!(value, Value::Instance(Some(_)))
                     && model.is_a(id, "Workspace").unwrap_or(false)
                 {
-                    value = Value::Instance(tree(model.find_first_child_of_class(id, "Terrain"))?);
+                    value =
+                        Value::Instance(or_fail(model.find_first_child_of_class(id, "Terrain"))?);
                 }
                 drop(model);
                 return s.to_lua(lua, &value);
@@ -351,7 +360,7 @@ pub(crate) fn register(
                 let signal = lua.create_userdata(SignalRef { id, signal })?;
                 return Ok(LuaValue::UserData(signal));
             }
-            match tree(model.find_first_child(id, &key))? {
+            match or_fail(model.find_first_child(id, &key))? {
                 Some(child) => {
                     drop(model);
                     s.instance(lua, child)
@@ -372,7 +381,7 @@ pub(crate) fn register(
             let (expected, classes) = {
                 let model = s.model.borrow();
                 if !model.contains(id) {
-                    return tree(Err(TreeError::StaleInstance));
+                    return or_fail(Err(TreeError::StaleInstance));
                 }
                 let Some(expected) = scriptable(&model, id, &key) else {
                     return Err(not_a_member(&model, id, &key));
@@ -394,7 +403,7 @@ pub(crate) fn register(
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
                 None => (key, value),
             };
-            tree(s.model.borrow_mut().set(id, &key, value))?;
+            or_fail(s.model.borrow_mut().set(id, &key, value))?;
             flush_if_immediate(&s);
             Ok(())
         })?,
@@ -414,45 +423,47 @@ pub(crate) fn register(
         let recursive = matches!(args.get(2), LuaValue::Boolean(true));
         let model = s.model.borrow();
         let found = if recursive {
-            let all = tree(model.descendants(id))?;
+            let all = or_fail(model.descendants(id))?;
             all.into_iter()
                 .find(|&d| model.name(d).is_ok_and(|n| *n == *name))
         } else {
-            tree(model.find_first_child(id, &name))?
+            or_fail(model.find_first_child(id, &name))?
         };
         drop(model);
         optional(lua, s, found)
     })?;
     method("FindFirstChildOfClass", |lua, s, id, args| {
         let class = args.string(1)?;
-        let found = tree(s.model.borrow().find_first_child_of_class(id, &class))?;
+        let found = or_fail(s.model.borrow().find_first_child_of_class(id, &class))?;
         optional(lua, s, found)
     })?;
     method("GetChildren", |lua, s, id, _| {
-        let children = tree(s.model.borrow().children(id))?;
+        let children = or_fail(s.model.borrow().children(id))?;
         instances(lua, s, &children).map(LuaValue::Table)
     })?;
     method("GetDescendants", |lua, s, id, _| {
-        let descendants = tree(s.model.borrow().descendants(id))?;
+        let descendants = or_fail(s.model.borrow().descendants(id))?;
         instances(lua, s, &descendants).map(LuaValue::Table)
     })?;
     method("IsA", |_, s, id, args| {
         let class = args.string(1)?;
-        Ok(LuaValue::Boolean(tree(s.model.borrow().is_a(id, &class))?))
+        Ok(LuaValue::Boolean(or_fail(
+            s.model.borrow().is_a(id, &class),
+        )?))
     })?;
     method("IsDescendantOf", |_, s, id, args| {
         let is = match args.optional_instance(1)? {
-            Some(ancestor) => tree(s.model.borrow().is_descendant_of(id, ancestor))?,
+            Some(ancestor) => or_fail(s.model.borrow().is_descendant_of(id, ancestor))?,
             None => false,
         };
         Ok(LuaValue::Boolean(is))
     })?;
     method("GetFullName", |lua, s, id, _| {
-        let name = tree(s.model.borrow().full_name(id))?;
+        let name = or_fail(s.model.borrow().full_name(id))?;
         Ok(LuaValue::String(lua.create_string(name)?))
     })?;
     method("Destroy", |_, s, id, _| {
-        tree(s.model.borrow_mut().destroy(id))?;
+        or_fail(s.model.borrow_mut().destroy(id))?;
         flush_if_immediate(s);
         Ok(LuaValue::Nil)
     })?;
@@ -478,7 +489,7 @@ pub(crate) fn register(
             if classes.class(&class).is_some_and(|c| !c.tags().service) {
                 return Ok(LuaValue::Nil);
             }
-            tree(model.create_service(&class))?
+            or_fail(model.create_service(&class))?
         };
         flush_if_immediate(s);
         s.instance(lua, service)
@@ -498,7 +509,7 @@ pub(crate) fn register(
                 LuaValue::Nil => None,
                 _ => Some(args.number(2)?),
             };
-            if let Some(child) = tree(s.model.borrow().find_first_child(id, &name))? {
+            if let Some(child) = or_fail(s.model.borrow().find_first_child(id, &name))? {
                 return Ok((true, s.instance(lua, child)?));
             }
             wait_for_child(lua, &s, id, name, timeout)?;
@@ -512,9 +523,9 @@ pub(crate) fn register(
         let parent = args.optional_instance(1)?;
         let id = {
             let mut model = s.model.borrow_mut();
-            let id = tree(model.create(&class))?;
+            let id = or_fail(model.create(&class))?;
             if parent.is_some() {
-                tree(model.set_parent(id, parent))?;
+                or_fail(model.set_parent(id, parent))?;
             }
             id
         };
@@ -575,7 +586,7 @@ fn wait_for_child(
         .model
         .borrow_mut()
         .connect(parent, Signal::ChildAdded, listener);
-    connection.set(Some(tree(made)?));
+    connection.set(Some(or_fail(made)?));
 
     let (seconds, action): (f64, HostAction) = match timeout {
         Some(seconds) => (

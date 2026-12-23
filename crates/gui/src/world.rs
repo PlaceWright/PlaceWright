@@ -1,8 +1,10 @@
 //! Where the layers are: over the picture, on the face of a part, or facing the camera
 //! at a part.
 
+use placewright_core::constraint::seat;
+use placewright_core::value::vector::{add, cross, dot, length, scale, sub};
 use placewright_core::value::{CFrame, UDim2};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 use crate::solve::lengths;
 use crate::tree::{Layer, LayerKind, Where};
@@ -21,30 +23,6 @@ pub struct Camera {
     pub cframe: CFrame,
     /// Up and down, in degrees.
     pub field_of_view: f32,
-}
-
-fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn minus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn scaled(a: [f32; 3], by: f32) -> [f32; 3] {
-    a.map(|n| n * by)
-}
-
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 impl View {
@@ -88,47 +66,36 @@ pub(crate) fn meet(
     if facing == 0.0 {
         return None;
     }
-    let away = dot(minus(*origin, from), normal) / facing;
+    let away = dot(sub(*origin, from), normal) / facing;
     if away <= 0.0 {
         return None;
     }
-    let on = minus(add(from, scaled(direction, away)), *origin);
+    let on = sub(add(from, scale(direction, away)), *origin);
     let along = |axis: [f32; 3]| dot(on, axis) / dot(axis, axis).max(f32::MIN_POSITIVE);
     Some(([along(*right), along(*down)], away))
-}
-
-fn cframe(model: &DataModel, id: InstanceId) -> Option<CFrame> {
-    match model.get(id, "CFrame") {
-        Ok(Value::CFrame(cframe)) => Some(cframe),
-        _ => None,
-    }
 }
 
 /// The frame and the size of what a layer is attached to: a part, an attachment in one,
 /// or a model, which stands where its first part does.
 fn adornee(model: &DataModel, id: InstanceId) -> Option<(CFrame, [f32; 3])> {
     let is = |id, class: &str| model.is_a(id, class).unwrap_or(false);
-    let up = |id| model.parent(id).ok().flatten();
+    let cframe = |id| model.read(id).cframe("CFrame");
     if is(id, "BasePart") {
-        let size = match model.get(id, "Size") {
-            Ok(Value::Vector3(size)) => size,
-            _ => [0.0; 3],
-        };
-        return Some((cframe(model, id)?, size));
+        let size = model.read(id).vector("Size").unwrap_or_default();
+        return Some((cframe(id)?, size));
     }
     if is(id, "Attachment") {
-        let mut at = cframe(model, id)?;
-        let mut holder = up(id)?;
-        while is(holder, "Attachment") {
-            at = cframe(model, holder)?.times(&at);
-            holder = up(holder)?;
-        }
-        return Some((cframe(model, holder)?.times(&at), [0.0; 3]));
+        let (part, local) = seat(model, id)?;
+        let at = match part {
+            Some(part) => cframe(part)?.times(&local),
+            None => local,
+        };
+        return Some((at, [0.0; 3]));
     }
     if is(id, "Model") {
-        let first = match model.get(id, "PrimaryPart") {
-            Ok(Value::Instance(Some(part))) => Some(part),
-            _ => model
+        let first = match model.read(id).instance("PrimaryPart") {
+            Some(part) => Some(part),
+            None => model
                 .descendants(id)
                 .ok()?
                 .into_iter()
@@ -219,14 +186,14 @@ fn surface(model: &DataModel, id: InstanceId, layer: &Layer, view: &View) -> Opt
     if pixels[0] <= 0.0 || pixels[1] <= 0.0 {
         return None;
     }
-    let middle = scaled(out, along(out) / 2.0 + LIFT + z_offset.max(0.0) * LIFT);
-    let across = scaled(right, -studs[0] / 2.0);
-    let up = scaled(down, -studs[1] / 2.0);
+    let middle = scale(out, along(out) / 2.0 + LIFT + z_offset.max(0.0) * LIFT);
+    let across = scale(right, -studs[0] / 2.0);
+    let up = scale(down, -studs[1] / 2.0);
     let origin = at.point_to_world(add(middle, add(across, up)));
     let mut distance = 0.0;
     if let Some(camera) = view.camera {
-        let to = minus(camera.cframe.position, at.point_to_world(middle));
-        distance = dot(to, to).sqrt();
+        let to = sub(camera.cframe.position, at.point_to_world(middle));
+        distance = length(to);
         // Seen from behind, a face does not show.
         if dot(to, at.vector_to_world(out)) <= 0.0 {
             return None;
@@ -237,8 +204,8 @@ fn surface(model: &DataModel, id: InstanceId, layer: &Layer, view: &View) -> Opt
     }
     let place = Where::World {
         origin,
-        right: at.vector_to_world(scaled(right, studs[0] / pixels[0])),
-        down: at.vector_to_world(scaled(down, studs[1] / pixels[1])),
+        right: at.vector_to_world(scale(right, studs[0] / pixels[0])),
+        down: at.vector_to_world(scale(down, studs[1] / pixels[1])),
         on_top: layer.on_top,
     };
     Some((pixels, place, distance))
@@ -271,7 +238,7 @@ fn billboard(
     let camera = view.camera?;
     let on = layer.adornee.or_else(|| model.parent(id).ok().flatten())?;
     let (at, bounds) = adornee(model, on)?;
-    let half = scaled(bounds, 0.5);
+    let half = scale(bounds, 0.5);
     let axes = [
         camera.cframe.right_vector(),
         camera.cframe.up_vector(),
@@ -282,11 +249,11 @@ fn billboard(
     for (axis, (stud, extent)) in axes.iter().zip(studs.iter().zip(extents)) {
         // How far the part reaches the way the camera sees it.
         let reach = dot(at.vector_to_object(*axis).map(f32::abs), half);
-        centre = add(centre, scaled(*axis, stud + extent * reach));
+        centre = add(centre, scale(*axis, stud + extent * reach));
     }
     let to = camera.cframe.point_to_object(centre);
     let depth = -to[2];
-    let distance = dot(to, to).sqrt();
+    let distance = length(to);
     if depth <= 0.1 || (layer.max_distance > 0.0 && distance > layer.max_distance) {
         return None;
     }
@@ -320,8 +287,8 @@ fn billboard(
     ];
     let place = Where::World {
         origin: camera.cframe.point_to_world(from_middle),
-        right: scaled(axes[0], step),
-        down: scaled(axes[1], -step),
+        right: scale(axes[0], step),
+        down: scale(axes[1], -step),
         on_top: false,
     };
     Some((pixels, place, distance))

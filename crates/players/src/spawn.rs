@@ -44,13 +44,6 @@ const NO_SPAWN: SpawnPoint = SpawnPoint {
     protection: 0.0,
 };
 
-fn flag(model: &DataModel, id: InstanceId, name: &str, default: bool) -> bool {
-    match model.get(id, name) {
-        Ok(Value::Bool(flag)) => flag,
-        _ => default,
-    }
-}
-
 fn is_spawn(model: &DataModel, id: InstanceId) -> bool {
     model.is_a(id, "SpawnLocation").unwrap_or(false)
 }
@@ -58,10 +51,10 @@ fn is_spawn(model: &DataModel, id: InstanceId) -> bool {
 /// Whether the player may spawn at the `SpawnLocation`: it is neutral, or the player
 /// is on a team and its colour is the spawn's.
 fn open_to(model: &DataModel, spawn: InstanceId, player: InstanceId) -> bool {
-    if flag(model, spawn, "Neutral", true) {
+    if model.read(spawn).flag("Neutral", true) {
         return true;
     }
-    !flag(model, player, "Neutral", true)
+    !model.read(player).flag("Neutral", true)
         && matches!(
             (model.get(spawn, "TeamColor"), model.get(player, "TeamColor")),
             (Ok(spawn), Ok(player)) if spawn == player && spawn != Value::Nil
@@ -81,23 +74,20 @@ pub(crate) fn choose(
     let Some(workspace) = model.service("Workspace") else {
         return NO_SPAWN;
     };
-    let asked = match model.get(player, "RespawnLocation") {
-        Ok(Value::Instance(Some(spawn)))
-            if is_spawn(model, spawn)
-                && model.is_descendant_of(spawn, workspace).unwrap_or(false)
-                && open_to(model, spawn, player) =>
-        {
-            Some(spawn)
-        }
-        _ => None,
-    };
+    let asked = model
+        .read(player)
+        .instance_of("RespawnLocation", "SpawnLocation")
+        .filter(|spawn| {
+            model.is_descendant_of(*spawn, workspace).unwrap_or(false)
+                && open_to(model, *spawn, player)
+        });
     let spawn = asked.or_else(|| {
         let open: Vec<InstanceId> = model
             .descendants(workspace)
             .unwrap_or_default()
             .into_iter()
             .filter(|id| is_spawn(model, *id))
-            .filter(|id| flag(model, *id, "Enabled", true) && open_to(model, *id, player))
+            .filter(|id| model.read(*id).flag("Enabled", true) && open_to(model, *id, player))
             .collect();
         match open.len() {
             0 => None,
@@ -108,9 +98,8 @@ pub(crate) fn choose(
     let Some(spawn) = spawn else {
         return NO_SPAWN;
     };
-    let (Ok(Value::CFrame(at)), Ok(Value::Vector3(size))) =
-        (model.get(spawn, "CFrame"), model.get(spawn, "Size"))
-    else {
+    let read = model.read(spawn);
+    let (Some(at), Some(size)) = (read.cframe("CFrame"), read.vector("Size")) else {
         return NO_SPAWN;
     };
     // The top of the pad, however it is turned: half its extent along the vertical.
@@ -118,11 +107,6 @@ pub(crate) fn choose(
     let half_height: f32 = (0..3).map(|axis| (up[axis] * size[axis]).abs() / 2.0).sum();
     let look = at.look_vector();
     let flat = (look[0] * look[0] + look[2] * look[2]).sqrt();
-    let protection = match model.get(spawn, "Duration") {
-        Ok(Value::Int(seconds)) => seconds as f64,
-        Ok(Value::Number(seconds)) if seconds.is_finite() => seconds,
-        _ => 0.0,
-    };
     let centre = [at.position[0], at.position[1] + half_height, at.position[2]];
     SpawnPoint {
         floor: free_spot(model, workspace, &at, size, centre),
@@ -131,7 +115,7 @@ pub(crate) fn choose(
         } else {
             0.0
         },
-        protection: protection.max(0.0),
+        protection: read.wide_number("Duration", 0.0).max(0.0),
     }
 }
 
@@ -146,7 +130,7 @@ fn standing(model: &DataModel, workspace: InstanceId) -> Vec<[f32; 3]> {
             continue;
         };
         if let Ok(Some(root)) = model.find_first_child(character, ROOT_PART_NAME) {
-            if let Ok(Value::CFrame(at)) = model.get(root, "CFrame") {
+            if let Some(at) = model.read(root).cframe("CFrame") {
                 found.push(at.position);
             }
         }
@@ -279,12 +263,10 @@ pub(crate) fn build(
         }
         let full = model.get(humanoid, "MaxHealth")?;
         model.set(humanoid, "Health", full)?;
-        if let Ok(Value::Number(hip)) = model.get(humanoid, "HipHeight") {
-            standing += hip as f32;
-        }
+        standing += model.read(humanoid).number("HipHeight", 0.0);
     }
     if let Some(root) = model.find_first_child(character, ROOT_PART_NAME)? {
-        if let Ok(Value::Vector3(size)) = model.get(root, "Size") {
+        if let Some(size) = model.read(root).vector("Size") {
             standing += size[1] / 2.0;
         }
         let [x, y, z] = point.floor;

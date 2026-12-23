@@ -1,6 +1,6 @@
 //! What an animation does to one joint: a turn and a move, and how two are mixed.
 
-use placewright_core::value::CFrame;
+use placewright_core::value::{slerp, CFrame};
 
 /// The value of one joint's `Transform`: a rotation as a unit quaternion
 /// `[x, y, z, w]`, and a translation in studs.
@@ -82,29 +82,8 @@ impl JointPose {
         {
             *out = a + (b - a) * alpha;
         }
-        let a = self.rotation;
-        let mut b = goal.rotation;
-        let mut cosine = dot(a, b);
-        if cosine < 0.0 {
-            b = b.map(|n| -n);
-            cosine = -cosine;
-        }
-        let angle = cosine.clamp(-1.0, 1.0).acos();
-        let sine = angle.sin();
-        let (keep, take) = if sine.abs() < 1e-9 {
-            (1.0 - alpha, alpha)
-        } else {
-            (
-                ((1.0 - alpha) * angle).sin() / sine,
-                (alpha * angle).sin() / sine,
-            )
-        };
-        let mut rotation = [0.0; 4];
-        for (out, (x, y)) in rotation.iter_mut().zip(a.iter().zip(b)) {
-            *out = x * keep + y * take;
-        }
         JointPose {
-            rotation: unit(rotation),
+            rotation: unit(slerp(self.rotation, goal.rotation, alpha)),
             translation,
         }
     }

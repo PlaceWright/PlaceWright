@@ -12,7 +12,6 @@
 use std::collections::{HashMap, HashSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
-use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::messages::message::{RemoteMovement, ToClient, TrackReport};
@@ -76,20 +75,6 @@ pub fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
                 || a.target != b.target
                 || a.fade_rate != b.fade_rate
         })
-}
-
-fn read_cframe(model: &DataModel, part: InstanceId) -> Option<CFrame> {
-    match model.get(part, "CFrame") {
-        Ok(Value::CFrame(cframe)) => Some(cframe),
-        _ => None,
-    }
-}
-
-fn read_vector(model: &DataModel, id: InstanceId, property: &str) -> [f32; 3] {
-    match model.get(id, property) {
-        Ok(Value::Vector3(vector)) => vector,
-        _ => [0.0; 3],
-    }
 }
 
 impl Streams {
@@ -224,8 +209,11 @@ impl Replicator {
             let Some(root) = view.net(character.root) else {
                 continue;
             };
-            if let Some(cframe) = read_cframe(model, character.root) {
-                let velocity = read_vector(model, character.root, humanoid::ROOT_VELOCITY);
+            if let Some(cframe) = model.read(character.root).cframe("CFrame") {
+                let velocity = model
+                    .read(character.root)
+                    .vector(humanoid::ROOT_VELOCITY)
+                    .unwrap_or_default();
                 let told = view.streams.moved.get(&character.root).copied();
                 let movement = match told {
                     // The first: where it is now, where it cannot be lost.

@@ -1,9 +1,7 @@
 //! Effects' properties, read from the tree into settings.
 
-use std::rc::Rc;
-
-use placewright_core::value::{ColorSequenceKeypoint, NumberSequenceKeypoint};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::value::ColorSequenceKeypoint;
+use placewright_core::{Reader, Value};
 use placewright_render::{Color, LightShape, LocalLight, Transform};
 
 use super::curve::{Colors, Curve};
@@ -11,116 +9,26 @@ use super::emitter::{Flipbook, InOut, Orientation, Play, Settings, Shape, Source
 use super::ribbon::{BeamSettings, Look, Tiling, TrailSettings};
 use super::{images, math};
 
-/// One instance's properties, each read as the kind of value it is.
-#[derive(Clone, Copy)]
-pub struct Reader<'a> {
-    pub model: &'a DataModel,
-    pub id: InstanceId,
+fn curve(of: Reader<'_>, name: &str, otherwise: f32) -> Curve {
+    match of.value(name) {
+        Some(Value::NumberSequence(keys)) => Curve::new(&keys),
+        _ => Curve::flat(otherwise),
+    }
 }
 
-impl Reader<'_> {
-    fn get(&self, name: &str) -> Value {
-        self.model.get(self.id, name).unwrap_or(Value::Nil)
+fn colors(of: Reader<'_>, name: &str) -> Colors {
+    match of.value(name) {
+        Some(Value::ColorSequence(keys)) => Colors::new(&keys),
+        _ => Colors::flat([1.0; 3]),
     }
+}
 
-    pub fn number(&self, name: &str, otherwise: f32) -> f32 {
-        let number = match self.get(name) {
-            Value::Number(n) => n as f32,
-            Value::Int(n) => n as f32,
-            _ => otherwise,
-        };
-        if number.is_finite() {
-            number
-        } else {
-            otherwise
-        }
-    }
+fn hidden(of: Reader<'_>) -> f32 {
+    of.number("LocalTransparencyModifier", 0.0).clamp(0.0, 1.0)
+}
 
-    pub fn flag(&self, name: &str, otherwise: bool) -> bool {
-        match self.get(name) {
-            Value::Bool(flag) => flag,
-            _ => otherwise,
-        }
-    }
-
-    fn item(&self, name: &str, otherwise: u32) -> u32 {
-        match self.get(name) {
-            Value::Enum(item) => item.value,
-            _ => otherwise,
-        }
-    }
-
-    fn range(&self, name: &str, otherwise: [f32; 2]) -> [f32; 2] {
-        match self.get(name) {
-            Value::NumberRange(range) => [range.min, range.max],
-            _ => otherwise,
-        }
-    }
-
-    fn pair(&self, name: &str) -> [f32; 2] {
-        match self.get(name) {
-            Value::Vector2(pair) => pair,
-            _ => [0.0; 2],
-        }
-    }
-
-    pub fn vector(&self, name: &str) -> [f32; 3] {
-        match self.get(name) {
-            Value::Vector3(vector) => vector,
-            _ => [0.0; 3],
-        }
-    }
-
-    pub fn color(&self, name: &str, otherwise: [f32; 3]) -> [f32; 3] {
-        match self.get(name) {
-            Value::Color3(color) => color,
-            _ => otherwise,
-        }
-    }
-
-    fn curve(&self, name: &str, otherwise: f32) -> Curve {
-        match self.get(name) {
-            Value::NumberSequence(keys) => {
-                let keys: &[NumberSequenceKeypoint] = &keys;
-                Curve::new(keys)
-            }
-            _ => Curve::flat(otherwise),
-        }
-    }
-
-    fn colors(&self, name: &str) -> Colors {
-        match self.get(name) {
-            Value::ColorSequence(keys) => {
-                let keys: &[ColorSequenceKeypoint] = &keys;
-                Colors::new(keys)
-            }
-            _ => Colors::flat([1.0; 3]),
-        }
-    }
-
-    fn image(&self, name: &str) -> Option<Rc<str>> {
-        match self.get(name) {
-            Value::Content(Some(image)) if !image.is_empty() => Some(image),
-            _ => None,
-        }
-    }
-
-    /// The instance a property names, if it is in the tree.
-    pub fn instance(&self, name: &str) -> Option<InstanceId> {
-        match self.get(name) {
-            Value::Instance(id) => id,
-            _ => None,
-        }
-    }
-
-    fn hidden(&self) -> f32 {
-        self.number("LocalTransparencyModifier", 0.0)
-            .clamp(0.0, 1.0)
-    }
-
-    fn brightness(&self) -> f32 {
-        self.number("Brightness", 1.0).max(0.0)
-    }
+fn brightness(of: Reader<'_>) -> f32 {
+    of.number("Brightness", 1.0).max(0.0)
 }
 
 /// `ParticleEmitter`'s settings.
@@ -136,13 +44,13 @@ pub fn emitter(of: Reader<'_>) -> Settings {
         _ => (1, 1),
     };
     Settings {
-        image: of.image("TextureContent"),
+        image: of.content("TextureContent"),
         enabled: of.flag("Enabled", true),
         rate: of.number("Rate", 20.0),
         lifetime: of.range("Lifetime", [5.0, 10.0]),
         speed: of.range("Speed", [5.0, 5.0]),
-        spread: of.pair("SpreadAngle"),
-        acceleration: of.vector("Acceleration"),
+        spread: of.pair("SpreadAngle").unwrap_or_default(),
+        acceleration: of.vector("Acceleration").unwrap_or_default(),
         drag: of.number("Drag", 0.0),
         // The wind moves only what drag holds to the air.
         wind: of.flag("WindAffectsDrag", false) && of.number("Drag", 0.0) > 0.0,
@@ -151,17 +59,17 @@ pub fn emitter(of: Reader<'_>) -> Settings {
         time_scale: of.number("TimeScale", 1.0),
         rotation: of.range("Rotation", [0.0; 2]),
         spin: of.range("RotSpeed", [0.0; 2]),
-        size: of.curve("Size", 1.0),
+        size: curve(of, "Size", 1.0),
         scale: 1.0,
-        transparency: of.curve("Transparency", 0.0),
-        squash: of.curve("Squash", 0.0),
-        erosion: of.curve("AlphaErosion", 0.0),
-        color: of.colors("Color"),
+        transparency: curve(of, "Transparency", 0.0),
+        squash: curve(of, "Squash", 0.0),
+        erosion: curve(of, "AlphaErosion", 0.0),
+        color: colors(of, "Color"),
         emission: of.number("LightEmission", 0.0),
         influence: of.number("LightInfluence", 0.0),
-        brightness: of.brightness(),
+        brightness: brightness(of),
         nearer: of.number("ZOffset", 0.0),
-        hidden: of.hidden(),
+        hidden: hidden(of),
         orientation: match of.item("Orientation", 0) {
             1 => Orientation::FacingCameraWorldUp,
             2 => Orientation::VelocityParallel,
@@ -200,12 +108,12 @@ pub fn emitter(of: Reader<'_>) -> Settings {
 
 fn look(of: Reader<'_>) -> Look {
     Look {
-        image: of.image("TextureContent"),
+        image: of.content("TextureContent"),
         enabled: of.flag("Enabled", true),
-        color: of.colors("Color"),
-        transparency: of.curve("Transparency", 0.5),
-        hidden: of.hidden(),
-        brightness: of.brightness(),
+        color: colors(of, "Color"),
+        transparency: curve(of, "Transparency", 0.5),
+        hidden: hidden(of),
+        brightness: brightness(of),
         emission: of.number("LightEmission", 0.0),
         influence: of.number("LightInfluence", 0.0),
         nearer: of.number("ZOffset", 0.0),
@@ -235,7 +143,7 @@ pub fn trail(of: Reader<'_>) -> TrailSettings {
         lifetime: of.number("Lifetime", 2.0),
         least: of.number("MinLength", 0.1),
         most: of.number("MaxLength", 0.0),
-        width: of.curve("WidthScale", 1.0),
+        width: curve(of, "WidthScale", 1.0),
     }
 }
 
@@ -250,7 +158,7 @@ pub fn fire(of: Reader<'_>) -> [Settings; 2] {
         image: Some(images::FIRE.into()),
         enabled: of.flag("Enabled", true),
         time_scale: of.number("TimeScale", 1.0),
-        hidden: of.hidden(),
+        hidden: hidden(of),
         spin: [-60.0, 60.0],
         rotation: [-25.0, 25.0],
         ..Settings::default()
@@ -293,7 +201,7 @@ pub fn smoke(of: Reader<'_>) -> Settings {
         image: Some(images::SMOKE.into()),
         enabled: of.flag("Enabled", true),
         time_scale: of.number("TimeScale", 1.0),
-        hidden: of.hidden(),
+        hidden: hidden(of),
         rate: 9.0,
         lifetime: [4.0, 6.5],
         speed: [rise * 0.85, rise * 1.15],
@@ -325,7 +233,7 @@ pub fn sparkles(of: Reader<'_>) -> Settings {
         image: Some(images::SPARKLE.into()),
         enabled: of.flag("Enabled", true),
         time_scale: of.number("TimeScale", 1.0),
-        hidden: of.hidden(),
+        hidden: hidden(of),
         rate: 26.0,
         lifetime: [0.7, 1.7],
         speed: [2.0, 5.5],
@@ -354,7 +262,7 @@ pub fn explosion(of: Reader<'_>) -> [(Settings, usize); 4] {
         enabled: false,
         time_scale: of.number("TimeScale", 1.0),
         hidden: if of.flag("Visible", true) {
-            of.hidden()
+            hidden(of)
         } else {
             1.0
         },
@@ -449,7 +357,7 @@ pub fn light(of: Reader<'_>, class: &str) -> Light {
             _ => LightKind::Point,
         },
         color: Color::new(r, g, b),
-        brightness: of.brightness(),
+        brightness: brightness(of),
         range: of.number("Range", 8.0).clamp(0.0, 60.0),
         shadows: of.flag("Shadows", false),
     }

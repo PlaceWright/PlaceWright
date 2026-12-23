@@ -11,7 +11,7 @@ use placewright_core::humanoid::{HumanoidState, CLASS as HUMANOID, ROOT_PART_NAM
 use placewright_core::streaming::StreamRequests;
 use placewright_core::{InstanceId, Value};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, missing, or_fail};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 
@@ -41,18 +41,6 @@ pub(crate) const PLAYER_SIGNALS: &[&str] = &[
     "CharacterRemoving",
     "CharacterAppearanceLoaded",
 ];
-
-/// The instance a method was called on, which must be of `class`.
-fn this(shared: &Shared, args: &Args, class: &str, method: &str) -> mlua::Result<InstanceId> {
-    let id = args.this()?;
-    if shared.model.borrow().is_a(id, class).unwrap_or(false) {
-        Ok(id)
-    } else {
-        fail(format!(
-            "Expected ':' not '.' calling member function {method}"
-        ))
-    }
-}
 
 /// The `Player` children of `Players`, in the order they joined.
 fn players_of(shared: &Shared, service: InstanceId) -> Vec<InstanceId> {
@@ -96,7 +84,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "GetPlayers",
         guard(lua, "GetPlayers", move |lua, args| {
-            let service = this(&s, &args, PLAYERS, "GetPlayers")?;
+            let service = args.this_of(&s, PLAYERS)?;
             let players = players_of(&s, service);
             let table = lua.create_table_with_capacity(players.len(), 0)?;
             for player in players {
@@ -110,7 +98,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "GetPlayerFromCharacter",
         guard(lua, "GetPlayerFromCharacter", move |lua, args| {
-            let service = this(&s, &args, PLAYERS, "GetPlayerFromCharacter")?;
+            let service = args.this_of(&s, PLAYERS)?;
             let Some(character) = args.optional_instance(1)? else {
                 return Ok(LuaValue::Nil);
             };
@@ -129,7 +117,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         methods.raw_set(
             name,
             guard(lua, name, move |_, args| {
-                let player = this(&s, &args, PLAYER, name)?;
+                let player = args.this_of(&s, PLAYER)?;
                 let loaded = {
                     let mut server = s.players.borrow_mut();
                     server.load_character(&mut s.model.borrow_mut(), player)
@@ -147,10 +135,10 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "RequestStreamAroundAsync",
         guard(lua, "RequestStreamAroundAsync", move |_, args| {
-            let player = this(&s, &args, PLAYER, "RequestStreamAroundAsync")?;
+            let player = args.this_of(&s, PLAYER)?;
             let given = args.get(1);
             if given.is_nil() {
-                return fail("Argument 1 missing or nil");
+                return missing(1);
             }
             let Ok(Value::Vector3(position)) = crate::values::from_lua(given) else {
                 return fail("Unable to cast value to Vector3");
@@ -172,7 +160,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "TakeDamage",
         guard(lua, "TakeDamage", move |_, args| {
-            let humanoid = this(&s, &args, HUMANOID, "TakeDamage")?;
+            let humanoid = args.this_of(&s, HUMANOID)?;
             let amount = args.number(1)?;
             if is_protected(&s, humanoid) {
                 return Ok(());
@@ -190,11 +178,8 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 }
                 (read("Health") - amount).clamp(0.0, read("MaxHealth").max(0.0))
             };
-            let set = s
-                .model
-                .borrow_mut()
-                .set(humanoid, "Health", Value::Number(health));
-            set.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+            let health = Value::Number(health);
+            or_fail(s.model.borrow_mut().set(humanoid, "Health", health))?;
             flush_if_immediate(&s);
             Ok(())
         })?,

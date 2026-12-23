@@ -8,9 +8,9 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::constraint;
-use placewright_core::{DataModel, Error as TreeError, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
@@ -45,10 +45,6 @@ pub(crate) struct DebrisState {
     last: RefCell<u64>,
 }
 
-fn tree<T>(result: Result<T, TreeError>) -> mlua::Result<T> {
-    result.map_err(|error| mlua::Error::RuntimeError(error.to_string()))
-}
-
 /// The instances above `id`, its parent first.
 fn ancestors(model: &DataModel, id: InstanceId) -> impl Iterator<Item = InstanceId> + '_ {
     let above = |id: InstanceId| model.parent(id).ok().flatten();
@@ -57,13 +53,13 @@ fn ancestors(model: &DataModel, id: InstanceId) -> impl Iterator<Item = Instance
 
 fn clone(shared: &Shared, id: InstanceId) -> mlua::Result<Option<InstanceId>> {
     let mut model = shared.model.borrow_mut();
-    let class = tree(model.class_name(id))?;
+    let class = or_fail(model.class_name(id))?;
     let classes = model.class_db().clone();
     let is_service = classes.class(&class).is_some_and(|c| c.tags().service);
     if id == model.root() || is_service {
         return fail(format!("{class} cannot be cloned"));
     }
-    tree(model.clone_archivable(id))
+    or_fail(model.clone_archivable(id))
 }
 
 fn add_debris(shared: &Rc<Shared>, args: &Args) -> mlua::Result<()> {
@@ -125,8 +121,8 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         };
     changes("ClearAllChildren", |s, id, _| {
         let mut model = s.model.borrow_mut();
-        for child in tree(model.children(id))? {
-            tree(model.destroy(child))?;
+        for child in or_fail(model.children(id))? {
+            or_fail(model.destroy(child))?;
         }
         Ok(())
     })?;
@@ -139,7 +135,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         let function = guard(lua, name, move |_, args| {
             let id = args.this()?;
             let axis = from_lua(args.get(1)).or_else(|_| args.bad(1, "Vector3"))?;
-            tree(s.model.borrow_mut().set(id, property, axis))?;
+            or_fail(s.model.borrow_mut().set(id, property, axis))?;
             flush_if_immediate(&s);
             Ok(())
         })?;
@@ -148,7 +144,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     for (name, property) in [("GetAxis", "Axis"), ("GetSecondaryAxis", "SecondaryAxis")] {
         let s = shared.clone();
         let function = guard(lua, name, move |lua, args| {
-            let axis = tree(s.model.borrow().get(args.this()?, property))?;
+            let axis = or_fail(s.model.borrow().get(args.this()?, property))?;
             s.to_lua(lua, &axis)
         })?;
         methods.raw_set(name, function)?;
@@ -191,9 +187,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             let class = args.string(1)?;
             let model = s.model.borrow();
             let among = if matches!(args.get(2), LuaValue::Boolean(true)) {
-                tree(model.descendants(id))?
+                or_fail(model.descendants(id))?
             } else {
-                tree(model.children(id))?
+                or_fail(model.children(id))?
             };
             let is = |child: &InstanceId| model.is_a(*child, &class) == Ok(true);
             Ok(among.into_iter().find(is))
@@ -214,7 +210,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     let asks: [(&'static str, Ask); 5] = [
         ("IsAncestorOf", |s, id, args| {
             match args.optional_instance(1)? {
-                Some(below) => tree(s.model.borrow().is_descendant_of(below, id)),
+                Some(below) => or_fail(s.model.borrow().is_descendant_of(below, id)),
                 None => Ok(false),
             }
         }),

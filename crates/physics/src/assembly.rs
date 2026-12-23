@@ -37,19 +37,13 @@ pub(crate) struct Welds {
 }
 
 fn two_parts(model: &DataModel, id: InstanceId) -> Option<[InstanceId; 2]> {
-    let part = |name: &str| match model.get(id, name) {
-        Ok(Value::Instance(Some(part))) if model.is_a(part, "BasePart") == Ok(true) => Some(part),
-        _ => None,
-    };
+    let part = |name: &str| model.read(id).instance_of(name, "BasePart");
     let parts = [part("Part0")?, part("Part1")?];
     (parts[0] != parts[1]).then_some(parts)
 }
 
 fn cframe(model: &DataModel, id: InstanceId, name: &str) -> CFrame {
-    match model.get(id, name) {
-        Ok(Value::CFrame(frame)) => frame,
-        _ => CFrame::IDENTITY,
-    }
+    model.read(id).cframe(name).unwrap_or(CFrame::IDENTITY)
 }
 
 impl Welds {

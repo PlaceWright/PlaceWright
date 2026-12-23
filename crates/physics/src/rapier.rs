@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
+use placewright_core::workspace::DEFAULT_GRAVITY;
 use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
@@ -36,10 +37,6 @@ const SIDE_NORMAL: f32 = 0.3;
 
 /// The most bodies the ground sweep looks past.
 const MOST_BESIDE: usize = 8;
-
-/// The gravity of a new world, in studs per second squared: the default of
-/// `Workspace.Gravity`.
-const DEFAULT_GRAVITY: f32 = 196.2;
 
 struct Entry {
     /// The body, shared by every part welded into it.

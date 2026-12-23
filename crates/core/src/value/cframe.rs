@@ -141,6 +141,28 @@ fn matrix_quaternion(m: Mat3) -> [f64; 4] {
     q.map(|n| n / length)
 }
 
+/// The rotation `alpha` of the way from one unit quaternion to another, at a steady rate
+/// along the shortest turn. An `alpha` outside 0 to 1 carries on past either end. The
+/// result may be a little off unit length.
+pub fn slerp(from: [f64; 4], mut to: [f64; 4], alpha: f64) -> [f64; 4] {
+    let mut cosine: f64 = from.iter().zip(to).map(|(x, y)| x * y).sum();
+    if cosine < 0.0 {
+        to = to.map(|n| -n);
+        cosine = -cosine;
+    }
+    let angle = cosine.clamp(-1.0, 1.0).acos();
+    let sine = angle.sin();
+    let (keep, take) = if sine.abs() < 1e-9 {
+        (1.0 - alpha, alpha)
+    } else {
+        (
+            ((1.0 - alpha) * angle).sin() / sine,
+            (alpha * angle).sin() / sine,
+        )
+    };
+    std::array::from_fn(|i| from[i] * keep + to[i] * take)
+}
+
 impl CFrame {
     fn wide_rotation(&self) -> Mat3 {
         self.rotation.map(wide)
@@ -337,27 +359,11 @@ impl CFrame {
             from[1] + (to[1] - from[1]) * alpha,
             from[2] + (to[2] - from[2]) * alpha,
         ];
-        let a = matrix_quaternion(self.wide_rotation());
-        let mut b = matrix_quaternion(goal.wide_rotation());
-        let mut cosine: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
-        if cosine < 0.0 {
-            b = b.map(|n| -n);
-            cosine = -cosine;
-        }
-        let angle = cosine.clamp(-1.0, 1.0).acos();
-        let sine = angle.sin();
-        let (keep, take) = if sine.abs() < 1e-9 {
-            (1.0 - alpha, alpha)
-        } else {
-            (
-                ((1.0 - alpha) * angle).sin() / sine,
-                (alpha * angle).sin() / sine,
-            )
-        };
-        let mut mixed = [0.0; 4];
-        for (out, (x, y)) in mixed.iter_mut().zip(a.iter().zip(b)) {
-            *out = x * keep + y * take;
-        }
+        let mixed = slerp(
+            matrix_quaternion(self.wide_rotation()),
+            matrix_quaternion(goal.wide_rotation()),
+            alpha,
+        );
         let length = mixed.iter().map(|n| n * n).sum::<f64>().sqrt();
         frame(position, quaternion_matrix(mixed.map(|n| n / length)))
     }

@@ -20,14 +20,16 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_core::effects::EffectCommand;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::workspace::wind;
+use placewright_core::{DataModel, InstanceId, Reader};
 use placewright_render::{
     Camera, Detail, EffectBatch, EffectKind, Effects, LightShape, LocalLight, Transform,
 };
 
+use crate::transform;
+
 use emitter::{Eye, Settings, Source, System, World};
 use math::{dot, length, sub, Random, Vector};
-use read::Reader;
 
 /// How long what cannot be seen is left before it is moved on, in seconds.
 const UNSEEN_STEP: f32 = 0.25;
@@ -141,18 +143,9 @@ impl Default for EffectsCache {
 
 /// Where an attachment or a part is in the world, how large it is, and the part.
 fn source(model: &DataModel, id: InstanceId) -> Option<(Source, InstanceId)> {
-    let Value::CFrame(own) = model.get(id, "CFrame").ok()? else {
-        return None;
-    };
-    let own = Transform {
-        position: own.position,
-        rotation: own.rotation,
-    };
+    let own = transform(model, id)?;
     if model.is_a(id, "BasePart") == Ok(true) {
-        let size = match model.get(id, "Size") {
-            Ok(Value::Vector3(size)) => size,
-            _ => [0.0; 3],
-        };
+        let size = model.read(id).vector("Size").unwrap_or_default();
         let source = Source {
             transform: own,
             size,
@@ -279,11 +272,8 @@ impl EffectsCache {
             self.out = Rc::default();
             return None;
         }
-        let workspace = Reader {
-            model,
-            id: model.service("Workspace")?,
-        };
-        let wind = workspace.vector("GlobalWind");
+        model.service("Workspace")?;
+        let wind = wind(model);
         let live = self.particles();
         // The last frame's is let go of by now, so its room is used again.
         let mut out = Rc::try_unwrap(std::mem::take(&mut self.out)).unwrap_or_default();
@@ -346,14 +336,13 @@ impl EffectsCache {
             if class == Class::Explosion {
                 self.seen.push(id);
                 if !seen.contains(&id) {
-                    self.blasts
-                        .push(blast(Reader { model, id }, &mut self.random));
+                    self.blasts.push(blast(model.read(id), &mut self.random));
                 }
                 continue;
             }
             let effect = before
                 .remove(&id)
-                .unwrap_or_else(|| effect(Reader { model, id }, class));
+                .unwrap_or_else(|| effect(model.read(id), class));
             self.effects.insert(id, effect);
         }
     }
@@ -361,7 +350,7 @@ impl EffectsCache {
 
 fn blast(of: Reader<'_>, random: &mut Random) -> Blast {
     let source = Source {
-        transform: Transform::at(of.vector("Position")),
+        transform: Transform::at(of.vector("Position").unwrap_or_default()),
         size: [0.0; 3],
         velocity: [0.0; 3],
     };
@@ -430,7 +419,7 @@ impl Frame<'_> {
         }
         effect.edits = edits;
         let model = self.model;
-        match (&mut effect.shown, shown(Reader { model, id }, effect.class)) {
+        match (&mut effect.shown, shown(model.read(id), effect.class)) {
             (Shown::Particles(old), Shown::Particles(new)) => {
                 for (old, new) in old.iter_mut().zip(new) {
                     old.settings = new.settings;
@@ -658,7 +647,10 @@ impl Frame<'_> {
     /// far it has come since the last frame.
     fn velocity(&self, part: InstanceId, source: &Source, was: Option<Vector>) -> Vector {
         let model = self.model;
-        let told = Reader { model, id: part }.vector("AssemblyLinearVelocity");
+        let told = model
+            .read(part)
+            .vector("AssemblyLinearVelocity")
+            .unwrap_or_default();
         if told != [0.0; 3] && told.iter().all(|n| n.is_finite()) {
             return told;
         }

@@ -163,11 +163,7 @@ impl Gui {
         let Some(typing) = &mut self.typing else {
             return;
         };
-        let read = |name| match model.get(typing.id, name) {
-            Ok(Value::Int(n)) => n,
-            Ok(Value::Number(n)) => n as i64,
-            _ => 0,
-        };
+        let read = |name| model.read(typing.id).whole(name, 0);
         let place = |n: i64| usize::try_from(n - 1).ok().map(|at| settled(text, at));
         let caret = read("CursorPosition");
         if caret != typing.told.0 {

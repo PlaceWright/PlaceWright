@@ -2,6 +2,7 @@
 //! takes a press, scrolling, and what each is told.
 
 use placewright_core::input::MouseButton;
+use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::paging::Turn;
@@ -140,8 +141,8 @@ impl Gui {
                         continue;
                     }
                     let wall = *wall.get_or_insert_with(|| blocked(from, direction));
-                    let length = direction.iter().map(|n| n * n).sum::<f32>().sqrt();
-                    if !on_top && wall.is_some_and(|wall| (away - wall) * length > HIDES) {
+                    let long = length(direction);
+                    if !on_top && wall.is_some_and(|wall| (away - wall) * long > HIDES) {
                         continue;
                     }
                     point

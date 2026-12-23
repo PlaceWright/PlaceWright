@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::part::PartShape;
+use placewright_core::value::vector::length;
 use placewright_core::value::CFrame;
+use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_terrain::{Live, Material, Mesher, CHUNK_STUDS};
 
@@ -354,7 +356,7 @@ impl<W: PhysicsWorld> Physics<W> {
         skip: &dyn Fn(InstanceId) -> bool,
         ignore_water: bool,
     ) -> Option<PartHit> {
-        let reach = direction.iter().map(|d| d * d).sum::<f32>().sqrt();
+        let reach = length(direction);
         let skip_body = |body: BodyId| match body {
             BodyId::Instance(part) => skip(part),
             BodyId::Free(_) => true,
@@ -398,7 +400,7 @@ impl<W: PhysicsWorld> Physics<W> {
         {
             return None;
         }
-        let length = direction.iter().map(|d| d * d).sum::<f32>().sqrt();
+        let length = length(direction);
         if length <= 0.0 {
             return None;
         }
@@ -422,9 +424,7 @@ impl<W: PhysicsWorld> Physics<W> {
         self.pass += 1;
         let pass = self.pass;
         if let Some(workspace) = model.service("Workspace") {
-            if let Ok(Value::Number(gravity)) = model.get(workspace, "Gravity") {
-                self.world.set_gravity(gravity as f32);
-            }
+            self.world.set_gravity(gravity(model));
             let all = model.descendants(workspace).unwrap_or_default();
             // A part a joint holds to another goes where that one goes: whoever
             // places jointed parts moves it, and it is no box of its own.
@@ -602,10 +602,7 @@ impl<W: PhysicsWorld> Physics<W> {
                 continue;
             };
             let body = BodyId::Instance(*id);
-            let read = |name: &str| match model.get(*id, name) {
-                Ok(Value::Vector3(v)) if v.iter().all(|n| n.is_finite()) => Some(v),
-                _ => None,
-            };
+            let read = |name: &str| model.read(*id).finite_vector(name);
             if let Some(linear) = read(LINEAR_VELOCITY) {
                 if tracked
                     .linear
@@ -974,12 +971,7 @@ fn held_part(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
     if !model.is_a(id, JOINT_CLASS).ok()? || model.get(id, "Enabled") == Ok(Value::Bool(false)) {
         return None;
     }
-    let part = |name: &str| match model.get(id, name) {
-        Ok(Value::Instance(Some(part))) if model.is_a(part, PART_CLASS).unwrap_or(false) => {
-            Some(part)
-        }
-        _ => None,
-    };
+    let part = |name: &str| model.read(id).instance_of(name, PART_CLASS);
     let (part0, part1) = (part("Part0")?, part("Part1")?);
     (part0 != part1).then_some(part1)
 }
@@ -989,16 +981,9 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<Part> {
     if !model.is_a(id, PART_CLASS).ok()? || model.is_a(id, TERRAIN_CLASS).ok()? {
         return None;
     }
-    let Value::CFrame(cframe) = model.get(id, "CFrame").ok()? else {
-        return None;
-    };
-    let Value::Vector3(size) = model.get(id, "Size").ok()? else {
-        return None;
-    };
-    let flag = |name: &str, default: bool| match model.get(id, name) {
-        Ok(Value::Bool(flag)) => flag,
-        _ => default,
-    };
+    let read = model.read(id);
+    let cframe = read.cframe("CFrame")?;
+    let size = read.vector("Size")?;
     let surface = match model.get(id, "CustomPhysicalProperties") {
         Ok(Value::PhysicalProperties(Some(custom))) => Surface {
             density: custom.density,
@@ -1019,22 +1004,18 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<Part> {
         cframe,
         size,
         shape: PartShape::of(model, id),
-        motion: if flag("Anchored", false) {
+        motion: if read.flag("Anchored", false) {
             Motion::Fixed
         } else {
             Motion::Dynamic
         },
-        collides: flag("CanCollide", true),
+        collides: read.flag("CanCollide", true),
         surface,
     };
     Some(Part {
         desc,
-        massless: flag("Massless", false),
-        priority: match model.get(id, "RootPriority") {
-            Ok(Value::Number(priority)) => priority as i32,
-            Ok(Value::Int(priority)) => priority as i32,
-            _ => 0,
-        },
+        massless: read.flag("Massless", false),
+        priority: read.whole("RootPriority", 0) as i32,
     })
 }
 

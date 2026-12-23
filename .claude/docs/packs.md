@@ -103,7 +103,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 
 The index's `sides` line says which sides a pack is for: both for single player, one for each of a hosted game's packs. `Index::subset(side)` gives a side's index, `Pack::subset(side)` its pieces too, and `Index::misplaced()` lists every asset of a kind none of the pack's sides carries: empty for a pack that is right. That is the check M8 slice 4 runs. A loader told its side refuses a pack that is not for it.
 
-A `place` is the same frames for the whole tree, every service, instance and property, written by `snapshot::write_whole` and read by `placewright_assets::content::read_place`.
+A `place` is the same frames for the whole tree, every service, instance and property, written by `snapshot::write_whole` and read by `placewright_assets::content::read_place` or `placewright_replication::snapshot::read_place`.
 
 A `place-view` is the [`ToClient::Changes`](design/client-and-server.md#the-messages) frames a game server sends a client that joins, one after another, written by `placewright_replication::snapshot::write` and applied to an empty tree by `snapshot::apply`. It holds what a client is told and nothing else, so no server script's source. It lets a client show a place before any server has told it anything, which the browser's static Baseplate needs.
 

@@ -9,11 +9,12 @@ use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
+use placewright_core::value::vector::length;
 use placewright_core::value::{CFrame, EnumValue};
 use placewright_core::{EnumKey, Value};
 
 use crate::instance::InstanceRef;
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, key_text, Args};
 use crate::runtime::signal::{ConnectionRef, SignalRef};
 use crate::runtime::Shared;
 
@@ -220,10 +221,6 @@ fn number(n: f32) -> LuaValue {
     LuaValue::Number(f64::from(n))
 }
 
-fn length(v: &[f32]) -> f32 {
-    v.iter().map(|n| n * n).sum::<f32>().sqrt()
-}
-
 /// The current name for an older, lower-case name of a field or a method, as the public
 /// documentation lists them. Any other name is given back.
 pub(crate) fn current_name<'a>(value: &Value, name: &'a str) -> &'a str {
@@ -281,14 +278,14 @@ pub(crate) fn field(
         (Value::Vector2(v), "X") => Some(number(v[0])),
         (Value::Vector2(v), "Y") => Some(number(v[1])),
         (Value::Vector3(v), "Z") => Some(number(v[2])),
-        (Value::Vector3(v), "Magnitude") => Some(number(length(v))),
-        (Value::Vector2(v), "Magnitude") => Some(number(length(v))),
+        (Value::Vector3(v), "Magnitude") => Some(number(length(*v))),
+        (Value::Vector2(v), "Magnitude") => Some(number(length(*v))),
         (Value::Vector3(v), "Unit") => {
-            let size = length(v);
+            let size = length(*v);
             return wrap(Value::Vector3(v.map(|n| n / size)));
         }
         (Value::Vector2(v), "Unit") => {
-            let size = length(v);
+            let size = length(*v);
             return wrap(Value::Vector2(v.map(|n| n / size)));
         }
         (Value::Color3(c), "R") => Some(number(c[0])),
@@ -333,15 +330,6 @@ pub(crate) fn field(
         },
         _ => return crate::values::value_types::field(shared, lua, value, key),
     })
-}
-
-fn key_text(value: &LuaValue) -> String {
-    match value {
-        LuaValue::String(text) => text.to_string_lossy(),
-        LuaValue::Integer(n) => n.to_string(),
-        LuaValue::Number(n) => n.to_string(),
-        other => other.type_name().to_owned(),
-    }
 }
 
 pub(crate) enum Operand {

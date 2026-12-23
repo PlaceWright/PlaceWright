@@ -1,7 +1,10 @@
 //! What the constraints share: how each end is moving, and the joints several of them
 //! are made of.
 
-use placewright_core::constraint::{cross, direction, dot, minus, with_axes};
+use placewright_core::constraint::with_axes;
+use placewright_core::value::vector::{
+    add, angle_between, cross, direction, dot, length, scale, sub,
+};
 use placewright_core::value::CFrame;
 
 use crate::world::{BodyId, JointAxis, JointDesc, Motion, PhysicsWorld};
@@ -25,19 +28,11 @@ const CONE_MARGIN: f32 = 0.05;
 /// A mover this near its goal, in studs or radians, may come to rest.
 const ARRIVED: f32 = 0.01;
 
-pub(crate) fn plus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-pub(crate) fn times(a: [f32; 3], by: f32) -> [f32; 3] {
-    a.map(|n| n * by)
-}
-
 /// The vector, no longer than `most`.
 pub(crate) fn capped(v: [f32; 3], most: f32) -> [f32; 3] {
-    let length = dot(v, v).sqrt();
-    if length > most && length > 0.0 {
-        times(v, most.max(0.0) / length)
+    let long = length(v);
+    if long > most && long > 0.0 {
+        scale(v, most.max(0.0) / long)
     } else {
         v
     }
@@ -94,7 +89,7 @@ impl Side {
 
     /// The speed of the body's point that is now at `point`.
     pub(crate) fn speed_at(&self, point: [f32; 3]) -> [f32; 3] {
-        plus(self.linear, cross(self.angular, minus(point, self.centre)))
+        add(self.linear, cross(self.angular, sub(point, self.centre)))
     }
 
     pub(crate) fn moves(&self) -> bool {
@@ -111,7 +106,7 @@ impl Side {
         let Some(body) = self.body.filter(|_| self.moves()) else {
             return 0.0;
         };
-        let lever = cross(minus(point, self.centre), along);
+        let lever = cross(sub(point, self.centre), along);
         self.lightness + dot(lever, world.turned_by(body, lever))
     }
 
@@ -211,18 +206,18 @@ impl<'a, W: PhysicsWorld> Rows<'a, W> {
 
     /// From the first attachment to the second.
     pub(crate) fn apart(&self) -> [f32; 3] {
-        minus(self.frames[1].position, self.frames[0].position)
+        sub(self.frames[1].position, self.frames[0].position)
     }
 
     /// How fast the second attachment moves, as seen from the first's body.
     pub(crate) fn speed_apart(&self) -> [f32; 3] {
         let point = self.frames[1].position;
-        minus(self.sides[1].speed_at(point), self.sides[0].speed_at(point))
+        sub(self.sides[1].speed_at(point), self.sides[0].speed_at(point))
     }
 
     /// How fast the second body turns, as seen from the first.
     pub(crate) fn turning(&self) -> [f32; 3] {
-        minus(self.sides[1].angular, self.sides[0].angular)
+        sub(self.sides[1].angular, self.sides[0].angular)
     }
 
     /// The axes a vector is along, as a frame.
@@ -405,8 +400,8 @@ impl<'a, W: PhysicsWorld> Rows<'a, W> {
     /// Studio.
     pub(crate) fn drawn(&self, left: [f32; 3], now: [f32; 3], responsiveness: f32) -> [f32; 3] {
         let turn = responsiveness.max(0.0) * 0.5 * self.dt;
-        let pulled = plus(now, times(left, turn * turn / self.dt));
-        times(pulled, 1.0 / (1.0 + 2.0 * turn + turn * turn))
+        let pulled = add(now, scale(left, turn * turn / self.dt));
+        scale(pulled, 1.0 / (1.0 + 2.0 * turn + turn * turn))
     }
 
     /// Keeps the angle between two directions, one on each body, within `most`.
@@ -418,7 +413,7 @@ impl<'a, W: PhysicsWorld> Rows<'a, W> {
         most: f32,
         restitution: f32,
     ) {
-        let angle = placewright_core::constraint::angle_between(first, second);
+        let angle = angle_between(first, second);
         let Some(axis) = direction(cross(first, second)) else {
             return;
         };
@@ -473,7 +468,7 @@ impl<'a, W: PhysicsWorld> Rows<'a, W> {
         let [first, second] = self.frames.map(|frame| frame.position);
         self.joint(
             index,
-            frame_along(plus(first, times(along, from)), along),
+            frame_along(add(first, scale(along, from)), along),
             frame_along(second, along),
             [row, JointAxis::Free, JointAxis::Free],
             FREE,
@@ -503,7 +498,7 @@ impl<'a, W: PhysicsWorld> Rows<'a, W> {
                     Limit::Magnitude(most) => most.max(0.0),
                     _ => f32::MAX,
                 };
-                let needed = direction(minus(wanted, now)).unwrap_or([0.0, 1.0, 0.0]);
+                let needed = direction(sub(wanted, now)).unwrap_or([0.0, 1.0, 0.0]);
                 (frame_along(point, needed), [most; 3])
             }
         };

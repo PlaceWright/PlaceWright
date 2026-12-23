@@ -7,7 +7,7 @@ use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserData
 use mlua::{Value as LuaValue, Variadic};
 use placewright_core::{ConnectionId, EnumKey, InstanceId, Listener, Signal, Value};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, not_its_method, or_fail, Args};
 use crate::runtime::{OutputLevel, Shared};
 use crate::values::glue_meta;
 
@@ -134,8 +134,7 @@ fn report_refused(shared: &Shared, event: &str, function: &Function) {
 /// `Class.Signal` for the signal a script is connecting to.
 fn event_name(shared: &Shared, args: &Args) -> mlua::Result<String> {
     let (id, signal) = signal_of(args)?;
-    let class = shared.model.borrow().class_name(id);
-    let class = class.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    let class = or_fail(shared.model.borrow().class_name(id))?;
     Ok(format!("{class}.{}", signal_name(&signal)))
 }
 
@@ -159,6 +158,17 @@ pub(crate) fn flush_if_immediate(shared: &Shared) {
     shared.flush_depth.set(depth);
 }
 
+/// Fires a signal of an instance, and in immediate mode delivers it at once.
+pub(crate) fn fire(shared: &Shared, id: InstanceId, name: &str, args: &[Value]) {
+    let fired = shared
+        .model
+        .borrow_mut()
+        .fire(id, &Signal::named(name), args);
+    if fired.is_ok() {
+        flush_if_immediate(shared);
+    }
+}
+
 fn signal_of(args: &Args) -> mlua::Result<(InstanceId, Signal)> {
     if let LuaValue::UserData(data) = args.get(0) {
         if let Ok(signal) = data.borrow::<SignalRef>() {
@@ -170,11 +180,7 @@ fn signal_of(args: &Args) -> mlua::Result<(InstanceId, Signal)> {
 
 fn connect(shared: &Shared, args: &Args, listener: Listener) -> mlua::Result<ConnectionId> {
     let (id, signal) = signal_of(args)?;
-    shared
-        .model
-        .borrow_mut()
-        .connect(id, signal, listener)
-        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
+    or_fail(shared.model.borrow_mut().connect(id, signal, listener))
 }
 
 /// Adds the signal functions to the table the glue wraps.
@@ -266,7 +272,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             match connection_of(args.get(0)) {
                 Some(Connection::Signal(connection)) => s.model.borrow_mut().disconnect(connection),
                 Some(Connection::Subscription(id)) => crate::stores::unsubscribe(&s, id),
-                None => return fail("Expected ':' not '.' calling member function Disconnect"),
+                None => return not_its_method("Disconnect"),
             }
             Ok(())
         })?,

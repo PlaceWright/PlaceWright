@@ -2,6 +2,7 @@
 //! reports.
 
 use placewright_core::value::CFrame;
+use placewright_core::workspace::current_camera;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::runtime::signal::flush_if_immediate;
@@ -21,13 +22,7 @@ pub struct CameraView {
 
 /// `Workspace.CurrentCamera`, if it is a camera that still exists.
 fn current(model: &DataModel) -> Option<InstanceId> {
-    let workspace = model.service("Workspace")?;
-    match model.get(workspace, "CurrentCamera").ok()? {
-        Value::Instance(Some(camera)) if model.is_a(camera, "Camera").unwrap_or(false) => {
-            Some(camera)
-        }
-        _ => None,
-    }
+    current_camera(model).filter(|camera| model.is_a(*camera, "Camera") == Ok(true))
 }
 
 /// The current camera as the host draws it, or `None` if there is none.

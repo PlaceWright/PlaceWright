@@ -10,7 +10,7 @@ use placewright_core::value::{CFrame, OtherValue};
 use placewright_core::Value;
 use rbx_types::{Region3, Region3int16, Variant, Vector3, Vector3int16};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{cannot_cast, fail, guard, missing, not_its_method, Args};
 use crate::runtime::Shared;
 use crate::values::{float, from_lua, library};
 
@@ -134,20 +134,13 @@ pub(crate) fn is_method(value: &LuaValue, name: &str) -> bool {
 /// the nearest multiples of the resolution.
 pub(crate) fn call(name: &str, this: &LuaValue, resolution: &LuaValue) -> mlua::Result<Value> {
     let Some((min, max)) = from_lua(this).ok().as_ref().and_then(region3_of) else {
-        return fail(format!(
-            "Expected ':' not '.' calling member function {name}"
-        ));
+        return not_its_method(name);
     };
     let step = match resolution {
         LuaValue::Integer(n) => *n as f32,
         LuaValue::Number(n) => *n as f32,
-        LuaValue::Nil => return fail("Argument 2 missing or nil"),
-        other => {
-            return fail(format!(
-                "Unable to cast {} to float",
-                crate::values::script_type_name(other)
-            ))
-        }
+        LuaValue::Nil => return missing(2),
+        other => return cannot_cast(other, "float"),
     };
     if step.is_nan() || step <= 0.0 {
         return fail("Resolution has to be a positive number");

@@ -22,6 +22,8 @@ The root is the `DataModel` instance itself (`game`). It cannot be destroyed or 
 
 `Name` and `Parent` are handled as properties by `get` and `set` too, so the binding has one path.
 
+**Reading as a kind.** `read(id)` gives a `Reader`, for code that wants a property as one kind of value: `number(name, otherwise)`, `flag`, `vector`, `cframe`, `instance` and so on. A property that is missing or of another kind gives the fallback or `None`, never an error. `number` also takes the fallback for a number that is not finite; `number_or_infinite` is for a property where infinity means no limit.
+
 **Kept with an instance.** `attached::<T>(id)` gives the one `T` kept with an instance, made from `T::default()` when first asked for and dropped when the instance is released. It is for state made from an instance's properties that everything reading the tree must share, and the tree never reads it. [A terrain's voxels](terrain.md#the-live-grid) are its one use.
 
 **The journal.** After `record_changes()` the tree keeps a list of what changed, in order, until `take_changes()` empties it: `Property { id, property }` for each stored property that took another value, `Name` among them, and `Parent { id }` for each instance that went under another parent or under none. Destroying records every instance of the subtree. An entry says what changed and not what to; whoever takes the journal reads the tree as it is by then. It is below signals: a change is recorded however it was made, [quietly](physics.md#keeping-it-in-step-with-the-tree) too, and no listener runs. A tree that was never asked keeps none. [Replication](client-and-server.md#what-a-client-is-told) is its one user. `set_value(id, property)` reads a stored value by the name the journal gives.

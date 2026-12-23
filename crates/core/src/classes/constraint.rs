@@ -4,60 +4,17 @@
 
 use std::rc::Rc;
 
+use crate::value::vector::{angle_about, angle_between, cross, direction, dot, sub};
 use crate::value::CFrame;
 use crate::{DataModel, InstanceId, Value};
+
+pub use crate::value::vector::length;
 
 /// The class of the points constraints join. A `Bone` is one.
 pub const ATTACHMENT: &str = "Attachment";
 
 /// The class every constraint between two attachments derives from.
 pub const CLASS: &str = "Constraint";
-
-/// The dot product.
-pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-/// The cross product.
-pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-/// `a - b`.
-pub fn minus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-/// A vector's length.
-pub fn length(v: [f32; 3]) -> f32 {
-    dot(v, v).sqrt()
-}
-
-/// The direction of a vector, or `None` for one too short to have any.
-pub fn direction(v: [f32; 3]) -> Option<[f32; 3]> {
-    let length = length(v);
-    (length > 1e-6 && length.is_finite()).then(|| v.map(|n| n / length))
-}
-
-/// The angle from `a` to `b` about `axis`, in radians, from -π to π. Only what each has
-/// across the axis counts.
-pub fn angle_about(axis: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
-    let flat = |v: [f32; 3]| {
-        let along = dot(v, axis);
-        [0, 1, 2].map(|i| v[i] - axis[i] * along)
-    };
-    let (a, b) = (flat(a), flat(b));
-    dot(axis, cross(a, b)).atan2(dot(a, b))
-}
-
-/// The angle between two directions, in radians, from 0 to π.
-pub fn angle_between(a: [f32; 3], b: [f32; 3]) -> f32 {
-    length(cross(a, b)).atan2(dot(a, b))
-}
 
 /// A frame about whose X axis a `CylindricalConstraint` turns: its first attachment's,
 /// tilted from X towards Y by the inclination, in radians.
@@ -70,10 +27,7 @@ pub fn tilted(first: &CFrame, inclination: f32) -> CFrame {
 }
 
 fn frame(model: &DataModel, id: InstanceId) -> CFrame {
-    match model.get(id, "CFrame") {
-        Ok(Value::CFrame(frame)) => frame,
-        _ => CFrame::IDENTITY,
-    }
+    model.read(id).cframe("CFrame").unwrap_or(CFrame::IDENTITY)
 }
 
 /// What an attachment is on, and where it is as that sees it: a part, or `None` for one
@@ -121,18 +75,8 @@ pub fn world_frame(model: &DataModel, attachment: InstanceId) -> CFrame {
 
 /// The two attachments of a constraint, if it has both.
 pub fn attachments(model: &DataModel, constraint: InstanceId) -> Option<[InstanceId; 2]> {
-    let one = |name: &str| match model.get(constraint, name) {
-        Ok(Value::Instance(Some(id))) if model.is_a(id, ATTACHMENT) == Ok(true) => Some(id),
-        _ => None,
-    };
+    let one = |name: &str| model.read(constraint).instance_of(name, ATTACHMENT);
     Some([one("Attachment0")?, one("Attachment1")?])
-}
-
-fn number(model: &DataModel, id: InstanceId, name: &str) -> f32 {
-    match model.get(id, name) {
-        Ok(Value::Number(n)) => n as f32,
-        _ => 0.0,
-    }
 }
 
 /// What a script reads from a property the tree does not store because it follows from
@@ -156,9 +100,7 @@ pub fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> Option<V
             return None;
         }
         if property.starts_with("Transformed") {
-            let Ok(Value::CFrame(transform)) = model.get(id, "Transform") else {
-                return None;
-            };
+            let transform = model.read(id).cframe("Transform")?;
             let from = if property == "TransformedCFrame" {
                 frame(model, id)
             } else {
@@ -207,7 +149,7 @@ pub fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> Option<V
         });
     };
     let (first, second) = (world_frame(model, first), world_frame(model, second));
-    let apart = minus(second.position, first.position);
+    let apart = sub(second.position, first.position);
     let degrees = |angle: f32| Value::Number(f64::from(angle.to_degrees()));
     let turn = |from: &CFrame| {
         degrees(angle_about(
@@ -216,7 +158,12 @@ pub fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> Option<V
             second.up_vector(),
         ))
     };
-    let inclined = || tilted(&first, number(model, id, "InclinationAngle").to_radians());
+    let inclined = || {
+        tilted(
+            &first,
+            model.read(id).number("InclinationAngle", 0.0).to_radians(),
+        )
+    };
     Some(match (property, &*class) {
         ("CurrentPosition", _) => Value::Number(f64::from(dot(apart, first.right_vector()))),
         ("CurrentDistance" | "CurrentLength", _) => Value::Number(f64::from(length(apart))),
@@ -235,12 +182,9 @@ fn joins(model: &DataModel, id: InstanceId) -> bool {
         return false;
     };
     let inside = |id| model.is_descendant_of(id, workspace) == Ok(true);
-    let part = |name: &str| match model.get(id, name) {
-        Ok(Value::Instance(part)) => part.filter(|part| inside(*part)),
-        _ => None,
-    };
+    let part = |name: &str| model.read(id).instance(name).filter(|part| inside(*part));
     let (one, two) = (part("Part0"), part("Part1"));
-    model.get(id, "Enabled") != Ok(Value::Bool(false))
+    model.read(id).flag("Enabled", true)
         && inside(id)
         && one.is_some()
         && two.is_some()
@@ -253,14 +197,14 @@ fn is_active(model: &DataModel, id: InstanceId, both: Option<[InstanceId; 2]>) -
         return false;
     };
     let inside = |id| model.is_descendant_of(id, workspace) == Ok(true);
-    if model.get(id, "Enabled") == Ok(Value::Bool(false)) || !inside(id) {
+    if !model.read(id).flag("Enabled", true) || !inside(id) {
         return false;
     }
     let ends = match both {
         Some(both) => both.to_vec(),
         // A mover may do with one.
-        None => match model.get(id, "Attachment0") {
-            Ok(Value::Instance(Some(first))) if works_alone(model, id) => vec![first],
+        None => match model.read(id).instance("Attachment0") {
+            Some(first) if works_alone(model, id) => vec![first],
             _ => return false,
         },
     };
@@ -272,13 +216,12 @@ fn is_active(model: &DataModel, id: InstanceId, both: Option<[InstanceId; 2]>) -
 
 /// Whether a constraint does its work with its first attachment alone.
 pub fn works_alone(model: &DataModel, id: InstanceId) -> bool {
-    let is_item = |name: &str, item: u32| matches!(model.get(id, name), Ok(Value::Enum(found)) if found.value == item);
     match model.class_name(id).as_deref() {
         // `OneAttachment`.
-        Ok("AlignPosition" | "AlignOrientation") => is_item("Mode", 0),
+        Ok("AlignPosition" | "AlignOrientation") => model.read(id).item("Mode", 1) == 0,
         // Not relative to `Attachment1`.
         Ok("VectorForce" | "Torque" | "LinearVelocity" | "AngularVelocity") => {
-            !is_item("RelativeTo", 1)
+            model.read(id).item("RelativeTo", 0) != 1
         }
         _ => false,
     }

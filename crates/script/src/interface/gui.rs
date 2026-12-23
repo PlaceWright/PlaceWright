@@ -7,11 +7,12 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::input::{InputEvent, Key, MouseButton};
+use placewright_core::value::vector::length;
 use placewright_core::{InstanceId, Signal, Value};
 use placewright_gui::{Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
 use placewright_text::{Face, Request};
 
-use crate::runtime::call::{fail, Args};
+use crate::runtime::call::Args;
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 use crate::values::from_lua;
@@ -149,7 +150,7 @@ pub(crate) fn refresh(shared: &Shared) {
 
 /// How far along a ray the world stands in the pointer's way.
 fn blocked(shared: &Shared, from: [f32; 3], direction: [f32; 3]) -> Option<f32> {
-    let length = direction.iter().map(|n| n * n).sum::<f32>().sqrt();
+    let length = length(direction);
     let query = RaycastQuery {
         origin: from,
         direction: direction.map(|n| n * REACH / length.max(f32::MIN_POSITIVE)),
@@ -297,18 +298,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     let method = |name: &'static str, f: fn(&Lua, &Rc<Shared>, &Args) -> mlua::Result<LuaValue>| {
         let s = shared.clone();
         let function = crate::runtime::call::guard(lua, name, move |lua, args| {
-            let id = args.this()?;
-            let fits = {
-                let model = s.model.borrow();
-                METHODS
-                    .iter()
-                    .any(|(n, class)| *n == name && model.is_a(id, class).unwrap_or(false))
-            };
-            if !fits {
-                return fail(format!(
-                    "Expected ':' not '.' calling member function {name}"
-                ));
-            }
+            let its = METHODS.iter().filter(|(method, _)| *method == name);
+            let classes: Vec<&str> = its.map(|(_, class)| *class).collect();
+            args.this_of_any(&s, &classes)?;
             f(lua, &s, &args)
         })?;
         methods.raw_set(name, function)

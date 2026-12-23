@@ -15,7 +15,7 @@ use placewright_core::easing::ease;
 use placewright_core::tween::{can_tween, interpolate, TweenInfo};
 use placewright_core::{InstanceId, Signal, Value};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
@@ -503,7 +503,7 @@ fn create(shared: &Shared, args: &Args) -> mlua::Result<InstanceId> {
             model.set_unchecked(id, "TweenInfo", Value::TweenInfo(info))?;
             Ok(id)
         });
-        made.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?
+        or_fail(made)?
     };
     shared.tweens.add(Tween {
         instance: Some(instance),

@@ -11,13 +11,15 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_core::{DataModel, EnumKey, InstanceId, Signal, Value};
+use placewright_core::value::asset::canonical;
+use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_rig::{
     bundled, Animator, Clip, Marker, Priority, TrackEvent, TrackId, DEFAULT_FADE,
 };
 
-use crate::runtime::call::{fail, guard, Args};
-use crate::runtime::signal::flush_if_immediate;
+use crate::instance::set_if_changed;
+use crate::runtime::call::{fail, guard, missing, or_fail, Args};
+use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::{OutputLevel, Shared};
 
 const ANIMATOR: &str = "Animator";
@@ -110,30 +112,7 @@ impl AnimationState {
     pub(crate) fn add_clip(&self, name: &str, clip: Clip) {
         self.clips
             .borrow_mut()
-            .insert(content_key(name), Rc::new(clip));
-    }
-}
-
-/// The name a clip is kept under. The ways of writing an asset's id that Roblox
-/// documents name the same clip: `rbxassetid://123`, and `http://www.roblox.com/asset/?id=123`
-/// with or without `https` and `www.`, all become `rbxassetid://123`. Anything else is
-/// kept as it is.
-pub(crate) fn content_key(id: &str) -> String {
-    let id = id.trim();
-    let number = id.strip_prefix("rbxassetid://").or_else(|| {
-        let rest = id
-            .strip_prefix("https://")
-            .or_else(|| id.strip_prefix("http://"))?;
-        let rest = rest.strip_prefix("www.").unwrap_or(rest);
-        let rest = rest.strip_prefix("roblox.com/asset")?;
-        let rest = rest.strip_prefix('/').unwrap_or(rest);
-        rest.strip_prefix("?id=")
-    });
-    match number {
-        Some(number) if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) => {
-            format!("rbxassetid://{}", number.trim_start_matches('0').max("0"))
-        }
-        _ => id.to_owned(),
+            .insert(canonical(name), Rc::new(clip));
     }
 }
 
@@ -182,9 +161,7 @@ fn write(model: &mut DataModel, mixer: &Animator, handle: &mut Handle) {
         ("WeightCurrent", Value::Number(track.weight)),
         ("WeightTarget", Value::Number(track.target)),
     ] {
-        if model.get(instance, name).ok().as_ref() != Some(&value) {
-            let _ = model.set_unchecked(instance, name, value);
-        }
+        set_if_changed(model, instance, name, value);
     }
 }
 
@@ -197,7 +174,7 @@ fn rig_of(model: &DataModel, animator: InstanceId) -> Option<InstanceId> {
 
 /// Fires the signal a track event stands for. `marker` is the marker a `Reached`
 /// event passed.
-fn fire(shared: &Shared, instance: InstanceId, event: TrackEvent, marker: Option<Marker>) {
+fn announce(shared: &Shared, instance: InstanceId, event: TrackEvent, marker: Option<Marker>) {
     let (name, args) = match (event, marker) {
         (TrackEvent::DidLoop, _) => ("DidLoop", Vec::new()),
         (TrackEvent::Stopped, _) => ("Stopped", Vec::new()),
@@ -212,13 +189,7 @@ fn fire(shared: &Shared, instance: InstanceId, event: TrackEvent, marker: Option
         ) => ("KeyframeReached", vec![Value::string(name)]),
         (TrackEvent::Reached(_), _) => return,
     };
-    let fired = shared
-        .model
-        .borrow_mut()
-        .fire(instance, &Signal::named(name), &args);
-    if fired.is_ok() {
-        flush_if_immediate(shared);
-    }
+    fire(shared, instance, name, &args);
 }
 
 /// The animation part of one step: lets `dt` seconds pass for every track, gives each
@@ -270,20 +241,12 @@ pub(crate) fn step(shared: &Shared, dt: f64) {
             }
         }
         for (instance, event, marker) in events {
-            fire(shared, instance, event, marker);
+            announce(shared, instance, event, marker);
         }
     }
 }
 
 /// The `AnimationId` of an `Animation`, as written.
-fn animation_id(model: &DataModel, animation: InstanceId) -> String {
-    match model.get(animation, "AnimationId") {
-        Ok(Value::String(text)) => text.to_string(),
-        Ok(Value::Content(Some(text))) => text.to_string(),
-        _ => String::new(),
-    }
-}
-
 /// What every track of an `Animator` that plays or still fades out is doing.
 pub(crate) fn tracks_of(shared: &Shared, animator: InstanceId) -> Vec<TrackMirror> {
     let players = shared.animation.players.borrow();
@@ -296,13 +259,14 @@ pub(crate) fn tracks_of(shared: &Shared, animator: InstanceId) -> Vec<TrackMirro
         let Some(track) = player.mixer.track(handle.id).filter(|t| t.is_active()) else {
             continue;
         };
-        let animation = match model.get(handle.instance, "Animation") {
-            Ok(Value::Instance(Some(animation))) => animation_id(&model, animation),
-            _ => String::new(),
-        };
+        let animation = model
+            .read(handle.instance)
+            .instance("Animation")
+            .map(|animation| model.read(animation).content_id("AnimationId"))
+            .unwrap_or_default();
         out.push(TrackMirror {
             key: handle.id.number(),
-            animation: content_key(&animation),
+            animation: canonical(&animation),
             playing: track.playing,
             looped: track.looped,
             priority: track.priority,
@@ -405,19 +369,7 @@ pub(crate) fn mirror(shared: &Shared, animator: InstanceId, tracks: &[TrackMirro
         }
     }
     for instance in stopped {
-        fire(shared, instance, TrackEvent::Stopped, None);
-    }
-}
-
-/// The instance a method of `class` was called on.
-fn this(shared: &Shared, args: &Args, class: &str, method: &str) -> mlua::Result<InstanceId> {
-    let id = args.this()?;
-    if shared.model.borrow().is_a(id, class).unwrap_or(false) {
-        Ok(id)
-    } else {
-        fail(format!(
-            "Expected ':' not '.' calling member function {method}"
-        ))
+        announce(shared, instance, TrackEvent::Stopped, None);
     }
 }
 
@@ -443,12 +395,16 @@ fn with_track<R>(
 /// `Animator:LoadAnimation(animation)`: a new `AnimationTrack` for the clip the
 /// animation's `AnimationId` names. An unknown name warns and gives an empty track.
 fn load(shared: &Shared, animator: InstanceId, animation: InstanceId) -> mlua::Result<InstanceId> {
-    let id_text = animation_id(&shared.model.borrow(), animation);
+    let id_text = shared
+        .model
+        .borrow()
+        .read(animation)
+        .content_id("AnimationId");
     let known = shared
         .animation
         .clips
         .borrow()
-        .get(&content_key(&id_text))
+        .get(&canonical(&id_text))
         .cloned();
     let clip = known.unwrap_or_else(|| {
         let text = format!("Animation \"{id_text}\" is not known; its track is empty");
@@ -457,8 +413,7 @@ fn load(shared: &Shared, animator: InstanceId, animation: InstanceId) -> mlua::R
     });
 
     let mut model = shared.model.borrow_mut();
-    let made = model.create_unchecked(TRACK);
-    let instance = made.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    let instance = or_fail(model.create_unchecked(TRACK))?;
     let priority = priority_value(&model, clip.priority);
     let mut set = |name: &str, value: Value| {
         // A class data without the property simply does not show it.
@@ -499,7 +454,7 @@ pub(crate) fn register(
          f: fn(&Lua, &Rc<Shared>, InstanceId, &Args) -> mlua::Result<LuaValue>| {
             let s = shared.clone();
             let function = guard(lua, name, move |lua, args| {
-                let id = this(&s, &args, class, name)?;
+                let id = args.this_of(&s, class)?;
                 f(lua, &s, id, &args)
             })?;
             methods.raw_set(name, function)
@@ -511,7 +466,7 @@ pub(crate) fn register(
                 animation
             }
             Some(_) => return fail("Unable to cast Instance to Animation"),
-            None => return fail("Argument 1 missing or nil"),
+            None => return missing(1),
         };
         let track = load(s, animator, animation)?;
         flush_if_immediate(s);
@@ -553,7 +508,7 @@ pub(crate) fn register(
         let stopped = with_track(s, track, |mixer, id| mixer.stop(id, fade));
         flush_if_immediate(s);
         if stopped == Some(true) {
-            fire(s, track, TrackEvent::Stopped, None);
+            announce(s, track, TrackEvent::Stopped, None);
         }
         Ok(LuaValue::Nil)
     })?;
@@ -576,10 +531,9 @@ pub(crate) fn register(
     // are spawned by the engine. It goes when spawning is built (M4 slice 9).
     let s = shared.clone();
     let default_rig = guard(lua, "DefaultRig", move |lua, _| {
-        let rig =
-            bundled::default_rig().map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+        let rig = or_fail(bundled::default_rig())?;
         let built = rig.build(&mut s.model.borrow_mut());
-        let character = built.map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+        let character = or_fail(built)?;
         flush_if_immediate(&s);
         s.instance(lua, character)
     })?;

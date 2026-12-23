@@ -1,6 +1,8 @@
 //! The one value type for properties, signal arguments and method arguments.
 
+pub mod asset;
 mod cframe;
+pub mod vector;
 
 use std::any::Any;
 use std::fmt;
@@ -8,6 +10,8 @@ use std::rc::Rc;
 
 use crate::motion::tween::TweenInfo;
 use crate::tree::datamodel::InstanceId;
+
+pub use cframe::slerp;
 
 /// A position and a row-major 3 by 3 rotation.
 #[derive(Clone, Copy, Debug, PartialEq)]

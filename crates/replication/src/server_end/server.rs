@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
 use placewright_core::value::CFrame;
+use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 
 use crate::messages::message::{Change, Movement, ToClient};
@@ -811,7 +812,7 @@ impl ClientView {
             return Verdict::Stale;
         }
         let elapsed = self.last_taken.map(|at| (now - at) as f32);
-        let Some(from) = cframe_of(model, part) else {
+        let Some(from) = model.read(part).cframe("CFrame") else {
             return Verdict::NotOwned;
         };
         if !movement_is_finite(movement)
@@ -904,7 +905,7 @@ impl ClientView {
     pub fn correction(&mut self, model: &DataModel) -> Option<(InstanceId, CFrame, u32)> {
         let character = self.alive_character(model)?;
         let root = model.find_first_child(character, ROOT_PART_NAME).ok()??;
-        let cframe = cframe_of(model, root)?;
+        let cframe = model.read(root).cframe("CFrame")?;
         let moved = match self.placed {
             Some((placed, at)) if placed == root => at != cframe,
             _ => {
@@ -923,27 +924,12 @@ impl ClientView {
     }
 }
 
-fn cframe_of(model: &DataModel, part: InstanceId) -> Option<CFrame> {
-    match model.get(part, "CFrame") {
-        Ok(Value::CFrame(cframe)) => Some(cframe),
-        _ => None,
-    }
-}
-
 fn movement_is_finite(movement: &Movement) -> bool {
     let cframe = &movement.cframe;
     cframe.position.iter().all(|n| n.is_finite())
         && cframe.rotation.iter().flatten().all(|n| n.is_finite())
         && movement.velocity.iter().all(|n| n.is_finite())
         && movement.move_direction.iter().all(|n| n.is_finite())
-}
-
-fn number(model: &DataModel, id: InstanceId, name: &str, default: f32) -> f32 {
-    match model.get(id, name) {
-        Ok(Value::Number(n)) if n.is_finite() => n as f32,
-        Ok(Value::Int(n)) => n as f32,
-        _ => default,
-    }
 }
 
 /// Whether going from `from` to `to` keeps within the limits, for a character with
@@ -956,19 +942,15 @@ fn within(
     elapsed: Option<f32>,
     limits: &MovementLimits,
 ) -> bool {
-    let gravity = model
-        .service("Workspace")
-        .map_or(196.2, |workspace| {
-            number(model, workspace, "Gravity", 196.2)
-        })
-        .max(0.0);
+    let pull = gravity(model).max(0.0);
     let (walk, jump) = match humanoid {
         Some(h) => {
-            let walk = number(model, h, "WalkSpeed", 16.0).max(0.0);
-            let jump = if model.get(h, "UseJumpPower") == Ok(Value::Bool(false)) {
-                (2.0 * gravity * number(model, h, "JumpHeight", 7.2).max(0.0)).sqrt()
+            let of = model.read(h);
+            let walk = of.number("WalkSpeed", 16.0).max(0.0);
+            let jump = if !of.flag("UseJumpPower", true) {
+                (2.0 * pull * of.number("JumpHeight", 7.2).max(0.0)).sqrt()
             } else {
-                number(model, h, "JumpPower", 50.0).max(0.0)
+                of.number("JumpPower", 50.0).max(0.0)
             };
             (walk, jump)
         }
@@ -984,5 +966,5 @@ fn within(
     let slack = limits.distance_slack;
     across <= (walk * limits.walk_factor + limits.walk_slack) * time + slack
         && dy <= (jump * limits.rise_factor + limits.rise_slack) * time + slack
-        && -dy <= gravity * limits.fall_seconds * time + slack
+        && -dy <= pull * limits.fall_seconds * time + slack
 }

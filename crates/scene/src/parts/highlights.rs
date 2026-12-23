@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Color, Highlight, MOST_HIGHLIGHTS};
 
-use crate::{color, number};
+use crate::color;
 
 /// The highlights that show, with what each marks out: a part, or a model with every
 /// part in it, however deep.
@@ -27,7 +27,8 @@ impl Highlights {
         let in_tree = |id: &InstanceId| model.is_descendant_of(*id, model.root()) == Ok(true);
         let all = model.instances_of("Highlight").filter(in_tree);
         for id in all.take(MOST_HIGHLIGHTS) {
-            if model.get(id, "Enabled") == Ok(Value::Bool(false)) {
+            let of = model.read(id);
+            if !of.flag("Enabled", true) {
                 continue;
             }
             let Some(adornee) = adornee(model, id) else {
@@ -35,10 +36,10 @@ impl Highlights {
             };
             let at = found.list.len();
             found.list.push(Highlight {
-                fill: color(model, id, "FillColor").unwrap_or(Color::new(1.0, 0.0, 0.0)),
-                fill_transparency: number(model, id, "FillTransparency").unwrap_or(0.5),
-                outline: color(model, id, "OutlineColor").unwrap_or(Color::WHITE),
-                outline_transparency: number(model, id, "OutlineTransparency").unwrap_or(0.0),
+                fill: color(of, "FillColor", Color::new(1.0, 0.0, 0.0)),
+                fill_transparency: of.number_or_infinite("FillTransparency", 0.5),
+                outline: color(of, "OutlineColor", Color::WHITE),
+                outline_transparency: of.number_or_infinite("OutlineTransparency", 0.0),
                 on_top: on_top(model, id),
                 inside: None,
                 blocks: Vec::new(),
@@ -95,9 +96,9 @@ fn is_model(model: &DataModel, id: InstanceId) -> bool {
 /// that is a part or a model. The whole `Workspace` is a model by class, and is not
 /// marked out.
 fn adornee(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
-    let adornee = match model.get(id, "Adornee") {
-        Ok(Value::Instance(Some(adornee))) => adornee,
-        _ => model.parent(id).ok()??,
+    let adornee = match model.read(id).instance("Adornee") {
+        Some(adornee) => adornee,
+        None => model.parent(id).ok()??,
     };
     let is = |class: &str| model.is_a(adornee, class) == Ok(true);
     ((is("Model") && !is("WorldRoot")) || is("BasePart")).then_some(adornee)

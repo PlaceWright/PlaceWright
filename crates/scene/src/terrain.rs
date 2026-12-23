@@ -10,6 +10,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
+use placewright_core::material::{self, find_variant};
+use placewright_core::workspace::wind;
 use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_render::{
     Color, Detail, Grass, Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh,
@@ -219,14 +221,8 @@ impl TerrainCache {
             self.looked_from = None;
             self.mesh = Rc::new(TerrainMesh::new());
         }
-        let bytes = match model.get(id, "SmoothGrid") {
-            Ok(Value::Bytes(bytes)) => bytes,
-            _ => Rc::from(&[][..]),
-        };
-        let stored_slots = match model.get(id, "Materials") {
-            Ok(Value::Bytes(bytes)) => bytes,
-            _ => Rc::from(&[][..]),
-        };
+        let bytes = model.read(id).bytes("SmoothGrid").unwrap_or_default();
+        let stored_slots = model.read(id).bytes("Materials").unwrap_or_default();
         {
             let mut live = live.borrow_mut();
             live.sync(&bytes);
@@ -509,94 +505,52 @@ fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) 
 
 /// The colour map of a `MaterialVariant` or `TerrainDetail`, at its `StudsPerTile`.
 fn variant_image(model: &DataModel, id: InstanceId) -> Option<TerrainImage> {
-    let name: Rc<str> = match model.get(id, "ColorMapContent") {
-        Ok(Value::Content(Some(name))) if !name.is_empty() => name,
-        _ => match model.get(id, "ColorMap") {
-            Ok(Value::String(name)) if !name.is_empty() => name,
-            _ => return None,
-        },
-    };
-    let studs = match model.get(id, "StudsPerTile") {
-        Ok(Value::Number(n)) if n > 0.0 => n as f32,
-        _ => 10.0,
-    };
-    Some(TerrainImage::new(name, studs))
+    let of = model.read(id);
+    let name = of
+        .content("ColorMapContent")
+        .or_else(|| of.text("ColorMap").filter(|name| !name.is_empty()))?;
+    let studs = of.number("StudsPerTile", 10.0);
+    Some(TerrainImage::new(
+        name,
+        if studs > 0.0 { studs } else { 10.0 },
+    ))
 }
 
 /// The `MaterialVariant` that overrides a base material, by the number of its
 /// `Enum.Material` item: the one `MaterialService`'s property for the material names,
 /// such as `GrassName`, if there is one of that name and base material.
 pub fn base_override(model: &DataModel, base: u32) -> Option<InstanceId> {
-    let service = model.service("MaterialService")?;
+    let service = model.service(material::SERVICE)?;
     let item = model
         .class_db()
         .enum_item("Material", EnumKey::Number(base))?;
-    let name = match model.get(service, &format!("{}Name", item.name)) {
-        Ok(Value::String(name)) => name,
-        _ => return None,
-    };
+    let name = model.read(service).text(&format!("{}Name", item.name))?;
     find_variant(model, base, &name)
-}
-
-/// The `MaterialVariant` of a name and base material under `MaterialService`: the
-/// first found, as Studio uses only one of several alike.
-pub fn find_variant(model: &DataModel, base: u32, name: &str) -> Option<InstanceId> {
-    if name.is_empty() {
-        return None;
-    }
-    let service = model.service("MaterialService")?;
-    model.descendants(service).ok()?.into_iter().find(|&id| {
-        model.is_a(id, "MaterialVariant").unwrap_or(false)
-            && model.name(id).is_ok_and(|n| &*n == name)
-            && matches!(model.get(id, "BaseMaterial"), Ok(Value::Enum(item)) if item.value == base)
-    })
 }
 
 /// The terrain's grass, or `None` where `Decoration` is off: `GrassLength`, held to
 /// 0.1 to 1, and `Workspace.GlobalWind`.
 pub fn grass(model: &DataModel, id: InstanceId) -> Option<Grass> {
-    if model.get(id, "Decoration") == Ok(Value::Bool(false)) {
+    let of = model.read(id);
+    if !of.flag("Decoration", true) {
         return None;
     }
-    let plain = Grass::default();
-    let length = match model.get(id, "GrassLength") {
-        Ok(Value::Number(n)) => n as f32,
-        Ok(Value::Int(n)) => n as f32,
-        _ => plain.length,
-    };
-    let wind = model
-        .service("Workspace")
-        .and_then(|workspace| match model.get(workspace, "GlobalWind") {
-            Ok(Value::Vector3(wind)) => Some(wind),
-            _ => None,
-        })
-        .filter(|wind| wind.iter().all(|c| c.is_finite()))
-        .unwrap_or(plain.wind);
     Some(Grass {
-        length: if length.is_finite() {
-            length.clamp(0.1, 1.0)
-        } else {
-            plain.length
-        },
-        wind,
+        length: of
+            .number("GrassLength", Grass::default().length)
+            .clamp(0.1, 1.0),
+        wind: wind(model),
     })
 }
 
 fn water(model: &DataModel, id: InstanceId) -> Water {
     let plain = Water::default();
-    let number = |name: &str, otherwise: f32| match model.get(id, name) {
-        Ok(Value::Number(n)) => n as f32,
-        Ok(Value::Int(n)) => n as f32,
-        _ => otherwise,
-    };
+    let of = model.read(id);
     Water {
-        color: match model.get(id, "WaterColor") {
-            Ok(Value::Color3([r, g, b])) => Color::new(r, g, b),
-            _ => plain.color,
-        },
-        transparency: number("WaterTransparency", plain.transparency),
-        reflectance: number("WaterReflectance", plain.reflectance),
-        wave_size: number("WaterWaveSize", plain.wave_size),
-        wave_speed: number("WaterWaveSpeed", plain.wave_speed),
+        color: crate::color(of, "WaterColor", plain.color),
+        transparency: of.number_or_infinite("WaterTransparency", plain.transparency),
+        reflectance: of.number("WaterReflectance", plain.reflectance),
+        wave_size: of.number("WaterWaveSize", plain.wave_size),
+        wave_speed: of.number("WaterWaveSpeed", plain.wave_speed),
     }
 }

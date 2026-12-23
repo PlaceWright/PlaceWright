@@ -24,7 +24,9 @@ pub use terrain::TerrainCache;
 use std::rc::Rc;
 
 use placewright_core::part::PartShape;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::value::CFrame;
+use placewright_core::workspace::current_camera;
+use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_render::{
     Block, Camera, Color, Face, Finish, Highlight, Material, Model, Shape, Surface, Tiling,
     Transform, Vignette,
@@ -138,13 +140,12 @@ fn force_field(model: &DataModel, id: InstanceId) -> Option<Block> {
 
 /// The camera `Workspace.CurrentCamera` names, if there is one.
 pub fn camera(model: &DataModel) -> Option<Camera> {
-    let workspace = model.service("Workspace")?;
-    let Value::Instance(Some(id)) = model.get(workspace, "CurrentCamera").ok()? else {
-        return None;
-    };
+    let id = current_camera(model)?;
     Some(Camera {
         transform: transform(model, id)?,
-        field_of_view: number(model, id, "FieldOfView").unwrap_or(Camera::default().field_of_view),
+        field_of_view: model
+            .read(id)
+            .number("FieldOfView", Camera::default().field_of_view),
     })
 }
 
@@ -173,20 +174,20 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         custom = models::of_mesh_part(model, id);
     } else if let Some((mesh, file)) = file_mesh(model, id) {
         custom = Some(file);
-        if let Ok(Value::Vector3(scale)) = model.get(mesh, "Scale") {
+        if let Some(scale) = model.read(mesh).vector("Scale") {
             size = scale;
         }
-        if let Ok(Value::Vector3(offset)) = model.get(mesh, "Offset") {
+        if let Some(offset) = model.read(mesh).vector("Offset") {
             transform.position = transform.point_to_world(offset);
         }
     } else if let Some((mesh, shaped)) = shaping_mesh(model, id) {
         // A mesh fills the part's whole box, whatever the part's own shape.
         size = whole;
         shape = shaped;
-        if let Ok(Value::Vector3(scale)) = model.get(mesh, "Scale") {
+        if let Some(scale) = model.read(mesh).vector("Scale") {
             size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
         }
-        if let Ok(Value::Vector3(offset)) = model.get(mesh, "Offset") {
+        if let Some(offset) = model.read(mesh).vector("Offset") {
             transform.position = transform.point_to_world(offset);
         }
         if shape == Shape::Bevelled {
@@ -199,7 +200,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         size,
         shape,
         bevel,
-        color: color(model, id, "Color").unwrap_or(Color::WHITE),
+        color: color(model.read(id), "Color", Color::WHITE),
         transparency: transparency(model, id),
         cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
         material,
@@ -314,13 +315,11 @@ fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {
         return None;
     };
     let tiling = if is("Texture") {
-        let studs = |name: &str| number(model, id, name);
+        let of = model.read(id);
+        let studs = |name: &str| of.any_number(name).map(|n| n as f32);
         Tiling::Repeat {
             studs_per_tile: [studs("StudsPerTileU")?, studs("StudsPerTileV")?],
-            offset_studs: [
-                studs("OffsetStudsU").unwrap_or(0.0),
-                studs("OffsetStudsV").unwrap_or(0.0),
-            ],
+            offset_studs: ["OffsetStudsU", "OffsetStudsV"].map(|name| of.number(name, 0.0)),
         }
     } else {
         Tiling::Stretch
@@ -329,7 +328,7 @@ fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {
         face: face_of(face.value)?,
         image,
         tiling,
-        tint: color(model, id, "Color3").unwrap_or(Color::WHITE),
+        tint: color(model.read(id), "Color3", Color::WHITE),
         transparency: transparency(model, id),
     })
 }
@@ -343,35 +342,28 @@ pub fn face_of(normal_id: u32) -> Option<Face> {
 /// `LocalTransparencyModifier`, which hides it on this client alone. The modifier
 /// takes its share of what the transparency lets through.
 fn transparency(model: &DataModel, id: InstanceId) -> f32 {
-    let own = number(model, id, "Transparency").unwrap_or(0.0);
-    let local = number(model, id, "LocalTransparencyModifier").unwrap_or(0.0);
+    let of = model.read(id);
+    let own = of.number_or_infinite("Transparency", 0.0);
+    let local = of.number_or_infinite("LocalTransparencyModifier", 0.0);
     if local <= 0.0 {
         return own;
     }
     1.0 - (1.0 - own.clamp(0.0, 1.0)) * (1.0 - local.clamp(0.0, 1.0))
 }
 
+/// Where an instance's `CFrame` puts it.
 fn transform(model: &DataModel, id: InstanceId) -> Option<Transform> {
-    match model.get(id, "CFrame").ok()? {
-        Value::CFrame(cframe) => Some(Transform {
-            position: cframe.position,
-            rotation: cframe.rotation,
-        }),
-        _ => None,
+    model.read(id).cframe("CFrame").map(placed)
+}
+
+fn placed(at: CFrame) -> Transform {
+    Transform {
+        position: at.position,
+        rotation: at.rotation,
     }
 }
 
-fn color(model: &DataModel, id: InstanceId, property: &str) -> Option<Color> {
-    match model.get(id, property).ok()? {
-        Value::Color3([r, g, b]) => Some(Color::new(r, g, b)),
-        _ => None,
-    }
-}
-
-fn number(model: &DataModel, id: InstanceId, property: &str) -> Option<f32> {
-    match model.get(id, property).ok()? {
-        Value::Number(number) => Some(number as f32),
-        Value::Int(number) => Some(number as f32),
-        _ => None,
-    }
+fn color(of: Reader<'_>, property: &str, otherwise: Color) -> Color {
+    let [r, g, b] = of.color(property, [otherwise.r, otherwise.g, otherwise.b]);
+    Color::new(r, g, b)
 }

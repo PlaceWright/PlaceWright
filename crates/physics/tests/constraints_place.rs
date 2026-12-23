@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use placewright_core::constraint::{angle_about, angle_between, length, minus, worked_out};
+use placewright_core::constraint::worked_out;
+use placewright_core::value::vector::{angle_about, angle_between, length, sub};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
@@ -152,7 +153,7 @@ fn hold(what: &str, measured: f32, expected: f32, within: f32) {
 }
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
-    length(minus(a, b))
+    length(sub(a, b))
 }
 
 const UP: [f32; 3] = [0.0, 1.0, 0.0];
@@ -166,7 +167,7 @@ fn s01_attachments_are_carried_by_their_part() {
     let Some(Value::Vector3(at)) = worked_out(&place.model, nested, "WorldPosition") else {
         panic!("no WorldPosition");
     };
-    let away = minus(at, place.at("Bar"));
+    let away = sub(at, place.at("Bar"));
     hold("nested from the axis", away[0].hypot(away[2]), 6.598, 0.01);
     hold("nested's height", away[1], 1.5, 0.01);
 }
@@ -408,7 +409,7 @@ fn s14_rods_keep_their_length() {
     let period = place.period(8.0, post, |place| {
         let (long, lean) = most.get();
         let foot = place.at("LeanPost");
-        let rod = minus(place.at("LeanBall"), [foot[0], foot[1] + 1.5, foot[2]]);
+        let rod = sub(place.at("LeanBall"), [foot[0], foot[1] + 1.5, foot[2]]);
         most.set((
             long.max((place.read("Swing", "CurrentDistance") - 10.0).abs()),
             lean.max(angle_between(rod, UP).to_degrees()),
@@ -541,7 +542,7 @@ fn s22_vector_forces_push() {
         place.set("LeanBall", "AssemblyLinearVelocity", Value::Vector3(slowed));
         place.step();
     }
-    let rope = minus(place.at("LeanAnchor"), place.at("LeanBall"));
+    let rope = sub(place.at("LeanAnchor"), place.at("LeanBall"));
     hold("lean", angle_between(rope, UP).to_degrees(), 20.0, 0.5);
 }
 
@@ -574,7 +575,7 @@ fn s24_align_position_moves() {
         0.3,
     );
     place.run(2.5);
-    let over = minus(place.at("Chaser"), place.at("Mover"));
+    let over = sub(place.at("Chaser"), place.at("Mover"));
     hold("chaser over it", over[1], 6.0, 0.1);
     hold("chaser beside it", over[0].hypot(over[2]), 0.0, 0.1);
     hold("weak stays at", place.at("Weak")[1], 1.5, 0.05);
@@ -607,7 +608,7 @@ fn s25_align_orientation_turns() {
     let moon = [arrow[0] + 3.0, arrow[1] + 3.0, arrow[2] - 4.0];
     place.set("Moon", "Position", Value::Vector3(moon));
     place.run(2.0);
-    let way = minus(moon, arrow);
+    let way = sub(moon, arrow);
     let off = angle_between(place.cframe("Arrow").right_vector(), way).to_degrees();
     hold("arrow", off, 0.0, 0.5);
 }
@@ -719,7 +720,7 @@ fn the_whole_place_holds_together() {
             if let (Ok(true), Ok(Value::CFrame(frame))) =
                 (model.is_a(part, "BasePart"), model.get(part, "CFrame"))
             {
-                let away = minus(frame.position, centre);
+                let away = sub(frame.position, centre);
                 assert!(
                     away[0].hypot(away[2]) < 48.0 && away[1] < 40.0,
                     "{} went to {away:?} from its pad",

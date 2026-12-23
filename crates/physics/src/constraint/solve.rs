@@ -3,15 +3,16 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use placewright_core::constraint::{
-    angle_about, angle_between, cross, direction, dot, length, minus, tilted,
+use placewright_core::constraint::tilted;
+use placewright_core::value::vector::{
+    add, angle_about, angle_between, cross, direction, dot, length, scale, sub,
 };
 use placewright_core::value::CFrame;
 
 use crate::world::{JointAxis, PhysicsWorld};
 
 pub(crate) use super::rows::Slot;
-use super::rows::{capped, frame_along, plus, times, Out, Rows, FREE, LOCKED};
+use super::rows::{capped, frame_along, Out, Rows, FREE, LOCKED};
 use super::spec::{Align, Drive, Kind, Limit, Relative, Spec, Winch};
 
 /// Where in a step a force that follows the bodies is taken from, as a share of the
@@ -154,8 +155,8 @@ pub(crate) fn solve<W: PhysicsWorld>(
                 dt,
             )
             .clamp(-max_force, max_force);
-            rows.push(0, times(along, pull), first.position, [0.0; 3]);
-            rows.push(1, times(along, -pull), second.position, [0.0; 3]);
+            rows.push(0, scale(along, pull), first.position, [0.0; 3]);
+            rows.push(1, scale(along, -pull), second.position, [0.0; 3]);
             if let Some(limits) = limits {
                 rows.span(0, &mut slots[0], limits, 0.0);
             }
@@ -182,8 +183,8 @@ pub(crate) fn solve<W: PhysicsWorld>(
                 )
                 .clamp(-max_torque, max_torque);
                 let [one, two] = [rows.sides[0].centre, rows.sides[1].centre];
-                rows.push(0, [0.0; 3], one, times(axis, twist));
-                rows.push(1, [0.0; 3], two, times(axis, -twist));
+                rows.push(0, [0.0; 3], one, scale(axis, twist));
+                rows.push(1, [0.0; 3], two, scale(axis, -twist));
             }
             if let Some(most) = cone {
                 rows.cone(0, &mut slots[0], axes, most, restitution);
@@ -203,17 +204,17 @@ pub(crate) fn solve<W: PhysicsWorld>(
             };
             let lead = FORCE_LEAD * dt;
             let ahead =
-                |point, side: usize| plus(point, times(rows.sides[side].speed_at(point), lead));
-            let apart = minus(ahead(second.position, 1), ahead(from, 0));
+                |point, side: usize| add(point, scale(rows.sides[side].speed_at(point), lead));
+            let apart = sub(ahead(second.position, 1), ahead(from, 0));
             if let Some(along) = direction(apart) {
                 let force = if inverse_square {
                     (magnitude / dot(apart, apart)).clamp(-max_force, max_force)
                 } else {
                     magnitude
                 };
-                rows.push(0, times(along, force), from, [0.0; 3]);
+                rows.push(0, scale(along, force), from, [0.0; 3]);
                 if reaction {
-                    rows.push(1, times(along, -force), second.position, [0.0; 3]);
+                    rows.push(1, scale(along, -force), second.position, [0.0; 3]);
                 }
             }
         }
@@ -249,7 +250,7 @@ pub(crate) fn solve<W: PhysicsWorld>(
                 None if !reacts => rows.sides[1].speed_at(second.position),
                 _ => [0.0; 3],
             };
-            let left = minus(goal.unwrap_or(second.position), first.position);
+            let left = sub(goal.unwrap_or(second.position), first.position);
             rows.still(length(left).max(length(goal_speed)));
             let point = if at_centre {
                 rows.sides[0].centre
@@ -258,15 +259,15 @@ pub(crate) fn solve<W: PhysicsWorld>(
             };
             let mut now = rows.sides[0].speed_at(point);
             if reacts {
-                now = minus(now, rows.sides[1].speed_at(point));
+                now = sub(now, rows.sides[1].speed_at(point));
             }
             let (wanted, limit) = if rigid {
-                (times(left, RIGID_SHARE / dt), Limit::None)
+                (scale(left, RIGID_SHARE / dt), Limit::None)
             } else {
-                let drawn = rows.drawn(left, minus(now, goal_speed), responsiveness);
+                let drawn = rows.drawn(left, sub(now, goal_speed), responsiveness);
                 (capped(drawn, max_velocity), limit)
             };
-            let wanted = plus(goal_speed, wanted);
+            let wanted = add(goal_speed, wanted);
             if !reacts {
                 // What gravity will add before the push is worked out.
                 now[1] -= world.gravity() * dt;
@@ -290,13 +291,13 @@ pub(crate) fn solve<W: PhysicsWorld>(
                 Align::All => turn_between(&first, &frame),
                 Align::Parallel => arc(axis, frame.right_vector()),
                 Align::LookAt(place) => {
-                    let to = minus(place.unwrap_or(second.position), first.position);
+                    let to = sub(place.unwrap_or(second.position), first.position);
                     arc(axis, direction(to).unwrap_or(axis))
                 }
                 Align::Perpendicular => {
                     let to = frame.right_vector();
                     let about = direction(cross(axis, to)).unwrap_or(first.up_vector());
-                    times(about, angle_between(axis, to) - FRAC_PI_2)
+                    scale(about, angle_between(axis, to) - FRAC_PI_2)
                 }
             };
             let goal_speed = match (goal, align) {
@@ -306,18 +307,18 @@ pub(crate) fn solve<W: PhysicsWorld>(
             rows.still(length(left).max(length(goal_speed)));
             let mut now = rows.sides[0].angular;
             if reacts {
-                now = minus(now, rows.sides[1].angular);
+                now = sub(now, rows.sides[1].angular);
             }
             let (wanted, limit) = if rigid {
-                (times(left, RIGID_SHARE / dt), f32::MAX)
+                (scale(left, RIGID_SHARE / dt), f32::MAX)
             } else {
-                let drawn = rows.drawn(left, minus(now, goal_speed), responsiveness);
+                let drawn = rows.drawn(left, sub(now, goal_speed), responsiveness);
                 (capped(drawn, max_velocity), max_torque)
             };
-            let mut wanted = plus(goal_speed, wanted);
+            let mut wanted = add(goal_speed, wanted);
             if align != Align::All {
                 // It may turn as it likes about its own axis.
-                wanted = plus(wanted, times(axis, dot(now, axis) - dot(wanted, axis)));
+                wanted = add(wanted, scale(axis, dot(now, axis) - dot(wanted, axis)));
             }
             let limit = Limit::Magnitude(limit);
             rows.drive(0, first.position, [wanted, now], limit, reacts, true);
@@ -338,9 +339,9 @@ pub(crate) fn solve<W: PhysicsWorld>(
             let mut now = rows.sides[0].angular;
             let reacts = reaction && relative == Relative::Second;
             if reacts {
-                now = minus(now, rows.sides[1].angular);
+                now = sub(now, rows.sides[1].angular);
             } else if relative == Relative::Second {
-                wanted = plus(wanted, rows.sides[1].angular);
+                wanted = add(wanted, rows.sides[1].angular);
             }
             rows.still(length(wanted));
             let limit = Limit::Magnitude(max_torque);
@@ -363,7 +364,7 @@ pub(crate) fn solve<W: PhysicsWorld>(
                 }
             };
             let goal = first.times(&transform);
-            let off = length(minus(goal.position, second.position))
+            let off = length(sub(goal.position, second.position))
                 .max(length(turn_between(&goal, &second)));
             rows.still(off);
             let [one, two] = spec.ends.map(|end| end.local);
@@ -381,11 +382,11 @@ fn about_x(angle: f32) -> CFrame {
 /// angle.
 fn arc(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
     match direction(cross(from, to)) {
-        Some(axis) => times(axis, angle_between(from, to)),
+        Some(axis) => scale(axis, angle_between(from, to)),
         // The same way, or right round about any axis across it.
         None if dot(from, to) < 0.0 => {
             let frame = frame_along([0.0; 3], from);
-            times(frame.up_vector(), std::f32::consts::PI)
+            scale(frame.up_vector(), std::f32::consts::PI)
         }
         None => [0.0; 3],
     }
@@ -435,9 +436,9 @@ fn hold_twist<W: PhysicsWorld>(
     if share < 0.05 {
         return;
     }
-    let sum = plus(one, two);
+    let sum = add(one, two);
     let up = second.up_vector();
-    let straight = minus(up, times(sum, dot(one, up) / share));
+    let straight = sub(up, scale(sum, dot(one, up) / share));
     let now = angle_about(one, first.up_vector(), straight);
     let Some(axis) = direction(sum) else {
         return;
@@ -478,7 +479,7 @@ fn hold_rod<W: PhysicsWorld>(rows: &mut Rows<W>, length: f32, cones: Option<[f32
         // axis it is; the row is the same seen from either.
         let mut way = cross(about, along);
         if end == 1 {
-            way = times(way, -1.0);
+            way = scale(way, -1.0);
         }
         let far = points[1 - end];
         let frame = frame_along(far, way);
@@ -551,7 +552,7 @@ fn push_along<W: PhysicsWorld>(
     } else {
         [0.0; 3]
     };
-    let mut now = minus(rows.sides[0].speed_at(point), base);
+    let mut now = sub(rows.sides[0].speed_at(point), base);
     if !reacts {
         now[1] -= rows.world.gravity() * rows.dt;
     }
@@ -559,7 +560,7 @@ fn push_along<W: PhysicsWorld>(
         if reacts {
             wanted
         } else {
-            plus(wanted, base)
+            add(wanted, base)
         }
     };
     let along = |way: [f32; 3], speed: f32, most: f32| {
@@ -592,11 +593,11 @@ fn push_along<W: PhysicsWorld>(
         Drive::Plane(ways, velocity) => {
             rows.still(velocity[0].abs().max(velocity[1].abs()));
             let ways = ways.map(|way| axes.vector_to_world(way));
-            let velocity = plus(times(ways[0], velocity[0]), times(ways[1], velocity[1]));
-            let needed = minus(velocity, now);
-            let flat = plus(
-                times(ways[0], dot(needed, ways[0])),
-                times(ways[1], dot(needed, ways[1])),
+            let velocity = add(scale(ways[0], velocity[0]), scale(ways[1], velocity[1]));
+            let needed = sub(velocity, now);
+            let flat = add(
+                scale(ways[0], dot(needed, ways[0])),
+                scale(ways[1], dot(needed, ways[1])),
             );
             let (first, most) = match limit {
                 Limit::PerAxis(most, _) => (ways[0], [most[0], most[1]]),
