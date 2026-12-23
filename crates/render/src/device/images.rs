@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::device::make::{bind_image, texture_of_levels};
+use crate::device::make::{bind, bind_image, texture_of_levels};
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::frame::plan;
 use crate::sky::{self, Small};
@@ -30,26 +30,13 @@ impl WgpuRenderer {
         if matches!(&self.sky_group, Some((bound, ..)) if bound == names) {
             return;
         }
-        let mut entries: Vec<_> = names
-            .iter()
-            .enumerate()
-            .map(|(binding, name)| {
-                let held = name.as_ref().and_then(|name| self.images.get(&**name));
-                wgpu::BindGroupEntry {
-                    binding: binding as u32,
-                    resource: wgpu::BindingResource::TextureView(&held.unwrap_or(&self.white).view),
-                }
-            })
-            .collect();
-        entries.push(wgpu::BindGroupEntry {
-            binding: SKY_IMAGES as u32,
-            resource: wgpu::BindingResource::Sampler(&self.sky_sampler),
+        let images = names.iter().map(|name| {
+            let held = name.as_ref().and_then(|name| self.images.get(&**name));
+            wgpu::BindingResource::TextureView(&held.unwrap_or(&self.white).view)
         });
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("sky"),
-            layout: &self.sky_layout,
-            entries: &entries,
-        });
+        let sampler = wgpu::BindingResource::Sampler(&self.sky_sampler);
+        let bound = images.chain([sampler]);
+        let group = bind(&self.device, "sky", &self.sky_layout, bound);
         let small = |face: usize| {
             let name = names[face].as_ref()?;
             Some(&self.images.get(&**name)?.small)
@@ -89,10 +76,7 @@ pub(super) fn hold(
     sampler: &wgpu::Sampler,
     image: &Image,
 ) -> Held {
-    let mut levels = vec![image.clone()];
-    while let Some(next) = levels.last().and_then(Image::halved) {
-        levels.push(next);
-    }
+    let mut levels = image.levels();
     for level in &mut levels {
         if let Some(bled) = level.bled() {
             *level = bled;

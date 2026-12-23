@@ -1,4 +1,6 @@
 // The overlay: flat shapes in pixels, drawn over the finished picture.
+//
+// `srgb.wgsl` is put before this file.
 
 struct Screen {
     // The picture's width and height in pixels.
@@ -41,9 +43,7 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     // Both are sRGB with alpha premultiplied, and are multiplied as they are.
     var colour = in.colour * textureSample(image, image_sampler, in.uv);
     if screen.flags.x > 0.5 {
-        let low = colour.rgb / 12.92;
-        let high = pow((colour.rgb + 0.055) / 1.055, vec3<f32>(2.4));
-        colour = vec4<f32>(select(high, low, colour.rgb <= vec3<f32>(0.04045)), colour.a);
+        colour = vec4<f32>(decode_srgb(colour.rgb), colour.a);
     }
     return colour;
 }

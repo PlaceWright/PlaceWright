@@ -7,6 +7,8 @@
 //! Unlike [`Stamps`](crate::frame::stamps::Stamps), which measure each part of a frame, it
 //! needs only stamps at the ends of passes, which a browser offers too.
 
+use crate::device::make::buffer_of;
+
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
@@ -49,14 +51,7 @@ impl FrameTimer {
         if !device.features().contains(FEATURES) {
             return None;
         }
-        let buffer = |usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("frame timer"),
-                size: 16,
-                usage,
-                mapped_at_creation: false,
-            })
-        };
+        let buffer = |usage| buffer_of(device, "frame timer", 16, usage);
         Some(FrameTimer {
             set: device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("frame timer"),

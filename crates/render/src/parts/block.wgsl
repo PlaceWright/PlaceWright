@@ -5,44 +5,16 @@
 // under its own image. Both place their corners with the same arithmetic, so a surface
 // lies at exactly the depth of its block.
 //
-// `globals.wgsl`, `material.wgsl`, `lit.wgsl` and `shade.wgsl` are put before this file.
+// `globals.wgsl`, `material.wgsl`, `lit.wgsl`, `shade.wgsl` and `block_place.wgsl` are put
+// before this file.
 
 @group(1) @binding(0) var image: texture_2d<f32>;
 @group(1) @binding(1) var image_sampler: sampler;
 
-struct VertexIn {
-    @location(0) corner: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-}
-
-struct InstanceIn {
-    // The block's X, Y and Z axes in the world; w is its length along that axis.
-    @location(2) axis_x: vec4<f32>,
-    @location(3) axis_y: vec4<f32>,
-    @location(4) axis_z: vec4<f32>,
-    // w: the block's material and the finish of each face, as `plan::look` packs them.
-    @location(5) position: vec4<f32>,
-    // Linear colour, and how visible.
-    @location(6) color: vec4<f32>,
-    // Image coordinates from a point in studs about the block's centre.
-    @location(7) uv_u: vec4<f32>,
-    @location(8) uv_v: vec4<f32>,
-    // For an image on a solid block: the block's own linear colour, and 1.
-    @location(9) under: vec4<f32>,
-    // x: the radius the block's edges are rounded with, in studs.
-    @location(10) round: vec4<f32>,
-}
-
 @vertex
 fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
-    // A corner of a rounded block is pulled in by the radius and pushed back out the
-    // way its surface points, which leaves every other mesh as it is.
-    let local = in.corner * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w)
-        + instance.round.x * (in.normal - 2.0 * in.corner);
-    let world = instance.position.xyz
-        + instance.axis_x.xyz * local.x
-        + instance.axis_y.xyz * local.y
-        + instance.axis_z.xyz * local.z;
+    let local = block_local(in, instance);
+    let world = block_world(local, instance);
     // Stretching a round shape tips its surface towards the axes it is shorter along.
     // A rounded block is not stretched: its rounding is the same along every axis.
     var tipped = in.normal / vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);

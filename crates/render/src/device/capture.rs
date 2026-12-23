@@ -1,5 +1,6 @@
 //! A picture taken: a frame drawn off screen and its pixels read back.
 
+use crate::device::make::buffer_of;
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::{Frame, Image, RenderError};
 
@@ -29,12 +30,9 @@ impl WgpuRenderer {
         // Rows in the buffer are padded to the alignment a copy needs.
         let row = width * 4;
         let padded = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("capture"),
-            size: u64::from(padded) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let size = u64::from(padded) * u64::from(height);
+        let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ;
+        let buffer = buffer_of(&self.device, "capture", size, usage);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
             texture.as_image_copy(),

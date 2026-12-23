@@ -8,9 +8,8 @@ pub(crate) mod stamps;
 
 use std::rc::Rc;
 
-use crate::{Effects, Post};
-
-use crate::{GuiLayer, MapKind, Terrain};
+use crate::frame::plan::srgb_to_linear;
+use crate::{Effects, GuiLayer, MapKind, Post, Terrain};
 
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +24,22 @@ impl Color {
 
     pub const fn new(r: f32, g: f32, b: f32) -> Self {
         Self { r, g, b }
+    }
+
+    /// The colour in linear light.
+    pub(crate) fn linear(self) -> [f32; 3] {
+        [self.r, self.g, self.b].map(srgb_to_linear)
+    }
+
+    /// Its channels held to 0 to 1, in linear light if `linear` and else as they are:
+    /// a target that encodes sRGB itself takes the first.
+    pub(crate) fn channels(self, linear: bool) -> [f32; 3] {
+        let held = [self.r, self.g, self.b].map(|channel| channel.clamp(0.0, 1.0));
+        if linear {
+            held.map(srgb_to_linear)
+        } else {
+            held
+        }
     }
 }
 
@@ -629,6 +644,7 @@ pub struct Pointer {
 #[cfg(test)]
 mod tests {
     use super::{Face, Finish, Material, Transform};
+    use crate::math::cross;
 
     #[test]
     fn materials_are_numbered_in_order_and_found_by_name() {
@@ -640,14 +656,6 @@ mod tests {
         assert_eq!(Material::Plastic.number(), 0);
         assert_eq!(Material::named("Water"), None);
         assert_eq!(Finish::default().number(), 0);
-    }
-
-    fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
     }
 
     #[test]

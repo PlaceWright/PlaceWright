@@ -4,7 +4,10 @@
 use std::rc::Rc;
 
 use crate::device::later::Later;
-use crate::device::targets::{DEPTH_FORMAT, SAMPLES};
+use crate::device::make::vertex_buffer;
+use crate::device::pipeline::{
+    each_corner, each_instance, picture_samples, target, triangles, world_depth, Recipe,
+};
 use crate::frame::plan::{INSTANCE_FLOATS, VERTEX_FLOATS};
 
 /// The two pipelines that draw blocks.
@@ -32,52 +35,25 @@ impl BlockMaker {
         writes_depth: bool,
         with: impl FnOnce(&wgpu::RenderPipelineDescriptor<'_>) -> R,
     ) -> R {
-        let buffers = block_buffers();
-        let targets = [Some(wgpu::ColorTargetState {
-            format: self.format,
-            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        with(&wgpu::RenderPipelineDescriptor {
-            label: Some(match (self.patterned, writes_depth) {
-                (true, true) => "solid",
-                (true, false) => "overlay",
-                (false, true) => "plain solid",
-                (false, false) => "plain overlay",
-            }),
-            layout: Some(&self.layout),
-            vertex: wgpu::VertexState {
-                module: &self.shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(writes_depth),
-                // Depth runs from 1 near to 0 far. Equal passes, so a surface draws
-                // over the face it lies on.
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: SAMPLES,
-                ..Default::default()
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.shader,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        })
+        Recipe {
+            fragment: Some("fragment"),
+            buffers: &block_buffers(),
+            primitive: triangles(false),
+            depth: world_depth(writes_depth),
+            multisample: picture_samples(),
+            target: target(self.format, Some(wgpu::BlendState::ALPHA_BLENDING)),
+            ..Recipe::new(
+                match (self.patterned, writes_depth) {
+                    (true, true) => "solid",
+                    (true, false) => "overlay",
+                    (false, true) => "plain solid",
+                    (false, false) => "plain overlay",
+                },
+                &self.layout,
+                &self.shader,
+            )
+        }
+        .with_descriptor(with)
     }
 
     fn make(&self, device: &wgpu::Device) -> BlockPipelines {
@@ -150,24 +126,11 @@ pub(crate) fn block_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] 
         10 => Float32x4
     ];
     [
-        Some(wgpu::VertexBufferLayout {
-            array_stride: VERTEX_FLOATS as u64 * 4,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &CORNER,
-        }),
-        Some(wgpu::VertexBufferLayout {
-            array_stride: INSTANCE_FLOATS as u64 * 4,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &INSTANCE,
-        }),
+        each_corner(VERTEX_FLOATS * 4, &CORNER),
+        each_instance(INSTANCE_FLOATS * 4, &INSTANCE),
     ]
 }
 
 pub(crate) fn instance_buffer(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instances"),
-        size: (room * INSTANCE_FLOATS * 4) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+    vertex_buffer(device, "instances", (room * INSTANCE_FLOATS * 4) as u64)
 }

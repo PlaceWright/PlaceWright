@@ -7,6 +7,8 @@
 //! every normal run's, writes none and costs nothing more. The renderer keeps no clock
 //! of its own: the counter is the device's, and only differences of it are told.
 
+use crate::device::make::buffer_of;
+
 /// The most stamps a frame writes; those past it are left out.
 const MOST: u32 = 96;
 
@@ -39,18 +41,18 @@ impl Stamps {
                 ty: wgpu::QueryType::Timestamp,
                 count: MOST,
             }),
-            resolved: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("stamps"),
+            resolved: buffer_of(
+                device,
+                "stamps",
                 size,
-                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            }),
-            read: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("stamps read"),
+                wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            ),
+            read: buffer_of(
+                device,
+                "stamps read",
                 size,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+                wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            ),
             labels: Vec::new(),
             period: queue.get_timestamp_period(),
             pending: None,

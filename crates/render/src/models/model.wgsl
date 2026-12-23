@@ -1,7 +1,8 @@
 // Custom meshes, each drawn once for each part that shows it, with up to four images:
 // its colour, the way its surface is tipped, how rough it is and how far it is metal.
 //
-// `globals.wgsl`, `material.wgsl`, `lit.wgsl` and `shade.wgsl` are put before this file.
+// `globals.wgsl`, `material.wgsl`, `lit.wgsl`, `shade.wgsl` and `model_place.wgsl` are
+// put before this file.
 
 @group(1) @binding(0) var color_map: texture_2d<f32>;
 @group(1) @binding(1) var normal_map: texture_2d<f32>;
@@ -52,11 +53,14 @@ struct ModelOut {
 @vertex
 fn vertex(in: ModelIn, instance: ModelInstance) -> ModelOut {
     let stretch = vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
-    let local = in.position * stretch;
-    let world = instance.position.xyz
-        + instance.axis_x.xyz * local.x
-        + instance.axis_y.xyz * local.y
-        + instance.axis_z.xyz * local.z;
+    let local = model_local(in.position, instance.axis_x, instance.axis_y, instance.axis_z);
+    let world = model_world(
+        in.position,
+        instance.axis_x,
+        instance.axis_y,
+        instance.axis_z,
+        instance.position,
+    );
     let tipped = in.normal.xyz / stretch;
     let along = in.tangent.xyz * stretch;
     var out: ModelOut;

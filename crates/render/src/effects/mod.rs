@@ -11,6 +11,9 @@ use std::rc::Rc;
 
 use crate::device::faults::{shader, Faults};
 use crate::device::later::{Later, Runner};
+use crate::device::make::{pipeline_layout, vertex_buffer};
+use crate::device::pipeline::{each_instance, picture_samples, strip, target, world_depth, Recipe};
+use crate::math::away;
 use crate::{Color, Transform};
 
 /// One particle.
@@ -181,8 +184,6 @@ impl Ribbon {
 /// What the painter is made from.
 pub(crate) struct Setup<'a> {
     pub format: wgpu::TextureFormat,
-    pub depth: wgpu::TextureFormat,
-    pub samples: u32,
     pub globals: &'a wgpu::BindGroupLayout,
     pub image: &'a wgpu::BindGroupLayout,
     pub source: String,
@@ -202,12 +203,7 @@ impl Held {
         }
         if self.buffer.is_none() || self.room < bytes.len() {
             self.room = bytes.len().next_power_of_two().max(4096);
-            self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("effects"),
-                size: self.room as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
+            self.buffer = Some(vertex_buffer(device, "effects", self.room as u64));
         }
         if let Some(buffer) = &self.buffer {
             queue.write_buffer(buffer, 0, bytes);
@@ -233,14 +229,9 @@ pub(crate) struct EffectPainter {
 
 impl EffectPainter {
     pub fn new(device: &wgpu::Device, setup: Setup<'_>) -> EffectPainter {
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("effects"),
-            bind_group_layouts: &[Some(setup.globals), Some(setup.image)],
-            immediate_size: 0,
-        });
+        let layout = pipeline_layout(device, "effects", &[setup.globals, setup.image]);
         let (device, faults) = (device.clone(), std::sync::Arc::clone(setup.faults));
-        let (format, depth, samples, source) =
-            (setup.format, setup.depth, setup.samples, setup.source);
+        let (format, source) = (setup.format, setup.source);
         let held = || Held {
             buffer: None,
             room: 0,
@@ -249,7 +240,7 @@ impl EffectPainter {
             pipelines: Later::new(Box::new(move || {
                 let shader = shader(&device, "effects", &source, &faults);
                 [EffectKind::Sprites, EffectKind::Ribbons]
-                    .map(|kind| pipeline(&device, &layout, &shader, kind, format, depth, samples))
+                    .map(|kind| pipeline(&device, &layout, &shader, kind, format))
             })),
             wanted: false,
             sprites: held(),
@@ -362,23 +353,12 @@ impl EffectPainter {
     }
 }
 
-/// How far apart two points are.
-pub(crate) fn away(a: [f32; 3], b: [f32; 3]) -> f32 {
-    [0, 1, 2]
-        .map(|i| (a[i] - b[i]) * (a[i] - b[i]))
-        .iter()
-        .sum::<f32>()
-        .sqrt()
-}
-
 fn pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     kind: EffectKind,
     format: wgpu::TextureFormat,
-    depth: wgpu::TextureFormat,
-    samples: u32,
 ) -> wgpu::RenderPipeline {
     const SPRITE: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
         0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Unorm8x4, 4 => Float32,
@@ -399,52 +379,22 @@ fn pipeline(
         dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
         operation: wgpu::BlendOperation::Add,
     };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module: shader,
-            entry_point: Some(vertex),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: stride as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes,
-            })],
-        },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleStrip,
-            // Seen from both sides.
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: depth,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: samples,
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: shader,
-            entry_point: Some(fragment),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState {
-                    color: blend,
-                    alpha: blend,
-                }),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+    let blend = wgpu::BlendState {
+        color: blend,
+        alpha: blend,
+    };
+    Recipe {
+        vertex,
+        fragment: Some(fragment),
+        buffers: &[each_instance(stride, attributes)],
+        // Seen from both sides.
+        primitive: strip(),
+        depth: world_depth(false),
+        multisample: picture_samples(),
+        target: target(format, Some(blend)),
+        ..Recipe::new(label, layout, shader)
+    }
+    .make(device)
 }
 
 #[cfg(test)]

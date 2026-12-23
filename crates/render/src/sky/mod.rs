@@ -7,6 +7,8 @@
 //!
 //! The sky shader does the same arithmetic; this copy is for whoever draws the images.
 
+use crate::math::{dot, length};
+
 /// One of the six sky images, named for the direction it is seen in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkyFace {
@@ -81,7 +83,6 @@ impl SkyFace {
 
 /// The image a direction is seen in, and where in it, as [`SkyFace::direction`] counts.
 pub fn face_point(direction: [f32; 3]) -> (SkyFace, [f32; 2]) {
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let mut face = SkyFace::Up;
     let mut most = f32::NEG_INFINITY;
     for candidate in SkyFace::ALL {
@@ -108,7 +109,6 @@ pub(crate) struct Small {
 /// each weighed by how squarely it falls on the face. A sky of one colour gives that
 /// colour. A side with no image counts as `missing`.
 pub(crate) fn sky_light(faces: &[Option<&Small>; 6], missing: [f32; 3]) -> [[f32; 3]; 6] {
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let one = Small {
         width: 1,
         height: 1,
@@ -126,7 +126,7 @@ pub(crate) fn sky_light(faces: &[Option<&Small>; 6], missing: [f32; 3]) -> [[f32
                     (y as f32 + 0.5) / down as f32,
                 );
                 let direction = face.direction(u, v);
-                let length = dot(direction, direction).sqrt();
+                let length = length(direction);
                 // How much of the sky the pixel covers, seen from the middle.
                 let covers = 4.0 / (across * down) as f32 / (length * length * length);
                 let pixel = small.pixels
@@ -147,6 +147,7 @@ pub(crate) fn sky_light(faces: &[Option<&Small>; 6], missing: [f32; 3]) -> [[f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::cross;
 
     fn plain(color: [f32; 3]) -> Small {
         Small {
@@ -189,14 +190,6 @@ mod tests {
         assert_eq!(down, 0.0);
         assert_eq!(light[0], light[2]);
         assert_eq!(light[0], light[3]);
-    }
-
-    fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
     }
 
     #[test]

@@ -1,7 +1,6 @@
 //! What every shader of a frame is told, in the order `globals.wgsl` declares it.
 
-use crate::frame::plan;
-use crate::lighting::light::{self, Lit};
+use crate::lighting::light::Lit;
 use crate::lighting::shadow::{self, CASCADES};
 use crate::lighting::shadow_maps::SHADOW_SIZE;
 use crate::math;
@@ -42,7 +41,7 @@ pub(crate) fn globals(
 
     let eye = &frame.camera.transform;
     let half = math::half_height(frame.camera.field_of_view);
-    let clear = [frame.clear.r, frame.clear.g, frame.clear.b].map(plan::srgb_to_linear);
+    let clear = frame.clear.linear();
     let sky = frame.lighting.sky.as_ref();
     // How many image widths one unit off the middle of the sun or moon is, if the
     // image is there to draw.
@@ -81,11 +80,11 @@ pub(crate) fn globals(
     four(clear, lit.day);
     four(lit.night_sky, 0.0);
     four(
-        light::unit(frame.lighting.sun_direction),
+        math::unit_or_up(frame.lighting.sun_direction),
         body(sky.map_or(0.0, |sky| sky.sun_angular_size), 6),
     );
     four(
-        light::unit(frame.lighting.moon_direction),
+        math::unit_or_up(frame.lighting.moon_direction),
         body(sky.map_or(0.0, |sky| sky.moon_angular_size), 7),
     );
     let stars = sky

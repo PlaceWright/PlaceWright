@@ -2,7 +2,10 @@
 //! draw blocks into them.
 
 use crate::device::faults::{shader, Faults};
-use crate::device::make::{bind_whole, bytes, uniform_buffer};
+use crate::device::make::{
+    bind_whole, bytes, layers_of, layers_view, pipeline_layout, uniform_buffer,
+};
+use crate::device::pipeline::{depth, shadow_depth, triangles, Recipe};
 use crate::device::shaders::SHADOW_SOURCE;
 use crate::device::targets::DEPTH_FORMAT;
 use crate::math::Mat4;
@@ -61,26 +64,9 @@ pub(crate) fn shadow_maps(
     [side, layers]: [u32; 2],
     layout: &wgpu::BindGroupLayout,
 ) -> (wgpu::TextureView, Vec<ShadowMap>) {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width: side,
-            height: side,
-            depth_or_array_layers: layers,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    let all = texture.create_view(&wgpu::TextureViewDescriptor {
-        label: Some(label),
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        ..Default::default()
-    });
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let texture = layers_of(device, label, [side, side, layers], 1, DEPTH_FORMAT, usage);
+    let all = layers_view(&texture, label);
     let maps = (0..layers)
         .map(|layer| {
             let place = uniform_buffer(device, label, 64);
@@ -108,48 +94,20 @@ pub(crate) fn shadow_pipeline(
     faults: &Faults,
 ) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
     let shader = shader(device, "shadow", SHADOW_SOURCE, faults);
-    let buffers = block_buffers();
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("shadow"),
-        bind_group_layouts: &[Some(layout)],
-        immediate_size: 0,
-    });
-    let pipeline = |entry: &str, buffers: &[Option<wgpu::VertexBufferLayout<'_>>], clears: bool| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some(if clears { "shadow clear" } else { "shadow" }),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                buffers,
-            },
-            primitive: wgpu::PrimitiveState {
-                // Only the faces turned to the sun are drawn, so a shadow starts at
-                // the face that casts it. A lit face does not shade itself because
-                // shade fades in over `SHADOW_GAP` studs.
-                cull_mode: (!clears).then_some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(if clears {
-                    wgpu::CompareFunction::Always
-                } else {
-                    wgpu::CompareFunction::LessEqual
-                }),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        })
+    let layout = pipeline_layout(device, "shadow", &[layout]);
+    let drawn = Recipe {
+        buffers: &block_buffers(),
+        // Only the faces turned to the sun are drawn, so a shadow starts at the face that
+        // casts it. A lit face does not shade itself because shade fades in over
+        // `SHADOW_GAP` studs.
+        primitive: triangles(false),
+        depth: shadow_depth(),
+        ..Recipe::new("shadow", &layout, &shader)
     };
-    (
-        pipeline("vertex", &buffers, false),
-        pipeline("clear", &[], true),
-    )
+    let clear = Recipe {
+        vertex: "clear",
+        depth: Some(depth(true, wgpu::CompareFunction::Always)),
+        ..Recipe::new("shadow clear", &layout, &shader)
+    };
+    (drawn.make(device), clear.make(device))
 }

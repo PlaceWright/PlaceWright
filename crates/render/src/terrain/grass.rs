@@ -10,7 +10,9 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::terrain::{TerrainChunk, TerrainMesh, TerrainTriangles, TERRAIN_CHUNK_STUDS};
+use crate::math::{cross, length, minus};
+use crate::terrain::vertices::TERRAIN_CHUNK_STUDS;
+use crate::terrain::{TerrainChunk, TerrainMesh, TerrainTriangles};
 
 /// The grass on a terrain, as the `Terrain` and `Workspace` state it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,14 +163,9 @@ pub(crate) fn blades(triangles: &TerrainTriangles, kept: u16) -> Sown {
                 .copied()
                 .unwrap_or_default()
         });
-        let e1: [f32; 3] = std::array::from_fn(|a| p[1][a] - p[0][a]);
-        let e2: [f32; 3] = std::array::from_fn(|a| p[2][a] - p[0][a]);
-        let n = [
-            e1[1] * e2[2] - e1[2] * e2[1],
-            e1[2] * e2[0] - e1[0] * e2[2],
-            e1[0] * e2[1] - e1[1] * e2[0],
-        ];
-        let twice = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let (e1, e2) = (minus(p[1], p[0]), minus(p[2], p[0]));
+        let n = cross(e1, e2);
+        let twice = length(n);
         if twice <= 1e-6 || n[1] / twice < BLADES_UP {
             continue;
         }

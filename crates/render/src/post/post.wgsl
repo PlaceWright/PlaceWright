@@ -1,8 +1,8 @@
 // What is done to the whole picture once the world is drawn: depth of field and blur,
 // sun rays, bloom, and the correction of its colours.
 //
-// `globals.wgsl` and `lit.wgsl` are put before this file, whose bindings begin past
-// theirs.
+// `globals.wgsl`, `lit.wgsl` and `cover.wgsl` are put before this file, whose bindings
+// begin past theirs.
 
 struct Post {
     // xy: one pixel of the picture, as a share of it. z: its width over its height.
@@ -35,21 +35,6 @@ struct Post {
 @group(0) @binding(14) var soft: texture_2d<f32>;
 @group(0) @binding(15) var glow: texture_2d<f32>;
 @group(0) @binding(16) var rays: texture_2d<f32>;
-
-struct Corner {
-    @builtin(position) position: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-}
-
-@vertex
-fn vertex(@builtin(vertex_index) index: u32) -> Corner {
-    // One triangle that covers the target.
-    let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
-    var out: Corner;
-    out.position = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
-    out.uv = uv;
-    return out;
-}
 
 // The picture's light at a point.
 fn light_at(uv: vec2<f32>) -> vec3<f32> {

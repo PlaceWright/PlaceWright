@@ -3,6 +3,8 @@
 
 use placewright_mesh::{Mesh, Vertex};
 
+use crate::math::{cross, dot, length, minus};
+
 /// Bytes in one corner of a mesh: its place, its place in the images, its normal, its
 /// tangent and its colour.
 pub(crate) const MODEL_VERTEX_BYTES: usize = 40;
@@ -46,18 +48,6 @@ impl ModelMesh {
     }
 }
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
 /// Each corner with its tangent, which is the way its images' right runs, and the side
 /// of it their up is on: 1 where that is the normal crossed with the tangent, -1 where
 /// the images lie mirrored. A corner that triangles of both sides share is made two.
@@ -70,7 +60,7 @@ fn corners(mesh: &Mesh) -> (Vec<(Vertex, [f32; 3], f32)>, Vec<u32>) {
     let mut sides = Vec::with_capacity(mesh.triangles.len());
     for triangle in &mesh.triangles {
         let [a, b, c] = triangle.map(|v| &mesh.vertices[v as usize]);
-        let edge = |to: &Vertex| [0, 1, 2].map(|i| to.position[i] - a.position[i]);
+        let edge = |to: &Vertex| minus(to.position, a.position);
         let turn = |to: &Vertex| [to.uv[0] - a.uv[0], to.uv[1] - a.uv[1]];
         let ((e1, e2), (t1, t2)) = ((edge(b), edge(c)), (turn(b), turn(c)));
         let area = t1[0] * t2[1] - t2[0] * t1[1];
@@ -117,8 +107,8 @@ fn square_to(normal: [f32; 3], along: [f32; 3]) -> [f32; 3] {
     let level = |v: [f32; 3]| {
         let lean = dot(v, normal);
         let flat = [0, 1, 2].map(|i| v[i] - normal[i] * lean);
-        let length = dot(flat, flat).sqrt();
-        (length > 1e-3 * dot(v, v).sqrt() && length.is_normal()).then(|| flat.map(|n| n / length))
+        let long = length(flat);
+        (long > 1e-3 * length(v) && long.is_normal()).then(|| flat.map(|n| n / long))
     };
     level(along)
         .or_else(|| level([1.0, 0.0, 0.0]))
