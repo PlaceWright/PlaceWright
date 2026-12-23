@@ -633,6 +633,7 @@ fn empty_frame() -> Frame {
         camera: Default::default(),
         lighting: Default::default(),
         blocks: Vec::new(),
+        highlights: Vec::new(),
         terrain: None,
         time: 0.0,
         vignette: None,
@@ -1271,11 +1272,13 @@ impl Game {
     fn picture(&self, pointer: Option<Pointer>, more: &mut dyn FnMut() -> bool) -> Frame {
         let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
         let model = self.client.runtime.model().borrow();
+        let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
         Frame {
             clear: BACKGROUND,
             camera,
             lighting: placewright_scene::lighting(&model),
-            blocks: placewright_scene::blocks(&model),
+            blocks,
+            highlights,
             terrain: self.terrain.borrow_mut().read_within(&model, more),
             time: self.client.runtime.time(),
             vignette: placewright_scene::death_vignette(self.client.dying()),

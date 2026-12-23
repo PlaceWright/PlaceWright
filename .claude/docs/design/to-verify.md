@@ -141,3 +141,12 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 171. Which pixels `DistanceLowerLimit` and `DistanceUpperLimit` hold a `BillboardGui` at, and which of two that overlap is in front. The design puts the nearer one in front.
 172. Whether an interface with `ResetOnSpawn` on is there before `CharacterAdded` fires on the client, and whether one is copied to a player with no character (`CharacterAutoLoads` off). The design copies with the character and not before.
 173. The errors of the interface's methods for wrong arguments, and what `SetCore` and `SetCoreGuiEnabled` say for a name they do not know.
+174. Which 255 `Highlight`s show of more: the design says the first made, those anywhere in the tree and those with nothing to mark counting.
+175. What two `Highlight`s on one thing show, and a part or model with one inside a model with another: which fill, and whether both outlines. The design shows the innermost, and of two on one thing the last made.
+176. Whether a `Highlight` in a part also marks the parts inside that part, and what one with `Workspace` as its parent or `Adornee` does. The design says no, and nothing.
+177. Whether a part with a `Transparency` of 1 is highlighted, such as a `HumanoidRootPart`, and whether one of 0.9 is in full. The design says no and yes.
+178. Whether a `ForceField`'s look is highlighted, and whether a mesh is outlined along the cut-out of its image. The design says no and yes.
+179. How wide a `Highlight`'s outline is at several window sizes, and whether it lies outside the shape or astride its edge. The design has 3 pixels in 900, outside.
+180. What two `Highlight`s that overlap on the screen look like in each pair of `DepthMode`s. The design puts the nearer over the farther, and any `AlwaysOnTop` over any `Occluded`.
+181. Whether glass, water and other things that can be seen through hide an `Occluded` one. The design says no.
+182. Whether highlights lie over or under a `BillboardGui`, a `SurfaceGui`, water and see-through parts. The design puts them under the first two and over the rest.

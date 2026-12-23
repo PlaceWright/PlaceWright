@@ -11,6 +11,7 @@ pub mod avatar;
 mod constraints;
 pub mod cursors;
 pub mod gui;
+mod highlights;
 pub mod images;
 mod lighting;
 mod models;
@@ -25,8 +26,8 @@ use std::rc::Rc;
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{
-    Block, Camera, Color, Face, Finish, Material, Model, Shape, Surface, Tiling, Transform,
-    Vignette,
+    Block, Camera, Color, Face, Finish, Highlight, Material, Model, Shape, Surface, Tiling,
+    Transform, Vignette,
 };
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
@@ -43,18 +44,31 @@ use placewright_render::{
 /// [glowing ball](FORCE_FIELD_SIZE) round what it protects. A constraint or an
 /// attachment whose `Visible` is on is drawn as blocks of its own, after them all.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
+    blocks_and_highlights(model).0
+}
+
+/// The [`blocks`], and the `Highlight`s that show, each with which of the blocks it
+/// marks. A part in a highlighted model, in another highlighted model or highlighted
+/// itself, is marked by the innermost alone.
+pub fn blocks_and_highlights(model: &DataModel) -> (Vec<Block>, Vec<Highlight>) {
     let Some(workspace) = model.service("Workspace") else {
-        return Vec::new();
+        return Default::default();
     };
+    let mut blocks = Vec::new();
+    let mut highlights = highlights::Highlights::read(model);
     let all = model.descendants(workspace).unwrap_or_default();
-    let mut blocks: Vec<Block> = all
-        .iter()
-        .filter_map(|id| block(model, *id).or_else(|| force_field(model, *id)))
-        .collect();
+    for &id in &all {
+        if let Some(part) = block(model, id) {
+            highlights.note(model, id, blocks.len());
+            blocks.push(part);
+        } else {
+            blocks.extend(force_field(model, id));
+        }
+    }
     for id in all {
         constraints::draw(model, id, &mut blocks);
     }
-    blocks
+    (blocks, highlights.into_list())
 }
 
 /// The red that flashes over the edges of the picture as the local player's character

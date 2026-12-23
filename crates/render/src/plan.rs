@@ -152,7 +152,7 @@ impl Plan {
 }
 
 impl Plan {
-    fn count(&self) -> u32 {
+    pub(crate) fn count(&self) -> u32 {
         (self.instances.len() / INSTANCE_FLOATS) as u32
     }
 
@@ -203,7 +203,7 @@ impl Plan {
         self.instances.extend_from_slice(&[round, 0.0, 0.0, 0.0]);
     }
 
-    fn push_block(&mut self, block: &Block) {
+    pub(crate) fn push_block(&mut self, block: &Block) {
         self.push(
             block,
             block.color,
@@ -406,6 +406,7 @@ mod tests {
             camera: Camera::default(),
             lighting: crate::Lighting::default(),
             blocks,
+            highlights: Vec::new(),
             vignette: None,
             gui: Vec::new(),
             pointer: None,

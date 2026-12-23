@@ -560,6 +560,8 @@ pub struct Frame {
     pub camera: Camera,
     pub lighting: Lighting,
     pub blocks: Vec<Block>,
+    /// What marks some of the blocks out, at most 255 of them.
+    pub highlights: Vec<Highlight>,
     /// The voxel terrain, if the place has any.
     pub terrain: Option<Terrain>,
     /// The game's clock, in seconds: what moves by itself, such as the water's waves,
@@ -572,6 +574,24 @@ pub struct Frame {
     pub gui: Vec<GuiLayer>,
     /// The mouse pointer, if the picture is to hold one.
     pub pointer: Option<Pointer>,
+}
+
+/// Marks blocks out from the rest of the picture: a fill over them, and an outline round
+/// the shape they make together. A block is in one highlight at most.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Highlight {
+    pub fill: Color,
+    /// 0 hides what is under the fill, 1 shows no fill.
+    pub fill_transparency: f32,
+    pub outline: Color,
+    pub outline_transparency: f32,
+    /// Whether it shows through what stands before the blocks.
+    pub on_top: bool,
+    /// The place among the frame's highlights of the one round this one, if what this
+    /// marks is part of what that does.
+    pub inside: Option<usize>,
+    /// The places among the frame's blocks of those it marks.
+    pub blocks: Vec<usize>,
 }
 
 /// A colour laid over the finished picture and under the pointer: none of it in the

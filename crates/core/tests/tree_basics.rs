@@ -491,6 +491,24 @@ fn the_journal_records_each_change_however_it_was_made() {
 }
 
 #[test]
+fn instances_of_a_class_are_found_in_the_order_they_were_made() {
+    let dm = model();
+    let mut dm = dm.borrow_mut();
+    let first = dm.create("Part").unwrap();
+    let second = dm.create("Part").unwrap();
+    dm.create("Folder").unwrap();
+    let of = |dm: &DataModel| dm.instances_of("Part").collect::<Vec<_>>();
+    assert_eq!(of(&dm), [first, second]);
+    dm.destroy(first).unwrap();
+    assert_eq!(of(&dm), [first, second], "until it is released");
+    dm.release(first).unwrap();
+    // This one takes the released one's room, and is still the later.
+    let third = dm.create("Part").unwrap();
+    assert_eq!(of(&dm), [second, third]);
+    assert_eq!(dm.instances_of("BasePart").count(), 0);
+}
+
+#[test]
 fn an_instance_keeps_one_thing_of_each_type_until_released() {
     let dm = model();
     let part = named(&dm, "Part", "P");

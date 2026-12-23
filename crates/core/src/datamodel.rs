@@ -283,6 +283,8 @@ const MOTION: [&str; 3] = [
 
 struct Instance {
     class: Rc<str>,
+    /// How many instances were made before it.
+    serial: u64,
     name: Rc<str>,
     parent: Option<InstanceId>,
     children: Vec<InstanceId>,
@@ -304,6 +306,10 @@ pub struct DataModel {
     classes: Rc<ClassDb>,
     slots: Vec<Slot>,
     free: Vec<u32>,
+    /// How many instances have been made, and those there are of each class, in the
+    /// order they were made.
+    made: u64,
+    of_class: HashMap<Rc<str>, BTreeMap<u64, InstanceId>>,
     root: InstanceId,
     connections: HashMap<ConnectionId, InstanceId>,
     next_connection: u64,
@@ -332,6 +338,8 @@ impl DataModel {
             classes,
             slots: Vec::new(),
             free: Vec::new(),
+            made: 0,
+            of_class: HashMap::new(),
             root: InstanceId {
                 index: 0,
                 generation: 0,
@@ -367,8 +375,11 @@ impl DataModel {
     }
 
     fn allocate(&mut self, class: Rc<str>, name: Rc<str>) -> InstanceId {
+        let serial = self.made;
+        self.made += 1;
         let instance = Instance {
-            class,
+            class: class.clone(),
+            serial,
             name,
             parent: None,
             children: Vec::new(),
@@ -382,7 +393,7 @@ impl DataModel {
             let slot = self.slots.get_mut(index as usize)?;
             Some((index, slot))
         });
-        match reused {
+        let id = match reused {
             Some((index, slot)) => {
                 slot.instance = Some(instance);
                 InstanceId {
@@ -401,7 +412,17 @@ impl DataModel {
                     generation: 0,
                 }
             }
-        }
+        };
+        self.of_class.entry(class).or_default().insert(serial, id);
+        id
+    }
+
+    /// Every instance of exactly that class, in the order they were made, wherever it
+    /// is: in the tree, in none, or destroyed and not yet released. Found without a walk
+    /// of the tree.
+    pub fn instances_of(&self, class: &str) -> impl Iterator<Item = InstanceId> + '_ {
+        let made = self.of_class.get(class);
+        made.into_iter().flat_map(|made| made.values().copied())
     }
 
     fn inst(&self, id: InstanceId) -> Result<&Instance, Error> {
@@ -547,6 +568,9 @@ impl DataModel {
             .get_mut(id.index as usize)
             .ok_or(Error::StaleInstance)?;
         if let Some(instance) = slot.instance.take() {
+            if let Some(made) = self.of_class.get_mut(&instance.class) {
+                made.remove(&instance.serial);
+            }
             for connection in instance.connections {
                 connection.cutoff.set(0);
                 self.connections.remove(&connection.id);
