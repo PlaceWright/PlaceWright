@@ -271,7 +271,7 @@ characters added 1 is current true
 /// A part welded to a limb of the player's character follows the limb.
 #[test]
 fn what_is_welded_to_a_limb_goes_with_it() {
-    let expected = "the hand moved true\nthe lamp is held true\n";
+    let expected = "the hand moved true\nthe lamp is held true\nthe ring is held true\n";
     runs_on_the_baseplate("welded.luau", "120", expected);
 }
 

@@ -28,7 +28,7 @@ These are not built. Each is needed by the milestone named.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
 23. **The controller walks every instance under `Workspace` each step** to find the characters, as the physics sync does for parts.
 24. **A hidden character casts no shadow,** because no see-through block does.
-25. **A `Motor6D` only places.** The part it holds has no mass and no collision of its own, and neither has one welded to it. `Motor` and `Rotate`, `RotateP` and `RotateV`, and the older body movers are ignored.
+25. **A `Motor6D` only places.** The part it holds has no mass and no collision of its own, and neither has one welded to it, so what a character wears or carries adds nothing to its mass. An anchored part welded to a limb is carried along instead of holding the character. A part a `Motor6D` holds to a limb from outside the character is drawn up to a step ahead of it between steps. `Motor` and `Rotate`, `RotateP` and `RotateV`, and the older body movers are ignored.
 26. **The animation API is partial.** No `Humanoid:LoadAnimation`, no markers or keyframe signals (`GetMarkerReachedSignal`, `KeyframeReached`, `GetTimeOfKeyframe`), no `Animator.AnimationPlayed`, no `RunService.PreAnimation`. A track is kept for as long as its `Animator` lives.
 27. **Clips come only from our own text format.** A `KeyframeSequence` or a curve animation in a place, and an `rbxassetid://` animation, are not read.
 28. **The default animation script knows six clips.** No climbing, sitting, tools or emotes, no blend between a walk and a run, and none of the values a place sets to change the default animations. `PlaceWrightDev.DefaultRig()` is temporary.
@@ -42,7 +42,7 @@ These are not built. Each is needed by the milestone named.
 36. **No tools are copied to a player.** `StarterPack` and `StarterGear` are not copied; the places for it are `fill_player` and `fill_character` in the players crate.
 37. **Health is only held and ended.** Nothing regenerates it, `Humanoid.RequiresNeck` is not read, `Model:BreakJoints` is missing, and a dead character whose joints are kept (`BreakJointsOnDeath` false) hangs where it died, in the air too.
 38. **`LoadCharacter` does not yield** and loads no appearance: no `HumanoidDescription`, no `CharacterAppearanceId`, no avatar from an account. `Player.Team`, `Teams`, `AllowTeamChangeOnTouch`, `Player:Kick`, `Players.MaxPlayers` and `Player.Presence` do nothing.
-39. **A `StarterCharacter` is only copied and stood up.** Its parts follow the root only through `Motor6D` joints, and for an R6 one the height of its legs is not added when it is placed.
+39. **A `StarterCharacter` is only copied and stood up.** Its parts follow the root only through `Motor6D` joints and welds, and for an R6 one the height of its legs is not added when it is placed.
 40. **A `ForceField` is a plain ball,** with no sparkle and with flat sides at its rim, and only `TakeDamage` asks about it.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.

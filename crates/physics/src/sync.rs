@@ -430,14 +430,21 @@ impl<W: PhysicsWorld> Physics<W> {
             // places jointed parts moves it, and it is no box of its own.
             let mut led: BTreeSet<InstanceId> =
                 all.iter().filter_map(|id| held_part(model, *id)).collect();
-            led.extend(&self.claimed);
+            // Of the parts a character claims, only the one with its body is moved by
+            // it. The rest, such as a hat, go where they are welded.
+            let (moved, idle) = self
+                .claimed
+                .iter()
+                .partition(|id| self.world.contains(BodyId::Instance(**id)));
+            led.extend::<BTreeSet<InstanceId>>(moved);
             // Neither is one welded to such a part.
-            let welds = self.welds.read(model, &all);
+            let welds = self.welds.read(model, &all, self.follows);
             self.hanging = if welds.is_empty() {
                 Vec::new()
             } else {
-                assembly::followers(&led, &welds)
+                assembly::followers(&led, &idle, &welds)
             };
+            led.extend(&self.claimed);
             led.extend(self.hanging.iter().map(|(_, part, _)| *part));
             let mut parts = BTreeMap::new();
             let mut order = Vec::new();
@@ -622,6 +629,12 @@ impl<W: PhysicsWorld> Physics<W> {
                 tracked.angular = Some(angular);
             }
         }
+    }
+
+    /// The parts welded to one something else moves, in an order they can be placed in:
+    /// the part each hangs from, itself, and where it is from that.
+    pub fn hanging(&self) -> &[(InstanceId, InstanceId, CFrame)] {
+        &self.hanging
     }
 
     /// Whether any part is welded to one something else moves.
@@ -878,6 +891,10 @@ impl<W: PhysicsWorld> Physics<W> {
     /// it does for any other change.
     pub fn step(&mut self, model: &mut DataModel, dt: f64) {
         self.sync(model);
+        for (weld, offset) in self.welds.took.drain(..) {
+            // Fails only for a weld already gone, which needs nothing more.
+            let _ = model.set_unchecked_quietly(weld, assembly::HELD_AT, Value::CFrame(offset));
+        }
         self.buoy();
         let part = (dt / f64::from(self.substeps)) as f32;
         for _ in 0..self.substeps {

@@ -271,6 +271,18 @@ pub(crate) fn build(
         }
         let [x, y, z] = point.floor;
         let cframe = upright([x, y + standing, z], point.yaw);
+        // The whole of it goes there, so that what is welded on stays where it is held.
+        if let Some(from) = model.read(root).cframe("CFrame") {
+            let shift = cframe.times(&from.inverse());
+            for part in model.descendants(character)? {
+                if !model.read(part).is("BasePart") {
+                    continue;
+                }
+                if let Some(at) = model.read(part).cframe("CFrame") {
+                    model.set(part, "CFrame", Value::CFrame(shift.times(&at)))?;
+                }
+            }
+        }
         model.set(root, "CFrame", Value::CFrame(cframe))?;
     }
     if point.protection > 0.0 {

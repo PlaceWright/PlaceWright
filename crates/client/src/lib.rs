@@ -9,7 +9,7 @@
 //! handing it a connection, a clock and where its output goes.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use placewright_character::Follower;
@@ -412,46 +412,65 @@ impl Client {
         Some((root, at.position))
     }
 
-    /// Moves the parts of the client's own character back towards where they were
-    /// before the last step, by the share of the step that has not passed yet. The
-    /// render step and the picture see them there; [`settle`](Self::settle) puts
-    /// them back before anything else does.
-    fn show_between(&mut self) {
+    /// The client's own character, and how far back towards where it was before the last
+    /// step it is shown: by the share of the step that has not passed yet.
+    fn shown_back(&self) -> Option<(InstanceId, [f32; 3])> {
         if self.into_next >= 1.0 {
-            return;
+            return None;
         }
-        let (Some((character, root)), Some((before, was))) =
-            (self.own_character(), self.before_step)
-        else {
-            return;
-        };
+        let (character, root) = self.own_character()?;
+        let (before, was) = self.before_step?;
         if root != before {
-            return;
+            return None;
         }
-        let mut model = self.runtime.model().borrow_mut();
-        let Some(now) = model.read(root).cframe("CFrame") else {
-            return;
-        };
+        let model = self.runtime.model().borrow();
+        let now = model.read(root).cframe("CFrame")?;
         let back = 1.0 - self.into_next as f32;
         let offset = [0, 1, 2].map(|axis| (was[axis] - now.position[axis]) * back);
         let far = offset.iter().map(|n| n * n).sum::<f32>().sqrt();
-        if far == 0.0 || far > FURTHEST_STEP {
-            return;
+        (far > 0.0 && far <= FURTHEST_STEP).then_some((character, offset))
+    }
+
+    /// Moves the parts of the client's own character back towards where they were
+    /// before the last step, and puts what is welded to any character where it is held
+    /// now: the server's word of a welded part outside its character comes between
+    /// steps, from where the server has them. The render step and the picture see them
+    /// there; [`settle`](Self::settle) puts them back before anything else does.
+    fn show_between(&mut self) {
+        let mut shown: BTreeMap<InstanceId, CFrame> = BTreeMap::new();
+        let back = self.shown_back();
+        let mut model = self.runtime.model().borrow_mut();
+        if let Some((character, offset)) = back {
+            for part in model.descendants(character).unwrap_or_default() {
+                if !model.read(part).is("BasePart") {
+                    continue;
+                }
+                if let Some(at) = model.read(part).cframe("CFrame") {
+                    let p = at.position;
+                    let place = [p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]];
+                    shown.insert(part, at.with_position(place));
+                }
+            }
         }
-        for part in model.descendants(character).unwrap_or_default() {
-            if !model.read(part).is("BasePart") {
+        for (from, part, offset) in self.world.borrow().hanging() {
+            if shown.contains_key(part) {
                 continue;
             }
+            let led = shown.get(from).copied();
+            if let Some(from) = led.or_else(|| model.read(*from).cframe("CFrame")) {
+                shown.insert(*part, from.times(offset));
+            }
+        }
+        for (part, place) in shown {
             let Some(at) = model.read(part).cframe("CFrame") else {
                 continue;
             };
-            let p = at.position;
-            let shown = at.with_position([p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]]);
-            if model
-                .set_quietly(part, "CFrame", Value::CFrame(shown))
-                .is_ok()
+            if at != place
+                && model
+                    .set_quietly(part, "CFrame", Value::CFrame(place))
+                    .is_ok()
             {
-                self.shown_between.push((part, at, shown));
+                self.shown_between.push((part, at, place));
             }
         }
     }
