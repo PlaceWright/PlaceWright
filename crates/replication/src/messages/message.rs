@@ -387,7 +387,9 @@ fn read_states(payload: &mut Reader<'_>) -> Result<Vec<u32>, FrameError> {
         .collect()
 }
 
+/// The first [`MAX_TRACKS`] of them: a message with more could not be read.
 fn write_tracks(out: &mut Writer, tracks: &[TrackReport]) {
+    let tracks = &tracks[..tracks.len().min(MAX_TRACKS)];
     out.u32(tracks.len() as u32);
     for track in tracks {
         out.u32(track.key);

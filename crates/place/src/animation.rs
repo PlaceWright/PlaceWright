@@ -8,9 +8,10 @@ use std::fmt;
 use std::rc::Rc;
 
 use placewright_core::{ClassDb, DataModel, InstanceId};
+use placewright_replication::snapshot;
 use placewright_rig::{find_animation, read_clip, Clip, ClipReport};
 
-use crate::{load_model, Error, Format};
+use crate::{detect, load_model, Error, Format};
 
 /// The asset id and the file that a program's `--animation <id>=<file>` gives, from
 /// what follows the flag, or how to write it.
@@ -112,4 +113,24 @@ pub fn read_animation_file(
 pub fn read_animation(bytes: &[u8]) -> Result<Clip, AnimationError> {
     let classes = Rc::new(placewright_classdata::class_db());
     read_animation_file(bytes, &classes).map(|file| file.clip)
+}
+
+/// An animation file as a game's pack holds it: its animation's instances, alone in a
+/// tree, as a baked place's are. `placewright_simulation::animations` reads it.
+pub fn pack_animation(bytes: &[u8]) -> Result<Vec<u8>, AnimationError> {
+    let classes = Rc::new(placewright_classdata::class_db());
+    let file = read_animation_file(bytes, &classes)?;
+    let mut alone = DataModel::new(classes);
+    let holder = alone
+        .create_service("ReplicatedStorage")
+        .map_err(Error::Tree)?;
+    let copy = alone
+        .copy_from(&file.model, file.instance)
+        .map_err(Error::Tree)?;
+    alone.set_parent(copy, Some(holder)).map_err(Error::Tree)?;
+    let encode_other = Some(placewright_classdata::wire::encode_other as _);
+    snapshot::write_whole(&mut alone, encode_other).map_err(|error| AnimationError::Malformed {
+        format: detect(bytes).unwrap_or(Format::Binary),
+        message: error.to_string(),
+    })
 }

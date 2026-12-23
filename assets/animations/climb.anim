@@ -1,0 +1,56 @@
+placewright-animation 1
+
+# Climbing: hand over hand, the leg across from the reaching arm drawn up. One cycle is
+# two reaches; the character controller lifts the body.
+
+name climb
+length 0.6
+looped true
+priority Movement
+authored-speed 5
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot -4 6 0
+  Head           rot 12 -6 0
+  LeftUpperArm   rot 165 0 -4
+  LeftLowerArm   rot 12 0 0
+  RightUpperArm  rot 95 0 4
+  RightLowerArm  rot 60 0 0
+  LeftUpperLeg   rot 20 0 -4
+  LeftLowerLeg   rot -30 0 0
+  LeftFoot       rot 10 0 0
+  RightUpperLeg  rot 75 0 4
+  RightLowerLeg  rot -95 0 0
+  RightFoot      rot 20 0 0
+
+at 0.3 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot -4 -6 0
+  Head           rot 12 6 0
+  LeftUpperArm   rot 95 0 -4
+  LeftLowerArm   rot 60 0 0
+  RightUpperArm  rot 165 0 4
+  RightLowerArm  rot 12 0 0
+  LeftUpperLeg   rot 75 0 -4
+  LeftLowerLeg   rot -95 0 0
+  LeftFoot       rot 20 0 0
+  RightUpperLeg  rot 20 0 4
+  RightLowerLeg  rot -30 0 0
+  RightFoot      rot 10 0 0
+
+at 0.6
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot -4 6 0
+  Head           rot 12 -6 0
+  LeftUpperArm   rot 165 0 -4
+  LeftLowerArm   rot 12 0 0
+  RightUpperArm  rot 95 0 4
+  RightLowerArm  rot 60 0 0
+  LeftUpperLeg   rot 20 0 -4
+  LeftLowerLeg   rot -30 0 0
+  LeftFoot       rot 10 0 0
+  RightUpperLeg  rot 75 0 4
+  RightLowerLeg  rot -95 0 0
+  RightFoot      rot 20 0 0

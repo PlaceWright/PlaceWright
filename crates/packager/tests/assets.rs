@@ -10,6 +10,7 @@ use common::{load, BUILD};
 use placewright_pack::{image, Kind, Side};
 use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
+use placewright_testkit::animations::RAISE;
 
 const PLACE: &str = r#"<roblox version="4">
   <Item class="Workspace" referent="W">
@@ -201,6 +202,45 @@ fn a_supplied_mesh_reaches_the_clients_pack_and_a_damaged_one_does_not() {
     assert_eq!(load(&built.client, Side::Client, "rbxassetid://777"), good);
     assert!(built.server.index.resolve("rbxassetid://777").is_none());
     assert!(built.client.index.resolve("rbxassetid://778").is_none());
+}
+
+#[test]
+fn a_supplied_animation_reaches_both_packs_and_a_default_one_is_ours() {
+    let project = project_in("animation", "");
+    let script = project.folder().join("Test.rbxlx");
+    let place = PLACE.replace(
+        "local score",
+        "animation.AnimationId = \"rbxassetid://42\"\n\
+         animation.AnimationId = \"rbxassetid://507771019\"\nlocal score",
+    );
+    std::fs::write(script, place).unwrap();
+    supply(&project, "42.rbxmx", RAISE.as_bytes());
+    let part = r#"<roblox version="4"><Item class="Part" referent="P"></Item></roblox>"#;
+    supply(&project, "503.rbxmx", part.as_bytes());
+    let list = look(&project);
+    assert_eq!(find(&list, 42).packed(), Some(Ok(Kind::Animation)));
+    assert_eq!(
+        find(&list, 507771019).status,
+        Status::Ours("placewright://animations/dance")
+    );
+    let why = find(&list, 503).packed().unwrap().unwrap_err();
+    assert!(why.contains("holds none"), "{why}");
+
+    let built = build(&project).unwrap();
+    let classes = std::rc::Rc::new(placewright_classdata::class_db());
+    for (pack, side) in [(&built.client, Side::Client), (&built.server, Side::Server)] {
+        let read = |reference| {
+            let bytes = load(pack, side, reference);
+            placewright_simulation::animations::read(&bytes, &classes).unwrap()
+        };
+        let raise = read("rbxassetid://42");
+        assert_eq!((&*raise.clip.name, raise.clip.length), ("Raise", 1.0));
+        assert!(raise.clip.markers.iter().any(|m| m.name == "Strike"));
+        let (model, sequence) = raise.tree.unwrap()().unwrap();
+        assert_eq!(&*model.class_name(sequence).unwrap(), "KeyframeSequence");
+        assert_eq!(model.children(sequence).unwrap().len(), 3);
+        assert_eq!(read("rbxassetid://507771019").clip.name, "dance");
+    }
 }
 
 #[test]

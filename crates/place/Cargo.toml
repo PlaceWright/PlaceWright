@@ -11,6 +11,7 @@ publish.workspace = true
 placewright-core.workspace = true
 placewright-classdata.workspace = true
 placewright-rig.workspace = true
+placewright-replication.workspace = true
 rbx_types.workspace = true
 rbx_dom_weak.workspace = true
 rbx_binary.workspace = true

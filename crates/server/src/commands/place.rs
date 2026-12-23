@@ -21,8 +21,10 @@ use placewright_roles::{
     PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
 };
 use placewright_script::{terminal_output, OutputLevel, Stores};
+use placewright_server::content;
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
+use placewright_simulation::animations::AnimationFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
@@ -240,11 +242,13 @@ pub fn run(options: &Options) -> Result<(), String> {
     let classes = Rc::new(placewright_classdata::class_db());
     // A server pack gives its start place, and the game's build, which the server
     // says and compares from now on; a place file is for development.
-    let model = if pack::take_build(path.as_ref())? {
-        pack::start_place(path.as_ref(), &classes)?
+    let (model, animations) = if pack::take_build(path.as_ref())? {
+        let animations = AnimationFeed::new(content::pack_loader(path.as_ref()));
+        (pack::start_place(path.as_ref(), &classes)?, animations)
     } else {
-        placewright_place::load(&files::read(path)?, &classes)
-            .map_err(|error| format!("cannot load `{path}`: {error}"))?
+        let model = placewright_place::load(&files::read(path)?, &classes)
+            .map_err(|error| format!("cannot load `{path}`: {error}"))?;
+        (model, content::animations_beside(path.as_ref())?)
     };
 
     let save = match &options.save {
@@ -306,6 +310,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let mut served = Served::start(model, listener, door, stores, sink, &scripts, || {
         failed.set(true)
     })?;
+    served.server.set_animations(animations);
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);

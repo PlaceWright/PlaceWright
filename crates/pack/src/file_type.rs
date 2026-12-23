@@ -120,9 +120,8 @@ impl FileType {
             }
             FileType::Mesh => Ok(Kind::Mesh),
             FileType::Fbx => Err("the engine reads mesh files, not models as they are made"),
-            FileType::Model => {
-                Err("the engine loads no models, modules or animations by asset id yet")
-            }
+            // Of what one may hold, the engine reads an animation.
+            FileType::Model => Ok(Kind::Animation),
             FileType::TexturePack => {
                 Err("it only lists the images of a surface, which the place names one by one")
             }

@@ -379,13 +379,13 @@ fn id_of(model: &DataModel, track: InstanceId) -> Rc<str> {
         .unwrap_or_default()
 }
 
-/// The fade, in weight per second, of a mirrored track whose original has ended.
+/// The slowest fade, in weight per second, of a mirrored track whose original has ended.
 const ENDED_FADE_RATE: f64 = 1.0 / DEFAULT_FADE;
 
 /// Makes an `Animator`'s tracks do what another side's copy of it says its tracks
 /// do. A track is loaded for each key not seen before, from the clip its content
 /// names; every mirrored track is then put in the state reported, and one no longer
-/// reported fades out. `AnimationPlayed` fires for a track that starts and `Stopped`
+/// reported ends. `AnimationPlayed` fires for a track that starts and `Stopped`
 /// for one that stops; the other signals and the pose follow from the step, as for any
 /// track.
 pub(crate) fn mirror(shared: &Shared, animator: InstanceId, tracks: &[TrackMirror]) {
@@ -447,10 +447,13 @@ pub(crate) fn mirror(shared: &Shared, animator: InstanceId, tracks: &[TrackMirro
                     track.follow(report.playing, report.time);
                     track.follow_fade(report.weight, report.target, report.fade_rate);
                 }
+                // It ended: at once if it was not fading out when last told of, and
+                // otherwise as that fade runs out.
                 None => {
+                    let weight = if track.playing { 0.0 } else { track.weight };
                     track.follow(false, track.time);
                     let rate = track.fade_rate().max(ENDED_FADE_RATE);
-                    track.follow_fade(track.weight, 0.0, rate);
+                    track.follow_fade(weight, 0.0, rate);
                 }
             }
             match (was_playing, track.playing) {

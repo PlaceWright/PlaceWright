@@ -9,6 +9,7 @@ use std::fmt;
 
 use placewright_assets::content::REPLACEMENTS;
 use placewright_core::value::asset::{after, id_digits, site_path};
+use placewright_rig::bundled;
 
 pub use placewright_core::value::asset::{asset_id, is_reference, reference_to};
 
@@ -112,6 +113,9 @@ pub fn resolve(reference: &str) -> Resolution {
     if let Some((_, ours)) = REPLACEMENTS.iter().find(|(from, _)| same(from)) {
         return Resolution::Replaced(ours);
     }
+    if let Some(ours) = bundled::replacement(trimmed) {
+        return Resolution::Replaced(ours);
+    }
     if after(trimmed, FONTS).is_some() {
         return Resolution::NotNeeded("a font, and the engine has its own for it");
     }
@@ -205,6 +209,10 @@ mod tests {
                 Resolution::Replaced("placewright://sky/side")
             );
         }
+        assert_eq!(
+            resolve("rbxassetid://507771019"),
+            Resolution::Replaced("placewright://animations/dance")
+        );
         assert_eq!(resolve("rbxassetid://1"), Resolution::Unresolved);
         assert!(matches!(
             resolve("rbxasset://fonts/families/BuilderSans.json"),

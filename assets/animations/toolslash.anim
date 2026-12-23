@@ -1,0 +1,34 @@
+placewright-animation 1
+
+# A slash: the tool goes up over the shoulder, comes down across the body and returns to
+# where it is held.
+
+name toolslash
+length 0.45
+looped false
+priority Action2
+authored-hip-height 2.191
+
+at 0 cubic-out
+  UpperTorso     rot 0 0 0
+  RightUpperArm  rot 90 0 0
+  RightLowerArm  rot 0 0 0
+  RightHand      rot 0 0 0
+
+at 0.12 cubic-in
+  UpperTorso     rot 6 -18 0
+  RightUpperArm  rot 165 0 14
+  RightLowerArm  rot 35 0 0
+  RightHand      rot 15 0 0
+
+at 0.25 cubic-out
+  UpperTorso     rot -10 22 0
+  RightUpperArm  rot 35 0 -22
+  RightLowerArm  rot 8 0 0
+  RightHand      rot -25 0 0
+
+at 0.45
+  UpperTorso     rot 0 0 0
+  RightUpperArm  rot 90 0 0
+  RightLowerArm  rot 0 0 0
+  RightHand      rot 0 0 0

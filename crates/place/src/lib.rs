@@ -8,7 +8,8 @@
 mod animation;
 
 pub use animation::{
-    animation_flag, read_animation, read_animation_file, AnimationError, AnimationFile,
+    animation_flag, pack_animation, read_animation, read_animation_file, AnimationError,
+    AnimationFile,
 };
 
 use std::collections::HashMap;

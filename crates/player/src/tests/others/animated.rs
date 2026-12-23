@@ -1,0 +1,216 @@
+//! Animations of a game's own, by asset id, played by the server and by a client: each
+//! side reads them from its pack, and the clients see what the server plays.
+
+use placewright_pack::{Kind, Loader, Location, MemoryFetch, PackBuilder, Sides};
+
+use placewright_testkit::animations::RAISE;
+
+use super::*;
+use crate::client::AnimationFeed;
+
+/// A pack with [`RAISE`] as asset 42.
+fn feed() -> AnimationFeed {
+    let mut builder = PackBuilder::new();
+    let animation = placewright_place::pack_animation(RAISE.as_bytes()).unwrap();
+    builder.add("placewright://assets/42", Kind::Animation, animation);
+    builder.alias("rbxassetid://42", "placewright://assets/42");
+    let pack = builder.build("b", Sides::BOTH).unwrap();
+    let mut fetch = MemoryFetch::new();
+    fetch.insert_folder("game", pack.folder());
+    let location = Location::Folder("game".to_owned());
+    AnimationFeed::new(Loader::new(Box::new(fetch), location))
+}
+
+/// A server whose scripts play asset 42 on a rig of its own, and Ada and Bob on it.
+fn game() -> Game {
+    let mut game = Game::new(place());
+    game.server.set_animations(feed());
+    let ran = game.server.run_source(
+        "guard",
+        r#"
+        local rig = PlaceWrightDev.DefaultRig()
+        rig.Name = "Guard"
+        rig.HumanoidRootPart.Anchored = true
+        rig.HumanoidRootPart.CFrame = CFrame.new(20, 10, 0)
+        rig.Parent = workspace
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "http://www.roblox.com/asset/?id=42"
+        local track = rig.Humanoid.Animator:LoadAnimation(animation)
+        track:GetMarkerReachedSignal("Strike"):Connect(function(value)
+            print("server strike", value)
+        end)
+        _G.track = track
+        "#,
+    );
+    assert_eq!(
+        ran,
+        placewright_script::Outcome::Finished,
+        "{:?}",
+        game.server_printed()
+    );
+    for name in ["Ada", "Bob"] {
+        let index = game.join(name);
+        game.clients[index].client.set_animations(feed());
+    }
+    game
+}
+
+/// As [`Game::frames`], each client by the whole of its frame, as its host runs it.
+fn frames(game: &mut Game, count: usize) {
+    for _ in 0..count {
+        game.server.pump_steps(1);
+        for joined in &mut game.clients {
+            joined.client.frame(1, Pace::step_length()).unwrap();
+        }
+    }
+}
+
+/// How far ahead of its shoulder a character's right arm points: 0 hanging, 1 level.
+fn raised(model: &DataModel, character: &str) -> f32 {
+    let arm = find(model, &format!("Workspace.{character}.RightUpperArm")).unwrap();
+    let Ok(Value::CFrame(arm)) = model.get(arm, "CFrame") else {
+        panic!("an arm has a place");
+    };
+    // The way the arm's lower end points, along the way the character faces.
+    arm.rotation[2][1]
+}
+
+#[test]
+fn the_clients_see_an_animation_the_server_plays_on_a_rig_of_its_own() {
+    let mut game = game();
+    frames(&mut game, 5);
+    let watch = r#"
+        local animator = workspace:WaitForChild("Guard").Humanoid.Animator
+        animator.AnimationPlayed:Connect(function(track)
+            print("played", track.Animation.AnimationId, track.Looped)
+            track.KeyframeReached:Connect(function(name) print("reached", name) end)
+            track:GetMarkerReachedSignal("Strike"):Connect(function(value) print("strike", value) end)
+            track.Stopped:Connect(function() print("stopped") end)
+        end)
+    "#;
+    game.clients[0].client.runtime.run_source("watch", watch);
+    game.server.run_source("play", "_G.track:Play(0)");
+    frames(&mut game, 45);
+    assert!(raised(&game.server.runtime().model().borrow(), "Guard").abs() > 0.99);
+    for index in 0..2 {
+        let up = raised(&game.model(index), "Guard").abs();
+        assert!(up > 0.99, "client {index}: {up}");
+    }
+    // Each side poses the arm: where it is, is not told.
+    let told = {
+        let mut server = game.server.runtime().model().borrow_mut();
+        let arm = find(&server, "Workspace.Guard.RightUpperArm").unwrap();
+        let away = Value::CFrame(CFrame::from_position([0.0, 500.0, 0.0]));
+        server.set(arm, "CFrame", away).unwrap();
+        drop(server);
+        game.server.send();
+        game.clients[0].client.receive().unwrap();
+        raised(&game.model(0), "Guard").abs()
+    };
+    assert!(told > 0.99, "{told}");
+    let printed = game.printed(0);
+    for line in ["played rbxassetid://42 true", "reached Up", "strike hard"] {
+        assert!(
+            printed.iter().any(|said| said == line),
+            "{line}: {printed:?}"
+        );
+    }
+    assert!(game
+        .server_printed()
+        .iter()
+        .any(|l| l == "server strike hard"));
+
+    // Cid joins while it plays, and is told of it.
+    let cid = game.join("Cid");
+    game.clients[cid].client.set_animations(feed());
+    frames(&mut game, 40);
+    assert!(raised(&game.model(cid), "Guard").abs() > 0.5);
+
+    game.server.run_source("stop", "_G.track:Stop(0)");
+    frames(&mut game, 5);
+    for index in 0..3 {
+        let down = raised(&game.model(index), "Guard").abs();
+        assert!(down < 0.01, "client {index}: {down}");
+    }
+    assert!(game.printed(0).iter().any(|line| line == "stopped"));
+}
+
+#[test]
+fn a_players_own_client_shows_what_the_server_plays_on_the_character() {
+    let mut game = game();
+    frames(&mut game, 30);
+    let play = r#"
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "rbxassetid://42"
+        local animator = workspace.Ada.Humanoid.Animator
+        animator:LoadAnimation(animation):Play(0)
+    "#;
+    game.server.run_source("play", play);
+    frames(&mut game, 45);
+    for index in 0..2 {
+        let up = raised(&game.model(index), "Ada").abs();
+        assert!(up > 0.9, "client {index}: {up}");
+    }
+    // Ada plays its own idle under it, which the server is told of; the server's track
+    // is not told back to it as one of Ada's.
+    let ada = {
+        let model = game.model(0);
+        let player = find(&model, "Players.Ada").unwrap();
+        in_character(&model, player, "Humanoid.Animator").unwrap()
+    };
+    let own = game.clients[0].client.runtime.own_animator_tracks(ada);
+    assert!(!own.is_empty());
+    assert!(own.iter().all(|track| track.animation != "rbxassetid://42"));
+    let on_server = playing(&animator_of(&game, 1, "Ada"));
+    let count = on_server.iter().filter(|id| *id == "rbxassetid://42");
+    assert_eq!(count.count(), 1, "{on_server:?}");
+}
+
+#[test]
+fn an_animation_a_client_plays_by_id_reaches_everyone() {
+    let mut game = game();
+    frames(&mut game, 30);
+    let play = r#"
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "rbxassetid://42"
+        local character = game.Players.LocalPlayer.Character
+        local track = character.Humanoid.Animator:LoadAnimation(animation)
+        track:Play(0)
+        track:GetMarkerReachedSignal("Strike"):Wait()
+        print("struck", track.Length)
+        local clip = game:GetService("KeyframeSequenceProvider"):GetKeyframeSequenceAsync("rbxassetid://42")
+        print(clip.ClassName, clip.Name, #clip:GetKeyframes())
+    "#;
+    game.clients[0].client.runtime.run_source("play", play);
+    frames(&mut game, 45);
+    for name in ["struck 1", "KeyframeSequence Raise 3"] {
+        assert!(
+            game.printed(0).iter().any(|line| line == name),
+            "{:?}",
+            game.printed(0)
+        );
+    }
+    let up = raised(&game.server.runtime().model().borrow(), "Ada").abs();
+    assert!(up > 0.9, "the server: {up}");
+    let up = raised(&game.model(1), "Ada").abs();
+    assert!(up > 0.9, "Bob: {up}");
+}
+
+#[test]
+fn an_id_the_pack_lacks_is_said_once_and_plays_nothing() {
+    let mut game = game();
+    let load = r#"
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "rbxassetid://43"
+        local animator = workspace.Guard.Humanoid.Animator
+        local a, b = animator:LoadAnimation(animation), animator:LoadAnimation(animation)
+        a:Play()
+        b:Play()
+        print("length", a.Length)
+    "#;
+    game.server.run_source("load", load);
+    frames(&mut game, 5);
+    let told = game.server_printed();
+    let warnings = told.iter().filter(|line| line.contains("rbxassetid://43"));
+    assert_eq!(warnings.count(), 1, "{told:?}");
+}

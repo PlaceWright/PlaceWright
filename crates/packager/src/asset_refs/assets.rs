@@ -12,6 +12,7 @@ use std::time::SystemTime;
 
 pub use placewright_pack::FileType;
 use placewright_pack::{ids as content_ids, Kind, PackBuilder};
+use placewright_place::AnimationError;
 
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
@@ -55,17 +56,7 @@ impl AssetFile {
         let packed = file_type
             .packed_as()
             .map_err(str::to_owned)
-            .and_then(|kind| {
-                match kind {
-                    Kind::Sound => placewright_sound::wav::read(&bytes).map(|_| ()),
-                    Kind::Mesh => placewright_mesh::read(&bytes)
-                        .map(|_| ())
-                        .map_err(|why| why.to_string()),
-                    _ => placewright_pack::image::decode(&bytes).map(|_| ()),
-                }
-                .map(|()| kind)
-                .map_err(|why| format!("the file cannot be read: {why}"))
-            });
+            .and_then(|kind| reads_as(kind, &bytes).map(|()| kind));
         Ok(AssetFile {
             path: path.to_owned(),
             file_type,
@@ -78,6 +69,29 @@ impl AssetFile {
     pub fn name(&self) -> String {
         file_name(&self.path)
     }
+}
+
+/// Whether a file's bytes read as the kind of asset its type is, and why not.
+fn reads_as(kind: Kind, bytes: &[u8]) -> Result<(), String> {
+    let read = match kind {
+        Kind::Sound => placewright_sound::wav::read(bytes).map(|_| ()),
+        Kind::Mesh => placewright_mesh::read(bytes)
+            .map(|_| ())
+            .map_err(|why| why.to_string()),
+        Kind::Animation => match placewright_place::read_animation(bytes) {
+            Ok(_) => Ok(()),
+            Err(AnimationError::NoAnimation) => {
+                return Err(
+                    "of what a model file may hold, the engine loads an animation \
+                            alone by asset id, and this holds none"
+                        .to_owned(),
+                )
+            }
+            Err(why) => Err(why.to_string()),
+        },
+        _ => placewright_pack::image::decode(bytes).map(|_| ()),
+    };
+    read.map_err(|why| format!("the file cannot be read: {why}"))
 }
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -534,7 +548,11 @@ pub fn pack(builder: &mut PackBuilder, assets: &[Asset]) -> Result<(), String> {
                 let (Some(id), Some(Ok(kind))) = (asset.id(), asset.packed()) else {
                     continue;
                 };
-                let bytes = read_bytes(&file.path)?;
+                let mut bytes = read_bytes(&file.path)?;
+                if kind == Kind::Animation {
+                    bytes = placewright_place::pack_animation(&bytes)
+                        .map_err(|why| format!("{}: {why}", file.path.display()))?;
+                }
                 let ours = content_ids::asset(id);
                 builder.add(&ours, kind, bytes);
                 builder.alias(&asset.key.to_string(), &ours);

@@ -1,8 +1,9 @@
 //! The simulation one side of a game runs inside each step: physics, and the
 //! characters that side moves. A game server and a client each have their own.
 //! [`pace`] turns real time into the steps they run, and [`tracks`] carries what plays
-//! on a character between the two.
+//! on a character between the two, and [`animations`] brings each the game's own.
 
+pub mod animations;
 pub mod pace;
 pub mod tracks;
 

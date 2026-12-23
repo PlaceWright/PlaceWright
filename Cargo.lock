@@ -4009,6 +4009,7 @@ dependencies = [
  "placewright-pack",
  "placewright-place",
  "placewright-replication",
+ "placewright-rig",
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
@@ -4035,6 +4036,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-replication",
  "placewright-rig",
  "placewright-testkit",
  "rbx_binary",
@@ -4224,6 +4226,7 @@ dependencies = [
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
  "placewright-replication",

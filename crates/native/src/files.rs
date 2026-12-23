@@ -3,7 +3,7 @@
 
 use std::fs::OpenOptions;
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Makes a folder and those above it, if they are not there.
 pub fn make_folder(folder: &Path) -> Result<(), String> {
@@ -33,6 +33,22 @@ pub fn read_text(path: impl AsRef<Path>) -> Result<String, String> {
 /// That a file or a folder cannot be read, and why.
 pub fn cannot_read(path: &Path, error: &dyn std::fmt::Display) -> String {
     format!("cannot read `{}`: {error}", path.display())
+}
+
+/// The files of a folder that are named for a number, as `123.png`, by that number: how
+/// the assets of a place are kept beside it. A folder that is not there holds none.
+pub fn numbered(folder: &Path) -> Vec<(u64, PathBuf)> {
+    let Ok(read) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(u64, PathBuf)> = read
+        .flatten()
+        .map(|item| item.path())
+        .filter(|path| path.is_file())
+        .filter_map(|path| Some((path.file_stem()?.to_str()?.parse().ok()?, path)))
+        .collect();
+    files.sort();
+    files
 }
 
 /// Writes a new file, readable by its owner alone on Unix, and waits for it to be on

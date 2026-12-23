@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use placewright_assets::{disk, FileFetch, BUNDLE_EXTENSION};
+use placewright_core::value::asset::references_to;
 use placewright_pack::ids::{self, GAME_ICON, START_PLACE};
-use placewright_pack::{Fetch, FileType, Index, Loaded, Loader, Location, Saves, Side};
+use placewright_pack::{Fetch, FileType, Index, Kind, Loaded, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::BUILD_ID;
 
@@ -332,32 +333,21 @@ pub fn icon(loader: &mut Loader, started: Instant) -> Option<(Vec<u8>, u32, u32)
 
 /// Adds every file of an assets folder that the engine can use, under the ways a
 /// place writes its id: a file named for an asset id that is a PNG or JPEG image, a
-/// mesh or a WAV sound. Any other is left out, as the packager would leave it.
+/// mesh, a WAV sound or a model file that holds an animation. Any other is left out, as the packager would leave it.
 fn add_loose(builder: &mut placewright_pack::PackBuilder, folder: &Path) -> Result<(), String> {
-    let Ok(read) = std::fs::read_dir(folder) else {
-        return Ok(());
-    };
-    let mut paths: Vec<PathBuf> = read.flatten().map(|item| item.path()).collect();
-    paths.sort();
-    for path in paths {
-        let id = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .and_then(|stem| stem.parse::<u64>().ok());
-        let (Some(id), true) = (id, path.is_file()) else {
-            continue;
-        };
+    for (id, path) in disk::numbered(folder) {
         let bytes = disk::read(&path)?;
-        let Ok(kind) = FileType::of(&bytes).packed_as() else {
-            continue;
+        let (kind, bytes) = match FileType::of(&bytes).packed_as() {
+            Ok(Kind::Animation) => match placewright_place::pack_animation(&bytes) {
+                Ok(animation) => (Kind::Animation, animation),
+                Err(_) => continue,
+            },
+            Ok(kind) => (kind, bytes),
+            Err(_) => continue,
         };
         let ours = ids::asset(id);
         builder.add(&ours, kind, bytes);
-        for reference in [
-            format!("rbxassetid://{id}"),
-            format!("http://www.roblox.com/asset/?id={id}"),
-            format!("https://www.roblox.com/asset/?id={id}"),
-        ] {
+        for reference in references_to(id) {
             builder.alias(&reference, &ours);
         }
     }
@@ -367,7 +357,7 @@ fn add_loose(builder: &mut placewright_pack::PackBuilder, folder: &Path) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use placewright_pack::{Kind, MemoryFetch, PackBuilder, Sides};
+    use placewright_pack::{MemoryFetch, PackBuilder, Sides};
 
     fn loader(icon: Option<Vec<u8>>) -> Loader {
         let mut builder = PackBuilder::new();

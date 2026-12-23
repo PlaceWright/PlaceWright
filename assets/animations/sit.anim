@@ -1,0 +1,52 @@
+placewright-animation 1
+
+# Sitting: thighs level, shins down, the hands towards the knees, breathing slowly. The
+# seat holds the body where it is.
+
+name sit
+length 3
+looped true
+priority Movement
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 28 0 -3
+  LeftLowerArm   rot 22 0 0
+  RightUpperArm  rot 28 0 3
+  RightLowerArm  rot 22 0 0
+  LeftUpperLeg   rot 90 0 -4
+  LeftLowerLeg   rot -88 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 90 0 4
+  RightLowerLeg  rot -88 0 0
+  RightFoot      rot 0 0 0
+
+at 1.5 cubic-in-out
+  UpperTorso     rot -2 0 0
+  Head           rot 2 0 0
+  LeftUpperArm   rot 28 0 -3
+  LeftLowerArm   rot 22 0 0
+  RightUpperArm  rot 28 0 3
+  RightLowerArm  rot 22 0 0
+  LeftUpperLeg   rot 90 0 -4
+  LeftLowerLeg   rot -88 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 90 0 4
+  RightLowerLeg  rot -88 0 0
+  RightFoot      rot 0 0 0
+
+at 3
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 28 0 -3
+  LeftLowerArm   rot 22 0 0
+  RightUpperArm  rot 28 0 3
+  RightLowerArm  rot 22 0 0
+  LeftUpperLeg   rot 90 0 -4
+  LeftLowerLeg   rot -88 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 90 0 4
+  RightLowerLeg  rot -88 0 0
+  RightFoot      rot 0 0 0

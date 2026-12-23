@@ -26,7 +26,32 @@ fn each_clip_has_its_stated_length_loop_and_priority() {
             true,
             Priority::Movement,
         ),
+        (bundled::CLIMB, "climb", 0.6, true, Priority::Movement),
+        (bundled::SIT, "sit", 3.0, true, Priority::Movement),
+        (bundled::TOOL_NONE, "toolnone", 1.0, true, Priority::Action),
+        (
+            bundled::TOOL_SLASH,
+            "toolslash",
+            0.45,
+            false,
+            Priority::Action2,
+        ),
+        (
+            bundled::TOOL_LUNGE,
+            "toollunge",
+            0.6,
+            false,
+            Priority::Action2,
+        ),
+        (bundled::WAVE, "wave", 1.9, false, Priority::Action),
+        (bundled::POINT, "point", 1.6, false, Priority::Action),
+        (bundled::DANCE, "dance", 1.6, true, Priority::Action),
+        (bundled::DANCE_2, "dance2", 2.0, true, Priority::Action),
+        (bundled::DANCE_3, "dance3", 1.2, true, Priority::Action),
+        (bundled::LAUGH, "laugh", 2.4, false, Priority::Action),
+        (bundled::CHEER, "cheer", 2.0, false, Priority::Action),
     ];
+    assert_eq!(stated.len(), bundled::CLIP_TEXTS.len());
     for (id, name, length, looped, priority) in stated {
         let clip = clip(id);
         assert_eq!(clip.name, name);
@@ -51,14 +76,10 @@ fn the_clips_move_only_joints_the_rig_has_and_never_the_root() {
 
 #[test]
 fn a_looped_clip_ends_on_the_pose_it_starts_on() {
-    for id in [
-        bundled::IDLE,
-        bundled::WALK,
-        bundled::FALL,
-        bundled::SWIM,
-        bundled::SWIM_IDLE,
-    ] {
-        let clip = clip(id);
+    for (id, clip) in bundled::clips().unwrap() {
+        if !clip.looped {
+            continue;
+        }
         let names: Vec<_> = clip.joints().cloned().collect();
         for part in names {
             let first = clip.sample(&part, 0.0).unwrap();
@@ -297,4 +318,42 @@ fn every_easing_starts_at_the_start_and_ends_at_the_end() {
     }
     // An elastic out passes its end before it settles.
     assert!((0..100).any(|i| Easing::ElasticOut.apply(f64::from(i) / 100.0) > 1.0));
+}
+
+#[test]
+fn a_dance_and_a_cheer_keep_both_feet_on_the_ground() {
+    for id in [
+        bundled::DANCE,
+        bundled::DANCE_2,
+        bundled::DANCE_3,
+        bundled::CHEER,
+    ] {
+        let clip = clip(id);
+        let mut stage = Stage::new();
+        for key in 0..=20 {
+            let time = clip.length * f64::from(key) / 20.0;
+            stage.pose(&clip, time);
+            for foot in ["LeftFoot", "RightFoot"] {
+                let [x, y, z] = stage.cframe(foot).position;
+                // Where the rest pose has it.
+                assert!((y - 0.156).abs() < 0.05, "{id} {foot} at {time}: {y}");
+                assert!(
+                    (x.abs() - 0.498).abs() < 0.03 && z.abs() < 0.08,
+                    "{id} {foot} at {time}: {x} {z}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_default_animation_of_the_platform_has_one_of_ours() {
+    for (theirs, ours) in [
+        ("rbxassetid://507765644", bundled::CLIMB),
+        ("http://www.roblox.com/asset/?id=2506281703", bundled::SIT),
+        ("rbxassetid://180435571", bundled::IDLE),
+    ] {
+        assert_eq!(bundled::replacement(theirs), Some(ours));
+    }
+    assert_eq!(bundled::replacement("rbxassetid://1"), None);
 }

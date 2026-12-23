@@ -7,9 +7,10 @@ use std::rc::Rc;
 use placewright_core::{ClassDb, DataModel};
 use placewright_native::files;
 use placewright_pack::ids::START_PLACE;
-use placewright_pack::{piece_path, Index, Loader, Location, MemoryFetch, Side, INDEX_PATH};
+use placewright_pack::{Index, INDEX_PATH};
 use placewright_replication::snapshot;
 use placewright_roles::BUILD_ID;
+use placewright_server::content::pack_loader;
 
 /// Whether `path` is a pack laid out as a folder rather than a place file.
 fn is_pack(path: &Path) -> bool {
@@ -54,23 +55,7 @@ fn read_index(folder: &Path) -> Result<Index, String> {
 /// The start place of the server pack in `folder`, read into a tree. Checked as a
 /// game reads any pack: its build, its side, and the piece's hash.
 pub fn start_place(folder: &Path, classes: &Rc<ClassDb>) -> Result<DataModel, String> {
-    let index = read_index(folder)?;
-    let (_, asset) = index
-        .resolve(START_PLACE)
-        .ok_or_else(|| format!("`{}` holds no start place", folder.display()))?;
-    let piece = piece_path(&asset.piece);
-    let read = |path: &str| files::read(folder.join(path));
-    let mut fetch = MemoryFetch::new();
-    fetch.insert_folder(
-        "pack",
-        vec![
-            (INDEX_PATH.to_owned(), read(INDEX_PATH)?),
-            (piece.clone(), read(&piece)?),
-        ],
-    );
-    let mut loader = Loader::new(Box::new(fetch), Location::Folder("pack".to_owned()))
-        .expect_build(BUILD_ID)
-        .expect_side(Side::Server);
+    let mut loader = pack_loader(folder);
     loader.request(START_PLACE);
     let loaded = loader
         .poll(0.0)

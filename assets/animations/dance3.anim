@@ -1,0 +1,85 @@
+placewright-animation 1
+
+# The third dance: the forearms roll in front of the chest, which dips to each side in
+# turn.
+
+name dance3
+length 1.2
+looped true
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.18 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 95 0 18
+  LeftLowerArm   rot 70 0 0
+  RightUpperArm  rot 95 0 -18
+  RightLowerArm  rot 70 0 0
+  LeftUpperLeg   rot 26.2 0 0
+  LeftLowerLeg   rot -50 0 0
+  LeftFoot       rot 23.8 0 0
+  RightUpperLeg  rot 26.2 0 0
+  RightLowerLeg  rot -50 0 0
+  RightFoot      rot 23.8 0 0
+
+at 0.3 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.02 0
+  UpperTorso     rot 4 0 0
+  Head           rot 8 0 0
+  LeftUpperArm   rot 110 0 -6
+  LeftLowerArm   rot 50 0 0
+  RightUpperArm  rot 110 0 6
+  RightLowerArm  rot 50 0 0
+  LeftUpperLeg   rot 8.7 0 0
+  LeftLowerLeg   rot -16.5 0 0
+  LeftFoot       rot 7.8 0 0
+  RightUpperLeg  rot 8.7 0 0
+  RightLowerLeg  rot -16.5 0 0
+  RightFoot      rot 7.8 0 0
+
+at 0.6 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.18 0
+  UpperTorso     rot 0 -14 5
+  Head           rot 0 10 -4
+  LeftUpperArm   rot 95 0 18
+  LeftLowerArm   rot 70 0 0
+  RightUpperArm  rot 95 0 -18
+  RightLowerArm  rot 70 0 0
+  LeftUpperLeg   rot 26.2 0 0
+  LeftLowerLeg   rot -50 0 0
+  LeftFoot       rot 23.8 0 0
+  RightUpperLeg  rot 26.2 0 0
+  RightLowerLeg  rot -50 0 0
+  RightFoot      rot 23.8 0 0
+
+at 0.9 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.02 0
+  UpperTorso     rot 4 0 0
+  Head           rot 8 0 0
+  LeftUpperArm   rot 110 0 -6
+  LeftLowerArm   rot 50 0 0
+  RightUpperArm  rot 110 0 6
+  RightLowerArm  rot 50 0 0
+  LeftUpperLeg   rot 8.7 0 0
+  LeftLowerLeg   rot -16.5 0 0
+  LeftFoot       rot 7.8 0 0
+  RightUpperLeg  rot 8.7 0 0
+  RightLowerLeg  rot -16.5 0 0
+  RightFoot      rot 7.8 0 0
+
+at 1.2
+  LowerTorso     rot 0 0 0  pos 0 -0.18 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 95 0 18
+  LeftLowerArm   rot 70 0 0
+  RightUpperArm  rot 95 0 -18
+  RightLowerArm  rot 70 0 0
+  LeftUpperLeg   rot 26.2 0 0
+  LeftLowerLeg   rot -50 0 0
+  LeftFoot       rot 23.8 0 0
+  RightUpperLeg  rot 26.2 0 0
+  RightLowerLeg  rot -50 0 0
+  RightFoot      rot 23.8 0 0
