@@ -54,18 +54,13 @@ impl CharacterSettings {
         let Some(starter) = model.service("StarterPlayer") else {
             return settings;
         };
-        let number = |name: &str, into: &mut f32| match model.get(starter, name) {
-            Ok(Value::Number(n)) => *into = n as f32,
-            Ok(Value::Int(n)) => *into = n as f32,
-            _ => {}
-        };
+        let read = model.read(starter);
+        let number = |name: &str, into: &mut f32| *into = read.number_or_infinite(name, *into);
         number("CharacterWalkSpeed", &mut settings.walk_speed);
         number("CharacterJumpHeight", &mut settings.jump_height);
         number("CharacterJumpPower", &mut settings.jump_power);
         number("CharacterMaxSlopeAngle", &mut settings.max_slope_angle);
-        if let Ok(Value::Bool(use_power)) = model.get(starter, "CharacterUseJumpPower") {
-            settings.use_jump_power = use_power;
-        }
+        settings.use_jump_power = read.flag("CharacterUseJumpPower", settings.use_jump_power);
         settings
     }
 

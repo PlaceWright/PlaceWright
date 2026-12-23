@@ -53,7 +53,7 @@ pub fn live(model: &DataModel, terrain: InstanceId) -> Option<Rc<RefCell<Live>>>
         return None;
     }
     let live = model.attached::<RefCell<Live>>(terrain).ok()?;
-    if let Ok(Value::Bytes(bytes)) = model.get(terrain, GRID) {
+    if let Some(bytes) = model.read(terrain).bytes(GRID) {
         live.borrow_mut().sync(&bytes);
     }
     Some(live)
@@ -88,16 +88,16 @@ impl Streaming {
     /// How the place streams, or `None` when `Workspace.StreamingEnabled` is off.
     pub fn of(model: &DataModel) -> Option<Streaming> {
         let workspace = model.service("Workspace")?;
-        if model.get(workspace, "StreamingEnabled") != Ok(Value::Bool(true)) {
+        let read = model.read(workspace);
+        if !read.flag("StreamingEnabled", false) {
             return None;
         }
-        let radius = |name: &str, default: f32| match model.get(workspace, name) {
-            Ok(Value::Int(n)) => n as f32,
-            Ok(Value::Number(n)) if n.is_finite() => n as f32,
-            _ => default,
-        };
-        let min_radius = radius("StreamingMinRadius", DEFAULT_MIN_RADIUS).max(0.0);
-        let target_radius = radius("StreamingTargetRadius", DEFAULT_TARGET_RADIUS).max(min_radius);
+        let min_radius = read
+            .number("StreamingMinRadius", DEFAULT_MIN_RADIUS)
+            .max(0.0);
+        let target_radius = read
+            .number("StreamingTargetRadius", DEFAULT_TARGET_RADIUS)
+            .max(min_radius);
         let opportunistic = model
             .class_db()
             .enum_item("StreamOutBehavior", "Opportunistic")
@@ -168,29 +168,25 @@ fn around(foci: &[[f32; 3]], radius: f32, mut each: impl FnMut([i32; 3])) {
 /// Where a focus instance is: a part's position, or a model's primary part's, or
 /// for a character with none, its root part's.
 fn position(model: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
-    if let Ok(Value::CFrame(cframe)) = model.get(id, "CFrame") {
-        return Some(cframe.position);
+    let place = |id| Some(model.read(id).cframe("CFrame")?.position);
+    if let Some(position) = place(id) {
+        return Some(position);
     }
-    let part = match model.get(id, "PrimaryPart") {
-        Ok(Value::Instance(Some(part))) if model.contains(part) => Some(part),
-        _ => model.find_first_child(id, ROOT_PART_NAME).ok().flatten(),
-    }?;
-    match model.get(part, "CFrame") {
-        Ok(Value::CFrame(cframe)) => Some(cframe.position),
-        _ => None,
-    }
+    let primary = model.read(id).instance("PrimaryPart");
+    let part = primary
+        .filter(|part| model.contains(*part))
+        .or_else(|| model.find_first_child(id, ROOT_PART_NAME).ok().flatten());
+    place(part?)
 }
 
 /// The focus of a player: its `ReplicationFocus` if that is set, else its
 /// character.
 pub(crate) fn player_focus(model: &DataModel, player: InstanceId) -> Option<[f32; 3]> {
-    let focus = match model.get(player, "ReplicationFocus") {
-        Ok(Value::Instance(Some(focus))) if model.contains(focus) => focus,
-        _ => match model.get(player, "Character") {
-            Ok(Value::Instance(Some(character))) if model.contains(character) => character,
-            _ => return None,
-        },
+    let named = |name: &str| {
+        let named = model.read(player).instance(name);
+        named.filter(|id| model.contains(*id))
     };
+    let focus = named("ReplicationFocus").or_else(|| named("Character"))?;
     position(model, focus)
 }
 
@@ -372,10 +368,7 @@ impl TerrainSends {
         let live = live.borrow();
         let grid = live.grid();
         let now = grid.revision();
-        let property = match model.get(terrain, GRID) {
-            Ok(Value::Bytes(bytes)) => Some(bytes),
-            _ => None,
-        };
+        let property = model.read(terrain).bytes(GRID);
         let same_property = match (&self.property, &property) {
             (Some(old), Some(new)) => Rc::ptr_eq(old, new),
             (None, None) => true,

@@ -16,7 +16,7 @@ use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use rbx_types::{Attributes, BinaryString, ColorSequence, ColorSequenceKeypoint, EnumItem};
 use rbx_types::{NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
 
-use crate::runtime::call::{fail, guard};
+use crate::runtime::call::{fail, guard, or_fail};
 use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
 use crate::values::region::{other, variant};
@@ -198,9 +198,8 @@ fn set(shared: &Shared, id: InstanceId, name: &str, value: &LuaValue) -> mlua::R
     if let Some(told) = shared.attributes.told.borrow_mut().get_mut(&id) {
         *told = attributes.clone();
     }
-    model
-        .set_unchecked_quietly(id, PROPERTY, other(Variant::Attributes(attributes)))
-        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    let value = other(Variant::Attributes(attributes));
+    or_fail(model.set_unchecked_quietly(id, PROPERTY, value))?;
     tell(&mut model, id, name);
     Ok(())
 }

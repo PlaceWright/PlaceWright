@@ -2,8 +2,9 @@
 //! attachments have them.
 
 use placewright_core::constraint;
+use placewright_core::value::vector::direction;
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Reader};
 
 use crate::world::BodyId;
 
@@ -192,117 +193,77 @@ pub(crate) enum Kind {
     },
 }
 
-/// Reads one instance's properties.
-struct Read<'a> {
-    model: &'a DataModel,
-    id: InstanceId,
+/// A force, a speed, an angle or a length, 0 where none is given. One may be infinite:
+/// a force or a speed that nothing limits is.
+fn amount(read: Reader<'_>, name: &str) -> f32 {
+    read.number_or_infinite(name, 0.0)
 }
 
-impl Read<'_> {
-    fn number(&self, name: &str) -> f32 {
-        match self.model.get(self.id, name) {
-            Ok(Value::Number(n)) if !n.is_nan() => n as f32,
-            _ => 0.0,
-        }
+fn relative(read: Reader<'_>, name: &str) -> Relative {
+    match read.item(name, 0) {
+        0 => Relative::First,
+        1 => Relative::Second,
+        _ => Relative::World,
     }
+}
 
-    fn flag(&self, name: &str) -> bool {
-        self.model.get(self.id, name) == Ok(Value::Bool(true))
-    }
+/// Two numbers, the lesser first, times `scale`, if the flag says they count.
+fn limits(read: Reader<'_>, on: &str, low: &str, high: &str, scale: f32) -> Option<[f32; 2]> {
+    let (low, high) = (amount(read, low) * scale, amount(read, high) * scale);
+    read.flag(on, false)
+        .then_some([low.min(high), low.max(high)])
+}
 
-    fn item(&self, name: &str) -> u32 {
-        match self.model.get(self.id, name) {
-            Ok(Value::Enum(item)) => item.value,
-            _ => 0,
-        }
-    }
+fn cone(read: Reader<'_>, on: &str, angle: &str) -> Option<f32> {
+    read.flag(on, false)
+        .then(|| amount(read, angle).to_radians().max(0.0))
+}
 
-    fn vector(&self, name: &str) -> [f32; 3] {
-        match self.model.get(self.id, name) {
-            Ok(Value::Vector3(v)) => v,
-            _ => [0.0; 3],
-        }
-    }
+fn restitution(read: Reader<'_>, name: &str) -> f32 {
+    amount(read, name).clamp(0.0, 1.0)
+}
 
-    fn pair(&self, name: &str) -> [f32; 2] {
-        match self.model.get(self.id, name) {
-            Ok(Value::Vector2(v)) => v,
-            _ => [0.0; 2],
-        }
-    }
-
-    fn frame(&self, name: &str) -> CFrame {
-        match self.model.get(self.id, name) {
-            Ok(Value::CFrame(frame)) => frame,
-            _ => CFrame::IDENTITY,
-        }
-    }
-
-    fn relative(&self, name: &str) -> Relative {
-        match self.item(name) {
-            0 => Relative::First,
-            1 => Relative::Second,
-            _ => Relative::World,
-        }
-    }
-
-    /// Two numbers, the lesser first, times `scale`, if the flag says they count.
-    fn limits(&self, on: &str, low: &str, high: &str, scale: f32) -> Option<[f32; 2]> {
-        let (low, high) = (self.number(low) * scale, self.number(high) * scale);
-        self.flag(on).then_some([low.min(high), low.max(high)])
-    }
-
-    fn cone(&self, on: &str, angle: &str) -> Option<f32> {
-        self.flag(on)
-            .then(|| self.number(angle).to_radians().max(0.0))
-    }
-
-    fn restitution(&self, name: &str) -> f32 {
-        self.number(name).clamp(0.0, 1.0)
-    }
-
-    /// The axle that turns, of a hinge or a cylinder.
-    fn turning(&self, actuator: &str, acceleration: &str, on: &str, restitution: &str) -> Axle {
-        Axle {
-            actuator: match self.item(actuator) {
-                1 => Actuator::Motor {
-                    velocity: self.number("AngularVelocity"),
-                    max_force: self.number("MotorMaxTorque"),
-                    acceleration: self.number(acceleration),
-                },
-                2 => Actuator::Servo {
-                    target: self.number("TargetAngle").to_radians(),
-                    speed: self.number("AngularSpeed").abs(),
-                    max_force: self.number("ServoMaxTorque"),
-                    responsiveness: self.number("AngularResponsiveness"),
-                },
-                _ => Actuator::None,
+/// The axle that turns, of a hinge or a cylinder.
+fn turning(read: Reader<'_>, actuator: &str, acceleration: &str, on: &str, bounce: &str) -> Axle {
+    Axle {
+        actuator: match read.item(actuator, 0) {
+            1 => Actuator::Motor {
+                velocity: amount(read, "AngularVelocity"),
+                max_force: amount(read, "MotorMaxTorque"),
+                acceleration: amount(read, acceleration),
             },
-            limits: self.limits(on, "LowerAngle", "UpperAngle", 1f32.to_radians()),
-            restitution: self.restitution(restitution),
-        }
-    }
-
-    /// The axle that slides.
-    fn sliding(&self) -> Axle {
-        Axle {
-            actuator: match self.item("ActuatorType") {
-                1 => Actuator::Motor {
-                    velocity: self.number("Velocity"),
-                    max_force: self.number("MotorMaxForce"),
-                    acceleration: self.number("MotorMaxAcceleration"),
-                },
-                2 => Actuator::Servo {
-                    target: self.number("TargetPosition"),
-                    speed: self.number("Speed").abs(),
-                    max_force: self.number("ServoMaxForce"),
-                    responsiveness: self.number("LinearResponsiveness"),
-                },
-                _ => Actuator::None,
+            2 => Actuator::Servo {
+                target: amount(read, "TargetAngle").to_radians(),
+                speed: amount(read, "AngularSpeed").abs(),
+                max_force: amount(read, "ServoMaxTorque"),
+                responsiveness: amount(read, "AngularResponsiveness"),
             },
-            limits: self.limits("LimitsEnabled", "LowerLimit", "UpperLimit", 1.0),
-            restitution: self.restitution("Restitution"),
-        }
+            _ => Actuator::None,
+        },
+        limits: limits(read, on, "LowerAngle", "UpperAngle", 1f32.to_radians()),
+        restitution: restitution(read, bounce),
+    }
+}
+
+/// The axle that slides.
+fn sliding(read: Reader<'_>) -> Axle {
+    Axle {
+        actuator: match read.item("ActuatorType", 0) {
+            1 => Actuator::Motor {
+                velocity: amount(read, "Velocity"),
+                max_force: amount(read, "MotorMaxForce"),
+                acceleration: amount(read, "MotorMaxAcceleration"),
+            },
+            2 => Actuator::Servo {
+                target: amount(read, "TargetPosition"),
+                speed: amount(read, "Speed").abs(),
+                max_force: amount(read, "ServoMaxForce"),
+                responsiveness: amount(read, "LinearResponsiveness"),
+            },
+            _ => Actuator::None,
+        },
+        limits: limits(read, "LimitsEnabled", "LowerLimit", "UpperLimit", 1.0),
+        restitution: restitution(read, "Restitution"),
     }
 }
 
@@ -339,202 +300,202 @@ pub(crate) struct Asked {
 
 /// Reads the properties of a constraint, if it is one that moves parts and is enabled.
 pub(crate) fn asked(model: &DataModel, id: InstanceId, class: &str) -> Option<Asked> {
-    let read = Read { model, id };
+    let read = model.read(id);
     // The class first: most instances are no constraint.
     let kind = match class {
         "BallSocketConstraint" => Kind::BallSocket {
-            cone: read.cone("LimitsEnabled", "UpperAngle"),
-            twist: read
-                .limits(
-                    "TwistLimitsEnabled",
-                    "TwistLowerAngle",
-                    "TwistUpperAngle",
-                    1f32.to_radians(),
-                )
-                .filter(|_| read.flag("LimitsEnabled")),
-            restitution: read.restitution("Restitution"),
-            friction: read.number("MaxFrictionTorque"),
+            cone: cone(read, "LimitsEnabled", "UpperAngle"),
+            twist: limits(
+                read,
+                "TwistLimitsEnabled",
+                "TwistLowerAngle",
+                "TwistUpperAngle",
+                1f32.to_radians(),
+            )
+            .filter(|_| read.flag("LimitsEnabled", false)),
+            restitution: restitution(read, "Restitution"),
+            friction: amount(read, "MaxFrictionTorque"),
         },
-        "HingeConstraint" => Kind::Hinge(read.turning(
+        "HingeConstraint" => Kind::Hinge(turning(
+            read,
             "ActuatorType",
             "MotorMaxAcceleration",
             "LimitsEnabled",
             "Restitution",
         )),
-        "PrismaticConstraint" => Kind::Prismatic(read.sliding()),
+        "PrismaticConstraint" => Kind::Prismatic(sliding(read)),
         "CylindricalConstraint" => Kind::Cylindrical {
-            slide: read.sliding(),
-            turn: read.turning(
+            slide: sliding(read),
+            turn: turning(
+                read,
                 "AngularActuatorType",
                 "MotorMaxAngularAcceleration",
                 "AngularLimitsEnabled",
                 "AngularRestitution",
             ),
-            inclination: read.number("InclinationAngle").to_radians(),
+            inclination: amount(read, "InclinationAngle").to_radians(),
         },
         "UniversalConstraint" => Kind::Universal {
-            cone: read.cone("LimitsEnabled", "MaxAngle"),
-            restitution: read.restitution("Restitution"),
+            cone: cone(read, "LimitsEnabled", "MaxAngle"),
+            restitution: restitution(read, "Restitution"),
         },
         "PlaneConstraint" | "Plane" => Kind::Plane,
         "RodConstraint" => Kind::Rod {
-            length: read.number("Length").max(0.0),
-            cones: read.flag("LimitsEnabled").then(|| {
-                ["LimitAngle0", "LimitAngle1"].map(|name| read.number(name).to_radians().max(0.0))
+            length: amount(read, "Length").max(0.0),
+            cones: read.flag("LimitsEnabled", false).then(|| {
+                ["LimitAngle0", "LimitAngle1"].map(|name| amount(read, name).to_radians().max(0.0))
             }),
         },
         "RopeConstraint" => Kind::Rope {
-            length: read.number("Length").max(0.0),
-            restitution: read.restitution("Restitution"),
-            winch: read.flag("WinchEnabled").then(|| Winch {
-                target: read.number("WinchTarget").max(0.0),
-                speed: read.number("WinchSpeed").abs(),
-                force: read.number("WinchForce"),
-                responsiveness: read.number("WinchResponsiveness"),
+            length: amount(read, "Length").max(0.0),
+            restitution: restitution(read, "Restitution"),
+            winch: read.flag("WinchEnabled", false).then(|| Winch {
+                target: amount(read, "WinchTarget").max(0.0),
+                speed: amount(read, "WinchSpeed").abs(),
+                force: amount(read, "WinchForce"),
+                responsiveness: amount(read, "WinchResponsiveness"),
             }),
         },
         "SpringConstraint" => Kind::Spring {
-            free: read.number("FreeLength"),
-            stiffness: read.number("Stiffness").max(0.0),
-            damping: read.number("Damping").max(0.0),
-            max_force: read.number("MaxForce"),
-            limits: read.limits("LimitsEnabled", "MinLength", "MaxLength", 1.0),
+            free: amount(read, "FreeLength"),
+            stiffness: amount(read, "Stiffness").max(0.0),
+            damping: amount(read, "Damping").max(0.0),
+            max_force: amount(read, "MaxForce"),
+            limits: limits(read, "LimitsEnabled", "MinLength", "MaxLength", 1.0),
         },
         "TorsionSpringConstraint" => Kind::TorsionSpring {
-            stiffness: read.number("Stiffness").max(0.0),
-            damping: read.number("Damping").max(0.0),
-            max_torque: read.number("MaxTorque"),
-            cone: read.cone("LimitsEnabled", "MaxAngle"),
-            restitution: read.restitution("Restitution"),
+            stiffness: amount(read, "Stiffness").max(0.0),
+            damping: amount(read, "Damping").max(0.0),
+            max_torque: amount(read, "MaxTorque"),
+            cone: cone(read, "LimitsEnabled", "MaxAngle"),
+            restitution: restitution(read, "Restitution"),
         },
         "LineForce" => Kind::LineForce {
-            magnitude: read.number("Magnitude"),
-            max_force: read.number("MaxForce"),
-            inverse_square: read.flag("InverseSquareLaw"),
-            at_centre: read.flag("ApplyAtCenterOfMass"),
-            reaction: read.flag("ReactionForceEnabled"),
+            magnitude: amount(read, "Magnitude"),
+            max_force: amount(read, "MaxForce"),
+            inverse_square: read.flag("InverseSquareLaw", false),
+            at_centre: read.flag("ApplyAtCenterOfMass", false),
+            reaction: read.flag("ReactionForceEnabled", false),
         },
         "VectorForce" => Kind::VectorForce {
-            force: read.vector("Force"),
-            relative: read.relative("RelativeTo"),
-            at_centre: read.flag("ApplyAtCenterOfMass"),
+            force: read.vector("Force").unwrap_or_default(),
+            relative: relative(read, "RelativeTo"),
+            at_centre: read.flag("ApplyAtCenterOfMass", false),
         },
         "Torque" => Kind::Torque {
-            torque: read.vector("Torque"),
-            relative: read.relative("RelativeTo"),
+            torque: read.vector("Torque").unwrap_or_default(),
+            relative: relative(read, "RelativeTo"),
         },
         "AlignPosition" => Kind::AlignPosition {
-            goal: (read.item("Mode") == 0).then(|| read.vector("Position")),
-            rigid: read.flag("RigidityEnabled"),
-            limit: if read.item("ForceLimitMode") == 1 {
+            goal: (read.item("Mode", 0) == 0).then(|| read.vector("Position").unwrap_or_default()),
+            rigid: read.flag("RigidityEnabled", false),
+            limit: if read.item("ForceLimitMode", 0) == 1 {
                 Limit::PerAxis(
-                    read.vector("MaxAxesForce"),
-                    read.relative("ForceRelativeTo"),
+                    read.vector("MaxAxesForce").unwrap_or_default(),
+                    relative(read, "ForceRelativeTo"),
                 )
             } else {
-                Limit::Magnitude(read.number("MaxForce"))
+                Limit::Magnitude(amount(read, "MaxForce"))
             },
-            max_velocity: read.number("MaxVelocity"),
-            responsiveness: read.number("Responsiveness"),
-            at_centre: read.flag("ApplyAtCenterOfMass"),
-            reaction: read.flag("ReactionForceEnabled"),
+            max_velocity: amount(read, "MaxVelocity"),
+            responsiveness: amount(read, "Responsiveness"),
+            at_centre: read.flag("ApplyAtCenterOfMass", false),
+            reaction: read.flag("ReactionForceEnabled", false),
         },
         "AlignOrientation" => {
-            let one = read.item("Mode") == 0;
+            let one = read.item("Mode", 0) == 0;
             Kind::AlignOrientation {
-                goal: one.then(|| read.frame("CFrame")),
-                align: match read.item("AlignType") {
+                goal: one.then(|| read.cframe("CFrame").unwrap_or(CFrame::IDENTITY)),
+                align: match read.item("AlignType", 0) {
                     0 | 2 => Align::Parallel,
                     1 | 3 => Align::Perpendicular,
-                    4 => Align::LookAt(one.then(|| read.vector("LookAtPosition"))),
-                    _ if read.flag("PrimaryAxisOnly") => Align::Parallel,
+                    4 => Align::LookAt(
+                        one.then(|| read.vector("LookAtPosition").unwrap_or_default()),
+                    ),
+                    _ if read.flag("PrimaryAxisOnly", false) => Align::Parallel,
                     _ => Align::All,
                 },
-                rigid: read.flag("RigidityEnabled"),
-                max_torque: read.number("MaxTorque"),
-                max_velocity: read.number("MaxAngularVelocity"),
-                responsiveness: read.number("Responsiveness"),
-                reaction: read.flag("ReactionTorqueEnabled"),
+                rigid: read.flag("RigidityEnabled", false),
+                max_torque: amount(read, "MaxTorque"),
+                max_velocity: amount(read, "MaxAngularVelocity"),
+                responsiveness: amount(read, "Responsiveness"),
+                reaction: read.flag("ReactionTorqueEnabled", false),
             }
         }
         "LinearVelocity" => {
-            let relative = read.relative("RelativeTo");
+            let relative = relative(read, "RelativeTo");
             // Seen from an attachment, the plane is that of its own first two axes.
             let axes = match relative {
                 Relative::World => {
-                    let first = constraint::direction(read.vector("PrimaryTangentAxis"))
+                    let first = direction(read.vector("PrimaryTangentAxis").unwrap_or_default())
                         .unwrap_or([1.0, 0.0, 0.0]);
-                    let second = read.vector("SecondaryTangentAxis");
+                    let second = read.vector("SecondaryTangentAxis").unwrap_or_default();
                     let frame = constraint::with_axes(&CFrame::IDENTITY, first, second);
                     [frame.right_vector(), frame.up_vector()]
                 }
                 _ => [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             };
-            let drive = match read.item("VelocityConstraintMode") {
+            let drive = match read.item("VelocityConstraintMode", 0) {
                 0 => Drive::Line(
-                    constraint::direction(read.vector("LineDirection"))?,
-                    read.number("LineVelocity"),
+                    direction(read.vector("LineDirection").unwrap_or_default())?,
+                    amount(read, "LineVelocity"),
                 ),
-                1 => Drive::Plane(axes, read.pair("PlaneVelocity")),
-                _ => Drive::Vector(read.vector("VectorVelocity")),
+                1 => Drive::Plane(axes, read.pair("PlaneVelocity").unwrap_or_default()),
+                _ => Drive::Vector(read.vector("VectorVelocity").unwrap_or_default()),
             };
             Kind::LinearVelocity {
                 drive,
                 relative,
-                limit: if !read.flag("ForceLimitsEnabled") {
+                limit: if !read.flag("ForceLimitsEnabled", false) {
                     Limit::None
-                } else if read.item("ForceLimitMode") == 1 {
+                } else if read.item("ForceLimitMode", 0) == 1 {
                     let most = match drive {
-                        Drive::Vector(_) => read.vector("MaxAxesForce"),
-                        Drive::Line(..) => [read.number("MaxForce"); 3],
+                        Drive::Vector(_) => read.vector("MaxAxesForce").unwrap_or_default(),
+                        Drive::Line(..) => [amount(read, "MaxForce"); 3],
                         Drive::Plane(..) => {
-                            let [x, y] = read.pair("MaxPlanarAxesForce");
+                            let [x, y] = read.pair("MaxPlanarAxesForce").unwrap_or_default();
                             [x, y, 0.0]
                         }
                     };
                     Limit::PerAxis(most, relative)
                 } else {
-                    Limit::Magnitude(read.number("MaxForce"))
+                    Limit::Magnitude(amount(read, "MaxForce"))
                 },
-                reaction: read.flag("ReactionForceEnabled"),
+                reaction: read.flag("ReactionForceEnabled", false),
             }
         }
         "AngularVelocity" => Kind::AngularVelocity {
-            velocity: read.vector("AngularVelocity"),
-            relative: read.relative("RelativeTo"),
-            max_torque: read.number("MaxTorque"),
-            reaction: read.flag("ReactionTorqueEnabled"),
+            velocity: read.vector("AngularVelocity").unwrap_or_default(),
+            relative: relative(read, "RelativeTo"),
+            max_torque: amount(read, "MaxTorque"),
+            reaction: read.flag("ReactionTorqueEnabled", false),
         },
         // One that is kinematic is a weld.
-        "AnimationConstraint" if !read.flag("IsKinematic") => {
+        "AnimationConstraint" if !read.flag("IsKinematic", false) => {
             // A strength of 1 is 60 swings a second.
-            let frequency = |name: &str| read.number(name).max(0.0) * 60.0 * std::f32::consts::TAU;
+            let frequency = |name: &str| amount(read, name).max(0.0) * 60.0 * std::f32::consts::TAU;
             Kind::Animation {
-                transform: read.frame("Transform"),
+                transform: read.cframe("Transform").unwrap_or(CFrame::IDENTITY),
                 linear: [
                     frequency("LinearStrength"),
-                    read.number("LinearDamping").max(0.0),
-                    read.number("MaxForce"),
+                    amount(read, "LinearDamping").max(0.0),
+                    amount(read, "MaxForce"),
                 ],
                 angular: [
                     frequency("AngularStrength"),
-                    read.number("AngularDamping").max(0.0),
-                    read.number("MaxTorque"),
+                    amount(read, "AngularDamping").max(0.0),
+                    amount(read, "MaxTorque"),
                 ],
             }
         }
         _ => return None,
     };
-    if model.get(id, "Enabled") == Ok(Value::Bool(false)) {
+    if !read.flag("Enabled", true) {
         return None;
     }
-    let named = |name: &str| match model.get(id, name) {
-        Ok(Value::Instance(attachment)) => attachment,
-        _ => None,
-    };
     Some(Asked {
         kind,
-        attachments: [named("Attachment0"), named("Attachment1")],
+        attachments: [read.instance("Attachment0"), read.instance("Attachment1")],
         alone: constraint::works_alone(model, id),
     })
 }

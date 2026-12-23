@@ -1140,6 +1140,12 @@ impl DataModel {
         Ok(())
     }
 
+    /// Fires the signal of that name. Nothing happens for an instance that is gone, which
+    /// has nobody listening.
+    pub fn fire_named(&mut self, id: InstanceId, signal: &str, args: &[Value]) {
+        self.queue(id, &Signal::named(signal), args);
+    }
+
     fn queue(&mut self, id: InstanceId, signal: &Signal, args: &[Value]) {
         let Some(instance) = self
             .slots

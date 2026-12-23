@@ -10,11 +10,11 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, Table, Value as LuaValue};
 use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
-use placewright_core::{DataModel, EnumKey, InstanceId, Signal, Value};
+use placewright_core::{DataModel, EnumKey, InstanceId, Value};
 use placewright_gui::{InputPhase, Response, INSET};
 
-use crate::runtime::call::{fail, Args};
-use crate::runtime::signal::flush_if_immediate;
+use crate::runtime::call::{fail, missing, Args};
+use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 
@@ -246,16 +246,6 @@ pub(crate) fn pointer_object(shared: &Shared, phase: InputPhase) -> Option<Insta
     shown(shared, &report).map(|(object, _)| object)
 }
 
-fn fire(shared: &Shared, service: InstanceId, signal: &str, args: &[Value]) {
-    let fired = shared
-        .model
-        .borrow_mut()
-        .fire(service, &Signal::named(signal), args);
-    if fired.is_ok() {
-        flush_if_immediate(shared);
-    }
-}
-
 fn fire_plain(shared: &Shared, signal: &str) {
     let service = shared.model.borrow().service(SERVICE);
     if let Some(service) = service {
@@ -405,22 +395,10 @@ pub(crate) fn run_render_bindings(shared: &Shared, lua: &Lua, dt: f64) {
     }
 }
 
-/// The instance a method of `class` was called on.
-fn this(shared: &Shared, args: &Args, class: &str, method: &str) -> mlua::Result<InstanceId> {
-    let id = args.this()?;
-    if shared.model.borrow().is_a(id, class).unwrap_or(false) {
-        Ok(id)
-    } else {
-        fail(format!(
-            "Expected ':' not '.' calling member function {method}"
-        ))
-    }
-}
-
 /// The number of the item of `enum_name` given as argument 1, if it is one.
 fn item_argument(args: &Args, enum_name: &str) -> mlua::Result<Option<u32>> {
     if args.get(1).is_nil() {
-        return fail("Argument 1 missing or nil");
+        return missing(1);
     }
     Ok(match from_lua(args.get(1)) {
         Ok(Value::Enum(item)) if &*item.enum_name == enum_name => Some(item.value),
@@ -447,7 +425,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                   f: fn(&Lua, &Rc<Shared>, &Args) -> mlua::Result<LuaValue>| {
         let s = shared.clone();
         let function = crate::runtime::call::guard(lua, name, move |lua, args| {
-            this(&s, &args, class, name)?;
+            args.this_of(&s, class)?;
             f(lua, &s, &args)
         })?;
         methods.raw_set(name, function)
@@ -506,7 +484,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         let name = args.string(1)?;
         let priority = match args.get(2) {
             LuaValue::Integer(_) | LuaValue::Number(_) => args.number(2)? as i64,
-            LuaValue::Nil => return fail("Argument 2 missing or nil"),
+            LuaValue::Nil => return missing(2),
             other => {
                 let given = match from_lua(other) {
                     Ok(Value::Enum(item)) => item.enum_name.to_string(),

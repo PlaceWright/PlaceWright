@@ -14,12 +14,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
+use placewright_core::material::find_variant;
 use placewright_core::value::CFrame;
 use placewright_core::{EnumKey, InstanceId, Value};
 use placewright_terrain::{Grid, Live, Material, SlotLook, Slots, Voxel, NEW_PLACE_COLORS, SLOTS};
 use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::instance::set_any;
+use crate::runtime::call::{add_methods, cannot_cast, fail, missing, or_fail, Args, Method};
 use crate::runtime::Shared;
 use crate::values::region::{other, region3_of, region3int16, variant};
 use crate::values::{from_lua, script_type_name};
@@ -391,44 +393,6 @@ fn fill_shape(grid: &mut Grid, shape: &Shape, material: Material) {
 
 // ----- Arguments -----
 
-fn missing<T>(n: usize) -> mlua::Result<T> {
-    fail(format!("Argument {n} missing or nil"))
-}
-
-fn cannot_cast<T>(given: &LuaValue, to: &str) -> mlua::Result<T> {
-    fail(format!(
-        "Unable to cast {} to {to}",
-        script_type_name(given)
-    ))
-}
-
-fn vector3(args: &Args, n: usize) -> mlua::Result<[f32; 3]> {
-    let given = args.get(n);
-    match from_lua(given) {
-        Ok(Value::Nil) => missing(n),
-        Ok(Value::Vector3(v)) => Ok(v),
-        _ => cannot_cast(given, "Vector3"),
-    }
-}
-
-fn cframe(args: &Args, n: usize) -> mlua::Result<CFrame> {
-    let given = args.get(n);
-    match from_lua(given) {
-        Ok(Value::Nil) => missing(n),
-        Ok(Value::CFrame(frame)) => Ok(frame),
-        _ => cannot_cast(given, "CoordinateFrame"),
-    }
-}
-
-fn number(args: &Args, n: usize) -> mlua::Result<f64> {
-    match args.get(n) {
-        LuaValue::Integer(i) => Ok(*i as f64),
-        LuaValue::Number(x) => Ok(*x),
-        LuaValue::Nil => missing(n),
-        other => cannot_cast(other, "float"),
-    }
-}
-
 fn region(args: &Args, n: usize) -> mlua::Result<([f32; 3], [f32; 3])> {
     let given = args.get(n);
     match from_lua(given) {
@@ -442,7 +406,7 @@ fn region(args: &Args, n: usize) -> mlua::Result<([f32; 3], [f32; 3])> {
 }
 
 fn resolution(args: &Args, n: usize) -> mlua::Result<()> {
-    if number(args, n)? == STUDS {
+    if args.cast_number(n)? == STUDS {
         Ok(())
     } else {
         fail("Resolution has to be 4")
@@ -544,10 +508,8 @@ impl Cells {
 fn live(s: &Shared, id: InstanceId) -> mlua::Result<Rc<RefCell<Live>>> {
     let live = {
         let model = s.model.borrow();
-        let live = model
-            .attached::<RefCell<Live>>(id)
-            .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
-        if let Ok(Value::Bytes(bytes)) = model.get(id, "SmoothGrid") {
+        let live = or_fail(model.attached::<RefCell<Live>>(id))?;
+        if let Some(bytes) = model.read(id).bytes("SmoothGrid") {
             live.borrow_mut().sync(&bytes);
         }
         live
@@ -796,13 +758,7 @@ pub(crate) fn sync_slots(s: &Shared, id: InstanceId, live: &mut Live) {
 /// every client.
 fn store_slots(s: &Shared, id: InstanceId, live: &mut Live) -> mlua::Result<()> {
     let value = Value::Bytes(live.slots_bytes());
-    let mut model = s.model.borrow_mut();
-    if model.set(id, "Materials", value.clone()).is_err() {
-        model
-            .set_unchecked(id, "Materials", value)
-            .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
-    }
-    Ok(())
+    set_any(&mut s.model.borrow_mut(), id, "Materials", value)
 }
 
 /// A slot's number, rounded to the nearest, a half up, as Studio rounds it.
@@ -854,9 +810,7 @@ fn set_material_slot(
         Some(base) => base,
         None => return fail("baseMaterial is not a terrain material"),
     };
-    if !variant.is_empty()
-        && crate::world::materials::find_variant(&s.model.borrow(), number, &variant).is_none()
-    {
+    if !variant.is_empty() && find_variant(&s.model.borrow(), number, &variant).is_none() {
         return fail(format!(
             "MaterialVariant '{variant}' not found for the specified base material"
         ));
@@ -922,8 +876,6 @@ fn reset_material_slot(
 
 // ----- Methods -----
 
-type Method = fn(&Lua, &Shared, InstanceId, &Args) -> mlua::Result<MultiValue>;
-
 fn nothing(lua: &Lua) -> mlua::Result<MultiValue> {
     ().into_lua_multi(lua)
 }
@@ -941,8 +893,8 @@ fn fill(
 }
 
 fn fill_block(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let frame = cframe(args, 1)?;
-    let size = vector3(args, 2)?;
+    let frame = args.cast_cframe(1)?;
+    let size = args.cast_vector3(2)?;
     let material = material(s, args, 3)?;
     if size.iter().any(|n| n.is_nan() || *n <= 0.0) {
         return fail("Extents cannot be empty");
@@ -952,8 +904,8 @@ fn fill_block(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Resul
 }
 
 fn fill_ball(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let centre = vector3(args, 1)?.map(f64::from);
-    let radius = number(args, 2)?;
+    let centre = args.cast_vector3(1)?.map(f64::from);
+    let radius = args.cast_number(2)?;
     let material = material(s, args, 3)?;
     if !radius.is_finite() || centre.iter().any(|n| !n.is_finite()) {
         return nothing(lua);
@@ -962,9 +914,9 @@ fn fill_ball(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result
 }
 
 fn fill_cylinder(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let frame = cframe(args, 1)?;
-    let height = number(args, 2)?;
-    let radius = number(args, 3)?;
+    let frame = args.cast_cframe(1)?;
+    let height = args.cast_number(2)?;
+    let radius = args.cast_number(3)?;
     let material = material(s, args, 4)?;
     if !height.is_finite() || !radius.is_finite() {
         return nothing(lua);
@@ -978,8 +930,8 @@ fn fill_cylinder(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Re
 }
 
 fn fill_wedge(lua: &Lua, s: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let frame = cframe(args, 1)?;
-    let size = vector3(args, 2)?;
+    let frame = args.cast_cframe(1)?;
+    let size = args.cast_vector3(2)?;
     let material = material(s, args, 3)?;
     if size.iter().any(|n| n.is_nan() || *n <= 0.0) {
         return fail("Extents cannot be empty");
@@ -1298,7 +1250,7 @@ fn vector_result(lua: &Lua, s: &Shared, v: [f64; 3]) -> mlua::Result<MultiValue>
 }
 
 fn world_to_cell(lua: &Lua, s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
-    let point = vector3(args, 1)?;
+    let point = args.cast_vector3(1)?;
     vector_result(lua, s, point.map(|n| (f64::from(n) / STUDS).floor()))
 }
 
@@ -1311,7 +1263,7 @@ fn prefer(
     args: &Args,
     solid: bool,
 ) -> mlua::Result<MultiValue> {
-    let point = vector3(args, 1)?.map(f64::from);
+    let point = args.cast_vector3(1)?.map(f64::from);
     let home = point.map(|n| (n / STUDS).floor() as i32);
     let live = live(s, id)?;
     let live = live.borrow();
@@ -1359,9 +1311,9 @@ fn world_to_cell_prefer_empty(
 
 fn cell_numbers(args: &Args) -> mlua::Result<[f64; 3]> {
     Ok([
-        number(args, 1)?.round(),
-        number(args, 2)?.round(),
-        number(args, 3)?.round(),
+        args.cast_number(1)?.round(),
+        args.cast_number(2)?.round(),
+        args.cast_number(3)?.round(),
     ])
 }
 
@@ -1436,13 +1388,7 @@ fn set_material_color(
     let mut colours = colours(s, id);
     colours.set_color(material, Color3uint8::new(rgb[0], rgb[1], rgb[2]));
     let value = other(Variant::MaterialColors(colours));
-    let mut model = s.model.borrow_mut();
-    if model.set(id, "MaterialColors", value.clone()).is_err() {
-        model
-            .set_unchecked(id, "MaterialColors", value)
-            .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
-    }
-    drop(model);
+    set_any(&mut s.model.borrow_mut(), id, "MaterialColors", value)?;
     let mut live = live.borrow_mut();
     let mut slots = live.slots().clone();
     slots.set_default_color(slot, rgb);
@@ -1458,8 +1404,7 @@ pub(crate) fn max_extents() -> Value {
 
 /// Adds the terrain's methods to the method table.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
-    let methods: Table = raw.raw_get("methods")?;
-    let list: [(&'static str, Method); 22] = [
+    let list: &[(&'static str, Method)] = &[
         ("FillBlock", fill_block),
         ("FillBall", fill_ball),
         ("FillCylinder", fill_cylinder),
@@ -1483,18 +1428,5 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         ("GetMaterialSlot", get_material_slot),
         ("ResetMaterialSlot", reset_material_slot),
     ];
-    for (name, method) in list {
-        let s = shared.clone();
-        let function = guard(lua, name, move |lua, args| {
-            let id = args.this()?;
-            if !s.model.borrow().is_a(id, CLASS).unwrap_or(false) {
-                return fail(format!(
-                    "Expected ':' not '.' calling member function {name}"
-                ));
-            }
-            method(lua, &s, id, &args)
-        })?;
-        methods.raw_set(name, function)?;
-    }
-    Ok(())
+    add_methods(lua, shared, raw, CLASS, list)
 }

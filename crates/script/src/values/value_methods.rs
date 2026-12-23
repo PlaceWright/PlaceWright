@@ -3,10 +3,11 @@
 use std::rc::Rc;
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
+use placewright_core::value::vector::{between, cross, dot, length};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, not_its_method, Args};
 use crate::runtime::Shared;
 use crate::values::{float, from_lua, library, operand, script_type_name, Operand};
 
@@ -119,26 +120,6 @@ pub(crate) enum Out {
     Values(Vec<Value>),
 }
 
-fn dot<const N: usize>(a: [f32; N], b: [f32; N]) -> f32 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-pub(crate) fn mix<const N: usize>(a: [f32; N], b: [f32; N], alpha: f32) -> [f32; N] {
-    let mut out = a;
-    for (x, y) in out.iter_mut().zip(b) {
-        *x += (y - *x) * alpha;
-    }
-    out
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
 fn near(a: &[f32], b: &[f32], epsilon: f32) -> bool {
     a.iter().zip(b).all(|(x, y)| (x - y).abs() <= epsilon)
 }
@@ -194,7 +175,7 @@ fn vector3_method(call: &Call, v: [f32; 3]) -> mlua::Result<Out> {
         "Cross" => Out::Value(Value::Vector3(cross(v, call.vector3(1)?))),
         "Lerp" => {
             let goal = call.vector3(1)?;
-            Out::Value(Value::Vector3(mix(v, goal, call.number(2)? as f32)))
+            Out::Value(Value::Vector3(between(v, goal, call.number(2)? as f32)))
         }
         "FuzzyEq" => {
             let other = call.vector3(1)?;
@@ -202,7 +183,7 @@ fn vector3_method(call: &Call, v: [f32; 3]) -> mlua::Result<Out> {
         }
         "Angle" => {
             let other = call.vector3(1)?;
-            let lengths = dot(v, v).sqrt() * dot(other, other).sqrt();
+            let lengths = length(v) * length(other);
             Out::Number(f64::from((dot(v, other) / lengths).clamp(-1.0, 1.0).acos()))
         }
         "Max" | "Min" => {
@@ -230,7 +211,7 @@ fn vector2_method(call: &Call, v: [f32; 2]) -> mlua::Result<Out> {
         }
         "Lerp" => {
             let goal = call.vector2(1)?;
-            Out::Value(Value::Vector2(mix(v, goal, call.number(2)? as f32)))
+            Out::Value(Value::Vector2(between(v, goal, call.number(2)? as f32)))
         }
         "FuzzyEq" => {
             let other = call.vector2(1)?;
@@ -439,7 +420,7 @@ pub(crate) fn frame_library(lua: &Lua, shared: &Rc<Shared>) -> mlua::Result<Tabl
                     let y = vector3_arg(args, 2, "fromMatrix")?;
                     let z = if args.get(3).is_nil() {
                         let z = cross(x, y);
-                        let length = dot(z, z).sqrt();
+                        let length = length(z);
                         z.map(|n| n / length)
                     } else {
                         vector3_arg(args, 3, "fromMatrix")?
@@ -473,11 +454,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 ),
                 _ => match crate::values::value_types::call_method(&call, &this)? {
                     Some(out) => out,
-                    None => {
-                        return fail(format!(
-                            "Expected ':' not '.' calling member function {name}"
-                        ))
-                    }
+                    None => return not_its_method(&name),
                 },
             };
             let values = match out {

@@ -13,7 +13,7 @@ mod spec;
 use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 use crate::world::{BodyId, JointDesc, JointId, Motion, PhysicsWorld};
 use solve::Slot;
@@ -195,13 +195,11 @@ impl Constraints {
 
 /// The two parts of an enabled `NoCollisionConstraint`.
 fn pair(model: &DataModel, id: InstanceId) -> Option<(BodyId, BodyId)> {
-    if model.get(id, "Enabled") == Ok(Value::Bool(false)) {
+    let read = model.read(id);
+    if !read.flag("Enabled", true) {
         return None;
     }
-    let part = |name: &str| match model.get(id, name) {
-        Ok(Value::Instance(part)) => part.map(BodyId::Instance),
-        _ => None,
-    };
+    let part = |name: &str| read.instance(name).map(BodyId::Instance);
     Some((part("Part0")?, part("Part1")?))
 }
 
@@ -232,9 +230,7 @@ fn seat(
         .filter(|sibling| claimed.contains(sibling))
         .map(BodyId::Instance)
         .find(|body| world.contains(*body))?;
-    let Ok(Value::CFrame(at)) = model.get(part, "CFrame") else {
-        return None;
-    };
+    let at = model.read(part).cframe("CFrame")?;
     Some(End {
         body: Some(body),
         local: world.transform(body)?.inverse().times(&at).times(&local),

@@ -7,13 +7,14 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::easing::{EasingDirection, EasingStyle};
 use placewright_core::tween::TweenInfo;
+use placewright_core::value::vector::between;
 use placewright_core::value::{ColorSequenceKeypoint, Font, FontStyle, NumberRange};
 use placewright_core::value::{NumberSequenceKeypoint, Rect, UDim, UDim2};
 use placewright_core::{EnumKey, Value};
 
 use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
-use crate::values::value_methods::{mix, Call, Out};
+use crate::values::value_methods::{Call, Out};
 use crate::values::{float, from_lua, library, script_type_name, to_lua};
 
 /// The fewest and the most keypoints a sequence holds.
@@ -331,7 +332,7 @@ pub(crate) fn call_method(call: &Call, value: &Value) -> mlua::Result<Option<Out
                 return call.wrong(1, "Color3");
             };
             let alpha = call.number(2)? as f32;
-            Out::Value(Value::Color3(mix(*from, goal, alpha)))
+            Out::Value(Value::Color3(between(*from, goal, alpha)))
         }
         (Value::Color3(color), "ToHSV") => {
             Out::Numbers(to_hsv(*color).into_iter().map(f64::from).collect())

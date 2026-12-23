@@ -30,39 +30,34 @@ pub struct Joint {
     pub transform: CFrame,
 }
 
-fn cframe(model: &DataModel, id: InstanceId, property: &str) -> CFrame {
-    match model.get(id, property) {
-        Ok(Value::CFrame(cframe)) => cframe,
-        _ => CFrame::IDENTITY,
-    }
-}
-
-fn part(model: &DataModel, id: InstanceId, property: &str) -> Option<InstanceId> {
-    match model.get(id, property) {
-        Ok(Value::Instance(Some(part))) if model.is_a(part, "BasePart").unwrap_or(false) => {
-            Some(part)
-        }
-        _ => None,
-    }
-}
-
 /// The instance as a joint, if it is an enabled `Motor6D` between two parts.
 pub fn joint(model: &DataModel, id: InstanceId) -> Option<Joint> {
     if !model.is_a(id, JOINT_CLASS).unwrap_or(false) {
         return None;
     }
-    if model.get(id, "Enabled") == Ok(Value::Bool(false)) {
+    let read = model.read(id);
+    if !read.flag("Enabled", true) {
         return None;
     }
-    let (part0, part1) = (part(model, id, "Part0")?, part(model, id, "Part1")?);
+    let (part0, part1) = (
+        read.instance_of("Part0", "BasePart")?,
+        read.instance_of("Part1", "BasePart")?,
+    );
     (part0 != part1).then(|| Joint {
         instance: id,
         part0,
         part1,
-        c0: cframe(model, id, "C0"),
-        c1: cframe(model, id, "C1"),
-        transform: cframe(model, id, "Transform"),
+        c0: read.cframe("C0").unwrap_or(CFrame::IDENTITY),
+        c1: read.cframe("C1").unwrap_or(CFrame::IDENTITY),
+        transform: read.cframe("Transform").unwrap_or(CFrame::IDENTITY),
     })
+}
+
+fn place(model: &DataModel, part: InstanceId) -> CFrame {
+    model
+        .read(part)
+        .cframe("CFrame")
+        .unwrap_or(CFrame::IDENTITY)
 }
 
 /// Every joint under an instance, in tree order.
@@ -89,9 +84,8 @@ pub fn assemble_under(model: &mut DataModel, ancestor: InstanceId) -> usize {
         hanging.entry(joint.part0).or_default().push(joint);
     }
     let roots = hanging.keys().filter(|part| !held.contains(part));
-    let mut todo: Vec<(InstanceId, CFrame)> = roots
-        .map(|root| (*root, cframe(model, *root, "CFrame")))
-        .collect();
+    let mut todo: Vec<(InstanceId, CFrame)> =
+        roots.map(|root| (*root, place(model, *root))).collect();
     let mut placed: BTreeSet<InstanceId> = todo.iter().map(|(root, _)| *root).collect();
     let mut moved = 0;
     while let Some((parent, at)) = todo.pop() {
@@ -101,7 +95,7 @@ pub fn assemble_under(model: &mut DataModel, ancestor: InstanceId) -> usize {
                 continue;
             }
             let child = at * joint.c0 * joint.transform * joint.c1.inverse();
-            if cframe(model, joint.part1, "CFrame") != child {
+            if place(model, joint.part1) != child {
                 let set = model.set_quietly(joint.part1, "CFrame", Value::CFrame(child));
                 moved += usize::from(set.is_ok());
             }

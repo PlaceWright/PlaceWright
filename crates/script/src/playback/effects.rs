@@ -7,10 +7,11 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, Table, Value as LuaValue};
 use placewright_core::effects::EffectCommand;
+use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 
-use crate::runtime::call::{fail, guard};
-use crate::runtime::signal::flush_if_immediate;
+use crate::runtime::call::guard;
+use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
 
@@ -95,30 +96,10 @@ pub(crate) fn explode(shared: &Rc<Shared>, own: &dyn Fn(InstanceId) -> bool) {
     }
 }
 
-fn number(model: &DataModel, id: InstanceId, name: &str, otherwise: f64) -> f64 {
-    match model.get(id, name) {
-        Ok(Value::Number(n)) if n.is_finite() => n,
-        _ => otherwise,
-    }
-}
-
-fn vector(model: &DataModel, id: InstanceId, name: &str) -> [f32; 3] {
-    match model.get(id, name) {
-        Ok(Value::Vector3(vector)) => vector,
-        _ => [0.0; 3],
-    }
-}
-
-fn length(v: [f32; 3]) -> f32 {
-    v.iter().map(|n| n * n).sum::<f32>().sqrt()
-}
-
 /// How far a point is from the nearest place of a part's box, and from its middle.
 fn away(model: &DataModel, part: InstanceId, point: [f32; 3]) -> Option<(f32, f32)> {
-    let Ok(Value::CFrame(place)) = model.get(part, "CFrame") else {
-        return None;
-    };
-    let size = vector(model, part, "Size");
+    let place = model.read(part).cframe("CFrame")?;
+    let size = model.read(part).vector("Size").unwrap_or_default();
     let to = [0, 1, 2].map(|i| point[i] - place.position[i]);
     // Along the part's own axes, past its faces.
     let past = [0, 1, 2].map(|axis| {
@@ -153,11 +134,14 @@ fn set_off(shared: &Rc<Shared>, id: InstanceId) {
         if model.is_descendant_of(id, workspace) != Ok(true) {
             return;
         }
-        let middle = vector(&model, id, "Position");
-        let radius = number(&model, id, "BlastRadius", 4.0).clamp(0.0, MOST_RADIUS) as f32;
-        let pressure = number(&model, id, "BlastPressure", 500_000.0).max(0.0) as f32;
-        let breaks = number(&model, id, "DestroyJointRadiusPercent", 1.0).clamp(0.0, 1.0) as f32;
-        time_scale = number(&model, id, "TimeScale", time_scale);
+        let read = model.read(id);
+        let middle = read.vector("Position").unwrap_or_default();
+        let radius = read.wide_number("BlastRadius", 4.0).clamp(0.0, MOST_RADIUS) as f32;
+        let pressure = read.wide_number("BlastPressure", 500_000.0).max(0.0) as f32;
+        let breaks = read
+            .wide_number("DestroyJointRadiusPercent", 1.0)
+            .clamp(0.0, 1.0) as f32;
+        time_scale = read.wide_number("TimeScale", time_scale);
         let mut broken = Vec::new();
         let mut joints = Vec::new();
         for part in model.descendants(workspace).unwrap_or_default() {
@@ -191,13 +175,7 @@ fn set_off(shared: &Rc<Shared>, id: InstanceId) {
     }
     for (part, far) in hits {
         let args = [Value::Instance(Some(part)), Value::Number(f64::from(far))];
-        let fired = shared
-            .model
-            .borrow_mut()
-            .fire(id, &Signal::named("Hit"), &args);
-        if fired.is_ok() {
-            flush_if_immediate(shared);
-        }
+        fire(shared, id, "Hit", &args);
     }
     let leaves = Task::Host(Box::new(move |shared: &Rc<Shared>| {
         let _ = shared.model.borrow_mut().set_parent(id, None);
@@ -209,13 +187,17 @@ fn set_off(shared: &Rc<Shared>, id: InstanceId) {
 
 /// Gives a free part the speed the blast throws it at, straight away from its middle.
 fn throw(model: &mut DataModel, part: InstanceId, middle: [f32; 3], pressure: f32) {
-    if model.get(part, "Anchored") != Ok(Value::Bool(false)) {
+    if model.read(part).flag("Anchored", true) {
         return;
     }
-    let Ok(Value::CFrame(place)) = model.get(part, "CFrame") else {
+    let Some(place) = model.read(part).cframe("CFrame") else {
         return;
     };
-    let size = vector(model, part, "Size").map(|n| n.abs().max(0.05));
+    let size = model
+        .read(part)
+        .vector("Size")
+        .unwrap_or_default()
+        .map(|n| n.abs().max(0.05));
     let to = [0, 1, 2].map(|i| place.position[i] - middle[i]);
     let far = length(to);
     let way = if far > 0.01 {
@@ -226,7 +208,10 @@ fn throw(model: &mut DataModel, part: InstanceId, middle: [f32; 3], pressure: f3
     let volume = size[0] * size[1] * size[2];
     let area = volume.powf(2.0 / 3.0);
     let speed = (pressure * area * PUSHES / (volume * DENSITY)).min(FASTEST);
-    let was = vector(model, part, "AssemblyLinearVelocity");
+    let was = model
+        .read(part)
+        .vector("AssemblyLinearVelocity")
+        .unwrap_or_default();
     let now = [0, 1, 2].map(|i| was[i] + way[i] * speed);
     let _ = model.set(part, "AssemblyLinearVelocity", Value::Vector3(now));
 }
@@ -301,14 +286,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set("SetTextureOffset", offset)?;
     let s = shared.clone();
     let mine = guard(lua, "Clear", move |_, args| {
-        let effect = args.this()?;
-        let model = s.model.borrow();
-        if ![EMITTER, TRAIL]
-            .iter()
-            .any(|class| model.is_a(effect, class) == Ok(true))
-        {
-            return fail("Expected ':' not '.' calling member function Clear");
-        }
+        let effect = args.this_of_any(&s, &[EMITTER, TRAIL])?;
         ask(&s, EffectCommand::Clear { effect });
         Ok(LuaValue::Nil)
     })?;

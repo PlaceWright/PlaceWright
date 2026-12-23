@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::controller::{fire, running_due, swimming_due};
+use crate::controller::{running_due, swimming_due};
 
 /// The signal that tells a speed in a state, and the speed, if it is due: `Running`
 /// over the ground, `Swimming` in every direction.
@@ -39,14 +39,14 @@ pub fn announce(
     new: HumanoidState,
 ) {
     match old {
-        HumanoidState::Jumping => fire(model, humanoid, "Jumping", &[Value::Bool(false)]),
-        HumanoidState::Freefall => fire(model, humanoid, "FreeFalling", &[Value::Bool(false)]),
+        HumanoidState::Jumping => model.fire_named(humanoid, "Jumping", &[Value::Bool(false)]),
+        HumanoidState::Freefall => model.fire_named(humanoid, "FreeFalling", &[Value::Bool(false)]),
         _ => {}
     }
-    fire(model, humanoid, "StateChanged", &[old.value(), new.value()]);
+    model.fire_named(humanoid, "StateChanged", &[old.value(), new.value()]);
     match new {
-        HumanoidState::Jumping => fire(model, humanoid, "Jumping", &[Value::Bool(true)]),
-        HumanoidState::Freefall => fire(model, humanoid, "FreeFalling", &[Value::Bool(true)]),
+        HumanoidState::Jumping => model.fire_named(humanoid, "Jumping", &[Value::Bool(true)]),
+        HumanoidState::Freefall => model.fire_named(humanoid, "FreeFalling", &[Value::Bool(true)]),
         _ => {}
     }
 }
@@ -89,7 +89,7 @@ impl Follower {
         let followed = self.followed.entry(humanoid).or_default();
         if let Some((signal, now)) = speed_due(new, followed.speed, followed.told, true) {
             followed.told = now;
-            fire(model, humanoid, signal, &[Value::Number(f64::from(now))]);
+            model.fire_named(humanoid, signal, &[Value::Number(f64::from(now))]);
         }
     }
 
@@ -101,7 +101,7 @@ impl Follower {
         let state = humanoid::state(model, humanoid);
         if let Some((signal, now)) = speed_due(state, velocity, followed.told, false) {
             followed.told = now;
-            fire(model, humanoid, signal, &[Value::Number(f64::from(now))]);
+            model.fire_named(humanoid, signal, &[Value::Number(f64::from(now))]);
         }
     }
 

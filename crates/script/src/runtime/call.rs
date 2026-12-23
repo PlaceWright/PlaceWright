@@ -1,16 +1,55 @@
 //! How host functions are exposed to the glue: arguments, and failure as a value.
 
 use std::cell::Cell;
+use std::rc::Rc;
 
-use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Thread, Value as LuaValue};
-use placewright_core::InstanceId;
+use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value as LuaValue};
+use placewright_core::value::CFrame;
+use placewright_core::{InstanceId, Value};
 
 use crate::instance::InstanceRef;
-use crate::values::script_type_name;
+use crate::runtime::Shared;
+use crate::values::{from_lua, script_type_name};
 
 /// A failure with a message for the script.
 pub(crate) fn fail<T>(message: impl Into<String>) -> mlua::Result<T> {
     Err(mlua::Error::RuntimeError(message.into()))
+}
+
+/// A result as the script gets it: an error is its message.
+pub(crate) fn or_fail<T>(result: Result<T, impl std::fmt::Display>) -> mlua::Result<T> {
+    result.or_else(|error| fail(error.to_string()))
+}
+
+/// Fails because the argument numbered `n` is needed. A method's arguments are counted
+/// without the instance.
+pub(crate) fn missing<T>(n: usize) -> mlua::Result<T> {
+    fail(format!("Argument {n} missing or nil"))
+}
+
+/// Fails because an argument is not of the kind an engine method takes.
+pub(crate) fn cannot_cast<T>(given: &LuaValue, to: &str) -> mlua::Result<T> {
+    fail(format!(
+        "Unable to cast {} to {to}",
+        script_type_name(given)
+    ))
+}
+
+/// Fails because `method` was not called on something that has it.
+pub(crate) fn not_its_method<T>(method: &str) -> mlua::Result<T> {
+    fail(format!(
+        "Expected ':' not '.' calling member function {method}"
+    ))
+}
+
+/// A key a script indexes with, as text.
+pub(crate) fn key_text(value: &LuaValue) -> String {
+    match value {
+        LuaValue::String(text) => text.to_string_lossy(),
+        LuaValue::Integer(n) => n.to_string(),
+        LuaValue::Number(n) => n.to_string(),
+        other => other.type_name().to_owned(),
+    }
 }
 
 /// The message of an error, without the wrapping `mlua` adds.
@@ -53,7 +92,7 @@ impl Args {
         let value = self.get(index);
         if self.method.get() && value.is_nil() {
             // A method's arguments are counted without the instance.
-            fail(format!("Argument {index} missing or nil"))
+            missing(index)
         } else if index >= self.values.len() {
             fail(format!(
                 "missing argument #{} to '{}' ({expected} expected)",
@@ -77,10 +116,71 @@ impl Args {
                 self.method.set(true);
                 Ok(id)
             }
-            None => fail(format!(
-                "Expected ':' not '.' calling member function {}",
-                self.name
-            )),
+            None => not_its_method(self.name),
+        }
+    }
+
+    /// The instance a method was called on, which must be of `class`.
+    pub(crate) fn this_of(&self, shared: &Shared, class: &str) -> mlua::Result<InstanceId> {
+        self.this_of_any(shared, &[class])
+    }
+
+    /// The instance a method was called on, which must be of one of the classes.
+    pub(crate) fn this_of_any(
+        &self,
+        shared: &Shared,
+        classes: &[&str],
+    ) -> mlua::Result<InstanceId> {
+        let id = self.this()?;
+        let model = shared.model.borrow();
+        if classes
+            .iter()
+            .any(|class| model.is_a(id, class) == Ok(true))
+        {
+            Ok(id)
+        } else {
+            not_its_method(self.name)
+        }
+    }
+
+    /// A `Vector3` an engine method takes.
+    pub(crate) fn cast_vector3(&self, n: usize) -> mlua::Result<[f32; 3]> {
+        let given = self.get(n);
+        match from_lua(given) {
+            Ok(Value::Nil) => missing(n),
+            Ok(Value::Vector3(v)) => Ok(v),
+            _ => cannot_cast(given, "Vector3"),
+        }
+    }
+
+    /// A `CFrame` an engine method takes.
+    pub(crate) fn cast_cframe(&self, n: usize) -> mlua::Result<CFrame> {
+        let given = self.get(n);
+        match from_lua(given) {
+            Ok(Value::Nil) => missing(n),
+            Ok(Value::CFrame(frame)) => Ok(frame),
+            _ => cannot_cast(given, "CoordinateFrame"),
+        }
+    }
+
+    /// A number an engine method takes.
+    pub(crate) fn cast_number(&self, n: usize) -> mlua::Result<f64> {
+        match self.get(n) {
+            LuaValue::Integer(i) => Ok(*i as f64),
+            LuaValue::Number(x) => Ok(*x),
+            LuaValue::Nil => missing(n),
+            other => cannot_cast(other, "float"),
+        }
+    }
+
+    /// A text an engine method takes. A number is accepted as its text.
+    pub(crate) fn cast_string(&self, n: usize) -> mlua::Result<String> {
+        match self.get(n) {
+            LuaValue::String(text) => Ok(text.to_string_lossy()),
+            LuaValue::Integer(i) => Ok(i.to_string()),
+            LuaValue::Number(x) => Ok(x.to_string()),
+            LuaValue::Nil => missing(n),
+            other => cannot_cast(other, "string"),
         }
     }
 
@@ -186,4 +286,26 @@ where
             }
         }
     })
+}
+
+/// What a method of one class does, given the instance it was called on.
+pub(crate) type Method = fn(&Lua, &Shared, InstanceId, &Args) -> mlua::Result<MultiValue>;
+
+/// Adds methods only instances of `class` have to the method table the glue wraps.
+pub(crate) fn add_methods(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    raw: &Table,
+    class: &'static str,
+    list: &[(&'static str, Method)],
+) -> mlua::Result<()> {
+    let methods: Table = raw.raw_get("methods")?;
+    for &(name, method) in list {
+        let s = shared.clone();
+        let function = guard(lua, name, move |lua, args| {
+            method(lua, &s, args.this_of(&s, class)?, &args)
+        })?;
+        methods.raw_set(name, function)?;
+    }
+    Ok(())
 }

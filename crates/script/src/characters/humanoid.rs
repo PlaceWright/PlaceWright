@@ -9,9 +9,10 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::humanoid::{self, HumanoidState, CLASS, STATE_ENUM};
-use placewright_core::{EnumKey, InstanceId, Value};
+use placewright_core::workspace::current_camera;
+use placewright_core::{EnumKey, Value};
 
-use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, missing};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 
@@ -56,31 +57,13 @@ fn cast_name(value: &LuaValue) -> String {
     }
 }
 
-/// The `Humanoid` a method was called on.
-fn this(shared: &Shared, args: &Args, method: &str) -> mlua::Result<InstanceId> {
-    let id = args.this()?;
-    if shared.model.borrow().is_a(id, CLASS).unwrap_or(false) {
-        Ok(id)
-    } else {
-        fail(format!(
-            "Expected ':' not '.' calling member function {method}"
-        ))
-    }
-}
-
 /// A direction given relative to the current camera, as a direction of the world:
 /// turned by the camera's turn about the vertical, so that -Z is the way the camera
 /// faces along the ground; or, `swimming`, the way it looks, up and down too.
 fn from_camera(shared: &Shared, direction: [f32; 3], swimming: bool) -> [f32; 3] {
     let model = shared.model.borrow();
-    let camera = model
-        .service("Workspace")
-        .and_then(|workspace| model.get(workspace, "CurrentCamera").ok())
-        .and_then(|camera| match camera {
-            Value::Instance(Some(camera)) => model.get(camera, "CFrame").ok(),
-            _ => None,
-        });
-    let Some(Value::CFrame(camera)) = camera else {
+    let camera = current_camera(&model).and_then(|camera| model.read(camera).cframe("CFrame"));
+    let Some(camera) = camera else {
         return direction;
     };
     if swimming {
@@ -134,10 +117,10 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "Move",
         guard(lua, "Move", move |_, args| {
-            let id = this(&s, &args, "Move")?;
+            let id = args.this_of(&s, CLASS)?;
             let given = args.get(1);
             if given.is_nil() {
-                return fail("Argument 1 missing or nil");
+                return missing(1);
             }
             let Ok(Value::Vector3(direction)) = from_lua(given) else {
                 return fail(format!("Unable to cast {} to Vector3", cast_name(given)));
@@ -162,7 +145,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "GetState",
         guard(lua, "GetState", move |lua, args| {
-            let id = this(&s, &args, "GetState")?;
+            let id = args.this_of(&s, CLASS)?;
             let state = humanoid::state(&s.model.borrow(), id);
             s.to_lua(lua, &state.value())
         })?,
@@ -172,7 +155,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "ChangeState",
         guard(lua, "ChangeState", move |_, args| {
-            let id = this(&s, &args, "ChangeState")?;
+            let id = args.this_of(&s, CLASS)?;
             // Nil, a name that is no state and `None` ask for nothing.
             match state_argument(&s, args.get(1))? {
                 Some(HumanoidState::None) | None => {}
@@ -186,10 +169,10 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "SetStateEnabled",
         guard(lua, "SetStateEnabled", move |_, args| {
-            let id = this(&s, &args, "SetStateEnabled")?;
+            let id = args.this_of(&s, CLASS)?;
             let enabled = match args.get(2) {
                 LuaValue::Boolean(enabled) => *enabled,
-                LuaValue::Nil => return fail("Argument 2 missing or nil"),
+                LuaValue::Nil => return missing(2),
                 other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
             };
             if let Some(state) = state_argument(&s, args.get(1))? {
@@ -203,7 +186,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     methods.raw_set(
         "GetStateEnabled",
         guard(lua, "GetStateEnabled", move |_, args| {
-            let id = this(&s, &args, "GetStateEnabled")?;
+            let id = args.this_of(&s, CLASS)?;
             Ok(match state_argument(&s, args.get(1))? {
                 Some(state) => humanoid::state_enabled(&s.model.borrow(), id, state),
                 None => false,

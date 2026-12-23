@@ -6,13 +6,13 @@ use std::rc::Rc;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{AlphaMode, Color, Fit, Model, Skin, Transform};
 
-use crate::{color, transform};
+use crate::{color, placed, transform};
 
 /// The custom mesh a `MeshPart` names, if it names one. A `SurfaceAppearance` in the
 /// part says what is over it, else the part's own image does. With `Bone`s in the part,
 /// the mesh is bent to where they are.
 pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Model>> {
-    let mesh = content(model, id, "MeshContent")?;
+    let mesh = model.read(id).content("MeshContent")?;
     let mut pose = Vec::new();
     bones(model, id, &Transform::IDENTITY, &mut pose, 0);
     let appearance = model
@@ -21,13 +21,16 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
         .flatten();
     let skin = match appearance {
         Some(appearance) => Some(surface_appearance(model, appearance)),
-        None => content(model, id, "TextureContent").map(|image| painted(image, Color::WHITE)),
+        None => model
+            .read(id)
+            .content("TextureContent")
+            .map(|image| painted(image, Color::WHITE)),
     };
     Some(Box::new(Model {
         mesh,
         fit: Fit::Fill,
         pose,
-        double_sided: model.get(id, "DoubleSided") == Ok(Value::Bool(true)),
+        double_sided: model.read(id).flag("DoubleSided", false),
         skin,
     }))
 }
@@ -35,16 +38,17 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
 /// The custom mesh a `SpecialMesh` whose `MeshType` is `FileMesh` names, if it names
 /// one. It is drawn at its own size times the `Scale`, whatever the part's size.
 pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Model>> {
-    let tint = match model.get(mesh, "VertexColor") {
-        Ok(Value::Vector3([r, g, b])) => Color::new(r, g, b),
-        _ => Color::WHITE,
-    };
+    let [r, g, b] = model.read(mesh).vector("VertexColor").unwrap_or([1.0; 3]);
+    let tint = Color::new(r, g, b);
     Some(Box::new(Model {
-        mesh: content(model, mesh, "MeshContent")?,
+        mesh: model.read(mesh).content("MeshContent")?,
         fit: Fit::Times,
         pose: Vec::new(),
         double_sided: false,
-        skin: content(model, mesh, "TextureContent").map(|image| painted(image, tint)),
+        skin: model
+            .read(mesh)
+            .content("TextureContent")
+            .map(|image| painted(image, tint)),
     }))
 }
 
@@ -67,26 +71,18 @@ fn surface_appearance(model: &DataModel, id: InstanceId) -> Skin {
         _ => None,
     };
     Skin {
-        color: content(model, id, "ColorMapContent"),
-        normal: content(model, id, "NormalMapContent"),
-        roughness: content(model, id, "RoughnessMapContent"),
-        metalness: content(model, id, "MetalnessMapContent"),
+        color: model.read(id).content("ColorMapContent"),
+        normal: model.read(id).content("NormalMapContent"),
+        roughness: model.read(id).content("RoughnessMapContent"),
+        metalness: model.read(id).content("MetalnessMapContent"),
         alpha: match alpha.as_ref().map(|item| &*item.name) {
             Some("Transparency") => AlphaMode::Transparency,
             Some("TintMask") => AlphaMode::TintMask,
             Some("Opaque") => AlphaMode::Opaque,
             _ => AlphaMode::Overlay,
         },
-        tint: color(model, id, "Color").unwrap_or(Color::WHITE),
+        tint: color(model.read(id), "Color", Color::WHITE),
         shines_as_material: false,
-    }
-}
-
-/// The asset a content property names, if any.
-fn content(model: &DataModel, id: InstanceId, property: &str) -> Option<Rc<str>> {
-    match model.get(id, property).ok()? {
-        Value::Content(Some(name)) if !name.is_empty() => Some(name),
-        _ => None,
     }
 }
 
@@ -113,12 +109,8 @@ fn bones(
         if let Some(own) = transform(model, child) {
             here = within(&here, &own);
         }
-        if let Ok(Value::CFrame(moved)) = model.get(child, "Transform") {
-            let moved = Transform {
-                position: moved.position,
-                rotation: moved.rotation,
-            };
-            here = within(&here, &moved);
+        if let Some(moved) = model.read(child).cframe("Transform") {
+            here = within(&here, &placed(moved));
         }
         if let Ok(name) = model.name(child) {
             out.push((name, here));

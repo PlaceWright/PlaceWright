@@ -30,6 +30,8 @@ Part of the [headless core design](../core-design.md): the value type every prop
 
 `Value::type_name()` gives the script-facing type name (`"number"`, `"Vector3"`, `"Instance"`). Values compare with `==`; a property set to an equal value changes nothing and fires nothing.
 
+The maths on `[f32; 3]` is `value::vector`, and which texts name an asset by its number is `value::asset`.
+
 ## Class data
 
 `ClassDb` is plain data in the core, filled by the classdata crate from `rbx-dom`'s bundled reflection database. Tests build small ones by hand through `ClassDb::builder()`.

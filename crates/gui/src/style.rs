@@ -4,115 +4,11 @@
 use std::rc::Rc;
 
 use placewright_core::value::{FontStyle, UDim, UDim2};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Reader, Value};
 use placewright_text::{Align, Direction, Face, Truncate};
 
 /// A colour as red, green and blue, each from 0 to 1.
 pub type Colour = [f32; 3];
-
-/// Reads the properties of one instance, each with what it is when the class data or
-/// the file gives none.
-#[derive(Clone, Copy)]
-pub(crate) struct Read<'a> {
-    pub model: &'a DataModel,
-    pub id: InstanceId,
-}
-
-impl Read<'_> {
-    pub fn is(&self, class: &str) -> bool {
-        self.model.is_a(self.id, class).unwrap_or(false)
-    }
-
-    fn value(&self, name: &str) -> Option<Value> {
-        self.model.get(self.id, name).ok()
-    }
-
-    pub fn number(&self, name: &str, otherwise: f32) -> f32 {
-        match self.value(name) {
-            Some(Value::Number(n)) if !n.is_nan() => n as f32,
-            Some(Value::Int(n)) => n as f32,
-            _ => otherwise,
-        }
-    }
-
-    pub fn whole(&self, name: &str, otherwise: i64) -> i64 {
-        match self.value(name) {
-            Some(Value::Int(n)) => n,
-            Some(Value::Number(n)) => n as i64,
-            _ => otherwise,
-        }
-    }
-
-    pub fn flag(&self, name: &str, otherwise: bool) -> bool {
-        match self.value(name) {
-            Some(Value::Bool(b)) => b,
-            _ => otherwise,
-        }
-    }
-
-    pub fn item(&self, name: &str) -> u32 {
-        match self.value(name) {
-            Some(Value::Enum(item)) => item.value,
-            _ => 0,
-        }
-    }
-
-    pub fn udim(&self, name: &str) -> UDim {
-        match self.value(name) {
-            Some(Value::UDim(udim)) => udim,
-            _ => UDim::default(),
-        }
-    }
-
-    pub fn udim2(&self, name: &str) -> UDim2 {
-        match self.value(name) {
-            Some(Value::UDim2(udim)) => udim,
-            _ => UDim2::default(),
-        }
-    }
-
-    pub fn pair(&self, name: &str) -> [f32; 2] {
-        match self.value(name) {
-            Some(Value::Vector2(pair)) => pair,
-            _ => [0.0; 2],
-        }
-    }
-
-    pub fn triple(&self, name: &str) -> [f32; 3] {
-        match self.value(name) {
-            Some(Value::Vector3(triple)) => triple,
-            _ => [0.0; 3],
-        }
-    }
-
-    pub fn colour(&self, name: &str) -> Colour {
-        match self.value(name) {
-            Some(Value::Color3(colour)) => colour,
-            _ => [1.0; 3],
-        }
-    }
-
-    pub fn text(&self, name: &str) -> Rc<str> {
-        match self.value(name) {
-            Some(Value::String(text)) => text,
-            _ => "".into(),
-        }
-    }
-
-    pub fn content(&self, name: &str) -> Option<Rc<str>> {
-        match self.value(name) {
-            Some(Value::Content(uri)) => uri.filter(|uri| !uri.is_empty()),
-            _ => None,
-        }
-    }
-
-    pub fn instance(&self, name: &str) -> Option<InstanceId> {
-        match self.value(name) {
-            Some(Value::Instance(id)) => id,
-            _ => None,
-        }
-    }
-}
 
 /// Which class of GUI object one is, as far as drawing and input tell them apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,7 +125,7 @@ fn axes(automatic: u32) -> [bool; 2] {
 }
 
 /// The class an instance's look is of, if it is a GUI object.
-pub(crate) fn kind_of(read: Read) -> Option<Kind> {
+pub(crate) fn kind_of(read: Reader<'_>) -> Option<Kind> {
     if !read.is("GuiObject") {
         return None;
     }
@@ -249,25 +145,25 @@ pub(crate) fn kind_of(read: Read) -> Option<Kind> {
 }
 
 impl Object {
-    pub(crate) fn read(read: Read, kind: Kind) -> Object {
+    pub(crate) fn read(read: Reader<'_>, kind: Kind) -> Object {
         let takes = matches!(kind, Kind::Button | Kind::Box | Kind::Scrolling);
         Object {
             kind,
-            anchor: read.pair("AnchorPoint"),
-            automatic: axes(read.item("AutomaticSize")),
-            background: read.colour("BackgroundColor3"),
-            background_transparency: read.number("BackgroundTransparency", 0.0),
-            border: read.colour("BorderColor3"),
-            border_mode: read.item("BorderMode"),
-            border_pixels: read.number("BorderSizePixel", 0.0).max(0.0),
+            anchor: read.pair("AnchorPoint").unwrap_or_default(),
+            automatic: axes(read.item("AutomaticSize", 0)),
+            background: read.color("BackgroundColor3", [1.0; 3]),
+            background_transparency: read.number_or_infinite("BackgroundTransparency", 0.0),
+            border: read.color("BorderColor3", [1.0; 3]),
+            border_mode: read.item("BorderMode", 0),
+            border_pixels: read.number_or_infinite("BorderSizePixel", 0.0).max(0.0),
             clips: kind == Kind::Canvas || read.flag("ClipsDescendants", false),
             active: read.flag("Active", takes),
             interactable: read.flag("Interactable", true),
             layout_order: read.whole("LayoutOrder", 0),
-            position: read.udim2("Position"),
+            position: read.udim2("Position").unwrap_or_default(),
             rotation: read.number("Rotation", 0.0),
-            size: read.udim2("Size"),
-            size_constraint: read.item("SizeConstraint"),
+            size: read.udim2("Size").unwrap_or_default(),
+            size_constraint: read.item("SizeConstraint", 0),
             visible: read.flag("Visible", true),
             z: read.whole("ZIndex", 1),
             name: read.model.name(read.id).unwrap_or_else(|_| "".into()),
@@ -280,8 +176,8 @@ impl Object {
             scroll: (kind == Kind::Scrolling).then(|| Box::new(ScrollStyle::read(read))),
             group: (kind == Kind::Canvas).then(|| {
                 (
-                    read.colour("GroupColor3"),
-                    read.number("GroupTransparency", 0.0),
+                    read.color("GroupColor3", [1.0; 3]),
+                    read.number_or_infinite("GroupTransparency", 0.0),
                 )
             }),
         }
@@ -289,7 +185,7 @@ impl Object {
 }
 
 impl TextStyle {
-    fn read(read: Read, kind: Kind) -> TextStyle {
+    fn read(read: Reader<'_>, kind: Kind) -> TextStyle {
         let face = match read.model.get(read.id, "FontFace") {
             Ok(Value::Font(font)) => Face {
                 family: font.family,
@@ -299,41 +195,41 @@ impl TextStyle {
             _ => Face::from_name("LegacyArial"),
         };
         TextStyle {
-            text: read.text("Text"),
+            text: read.text("Text").unwrap_or_default(),
             face,
             rich: read.flag("RichText", false),
-            size: read.number("TextSize", 14.0).clamp(1.0, 100.0),
+            size: read.number_or_infinite("TextSize", 14.0).clamp(1.0, 100.0),
             scaled: read.flag("TextScaled", false),
             wrapped: read.flag("TextWrapped", false),
-            line_height: read.number("LineHeight", 1.0).clamp(0.5, 5.0),
-            truncate: match read.item("TextTruncate") {
+            line_height: read.number_or_infinite("LineHeight", 1.0).clamp(0.5, 5.0),
+            truncate: match read.item("TextTruncate", 0) {
                 1 => Truncate::AtEnd,
                 2 => Truncate::SplitWord,
                 _ => Truncate::None,
             },
-            x_align: match read.item("TextXAlignment") {
+            x_align: match read.item("TextXAlignment", 0) {
                 0 => Align::Start,
                 1 => Align::End,
                 _ => Align::Centre,
             },
-            y_align: match read.item("TextYAlignment") {
+            y_align: match read.item("TextYAlignment", 0) {
                 0 => Align::Start,
                 2 => Align::End,
                 _ => Align::Centre,
             },
-            direction: match read.item("TextDirection") {
+            direction: match read.item("TextDirection", 0) {
                 1 => Direction::LeftToRight,
                 2 => Direction::RightToLeft,
                 _ => Direction::Auto,
             },
             max_graphemes: usize::try_from(read.whole("MaxVisibleGraphemes", -1)).ok(),
-            colour: read.colour("TextColor3"),
-            transparency: read.number("TextTransparency", 0.0),
-            stroke: read.colour("TextStrokeColor3"),
-            stroke_transparency: read.number("TextStrokeTransparency", 1.0),
+            colour: read.color("TextColor3", [1.0; 3]),
+            transparency: read.number_or_infinite("TextTransparency", 0.0),
+            stroke: read.color("TextStrokeColor3", [1.0; 3]),
+            stroke_transparency: read.number_or_infinite("TextStrokeTransparency", 1.0),
             typing: (kind == Kind::Box).then(|| Typing {
-                placeholder: read.text("PlaceholderText"),
-                placeholder_colour: read.colour("PlaceholderColor3"),
+                placeholder: read.text("PlaceholderText").unwrap_or_default(),
+                placeholder_colour: read.color("PlaceholderColor3", [1.0; 3]),
                 multi_line: read.flag("MultiLine", false),
                 clears: read.flag("ClearTextOnFocus", true),
                 editable: read.flag("TextEditable", true),
@@ -343,7 +239,7 @@ impl TextStyle {
 }
 
 impl ImageStyle {
-    fn read(read: Read, kind: Kind) -> ImageStyle {
+    fn read(read: Reader<'_>, kind: Kind) -> ImageStyle {
         let button = kind == Kind::Button;
         let slice = match read.model.get(read.id, "SliceCenter") {
             Ok(Value::Rect(rect)) => [rect.min[0], rect.min[1], rect.max[0], rect.max[1]],
@@ -354,36 +250,36 @@ impl ImageStyle {
             image: read.content("ImageContent"),
             hover: other("HoverImageContent"),
             pressed: other("PressedImageContent"),
-            colour: read.colour("ImageColor3"),
-            transparency: read.number("ImageTransparency", 0.0),
-            rect_offset: read.pair("ImageRectOffset"),
-            rect_size: read.pair("ImageRectSize"),
-            scale_type: read.item("ScaleType"),
+            colour: read.color("ImageColor3", [1.0; 3]),
+            transparency: read.number_or_infinite("ImageTransparency", 0.0),
+            rect_offset: read.pair("ImageRectOffset").unwrap_or_default(),
+            rect_size: read.pair("ImageRectSize").unwrap_or_default(),
+            scale_type: read.item("ScaleType", 0),
             slice,
             slice_scale: read.number("SliceScale", 1.0),
-            tile: read.udim2("TileSize"),
-            pixelated: read.item("ResampleMode") == 1,
+            tile: read.udim2("TileSize").unwrap_or_default(),
+            pixelated: read.item("ResampleMode", 0) == 1,
         }
     }
 }
 
 impl ScrollStyle {
-    fn read(read: Read) -> ScrollStyle {
-        let ways = read.item("ScrollingDirection");
+    fn read(read: Reader<'_>) -> ScrollStyle {
+        let ways = read.item("ScrollingDirection", 0);
         ScrollStyle {
-            canvas: read.udim2("CanvasSize"),
-            automatic: axes(read.item("AutomaticCanvasSize")),
-            position: read.pair("CanvasPosition"),
-            bar: read.number("ScrollBarThickness", 12.0).max(0.0),
-            bar_colour: read.colour("ScrollBarImageColor3"),
-            bar_transparency: read.number("ScrollBarImageTransparency", 0.0),
+            canvas: read.udim2("CanvasSize").unwrap_or_default(),
+            automatic: axes(read.item("AutomaticCanvasSize", 0)),
+            position: read.pair("CanvasPosition").unwrap_or_default(),
+            bar: read.number_or_infinite("ScrollBarThickness", 12.0).max(0.0),
+            bar_colour: read.color("ScrollBarImageColor3", [1.0; 3]),
+            bar_transparency: read.number_or_infinite("ScrollBarImageTransparency", 0.0),
             ways: [ways != 2, ways != 1],
             enabled: read.flag("ScrollingEnabled", true),
             insets: [
-                read.item("HorizontalScrollBarInset"),
-                read.item("VerticalScrollBarInset"),
+                read.item("HorizontalScrollBarInset", 0),
+                read.item("VerticalScrollBarInset", 0),
             ],
-            bar_left: read.item("VerticalScrollBarPosition") == 1,
+            bar_left: read.item("VerticalScrollBarPosition", 0) == 1,
         }
     }
 }
@@ -490,7 +386,7 @@ pub enum LayoutKind {
     },
 }
 
-fn gradient(read: Read) -> Option<Rc<Gradient>> {
+fn gradient(read: Reader<'_>) -> Option<Rc<Gradient>> {
     if !read.flag("Enabled", true) {
         return None;
     }
@@ -507,65 +403,65 @@ fn gradient(read: Read) -> Option<Rc<Gradient>> {
     Some(Rc::new(Gradient {
         colours,
         alphas,
-        offset: read.pair("Offset"),
+        offset: read.pair("Offset").unwrap_or_default(),
         rotation: read.number("Rotation", 0.0),
         scale: read.number("Scale", 1.0),
-        tile: read.item("TileMode"),
+        tile: read.item("TileMode", 0),
     }))
 }
 
-fn layout(read: Read) -> Layout {
-    let across = match read.item("HorizontalAlignment") {
+fn layout(read: Reader<'_>) -> Layout {
+    let across = match read.item("HorizontalAlignment", 0) {
         1 => -1,
         2 => 1,
         _ => 0,
     };
-    let down = match read.item("VerticalAlignment") {
+    let down = match read.item("VerticalAlignment", 0) {
         1 => -1,
         2 => 1,
         _ => 0,
     };
     let what = if read.is("UIGridLayout") {
-        let corner = read.item("StartCorner");
+        let corner = read.item("StartCorner", 0);
         LayoutKind::Grid {
-            cell: read.udim2("CellSize"),
-            padding: read.udim2("CellPadding"),
+            cell: read.udim2("CellSize").unwrap_or_default(),
+            padding: read.udim2("CellPadding").unwrap_or_default(),
             most: read.whole("FillDirectionMaxCells", 0),
             from_end: [corner == 1 || corner == 3, corner >= 2],
             aspect: Parts::read(read.model, read.id).aspect,
         }
     } else if read.is("UITableLayout") {
         LayoutKind::Table {
-            padding: read.udim2("Padding"),
+            padding: read.udim2("Padding").unwrap_or_default(),
             fill: [
                 read.flag("FillEmptySpaceColumns", false),
                 read.flag("FillEmptySpaceRows", false),
             ],
-            columns_first: read.item("MajorAxis") == 1,
+            columns_first: read.item("MajorAxis", 0) == 1,
         }
     } else if read.is("UIPageLayout") {
         LayoutKind::Page {
-            padding: read.udim("Padding"),
+            padding: read.udim("Padding").unwrap_or_default(),
             circular: read.flag("Circular", false),
             animated: read.flag("Animated", true),
-            seconds: read.number("TweenTime", 1.0),
-            style: read.item("EasingStyle"),
-            direction: read.item("EasingDirection"),
+            seconds: read.number_or_infinite("TweenTime", 1.0),
+            style: read.item("EasingStyle", 0),
+            direction: read.item("EasingDirection", 0),
             wheel: read.flag("ScrollWheelInputEnabled", true),
         }
     } else {
         LayoutKind::List {
-            padding: read.udim("Padding"),
-            flex: [read.item("HorizontalFlex"), read.item("VerticalFlex")],
-            line_align: read.item("ItemLineAlignment"),
+            padding: read.udim("Padding").unwrap_or_default(),
+            flex: [read.item("HorizontalFlex", 0), read.item("VerticalFlex", 0)],
+            line_align: read.item("ItemLineAlignment", 0),
             wraps: read.flag("Wraps", false),
         }
     };
     Layout {
         what,
-        axis: usize::from(read.item("FillDirection") == 1),
+        axis: usize::from(read.item("FillDirection", 0) == 1),
         align: [across, down],
-        by_name: read.item("SortOrder") == 0,
+        by_name: read.item("SortOrder", 0) == 0,
     }
 }
 
@@ -579,33 +475,33 @@ impl Parts {
         };
         let mut scaled = false;
         for child in model.children(id).unwrap_or_default() {
-            let read = Read { model, id: child };
+            let read = model.read(child);
             let Ok(class) = model.class_name(child) else {
                 continue;
             };
             match &*class {
                 "UICorner" if parts.corners.is_none() => {
                     parts.corners = Some([
-                        read.udim("TopLeftRadius"),
-                        read.udim("TopRightRadius"),
-                        read.udim("BottomRightRadius"),
-                        read.udim("BottomLeftRadius"),
+                        read.udim("TopLeftRadius").unwrap_or_default(),
+                        read.udim("TopRightRadius").unwrap_or_default(),
+                        read.udim("BottomRightRadius").unwrap_or_default(),
+                        read.udim("BottomLeftRadius").unwrap_or_default(),
                     ]);
                 }
                 "UIStroke" if read.flag("Enabled", true) => {
                     let inner = model.children(child).unwrap_or_default();
                     parts.strokes.push(Stroke {
-                        border: read.item("ApplyStrokeMode") == 1,
-                        colour: read.colour("Color"),
-                        transparency: read.number("Transparency", 0.0),
-                        thickness: read.number("Thickness", 1.0).max(0.0),
-                        scaled: read.item("StrokeSizingMode") == 1,
-                        join: read.item("LineJoinMode"),
-                        position: read.item("BorderStrokePosition"),
-                        offset: read.udim("BorderOffset"),
+                        border: read.item("ApplyStrokeMode", 0) == 1,
+                        colour: read.color("Color", [1.0; 3]),
+                        transparency: read.number_or_infinite("Transparency", 0.0),
+                        thickness: read.number_or_infinite("Thickness", 1.0).max(0.0),
+                        scaled: read.item("StrokeSizingMode", 0) == 1,
+                        join: read.item("LineJoinMode", 0),
+                        position: read.item("BorderStrokePosition", 0),
+                        offset: read.udim("BorderOffset").unwrap_or_default(),
                         gradient: inner
                             .into_iter()
-                            .map(|id| Read { model, id })
+                            .map(|id| model.read(id))
                             .find(|inner| inner.is("UIGradient"))
                             .and_then(gradient),
                     });
@@ -613,10 +509,10 @@ impl Parts {
                 "UIGradient" if parts.gradient.is_none() => parts.gradient = gradient(read),
                 "UIPadding" if parts.padding.is_none() => {
                     parts.padding = Some([
-                        read.udim("PaddingLeft"),
-                        read.udim("PaddingTop"),
-                        read.udim("PaddingRight"),
-                        read.udim("PaddingBottom"),
+                        read.udim("PaddingLeft").unwrap_or_default(),
+                        read.udim("PaddingTop").unwrap_or_default(),
+                        read.udim("PaddingRight").unwrap_or_default(),
+                        read.udim("PaddingBottom").unwrap_or_default(),
                     ]);
                 }
                 "UIScale" if !scaled => {
@@ -624,39 +520,42 @@ impl Parts {
                     parts.scale = read.number("Scale", 1.0).max(0.0);
                 }
                 "UIAspectRatioConstraint" if parts.aspect.is_none() => {
-                    let ratio = read.number("AspectRatio", 1.0);
+                    let ratio = read.number_or_infinite("AspectRatio", 1.0);
                     if ratio > 0.0 {
                         parts.aspect = Some(Aspect {
                             ratio,
-                            with_parent: read.item("AspectType") == 1,
-                            by_height: read.item("DominantAxis") == 1,
+                            with_parent: read.item("AspectType", 0) == 1,
+                            by_height: read.item("DominantAxis", 0) == 1,
                         });
                     }
                 }
                 "UISizeConstraint" if parts.limits.is_none() => {
-                    parts.limits = Some((read.pair("MinSize"), read.pair("MaxSize")));
+                    parts.limits = Some((
+                        read.pair("MinSize").unwrap_or_default(),
+                        read.pair("MaxSize").unwrap_or_default(),
+                    ));
                 }
                 "UITextSizeConstraint" if parts.text_limits.is_none() => {
                     parts.text_limits = Some((
-                        read.number("MinTextSize", 1.0),
-                        read.number("MaxTextSize", 100.0),
+                        read.number_or_infinite("MinTextSize", 1.0),
+                        read.number_or_infinite("MaxTextSize", 100.0),
                     ));
                 }
                 "UIFlexItem" if parts.flex.is_none() => {
-                    let (grow, shrink) = match read.item("FlexMode") {
+                    let (grow, shrink) = match read.item("FlexMode", 0) {
                         1 => (1.0, 0.0),
                         2 => (0.0, 1.0),
                         3 => (1.0, 1.0),
                         4 => (
-                            read.number("GrowRatio", 0.0).max(0.0),
-                            read.number("ShrinkRatio", 0.0).max(0.0),
+                            read.number_or_infinite("GrowRatio", 0.0).max(0.0),
+                            read.number_or_infinite("ShrinkRatio", 0.0).max(0.0),
                         ),
                         _ => (0.0, 0.0),
                     };
                     parts.flex = Some(Flex {
                         grow,
                         shrink,
-                        align: read.item("ItemLineAlignment"),
+                        align: read.item("ItemLineAlignment", 0),
                     });
                 }
                 "UIListLayout" | "UIGridLayout" | "UITableLayout" | "UIPageLayout"

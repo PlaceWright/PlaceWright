@@ -3,7 +3,7 @@
 use std::fmt;
 
 use placewright_core::humanoid::CLASS as HUMANOID;
-use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::Rig;
 
 use crate::health::Health;
@@ -87,24 +87,10 @@ impl Default for Server {
     }
 }
 
-fn fire(model: &mut DataModel, id: InstanceId, signal: &str, args: &[Value]) {
-    // Fails only for an instance that is gone, which has nobody listening.
-    let _ = model.fire(id, &Signal::named(signal), args);
-}
-
-fn flag(model: &DataModel, id: InstanceId, name: &str, default: bool) -> bool {
-    match model.get(id, name) {
-        Ok(Value::Bool(flag)) => flag,
-        _ => default,
-    }
-}
-
 /// The player's character, if it has one that still exists.
 fn character_of(model: &DataModel, player: InstanceId) -> Option<InstanceId> {
-    match model.get(player, "Character") {
-        Ok(Value::Instance(Some(character))) if model.contains(character) => Some(character),
-        _ => None,
-    }
+    let character = model.read(player).instance("Character");
+    character.filter(|character| model.contains(*character))
 }
 
 impl Server {
@@ -194,12 +180,7 @@ impl Server {
             player,
             respawn_at: None,
         });
-        fire(
-            model,
-            players,
-            "PlayerAdded",
-            &[Value::Instance(Some(player))],
-        );
+        model.fire_named(players, "PlayerAdded", &[Value::Instance(Some(player))]);
         Ok(player)
     }
 
@@ -212,7 +193,7 @@ impl Server {
     ) -> Result<Option<InstanceId>, Error> {
         let auto = model
             .service("Players")
-            .is_none_or(|players| flag(model, players, "CharacterAutoLoads", true));
+            .is_none_or(|players| model.read(players).flag("CharacterAutoLoads", true));
         if !auto || character_of(model, player).is_some() {
             return Ok(None);
         }
@@ -227,12 +208,7 @@ impl Server {
         };
         self.players.remove(index);
         if let Some(players) = model.service("Players") {
-            fire(
-                model,
-                players,
-                "PlayerRemoving",
-                &[Value::Instance(Some(player))],
-            );
+            model.fire_named(players, "PlayerRemoving", &[Value::Instance(Some(player))]);
             if model.get(players, "LocalPlayer") == Ok(Value::Instance(Some(player))) {
                 let _ = model.set_unchecked(players, "LocalPlayer", Value::Instance(None));
             }
@@ -297,13 +273,8 @@ impl Server {
         model
             .set(player, "Character", value.clone())
             .map_err(tree)?;
-        fire(
-            model,
-            player,
-            "CharacterAdded",
-            std::slice::from_ref(&value),
-        );
-        fire(model, player, "CharacterAppearanceLoaded", &[value]);
+        model.fire_named(player, "CharacterAdded", std::slice::from_ref(&value));
+        model.fire_named(player, "CharacterAppearanceLoaded", &[value]);
         Ok(character)
     }
 
@@ -333,13 +304,11 @@ impl Server {
         self.health.step(model);
 
         let players = model.service("Players");
-        let auto = players.is_none_or(|players| flag(model, players, "CharacterAutoLoads", true));
-        let respawn_time = players
-            .and_then(|players| match model.get(players, "RespawnTime") {
-                Ok(Value::Number(seconds)) if seconds.is_finite() => Some(seconds.max(0.0)),
-                _ => None,
-            })
-            .unwrap_or(5.0);
+        let auto =
+            players.is_none_or(|players| model.read(players).flag("CharacterAutoLoads", true));
+        let respawn_time = players.map_or(5.0, |players| {
+            model.read(players).wide_number("RespawnTime", 5.0).max(0.0)
+        });
         let mut due = Vec::new();
         for entry in &mut self.players {
             if entry.respawn_at.is_none() && auto {
@@ -367,12 +336,7 @@ fn remove_character(model: &mut DataModel, player: InstanceId) {
     let Some(old) = character_of(model, player) else {
         return;
     };
-    fire(
-        model,
-        player,
-        "CharacterRemoving",
-        &[Value::Instance(Some(old))],
-    );
+    model.fire_named(player, "CharacterRemoving", &[Value::Instance(Some(old))]);
     let _ = model.destroy(old);
 }
 

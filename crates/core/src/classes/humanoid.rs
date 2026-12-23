@@ -151,10 +151,10 @@ pub fn set_state(model: &mut DataModel, humanoid: InstanceId, state: HumanoidSta
 
 /// The direction `Humanoid:Move` last asked for, in world space; zero if none.
 pub fn walk_direction(model: &DataModel, humanoid: InstanceId) -> [f32; 3] {
-    match model.get(humanoid, WALK_DIRECTION) {
-        Ok(Value::Vector3(direction)) => direction,
-        _ => [0.0; 3],
-    }
+    model
+        .read(humanoid)
+        .vector(WALK_DIRECTION)
+        .unwrap_or_default()
 }
 
 /// Asks the `Humanoid` to walk in a direction of the world. No event is queued.

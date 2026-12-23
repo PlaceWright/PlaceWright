@@ -27,7 +27,7 @@ use placewright_roles::{
     RequestId, Topic, Version,
 };
 
-use crate::runtime::call::{error_message, fail, guard, Args};
+use crate::runtime::call::{error_message, fail, guard, missing, or_fail, Args};
 use crate::runtime::signal::ConnectionRef;
 use crate::runtime::task::{ResumeWith, Task};
 use crate::runtime::Shared;
@@ -282,7 +282,7 @@ fn expiration(args: &Args, index: usize) -> mlua::Result<Duration> {
 fn present(args: &Args, index: usize) -> mlua::Result<LuaValue> {
     let value = args.get(index).clone();
     if value.is_nil() {
-        return fail(format!("Argument {index} missing or nil"));
+        return missing(index);
     }
     Ok(value)
 }
@@ -309,9 +309,7 @@ fn holder(shared: &Shared, args: &Args, method: &str) -> mlua::Result<Holder> {
 /// Makes the instance that stands for a store, outside the tree, named as it is.
 fn make_instance(shared: &Shared, class: &str, name: &str) -> mlua::Result<InstanceId> {
     let mut model = shared.model.borrow_mut();
-    let id = model
-        .create_unchecked(class)
-        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+    let id = or_fail(model.create_unchecked(class))?;
     let _ = model.set(id, "Name", placewright_core::Value::string(name));
     Ok(id)
 }

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 
 /// The class every part derives from.
 const PART_CLASS: &str = "BasePart";
@@ -36,19 +36,6 @@ pub(crate) struct Health {
     /// Set for a copy of a game server's tree: a character that fell off the world
     /// keeps its parts here, because losing them is the server's to decide.
     pub(crate) follows: bool,
-}
-
-fn number(model: &DataModel, id: InstanceId, name: &str) -> Option<f64> {
-    match model.get(id, name) {
-        Ok(Value::Number(n)) => Some(n),
-        Ok(Value::Int(n)) => Some(n as f64),
-        _ => None,
-    }
-}
-
-fn fire(model: &mut DataModel, humanoid: InstanceId, signal: &str, args: &[Value]) {
-    // Fails only for an instance that is gone, which has nobody listening.
-    let _ = model.fire(humanoid, &Signal::named(signal), args);
 }
 
 /// The parts of a character: every part under what holds its `Humanoid`.
@@ -94,7 +81,7 @@ impl Health {
             .collect();
         let present: BTreeSet<InstanceId> = humanoids.iter().copied().collect();
         self.known.retain(|humanoid, _| present.contains(humanoid));
-        let kill_height = number(model, workspace, "FallenPartsDestroyHeight");
+        let kill_height = model.read(workspace).any_number("FallenPartsDestroyHeight");
 
         for humanoid in humanoids {
             let mut root = root_part(model, humanoid);
@@ -103,11 +90,9 @@ impl Health {
             // are one assembly.
             let fallen = (!self.follows).then_some(kill_height).flatten();
             if let (Some((character, part)), Some(kill_height)) = (root, fallen) {
-                let anchored = model.get(part, "Anchored") == Ok(Value::Bool(true));
-                let below = matches!(
-                    model.get(part, "CFrame"),
-                    Ok(Value::CFrame(at)) if f64::from(at.position[1]) < kill_height
-                );
+                let anchored = model.read(part).flag("Anchored", false);
+                let at = model.read(part).cframe("CFrame");
+                let below = at.is_some_and(|at| f64::from(at.position[1]) < kill_height);
                 if below && !anchored {
                     for part in parts_of(model, character) {
                         let _ = model.destroy(part);
@@ -116,8 +101,10 @@ impl Health {
                 }
             }
 
-            let read = number(model, humanoid, "Health").unwrap_or(0.0);
-            let max = number(model, humanoid, "MaxHealth").unwrap_or(0.0).max(0.0);
+            // Either may be infinite: a character that cannot be killed.
+            let of = model.read(humanoid);
+            let read = of.any_number("Health").unwrap_or(0.0);
+            let max = of.any_number("MaxHealth").unwrap_or(0.0).max(0.0);
             let mut health = if read.is_nan() {
                 0.0
             } else {
@@ -152,7 +139,7 @@ impl Health {
             }
             if health != known.health {
                 known.health = health;
-                fire(model, humanoid, "HealthChanged", &[Value::Number(health)]);
+                model.fire_named(humanoid, "HealthChanged", &[Value::Number(health)]);
             }
             if !dies {
                 continue;
@@ -161,11 +148,11 @@ impl Health {
             known.dead = true;
             humanoid::set_state(model, humanoid, HumanoidState::Dead);
             humanoid::set_walk_direction(model, humanoid, [0.0; 3]);
-            fire(model, humanoid, "Died", &[]);
+            model.fire_named(humanoid, "Died", &[]);
             if let Some((character, root)) = root {
                 // A copy hears of the joints breaking, and where the parts go, from
                 // the server.
-                let breaks = model.get(humanoid, "BreakJointsOnDeath") != Ok(Value::Bool(false));
+                let breaks = model.read(humanoid).flag("BreakJointsOnDeath", true);
                 if breaks && !self.follows {
                     break_joints(model, character, root);
                 }
@@ -189,7 +176,7 @@ fn break_joints(model: &mut DataModel, character: InstanceId, root: InstanceId) 
         if model.is_a(id, JOINT_CLASS).unwrap_or(false) {
             let _ = model.destroy(id);
         } else if id != root && model.is_a(id, PART_CLASS).unwrap_or(false) {
-            if let Ok(Value::CFrame(at)) = model.get(id, "CFrame") {
+            if let Some(at) = model.read(id).cframe("CFrame") {
                 let x = if loose % 2 == 0 {
                     TIP_DEGREES
                 } else {

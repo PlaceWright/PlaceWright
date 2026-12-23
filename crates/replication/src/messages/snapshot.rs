@@ -3,12 +3,14 @@
 //! holds one for a place, so that a client can show the place before any server has
 //! told it anything.
 
-use placewright_core::DataModel;
+use std::rc::Rc;
+
+use placewright_core::{ClassDb, DataModel};
 use placewright_transport::{decode, encode, frame_len, FrameError};
 
 use crate::client_end::client::{ApplyError, Mirror};
 use crate::messages::message::{Change, ToClient};
-use crate::messages::wire::EncodeOther;
+use crate::messages::wire::{DecodeOther, EncodeOther};
 use crate::server_end::server::{ClientView, Replicator};
 
 /// Everything a client that joins with no player of its own is told of the tree, as
@@ -23,7 +25,7 @@ pub fn write(
 
 /// The whole tree as the server holds it, as the same frames: every service, every
 /// instance and every property, server scripts among them. This is a baked place;
-/// read it back with [`apply`] onto an empty tree. The tree is left as it was but for
+/// read it back with [`read_place`]. The tree is left as it was but for
 /// its journal of changes.
 pub fn write_whole(
     model: &mut DataModel,
@@ -76,4 +78,22 @@ pub fn apply(bytes: &[u8], model: &mut DataModel, mirror: &mut Mirror) -> Result
             .map_err(|error: ApplyError| error.to_string())?;
     }
     Ok(())
+}
+
+/// Reads a baked place, or a place view, into a new tree, as a place file is loaded.
+/// Nothing is connected to the tree yet, and no event is left queued.
+pub fn read_place(
+    bytes: &[u8],
+    classes: &Rc<ClassDb>,
+    decode_other: Option<DecodeOther>,
+) -> Result<DataModel, String> {
+    let mut model = DataModel::new(Rc::clone(classes));
+    let mut mirror = Mirror::new();
+    if let Some(decode_other) = decode_other {
+        mirror.set_other_coder(decode_other);
+    }
+    apply(bytes, &mut model, &mut mirror)
+        .map_err(|error| format!("cannot read the place: {error}"))?;
+    model.take_pending();
+    Ok(model)
 }

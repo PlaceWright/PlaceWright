@@ -13,12 +13,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
+use placewright_core::value::asset::canonical;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use placewright_sound::{Command, Settings, VoiceId};
 
-use crate::playback::animation::content_key;
-use crate::runtime::call::{fail, guard, instance_of, Args};
-use crate::runtime::signal::flush_if_immediate;
+use crate::instance::set_if_changed;
+use crate::runtime::call::{guard, instance_of};
+use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::Shared;
 
 /// The class.
@@ -88,33 +89,23 @@ impl SoundState {
 struct Wanted {
     playing: bool,
     /// The content its `SoundId` names, as given.
-    id_text: String,
+    id_text: Rc<str>,
     settings: Settings,
 }
 
-fn number(model: &DataModel, id: InstanceId, name: &str, default: f64) -> f64 {
-    match model.get(id, name) {
-        Ok(Value::Number(n)) if n.is_finite() => n,
-        _ => default,
-    }
-}
-
-fn sound_id(model: &DataModel, id: InstanceId) -> String {
-    match model.get(id, "SoundId") {
-        Ok(Value::String(text)) => text.to_string(),
-        Ok(Value::Content(Some(text))) => text.to_string(),
-        _ => String::new(),
-    }
+fn sound_id(model: &DataModel, id: InstanceId) -> Rc<str> {
+    model.read(id).content_id("SoundId")
 }
 
 fn wanted(model: &DataModel, id: InstanceId) -> Wanted {
+    let read = model.read(id);
     Wanted {
-        playing: model.get(id, "Playing") == Ok(Value::Bool(true)),
+        playing: read.flag("Playing", false),
         id_text: sound_id(model, id),
         settings: Settings {
-            volume: number(model, id, "Volume", 0.5).clamp(0.0, MAX_VOLUME) as f32,
-            speed: number(model, id, "PlaybackSpeed", 1.0).max(0.0) as f32,
-            looped: model.get(id, "Looped") == Ok(Value::Bool(true)),
+            volume: read.wide_number("Volume", 0.5).clamp(0.0, MAX_VOLUME) as f32,
+            speed: read.wide_number("PlaybackSpeed", 1.0).max(0.0) as f32,
+            looped: read.flag("Looped", false),
         },
     }
 }
@@ -122,13 +113,6 @@ fn wanted(model: &DataModel, id: InstanceId) -> Wanted {
 /// Whether the instance is in the game: not destroyed, and under the root.
 fn in_game(model: &DataModel, id: InstanceId) -> bool {
     model.is_destroyed(id) == Ok(false) && model.is_descendant_of(id, model.root()) == Ok(true)
-}
-
-/// Writes a property scripts cannot set, if it changed.
-fn write(model: &mut DataModel, id: InstanceId, name: &str, value: Value) {
-    if model.get(id, name).ok().as_ref() != Some(&value) {
-        let _ = model.set_unchecked(id, name, value);
-    }
 }
 
 /// Brings what was told of one `Sound` in line with the tree. Returns false for one
@@ -142,14 +126,14 @@ fn reconcile_one(state: &SoundState, model: &mut DataModel, id: InstanceId) -> b
         if let Some(voice) = told.voice.take() {
             state.push(Command::Stop { voice });
             if model.is_destroyed(id) == Ok(false) {
-                write(model, id, "IsPlaying", Value::Bool(false));
+                set_if_changed(model, id, "IsPlaying", Value::Bool(false));
             }
         }
         tracked.remove(&id);
         return false;
     }
     let now = wanted(model, id);
-    let content = content_key(&now.id_text);
+    let content = canonical(&now.id_text);
     if content != told.content {
         if let Some(voice) = told.voice.take() {
             state.push(Command::Stop { voice });
@@ -162,13 +146,13 @@ fn reconcile_one(state: &SoundState, model: &mut DataModel, id: InstanceId) -> b
             });
         }
         let length = state.lengths.borrow().get(&content).copied();
-        write(
+        set_if_changed(
             model,
             id,
             "TimeLength",
             Value::Number(length.unwrap_or(0.0)),
         );
-        write(model, id, "IsLoaded", Value::Bool(length.is_some()));
+        set_if_changed(model, id, "IsLoaded", Value::Bool(length.is_some()));
     }
     let playing = now.playing && !content.is_empty();
     match (playing, told.voice) {
@@ -195,7 +179,7 @@ fn reconcile_one(state: &SoundState, model: &mut DataModel, id: InstanceId) -> b
         _ => {}
     }
     told.settings = now.settings;
-    write(model, id, "IsPlaying", Value::Bool(told.voice.is_some()));
+    set_if_changed(model, id, "IsPlaying", Value::Bool(told.voice.is_some()));
     true
 }
 
@@ -205,16 +189,6 @@ pub(crate) fn reconcile(shared: &Shared) {
     let mut model = shared.model.borrow_mut();
     for id in ids {
         reconcile_one(&shared.sound, &mut model, id);
-    }
-}
-
-fn fire(shared: &Shared, id: InstanceId, name: &str, args: &[Value]) {
-    let fired = shared
-        .model
-        .borrow_mut()
-        .fire(id, &Signal::named(name), args);
-    if fired.is_ok() {
-        flush_if_immediate(shared);
     }
 }
 
@@ -249,7 +223,7 @@ pub(crate) fn step(shared: &Shared, dt: f64) {
                         state.push(Command::Stop { voice });
                     }
                     let _ = model.set(id, "Playing", Value::Bool(false));
-                    write(&mut model, id, "IsPlaying", Value::Bool(false));
+                    set_if_changed(&mut model, id, "IsPlaying", Value::Bool(false));
                     events.push((id, "Ended", id_text));
                 }
             }
@@ -298,7 +272,7 @@ pub(crate) fn take_commands(shared: &Shared) -> Vec<Command> {
 /// a sound that plays it keeps time and ends. `TimeLength` and `IsLoaded` are set
 /// and `Loaded` fires on each `Sound` that names it.
 pub(crate) fn loaded(shared: &Shared, content: &str, seconds: f64) {
-    let content = content_key(content);
+    let content = canonical(content);
     let seconds = if seconds.is_finite() {
         seconds.max(0.0)
     } else {
@@ -314,26 +288,14 @@ pub(crate) fn loaded(shared: &Shared, content: &str, seconds: f64) {
         let mut model = shared.model.borrow_mut();
         let ids = tracked.iter().filter(|(_, told)| told.content == content);
         ids.map(|(&id, _)| {
-            write(&mut model, id, "TimeLength", Value::Number(seconds));
-            write(&mut model, id, "IsLoaded", Value::Bool(true));
+            set_if_changed(&mut model, id, "TimeLength", Value::Number(seconds));
+            set_if_changed(&mut model, id, "IsLoaded", Value::Bool(true));
             (id, Value::string(sound_id(&model, id)))
         })
         .collect()
     };
     for (id, id_text) in naming {
         fire(shared, id, "Loaded", &[id_text]);
-    }
-}
-
-/// The `Sound` a method was called on.
-fn this(shared: &Shared, args: &Args, method: &str) -> mlua::Result<InstanceId> {
-    let id = args.this()?;
-    if shared.model.borrow().is_a(id, CLASS).unwrap_or(false) {
-        Ok(id)
-    } else {
-        fail(format!(
-            "Expected ':' not '.' calling member function {method}"
-        ))
     }
 }
 
@@ -422,7 +384,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     for (name, method) in all {
         let s = shared.clone();
         let mine = guard(lua, name, move |_, args| {
-            let id = this(&s, &args, name)?;
+            let id = args.this_of(&s, CLASS)?;
             method(&s, id);
             flush_if_immediate(&s);
             Ok(LuaValue::Nil)

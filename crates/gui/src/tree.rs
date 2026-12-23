@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_core::value::UDim2;
-use placewright_core::{DataModel, InstanceId, TreeChange};
+use placewright_core::{DataModel, InstanceId, Reader, TreeChange};
 use placewright_text::TextLayout;
 
-use crate::style::{kind_of, Object, Parts, Read};
+use crate::style::{kind_of, Object, Parts};
 
 /// Where something is, in its layer's pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -116,48 +116,49 @@ pub(crate) struct Layer {
 }
 
 impl Layer {
-    fn read(read: Read) -> Layer {
+    fn read(read: Reader<'_>) -> Layer {
         let kind = if read.is("BillboardGui") {
             LayerKind::Billboard {
-                size: read.udim2("Size"),
-                size_offset: read.pair("SizeOffset"),
-                studs: read.triple("StudsOffset"),
-                studs_world: read.triple("StudsOffsetWorldSpace"),
-                extents: read.triple("ExtentsOffset"),
-                extents_world: read.triple("ExtentsOffsetWorldSpace"),
-                nearest: read.number("DistanceLowerLimit", 0.0),
-                farthest: read.number("DistanceUpperLimit", -1.0),
+                size: read.udim2("Size").unwrap_or_default(),
+                size_offset: read.pair("SizeOffset").unwrap_or_default(),
+                studs: read.vector("StudsOffset").unwrap_or_default(),
+                studs_world: read.vector("StudsOffsetWorldSpace").unwrap_or_default(),
+                extents: read.vector("ExtentsOffset").unwrap_or_default(),
+                extents_world: read.vector("ExtentsOffsetWorldSpace").unwrap_or_default(),
+                nearest: read.number_or_infinite("DistanceLowerLimit", 0.0),
+                farthest: read.number_or_infinite("DistanceUpperLimit", -1.0),
                 hidden_from: read.instance("PlayerToHideFrom"),
             }
         } else if read.is("SurfaceGuiBase") {
             LayerKind::Surface {
-                face: read.item("Face"),
-                canvas: read.pair("CanvasSize"),
-                pixels_per_stud: (read.item("SizingMode") == 1)
+                face: read.item("Face", 0),
+                canvas: read.pair("CanvasSize").unwrap_or_default(),
+                pixels_per_stud: (read.item("SizingMode", 0) == 1)
                     .then(|| read.number("PixelsPerStud", 50.0).max(0.1)),
                 z_offset: read.number("ZOffset", 0.0),
             }
         } else {
             LayerKind::Screen {
-                insets: read.item("ScreenInsets"),
+                insets: read.item("ScreenInsets", 0),
                 order: read.whole("DisplayOrder", 0),
             }
         };
         let in_world = !matches!(kind, LayerKind::Screen { .. });
         Layer {
             enabled: read.flag("Enabled", true),
-            global: read.item("ZIndexBehavior") == 0,
+            global: read.item("ZIndexBehavior", 0) == 0,
             adornee: read.instance("Adornee"),
             on_top: in_world && read.flag("AlwaysOnTop", false),
-            max_distance: read.number("MaxDistance", f32::INFINITY),
+            max_distance: read.number_or_infinite("MaxDistance", f32::INFINITY),
             active: read.flag("Active", true),
             light_influence: if in_world {
-                read.number("LightInfluence", 0.0).clamp(0.0, 1.0)
+                read.number_or_infinite("LightInfluence", 0.0)
+                    .clamp(0.0, 1.0)
             } else {
                 0.0
             },
             brightness: if in_world {
-                read.number("Brightness", 1.0).max(0.0)
+                read.number_or_infinite("Brightness", 1.0).max(0.0)
             } else {
                 1.0
             },
@@ -395,7 +396,7 @@ impl Tree {
     }
 
     fn add(&mut self, model: &DataModel, id: InstanceId, parent: Option<usize>) -> usize {
-        let read = Read { model, id };
+        let read = model.read(id);
         let what = if parent.is_none() {
             What::Layer(Box::new(Layer::read(read)))
         } else if let Some(kind) = kind_of(read) {
@@ -560,7 +561,7 @@ impl Tree {
     fn changed(&mut self, model: &DataModel, index: usize, property: &str) {
         let node = self.get_mut(index);
         let id = node.id;
-        let read = Read { model, id };
+        let read = model.read(id);
         match &mut node.what {
             What::Layer(layer) => {
                 let new = Layer::read(read);

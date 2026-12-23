@@ -1,14 +1,13 @@
 //! What a constraint or an attachment whose `Visible` is on looks like: ropes, rods,
 //! springs and the bearings of joints, each made of plain blocks.
 
-use placewright_core::constraint::{
-    attachments, cross, direction, length, minus, tilted, with_axes, world_frame,
-};
+use placewright_core::constraint::{attachments, tilted, with_axes, world_frame};
+use placewright_core::value::vector::{add, between, cross, direction, length, sub};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{Block, Color, Finish, Material, Shape, Transform};
+use placewright_render::{Block, Color, Finish, Material, Shape};
 
-use crate::number;
+use crate::placed;
 
 /// How wide an attachment is drawn, in studs, and its colour.
 const ATTACHMENT_SIZE: f32 = 0.35;
@@ -32,7 +31,7 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
     let class = &*class;
     let attachment = matches!(class, "Attachment" | "Bone");
     let joint = class.ends_with("Constraint");
-    let shows = |name| model.get(id, name) == Ok(Value::Bool(true));
+    let shows = |name| model.read(id).flag(name, false);
     if !(attachment || joint) || !shows("Visible") {
         return;
     }
@@ -50,7 +49,7 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
     let [first, second] = ends.map(|end| world_frame(model, end));
     let (from, to) = (first.position, second.position);
     let paint = color(model, id);
-    let measure = |name| number(model, id, name).unwrap_or(0.0).max(0.0);
+    let measure = |name| model.read(id).number(name, 0.0).max(0.0);
     match class {
         "RodConstraint" => out.extend(bar(from, to, measure("Thickness"), paint)),
         "RopeConstraint" => {
@@ -72,7 +71,7 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
             // Wound flat, about the way it turns.
             let radius = measure("Radius");
             let half = first.right_vector().map(|n| n * radius * 0.25);
-            let (one, two) = (minus(from, half), plus(from, half));
+            let (one, two) = (sub(from, half), add(from, half));
             let points = coil(one, two, radius, measure("Coils").min(MOST_COILS));
             out.extend(line(&points, radius * 0.12, paint));
         }
@@ -82,12 +81,7 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
         "HingeConstraint" => {
             let radius = measure("Radius");
             let half = first.right_vector().map(|n| n * radius);
-            out.extend(bar(
-                minus(from, half),
-                plus(from, half),
-                radius * 2.0,
-                paint,
-            ));
+            out.extend(bar(sub(from, half), add(from, half), radius * 2.0, paint));
         }
         "PrismaticConstraint" | "CylindricalConstraint" => {
             let size = measure("Size");
@@ -101,7 +95,7 @@ pub(crate) fn draw(model: &DataModel, id: InstanceId, out: &mut Vec<Block>) {
             if class == "CylindricalConstraint" && shows("RotationAxisVisible") {
                 let about = tilted(&first, measure("InclinationAngle").to_radians());
                 let half = about.right_vector().map(|n| n * size * 2.0);
-                out.extend(bar(minus(to, half), plus(to, half), size * 0.4, paint));
+                out.extend(bar(sub(to, half), add(to, half), size * 0.4, paint));
             }
         }
         _ => {}
@@ -114,16 +108,9 @@ fn color(model: &DataModel, id: InstanceId) -> Color {
     placewright_classdata::brick_rgb(&value).map_or(Color::WHITE, |[r, g, b]| Color::new(r, g, b))
 }
 
-fn plus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
 fn piece(at: &CFrame, size: [f32; 3], shape: Shape, color: Color) -> Block {
     Block {
-        transform: Transform {
-            position: at.position,
-            rotation: at.rotation,
-        },
+        transform: placed(*at),
         size,
         shape,
         bevel: 0.0,
@@ -143,9 +130,9 @@ fn ball(at: [f32; 3], width: f32, color: Color) -> Block {
 
 /// A round bar between two points, or none between a point and itself.
 fn bar(from: [f32; 3], to: [f32; 3], thick: f32, color: Color) -> Option<Block> {
-    let along = minus(to, from);
+    let along = sub(to, from);
     let way = direction(along)?;
-    let middle = CFrame::from_position([0, 1, 2].map(|at| (from[at] + to[at]) / 2.0));
+    let middle = CFrame::from_position(between(from, to, 0.5));
     let at = with_axes(&middle, way, across(way));
     let size = [length(along), thick, thick];
     Some(piece(&at, size, Shape::Cylinder, color))
@@ -178,7 +165,7 @@ fn across(way: [f32; 3]) -> [f32; 3] {
 /// The points along a rope `long` studs long between two ends: straight if it is
 /// taut, and hanging as a parabola of that length, near enough, if it is not.
 fn hanging(from: [f32; 3], to: [f32; 3], long: f32) -> Vec<[f32; 3]> {
-    let apart = length(minus(to, from));
+    let apart = length(sub(to, from));
     let slack = long - apart;
     if slack < SLACK {
         return vec![from, to];
@@ -199,7 +186,7 @@ fn hanging(from: [f32; 3], to: [f32; 3], long: f32) -> Vec<[f32; 3]> {
 
 /// The points along a coil between two ends.
 fn coil(from: [f32; 3], to: [f32; 3], radius: f32, turns: f32) -> Vec<[f32; 3]> {
-    let Some(way) = direction(minus(to, from)) else {
+    let Some(way) = direction(sub(to, from)) else {
         return Vec::new();
     };
     let frame = with_axes(&CFrame::IDENTITY, way, across(way));

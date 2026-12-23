@@ -17,8 +17,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
+use placewright_core::value::vector::{length, scale};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_core::workspace::gravity;
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{
     BodyId, CapsuleDesc, GroundHit, Motion, Physics, PhysicsWorld, Surface, TerrainMaterials,
     TerrainWater,
@@ -216,28 +218,6 @@ impl std::fmt::Debug for Characters {
     }
 }
 
-fn number(model: &DataModel, id: InstanceId, name: &str, default: f32) -> f32 {
-    match model.get(id, name) {
-        Ok(Value::Number(n)) if n.is_finite() => n as f32,
-        Ok(Value::Int(n)) => n as f32,
-        _ => default,
-    }
-}
-
-fn flag(model: &DataModel, id: InstanceId, name: &str, default: bool) -> bool {
-    match model.get(id, name) {
-        Ok(Value::Bool(flag)) => flag,
-        _ => default,
-    }
-}
-
-fn cframe_of(model: &DataModel, part: InstanceId) -> Option<CFrame> {
-    match model.get(part, "CFrame") {
-        Ok(Value::CFrame(cframe)) => Some(cframe),
-        _ => None,
-    }
-}
-
 /// The upright frame at `position` turned by `yaw`.
 fn upright(position: [f32; 3], yaw: f32) -> CFrame {
     let (sin, cos) = yaw.sin_cos();
@@ -297,18 +277,18 @@ fn turn_towards(from: f32, to: f32, step: f32) -> f32 {
 
 /// The capsule of a character with that root part and `Humanoid`.
 fn shape_of(model: &DataModel, character: InstanceId, hum: InstanceId, root: InstanceId) -> Shape {
-    let size = match model.get(root, "Size") {
-        Ok(Value::Vector3(size)) if size.iter().all(|n| n.is_finite()) => size,
-        _ => crate::build::ROOT_PART_SIZE,
-    };
+    let size = model
+        .read(root)
+        .finite_vector("Size")
+        .unwrap_or(crate::build::ROOT_PART_SIZE);
     let radius = (size[0] / 2.0).max(0.1);
     let height = (size[1] + HEAD_ROOM).max(radius * 2.0);
-    let mut float = number(model, hum, "HipHeight", 0.0);
+    let mut float = model.read(hum).number("HipHeight", 0.0);
     // An R6 character stands on its legs as well: its hip height is measured from
     // their top.
     if matches!(model.get(hum, "RigType"), Ok(Value::Enum(item)) if item.value == 0) {
         if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
-            if let Ok(Value::Vector3(leg)) = model.get(leg, "Size") {
+            if let Some(leg) = model.read(leg).vector("Size") {
                 float += leg[1];
             }
         }
@@ -464,9 +444,7 @@ impl Characters {
         self.hold(model, physics.world_mut(), &others);
         push_loose(model, physics, &others, dt as f32);
 
-        let gravity = model.service("Workspace").map_or(196.2, |workspace| {
-            number(model, workspace, "Gravity", 196.2)
-        });
+        let gravity = gravity(model);
         let tick = Tick {
             gravity,
             dt: dt as f32,
@@ -498,7 +476,7 @@ impl Characters {
             if humanoid::state(model, *humanoid) == HumanoidState::Dead {
                 continue;
             }
-            let Some(cframe) = cframe_of(model, *root) else {
+            let Some(cframe) = model.read(*root).cframe("CFrame") else {
                 continue;
             };
             living.insert(*root);
@@ -558,7 +536,7 @@ impl Characters {
         character: InstanceId,
         root: InstanceId,
     ) {
-        let Some(cframe) = cframe_of(model, root) else {
+        let Some(cframe) = model.read(root).cframe("CFrame") else {
             return;
         };
         let shape = shape_of(model, character, humanoid, root);
@@ -639,7 +617,7 @@ impl Characters {
             {
                 // What is kept is what the tree holds, so that only a script's own
                 // write reads as a move.
-                body.written = cframe_of(model, body.root);
+                body.written = model.read(body.root).cframe("CFrame");
             }
             // The root part's velocity, for scripts to read and for the client to
             // tell its server.
@@ -690,7 +668,7 @@ fn push_loose<W: PhysicsWorld>(
             continue;
         }
         let shape = shape_of(model, *character, *humanoid, *root);
-        let Ok(Value::Vector3(way)) = model.get(*humanoid, "MoveDirection") else {
+        let Some(way) = model.read(*humanoid).vector("MoveDirection") else {
             continue;
         };
         let length = (way[0] * way[0] + way[2] * way[2]).sqrt();
@@ -698,7 +676,7 @@ fn push_loose<W: PhysicsWorld>(
             continue;
         }
         let way = [way[0] / length, 0.0, way[2] / length];
-        let walk = number(model, *humanoid, "WalkSpeed", 16.0).max(0.0) * length.min(1.0);
+        let walk = model.read(*humanoid).number("WalkSpeed", 16.0).max(0.0) * length.min(1.0);
         let speed = walk * PUSH_AHEAD;
         // The capsule floats over the floor, so the sweep is made from lower down,
         // where the legs are, for parts too low to meet the capsule itself.
@@ -758,11 +736,11 @@ fn add_capsule<W: PhysicsWorld>(world: &mut W, root: InstanceId, shape: &Shape, 
 
 /// The speed a jump starts with, in studs per second.
 fn jump_speed(model: &DataModel, humanoid: InstanceId, gravity: f32) -> f32 {
-    let speed = if flag(model, humanoid, "UseJumpPower", true) {
-        number(model, humanoid, "JumpPower", 50.0)
+    let speed = if model.read(humanoid).flag("UseJumpPower", true) {
+        model.read(humanoid).number("JumpPower", 50.0)
     } else {
         // The speed that rises `JumpHeight` against gravity.
-        (2.0 * gravity.max(0.0) * number(model, humanoid, "JumpHeight", 7.2).max(0.0)).sqrt()
+        (2.0 * gravity.max(0.0) * model.read(humanoid).number("JumpHeight", 7.2).max(0.0)).sqrt()
     };
     if speed.is_finite() {
         speed.max(0.0)
@@ -781,7 +759,10 @@ fn floor_under<W: PhysicsWorld>(
     reach: f32,
 ) -> Option<Floor> {
     let hit: GroundHit = world.ground(BodyId::Instance(body.root), body.shape.float + reach)?;
-    let slope = number(model, humanoid, "MaxSlopeAngle", 89.0).clamp(0.0, 89.0);
+    let slope = model
+        .read(humanoid)
+        .number("MaxSlopeAngle", 89.0)
+        .clamp(0.0, 89.0);
     // A hair of slack, so that a floor at exactly the angle is walked on.
     if hit.normal[1] < slope.to_radians().cos() - 1e-4 {
         return None;
@@ -838,11 +819,6 @@ fn material_of(
     }
 }
 
-pub(crate) fn fire(model: &mut DataModel, humanoid: InstanceId, signal: &str, args: &[Value]) {
-    // Fails only for an instance that is gone, which has nobody listening.
-    let _ = model.fire(humanoid, &Signal::named(signal), args);
-}
-
 /// Moves a `Humanoid` to another state and queues what announces it: the signal of
 /// the state it leaves, `StateChanged`, then the signal of the state it enters. The
 /// state is noted for [`Characters::take_entered`].
@@ -875,7 +851,7 @@ fn drive_one<W: PhysicsWorld>(
     }
 
     // An anchored root part holds the character where it is.
-    if flag(model, body.root, "Anchored", false) {
+    if model.read(body.root).flag("Anchored", false) {
         world.set_gravity_scale(id, 0.0);
         world.set_linear_velocity(id, [0.0; 3]);
         body.weightless = true;
@@ -914,7 +890,7 @@ fn drive_one<W: PhysicsWorld>(
     });
     let may_swim = humanoid::state_enabled(model, humanoid, HumanoidState::Swimming);
     if let Some(depth) = depth.filter(|_| may_swim && !jump && !was_jumping) {
-        let asked_jump = flag(model, humanoid, "Jump", false);
+        let asked_jump = model.read(humanoid).flag("Jump", false);
         if asked_jump {
             let _ = model.set(humanoid, "Jump", Value::Bool(false));
         }
@@ -966,7 +942,7 @@ fn drive_one<W: PhysicsWorld>(
     // up to a step's fall above its standing height, and a jump from there would rise
     // that much higher each time the key is held. The property is taken back either
     // way.
-    if flag(model, humanoid, "Jump", false) {
+    if model.read(humanoid).flag("Jump", false) {
         jump = jump || (floor.is_some() && on_floor);
         let _ = model.set(humanoid, "Jump", Value::Bool(false));
     }
@@ -1022,7 +998,7 @@ fn drive_one<W: PhysicsWorld>(
     let _ = model.set_unchecked(humanoid, "FloorMaterial", material);
 
     // The horizontal velocity moves towards the walk at a steady rate.
-    let speed = number(model, humanoid, "WalkSpeed", 16.0).max(0.0);
+    let speed = model.read(humanoid).number("WalkSpeed", 16.0).max(0.0);
     let (tx, tz) = (direction[0] * speed, direction[2] * speed);
     let rate = if standing.is_some() {
         GROUND_ACCELERATION
@@ -1077,7 +1053,7 @@ fn drive_one<W: PhysicsWorld>(
     world.set_linear_velocity(id, [vx, vy, vz]);
 
     // Facing the way it walks.
-    if flag(model, humanoid, "AutoRotate", true) {
+    if model.read(humanoid).flag("AutoRotate", true) {
         if let Some(target) = yaw_towards(direction[0], direction[2]) {
             body.yaw = turn_towards(body.yaw, target, TURN_RATE * dt);
         }
@@ -1088,7 +1064,7 @@ fn drive_one<W: PhysicsWorld>(
         let entered = before != HumanoidState::Running;
         if let Some(now) = running_due(velocity, body.reported_speed, entered) {
             body.reported_speed = now;
-            fire(model, humanoid, "Running", &[Value::Number(f64::from(now))]);
+            model.fire_named(humanoid, "Running", &[Value::Number(f64::from(now))]);
         }
     }
 }
@@ -1155,12 +1131,11 @@ fn swim<W: PhysicsWorld>(
     enter(model, humanoid, body, HumanoidState::Swimming);
 
     // The way to swim, no longer than 1.
-    let [wx, wy, wz] = humanoid::walk_direction(model, humanoid);
-    let length = (wx * wx + wy * wy + wz * wz).sqrt();
-    let moving = length.is_finite() && length > 1e-4;
+    let asked = humanoid::walk_direction(model, humanoid);
+    let full = length(asked);
+    let moving = full.is_finite() && full > 1e-4;
     let direction = if moving {
-        let scale = 1.0 / length.max(1.0);
-        [wx * scale, wy * scale, wz * scale]
+        scale(asked, 1.0 / full.max(1.0))
     } else {
         [0.0; 3]
     };
@@ -1169,9 +1144,9 @@ fn swim<W: PhysicsWorld>(
     let air = Value::enum_item("Material", 1792);
     let _ = model.set_unchecked(humanoid, "FloorMaterial", air);
 
-    let walk = number(model, humanoid, "WalkSpeed", 16.0).max(0.0);
+    let walk = model.read(humanoid).number("WalkSpeed", 16.0).max(0.0);
     let (target, lean) = if moving {
-        swim_velocity(direction, length.min(1.0), walk, depth, up)
+        swim_velocity(direction, full.min(1.0), walk, depth, up)
     } else if up {
         ([0.0, JUMP_SWIM_SPEED, 0.0], 0.0)
     } else {
@@ -1179,7 +1154,7 @@ fn swim<W: PhysicsWorld>(
         ([0.0, rise, 0.0], 0.0)
     };
     let velocity = world.linear_velocity(id).unwrap_or([0.0; 3]);
-    let speed = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let speed = length(velocity);
     // Water takes hold of a body by how much of it is under. One that comes in faster
     // than it swims is slowed by the water alone.
     let wet = f32::midpoint(depth, 1.0).clamp(0.0, 1.0);
@@ -1214,12 +1189,7 @@ fn swim<W: PhysicsWorld>(
     let entered = before != HumanoidState::Swimming;
     if let Some(now) = swimming_due(velocity, body.reported_speed, entered) {
         body.reported_speed = now;
-        fire(
-            model,
-            humanoid,
-            "Swimming",
-            &[Value::Number(f64::from(now))],
-        );
+        model.fire_named(humanoid, "Swimming", &[Value::Number(f64::from(now))]);
     }
 }
 
@@ -1236,7 +1206,7 @@ pub(crate) fn running_due(velocity: [f32; 3], told: f32, entered: bool) -> Optio
 /// than a twentieth of it, or stops being zero, or becomes zero. Under half a stud a
 /// second counts as zero.
 pub(crate) fn swimming_due(velocity: [f32; 3], told: f32, entered: bool) -> Option<f32> {
-    let measured = velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let measured = length(velocity);
     let now = if measured < SWIM_STILL_SPEED {
         0.0
     } else {
