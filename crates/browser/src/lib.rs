@@ -90,6 +90,9 @@ pub struct BrowserClient {
     scene: Option<PackScene>,
     /// The wait for the world to be ready to be shown, from when the player is let in.
     loading: Option<Loading>,
+    /// Whether a whole frame of the world, or of the static scene, has been drawn, so
+    /// the loading screen goes.
+    playing: bool,
     /// Picks how much detail is drawn, by how long frames take.
     quality: Automatic,
     /// Whether a picture has been whole, from when frames are told to what picks it:
@@ -116,11 +119,14 @@ fn page_clock() -> Result<impl Fn() -> f64, JsError> {
     Ok(move || performance.now() / 1000.0)
 }
 
-/// How long a frame may spend on the work spread over frames, in seconds, under the
-/// loading screen and in play alike: building the terrain's body, meshing the terrain,
-/// decoding images and giving them to the renderer, and readying the graphics. The
-/// kinds take turns at it, and the rest waits for the next frame.
-const WORK_BUDGET: f64 = 0.008;
+/// How long a frame under the loading screen may spend on the work spread over frames,
+/// in seconds: building the terrain's body, meshing the terrain, decoding images and
+/// giving them to the renderer, and readying the graphics. The kinds take turns at it,
+/// and the rest waits for the next frame.
+const LOADING_WORK: f64 = 0.030;
+
+/// The same, once the world is shown, for what still comes.
+const PLAYING_WORK: f64 = 0.008;
 
 /// Where the client's output goes: the console. A script's error is a console error.
 fn console(level: OutputLevel, text: &str) {
@@ -324,6 +330,7 @@ pub async fn start(
         far_end,
         scene,
         loading: None,
+        playing: false,
         quality: Automatic::new(),
         ready: false,
         user: user_id,
@@ -359,7 +366,12 @@ impl BrowserClient {
                 log(&line);
             }
         }
-        let budget = Budget::of(&clock, WORK_BUDGET);
+        let length = if self.playing {
+            PLAYING_WORK
+        } else {
+            LOADING_WORK
+        };
+        let budget = Budget::of(&clock, length);
         self.world
             .step(client, now, &budget, &mut ())
             .map_err(error)?;
@@ -403,6 +415,7 @@ impl BrowserClient {
         self.ready |= self.renderer.whole()
             && self.world.graphics_left() == 0
             && self.world.terrain_left(client) == 0;
+        self.playing |= self.ready && self.scene.as_ref().is_some_and(PackScene::complete);
         if self.ready && presented == Presented::Yes {
             let picked =
                 self.world
@@ -427,7 +440,10 @@ impl BrowserClient {
             Some(loading) => match loading.look(client, &self.world, now) {
                 Some(waits) => waits,
                 None if !self.renderer.whole() => (Step::PreparingGraphics, None),
-                None => return None,
+                None => {
+                    self.playing = true;
+                    return None;
+                }
             },
         };
         let share = share.map_or("null".to_owned(), |share| share.to_string());

@@ -226,6 +226,15 @@ fn drawable<'a>(
     })
 }
 
+/// Whether a frame has a block to draw with a pattern, which needs the patterned
+/// pipelines; `stand` as [`plan`] takes it.
+pub(crate) fn has_patterned(frame: &Frame, stand: &dyn Fn(&Block) -> Stand) -> bool {
+    frame
+        .blocks
+        .iter()
+        .any(|block| has_pattern(block.material) && stand(block) == Stand::Block)
+}
+
 /// Plans a frame. `has_image` says whether the renderer holds an image of that name;
 /// a surface naming any other is left out. `stand` says which blocks a custom mesh is
 /// drawn in place of: of those only the ones that can be seen through are planned, in
@@ -417,6 +426,28 @@ mod tests {
 
     fn close(a: [f32; 2], b: [f32; 2]) -> bool {
         (a[0] - b[0]).abs() < 1e-5 && (a[1] - b[1]).abs() < 1e-5
+    }
+
+    #[test]
+    fn a_frame_needs_patterns_once_a_block_with_one_is_drawn() {
+        let block_of = |material| Block {
+            material,
+            ..block(0.0, 0.0, vec![])
+        };
+        let plastic = frame(vec![block_of(Material::Plastic), block_of(Material::Neon)]);
+        assert!(!has_patterned(&plastic, &|_| Stand::Block));
+        let brick = frame(vec![block_of(Material::Plastic), block_of(Material::Brick)]);
+        assert!(has_patterned(&brick, &|_| Stand::Block));
+        // The needs are those of the draws.
+        for frame in [&plastic, &brick] {
+            let drawn = plan(frame, &|_| false)
+                .draws
+                .iter()
+                .any(|draw| draw.patterned);
+            assert_eq!(drawn, has_patterned(frame, &|_| Stand::Block));
+        }
+        // A custom mesh in the brick block's place has pipelines of its own.
+        assert!(!has_patterned(&brick, &|_| Stand::Model));
     }
 
     #[test]

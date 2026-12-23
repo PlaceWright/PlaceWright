@@ -73,6 +73,10 @@ impl BlockMaker {
 /// one; in a browser once the shader has been compiled away from the page.
 pub(crate) struct Blocks {
     pub(crate) made: Later<BlockPipelines>,
+    /// Whether frames need them: the plain ones always, the patterned ones once a
+    /// frame has held a block to draw with a pattern. Until then they are not waited
+    /// for.
+    pub(crate) wanted: bool,
     /// In a browser, whether the shader has been compiled away from the page; see
     /// [`crate::device::warm`]. `None` for a shader made where it is first needed.
     #[cfg(target_arch = "wasm32")]
@@ -95,7 +99,9 @@ impl Blocks {
             crate::device::warm::start(device, code, descriptor, groups)
         });
         let device = device.clone();
+        let wanted = !maker.patterned;
         Blocks {
+            wanted,
             made: Later::new(Box::new(move || maker.make(&device))),
             #[cfg(target_arch = "wasm32")]
             warmed,
@@ -109,6 +115,11 @@ impl Blocks {
             return warmed.get();
         }
         true
+    }
+
+    /// Whether what frames need has been made, taking in what the runner has finished.
+    pub(crate) fn poll(&mut self) -> bool {
+        self.made.poll() || !self.wanted
     }
 
     pub(crate) fn made(&self) -> Option<&BlockPipelines> {
