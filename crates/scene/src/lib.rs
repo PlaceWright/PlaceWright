@@ -8,6 +8,7 @@
 //! This crate is client-safe: no files, threads or clocks.
 
 pub mod avatar;
+mod constraints;
 pub mod cursors;
 pub mod gui;
 pub mod images;
@@ -39,17 +40,21 @@ use placewright_render::{
 /// `MeshPart` that names a mesh, and a part whose `SpecialMesh` names one, are drawn as
 /// that mesh. Its `Decal` and `Texture` children that name an image become the block's
 /// surfaces. A `ForceField` that shows is drawn as a
-/// [glowing ball](FORCE_FIELD_SIZE) round what it protects.
+/// [glowing ball](FORCE_FIELD_SIZE) round what it protects. A constraint or an
+/// attachment whose `Visible` is on is drawn as blocks of its own, after them all.
 pub fn blocks(model: &DataModel) -> Vec<Block> {
     let Some(workspace) = model.service("Workspace") else {
         return Vec::new();
     };
-    model
-        .descendants(workspace)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|id| block(model, id).or_else(|| force_field(model, id)))
-        .collect()
+    let all = model.descendants(workspace).unwrap_or_default();
+    let mut blocks: Vec<Block> = all
+        .iter()
+        .filter_map(|id| block(model, *id).or_else(|| force_field(model, *id)))
+        .collect();
+    for id in all {
+        constraints::draw(model, id, &mut blocks);
+    }
+    blocks
 }
 
 /// The red that flashes over the edges of the picture as the local player's character
