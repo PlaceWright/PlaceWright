@@ -44,17 +44,17 @@ const STARTUP: &[Allow] = &[
         why: "startup: reads the command line",
     },
     Allow {
-        path: "crates/player/src/main.rs",
+        path: "crates/player/src/startup/options.rs",
         item: Some("struct Options"),
         why: "startup: what the command line asked for",
     },
     Allow {
-        path: "crates/player/src/main.rs",
+        path: "crates/player/src/startup/options.rs",
         item: Some("fn parse"),
         why: "startup: turns the command line into options",
     },
     Allow {
-        path: "crates/player/src/main.rs",
+        path: "crates/player/src/startup/run.rs",
         item: Some("fn run"),
         why: "startup: wires the roles and hands them to the window, which joins through them",
     },
@@ -1133,7 +1133,7 @@ fn startup_items_are_allowed_and_nothing_else_in_their_file() {
     let source = "fn run() {\n    let roles = Roles::single_player();\n}\n\
                   fn frame() {\n    let roles = Roles::single_player();\n}\n";
     assert_eq!(
-        found("crates/player/src/main.rs", source),
+        found("crates/player/src/startup/run.rs", source),
         [("tier-name", 5)]
     );
 }

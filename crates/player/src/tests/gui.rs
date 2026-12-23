@@ -16,19 +16,11 @@ struct Gallery {
     pointer: [f32; 2],
 }
 
-fn fixture() -> DataModel {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/places/06-gui/Gui.rbxlx"
-    );
-    let bytes = std::fs::read(path).unwrap();
-    let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load(&bytes, &classes).unwrap()
-}
-
 impl Gallery {
     fn open() -> Gallery {
-        let mut pair = Pair::over(fixture(), |connection| Box::new(connection));
+        let mut pair = Pair::over(fixture("06-gui/Gui.rbxlx"), |connection| {
+            Box::new(connection)
+        });
         pair.join();
         pair.client.runtime.set_viewport_size(WINDOW);
         pair.client.start_scripts(Wanted::ALL).unwrap();

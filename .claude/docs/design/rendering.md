@@ -222,6 +222,8 @@ A frame runs each time the window's events have all been taken, and showing its 
 - `--fly` is for development: the default control and camera scripts are left out and the picture is seen through the free camera, until a script sets the camera's `CameraType` to `Scriptable`.
 - The command fails if anything was written as an error, on either side.
 
+The player's files are in folders by topic: `startup` holds the command line and `run`, which wires the roles and hands them to the window; `window` the window's state (`App` and its `Phase`), its events, and the frames of loading, playing and a fault; `session` the pack, the roles, the join, and the `Game` being played with its input and the work it spreads over frames; `machine` the sound, graphics device and keys; `screens` what is shown over the picture; and `dev` the free camera, recorded input and timings.
+
 The **free camera** is the player's `fly_camera` module: W, A, S and D fly along and across the look, Q and E go down and up, Shift is faster, and the mouse turns it while the right button is held. It starts 14 studs above the ground and 28 back from the origin, looking at it: the camera a place saved [stays on the server](client-and-server.md#what-a-client-is-told). Scripts neither see it nor move it.
 
 ## Recorded input

@@ -11,6 +11,8 @@ use placewright_pack::{Fetch, Index, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::BUILD_ID;
 
+use super::saves;
+
 /// How long the player waits at startup for what its first picture and its scripts
 /// need, before it starts and lets the rest fill in.
 pub const START_WAIT: Duration = Duration::from_secs(10);
@@ -155,15 +157,12 @@ pub fn index_of(found: &Found) -> Result<Index, String> {
 /// pack says, in the player's application data or beside the executable `program`,
 /// else in the player's application data in a folder named for the game.
 pub fn save_folder(saves: Option<&Saves>, game: &str, program: &Path) -> Result<PathBuf, String> {
-    let nowhere = || "there is no folder to save in: give one with `--save`".to_owned();
     let parts = |folder: &str| folder.split('/').collect::<PathBuf>();
     match saves {
-        None => placewright_store::save_folder(game).ok_or_else(nowhere),
-        Some(Saves::Data(folder)) => {
-            placewright_store::save_folder(parts(folder)).ok_or_else(nowhere)
-        }
+        None => saves::in_user_data(game),
+        Some(Saves::Data(folder)) => saves::in_user_data(parts(folder)),
         Some(Saves::Beside(folder)) => {
-            let beside = program.parent().ok_or_else(nowhere)?;
+            let beside = program.parent().ok_or(saves::NOWHERE)?;
             Ok(beside.join(parts(folder)))
         }
     }

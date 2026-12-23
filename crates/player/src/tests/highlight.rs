@@ -6,18 +6,8 @@ use placewright_scene::blocks_and_highlights;
 
 use super::*;
 
-fn fixture() -> DataModel {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/places/07-highlight/Highlight.rbxlx"
-    );
-    let bytes = std::fs::read(path).unwrap();
-    let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load(&bytes, &classes).unwrap()
-}
-
 fn open(server_script: Option<&str>) -> Pair {
-    let mut place = fixture();
+    let mut place = fixture("07-highlight/Highlight.rbxlx");
     if let Some(source) = server_script {
         let script = place.create("Script").unwrap();
         let source = Value::string(source);

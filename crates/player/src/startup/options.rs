@@ -1,0 +1,292 @@
+//! The command line: what it may say, and what it asked for.
+
+use placewright_render::{Gpu, Level, Quality};
+
+pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
+                          [--server-script <file.luau>]... [--frames N]
+                          [--screenshot <file.png>] [--input <file>] [--fly]
+                          [--hidden] [--size <width>x<height>] [--gpu best|low]
+                          [--quality auto|1..10]
+                          [--save <folder>]
+                          [--loading-screenshot <file.png>] [--timings]
+                          [--device-timings] [--unpaced]
+                          [--animation <id>=<file.rbxm>]... [--pack <pack>]
+                          [--host [--host-address <ip>]]
+       placewright-player --join <coordinator> --game-key <file or hex>
+                          [the options above but --server-script and --host]
+       placewright-player --join <join code> [the same options]
+       placewright-player [the options of a place, with no place]
+
+  <place>              a place file, .rbxl or .rbxlx, played alone. Without one
+                       or --join, the game in this program's pack is played: the
+                       pack given with --pack, else the one attached to this
+                       program, else the one beside it under its name
+                       (MyGame.pwpack beside MyGame.exe)
+  --host               also take in friends on the local network: the game's
+                       join code is shown in the window's title and printed
+  --host-address <ip>  the address friends reach this machine at (default: its
+                       address on the local network)
+  --join <coordinator> join the game a coordinator serves, such as
+                       https://127.0.0.1:50000, or a friend's game by the join
+                       code the friend's game shows, such as
+                       192.168.1.20:51234/k3vq-9xme-2hdp-7wta
+  --game-key <key>     the game key's public half, as hex or a file holding it,
+                       which the coordinator must hold. Joining, the player logs
+                       in as a guest whose key is kept in the save folder
+  --script <file>      run this script on the client once its scripts have started
+  --server-script <file>
+                       run this script on the game server once the place's own
+                       scripts have started, before the player joins
+  --frames N           close by itself after N frames of the game, counted once
+                       the loading screen has gone, for automated checks
+  --screenshot <file>  write the last frame to this PNG file; needs --frames, or
+                       an --input file that closes the window. With --hidden, a
+                       run that cannot join writes its fault screen there
+  --loading-screenshot <file>
+                       write the loading screen, as it last looked, to this PNG
+                       file when it goes: when the game is shown or a fault is
+  --timings            print when each step of the load ends, and every frame
+                       that takes over 50 ms, to standard error
+  --device-timings     --timings, and what each part of a frame costs the
+                       graphics device, where it can measure that
+  --input <file>       deliver the timed keyboard and mouse events in this file
+  --fly                for development: leave out the default control and camera
+                       scripts and look through a free camera instead
+  --hidden             do not show the window: for automated checks, which still
+                       draw every frame and can take screenshots
+  --unpaced            with --hidden, draw the game's frames one after another
+                       instead of 60 a second, so a graphics device runs at its
+                       full speed while what a frame costs is measured
+  --gpu best|low       draw with the machine's fastest graphics adapter (the
+                       default) or, with `low`, its least powerful, to see how
+                       the game runs on a lesser machine
+  --quality auto|1..10 how much detail to draw: a level from 1, the fastest, to 10,
+                       all there is, or `auto` (the default) to have it picked by
+                       how long frames take to draw. With --hidden the default is
+                       10, so a picture taken is the same on any machine
+  --size <w>x<h>       open the window this many pixels wide and high, so a
+                       screenshot has a known size (default: 1280x720)
+  --save <folder>      keep the game's saved data in this folder instead of the
+                       user's own application data folder
+  --animation <id>=<file>
+                       play this animation file, made in Studio, wherever the
+                       client loads an animation with this id, such as
+                       rbxassetid://1=walk.rbxm
+  --pack <pack>        read the game from this pack: a folder, a .pwpack file
+                       or an http:// URL of either. With a place file, only the
+                       images and animations are read from it; with neither,
+                       the player makes the engine's own pack
+
+  Walk with W, A, S and D or the arrow keys, and jump with Space. Hold the right
+  mouse button and move the mouse to turn the camera; the wheel zooms.
+
+  With --fly: fly the camera with W, A, S and D, Q for down and E for up. Hold
+  Shift to go faster. Hold the right mouse button and move the mouse to look round.";
+
+#[derive(Clone)]
+pub struct Options {
+    /// The place file played alone, or `None` when joining or playing the game in
+    /// the pack.
+    pub place: Option<String>,
+    /// Whether friends on the local network are taken in too, and the address they
+    /// reach this machine at, if not the one found.
+    pub host: bool,
+    pub host_address: Option<std::net::IpAddr>,
+    /// The coordinator to join.
+    pub join: Option<String>,
+    pub game_key: Option<String>,
+    pub scripts: Vec<String>,
+    pub server_scripts: Vec<String>,
+    /// Animation files the client plays, each with the id it answers to.
+    pub animations: Vec<(String, String)>,
+    pub frames: Option<u64>,
+    pub screenshot: Option<String>,
+    pub loading_screenshot: Option<String>,
+    /// Whether the load's timeline is printed.
+    pub timings: bool,
+    /// Whether what each part of a frame costs the device is measured too.
+    pub device_timings: bool,
+    pub input: Option<String>,
+    pub fly: bool,
+    /// Whether the window is kept off the screen.
+    pub hidden: bool,
+    /// Whether a hidden window's frames are drawn without keeping a display's pace.
+    pub unpaced: bool,
+    /// The window's size in pixels, if not the usual one.
+    pub size: Option<(u32, u32)>,
+    /// Which graphics adapter draws.
+    pub gpu: Gpu,
+    /// How much detail is drawn.
+    pub quality: Quality,
+    /// Where the game's saved data goes, if not the user's own folder for it.
+    pub save: Option<String>,
+    /// The client pack to read, if not the engine's own.
+    pub pack: Option<String>,
+}
+
+pub fn parse(args: &[String]) -> Result<Options, String> {
+    let mut place = None;
+    let mut host = false;
+    let mut host_address = None;
+    let mut join = None;
+    let mut game_key = None;
+    let mut frames = None;
+    let mut scripts = Vec::new();
+    let mut server_scripts = Vec::new();
+    let mut animations = Vec::new();
+    let mut screenshot = None;
+    let mut loading_screenshot = None;
+    let mut timings = false;
+    let mut device_timings = false;
+    let mut input = None;
+    let mut fly = false;
+    let mut hidden = false;
+    let mut unpaced = false;
+    let mut size = None;
+    let mut gpu = Gpu::Best;
+    let mut quality = None;
+    let mut save = None;
+    let mut pack = None;
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--script" => scripts.push(rest.next().ok_or("`--script` needs a file")?.clone()),
+            "--server-script" => {
+                server_scripts.push(rest.next().ok_or("`--server-script` needs a file")?.clone());
+            }
+            "--screenshot" => {
+                screenshot = Some(rest.next().ok_or("`--screenshot` needs a file")?.clone());
+            }
+            "--loading-screenshot" => {
+                loading_screenshot = Some(
+                    rest.next()
+                        .ok_or("`--loading-screenshot` needs a file")?
+                        .clone(),
+                );
+            }
+            "--input" => input = Some(rest.next().ok_or("`--input` needs a file")?.clone()),
+            "--fly" => fly = true,
+            "--timings" => timings = true,
+            "--device-timings" => {
+                timings = true;
+                device_timings = true;
+            }
+            "--animation" => {
+                let (id, file) = rest
+                    .next()
+                    .and_then(|pair| pair.split_once('='))
+                    .ok_or("`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm")?;
+                animations.push((id.to_owned(), file.to_owned()));
+            }
+            "--hidden" => hidden = true,
+            "--unpaced" => unpaced = true,
+            "--gpu" => {
+                gpu = match rest.next().map(String::as_str) {
+                    Some("best") => Gpu::Best,
+                    Some("low") => Gpu::Low,
+                    _ => return Err("`--gpu` needs `best` or `low`".to_owned()),
+                };
+            }
+            "--quality" => {
+                quality = Some(
+                    rest.next()
+                        .ok_or("`--quality` needs `auto` or a level from 1 to 10")?
+                        .parse()?,
+                );
+            }
+            "--size" => {
+                let given = rest
+                    .next()
+                    .ok_or("`--size` needs a size, such as 1280x720")?;
+                let pixels = |text: &str| {
+                    text.parse::<u32>()
+                        .ok()
+                        .filter(|&n| (1..=8192).contains(&n))
+                };
+                size = Some(
+                    given
+                        .split_once('x')
+                        .and_then(|(wide, high)| Some((pixels(wide)?, pixels(high)?)))
+                        .ok_or("`--size` needs a size, such as 1280x720")?,
+                );
+            }
+            "--host" => host = true,
+            "--host-address" => {
+                let text = rest.next().ok_or("`--host-address` needs an IP address")?;
+                host_address =
+                    Some(text.parse().map_err(|_| {
+                        format!("`--host-address` needs an IP address, not `{text}`")
+                    })?);
+            }
+            "--join" => join = Some(rest.next().ok_or("`--join` needs an address")?.clone()),
+            "--game-key" => {
+                game_key = Some(rest.next().ok_or("`--game-key` needs a key")?.clone());
+            }
+            "--save" => save = Some(rest.next().ok_or("`--save` needs a folder")?.clone()),
+            "--pack" => pack = Some(rest.next().ok_or("`--pack` needs a pack")?.clone()),
+            "--frames" => {
+                let text = rest.next().ok_or("`--frames` needs a number")?;
+                frames = Some(
+                    text.parse()
+                        .map_err(|_| format!("`--frames` needs a whole number, not `{text}`"))?,
+                );
+            }
+            flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
+            path if place.is_none() => place = Some(path.to_owned()),
+            extra => return Err(format!("unexpected argument `{extra}`")),
+        }
+    }
+    if screenshot.is_some() && frames.is_none() && input.is_none() {
+        return Err("`--screenshot` needs `--frames` or `--input`, to say which frame".to_owned());
+    }
+    if frames == Some(0) {
+        return Err("`--frames` needs at least one frame".to_owned());
+    }
+    if host_address.is_some() && !host {
+        return Err("`--host-address` goes with `--host`".to_owned());
+    }
+    match (&place, &join) {
+        (Some(_), Some(_)) => {
+            return Err("give a place file to play alone or `--join`, not both".to_owned())
+        }
+        (_, None) if game_key.is_some() => return Err("`--game-key` goes with `--join`".to_owned()),
+        (None, Some(_)) if !server_scripts.is_empty() => {
+            return Err(
+                "`--server-script` needs a place file: a server elsewhere runs its own".to_owned(),
+            )
+        }
+        (None, Some(_)) if host => {
+            return Err("`--host` plays this game and takes in friends, not `--join`".to_owned())
+        }
+        _ => {}
+    }
+    Ok(Options {
+        place,
+        host,
+        host_address,
+        join,
+        game_key,
+        scripts,
+        server_scripts,
+        animations,
+        frames,
+        screenshot,
+        loading_screenshot,
+        timings,
+        device_timings,
+        input,
+        fly,
+        hidden,
+        unpaced,
+        size,
+        gpu,
+        // A run no one sees is a check, whose pictures are the same on any machine.
+        quality: quality.unwrap_or(if hidden {
+            Quality::Fixed(Level::HIGHEST)
+        } else {
+            Quality::Automatic
+        }),
+        save,
+        pack,
+    })
+}

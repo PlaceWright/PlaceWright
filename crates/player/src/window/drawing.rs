@@ -1,0 +1,64 @@
+//! Draws the loading and fault screens.
+
+use placewright_render::Frame;
+
+use super::app::App;
+use super::view::{capture, empty_frame};
+use crate::screens::screen::{self, Choice, Shown};
+use crate::session::game::Game;
+use crate::session::join::{Fault, Step};
+
+impl App {
+    /// Draws the loading screen on `step`, `share` of the way along if that is
+    /// known, over `frame`.
+    pub fn draw_loading(&mut self, step: Step, share: Option<f32>, frame: &Frame) {
+        let time = self.opened.elapsed().as_secs_f64();
+        let Some(view) = self.view.as_mut() else {
+            return;
+        };
+        self.timings.step(step.words());
+        let size = view.size();
+        let name = &self.setup.name;
+        self.timings.part("draw", || {
+            view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
+                screen::draw(ui, name, &Shown::Loading(step.words(), share), time)
+            });
+            view.renderer.render(frame);
+        });
+    }
+
+    /// Draws the fault screen, over the game if there is one. Returns the player's
+    /// choice, if one was made.
+    pub fn draw_failure(&mut self, fault: &Fault, game: Option<&Game>) -> Option<Choice> {
+        let time = self.opened.elapsed().as_secs_f64();
+        let view = self.view.as_mut()?;
+        let size = view.size();
+        let name = &self.setup.name;
+        let shown = Shown::Failed(fault, game.is_some());
+        let choice = view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
+            screen::draw(ui, name, &shown, time)
+        });
+        let frame = game.map_or_else(empty_frame, |game| game.picture(None, 0.0, &mut || false));
+        view.renderer.render(&frame);
+        if self.setup.hidden {
+            if let Some(path) = &self.setup.screenshot {
+                if let Err(error) = capture(view.renderer.as_mut(), &frame, path) {
+                    eprintln!("placewright-player: {error}");
+                }
+            }
+        }
+        choice
+    }
+
+    /// Writes the loading screen as it is drawn over `frame`, if its picture was
+    /// asked for and not yet taken.
+    pub fn take_loading_screenshot(&mut self, frame: &Frame) {
+        let (Some(path), Some(view)) = (self.setup.loading_screenshot.take(), self.view.as_mut())
+        else {
+            return;
+        };
+        if let Err(error) = capture(view.renderer.as_mut(), frame, &path) {
+            eprintln!("placewright-player: {error}");
+        }
+    }
+}

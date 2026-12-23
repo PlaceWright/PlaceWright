@@ -7,6 +7,7 @@ use placewright_core::humanoid::{self, HumanoidState};
 use placewright_roles::ServerNotice;
 use placewright_transport::{CloseInfo, Listener, Side};
 
+use super::connections::Lossy;
 use super::*;
 
 /// One client in a [`Game`].

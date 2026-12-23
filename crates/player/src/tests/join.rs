@@ -402,7 +402,7 @@ fn a_join_through_the_roles_and_a_clean_leave() {
 
     drop(client);
     let left = Instant::now();
-    crate::leave(
+    crate::session::leave::leave(
         &mut *roles.coordinator,
         roles::GAME,
         answer.server,

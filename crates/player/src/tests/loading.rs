@@ -206,7 +206,7 @@ fn a_join_goes_through_its_steps_to_the_player_let_in() {
         user,
     } = *joined;
     drop(client);
-    crate::leave(&mut *roles.coordinator, roles::GAME, server, user).unwrap();
+    crate::session::leave::leave(&mut *roles.coordinator, roles::GAME, server, user).unwrap();
     drop(roles);
     assert!(!failed.load(Ordering::Relaxed));
     let _ = std::fs::remove_dir_all(save.parent().unwrap());

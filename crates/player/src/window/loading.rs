@@ -1,0 +1,198 @@
+//! From the join to the game: the join taken step by step, the game's files awaited,
+//! and the game started.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+
+use placewright_scene::gui::GuiPainter;
+use placewright_scene::images::ImageFeed;
+use placewright_scene::{EffectsCache, TerrainCache};
+use placewright_script::{MouseBehavior, Outcome};
+use placewright_starter::defaults::Wanted;
+use placewright_transport::Connection;
+
+use super::app::{App, Coming, Phase};
+use super::view::empty_frame;
+use crate::client::{Client, FontFeed, Sounds};
+use crate::dev::fly_camera::FlyCamera;
+use crate::machine::{audio, graphics};
+use crate::pace::Pace;
+use crate::session::game::Game;
+use crate::session::join::{Join, Joined, Progress, Step};
+use crate::session::roles;
+use crate::session::work::Work;
+
+/// Where the free camera starts: above the ground, back from the
+/// middle and looking at it.
+const START: ([f32; 3], [f32; 3]) = ([0.0, 14.0, 28.0], [0.0, 0.0, 0.0]);
+
+impl App {
+    /// Takes the join one step on, and shows where it is.
+    pub fn joining(&mut self, mut join: Box<Join>) -> Phase {
+        let now = self.opened.elapsed().as_secs_f64();
+        let progress = {
+            let App {
+                coordinator,
+                connector,
+                failed,
+                client_started,
+                ..
+            } = self;
+            let mut make = |connection: Box<dyn Connection>| {
+                let started = Instant::now();
+                *client_started = started;
+                let failed = Rc::clone(failed);
+                Client::new(
+                    connection,
+                    roles::output(move || failed.set(true)),
+                    move || started.elapsed().as_secs_f64(),
+                )
+            };
+            self.timings.part("join", || {
+                join.poll(&mut **coordinator, &mut **connector, &mut make, now)
+            })
+        };
+        match progress {
+            Progress::Going(step) => {
+                self.draw_loading(step, None, &empty_frame());
+                self.hidden_turn();
+                Phase::Joining(join)
+            }
+            Progress::Joined(joined) => {
+                self.timings.mark("let in");
+                self.entering(joined)
+            }
+            Progress::Failed(words) => self.failed(words, None),
+        }
+    }
+
+    /// Starts the game the player was let into once the game's files have come,
+    /// and shows where it is.
+    pub fn entering(&mut self, mut joined: Box<Joined>) -> Phase {
+        match self.content() {
+            Err(words) => return self.failed(words, None),
+            Ok(false) => {
+                // What the server sends meanwhile is taken, as during the join.
+                if let Err(words) = joined.client.receive() {
+                    return self.failed(words, None);
+                }
+                self.draw_loading(Step::LoadingFiles, None, &empty_frame());
+                self.hidden_turn();
+                return Phase::Entering(joined);
+            }
+            Ok(true) => {}
+        }
+        match self.enter(*joined) {
+            Ok(game) => {
+                self.draw_loading(Step::LoadingWorld, None, &empty_frame());
+                Phase::Playing(Box::new(game))
+            }
+            Err(words) => self.failed(words, None),
+        }
+    }
+
+    /// Whether the game's content has come; takes it once it has, and gives the
+    /// window the game's icon.
+    fn content(&mut self) -> Result<bool, String> {
+        let Coming::Thread(thread) = &mut self.content else {
+            return Ok(true);
+        };
+        if !thread.as_ref().is_some_and(|thread| thread.is_finished()) {
+            return Ok(false);
+        }
+        let Some(thread) = thread.take() else {
+            return Ok(false);
+        };
+        let content = thread
+            .join()
+            .map_err(|_| "the game's files could not be read".to_owned())??;
+        self.timings.mark("read the game's files");
+        if let (Some(view), Some((rgba, width, height))) = (&self.view, &content.icon) {
+            let icon = winit::window::Icon::from_rgba(rgba.clone(), *width, *height).ok();
+            view.window.set_window_icon(icon);
+        }
+        self.content = Coming::Come(content);
+        Ok(true)
+    }
+
+    /// Starts the game a join let the player into: its pack, its animations and the
+    /// player's own scripts.
+    fn enter(&mut self, joined: Joined) -> Result<Game, String> {
+        let Joined {
+            mut client,
+            server,
+            user,
+        } = joined;
+        let Coming::Come(content) = &self.content else {
+            return Err("the game's files have not come".to_owned());
+        };
+        let found = self.setup.found.as_ref();
+        let mut images = ImageFeed::new(content.open(found)?);
+        // Images are decoded on threads of their own, leaving some for the game.
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        images.set_runner(graphics::runner(), (threads / 2).clamp(1, 8));
+        // A hidden window opens no audio device.
+        let sounds = content.open(found)?;
+        client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
+        client.set_fonts(FontFeed::new(content.open(found)?));
+        // The free camera takes the place of the default control and camera scripts.
+        let fly = self.setup.fly;
+        client.start_scripts(Wanted {
+            control: !fly,
+            camera: !fly,
+            animate: true,
+            sounds: true,
+        })?;
+        let runtime = &client.runtime;
+        for (id, clip) in content.clips().iter().chain(&self.setup.clips) {
+            runtime.add_animation(id, clip.clone());
+        }
+        for (path, source) in &self.setup.sources {
+            if runtime.run_source(path, source) == Outcome::Failed {
+                self.failed.set(true);
+            }
+        }
+        if let Some(view) = &self.view {
+            let [width, height] = view.size();
+            if width > 0 && height > 0 {
+                runtime.set_viewport_size([width as f32, height as f32]);
+            }
+        }
+        let mut terrain = TerrainCache::new();
+        terrain.set_detail(&self.detail);
+        let mut effects = EffectsCache::new();
+        effects.set_detail(&self.detail);
+        Ok(Game {
+            client,
+            server,
+            user,
+            images,
+            gui: GuiPainter::new(),
+            terrain: RefCell::new(terrain),
+            effects: RefCell::new(effects),
+            started: self.client_started,
+            pace: Pace::default(),
+            // The client's own camera starts with nothing to look at, so the free one
+            // starts above the middle of the place.
+            camera: FlyCamera::looking_at(START.0, START.1),
+            fly,
+            replay: self.setup.replay.take(),
+            last_frame: None,
+            pointer: [0.0, 0.0],
+            // Not what a runtime starts with, so the first frame sets the pointer up.
+            pointer_mode: (MouseBehavior::Default, false, String::new()),
+            held_at: None,
+            motion: [0.0, 0.0],
+            pointer_image: None,
+            let_in: Instant::now(),
+            terrain_most: 0,
+            graphics_left: 1,
+            graphics_most: 0,
+            turn: Work::Graphics,
+            warmed: false,
+            shown: false,
+            held: false,
+        })
+    }
+}
