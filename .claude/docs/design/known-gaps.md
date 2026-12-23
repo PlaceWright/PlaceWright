@@ -61,4 +61,3 @@ These are not built. Each is needed by the milestone named.
 55. **Part of the interface is drawn simply.** Every `UIGradient` is linear, `UIStroke.ZIndex` and the images of a scroll bar are not read, strokes on text are round, a turned `CanvasGroup` keeps upright corners, `Frame.Style` is not drawn, and words in the world have no mipmaps, so they shimmer far away. Shadows do not fall on a GUI.
 56. **A layer of the interface is painted whole** when anything in it changes: 2.7 ms for 3,000 labels.
 57. **A respawn clears only what was copied.** An interface a script made in `PlayerGui` on the client stays, and the connections a destroyed interface's scripts made elsewhere go on firing, as in 16.
-58. **A bare place file shows no images of its own.** The player reads the assets beside a place only from a pack the packager built.

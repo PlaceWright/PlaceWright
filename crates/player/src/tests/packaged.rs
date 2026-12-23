@@ -67,7 +67,7 @@ fn the_runtime_finds_its_pack_given_then_attached_then_beside() {
     let found = pack::find(None, &program).unwrap();
     assert_eq!(found, Found::Attached(program.clone()));
     assert_eq!(pack::start_place(&found).unwrap(), expected());
-    let content = pack::Content::read(Some(&found)).unwrap();
+    let content = pack::Content::read(Some(&found), None).unwrap();
     assert!(content.open(Some(&found)).is_ok());
 
     // And one given by name before either.

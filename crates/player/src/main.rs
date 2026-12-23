@@ -1967,9 +1967,14 @@ fn run(options: &Options) -> Result<(), Failure> {
     // Images come while the loading screen is shown.
     let content = {
         let found = found.clone();
+        // A place played with no pack takes the files of the assets folder beside it.
+        let loose = match (&options.place, &found) {
+            (Some(place), None) => Some(Path::new(place).with_file_name("assets")),
+            _ => None,
+        };
         std::thread::Builder::new()
             .name("content".to_owned())
-            .spawn(move || pack::Content::read(found.as_ref()))
+            .spawn(move || pack::Content::read(found.as_ref(), loose.as_deref()))
             .map_err(|error| format!("cannot start reading the game's files: {error}"))?
     };
 

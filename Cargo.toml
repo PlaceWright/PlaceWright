@@ -180,8 +180,11 @@ opt-level = 2
 
 # Our own crates keep file and line for backtraces and nothing more: full debug
 # information makes linking slower and the build folder nearly three times the size.
+# They are optimised a little: unoptimised, a step over a place of two thousand parts
+# takes a debug player twenty milliseconds, and it runs several steps a frame.
 [profile.dev]
 debug = "line-tables-only"
+opt-level = 1
 
 # The browser client's module: small, as it is downloaded. `scripts/build-web.sh` builds
 # with it.

@@ -228,13 +228,17 @@ pub struct Content {
 impl Content {
     /// Reads the content of the pack found, or makes the engine's own pack if there
     /// is none. Takes a while: the engine's pack compresses its images.
-    pub fn read(found: Option<&Found>) -> Result<Content, String> {
+    ///
+    /// `loose` is the assets folder beside a place played with no pack: its files
+    /// go in the engine's pack, so the place's own images and meshes are drawn.
+    pub fn read(found: Option<&Found>, loose: Option<&Path>) -> Result<Content, String> {
         let started = Instant::now();
         let built_in = match found {
             Some(_) => None,
             None => Some(Arc::new(placewright_assets::built_in_files(
                 BUILD_ID,
                 Side::Client,
+                |builder| loose.map_or(Ok(()), |folder| add_loose(builder, folder)),
             )?)),
         };
         let mut content = Content {
@@ -334,6 +338,48 @@ pub fn icon(loader: &mut Loader, started: Instant) -> Option<(Vec<u8>, u32, u32)
     None
 }
 
+/// Adds every file of an assets folder that the engine can use, under the ways a
+/// place writes its id: a file named for an asset id that is a PNG or JPEG image, a
+/// mesh or a WAV sound. Any other is left out, as the packager would leave it.
+fn add_loose(builder: &mut placewright_pack::PackBuilder, folder: &Path) -> Result<(), String> {
+    use placewright_pack::Kind;
+    let Ok(read) = std::fs::read_dir(folder) else {
+        return Ok(());
+    };
+    let mut paths: Vec<PathBuf> = read.flatten().map(|item| item.path()).collect();
+    paths.sort();
+    for path in paths {
+        let id = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.parse::<u64>().ok());
+        let (Some(id), true) = (id, path.is_file()) else {
+            continue;
+        };
+        let bytes = std::fs::read(&path)
+            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+        let kind = if bytes.starts_with(b"\x89PNG") || bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            Kind::Image
+        } else if bytes.starts_with(b"version ") {
+            Kind::Mesh
+        } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
+            Kind::Sound
+        } else {
+            continue;
+        };
+        let ours = format!("placewright://assets/{id}");
+        builder.add(&ours, kind, bytes);
+        for reference in [
+            format!("rbxassetid://{id}"),
+            format!("http://www.roblox.com/asset/?id={id}"),
+            format!("https://www.roblox.com/asset/?id={id}"),
+        ] {
+            builder.alias(&reference, &ours);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -349,6 +395,27 @@ mod tests {
         let mut fetch = MemoryFetch::new();
         fetch.insert_folder("game", pack.folder());
         Loader::new(Box::new(fetch), Location::Folder("game".to_owned()))
+    }
+
+    #[test]
+    fn a_place_played_alone_takes_the_assets_folder_beside_it() {
+        let folder = std::env::temp_dir().join(format!("pw-loose-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let png = placewright_pack::image::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
+        std::fs::write(folder.join("42.png"), &png).unwrap();
+        std::fs::write(folder.join("43.rbxm"), b"<roblox!").unwrap();
+        std::fs::write(folder.join("notes.png"), &png).unwrap();
+        let mut builder = PackBuilder::new();
+        add_loose(&mut builder, &folder).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        let index = builder.build("test", Sides::CLIENT).unwrap().index;
+        assert!(index.resolve("rbxassetid://42").is_some());
+        assert!(index
+            .resolve("https://www.roblox.com/asset/?id=42")
+            .is_some());
+        assert!(index.resolve("rbxassetid://43").is_none());
+        // No folder is no assets, and no fault.
+        add_loose(&mut PackBuilder::new(), &folder).unwrap();
     }
 
     #[test]

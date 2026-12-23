@@ -66,20 +66,30 @@ pub fn open(address: &str) -> Result<(Box<dyn Fetch>, Location), String> {
 /// player that is given no pack reads. Its images are compressed quickly and the rest
 /// not at all, since it is made as the player starts.
 pub fn built_in(build: &str, side: Side) -> Result<Loader, String> {
-    Ok(built_in_over(build, side, built_in_files(build, side)?))
+    Ok(built_in_over(
+        build,
+        side,
+        built_in_files(build, side, |_| Ok(()))?,
+    ))
 }
 
 /// The files of the engine's own pack for one side, made in memory: what
 /// [`built_in`] reads. Making them takes a while, as its images are compressed, so a
 /// player makes them once, away from its window, and reads them with
-/// [`built_in_over`].
-pub fn built_in_files(build: &str, side: Side) -> Result<Vec<(String, Vec<u8>)>, String> {
+/// [`built_in_over`]. `add` puts in what else the pack is to hold: the loose files of
+/// a place played with no pack of its own.
+pub fn built_in_files(
+    build: &str,
+    side: Side,
+    add: impl FnOnce(&mut placewright_pack::PackBuilder) -> Result<(), String>,
+) -> Result<Vec<(String, Vec<u8>)>, String> {
     let sides = match side {
         Side::Client => Sides::CLIENT,
         Side::Server => Sides::SERVER,
     };
     let mut builder = content::engine_with(placewright_pack::image::Effort::Quick)?;
     builder.store_plain();
+    add(&mut builder)?;
     let pack = builder
         .build(build, sides)
         .map_err(|error| error.to_string())?;
