@@ -101,7 +101,7 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `Visible` on a constraint or attachment | Partial | Drawn in [a look of our own](../design/constraints.md#what-is-drawn); movers, `PlaneConstraint` and `RigidConstraint` are not |
 | `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyForce` and the other older movers | Not built | |
 | `Motor`, `Rotate`, `RotateP`, `RotateV` | Not built | |
-| `Explosion` | Not built | |
+| `Explosion` | Partial | Throws parts, breaks joints and fires `Hit`; leaves no crater. See [effects](effects.md#explosion) |
 
 ## Queries and events
 

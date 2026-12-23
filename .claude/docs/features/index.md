@@ -32,7 +32,7 @@ Every game needs these.
 | Camera | Partial | The camera's properties and the default follow camera. No screen and world point methods, and only the `Custom` camera type | [input-and-camera](../design/input-and-camera.md) |
 | Replication | Partial | The server's tree reaches every client; a client owns its character; other characters are smoothed. No ownership of loose parts, and nothing a client makes reaches the server | [client-and-server](../design/client-and-server.md), [characters-over-the-wire](../design/characters-over-the-wire.md) |
 | Remote events and functions | Not built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | |
-| Lighting and sky | Partial | One sun with shadows, ambient light, the sky and its images, atmosphere haze. No local lights, post effects, clouds or older fog | [rendering](../design/rendering.md) |
+| Lighting and sky | Partial | One sun with shadows, ambient light, the sky and its images, `PointLight`, `SpotLight` and `SurfaceLight`, every post effect, clouds, and an atmosphere's density and colour. No older fog, and none of an atmosphere's haze, glare, decay or offset | [rendering](../design/rendering.md), [effects](effects.md) |
 
 ## Common
 
@@ -54,7 +54,7 @@ Most games use several of these.
 | Teams and leaderboards | Not built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats` | |
 | Click and prompt objects | Not built | `ClickDetector`, `ProximityPrompt`, `DragDetector` | |
 | Highlights | Built | `Highlight` on a part, a mesh or a whole model, by parent or `Adornee`, with every property, changed as the game runs, up to the limit of 255. How overlapping and nested ones look is not yet compared with Studio | [highlight](../design/highlight.md) |
-| Particles and trails | Not built | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles`, `Explosion` | |
+| Particles and trails | Partial | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles` and `Explosion`. `Emit` and `Clear` work on the client alone, an explosion leaves terrain as it is | [effects](effects.md) |
 | Chat | Not built | `TextChatService`, the chat window, bubble chat | |
 | Teleports | Not built | `TeleportService` between places, reserved servers, teleport data. The coordinator's join that it stands on is built | [roles](../design/roles.md) |
 

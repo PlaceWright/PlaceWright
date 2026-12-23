@@ -294,6 +294,8 @@ struct Instance {
     connections: Vec<Connection>,
     destroyed: bool,
     parent_locked: bool,
+    /// How many times a property's value has changed.
+    edits: u32,
 }
 
 struct Slot {
@@ -315,6 +317,8 @@ pub struct DataModel {
     next_connection: u64,
     pending: Vec<PendingCall>,
     next_seq: u64,
+    /// How many times an instance has been moved in the tree.
+    moves: u64,
     /// The changes made since the journal was last taken, if it is kept.
     journal: Option<Vec<TreeChange>>,
     /// What other crates keep with an instance, one thing of each type.
@@ -348,6 +352,7 @@ impl DataModel {
             next_connection: 0,
             pending: Vec::new(),
             next_seq: 0,
+            moves: 0,
             journal: None,
             attached: RefCell::new(HashMap::new()),
         };
@@ -388,6 +393,7 @@ impl DataModel {
             connections: Vec::new(),
             destroyed: false,
             parent_locked: false,
+            edits: 0,
         };
         let reused = self.free.pop().and_then(|index| {
             let slot = self.slots.get_mut(index as usize)?;
@@ -677,6 +683,18 @@ impl DataModel {
             .unwrap_or(Value::Nil)
     }
 
+    /// A number that changes whenever one of the instance's properties does, but for
+    /// its name and its parent: for what is made from many properties and kept.
+    pub fn edits(&self, id: InstanceId) -> Result<u32, Error> {
+        Ok(self.inst(id)?.edits)
+    }
+
+    /// A number that changes whenever an instance enters the tree, leaves it or moves
+    /// in it: for a list of some of its instances that is kept.
+    pub fn moves(&self) -> u64 {
+        self.moves
+    }
+
     /// The properties that were explicitly set, sorted by name. This includes ones the
     /// class data does not know, and excludes `Name` and `Parent`. A view holds no
     /// value, so it is not listed; the property it is a view of is.
@@ -863,6 +881,7 @@ impl DataModel {
             if !MOTION.contains(&&*property) {
                 instance.settings += 1;
             }
+            instance.edits = instance.edits.wrapping_add(1);
             instance.properties.insert(property, value);
             for name in fires {
                 self.queue_changed(id, name);
@@ -982,6 +1001,7 @@ impl DataModel {
         if let Ok(instance) = self.inst_mut(id) {
             instance.parent = new_parent;
         }
+        self.moves += 1;
         self.note(|| TreeChange::Parent { id });
         if let Some(new) = new_parent {
             if let Ok(parent) = self.inst_mut(new) {

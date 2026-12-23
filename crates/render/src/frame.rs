@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+use crate::{Effects, Post};
+
 use crate::{GuiLayer, MapKind, Terrain};
 
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
@@ -569,6 +571,10 @@ pub struct Frame {
     pub time: f64,
     /// The colour laid over the picture's edges, if there is one.
     pub vignette: Option<Vignette>,
+    /// The particles, beams, trails and lights in the world, if there are any.
+    pub effects: Option<Rc<Effects>>,
+    /// What is done to the picture once the world is drawn, and the clouds in its sky.
+    pub post: Post,
     /// The interfaces, in the order drawn: those over the picture above the vignette
     /// and beneath the pointer, those in the world among what can be seen through.
     pub gui: Vec<GuiLayer>,

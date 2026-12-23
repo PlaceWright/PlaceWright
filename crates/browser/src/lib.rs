@@ -38,7 +38,7 @@ use placewright_render::{Automatic, Color, Frame, FrameTimes, Presented, Rendere
 use placewright_roles::{CoordinatorLink, GameId, PlaceId};
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
-use placewright_scene::TerrainCache;
+use placewright_scene::{EffectsCache, TerrainCache};
 use placewright_script::{Outcome, OutputLevel};
 use placewright_simulation::pace::Pace;
 use placewright_starter::defaults::Wanted;
@@ -105,6 +105,7 @@ pub struct BrowserClient {
     graphics_waiting: usize,
     /// The terrain's mesh, kept while the terrain stays the same.
     terrain: TerrainCache,
+    effects: EffectsCache,
     /// Picks how much detail is drawn, by how long frames take.
     quality: Automatic,
     /// Whether a picture has been whole, from when frames are told to what picks it:
@@ -340,6 +341,7 @@ pub async fn start(
         images_given: 0,
         graphics_waiting: 0,
         terrain: TerrainCache::new(),
+        effects: EffectsCache::new(),
         quality: Automatic::new(),
         ready: false,
         user: user_id,
@@ -410,17 +412,21 @@ impl BrowserClient {
                 .map_err(|error| JsError::new(&error))?;
         }
         let mut frame = {
+            let asked = client.take_effect_commands();
             let model = client.runtime.model().borrow();
             let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
+            let camera = placewright_scene::camera(&model).unwrap_or_default();
             Frame {
                 clear: BACKGROUND,
-                camera: placewright_scene::camera(&model).unwrap_or_default(),
+                effects: self.effects.read(&model, &camera, passed, &asked),
+                camera,
                 lighting: placewright_scene::lighting(&model),
                 blocks,
                 highlights,
                 terrain: self.terrain.read_within(&model, &mut more),
                 time: client.runtime.time(),
                 vignette: placewright_scene::death_vignette(client.dying()),
+                post: placewright_scene::post(&model, client.runtime.time()),
                 gui: Vec::new(),
                 pointer: None,
             }
@@ -448,13 +454,18 @@ impl BrowserClient {
         }
         if let Some(feed) = self.images.as_mut() {
             feed.want_frame(&frame);
-            for line in feed.poll_within(now, &mut more) {
+            // A piece at least each frame, so images come however busy the rest is.
+            let mut first = true;
+            let mut decode = || std::mem::take(&mut first) || more();
+            for line in feed.poll_within(now, &mut decode) {
                 web_sys::console::warn_1(&JsValue::from_str(&format!(
                     "placewright-browser: {line}"
                 )));
             }
             let ready = feed.ready();
-            feed.deliver_within(&mut self.renderer, &mut more);
+            let mut first = true;
+            let mut give = || std::mem::take(&mut first) || more();
+            feed.deliver_within(&mut self.renderer, &mut give);
             self.images_given += ready - feed.ready();
         }
         // What the frame needs is readied under the same budget, a piece at least each
@@ -483,6 +494,7 @@ impl BrowserClient {
             let detail = change.to.detail();
             self.renderer.set_detail(detail);
             self.terrain.set_detail(&detail);
+            self.effects.set_detail(&detail);
             log(&format!(
                 "placewright-browser: quality level {} to {}: a frame took {:.1} ms to draw",
                 change.from.number(),

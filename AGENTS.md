@@ -24,6 +24,7 @@ PlaceWright turns a Roblox game into a standalone game the developer owns and ho
 | [gui-place.md](.claude/docs/gui-place.md) | Working on the interface, or comparing it with Studio's: the place in `fixtures/places/06-gui`, page by page, with every element's path. |
 | [highlight-place.md](.claude/docs/highlight-place.md) | Working on highlights, or comparing them with Studio's: the place in `fixtures/places/07-highlight`, station by station. |
 | [constraints-place.md](.claude/docs/constraints-place.md) | Working on constraints, movers or welds: the place in `fixtures/places/08-constraints`, what each of its 30 stations should do, and which constraint classes are built. |
+| [effects-place.md](.claude/docs/effects-place.md) | Working on particles, beams, trails, local lights or explosions, or comparing them with Studio's: the place in `fixtures/places/09-effects`, row by row, with a camera position for each. |
 | [hosting.md](.claude/docs/hosting.md) | Running a server on Linux or for players on other machines: building it, the flags, the game key, and the ports a firewall must let in. |
 | [release.md](.claude/docs/release.md) | Shipping PlaceWright itself: the two programs, the release folder, its zip and installer, `scripts/release.sh` and the release workflow. Proposed, not decided. |
 | [working-notes.md](.claude/docs/working-notes.md) | Before starting subagents: how to split work across them and which model they run on. |

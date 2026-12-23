@@ -168,3 +168,29 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 198. How stiff a spring may be against a light part before Studio softens it. The design stops at a quarter of what one part of a step could take back.
 199. Whether a chain of ropes or rods loses energy as it swings. The design loses none.
 200. What each constraint with `Visible` on looks like, whether a disabled one is drawn, and how a slack rope hangs. The design draws none that is disabled.
+201. Which way a beam's width lies with `FaceCamera` off, and which edge of its image is where. The design lays it along the attachments' Z, the image's top towards -Z and its left at `Attachment0`.
+202. How a trail's image lies: the design has its left at the head and its top at `Attachment0`, and `Static` marks each piece with the distance gone when it was laid.
+203. What a beam's `Static` mode and `SetTextureOffset` do together with `TextureSpeed`.
+204. What `Drag` does by time. The design halves a particle's speed every 1/`Drag` seconds, towards the wind's where `WindAffectsDrag` is on.
+205. How `Squash` changes a particle's sides (the design multiplies one and divides the other by 1 plus its size), and how a picture lies in each velocity `Orientation`.
+206. Which axes `SpreadAngle`'s X and Y turn about for each `EmissionDirection`: X and Z for up and down, X and Y for front and back, Y and Z for left and right in the design.
+207. Where each `Shape` and `ShapeStyle` gives off particles and which way they go. The design has spheres and cylinders give them off outwards, boxes and discs along `EmissionDirection`, a cylinder's axis along it, a box's `Surface` its one face on that side, and `ShapePartial` narrow the end on that side.
+208. What order a `Random` flipbook's frames come in, and whether `PingPong` shows its end frames twice. The design does not.
+209. Whether `VelocityInheritance` takes a part's physics velocity or how it was seen to move. The design uses the first where there is one, or else the second.
+210. The most an emitter's `Rate` gives. The design holds it to 400 a second.
+211. What `AlphaErosion` does, which no public page says. The design wears away an image's faintest parts first.
+212. What an effect with an empty `Texture` shows: nothing for a particle and a plain ribbon for a beam or trail in the design.
+213. The size, colour, speed, number and life of the particles of `Fire`, `Smoke`, `Sparkles` and `Explosion` at each of their values.
+214. How a local light falls off to its `Range`, how bright a `Brightness` of 1 is, how soft a `SpotLight`'s edge is, and whether `Range` stops at 60. The design has it fall as (1 - x²)² / (1 + 3x²), x being the share of `Range`.
+215. Where a `SpotLight` shines from: the part's centre in the design, and the face for a `SurfaceLight`.
+216. How `LightInfluence` lights a particle. The design lights it from all sides alike.
+217. How fast an `Explosion` throws a part for its `BlastPressure`, size and distance (the design gives it the speed of that pressure on its area for a moment, up to 300 studs a second, the same anywhere in reach), how long the `Explosion` stays in the tree (3 seconds), and whether it does anything with a `BlastPressure` of 0.
+218. Whether a joint breaks when one of its parts is in an explosion's reach or both must be, whether `Hit`'s distance is to the part's centre, and whether a `ForceField` saves a character. The design says one, yes and yes.
+219. How the sizes of `BlurEffect` and `BloomEffect` count on screens of other heights, how bright a bloom is, and what its `Threshold` is measured against. The design counts pixels of a picture 1080 high.
+220. Which counts when there are several of one post effect. The design takes the strongest blur and bloom, the first depth of field and rays, and every colour correction in turn.
+221. How fast depth of field blurs past `InFocusRadius` and how far. The design reaches a blur of 9 pixels at 1080 high.
+222. In what order a `ColorCorrectionEffect` works, and in which colours. The design takes brightness, contrast, saturation and then tint, in sRGB numbers.
+223. What `ColorGradingEffect`'s `Retro` tones are. The design cuts light off at white.
+224. How far the sun's rays reach for each `Spread`, and how bright they are.
+225. How high and thick the clouds are, what `Cover` and `Density` do between 0 and 1, and whether they drift in still air. The design has them 1,800 studs up and 700 deep, drifting slowly.
+226. Whether a post effect blurs a GUI in the world. The design blurs that and not the screen's.

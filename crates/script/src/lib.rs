@@ -15,6 +15,7 @@ mod brick_color;
 mod call;
 mod camera;
 mod client;
+mod effects;
 mod gui;
 mod humanoid;
 mod input;

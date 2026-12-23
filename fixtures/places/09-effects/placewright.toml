@@ -1,0 +1,6 @@
+[game]
+name = "Effects"
+
+[[places]]
+id = 1
+file = "Effects.rbxlx"

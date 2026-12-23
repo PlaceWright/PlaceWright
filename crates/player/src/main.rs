@@ -59,7 +59,7 @@ use placewright_roles::{CoordinatorLink, GameId, ServerId, UserId};
 use placewright_scene::cursors::ARROW;
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
-use placewright_scene::TerrainCache;
+use placewright_scene::{EffectsCache, TerrainCache};
 use placewright_script::{InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector};
@@ -456,6 +456,7 @@ struct Game {
     gui: GuiPainter,
     /// The terrain's mesh, kept while the terrain stays the same.
     terrain: RefCell<TerrainCache>,
+    effects: RefCell<EffectsCache>,
     /// The client's clock started here.
     started: Instant,
     pace: Pace,
@@ -583,6 +584,14 @@ impl Budget {
     fn more(&self) -> bool {
         Instant::now() < self.0
     }
+
+    /// As [`more`](Self::more) for the work whose `turn` it is, with one piece of it
+    /// done even in a frame whose own work leaves no time: a slow computer still
+    /// comes to the end of it.
+    fn in_turn(&self, turn: bool) -> impl FnMut() -> bool + '_ {
+        let mut first = true;
+        move || turn && (std::mem::take(&mut first) || self.more())
+    }
 }
 
 /// The kinds of work spread over frames, in the order a frame does them.
@@ -637,6 +646,8 @@ fn empty_frame() -> Frame {
         terrain: None,
         time: 0.0,
         vignette: None,
+        effects: None,
+        post: Default::default(),
         gui: Vec::new(),
         pointer: None,
     }
@@ -866,6 +877,8 @@ impl App {
         }
         let mut terrain = TerrainCache::new();
         terrain.set_detail(&self.detail);
+        let mut effects = EffectsCache::new();
+        effects.set_detail(&self.detail);
         Ok(Game {
             client,
             server,
@@ -873,6 +886,7 @@ impl App {
             images,
             gui: GuiPainter::new(),
             terrain: RefCell::new(terrain),
+            effects: RefCell::new(effects),
             started: self.client_started,
             pace: Pace::default(),
             // The client's own camera starts with nothing to look at, so the free one
@@ -1043,6 +1057,7 @@ impl App {
             self.detail = change.to.detail();
             view.renderer.set_detail(self.detail);
             game.terrain.borrow_mut().set_detail(&self.detail);
+            game.effects.borrow_mut().set_detail(&self.detail);
             self.timings.mark(&format!(
                 "quality level {} to {}: a frame took {:.1} ms to draw",
                 change.from.number(),
@@ -1081,7 +1096,7 @@ impl App {
         let choice = view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
             screen::draw(ui, name, &shown, time)
         });
-        let frame = game.map_or_else(empty_frame, |game| game.picture(None, &mut || false));
+        let frame = game.map_or_else(empty_frame, |game| game.picture(None, 0.0, &mut || false));
         view.renderer.render(&frame);
         if self.setup.hidden {
             if let Some(path) = &self.setup.screenshot {
@@ -1231,7 +1246,7 @@ impl Game {
         let pointer = self.apply_pointer_mode(view, focused);
         let meshing = mine(self, Work::Mesh);
         let mut frame = timings.part("picture and terrain mesh", || {
-            self.picture(pointer, &mut || meshing && budget.more())
+            self.picture(pointer, passed, &mut || meshing && budget.more())
         });
         frame.gui = timings.part("interface", || {
             let mut gui = self.client.runtime.gui();
@@ -1248,31 +1263,41 @@ impl Game {
         }
         let warnings = timings.part("images", || {
             self.images
-                .poll_within(now, &mut || images_turn && budget.more())
+                .poll_within(now, &mut budget.in_turn(images_turn))
         });
         for warning in warnings {
             eprintln!("placewright-player: {warning}");
         }
         timings.part("images to the renderer", || {
             self.images
-                .deliver_within(view.renderer.as_mut(), &mut || images_turn && budget.more())
+                .deliver_within(view.renderer.as_mut(), &mut budget.in_turn(images_turn))
         });
         let graphics_turn = mine(self, Work::Graphics);
         self.graphics_left = timings
             .part("graphics", || {
                 view.renderer
-                    .prepare(&frame, &mut || graphics_turn && budget.more())
+                    .prepare(&frame, &mut budget.in_turn(graphics_turn))
             })
             .map_err(|error| error.to_string())?;
         Ok(frame)
     }
 
     /// What the client's tree looks like now. The terrain's chunks that wait are
-    /// meshed while `more` says so.
-    fn picture(&self, pointer: Option<Pointer>, more: &mut dyn FnMut() -> bool) -> Frame {
+    /// meshed while `more` says so, and the effects run on by `passed` seconds.
+    fn picture(
+        &self,
+        pointer: Option<Pointer>,
+        passed: f64,
+        more: &mut dyn FnMut() -> bool,
+    ) -> Frame {
         let camera = self.place_camera().unwrap_or_else(|| self.camera.camera());
+        let asked = self.client.take_effect_commands();
         let model = self.client.runtime.model().borrow();
         let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
+        let effects = self
+            .effects
+            .borrow_mut()
+            .read(&model, &camera, passed, &asked);
         Frame {
             clear: BACKGROUND,
             camera,
@@ -1282,6 +1307,8 @@ impl Game {
             terrain: self.terrain.borrow_mut().read_within(&model, more),
             time: self.client.runtime.time(),
             vignette: placewright_scene::death_vignette(self.client.dying()),
+            effects,
+            post: placewright_scene::post(&model, self.client.runtime.time()),
             gui: Vec::new(),
             pointer,
         }

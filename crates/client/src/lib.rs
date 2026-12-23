@@ -289,6 +289,10 @@ impl Client {
         for _ in 0..steps {
             self.before_step = self.own_root();
             self.runtime.step(Pace::step_length());
+            // One the server told of has gone off there.
+            let mirror = &self.mirror;
+            self.runtime
+                .set_off_explosions(&|id| mirror.name(id).is_none());
         }
         talked.and_then(|()| self.send())?;
         self.show_between();
@@ -377,6 +381,11 @@ impl Client {
     pub fn set_sounds(&mut self, sounds: Sounds) {
         self.runtime.hear_sounds();
         self.sounds = Some(sounds);
+    }
+
+    /// What scripts asked of effects since the last time, for whatever shows them.
+    pub fn take_effect_commands(&self) -> Vec<placewright_core::effects::EffectCommand> {
+        self.runtime.take_effect_commands()
     }
 
     /// Hands what the runtime asked of its sounds since the last frame to the output,

@@ -11,6 +11,7 @@ mod clone;
 pub mod constraint;
 pub mod datamodel;
 pub mod easing;
+pub mod effects;
 pub mod humanoid;
 pub mod input;
 pub mod part;

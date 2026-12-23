@@ -32,6 +32,20 @@ pub struct Detail {
     /// How far off terrain is meshed from voxels twice, four times and eight times as
     /// wide, in studs.
     pub coarse_terrain: [f32; 3],
+    /// The most particles that live at once.
+    pub particles: usize,
+    /// What share of the particles an emitter asks for are given off by its `Rate`.
+    pub particle_rate: f32,
+    /// How far off effects are drawn, in studs.
+    pub effects_reach: f32,
+    /// How many of the lights in the world light the picture, the nearest first.
+    pub lights: usize,
+    /// How many shadow maps they have: a point takes six, any other light one.
+    pub light_shadows: usize,
+    /// Whether bloom, depth of field and the sun's rays are drawn.
+    pub post: bool,
+    /// How many steps a ray takes through the clouds.
+    pub cloud_steps: u32,
 }
 
 impl Detail {
@@ -46,6 +60,13 @@ impl Detail {
         mirror_steps: 20,
         waves: true,
         coarse_terrain: [384.0, 768.0, 1536.0],
+        particles: 60_000,
+        particle_rate: 1.0,
+        effects_reach: 1000.0,
+        lights: 64,
+        light_shadows: 24,
+        post: true,
+        cloud_steps: 12,
     };
 }
 
@@ -100,9 +121,19 @@ impl Level {
                 mirror_steps: 0,
                 waves: false,
                 coarse_terrain: coarse(128.0),
+                particles: 6_000,
+                particle_rate: 0.3,
+                effects_reach: 150.0,
+                lights: 8,
+                light_shadows: 0,
+                post: false,
+                cloud_steps: 3,
             },
             2 => Detail {
                 resolution: 0.6,
+                particles: 8_000,
+                particle_rate: 0.4,
+                effects_reach: 200.0,
                 shadow_reach: [20.0, 50.0, 100.0],
                 grass_reach: 60.0,
                 waves: true,
@@ -110,6 +141,11 @@ impl Level {
             },
             3 => Detail {
                 resolution: 0.7,
+                particles: 12_000,
+                particle_rate: 0.5,
+                effects_reach: 260.0,
+                lights: 16,
+                light_shadows: 1,
                 shadow_reach: [24.0, 60.0, 120.0],
                 grass_full: 9.0,
                 grass_reach: 80.0,
@@ -117,6 +153,11 @@ impl Level {
             },
             4 => Detail {
                 resolution: 0.8,
+                post: true,
+                cloud_steps: 5,
+                particles: 16_000,
+                particle_rate: 0.6,
+                effects_reach: 320.0,
                 shadow_reach: [24.0, 70.0, 150.0],
                 relief: [15.0, 40.0],
                 grass_full: 11.0,
@@ -125,6 +166,11 @@ impl Level {
             },
             5 => Detail {
                 resolution: 0.9,
+                particles: 24_000,
+                particle_rate: 0.7,
+                effects_reach: 400.0,
+                lights: 24,
+                light_shadows: 6,
                 shadow_reach: [24.0, 80.0, 180.0],
                 relief: [20.0, 60.0],
                 grass_full: 14.0,
@@ -142,6 +188,13 @@ impl Level {
                 mirror_steps: 12,
                 waves: true,
                 coarse_terrain: coarse(160.0),
+                particles: 30_000,
+                particle_rate: 0.8,
+                effects_reach: 500.0,
+                lights: 32,
+                light_shadows: 12,
+                post: true,
+                cloud_steps: 8,
             },
             7 => Detail {
                 shadow_reach: [28.0, 110.0, 260.0],
@@ -445,6 +498,13 @@ mod tests {
             assert!(low.grass_reach <= high.grass_reach, "{number}");
             assert!(low.mirror_steps <= high.mirror_steps, "{number}");
             assert!(low.waves <= high.waves, "{number}");
+            assert!(low.particles <= high.particles, "{number}");
+            assert!(low.particle_rate <= high.particle_rate, "{number}");
+            assert!(low.effects_reach <= high.effects_reach, "{number}");
+            assert!(low.lights <= high.lights, "{number}");
+            assert!(low.light_shadows <= high.light_shadows, "{number}");
+            assert!(low.post <= high.post, "{number}");
+            assert!(low.cloud_steps <= high.cloud_steps, "{number}");
             for part in 0..3 {
                 assert!(low.shadow_reach[part] <= high.shadow_reach[part]);
                 assert!(low.coarse_terrain[part] <= high.coarse_terrain[part]);

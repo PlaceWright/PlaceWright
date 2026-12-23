@@ -94,18 +94,18 @@ fn sky(model: &DataModel, id: InstanceId) -> Sky {
     }
 }
 
-fn child(model: &DataModel, parent: InstanceId, class: &str) -> Option<InstanceId> {
+pub(crate) fn child(model: &DataModel, parent: InstanceId, class: &str) -> Option<InstanceId> {
     model.find_first_child_of_class(parent, class).ok()?
 }
 
-fn color(model: &DataModel, id: InstanceId, property: &str) -> Option<Color> {
+pub(crate) fn color(model: &DataModel, id: InstanceId, property: &str) -> Option<Color> {
     match model.get(id, property).ok()? {
         Value::Color3([r, g, b]) => Some(Color::new(r, g, b)),
         _ => None,
     }
 }
 
-fn number(model: &DataModel, id: InstanceId, property: &str) -> Option<f32> {
+pub(crate) fn number(model: &DataModel, id: InstanceId, property: &str) -> Option<f32> {
     match model.get(id, property).ok()? {
         Value::Number(number) => Some(number as f32),
         Value::Int(number) => Some(number as f32),
@@ -113,7 +113,7 @@ fn number(model: &DataModel, id: InstanceId, property: &str) -> Option<f32> {
     }
 }
 
-fn flag(model: &DataModel, id: InstanceId, property: &str) -> Option<bool> {
+pub(crate) fn flag(model: &DataModel, id: InstanceId, property: &str) -> Option<bool> {
     match model.get(id, property).ok()? {
         Value::Bool(flag) => Some(flag),
         _ => None,

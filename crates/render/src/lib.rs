@@ -9,6 +9,7 @@
 //! This crate is client-safe: it does not open windows, read files or keep time. The
 //! host makes the window or canvas and hands it over as a surface target.
 
+mod effects;
 mod frame;
 mod frame_timer;
 mod grass;
@@ -17,6 +18,7 @@ mod highlight;
 mod image;
 mod later;
 mod light;
+mod local_lights;
 mod material;
 pub mod math;
 mod mesh;
@@ -25,6 +27,7 @@ mod model_map;
 mod model_painter;
 mod overlay;
 mod plan;
+mod post;
 pub mod quality;
 pub mod shadow;
 pub mod sky;
@@ -35,6 +38,9 @@ mod terrain_painter;
 mod warm;
 mod wgpu_renderer;
 
+pub use effects::{
+    EffectBatch, EffectKind, Effects, LightShape, LocalLight, Ribbon, RibbonEnd, Sprite,
+};
 pub use frame::{
     AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Frame, Highlight, Lighting,
     Material, Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
@@ -51,6 +57,7 @@ pub use model::ModelMesh;
 pub use model_map::{MapKind, ModelMap};
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
+pub use post::{Bloom, Clouds, Focus, Post, SunRays, NO_GRADE};
 pub use quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use terrain::{
     Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,

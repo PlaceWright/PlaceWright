@@ -228,6 +228,8 @@ pub(crate) struct Shared {
     pub(crate) stores: crate::stores::StoreState,
     /// Every `Sound` in the game and what the host's output was told of it.
     pub(crate) sound: crate::sound::SoundState,
+    /// What was asked of effects, and the explosions to set off.
+    pub(crate) effects: crate::effects::EffectState,
     /// Every tween and which of them move.
     pub(crate) tweens: crate::tween::TweenState,
     /// The attributes, as last told, of the instances scripts listen to.
@@ -539,6 +541,7 @@ impl Runtime {
             client: crate::client::ClientState::default(),
             stores: crate::stores::StoreState::default(),
             sound: crate::sound::SoundState::default(),
+            effects: crate::effects::EffectState::default(),
             tweens: crate::tween::TweenState::default(),
             attributes: crate::attributes::AttributeState::default(),
             debris: crate::instance_methods::DebrisState::default(),
@@ -572,6 +575,7 @@ impl Runtime {
         crate::attributes::register(&lua, &shared, &raw)?;
         crate::raycast::register(&lua, &shared, &raw, &libraries)?;
         crate::terrain::register(&lua, &shared, &raw)?;
+        crate::effects::register(&lua, &shared, &raw)?;
         crate::materials::register(&lua, &shared, &raw)?;
         crate::region::register(&lua, &shared, &libraries)?;
         crate::value_methods::register(&lua, &shared, &raw)?;
@@ -619,6 +623,7 @@ impl Runtime {
         }
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
         crate::sound::watch(&shared);
+        crate::effects::watch(&shared);
 
         sandbox::seal(&lua)?;
         Ok(Runtime { lua, shared })
@@ -871,6 +876,19 @@ impl Runtime {
     /// character follows the client that owns it. See `TrackMirror`.
     pub fn mirror_tracks(&self, animator: InstanceId, tracks: &[crate::TrackMirror]) {
         crate::animation::mirror(&self.shared, animator, tracks);
+    }
+
+    /// What scripts asked of effects since the last time, for whatever shows them. A
+    /// runtime whose host never asks keeps none.
+    pub fn take_effect_commands(&self) -> Vec<placewright_core::effects::EffectCommand> {
+        crate::effects::take(&self.shared)
+    }
+
+    /// Sets off each `Explosion` that has entered `Workspace` since the last time and
+    /// that `own` says is this side's to set off: one replicated from the other side
+    /// has gone off there. A host calls it after each step.
+    pub fn set_off_explosions(&self, own: &dyn Fn(placewright_core::InstanceId) -> bool) {
+        crate::effects::explode(&self.shared, own);
     }
 
     /// Says the host plays this runtime's sounds: from now on

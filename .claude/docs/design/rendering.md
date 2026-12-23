@@ -21,6 +21,8 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 | `time` | The game's clock in seconds, which moves what moves by itself: the water's waves |
 | `vignette` | A colour laid over the finished picture and under the pointer, if there is one: the colour and a strength from 0 to 1. None of it shows in the middle; it grows towards the edges and a corner takes the strength's share of it |
 | `gui` | The interfaces, each a layer: where it is, on the screen or in the world, and its shapes; see [GUI](#gui) |
+| `effects` | The particles, beams, trails and local lights, if there are any; see [effects](effects.md) |
+| `post` | What is done to the finished picture, and the clouds; see [effects](effects.md#post-effects-and-clouds) |
 | `pointer` | The mouse pointer, if the picture holds one: the name of an image, where its top left is in pixels from the picture's top left, and its size in pixels. Drawn last, flat, unlit |
 
 - A `Transform` is a position and a row-major rotation, the same layout as the core's `CFrame`.
@@ -77,6 +79,8 @@ A `Level` is only a name for a `Detail`, plain numbers. The host gives them to `
 | 2 | 128 | 7, 60 | 20, 50, 100 | 9 | none | 0 | sky mirror | 0.6 |
 | 1 | 128 | none | 20, 45, 80 | 9 | none | 0 | flat | 0.5 |
 
+What a level gives particles, lights and post effects is in [effects](effects.md#what-a-quality-level-gives).
+
 - Distances are in studs. Terrain is meshed from voxels twice as wide from the distance given, four times from twice it and eight times from four times it. With 0 mirror steps the water mirrors the sky alone. "Drawn at" is the share of the picture's width and height it is drawn at, then stretched smoothly over the window (`stretch.wgsl`); the overlay's screens are always drawn at full size.
 - The numbers this file gives elsewhere are level 10's.
 - Blades of grass always take all 48 taps: the choice alone, made in their vertex shader, takes an integrated adapter half as long again. The same is why a shadow's edge is all its taps or nine, and not some number between.
@@ -113,7 +117,7 @@ A `Level` is only a name for a `Detail`, plain numbers. The host gives them to `
 
 Lighting is worked out in linear light and bent to the screen by a tone curve in the fragment shader; there is no bright intermediate picture. `light::Lit` turns a frame's `lighting` into the numbers the shaders use. Its constants and the tone curve are fitted to colours measured from Studio's picture of the Baseplate at 14:30, 06:30 and midnight, for five part colours, lit and shaded, top and side; public documentation gives no formulas. At 14:30 a part's faces and the ground come out within about 5 of 255 levels of Studio's, shadows about 8 too light.
 
-- **One light.** The sun lights the scene while it is above the horizon, the moon otherwise, at about a fifth of the strength. Its strength is `Brightness` times a constant, tinted by one plus `ColorShift_Top`, and fades out as the body nears the horizon.
+- **One sun.** The [local lights](effects.md#local-lights) are added to it. The sun lights the scene while it is above the horizon, the moon otherwise, at about a fifth of the strength. Its strength is `Brightness` times a constant, tinted by one plus `ColorShift_Top`, and fades out as the body nears the horizon.
 - **Ambient.** A surface gets the larger of `Ambient` and `OutdoorAmbient`, plus the sky's own light from the way it faces. The sky's light is six colours, one for each axis direction, summed from small copies of the sky images whenever they change and blended by the surface's normal. This is what makes shade blue.
 - **Shine.** Plastic gives a soft glint of the light, and a faint reflection of the sky's light that grows at a glancing view. Every other material has its own roughness, which spreads the glint, and its own share of that reflection.
 - **Grain.** Plastic has a fine grain, worked out in the shader from numbers hashed in the block's own space, about 26 bumps to a stud with smaller ones on them, so it stays on a part as it moves. It tips the face the light falls on by a little, not the face shadows are looked up from, and fades out where a pixel covers more than a bump. Its size and strength are fitted to Studio's picture of the Baseplate from close by. `SmoothPlastic` is the same without it.

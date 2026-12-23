@@ -169,7 +169,10 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     // Always with every tap: the choice alone makes blades take some devices half as
     // long again.
     let lit = lighting(world, normal, to_eye, true);
-    let color = albedo * (lit.direct + (globals.ambient.rgb + sky_light(normal) * globals.surface.x) * lit.open);
+    let picture = vec2<f32>(f32(TILES_ACROSS), f32(TILES_DOWN)) / max(local.told.yz, vec2<f32>(0.0001));
+    let pixel = (out.clip.xy / max(out.clip.w, 0.001) * vec2<f32>(0.5, -0.5) + 0.5) * picture;
+    let local_lit = local_light(world, normal, normalize(to_eye), 1.0, pixel);
+    let color = albedo * (local_lit.light + lit.direct + (globals.ambient.rgb + sky_light(normal) * globals.surface.x) * lit.open);
     out.color = tonemap(hazed(color, to_eye) * globals.eye.w);
     return out;
 }
