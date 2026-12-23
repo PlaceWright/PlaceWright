@@ -7,7 +7,7 @@
 //! last pass here gives the frame's. Each part has its passes only when asked for.
 
 use crate::device::faults::{shader, Faults};
-use crate::device::later::{Later, Runner};
+use crate::device::later::{Away, Later};
 use crate::device::make::{
     bind_from, bind_whole, bytes, group_layout, image_entry, picture_pass, pipeline_layout,
     sampler_entry, samples_entry, texture_of, uniform_buffer, uniform_entry,
@@ -268,9 +268,19 @@ impl PostPainter {
         self.pipelines.failed().or_else(|| self.clouds.failed())
     }
 
-    pub fn start(&mut self, run: &Runner) {
-        self.pipelines.start(run);
-        self.clouds.start(run);
+    /// As [`start`](Self::start), those that frames need.
+    pub fn start_wanted(&mut self, away: &Away) {
+        if self.wanted[0] {
+            self.pipelines.start(away);
+        }
+        if self.wanted[1] {
+            self.clouds.start(away);
+        }
+    }
+
+    pub fn start(&mut self, away: &Away) {
+        self.pipelines.start(away);
+        self.clouds.start(away);
     }
 
     /// Whether what frames need has been made, taking in what the runner has finished.

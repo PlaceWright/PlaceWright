@@ -250,7 +250,7 @@ The browser client reads a pack when the page's address holds `?pack=<url>`:
 
 **Joining.** Before a joining client asks to join, `game_build` in `crates/browser/src/lib.rs` loads the index of its client pack (by default `pack` beside the page) and calls `placewright_roles::build::set_game` with its build, as the native player does, so a page of another build of the game is refused with the usual words on its loading screen. A pack with no index there, as in development without one, leaves the runtime's id; any other failure is a fault in words.
 
-The scene is a development aid until the client joins a server. `scripts/check-web.sh` makes a pack with `placewright-cli pack <folder>/pack --side client --place <Baseplate>` and checks the page draws it; by hand, the folder is served with `placewright serve <folder>`.
+The scene is a development aid until the client joins a server. `scripts/check-web.sh` makes a pack with `placewright-cli pack <folder>/pack --side client --place <place>` for the Baseplate, a place with every material and one with terrain, and checks the page draws each; by hand, the folder is served with `placewright serve <folder>`.
 
 ## Where M8 picks up
 

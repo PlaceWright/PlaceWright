@@ -2,7 +2,7 @@
 // and for each finish what is moulded into a face. Nothing here is read from an image.
 //
 // `device/shaders.rs` puts the materials' and finishes' numbers before this file, as
-// `M_...` and `F_...`.
+// `M_...` and `F_...`, and how many materials and noises there are.
 
 // A number from 0 to 1 for each corner of a grid of unit cells, the same on every
 // device.
@@ -45,13 +45,17 @@ fn smooth2(at: vec2<f32>, salt: i32) -> f32 {
     );
 }
 
-// Three sizes of it laid over each other, 0 to 1.
-fn cloud(at: vec2<f32>, salt: i32) -> f32 {
+// One size of it, or three laid over each other, 0 to 1.
+fn cloud(at: vec2<f32>, salt: i32, sizes: i32) -> f32 {
     // Each is turned against the last, so the grid they are made on does not show.
     let turn = mat2x2<f32>(1.62, 1.21, -1.21, 1.62);
+    let first = smooth2(at, salt);
+    if sizes == 1 {
+        return first;
+    }
     let second = turn * at + vec2<f32>(11.3, 4.7);
     let third = turn * second + vec2<f32>(3.1, 17.9);
-    return (smooth2(at, salt) + 0.5 * smooth2(second, salt) + 0.25 * smooth2(third, salt)) / 1.75;
+    return (first + 0.5 * smooth2(second, salt) + 0.25 * smooth2(third, salt)) / 1.75;
 }
 
 // 1 where a number is a half, falling to 0 at 0 and at 1: a line where a cloud
@@ -113,18 +117,75 @@ struct Pattern {
     glow: f32,
 }
 
+// One noise of a material's pattern. `material.rs` has the list of each material's.
+struct Noise {
+    // How many of its marks there are to a stud across and up, and how much of the other
+    // way is added to each.
+    scale: vec2<f32>,
+    skew: vec2<f32>,
+    // How far it is moved along by an earlier noise of the list, for each 1 of that.
+    bend: vec2<f32>,
+    // How far it is moved along whatever that is.
+    offset: f32,
+    // Which earlier noise that is: the first of the list, 0, or the last cloud before it.
+    bent_by: f32,
+    // Added to the face's own, so no two noises are alike.
+    salt: f32,
+    // How many sizes of cloud are laid over each other, 1 or 3; 0 for cells.
+    sizes: f32,
+    unused: vec2<f32>,
+}
+
+struct Materials {
+    // For each material, rgb: what the block's colour is multiplied by, whatever the
+    // pattern. w: how many of the pattern's finest marks there are to a stud.
+    looks: array<vec4<f32>, MATERIALS>,
+    // x: the first of its noises. y: how many it has.
+    lists: array<vec4<f32>, MATERIALS>,
+    noises: array<Noise, NOISES>,
+}
+
+// Told and not written into the shader: some devices copy an array that is each time it
+// is read, and then take ten times as long over a pattern.
+@group(0) @binding(5) var<uniform> materials: Materials;
+
 // A material's pattern at a point of a face, in studs. `salt` differs from face to
 // face, so no two faces of a block are alike.
+//
+// All its noises are worked out first, one after another in a loop, and the material
+// then says what it makes of them: `n` holds the clouds among the first four of its
+// list, each at its place in it, and `stone` its cells. So the noise is in the shader
+// once, however many materials read it. Written out where each is read, it is there a
+// hundred times over, and a browser's shader compiler on Windows takes seconds over
+// that.
 fn pattern(kind: u32, at: vec2<f32>, salt: i32) -> Pattern {
+    var n = vec4<f32>(0.0);
+    // The last cloud.
+    var last = 0.0;
+    var stone = vec3<f32>(0.0);
+    let list = vec2<i32>(materials.lists[kind].xy);
+    for (var i = 0; i < list.y; i++) {
+        let noise = materials.noises[list.x + i];
+        let bent_by = select(n.x, last, noise.bent_by > 0.0);
+        let place = at * noise.scale + at.yx * noise.skew + noise.bend * bent_by + noise.offset;
+        let own = salt + i32(noise.salt);
+        if noise.sizes == 0.0 {
+            stone = cells(place, own);
+        } else {
+            last = cloud(place, own, i32(noise.sizes));
+            // Not `n[i] = last`, which some devices are slow over.
+            n += last * vec4<f32>(vec4<i32>(i) == vec4<i32>(0, 1, 2, 3));
+        }
+    }
+
     var tint = vec3<f32>(1.0);
     var height = 0.0;
     var glow = 0.0;
     switch kind {
         case M_WOOD {
             // Fine lines along the grain, wandering a little, in broader bands.
-            let warp = cloud(at * vec2<f32>(0.4, 1.3), salt);
-            let streak = smooth2(vec2<f32>(at.x * 0.6, at.y * 26.0 + warp * 22.0), salt + 1);
-            let band = smooth2(vec2<f32>(at.x * 0.2, at.y * 5.0 + warp * 8.0), salt + 2);
+            let streak = n[1];
+            let band = n[2];
             tint = (0.72 + 0.4 * streak + 0.16 * band)
                 * mix(vec3<f32>(1.1, 0.93, 0.95), vec3<f32>(0.98, 1.0, 1.03), streak);
             height = streak * 0.006;
@@ -132,59 +193,57 @@ fn pattern(kind: u32, at: vec2<f32>, salt: i32) -> Pattern {
         case M_WOODPLANKS {
             let plank = bricks(at, vec2<f32>(4.5, 0.95), 0.0, 1.0, salt);
             let gap = smoothstep(0.0, 0.02, plank.w);
-            let blot = cloud(at * vec2<f32>(0.9, 2.2), salt + 3);
+            let blot = n[0];
             tint = (0.9 + 0.12 * plank.z) * (0.78 + 0.44 * blot) * mix(0.75, 1.0, gap)
                 * mix(vec3<f32>(0.97, 1.02, 0.97), vec3<f32>(1.0, 0.99, 1.04), blot);
             height = gap * 0.008 + blot * 0.004;
         }
         case M_MARBLE {
             // White veins where two clouds cross their middles.
-            let bend = cloud(at * 0.6, salt + 5) * 2.0;
-            let vein = pow(ridge(cloud(at * 1.3 + bend, salt)), 24.0);
-            let thin = pow(ridge(cloud(at * 2.3 + 7.0 - bend, salt + 2)), 30.0);
-            tint = vec3<f32>(0.8 + 0.2 * cloud(at * 0.8, salt + 3) + 1.1 * vein + 0.6 * thin);
+            let vein = pow(ridge(n[1]), 24.0);
+            let thin = pow(ridge(n[2]), 30.0);
+            tint = vec3<f32>(0.8 + 0.2 * n[3] + 1.1 * vein + 0.6 * thin);
         }
         case M_BASALT {
-            let lump = cloud(at * 1.6, salt);
-            let crack = 1.0 - pow(ridge(cloud(at * 0.9 + lump, salt + 1)), 16.0);
-            let crag = ridge(cloud(at * 2.6 + 9.0, salt + 3));
+            let lump = n[0];
+            let crack = 1.0 - pow(ridge(n[1]), 16.0);
+            let crag = ridge(n[2]);
             height = lump * 0.07 + crack * 0.04 + crag * crag * 0.03
-                + smooth2(at * 9.0, salt + 2) * 0.008;
+                + n[3] * 0.008;
             tint = vec3<f32>((0.65 + 0.5 * lump + 0.2 * crag) * mix(0.85, 1.0, crack));
         }
         case M_SLATE {
-            let lump = cloud(at * 1.1, salt);
-            let fine = cloud(at * 4.0, salt + 1);
-            let flake = ridge(cloud(at * vec2<f32>(0.8, 1.6) + 3.0, salt + 2));
+            let lump = n[0];
+            let fine = n[1];
+            let flake = ridge(n[2]);
             height = lump * 0.05 + flake * flake * flake * 0.035 + fine * 0.016;
             tint = vec3<f32>(0.95 + 0.1 * fine);
         }
         case M_CRACKEDLAVA {
             // Dark plates, and the block's colour glowing in the cracks between.
-            let plate = cells(at * 0.75 + cloud(at * 1.5, salt + 3) * 0.5, salt);
-            let crack = 1.0 - smoothstep(0.0, 0.04, plate.y);
-            let rock = cloud(at * 3.0, salt + 1);
-            let heat = cloud(at * 0.8, salt + 2);
+            let crack = 1.0 - smoothstep(0.0, 0.04, stone.y);
+            let rock = n[2];
+            let heat = n[3];
             tint = vec3<f32>(0.4 + 1.2 * rock) * (1.0 - 0.6 * crack);
             glow = crack * heat * heat;
             height = (1.0 - crack) * 0.04 + rock * 0.05;
         }
         case M_CONCRETE {
-            let blot = cloud(at * 0.8, salt);
+            let blot = n[0];
             tint = vec3<f32>(0.96 + 0.08 * blot);
-            height = smooth2(at * 14.0, salt + 1) * 0.004 + blot * 0.004;
+            height = n[1] * 0.004 + blot * 0.004;
         }
         case M_LIMESTONE {
-            let lump = cloud(at * 1.3, salt);
-            let pit = smoothstep(0.6, 0.8, cloud(at * 4.0, salt + 2));
-            height = lump * 0.04 + cloud(at * 5.0, salt + 1) * 0.016 - pit * 0.02;
+            let lump = n[0];
+            let pit = smoothstep(0.6, 0.8, n[1]);
+            height = lump * 0.04 + n[2] * 0.016 - pit * 0.02;
             tint = vec3<f32>(0.95 + 0.12 * lump - 0.1 * pit);
         }
         case M_GRANITE {
             // Dark and pale flecks in grey.
-            let fleck = smooth2(at * 23.0, salt + 1);
-            let dark = smoothstep(0.55, 0.75, smooth2(at * 11.0, salt) * 0.6 + fleck * 0.4);
-            let pale = smoothstep(0.6, 0.8, smooth2(at * 6.0, salt + 2) * 0.5 + fleck * 0.5);
+            let fleck = n[0];
+            let dark = smoothstep(0.55, 0.75, n[1] * 0.6 + fleck * 0.4);
+            let pale = smoothstep(0.6, 0.8, n[2] * 0.5 + fleck * 0.5);
             tint = mix(vec3<f32>(1.0), vec3<f32>(0.62, 0.55, 0.52), dark) + pale * 0.25;
             height = fleck * 0.004;
         }
@@ -202,13 +261,13 @@ fn pattern(kind: u32, at: vec2<f32>, salt: i32) -> Pattern {
             let slab = vec2<i32>(square) * 2 + vec2<i32>(i32(inside.y * 2.0), odd);
             let joint = smoothstep(0.015, 0.06, edge);
             tint = vec3<f32>((0.93 + 0.14 * value2(slab, salt)) * mix(0.45, 1.0, joint)
-                * (0.95 + 0.1 * cloud(at * 2.0, salt + 1)));
+                * (0.95 + 0.1 * n[0]));
             height = joint * 0.03;
         }
         case M_BRICK {
             let brick = bricks(at, vec2<f32>(1.25, 0.5), 0.5, 0.0, salt);
             let mortar = smoothstep(0.03, 0.07, brick.w);
-            let rough = cloud(at * 5.0, salt + 1);
+            let rough = n[0];
             let face = mix(
                 vec3<f32>(1.02, 0.84, 0.82),
                 vec3<f32>(1.08, 1.06, 1.08),
@@ -218,40 +277,36 @@ fn pattern(kind: u32, at: vec2<f32>, salt: i32) -> Pattern {
             height = mortar * 0.035 + rough * 0.01;
         }
         case M_PEBBLE {
-            let bend = (cloud(at * 2.0, salt + 2) - 0.5) * 0.6;
-            let stone = cells(at * vec2<f32>(2.6, 3.4) + bend, salt);
             let between = smoothstep(0.0, 0.3, stone.y);
             height = between * (1.0 - 0.6 * stone.x) * 0.09;
             tint = vec3<f32>((0.78 + 0.4 * stone.z) * mix(0.8, 1.0, between)
-                * (0.9 + 0.2 * smooth2(at * 12.0, salt + 1)));
+                * (0.9 + 0.2 * n[2]));
         }
         case M_COBBLESTONE {
             // Larger stones, wider than they are high, with flat faces.
-            let bend = (cloud(at * 1.4, salt + 2) - 0.5) * 0.9;
-            let stone = cells(at * vec2<f32>(1.3, 2.2) + bend, salt);
             let between = smoothstep(0.0, 0.12, stone.y);
-            let worn = cloud(at * 4.0, salt + 1);
+            let worn = n[2];
             height = between * 0.06 + worn * 0.02 + stone.z * 0.02;
             tint = vec3<f32>((0.75 + 0.4 * stone.z) * mix(0.72, 1.0, between) * (0.85 + 0.3 * worn));
         }
         case M_ROCK {
-            let lump = cloud(at * 2.4, salt);
-            let crag = ridge(cloud(at * 3.6 + 5.0, salt + 1));
+            let lump = n[0];
+            let crag = ridge(n[1]);
             height = lump * 0.07 + crag * crag * 0.05;
             tint = vec3<f32>(0.3 + 0.9 * lump + 0.5 * crag * crag);
         }
         case M_SANDSTONE {
             // Faint layers.
-            let layer = smooth2(vec2<f32>(at.x * 0.3, at.y * 3.0), salt);
-            let grit = cloud(at * 2.0, salt + 1);
+            let layer = n[0];
+            let grit = n[1];
             tint = (0.93 + 0.05 * layer + 0.09 * grit) * vec3<f32>(1.02, 1.0, 0.99);
-            height = grit * 0.008 + smooth2(at * 16.0, salt + 2) * 0.003;
+            height = grit * 0.008 + n[2] * 0.003;
         }
         case M_CORRODEDMETAL {
             // Rust, with patches of bare metal showing through.
-            let patch_edge = 0.2 * (cloud(at * 5.0, salt + 1) - 0.5);
-            let rust = smoothstep(0.33, 0.5, cloud(at * 1.3, salt) + patch_edge);
-            let crust = 0.6 * cloud(at * 6.0, salt + 2) + 0.4 * cloud(at * 1.1, salt + 4);
+            let patch_edge = 0.2 * (n[0] - 0.5);
+            let rust = smoothstep(0.33, 0.5, n[1] + patch_edge);
+            let crust = 0.6 * n[2] + 0.4 * n[3];
             tint = mix(
                 vec3<f32>(0.85, 0.95, 1.12),
                 mix(vec3<f32>(1.0, 0.6, 0.35), vec3<f32>(1.4, 1.0, 0.6), crust),
@@ -274,104 +329,98 @@ fn pattern(kind: u32, at: vec2<f32>, salt: i32) -> Pattern {
         }
         case M_FOIL {
             // Creases, mostly running across.
-            let bend = cloud(at * 0.9, salt + 1) * 1.5;
-            let wide = vec2<f32>(at.x * 1.6, at.y * 3.2);
-            height = ridge(cloud(wide + bend, salt)) * 0.09
-                + ridge(cloud(wide * 2.3 - bend, salt + 2)) * 0.04;
+            height = ridge(n[1]) * 0.09 + ridge(n[2]) * 0.04;
             tint = vec3<f32>(0.75 + 4.0 * height);
         }
         case M_METAL {
-            tint = vec3<f32>(0.97 + 0.06 * smooth2(vec2<f32>(at.x * 2.0, at.y * 30.0), salt));
+            tint = vec3<f32>(0.97 + 0.06 * n[0]);
         }
         case M_GRASS, M_LEAFYGRASS {
             // Flecks of green and of pink in grey.
-            let blade = cloud(at * 9.0, salt);
-            let fleck = cloud(at * 14.0, salt + 1);
-            let patch_ = cloud(at * 1.3, salt + 3);
+            let blade = n[0];
+            let fleck = n[1];
+            let patch_ = n[2];
             tint = vec3<f32>(0.4 + 0.9 * blade + 0.3 * patch_)
-                + vec3<f32>(-0.12, 0.14, -0.1) * smoothstep(0.45, 0.7, cloud(at * 5.0, salt + 2))
+                + vec3<f32>(-0.12, 0.14, -0.1) * smoothstep(0.45, 0.7, n[3])
                 + vec3<f32>(0.2, -0.08, 0.02) * smoothstep(0.55, 0.75, fleck);
             height = (blade + fleck) * 0.012;
             if kind == M_LEAFYGRASS {
                 // Small fallen leaves, brown to red.
-                let leaf = cells(at * 5.0 + cloud(at * 4.0, salt + 6), salt + 5);
-                let fallen = (1.0 - smoothstep(0.2, 0.4, leaf.x)) * step(0.6, leaf.z);
-                let brown = mix(vec3<f32>(1.3, 0.8, 0.4), vec3<f32>(0.7, 0.3, 0.3), fract(leaf.z * 7.0));
+                let fallen = (1.0 - smoothstep(0.2, 0.4, stone.x)) * step(0.6, stone.z);
+                let brown = mix(vec3<f32>(1.3, 0.8, 0.4), vec3<f32>(0.7, 0.3, 0.3), fract(stone.z * 7.0));
                 tint = mix(tint * (0.8 + 0.4 * patch_), brown, fallen);
             }
         }
         case M_SAND {
             // Ripples, as the wind leaves them.
-            let drift = cloud(at * 0.7, salt) * 11.0 + at.x * 0.8;
+            let drift = n[0] * 11.0 + at.x * 0.8;
             let ripple = sin(at.y * 8.0 + drift) * 0.5 + 0.5;
-            height = ripple * ripple * 0.03 + cloud(at * 9.0, salt + 1) * 0.004;
+            height = ripple * ripple * 0.03 + n[1] * 0.004;
             tint = vec3<f32>(0.98 + 0.03 * ripple);
         }
         case M_FABRIC {
             // Threads, never quite even.
-            let uneven = cloud(at * 3.0, salt);
+            let uneven = n[0];
             let warp = sin(at.x * 110.0 + uneven * 5.0);
             let weft = sin(at.y * 110.0 + uneven * 5.0);
             height = (warp * 0.7 + weft * 0.3) * 0.0025;
             tint = vec3<f32>(0.98 + 0.006 * warp + 0.05 * (uneven - 0.5));
         }
         case M_SNOW {
-            let drift = cloud(at * 1.4, salt);
-            height = drift * 0.04 + cloud(at * 7.0, salt + 1) * 0.012;
+            let drift = n[0];
+            height = drift * 0.04 + n[1] * 0.012;
             tint = vec3<f32>(0.975 + 0.05 * drift);
         }
         case M_MUD {
-            let lump = cloud(at * 1.6 + 3.0, salt);
-            let clod = cloud(at * 5.0, salt + 1);
+            let lump = n[0];
+            let clod = n[1];
             tint = vec3<f32>(0.3 + 0.8 * lump + 0.6 * smoothstep(0.2, 0.8, clod));
             height = lump * 0.04 + clod * 0.025;
         }
         case M_GROUND {
-            let lump = cloud(at * 1.5, salt);
-            let grit = cloud(at * 9.0, salt + 1);
+            let lump = n[0];
+            let grit = n[1];
             tint = (0.45 + 0.5 * lump + 0.6 * grit) * mix(
                 vec3<f32>(1.1, 1.0, 0.86),
                 vec3<f32>(0.95, 1.0, 1.08),
-                cloud(at * 3.0, salt + 2),
+                n[2],
             );
             height = lump * 0.02 + grit * 0.025;
         }
         case M_ASPHALT {
-            let grit = cloud(at * 11.0, salt);
-            let fine = smooth2(at * 31.0, salt + 1);
+            let grit = n[0];
+            let fine = n[1];
             height = grit * 0.016 + fine * 0.005;
             tint = vec3<f32>(0.92 + 0.12 * grit + 0.04 * fine);
         }
         case M_SALT {
             // Dry plates with cracks between.
-            let plate = cells(at * 0.9 + cloud(at * 1.6, salt + 2) * 0.8, salt);
-            let crack = smoothstep(0.0, 0.03, plate.y);
-            let fine = cloud(at * 9.0, salt + 1);
+            let crack = smoothstep(0.0, 0.03, stone.y);
+            let fine = n[2];
             tint = vec3<f32>((0.97 + 0.06 * fine) * mix(0.88, 1.0, crack));
-            height = crack * 0.025 + plate.z * 0.01 + fine * 0.006;
+            height = crack * 0.025 + stone.z * 0.01 + fine * 0.006;
         }
         case M_ICE {
-            let frost = smoothstep(0.25, 0.75, cloud(at * 1.4 + cloud(at * 0.9, salt + 1) * 1.5, salt));
-            let fine = cloud(at * 5.0, salt + 2);
+            let frost = smoothstep(0.25, 0.75, n[1]);
+            let fine = n[2];
             tint = (0.55 + 0.6 * frost + 0.3 * fine)
                 * mix(vec3<f32>(0.93, 1.0, 1.07), vec3<f32>(1.03), frost);
             height = frost * 0.006;
         }
         case M_GLACIER {
             // Long drifts, blue in their hollows.
-            let across = vec2<f32>(at.x * 0.45 + at.y * 0.8, at.y * 0.5 - at.x * 0.6);
-            let drift = cloud(across * vec2<f32>(0.8, 2.4), salt);
-            height = drift * 0.22 + cloud(at * 6.0, salt + 1) * 0.01;
+            let drift = n[0];
+            height = drift * 0.22 + n[1] * 0.01;
             tint = mix(vec3<f32>(0.6, 0.8, 1.0), vec3<f32>(1.2), smoothstep(0.2, 0.75, drift));
         }
         case M_CARDBOARD {
             let flute = sin(at.y * 56.0);
-            tint = vec3<f32>(0.97 + 0.012 * flute + 0.06 * (cloud(at * 1.2, salt) - 0.5));
+            tint = vec3<f32>(0.97 + 0.012 * flute + 0.06 * (n[0] - 0.5));
             height = flute * 0.0012;
         }
         case M_CARPET {
-            let loop_ = smooth2(at * 19.0, salt);
-            let fine = smooth2(at * 37.0, salt + 1);
+            let loop_ = n[0];
+            let fine = n[1];
             tint = vec3<f32>(0.82 + 0.24 * loop_ + 0.12 * fine);
             height = loop_ * 0.012 + fine * 0.008;
         }
@@ -394,33 +443,31 @@ fn pattern(kind: u32, at: vec2<f32>, salt: i32) -> Pattern {
                 vec3<f32>(0.9, 1.0, 1.14),
                 value2(vec2<i32>(i32(floor(at.x)), i32(floor(lifted))), salt),
             ) * (0.5 + 0.6 * round) * mix(1.0, 0.45, smoothstep(0.88, 0.98, down))
-                * (0.9 + 0.2 * cloud(at * 3.0, salt + 1));
+                * (0.9 + 0.2 * n[0]);
         }
         case M_ROOFSHINGLES {
             let shingle = bricks(at, vec2<f32>(1.0, 0.5), 0.5, 1.0, salt);
             let under = smoothstep(0.9, 0.99, shingle.y);
             let joint = smoothstep(0.0, 0.025, min(shingle.x, 1.0 - shingle.x));
-            let grit = cloud(at * 12.0, salt + 1);
+            let grit = n[0];
             tint = vec3<f32>((0.84 + 0.32 * shingle.z) * mix(1.0, 0.8, under)
                 * mix(0.75, 1.0, joint) * (0.93 + 0.14 * grit));
             height = (1.0 - shingle.y) * 0.025 + grit * 0.005;
         }
         case M_LEATHER {
             // Soft creases.
-            let bend = cloud(at * 1.5, salt + 1) * 1.2;
-            let crease = pow(ridge(cloud(at * 2.2 + bend, salt)), 5.0)
-                + 0.6 * pow(ridge(cloud(at * 4.1 - bend, salt + 2)), 5.0);
+            let crease = pow(ridge(n[1]), 5.0) + 0.6 * pow(ridge(n[2]), 5.0);
             height = -crease * 0.007;
             tint = vec3<f32>(1.0 - 0.03 * crease);
         }
         case M_PLASTER {
-            let trowel = cloud(at * 3.5, salt);
-            height = trowel * 0.012 + smooth2(at * 11.0, salt + 1) * 0.004;
+            let trowel = n[0];
+            height = trowel * 0.012 + n[1] * 0.004;
             tint = vec3<f32>(0.985 + 0.03 * trowel);
         }
         case M_RUBBER {
-            tint = vec3<f32>(0.97 + 0.06 * cloud(at * 0.7, salt));
-            height = smooth2(at * 24.0, salt + 1) * 0.001;
+            tint = vec3<f32>(0.97 + 0.06 * n[0]);
+            height = n[1] * 0.001;
         }
         default {}
     }
@@ -488,7 +535,8 @@ fn shine(kind: u32) -> Shine {
         case M_RUBBER { rough = 0.8; mirror = 0.3; }
         default {}
     }
-    return Shine(rough, mirror, metal, MATERIAL_FINE[kind], MATERIAL_TINT[kind]);
+    let look = materials.looks[kind];
+    return Shine(rough, mirror, metal, look.w, look.rgb);
 }
 
 // How far a point is outside a square with rounded corners, in the units of `at`;

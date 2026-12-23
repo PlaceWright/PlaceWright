@@ -2,11 +2,13 @@
 // passes only if the client started, drew frames, ran its Luau greeting and wrote no
 // error to the console. Run through scripts/check-web.sh, which builds first.
 //
-// Usage: node scripts/web-check.mjs <web folder> <work folder> <chrome> [<pack folder>]
+// Usage: node scripts/web-check.mjs <web folder> <work folder> <chrome> [<pack folder> [<limit>]]
 //
 // With a client pack's folder, it is served at /pack/ and the page is opened with
 // ?pack=pack: the check then also waits for the static scene the pack gives, the place,
 // the rig and every image they name, and wants a picture that is not the empty scene.
+// The limit is how many milliseconds after the client started the first whole frame may
+// be presented, if not the usual one.
 //
 // Talks to Chrome over its DevTools protocol with Node's own WebSocket, so it needs no
 // package. Chrome gets a throwaway profile in the work folder and no window; the
@@ -14,12 +16,12 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { extname, join, normalize, resolve } from "node:path";
+import { basename, extname, join, normalize, resolve } from "node:path";
 import { brotliCompressSync, gzipSync, inflateSync, constants as zlib } from "node:zlib";
 
-const [webDir, workDir, chrome, packDir] = process.argv.slice(2).map((arg) => arg && resolve(arg));
+const [webDir, workDir, chrome, packDir] = process.argv.slice(2, 6).map((arg) => arg && resolve(arg));
 if (!webDir || !workDir || !chrome) {
-  console.error("usage: node scripts/web-check.mjs <web folder> <work folder> <chrome>");
+  console.error("usage: node scripts/web-check.mjs <web folder> <work folder> <chrome> [<pack folder> [<limit>]]");
   process.exit(2);
 }
 const FRAMES = 120;
@@ -27,7 +29,7 @@ const TIMEOUT_MS = 60_000;
 // How long after the client started the first whole frame of the pack's scene may be
 // presented: a stall, such as the browser compiling a shader on the page's thread, is
 // a frozen page to a player.
-const PRESENTED_LIMIT_MS = 3000;
+const PRESENTED_LIMIT_MS = Number(process.argv[6] ?? 3000);
 const WANTED_OUTPUT = [
   "placewright-browser: Luau runs in the page",
   "placewright-browser: the scheduler resumed a script",
@@ -237,7 +239,7 @@ async function main() {
     const loadedIn = performance.now() - opened;
 
     const { data } = await page("Page.captureScreenshot", { format: "png" });
-    const screenshot = join(workDir, packDir ? "browser-pack-check.png" : "browser-check.png");
+    const screenshot = join(workDir, packDir ? `browser-${basename(packDir)}-check.png` : "browser-check.png");
     const picture = Buffer.from(data, "base64");
     writeFileSync(screenshot, picture);
     const middle = middlePixel(picture);

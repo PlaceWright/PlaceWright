@@ -6,13 +6,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::device::faults::{shader, Faults};
-use crate::device::later::{Later, Runner};
+use crate::device::later::{Away, Later};
 use crate::device::make::{group_layout, image_entry, pipeline_layout, sampler_entry};
 use crate::math::{Mat4, Sides};
 use crate::models::held::{hold_map, hold_mesh, HeldMesh};
-use crate::models::model_pipelines::{
-    instance_buffer, shadow_pipelines, Maker, Pass, Pipeline, Variant,
-};
+use crate::models::model_pipelines::{instance_buffer, shadow_pipelines, Maker, Pass, Variant};
 use crate::models::model_plan::{Draw, Item};
 use crate::parts::material::has_pattern;
 use crate::{AlphaMode, Block, MapKind, Material, Model, ModelMap, ModelMesh, Skin};
@@ -34,9 +32,9 @@ pub(super) type Look = [Option<(Rc<str>, MapKind)>; 4];
 /// What the painter is made from.
 pub(crate) struct Setup<'a> {
     pub format: wgpu::TextureFormat,
-    /// The layout and its entries of the globals, bound at 0, and of the sky, at 2.
-    pub globals: (&'a wgpu::BindGroupLayout, &'a [wgpu::BindGroupLayoutEntry]),
-    pub sky: (&'a wgpu::BindGroupLayout, &'a [wgpu::BindGroupLayoutEntry]),
+    /// The layout of the globals, bound at 0, and of the sky, at 2.
+    pub globals: &'a wgpu::BindGroupLayout,
+    pub sky: &'a wgpu::BindGroupLayout,
     pub shadow: &'a wgpu::BindGroupLayout,
     pub sampler: &'a wgpu::Sampler,
     /// The shader without the materials' patterns and with them.
@@ -47,12 +45,11 @@ pub(crate) struct Setup<'a> {
 
 pub(crate) struct ModelPainter {
     maker: Maker,
-    sources: Rc<[String; 2]>,
+    sources: [String; 2],
     modules: [Option<wgpu::ShaderModule>; 2],
-    #[cfg(target_arch = "wasm32")]
-    entries: [Vec<wgpu::BindGroupLayoutEntry>; 3],
     faults: Faults,
-    pipelines: HashMap<Variant, Pipeline>,
+    /// Each made once a frame first wants it.
+    pipelines: HashMap<Variant, Later<wgpu::RenderPipeline>>,
     /// The four pipelines that cast shadows: `[cut][double sided]`.
     shadow: Later<[[wgpu::RenderPipeline; 2]; 2]>,
     pub(super) map_layout: wgpu::BindGroupLayout,
@@ -108,20 +105,10 @@ impl ModelPainter {
         ModelPainter {
             maker: Maker {
                 format: setup.format,
-                layout: pipeline_layout(
-                    device,
-                    "model",
-                    &[setup.globals.0, &map_layout, setup.sky.0],
-                ),
+                layout: pipeline_layout(device, "model", &[setup.globals, &map_layout, setup.sky]),
             },
-            sources: Rc::new(setup.sources),
+            sources: setup.sources,
             modules: [None, None],
-            #[cfg(target_arch = "wasm32")]
-            entries: [
-                setup.globals.1.to_vec(),
-                entries.to_vec(),
-                setup.sky.1.to_vec(),
-            ],
             faults: std::sync::Arc::clone(setup.faults),
             pipelines: HashMap::new(),
             shadow,
@@ -213,14 +200,14 @@ impl ModelPainter {
         }
     }
 
-    /// Asks for the pipelines `blocks` are drawn with: each not yet there is started on
-    /// the runner if there is one, else made here while `more` says so. Says how many
+    /// Asks for the pipelines `blocks` are drawn with: each not yet there is started
+    /// elsewhere if there is somewhere, else made here while `more` says so. Says how many
     /// still wait.
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         blocks: &[Block],
-        runner: Option<&Runner>,
+        away: Option<&Away>,
         more: &mut dyn FnMut() -> bool,
     ) -> usize {
         let mut variants: Vec<Variant> = blocks
@@ -242,19 +229,17 @@ impl ModelPainter {
             let Some(pipeline) = self.pipelines.get_mut(&variant) else {
                 continue;
             };
-            if pipeline.may_make() {
-                match runner {
-                    Some(runner) => pipeline.made.start(runner),
-                    None if pipeline.made.waits() && more() => {
-                        pipeline.made.now();
-                    }
-                    None => {}
+            match away {
+                Some(away) => pipeline.start(away),
+                None if pipeline.waits() && more() => {
+                    pipeline.now();
                 }
+                None => {}
             }
-            waiting += usize::from(!pipeline.made.poll());
+            waiting += usize::from(!pipeline.poll());
         }
-        match runner {
-            Some(runner) => self.shadow.start(runner),
+        match away {
+            Some(away) => self.shadow.start(away),
             None if self.shadow.waits() && more() => {
                 self.shadow.now();
             }
@@ -268,32 +253,19 @@ impl ModelPainter {
         self.prepare(device, blocks, None, &mut || true);
         // Those a runner had been given are waited for.
         for pipeline in self.pipelines.values_mut() {
-            if pipeline.made.waits() && pipeline.may_make() {
-                pipeline.made.now();
+            if pipeline.waits() {
+                pipeline.now();
             }
         }
     }
 
-    fn pipeline(&mut self, device: &wgpu::Device, variant: Variant) -> Pipeline {
+    fn pipeline(&mut self, device: &wgpu::Device, variant: Variant) -> Later<wgpu::RenderPipeline> {
         let which = usize::from(variant.patterned);
         let module = self.modules[which]
             .get_or_insert_with(|| shader(device, "model", &self.sources[which], &self.faults))
             .clone();
-        #[cfg(target_arch = "wasm32")]
-        let warmed = self.maker.with_descriptor(variant, &module, |descriptor| {
-            let groups = [&*self.entries[0], &*self.entries[1], &*self.entries[2]];
-            crate::device::warm::start(device, &self.sources[which], descriptor, &groups)
-        });
         let (maker, device) = (self.maker.clone(), device.clone());
-        Pipeline {
-            made: Later::new(Box::new(move || {
-                maker.with_descriptor(variant, &module, |descriptor| {
-                    device.create_render_pipeline(descriptor)
-                })
-            })),
-            #[cfg(target_arch = "wasm32")]
-            warmed,
-        }
+        Later::new(Box::new(move || maker.make(&device, variant, &module)))
     }
 
     /// Why a pipeline could not be made, if one could not.
@@ -301,7 +273,7 @@ impl ModelPainter {
         let mut made = self.pipelines.values();
         self.shadow
             .failed()
-            .or_else(|| made.find_map(|pipeline| pipeline.made.failed()))
+            .or_else(|| made.find_map(Later::failed))
     }
 
     /// The layout of the images of one mesh.
@@ -375,7 +347,7 @@ impl ModelPainter {
     }
 
     fn pipeline_for(&self, variant: Variant) -> Option<wgpu::RenderPipeline> {
-        self.pipelines.get(&variant)?.made.get().cloned()
+        self.pipelines.get(&variant)?.get().cloned()
     }
 
     /// Draws the solid meshes in view, and says whether each there was a pipeline for.

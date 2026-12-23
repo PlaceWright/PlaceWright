@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::device::faults::{fault_of, Faults};
 use crate::device::graphics::{device_for, Attached, Gpu, Present};
 use crate::device::images::{hold, BoundSky, Held};
-use crate::device::later::{Later, Runner};
+use crate::device::later::{Away, Later};
 use crate::device::targets::Targets;
 use crate::effects::EffectPainter;
 use crate::frame::frame_timer::FrameTimer;
@@ -98,8 +98,9 @@ pub struct WgpuRenderer {
     pub(super) instances: wgpu::Buffer,
     /// How many instances the instance buffer has room for.
     pub(super) instance_room: usize,
-    /// Where the host runs what is slow to make, if it gave somewhere.
-    pub(super) runner: Option<Runner>,
+    /// Where what is slow to make is made, if there is somewhere: the runner the host
+    /// gave, or the browser.
+    pub(super) away: Option<Away>,
     /// Whether the host readies what frames need, having called
     /// [`Renderer::prepare`].
     pub(super) host_prepares: bool,
@@ -171,15 +172,14 @@ impl WgpuRenderer {
             ("highlight", self.highlights.failed()),
             ("effects", self.effects.failed()),
             ("post", self.post.failed()),
+            ("overlay", self.overlay.failed()),
         ];
         fault_of(&self.faults, &named)
     }
 
-    /// Whether the last frame drew every block as it looks. In a browser the block
-    /// shaders are first compiled away from the page, the plain one in a fraction of
-    /// a second and the one with the materials' patterns in a few seconds on some
-    /// machines. Until the plain one is ready only the sky is drawn; until the other
-    /// is, a material with a pattern is drawn plain. A host that readies frames
+    /// Whether the last frame drew everything as it looks. Until the plain block
+    /// pipelines are ready only the sky is drawn; until those with the materials'
+    /// patterns are, a material with a pattern is drawn plain. A host that readies frames
     /// itself (see [`Renderer::prepare`]) is drawn only what is ready. Otherwise
     /// every frame is whole.
     pub fn whole(&self) -> bool {
@@ -187,10 +187,12 @@ impl WgpuRenderer {
     }
 
     /// Gives the renderer somewhere to make what is slow to make, natively a thread
-    /// of the host's: each pipeline is started on it at once.
-    pub fn set_runner(&mut self, runner: Runner) {
-        self.runner = Some(runner);
-        self.start_pipelines();
+    /// of the host's: each pipeline is started on it at once. In a browser the browser
+    /// itself does that, from the renderer's start.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_runner(&mut self, runner: crate::Runner) {
+        self.away = Some(runner);
+        self.start_pipelines(true);
     }
 }
 
@@ -298,15 +300,16 @@ impl Renderer for WgpuRenderer {
         self.host_prepares = true;
         self.effects.want(frame.effects.as_ref());
         self.patterned.wanted |= plan::has_patterned(frame, &|block| self.models.stand(block));
-        self.start_pipelines();
+        self.post.want(&frame.post, &self.detail);
         let terrain = frame.terrain.as_ref();
-        if self.runner.is_none() {
+        self.start_pipelines(terrain.is_some());
+        if self.away.is_none() {
             self.make_pipelines(terrain.is_some(), more);
         }
         let models = self
             .models
-            .prepare(&self.device, &frame.blocks, self.runner.as_ref(), more);
-        let highlights = self.highlights.prepare(frame, self.runner.as_ref(), more);
+            .prepare(&self.device, &frame.blocks, self.away.as_ref(), more);
+        let highlights = self.highlights.prepare(frame, self.away.as_ref(), more);
         let pipelines = self.pipelines_waiting(terrain.is_some()) + models + highlights;
         if let Some(fault) = self.fault() {
             return Err(RenderError::Graphics(fault));

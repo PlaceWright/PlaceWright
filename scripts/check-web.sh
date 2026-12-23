@@ -34,15 +34,24 @@ fi
 bash scripts/build-web.sh "$@"
 node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome"
 
-# The static scene from a pack: a client pack of the engine's assets and the Baseplate's
-# view, written under the target folder. The Baseplate is the fixture in
-# fixtures/places/01-baseplate, or the file BASEPLATE names.
-baseplate="${BASEPLATE:-fixtures/places/01-baseplate/Baseplate.rbxlx}"
-if [[ -f "$baseplate" ]]; then
-    cargo build -p placewright-cli
-    rm -rf "$target/web-check/pack"
-    "$target/debug/placewright-cli" pack "$target/web-check/pack" --side client --place "$baseplate" > /dev/null
-    node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome" "$target/web-check/pack"
-else
-    echo "check-web: no Baseplate at $baseplate, skipping the check of the scene from a pack" >&2
-fi
+# A place's static scene from a pack: a client pack of the engine's assets and the place's
+# view, written under the target folder. A limit, if given, is how many milliseconds after
+# the client started its first whole frame may come.
+check_scene() { # <pack folder's name> <place> [<limit>]
+    local pack="$target/web-check/$1"
+    if [[ ! -f "$2" ]]; then
+        echo "check-web: no place at $2, skipping the check of its scene from a pack" >&2
+        return
+    fi
+    rm -rf "$pack"
+    "$target/debug/placewright-cli" pack "$pack" --side client --place "$2" > /dev/null
+    node scripts/web-check.mjs "$target/web" "$target/web-check" "$chrome" "$pack" ${3:+"$3"}
+}
+
+# The Baseplate is the fixture, or the file BASEPLATE names. Then the two places whose
+# pictures take most to get ready: every material's pattern, and terrain.
+cargo build -p placewright-cli
+places=fixtures/places
+check_scene pack "${BASEPLATE:-$places/01-baseplate/Baseplate.rbxlx}"
+check_scene pack-patterned "$places/03-physics/01-drop-by-material.rbxlx" 1800
+check_scene pack-terrain "$places/04-terrain/Terrain.rbxlx" 1800
