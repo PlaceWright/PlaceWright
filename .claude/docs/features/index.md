@@ -53,7 +53,8 @@ Most games use several of these.
 | Tools | Not built | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated` | |
 | Teams and leaderboards | Not built | `Teams`, `Team`, `Player.Team`, team spawns, `leaderstats` | |
 | Click and prompt objects | Not built | `ClickDetector`, `ProximityPrompt`, `DragDetector` | |
-| Particles and trails | Not built | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles`, `Explosion`, `Highlight` | |
+| Highlights | Built | `Highlight` on a part, a mesh or a whole model, by parent or `Adornee`, with every property, changed as the game runs, up to the limit of 255. How overlapping and nested ones look is not yet compared with Studio | [highlight](../design/highlight.md) |
+| Particles and trails | Not built | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles`, `Explosion` | |
 | Chat | Not built | `TextChatService`, the chat window, bubble chat | |
 | Teleports | Not built | `TeleportService` between places, reserved servers, teleport data. The coordinator's join that it stands on is built | [roles](../design/roles.md) |
 

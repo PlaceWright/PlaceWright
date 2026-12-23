@@ -16,6 +16,7 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 | The lighting's `sky` | The names of the six face images and of the sun and moon images, the angular sizes in degrees, `StarCount` and `CelestialBodiesShown` |
 | `blocks` | Each a `Transform` for the centre and turn, a size, a `Shape`, a bevel radius in studs, a colour, a transparency, whether it casts a shadow, a `Material`, a `Finish` for each of its six faces, its surfaces, and a [custom mesh](meshes.md) drawn in its shape's place, if any |
 | A block's `surfaces` | Each a `Face`, the name of an image, a `Tiling`, a tint and a transparency |
+| `highlights` | Each the fill and outline of one `Highlight`, whether it shows through what is before it, and the numbers of the blocks it marks; see [highlights](highlight.md) |
 | `terrain` | The voxel terrain, if the place has any: its mesh, each material's image and colour, and its water; see [terrain](#terrain) |
 | `time` | The game's clock in seconds, which moves what moves by itself: the water's waves |
 | `vignette` | A colour laid over the finished picture and under the pointer, if there is one: the colour and a strength from 0 to 1. None of it shows in the middle; it grows towards the edges and a corner takes the strength's share of it |
