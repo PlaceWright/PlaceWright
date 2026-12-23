@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+placewright-native.workspace = true
 placewright-roles.workspace = true
 placewright-login.workspace = true
 sqlx.workspace = true

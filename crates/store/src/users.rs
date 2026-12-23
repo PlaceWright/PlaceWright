@@ -7,24 +7,22 @@
 //! where blocking is allowed).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread::JoinHandle;
 
+use placewright_native::files::make_folder;
+use placewright_native::worker::UserWorker;
 use placewright_roles::{Credential, UserId, UserRecord, UserRecords};
-use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, Row, SqliteConnection};
 
-use crate::connect_options;
+use crate::sqlite::{not_opened, run_on_file, Schema};
 
 /// The file name of the user records in a folder.
 pub const USERS_FILE_NAME: &str = "users.sqlite";
 
-/// The schema this code writes, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 1;
-
 /// Every user, and every credential attached to one. `AUTOINCREMENT` makes SQLite
 /// never give an id twice, even after the user with the highest is removed.
-const SCHEMA: &str = "
+const SCHEMA: Schema = Schema {
+    version: 1,
+    sql: "
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -37,15 +35,13 @@ CREATE TABLE IF NOT EXISTS credentials (
     PRIMARY KEY (kind, id)
 ) WITHOUT ROWID;
 PRAGMA user_version = 1;
-";
-
-type Job = (Credential, Sender<Result<UserRecord, String>>);
+",
+};
 
 /// User records kept in one SQLite file. Ids count up from 1 and are never given
 /// twice. It is `Send`. Dropping it waits for its thread to close the file.
 pub struct SqliteUserRecords {
-    jobs: Option<Sender<Job>>,
-    thread: Option<JoinHandle<()>>,
+    worker: UserWorker,
     path: PathBuf,
 }
 
@@ -54,32 +50,28 @@ impl SqliteUserRecords {
     /// there. The folder must exist. Waits for the file to be open.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
         let path = path.as_ref().to_owned();
-        let options = connect_options(&path);
-        let (jobs, for_thread) = mpsc::channel();
-        let (opened, was_opened) = mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("placewright-users".to_owned())
-            .spawn(move || serve(&options, &opened, &for_thread))
-            .map_err(|error| format!("cannot start the user records' thread: {error}"))?;
-        let cannot_open = |why: String| format!("cannot open `{}`: {why}", path.display());
-        match was_opened.recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(why)) => return Err(cannot_open(why)),
-            Err(_) => return Err(cannot_open("the thread stopped".to_owned())),
-        }
-        Ok(SqliteUserRecords {
-            jobs: Some(jobs),
-            thread: Some(thread),
-            path,
+        let in_thread = path.clone();
+        let worker = UserWorker::open("placewright-users", move |opened, requests| {
+            run_on_file(&in_thread, &SCHEMA, opened, |runtime, connection| {
+                requests.answer_each(|credential| {
+                    runtime
+                        .block_on(user_for(connection, credential))
+                        .map_err(|error| format!("the user records failed: {error}"))
+                });
+            });
         })
+        .map_err(|error| {
+            let thread = "the user records' thread";
+            not_opened(&path, thread, "the thread stopped", error)
+        })?;
+        Ok(SqliteUserRecords { worker, path })
     }
 
     /// Opens the records in their file in a folder, making the folder if it is not
     /// there.
     pub fn open_in(folder: impl AsRef<Path>) -> Result<Self, String> {
         let folder = folder.as_ref();
-        std::fs::create_dir_all(folder)
-            .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))?;
+        make_folder(folder)?;
         Self::open(folder.join(USERS_FILE_NAME))
     }
 
@@ -91,70 +83,8 @@ impl SqliteUserRecords {
 
 impl UserRecords for SqliteUserRecords {
     fn user_for(&mut self, credential: &Credential) -> Result<UserRecord, String> {
-        let gone = || "the user records' thread stopped".to_owned();
-        let jobs = self.jobs.as_ref().ok_or_else(gone)?;
-        let (reply, answer) = mpsc::channel();
-        jobs.send((credential.clone(), reply)).map_err(|_| gone())?;
-        answer.recv().map_err(|_| gone())?
+        self.worker.user_for(credential)
     }
-}
-
-impl Drop for SqliteUserRecords {
-    fn drop(&mut self) {
-        self.jobs = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-fn serve(
-    options: &SqliteConnectOptions,
-    opened: &Sender<Result<(), String>>,
-    jobs: &Receiver<Job>,
-) {
-    let runtime = match tokio::runtime::Builder::new_current_thread().build() {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            let _ = opened.send(Err(format!("cannot start the runtime: {error}")));
-            return;
-        }
-    };
-    let connection = runtime.block_on(async {
-        let mut connection = SqliteConnection::connect_with(options).await?;
-        create_schema(&mut connection).await?;
-        Ok::<_, sqlx::Error>(connection)
-    });
-    let mut connection = match connection {
-        Ok(connection) => connection,
-        Err(error) => {
-            let _ = opened.send(Err(error.to_string()));
-            return;
-        }
-    };
-    let _ = opened.send(Ok(()));
-    while let Ok((credential, reply)) = jobs.recv() {
-        let answer = runtime
-            .block_on(user_for(&mut connection, &credential))
-            .map_err(|error| format!("the user records failed: {error}"));
-        let _ = reply.send(answer);
-    }
-    let _ = runtime.block_on(connection.close());
-}
-
-async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
-    let found: i64 = sqlx::query("PRAGMA user_version")
-        .fetch_one(&mut *connection)
-        .await?
-        .try_get(0)?;
-    if found > SCHEMA_VERSION {
-        return Err(sqlx::Error::Protocol(format!(
-            "the file's schema is version {found}, newer than this program's {SCHEMA_VERSION}"
-        )));
-    }
-    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::raw_sql(SCHEMA).execute(&mut *transaction).await?;
-    transaction.commit().await
 }
 
 /// Finds the credential's user, or makes one, in one write transaction, so that two

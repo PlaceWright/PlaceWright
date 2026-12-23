@@ -57,7 +57,7 @@ The store is asked and polled, as a connection is sent on and received from: `re
 - The file is in WAL mode with full sync, and a write waits up to 5 seconds for another connection's.
 - Queries are `sqlx::query` with binds, not the macros that need a database at build time. `sqlx` has only `sqlite-bundled` and `runtime-tokio`: SQLite is compiled in, and no system library is needed.
 
-Each store has a thread of its own, `placewright-store`, which owns a current-thread `tokio` runtime and the one connection. `request` puts the request on a channel to it; the thread carries the requests out one at a time and puts each reply on a channel back, which `poll` empties. The store's own side never touches `tokio`, so it works inside a runtime as well as outside one.
+Each store has a thread of its own, `placewright-store`, which owns a current-thread `tokio` runtime and the one connection. `request` puts the request on a channel to it; the thread carries the requests out one at a time and puts each reply on a channel back, which `poll` empties. The store's own side never touches `tokio`, so it works inside a runtime as well as outside one. The caller's side, `RequestWorker` in `placewright_native::worker`, is the same for every store and messaging with a thread of its own, here and in `placewright-netstore`.
 
 - **Opening** is the one call that waits: `open` returns once the thread has opened the file and made the schema, so a file that cannot be used is an error of `open`.
 - **A failed query** is a `Failed` reply to that request, and the thread carries on with the next. If the thread itself is gone, every request not yet answered is answered `Failed`.

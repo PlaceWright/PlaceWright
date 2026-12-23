@@ -16,7 +16,7 @@ trait TicketIssuer {
 `placewright-ticket` holds the one scheme, and it is not client-safe. A client carries a ticket as bytes it does not read and links none of it.
 
 - **Scheme.** Ed25519 through `ed25519-dalek`. `TicketSigner` holds the private key and implements `TicketIssuer`; `TicketSigner::generate` draws the key from the operating system's randomness through `getrandom`. `TicketGate` holds the public key and the game, place and server it guards. It is a signature with a key pair, so that a server, on whatever machine it runs, can check tickets and cannot make one; a shared secret (HMAC) would be simpler but would let any server mint tickets for every other.
-- **Time.** Neither side reads the wall clock. Each is handed a `Clock`, milliseconds since the Unix epoch, at startup; the player's reads the machine's clock, and tests hand in one they move. A ticket admits for `TICKET_LIFETIME_MS`, 30 seconds, from when it is issued.
+- **Time.** Neither side reads the wall clock. Each is handed a `Clock`, milliseconds since the Unix epoch, at startup; the programs' reads the machine's clock, as `placewright_ticket::wall_clock` does, and tests hand in one they move. A ticket admits for `TICKET_LIFETIME_MS`, 30 seconds, from when it is issued.
 - **Nonce.** 16 bytes: 8 drawn at random when the signer is made, then a count of the tickets it has issued. No two tickets share one.
 
 | Offset | Size | Field |

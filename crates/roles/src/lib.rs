@@ -24,6 +24,7 @@
 //! - [`CoordinatorLink`] is a client's way to its coordinator: asked, then polled.
 //! - [`TicketIssuer`] makes the tickets the coordinator answers a join with. A
 //!   client carries a [`Ticket`] as bytes; the game server checks it.
+//! - [`hex`] writes and reads bytes as hexadecimal digits.
 //!
 //! The interfaces are synchronous and single-threaded, like the rest of the engine:
 //! no method waits on anything, and none needs `Send`. What takes time, as a data
@@ -35,6 +36,7 @@ pub mod build;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 mod coordinator;
+pub mod hex;
 mod identity;
 mod ids;
 mod stores;

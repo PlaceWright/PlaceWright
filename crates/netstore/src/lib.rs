@@ -18,9 +18,12 @@ mod migrate;
 mod postgres;
 mod redis_memory;
 mod redis_messaging;
+mod redis_server;
 mod users;
 
 use std::time::Duration;
+
+use placewright_native::worker::OpenError;
 
 pub use postgres::PostgresDataStore;
 pub use redis_memory::RedisMemoryStore;
@@ -35,23 +38,25 @@ pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(5);
 /// The key and channel prefix the Redis stores use when none is given.
 pub const DEFAULT_PREFIX: &str = "placewright";
 
-/// Starts the thread every store of this crate runs on, with its runtime.
-fn start_thread(
-    name: &str,
-    body: impl FnOnce(tokio::runtime::Runtime) + Send + 'static,
-) -> Result<std::thread::JoinHandle<()>, String> {
-    let named = name.to_owned();
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(move || {
-            match tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-            {
-                Ok(runtime) => body(runtime),
-                // The body never ran, so its channels drop and the opener hears so.
-                Err(error) => eprintln!("{named}: cannot start the runtime: {error}"),
-            }
-        })
-        .map_err(|error| format!("cannot start the thread `{name}`: {error}"))
+/// Gives `body` the runtime every store's thread of this crate runs on. `name` is the
+/// thread's.
+fn with_runtime(name: &str, body: impl FnOnce(tokio::runtime::Runtime)) {
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => body(runtime),
+        // The body never runs, so its channels drop and the opener hears so.
+        Err(error) => eprintln!("{name}: cannot start the runtime: {error}"),
+    }
+}
+
+/// Why a store did not open, in words; `stopped` is what is said of a thread that
+/// ended without a word.
+fn not_opened(name: &str, stopped: String, error: OpenError) -> String {
+    match error {
+        OpenError::Thread(error) => format!("cannot start the thread `{name}`: {error}"),
+        OpenError::Failed(why) => why,
+        OpenError::Stopped => stopped,
+    }
 }

@@ -13,35 +13,34 @@
 //!
 //! The design is in `.claude/docs/design/data-store.md`.
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread::JoinHandle;
-use std::time::Duration;
 
+use placewright_native::files::make_folder;
+use placewright_native::worker::StoreWorker;
 use placewright_roles::{
     DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry, RequestId, Version,
 };
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
 
 #[cfg(windows)]
 mod dpapi;
 mod key;
+mod sqlite;
 mod users;
 
 pub use key::{guest_key, GuestKeyFile, KEY_FILE_NAME};
 pub use users::{SqliteUserRecords, USERS_FILE_NAME};
 
+use sqlite::{not_opened, run_on_file, Schema};
+
 /// The file name of the data store in a save folder.
 pub const FILE_NAME: &str = "data.sqlite";
 
-/// The schema this code writes, kept in SQLite's `user_version`.
-const SCHEMA_VERSION: i64 = 1;
-
 /// Every key of every game, and the one counter that gives out versions, so that a
 /// version is never given twice to any key, even after a removal.
-const SCHEMA: &str = "
+const SCHEMA: Schema = Schema {
+    version: 1,
+    sql: "
 CREATE TABLE IF NOT EXISTS entries (
     game INTEGER NOT NULL,
     store TEXT NOT NULL,
@@ -57,10 +56,8 @@ CREATE TABLE IF NOT EXISTS versions (
 );
 INSERT OR IGNORE INTO versions (id, last) VALUES (0, 0);
 PRAGMA user_version = 1;
-";
-
-/// How long a write waits for another connection's write to the same file to end.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+",
+};
 
 /// The folder a game named `name` saves in, in the user's own application data:
 /// `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, and
@@ -81,15 +78,13 @@ pub fn save_folder(name: impl AsRef<Path>) -> Option<PathBuf> {
     Some(base.join(name))
 }
 
-/// How every file of this crate is opened: made if missing, in WAL mode with full
-/// sync, waiting up to [`BUSY_TIMEOUT`] for another connection's write.
-fn connect_options(path: &Path) -> SqliteConnectOptions {
-    SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Full)
-        .busy_timeout(BUSY_TIMEOUT)
+/// Where a place opened from a file saves when no folder is given:
+/// `PlaceWright/<place file name>`, without its extension, in the user's own
+/// application data.
+pub fn place_save_folder(place: &str) -> Result<PathBuf, String> {
+    let name = Path::new(place).file_stem().unwrap_or_default();
+    save_folder(Path::new("PlaceWright").join(name))
+        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
 }
 
 /// A data store kept in one SQLite file.
@@ -98,14 +93,7 @@ fn connect_options(path: &Path) -> SqliteConnectOptions {
 /// one. Dropping it carries out the requests already made, then stops its thread and
 /// closes the file, and waits for all of that.
 pub struct SqliteDataStore {
-    /// The way to the store's thread; `None` only while the store is dropped.
-    requests: Option<Sender<(RequestId, DataRequest)>>,
-    replies: Receiver<(RequestId, DataResult)>,
-    thread: Option<JoinHandle<()>>,
-    /// The requests not answered yet, oldest first.
-    waiting: VecDeque<RequestId>,
-    /// The last request id given out.
-    last_request: u64,
+    worker: StoreWorker<DataRequest>,
     path: PathBuf,
 }
 
@@ -115,38 +103,24 @@ impl SqliteDataStore {
     /// file that cannot be used is an error here and not in every reply.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, DataError> {
         let path = path.as_ref().to_owned();
-        let options = connect_options(&path);
-        let (requests, for_thread) = mpsc::channel();
-        let (from_thread, replies) = mpsc::channel();
-        let (opened, was_opened) = mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("placewright-store".to_owned())
-            .spawn(move || serve(&options, &opened, &for_thread, &from_thread))
-            .map_err(|error| failed("cannot start the store's thread", error))?;
-        let cannot_open =
-            |why: String| DataError::Failed(format!("cannot open `{}`: {why}", path.display()));
-        match was_opened.recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(why)) => return Err(cannot_open(why)),
-            Err(_) => return Err(cannot_open("the store's thread stopped".to_owned())),
-        }
-        Ok(SqliteDataStore {
-            requests: Some(requests),
-            replies,
-            thread: Some(thread),
-            waiting: VecDeque::new(),
-            last_request: 0,
-            path,
+        let in_thread = path.clone();
+        let stopped = "the store's thread stopped";
+        let worker = StoreWorker::open("placewright-store", stopped, move |opened, requests| {
+            run_on_file(&in_thread, &SCHEMA, opened, |runtime, connection| {
+                requests.answer_each(|request| runtime.block_on(carry_out(connection, request)));
+            });
         })
+        .map_err(|error| {
+            DataError::Failed(not_opened(&path, "the store's thread", stopped, error))
+        })?;
+        Ok(SqliteDataStore { worker, path })
     }
 
     /// Opens the store in its file in a save folder, making the folder if it is not
     /// there.
     pub fn open_in(folder: impl AsRef<Path>) -> Result<Self, DataError> {
         let folder = folder.as_ref();
-        std::fs::create_dir_all(folder).map_err(|error| {
-            DataError::Failed(format!("cannot make `{}`: {error}", folder.display()))
-        })?;
+        make_folder(folder).map_err(DataError::Failed)?;
         Self::open(folder.join(FILE_NAME))
     }
 
@@ -158,84 +132,12 @@ impl SqliteDataStore {
 
 impl DataStore for SqliteDataStore {
     fn request(&mut self, request: DataRequest) -> RequestId {
-        self.last_request += 1;
-        let id = RequestId(self.last_request);
-        self.waiting.push_back(id);
-        if let Some(requests) = &self.requests {
-            // If the thread is gone the next poll finds that out and answers.
-            let _ = requests.send((id, request));
-        }
-        id
+        self.worker.request(request)
     }
 
     fn poll(&mut self) -> Vec<(RequestId, DataResult)> {
-        let mut arrived = Vec::new();
-        loop {
-            match self.replies.try_recv() {
-                Ok((id, reply)) => {
-                    // The thread answers in the order asked, so this is the front.
-                    self.waiting.retain(|waiting| *waiting != id);
-                    arrived.push((id, reply));
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    // The thread is gone: nothing still waited for will be done.
-                    arrived.extend(self.waiting.drain(..).map(|id| {
-                        let why = "the store's thread stopped".to_owned();
-                        (id, Err(DataError::Failed(why)))
-                    }));
-                    break;
-                }
-            }
-        }
-        arrived
+        self.worker.poll()
     }
-}
-
-impl Drop for SqliteDataStore {
-    fn drop(&mut self) {
-        // With the sender gone the thread carries out what is queued, then ends.
-        self.requests = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-/// The store's thread: opens the file and says how that went, then carries out each
-/// request in turn until the store is dropped, and closes the file.
-fn serve(
-    options: &SqliteConnectOptions,
-    opened: &Sender<Result<(), String>>,
-    requests: &Receiver<(RequestId, DataRequest)>,
-    replies: &Sender<(RequestId, DataResult)>,
-) {
-    let runtime = match tokio::runtime::Builder::new_current_thread().build() {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            let _ = opened.send(Err(format!("cannot start the runtime: {error}")));
-            return;
-        }
-    };
-    let connection = runtime.block_on(async {
-        let mut connection = SqliteConnection::connect_with(options).await?;
-        create_schema(&mut connection).await?;
-        Ok::<_, sqlx::Error>(connection)
-    });
-    let mut connection = match connection {
-        Ok(connection) => connection,
-        Err(error) => {
-            let _ = opened.send(Err(error.to_string()));
-            return;
-        }
-    };
-    let _ = opened.send(Ok(()));
-    while let Ok((id, request)) = requests.recv() {
-        let reply = runtime.block_on(carry_out(&mut connection, request));
-        // Nobody hears the reply while the store is dropped; the work is still done.
-        let _ = replies.send((id, reply));
-    }
-    let _ = runtime.block_on(connection.close());
 }
 
 async fn carry_out(connection: &mut SqliteConnection, request: DataRequest) -> DataResult {
@@ -307,22 +209,6 @@ async fn write(
 
 fn failed(what: &str, error: impl std::fmt::Display) -> DataError {
     DataError::Failed(format!("{what}: {error}"))
-}
-
-/// Makes the schema in a new file, and refuses a file written by a newer schema.
-async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
-    let found: i64 = sqlx::query("PRAGMA user_version")
-        .fetch_one(&mut *connection)
-        .await?
-        .try_get(0)?;
-    if found > SCHEMA_VERSION {
-        return Err(sqlx::Error::Protocol(format!(
-            "the file's schema is version {found}, newer than this program's {SCHEMA_VERSION}"
-        )));
-    }
-    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::raw_sql(SCHEMA).execute(&mut *transaction).await?;
-    transaction.commit().await
 }
 
 /// SQLite's integers are signed, so a game id is kept as the signed number with the

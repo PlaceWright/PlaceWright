@@ -9,21 +9,15 @@
 //! browser.
 
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
 
 use placewright_transport::close::{HANDSHAKE_FAILED, UNREACHABLE};
 use placewright_transport::stream::PREAMBLE;
-use placewright_transport::{
-    CloseInfo, ConnectError, Connection, ConnectionState, Connector, QuicAddress, Side,
-};
-use tokio::sync::{mpsc, oneshot};
+use placewright_transport::{CloseInfo, ConnectError, Connection, Connector, QuicAddress, Side};
 use wtransport::endpoint::IncomingSessionFuture;
 use wtransport::error::{ConnectingError, ConnectionError};
 
-use crate::connection::{
-    info, resolve, run, set_closed, set_open, Command, Link, RecvHalf, SendHalf, Shared, SharedRef,
-};
-use crate::driver::Driver;
+use crate::client::{self, resolve, Endpoint, Established};
+use crate::connection::{info, Link, RecvHalf, SendHalf};
 use crate::listener::{deliver, Accepted};
 use crate::{QuicConfig, QuicConnection};
 
@@ -94,23 +88,12 @@ impl WebTransportClient {
     /// Starts a session to a [`QuicAddress`], as [`crate::QuicConnector::connect_quic`]
     /// starts a connection.
     pub fn connect_web(&mut self, address: &str) -> Result<QuicConnection, ConnectError> {
-        let parsed = QuicAddress::parse(address)
-            .ok_or_else(|| ConnectError::InvalidAddress(address.to_owned()))?;
-        let shared = Shared::new(ConnectionState::Connecting);
-        let (commands, to_run) = mpsc::unbounded_channel();
-        let config = self.config;
-        let task_shared = shared.clone();
-        let fail_shared = shared.clone();
-        let driver = Driver::start(
-            move |gone| client(parsed, config, task_shared, to_run, gone),
-            move |why| set_closed(&fail_shared, info(Side::Local, UNREACHABLE, why)),
-        );
-        Ok(QuicConnection::new(
-            shared,
-            commands,
-            address.to_owned(),
-            Arc::new(driver),
-        ))
+        client::connect(
+            address,
+            self.config,
+            QuicAddress::webtransport_url,
+            establish,
+        )
     }
 }
 
@@ -121,50 +104,11 @@ impl Connector for WebTransportClient {
     }
 }
 
-type Established = (
-    wtransport::Endpoint<wtransport::endpoint::endpoint_side::Client>,
-    wtransport::Connection,
-    wtransport::SendStream,
-    wtransport::RecvStream,
-);
-
-async fn client(
-    address: QuicAddress,
-    config: QuicConfig,
-    shared: SharedRef,
-    commands: mpsc::UnboundedReceiver<Command>,
-    gone: oneshot::Receiver<()>,
-) {
-    let text = address.webtransport_url();
-    let connect = tokio::time::timeout(config.connect_timeout, establish(&address, &config));
-    let established = tokio::select! {
-        result = connect => result,
-        _ = gone => return,
-    };
-    let (endpoint, session, send, recv) = match established {
-        Ok(Ok(parts)) => parts,
-        Ok(Err(why)) => return set_closed(&shared, why),
-        Err(_) => {
-            let seconds = config.connect_timeout.as_secs_f32();
-            let why = format!("nothing answered at {text} within {seconds} s");
-            return set_closed(&shared, info(Side::Local, UNREACHABLE, why));
-        }
-    };
-    set_open(&shared);
-    run(
-        Link::WebTransport(session),
-        SendHalf::WebTransport(send),
-        RecvHalf::WebTransport(recv),
-        shared,
-        commands,
-        config.close_linger,
-    )
-    .await;
-    let _ = tokio::time::timeout(config.close_linger, endpoint.wait_idle()).await;
-}
-
-async fn establish(address: &QuicAddress, config: &QuicConfig) -> Result<Established, CloseInfo> {
-    let url = address.webtransport_url();
+async fn establish(
+    address: &QuicAddress,
+    url: &str,
+    config: &QuicConfig,
+) -> Result<Established, CloseInfo> {
     let unreachable = |why: String| info(Side::Local, UNREACHABLE, why);
     let (_, local) = resolve(address).await?;
     let hash = wtransport::tls::Sha256Digest::new(address.certificate.0);
@@ -178,9 +122,9 @@ async fn establish(address: &QuicAddress, config: &QuicConfig) -> Result<Establi
     let endpoint = wtransport::Endpoint::client(client_config)
         .map_err(|e| unreachable(format!("cannot open a socket: {e}")))?;
     let session = endpoint
-        .connect(&url)
+        .connect(url)
         .await
-        .map_err(|e| connecting_info(&url, e))?;
+        .map_err(|e| connecting_info(url, e))?;
     let opened = async {
         let (mut send, recv) = session.open_bi().await.ok()?.await.ok()?;
         send.write_all(&PREAMBLE).await.ok()?;
@@ -189,7 +133,12 @@ async fn establish(address: &QuicAddress, config: &QuicConfig) -> Result<Establi
     let (send, recv) = opened
         .await
         .ok_or_else(|| unreachable(format!("{url}: the stream did not open")))?;
-    Ok((endpoint, session, send, recv))
+    Ok(Established {
+        endpoint: Endpoint::WebTransport(endpoint),
+        link: Link::WebTransport(session),
+        send: SendHalf::WebTransport(send),
+        recv: RecvHalf::WebTransport(recv),
+    })
 }
 
 /// Why a session could not be opened.

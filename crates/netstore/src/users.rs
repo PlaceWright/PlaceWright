@@ -6,14 +6,16 @@
 //! machines, take turns, and the second finds the user the first made. Ids come from
 //! a sequence, which never hands out a number twice.
 
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread::JoinHandle;
-
-use placewright_roles::{Credential, UserId, UserRecord, UserRecords};
+use placewright_native::worker::UserWorker;
+use placewright_roles::{hex, Credential, UserId, UserRecord, UserRecords};
 use sqlx::postgres::PgPool;
 use sqlx::{Connection, Row};
 
-use crate::migrate::{describe, open_pool, parse_url, plain};
+use crate::migrate::{describe, parse_url, plain, run_on_pool};
+use crate::not_opened;
+
+/// The name of the records' thread.
+const THREAD: &str = "placewright-users";
 
 const STEPS: &[&str] = &["
 CREATE SEQUENCE user_ids;
@@ -30,15 +32,12 @@ CREATE TABLE credentials (
 );
 "];
 
-type Job = (Credential, Sender<Result<UserRecord, String>>);
-
 /// User records in a Postgres database. Ids count up from 1 and are never given
 /// twice. It is `Send`. A call waits for its answer, at most about
 /// [`NETWORK_TIMEOUT`](crate::NETWORK_TIMEOUT) twice over when the database is down;
 /// it is asked only at login.
 pub struct PostgresUserRecords {
-    jobs: Option<Sender<Job>>,
-    thread: Option<JoinHandle<()>>,
+    worker: UserWorker,
     place: String,
 }
 
@@ -48,29 +47,16 @@ impl PostgresUserRecords {
     pub fn connect(url: &str) -> Result<Self, String> {
         let options = parse_url(url)?;
         let place = describe(&options);
-        let (jobs, for_thread) = mpsc::channel();
-        let (opened, was_opened) = mpsc::channel();
-        let thread = crate::start_thread("placewright-users", move |runtime| {
-            let pool = match runtime.block_on(open_pool(options, "users", STEPS)) {
-                Ok(pool) => pool,
-                Err(why) => {
-                    let _ = opened.send(Err(why));
-                    return;
-                }
-            };
-            let _ = opened.send(Ok(()));
-            serve(&runtime, &pool, &for_thread);
-            runtime.block_on(pool.close());
-        })?;
-        match was_opened.recv() {
-            Ok(result) => result?,
-            Err(_) => return Err(format!("cannot open {place}: the thread stopped")),
-        }
-        Ok(PostgresUserRecords {
-            jobs: Some(jobs),
-            thread: Some(thread),
-            place,
+        let worker = UserWorker::open(THREAD, move |opened, requests| {
+            run_on_pool(THREAD, options, "users", STEPS, opened, |runtime, pool| {
+                requests.answer_each(|credential| runtime.block_on(answer(pool, credential)));
+            });
         })
+        .map_err(|error| {
+            let stopped = format!("cannot open {place}: the thread stopped");
+            not_opened(THREAD, stopped, error)
+        })?;
+        Ok(PostgresUserRecords { worker, place })
     }
 
     /// Where the records are, without user or password.
@@ -81,45 +67,22 @@ impl PostgresUserRecords {
 
 impl UserRecords for PostgresUserRecords {
     fn user_for(&mut self, credential: &Credential) -> Result<UserRecord, String> {
-        let gone = || "the user records' thread stopped".to_owned();
-        let jobs = self.jobs.as_ref().ok_or_else(gone)?;
-        let (reply, answer) = mpsc::channel();
-        jobs.send((credential.clone(), reply)).map_err(|_| gone())?;
-        answer.recv().map_err(|_| gone())?
+        self.worker.user_for(credential)
     }
 }
 
-impl Drop for PostgresUserRecords {
-    fn drop(&mut self) {
-        self.jobs = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-fn serve(runtime: &tokio::runtime::Runtime, pool: &PgPool, jobs: &Receiver<Job>) {
-    while let Ok((credential, reply)) = jobs.recv() {
-        let answer = runtime.block_on(async {
-            match tokio::time::timeout(crate::NETWORK_TIMEOUT * 2, user_for(pool, &credential))
-                .await
-            {
-                Ok(Ok(record)) => Ok(record),
-                Ok(Err(error)) => Err(format!("the user records failed: {}", plain(&error))),
-                Err(_) => Err("the user records' database did not answer in time".to_owned()),
-            }
-        });
-        let _ = reply.send(answer);
+/// Finds or makes a credential's user in the time it is given.
+async fn answer(pool: &PgPool, credential: &Credential) -> Result<UserRecord, String> {
+    match tokio::time::timeout(crate::NETWORK_TIMEOUT * 2, user_for(pool, credential)).await {
+        Ok(Ok(record)) => Ok(record),
+        Ok(Err(error)) => Err(format!("the user records failed: {}", plain(&error))),
+        Err(_) => Err("the user records' database did not answer in time".to_owned()),
     }
 }
 
 /// The credential's name for its advisory lock: its kind and its bytes in hex.
 fn lock_name(credential: &Credential) -> String {
-    let mut name = format!("{}:", credential.kind());
-    for byte in credential.id() {
-        name.push_str(&format!("{byte:02x}"));
-    }
-    name
+    format!("{}:{}", credential.kind(), hex::encode(credential.id()))
 }
 
 async fn user_for(pool: &PgPool, credential: &Credential) -> Result<UserRecord, sqlx::Error> {

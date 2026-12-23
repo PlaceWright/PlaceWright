@@ -73,13 +73,15 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text | No |
 | `placewright-roles` | Nothing | Yes |
 | `placewright-sound` | Nothing | Yes |
-| `placewright-store` | roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
+| `placewright-native` | roles | No |
+| `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
+| `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
-| `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
+| `placewright-http` | native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, script, physics, character, rig | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |

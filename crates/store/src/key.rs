@@ -11,11 +11,12 @@
 //! A file in the first form, the seed alone as 64 hexadecimal digits, is still read,
 //! and is rewritten in the form this platform writes the first time it is loaded.
 
-use std::fs::OpenOptions;
-use std::io::{ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use placewright_login::{GuestKey, KeyStore, SEED_LEN};
+use placewright_native::files::{keep_secret, make_folder, write_secret};
+use placewright_roles::hex;
 
 /// The file name of the guest key in a save folder.
 pub const KEY_FILE_NAME: &str = "guest.key";
@@ -88,7 +89,7 @@ impl GuestKeyFile {
     /// The seed in a key file's bytes, and the form it was in.
     fn decode(&self, bytes: &[u8]) -> Result<([u8; SEED_LEN], Form), String> {
         let text = std::str::from_utf8(bytes).map_err(|_| self.unreadable("not text"))?;
-        if let Some(seed) = unhex(line(text)).and_then(|bytes| bytes.try_into().ok()) {
+        if let Some(seed) = hex::decode_array(line(text)) {
             return Ok((seed, Form::Bare));
         }
         let (first, rest) = text
@@ -109,7 +110,9 @@ impl GuestKeyFile {
                 "it is protected as `{name}`, which this version of the game does not know"
             ))
         })?;
-        let payload = unhex(line(rest)).ok_or_else(|| self.unreadable("damaged"))?;
+        let payload = hex::decode(line(rest))
+            .filter(|payload| !payload.is_empty())
+            .ok_or_else(|| self.unreadable("damaged"))?;
         let seed = match protection {
             Protection::Plain => payload,
             Protection::DpapiUser => self.unwrap_dpapi(&payload)?,
@@ -152,7 +155,7 @@ impl GuestKeyFile {
             Protection::Plain => seed.to_vec(),
             Protection::DpapiUser => self.wrap_dpapi(seed)?,
         };
-        Ok(format!("{HEADER} {}\n{}\n", WRITTEN.name(), hex(&payload)).into_bytes())
+        Ok(format!("{HEADER} {}\n{}\n", WRITTEN.name(), hex::encode(&payload)).into_bytes())
     }
 
     #[cfg(windows)]
@@ -184,10 +187,7 @@ impl GuestKeyFile {
             .with_file_name(format!("{name}.{}.new", std::process::id()));
         let written = (|| {
             let _ = std::fs::remove_file(&temp);
-            let mut file = new_file().open(&temp)?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            drop(file);
+            write_secret(&temp, &bytes)?;
             std::fs::rename(&temp, &self.path)?;
             #[cfg(unix)]
             if let Some(folder) = self.path.parent() {
@@ -202,36 +202,10 @@ impl GuestKeyFile {
     }
 }
 
-/// Options that make a new file, never over one that is there, readable by its owner
-/// alone on Unix.
-fn new_file() -> OpenOptions {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-}
-
 /// A line without its line end.
 fn line(text: &str) -> &str {
     let text = text.strip_suffix('\n').unwrap_or(text);
     text.strip_suffix('\r').unwrap_or(text)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    if text.is_empty() || !text.len().is_multiple_of(2) || !text.is_ascii() {
-        return None;
-    }
-    (0..text.len() / 2)
-        .map(|index| u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok())
-        .collect()
 }
 
 impl KeyStore for GuestKeyFile {
@@ -254,26 +228,18 @@ impl KeyStore for GuestKeyFile {
     fn keep(&mut self, seed: [u8; SEED_LEN]) -> Result<[u8; SEED_LEN], String> {
         // Made before the file, so a failure leaves no empty file behind.
         let bytes = self.encode(&seed)?;
-        let cannot = |error: std::io::Error| {
+        let kept = keep_secret(&self.path, &bytes).map_err(|error| {
             format!(
                 "cannot keep the guest key in `{}`: {error}",
                 self.path.display()
             )
-        };
+        })?;
+        if kept {
+            return Ok(seed);
+        }
         // Never over another run's key: that one may already stand for a user.
-        let mut file = match new_file().open(&self.path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                return self
-                    .load()?
-                    .ok_or_else(|| self.unreadable("it vanished as it was made"));
-            }
-            Err(error) => return Err(cannot(error)),
-        };
-        file.write_all(&bytes)
-            .and_then(|()| file.sync_all())
-            .map_err(cannot)?;
-        Ok(seed)
+        self.load()?
+            .ok_or_else(|| self.unreadable("it vanished as it was made"))
     }
 }
 
@@ -281,8 +247,7 @@ impl KeyStore for GuestKeyFile {
 /// and kept there the first time. Makes the folder if it is not there.
 pub fn guest_key(folder: impl AsRef<Path>) -> Result<GuestKey, String> {
     let folder = folder.as_ref();
-    std::fs::create_dir_all(folder)
-        .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))?;
+    make_folder(folder)?;
     let mut file = GuestKeyFile::new(folder.join(KEY_FILE_NAME));
     GuestKey::load_or_make(&mut file, || {
         let mut seed = [0; SEED_LEN];
@@ -296,23 +261,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hex_reads_back_and_bad_text_does_not() {
-        let seed: [u8; SEED_LEN] = std::array::from_fn(|i| (i * 9) as u8);
-        assert_eq!(
-            unhex(line(&format!("{}\n", hex(&seed)))),
-            Some(seed.to_vec())
-        );
-        assert_eq!(
-            unhex(line(&format!("{}\r\n", hex(&seed)))),
-            Some(seed.to_vec())
-        );
-        assert_eq!(unhex(&hex(&seed)[1..]), None);
-        assert_eq!(unhex(&"zz".repeat(SEED_LEN)), None);
-        assert_eq!(unhex(&"é".repeat(SEED_LEN)), None);
-        assert_eq!(unhex(""), None);
-    }
-
-    #[test]
     fn a_file_reads_back_in_the_form_it_was_written() {
         let file = GuestKeyFile::new("unused");
         let seed = [3; SEED_LEN];
@@ -323,9 +271,11 @@ mod tests {
             "{text}"
         );
         assert_eq!(file.decode(&bytes).unwrap(), (seed, Form::Named(WRITTEN)));
-        let bare = format!("{}\n", hex(&seed));
+        let bare = format!("{}\n", hex::encode(&seed));
         assert_eq!(file.decode(bare.as_bytes()).unwrap(), (seed, Form::Bare));
-        let plain = format!("{HEADER} plain\n{}\n", hex(&seed));
+        let bare = format!("{}\r\n", hex::encode(&seed));
+        assert_eq!(file.decode(bare.as_bytes()).unwrap(), (seed, Form::Bare));
+        let plain = format!("{HEADER} plain\n{}\n", hex::encode(&seed));
         assert_eq!(
             file.decode(plain.as_bytes()).unwrap(),
             (seed, Form::Named(Protection::Plain))
@@ -335,7 +285,7 @@ mod tests {
     #[test]
     fn a_file_in_another_form_is_an_error_that_says_so() {
         let file = GuestKeyFile::new("unused");
-        let seed = hex(&[3; SEED_LEN]);
+        let seed = hex::encode(&[3; SEED_LEN]);
         for (text, says) in [
             (
                 format!("placewright guest key 2 plain\n{seed}\n"),
@@ -344,6 +294,7 @@ mod tests {
             (format!("{HEADER} sealed\n{seed}\n"), "`sealed`"),
             (format!("{HEADER} plain\n{}\n", &seed[2..]), "wrong length"),
             (format!("{HEADER} plain\nzz\n"), "damaged"),
+            (format!("{HEADER} plain\n\n"), "damaged"),
             (format!("{HEADER} plain"), "not a guest key file"),
             ("hello\n".to_owned(), "not a guest key file"),
         ] {

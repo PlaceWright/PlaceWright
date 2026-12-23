@@ -1,0 +1,14 @@
+[package]
+name = "placewright-native"
+description = "What the native implementations of the roles share: a store's thread and the caller's side of it, and secrets kept in new files."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+placewright-roles.workspace = true
+
+[lints]
+workspace = true

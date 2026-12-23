@@ -13,11 +13,14 @@
 use std::fmt;
 use std::path::Path;
 
+use placewright_native::files::{keep_secret, make_folder};
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use crate::HttpsClient;
+
+pub use placewright_roles::hex::{decode as from_hex, encode as hex};
 
 /// `POST`, no body: a challenge to prove the secret with. Answers a [`Challenge`].
 pub const CHALLENGE: &str = "/v1/agent/challenge";
@@ -85,29 +88,14 @@ impl AgentSecret {
         SystemRandom::new()
             .fill(&mut bytes)
             .map_err(|_| "cannot draw an agents' secret from the system".to_owned())?;
-        let shown = path.display();
         if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
-            std::fs::create_dir_all(folder)
-                .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))?;
+            make_folder(folder)?;
         }
-        let mut options = std::fs::OpenOptions::new();
-        // `create_new`, so two starts at once cannot each keep a different secret.
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
+        let kept = keep_secret(path, format!("{}\n", hex(&bytes)).as_bytes())
+            .map_err(|error| format!("cannot write `{}`: {error}", path.display()))?;
+        if !kept {
+            return Ok((AgentSecret::read(path)?, false));
         }
-        let mut file = match options.open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Ok((AgentSecret::read(path)?, false));
-            }
-            Err(error) => return Err(format!("cannot write `{shown}`: {error}")),
-        };
-        std::io::Write::write_all(&mut file, format!("{}\n", hex(&bytes)).as_bytes())
-            .and_then(|()| file.sync_all())
-            .map_err(|error| format!("cannot write `{shown}`: {error}"))?;
         Ok((AgentSecret::from_bytes(&bytes), true))
     }
 
@@ -139,20 +127,6 @@ pub fn random_bytes(count: usize) -> Result<Vec<u8>, String> {
 /// A new challenge.
 pub fn new_challenge() -> Result<Vec<u8>, String> {
     random_bytes(CHALLENGE_LEN)
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-pub fn from_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.is_ascii() {
-        return None;
-    }
-    text.as_bytes()
-        .chunks(2)
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
-        .collect()
 }
 
 /// The answer to [`CHALLENGE`].

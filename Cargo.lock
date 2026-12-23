@@ -3910,6 +3910,7 @@ name = "placewright-http"
 version = "0.0.0"
 dependencies = [
  "placewright-login",
+ "placewright-native",
  "placewright-roles",
  "rcgen",
  "ring",
@@ -3950,10 +3951,18 @@ name = "placewright-mesh"
 version = "0.0.0"
 
 [[package]]
+name = "placewright-native"
+version = "0.0.0"
+dependencies = [
+ "placewright-roles",
+]
+
+[[package]]
 name = "placewright-netstore"
 version = "0.0.0"
 dependencies = [
  "futures-util",
+ "placewright-native",
  "placewright-roles",
  "redis",
  "sqlx",
@@ -4224,6 +4233,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.4.4",
  "placewright-login",
+ "placewright-native",
  "placewright-roles",
  "sqlx",
  "tokio",
