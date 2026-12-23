@@ -36,6 +36,7 @@ fn track() -> TrackReport {
         weight: 0.75,
         target: 1.0,
         fade_rate: 10.0,
+        parameters: vec![("Speed".to_owned(), WireValue::Plain(Value::Number(12.0)))],
     }
 }
 

@@ -24,7 +24,7 @@ mod read;
 
 pub use blend::GraphPose;
 pub use play::GraphPlay;
-pub use read::{read_graph, read_pins, write_pins, Attributes, PINS_PROPERTY};
+pub use read::{clips_named, read_graph, read_pins, write_pins, Attributes, PINS_PROPERTY};
 
 /// The class of the instance a graph is read from.
 pub const GRAPH_CLASS: &str = "AnimationGraphDefinition";

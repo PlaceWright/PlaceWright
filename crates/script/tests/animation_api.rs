@@ -167,6 +167,7 @@ fn asset(looped: bool) -> AnimationAsset {
     let written = clip.clone();
     AnimationAsset {
         clip,
+        graph: None,
         tree: Some(Rc::new(move || -> Option<(DataModel, InstanceId)> {
             let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
             let id = build_sequence(&mut model, &written).ok()?;
@@ -279,6 +280,7 @@ fn a_copy_of_another_sides_track_plays_and_is_not_told_back() {
         weight: 1.0,
         target: 1.0,
         fade_rate: 0.0,
+        parameters: Vec::new(),
     };
     let runtime = &world.runtime;
     runtime.mirror_tracks(animator, std::slice::from_ref(&report));

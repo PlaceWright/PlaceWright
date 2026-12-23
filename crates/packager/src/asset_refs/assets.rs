@@ -47,6 +47,8 @@ pub struct AssetFile {
     /// The kind of pack asset it becomes, or why it becomes none: the engine does not
     /// read its type, or the file is damaged.
     pub packed: Result<Kind, String>,
+    /// The assets the file itself names: the animations of an animation graph.
+    pub names: Vec<String>,
 }
 
 impl AssetFile {
@@ -56,12 +58,17 @@ impl AssetFile {
         let packed = file_type
             .packed_as()
             .map_err(str::to_owned)
-            .and_then(|kind| reads_as(kind, &bytes).map(|()| kind));
+            .and_then(|kind| reads_as(kind, &bytes).map(|names| (kind, names)));
+        let (packed, names) = match packed {
+            Ok((kind, names)) => (Ok(kind), names),
+            Err(why) => (Err(why), Vec::new()),
+        };
         Ok(AssetFile {
             path: path.to_owned(),
             file_type,
             size: bytes.len() as u64,
             packed,
+            names,
         })
     }
 
@@ -71,15 +78,17 @@ impl AssetFile {
     }
 }
 
-/// Whether a file's bytes read as the kind of asset its type is, and why not.
-fn reads_as(kind: Kind, bytes: &[u8]) -> Result<(), String> {
+/// The assets a file names, if its bytes read as the kind of asset its type is, or why
+/// they do not.
+fn reads_as(kind: Kind, bytes: &[u8]) -> Result<Vec<String>, String> {
+    let none = Vec::new;
     let read = match kind {
-        Kind::Sound => placewright_sound::wav::read(bytes).map(|_| ()),
+        Kind::Sound => placewright_sound::wav::read(bytes).map(|_| none()),
         Kind::Mesh => placewright_mesh::read(bytes)
-            .map(|_| ())
+            .map(|_| none())
             .map_err(|why| why.to_string()),
-        Kind::Animation => match placewright_place::read_animation(bytes) {
-            Ok(_) => Ok(()),
+        Kind::Animation => match placewright_place::read_animation_names(bytes) {
+            Ok(names) => Ok(names),
             Err(AnimationError::NoAnimation) => {
                 return Err(
                     "of what a model file may hold, the engine loads an animation \
@@ -89,7 +98,7 @@ fn reads_as(kind: Kind, bytes: &[u8]) -> Result<(), String> {
             }
             Err(why) => Err(why.to_string()),
         },
-        _ => placewright_pack::image::decode(bytes).map(|_| ()),
+        _ => placewright_pack::image::decode(bytes).map(|_| none()),
     };
     read.map_err(|why| format!("the file cannot be read: {why}"))
 }
@@ -414,6 +423,26 @@ pub fn list<'u>(
             None => Key::Other(used.reference.trim().to_owned()),
         };
         found.entry(key).or_default().push(used.clone());
+    }
+    for (id, file) in files
+        .by_id
+        .iter()
+        .flat_map(|(id, all)| Some((id, all.first()?)))
+    {
+        for name in &file.names {
+            let Some(named) = references::asset_id(name) else {
+                continue;
+            };
+            found.entry(Key::Id(named)).or_default().push(Use {
+                reference: name.clone(),
+                at: format!("the animation graph {}", references::reference_to(*id)),
+                line: None,
+                via: None,
+                kind: Some(AssetKind::Animation),
+                possible: false,
+                place: None,
+            });
+        }
     }
     for &id in files.by_id.keys().chain(&project.extra_ids) {
         found.entry(Key::Id(id)).or_default();

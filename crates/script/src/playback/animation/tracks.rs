@@ -19,8 +19,12 @@ use crate::runtime::call::{fail, or_fail};
 use crate::runtime::signal::fire;
 use crate::runtime::{OutputLevel, Shared};
 
+mod graph;
+mod loading;
 mod mirror;
 
+pub(super) use graph::defaults as graph_defaults;
+pub(super) use loading::{clip_came, load};
 pub(crate) use mirror::{mirror, tracks_of, Whose};
 
 /// The number of the `HumanoidRigType` item whose rigs are scaled: `R15`.
@@ -42,6 +46,8 @@ struct Handle {
     idle: bool,
     /// What `SetParameter` set.
     parameters: BTreeMap<String, Value>,
+    /// For a track of a graph.
+    graph: Option<graph::GraphHandle>,
 }
 
 /// The tracks of one `Animator` instance.
@@ -74,6 +80,8 @@ pub struct TrackMirror {
     pub weight: f64,
     pub target: f64,
     pub fade_rate: f64,
+    /// The parameters of its graph that a script has set.
+    pub parameters: Vec<(String, Value)>,
 }
 
 /// Every clip scripts can load, and every `Animator` that has loaded one.
@@ -107,8 +115,7 @@ impl AnimationState {
 
     /// Makes a clip loadable under a content name, in place of any it had.
     pub(crate) fn add_clip(&self, name: &str, clip: Clip) {
-        let asset = super::AnimationAsset { clip, tree: None };
-        self.library.add(name, asset);
+        self.library.add(name, clip.into());
     }
 }
 
@@ -163,7 +170,7 @@ fn write_clip(model: &mut DataModel, mixer: &mut Animator, handle: &Handle) {
     };
     let instance = handle.instance;
     let clip = track.clip().clone();
-    set_if_changed(model, instance, "Length", Value::Number(clip.length));
+    set_if_changed(model, instance, "Length", Value::Number(track.length()));
     if model.read(instance).stored("Looped").is_none() {
         track.looped = clip.looped;
         let _ = model.set_unchecked(instance, "Looped", Value::Bool(clip.looped));
@@ -183,8 +190,15 @@ fn rig_of(model: &DataModel, animator: InstanceId) -> Option<InstanceId> {
     model.parent(holder).ok()?
 }
 
+/// The item of `AnimatorRetargetingMode` that plays animations as they were made.
+const AS_MADE: u32 = 1;
+
 /// How high the rig of an `Animator` stands, if animations are fitted to it.
 fn hip_height(model: &DataModel, animator: InstanceId) -> Option<f64> {
+    let mode = |workspace| model.read(workspace).item("Retargeting", 0);
+    if model.service("Workspace").map(mode) == Some(AS_MADE) {
+        return None;
+    }
     let holder = model.read(model.parent(animator).ok()??);
     let fitted = holder.is(HUMANOID) && holder.item("RigType", 0) == R15;
     fitted.then(|| holder.wide_number("HipHeight", 0.0))
@@ -255,6 +269,7 @@ fn advance(shared: &Shared, animator: InstanceId, dt: f64) {
         tracks.retain(|_, (of, _)| *of != animator);
         return;
     }
+    graph::evaluate(shared, animator);
     let mut events = Vec::new();
     {
         let mut players = state.players.borrow_mut();
@@ -265,12 +280,13 @@ fn advance(shared: &Shared, animator: InstanceId, dt: f64) {
         for handle in &player.handles {
             read_back(&model, &mut player.mixer, handle);
         }
+        player.mixer.hip_height = hip_height(&model, animator);
         for (id, event) in player.mixer.advance(dt) {
             let marker = match event {
                 TrackEvent::Reached(index) => player
                     .mixer
                     .track(id)
-                    .and_then(|track| track.clip().markers.get(index).cloned()),
+                    .and_then(|track| track.marker(index).cloned()),
                 _ => None,
             };
             let handle = player.handles.iter().find(|handle| handle.id == id);
@@ -280,7 +296,6 @@ fn advance(shared: &Shared, animator: InstanceId, dt: f64) {
             write(&mut model, &player.mixer, handle);
         }
         if let Some(rig) = rig_of(&model, animator) {
-            player.mixer.hip_height = hip_height(&model, animator);
             let (joints, numbers) = (player.mixer.pose(), player.mixer.numbers());
             placewright_rig::apply_pose(&mut model, rig, &joints, &numbers, &mut player.posed);
         }
@@ -355,6 +370,10 @@ fn with_track<R>(
 
 /// `AnimationTrack:Play`.
 pub(super) fn play(shared: &Shared, track: InstanceId, fade: f64, weight: f64, speed: f64) {
+    let animator = shared.animation.tracks.borrow().get(&track).copied();
+    if let Some((animator, _)) = animator {
+        graph::evaluate(shared, animator);
+    }
     if with_track(shared, track, |mixer, id| {
         mixer.play(id, fade, weight, speed);
     })
@@ -362,7 +381,6 @@ pub(super) fn play(shared: &Shared, track: InstanceId, fade: f64, weight: f64, s
     {
         return;
     }
-    let animator = shared.animation.tracks.borrow().get(&track).copied();
     if let Some((animator, _)) = animator {
         announce_played(shared, animator, track);
     }
@@ -414,10 +432,12 @@ pub(super) fn set_parameter(shared: &Shared, track: InstanceId, key: String, val
         return;
     };
     let mut players = shared.animation.players.borrow_mut();
-    let handles = players.get_mut(&animator).map(|player| &mut player.handles);
-    let handle = handles.and_then(|handles| handles.iter_mut().find(|h| h.id == id));
+    let Some(player) = players.get_mut(&animator) else {
+        return;
+    };
+    let handle = player.handles.iter_mut().find(|handle| handle.id == id);
     if let Some(handle) = handle {
-        handle.parameters.insert(key, value);
+        graph::set(&mut player.mixer, handle, key, value);
     }
 }
 
@@ -465,94 +485,6 @@ pub(super) fn animator_of(shared: &Shared, holder: InstanceId) -> mlua::Result<I
     let animator = or_fail(model.create(ANIMATOR))?;
     or_fail(model.set_parent(animator, Some(holder)))?;
     Ok(animator)
-}
-
-/// `Animator:LoadAnimation(animation)`: a new `AnimationTrack` for the clip the
-/// animation's `AnimationId` names. One still on its way gives a track of no length
-/// until it is there; an unknown name warns and gives an empty track.
-pub(super) fn load(
-    shared: &Shared,
-    animator: InstanceId,
-    animation: InstanceId,
-) -> mlua::Result<InstanceId> {
-    let id = {
-        let model = shared.model.borrow();
-        if model.is_descendant_of(animator, model.root()) != Ok(true) {
-            return fail(
-                "LoadAnimation requires the Animator object to be a descendant of the game object",
-            );
-        }
-        model.read(animation).content_id("AnimationId")
-    };
-    let found = shared.animation.library.find(&id);
-    if matches!(found, Found::None) {
-        let text = format!("Animation \"{id}\" is not known; its track is empty");
-        shared.emit(OutputLevel::Warn, &text);
-    }
-
-    let mut model = shared.model.borrow_mut();
-    let instance = or_fail(model.create_unchecked(TRACK))?;
-    for (name, value) in [
-        ("Animation", Value::Instance(Some(animation))),
-        ("Length", Value::Number(0.0)),
-    ] {
-        // A class data without the property simply does not show it.
-        let _ = model.set_unchecked(instance, name, value);
-    }
-    let mut players = shared.animation.players.borrow_mut();
-    let player = players.entry(animator).or_default();
-    let (clip, waits) = match found {
-        Found::Known(known) => (known.clip, None),
-        Found::Coming => (Rc::new(Clip::empty(&id)), Some(canonical(&id))),
-        Found::None => (Rc::new(Clip::empty(&id)), None),
-    };
-    let coming = waits.is_some();
-    let mut handle = Handle {
-        id: player.mixer.load(clip),
-        instance,
-        written_time: 0.0,
-        waits,
-        idle: false,
-        parameters: BTreeMap::new(),
-    };
-    if coming {
-        if let Some(track) = player.mixer.track_mut(handle.id) {
-            track.wait_for_clip();
-            track.priority = Priority::Action;
-        }
-    } else {
-        write_clip(&mut model, &mut player.mixer, &handle);
-    }
-    write(&mut model, &player.mixer, &mut handle);
-    let mut tracks = shared.animation.tracks.borrow_mut();
-    tracks.insert(instance, (animator, handle.id));
-    player.handles.push(handle);
-    Ok(instance)
-}
-
-/// Gives every track that waits for a clip the clip, or an empty one if there is none
-/// after all.
-pub(super) fn clip_came(shared: &Shared, id: &str) {
-    let clip = match shared.animation.library.find(id) {
-        Found::Known(known) => known.clip,
-        _ => Rc::new(Clip::empty(id)),
-    };
-    let mut players = shared.animation.players.borrow_mut();
-    let mut model = shared.model.borrow_mut();
-    for Player { mixer, handles, .. } in players.values_mut() {
-        for handle in handles {
-            if handle.waits.as_deref() != Some(id) {
-                continue;
-            }
-            handle.waits = None;
-            read_back(&model, mixer, handle);
-            if let Some(track) = mixer.track_mut(handle.id) {
-                track.set_clip(clip.clone());
-            }
-            write_clip(&mut model, mixer, handle);
-            write(&mut model, mixer, handle);
-        }
-    }
 }
 
 /// How the parts a rig's joints move are moving under the tracks that play: for each

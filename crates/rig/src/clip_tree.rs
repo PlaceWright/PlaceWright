@@ -388,8 +388,8 @@ fn pose_under(
     Ok(pose)
 }
 
-/// The first animation in a tree, in tree order: a `KeyframeSequence` or a
-/// `CurveAnimation`.
+/// The first animation in a tree, in tree order: a `KeyframeSequence`, a
+/// `CurveAnimation` or an `AnimationGraphDefinition`.
 pub fn find_animation(model: &DataModel, under: InstanceId) -> Option<InstanceId> {
     let all = model.descendants(under).ok()?;
     all.into_iter()

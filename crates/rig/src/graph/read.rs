@@ -206,6 +206,21 @@ impl Reader<'_> {
     }
 }
 
+/// The animations the graphs in a tree play: each node that names one, and the id it
+/// names.
+pub fn clips_named(model: &DataModel, attributes: Attributes<'_>) -> Vec<(InstanceId, Rc<str>)> {
+    let all = model.descendants(model.root()).unwrap_or_default();
+    let nodes = all.into_iter().filter(|id| model.read(*id).is(NODE_CLASS));
+    let named = nodes.filter_map(|id| {
+        let mut all = attributes(model, id).into_iter();
+        match all.find(|(name, _)| name == "AnimationId")? {
+            (_, Value::String(text)) if !text.trim().is_empty() => Some((id, text)),
+            _ => None,
+        }
+    });
+    named.collect()
+}
+
 /// Whether an expression is no more than a parameter's name.
 fn is_parameter(text: &str, parameters: &BTreeMap<String, Value>) -> bool {
     parameters.contains_key(text)

@@ -413,6 +413,7 @@ pub(crate) fn register(
                 or_fail(s.model.borrow_mut().set(id, &key, value))?;
             }
             crate::characters::was_set(&s, id, &key);
+            crate::playback::animation::was_set(&s, id, &key);
             flush_if_immediate(&s);
             Ok(())
         })?,

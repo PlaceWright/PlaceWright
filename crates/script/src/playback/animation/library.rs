@@ -12,7 +12,8 @@ use std::rc::Rc;
 
 use placewright_core::value::asset::canonical;
 use placewright_core::{DataModel, InstanceId};
-use placewright_rig::{bundled, Clip};
+use placewright_rig::graph::{read_graph, Graph, GRAPH_CLASS};
+use placewright_rig::{bundled, read_clip, Clip};
 
 use super::{providers, tracks};
 use crate::runtime::{OutputLevel, Shared};
@@ -26,16 +27,57 @@ pub type ClipTree = Rc<dyn Fn() -> Option<(DataModel, InstanceId)>>;
 pub struct AnimationAsset {
     /// What a track of it plays.
     pub clip: Clip,
+    /// The graph a track of it plays in place of the clip, for an animation that is one.
+    pub graph: Option<Graph>,
     /// The instances it was read from, for a script that asks for them. A clip that
     /// was never instances has none; they are made from the clip.
     pub tree: Option<ClipTree>,
+}
+
+impl AnimationAsset {
+    /// What an animation in a tree plays, or why it cannot. `tree` makes its instances
+    /// again.
+    pub fn read(
+        model: &DataModel,
+        instance: InstanceId,
+        tree: Option<ClipTree>,
+    ) -> Result<AnimationAsset, String> {
+        let graph = model.read(instance).is(GRAPH_CLASS);
+        let read = || read_graph(model, instance, &placewright_classdata::attributes);
+        Ok(AnimationAsset {
+            clip: read_clip(model, instance).0,
+            graph: graph.then(read).transpose()?,
+            tree,
+        })
+    }
+}
+
+impl From<Clip> for AnimationAsset {
+    fn from(clip: Clip) -> AnimationAsset {
+        AnimationAsset {
+            clip,
+            graph: None,
+            tree: None,
+        }
+    }
 }
 
 /// A clip that is there.
 #[derive(Clone)]
 pub(super) struct Known {
     pub(super) clip: Rc<Clip>,
+    pub(super) graph: Option<Rc<Graph>>,
     pub(super) tree: Option<ClipTree>,
+}
+
+impl From<AnimationAsset> for Known {
+    fn from(asset: AnimationAsset) -> Known {
+        Known {
+            clip: Rc::new(asset.clip),
+            graph: asset.graph.map(Rc::new),
+            tree: asset.tree,
+        }
+    }
 }
 
 /// What is known of one id.
@@ -79,10 +121,9 @@ impl Library {
         let clips = bundled::clips().map_err(|error| {
             mlua::Error::RuntimeError(format!("a bundled animation does not read: {error}"))
         })?;
-        let known = clips.into_iter().map(|(name, clip)| {
-            let clip = Rc::new(clip);
-            (name.to_owned(), Known { clip, tree: None })
-        });
+        let known = clips
+            .into_iter()
+            .map(|(name, clip)| (name.to_owned(), AnimationAsset::from(clip).into()));
         Ok(Library {
             known: RefCell::new(known.collect()),
             coming: RefCell::default(),
@@ -95,10 +136,7 @@ impl Library {
 
     /// Makes a clip loadable under an id, in place of any it had.
     pub(super) fn add(&self, id: &str, asset: AnimationAsset) {
-        let known = Known {
-            clip: Rc::new(asset.clip),
-            tree: asset.tree,
-        };
+        let known = asset.into();
         self.known.borrow_mut().insert(canonical(id), known);
     }
 

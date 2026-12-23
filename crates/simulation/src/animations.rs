@@ -2,7 +2,8 @@
 //! names each, on a game server and on a client alike.
 //!
 //! A pack holds an animation as a clip's text, which the engine's own are, or as the
-//! instances of a `KeyframeSequence` or a `CurveAnimation` in a tree of their own, which
+//! instances of a `KeyframeSequence`, a `CurveAnimation` or an
+//! `AnimationGraphDefinition` in a tree of their own, which
 //! `placewright_place::pack_animation` writes.
 
 use std::rc::Rc;
@@ -10,7 +11,7 @@ use std::rc::Rc;
 use placewright_core::{ClassDb, DataModel, InstanceId};
 use placewright_pack::Loader;
 use placewright_replication::snapshot;
-use placewright_rig::{find_animation, read_clip, Clip};
+use placewright_rig::{find_animation, Clip};
 use placewright_script::{AnimationAsset, Runtime};
 
 /// What a clip's text starts with.
@@ -21,16 +22,13 @@ pub fn read(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<AnimationAsset, Strin
     if bytes.starts_with(CLIP_TEXT) {
         let text = std::str::from_utf8(bytes).map_err(|_| "it is not text".to_owned())?;
         let clip = Clip::parse(text).map_err(|error| error.to_string())?;
-        return Ok(AnimationAsset { clip, tree: None });
+        return Ok(clip.into());
     }
     let (model, instance) = read_tree(bytes, classes)?;
-    let (clip, _) = read_clip(&model, instance);
     // The instances are made again each time a script asks for them, which few do.
     let (bytes, classes) = (Rc::<[u8]>::from(bytes), Rc::clone(classes));
-    Ok(AnimationAsset {
-        clip,
-        tree: Some(Rc::new(move || read_tree(&bytes, &classes).ok())),
-    })
+    let tree = Rc::new(move || read_tree(&bytes, &classes).ok());
+    AnimationAsset::read(&model, instance, Some(tree))
 }
 
 fn read_tree(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<(DataModel, InstanceId), String> {

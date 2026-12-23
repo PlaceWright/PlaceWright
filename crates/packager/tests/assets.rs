@@ -10,7 +10,7 @@ use common::{load, BUILD};
 use placewright_pack::{image, Kind, Side};
 use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
-use placewright_testkit::animations::RAISE;
+use placewright_testkit::animations::{GRAPH, RAISE};
 
 const PLACE: &str = r#"<roblox version="4">
   <Item class="Workspace" referent="W">
@@ -241,6 +241,31 @@ fn a_supplied_animation_reaches_both_packs_and_a_default_one_is_ours() {
         assert_eq!(model.children(sequence).unwrap().len(), 3);
         assert_eq!(read("rbxassetid://507771019").clip.name, "dance");
     }
+}
+
+#[test]
+fn an_animation_graph_asks_for_the_animations_it_plays() {
+    let project = project_in("graph", "");
+    supply(&project, "43.rbxmx", GRAPH.as_bytes());
+    let list = look(&project);
+    assert_eq!(find(&list, 43).packed(), Some(Ok(Kind::Animation)));
+    let clip = find(&list, 42);
+    assert_eq!(clip.status, Status::Missing);
+    assert_eq!(
+        clip.uses_text(),
+        "used by the animation graph rbxassetid://43"
+    );
+    // A graph kept in the place asks for its own.
+    let graph = GRAPH.replace(
+        "<roblox version=\"4\">",
+        "<Item class=\"ReplicatedStorage\" referent=\"R\">",
+    );
+    let graph = graph.replace("</roblox>", "</Item></roblox>");
+    let place = PLACE.replacen("</roblox>", &graph, 1);
+    std::fs::write(project.folder().join("Test.rbxlx"), place).unwrap();
+    std::fs::remove_file(project.assets_folder().join("43.rbxmx")).unwrap();
+    let list = look(&project);
+    assert_eq!(find(&list, 42).status, Status::Missing);
 }
 
 #[test]

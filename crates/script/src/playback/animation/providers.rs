@@ -6,7 +6,7 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Thread, Value as LuaValue};
 use placewright_core::value::asset::canonical;
 use placewright_core::DataModel;
-use placewright_rig::{build_sequence, read_clip};
+use placewright_rig::build_sequence;
 
 use super::library::{AnimationAsset, Found, Known};
 use super::{add, CLIPS, KEYFRAMES};
@@ -34,29 +34,27 @@ fn register_clip(
     let Some(given) = args.optional_instance(1)? else {
         return missing(1);
     };
-    let (clip, kept) = {
+    let kept = {
         let model = s.model.borrow();
         if !model.read(given).is(class) {
             return cannot_cast(args.get(1), class);
         }
         let mut kept = DataModel::new(model.class_db().clone());
         let copy = or_fail(kept.copy_from(&model, given))?;
-        (read_clip(&model, given).0, (Rc::new(kept), copy))
+        (Rc::new(kept), copy)
     };
     let library = &s.animation.library;
     let id = library.new_id(scheme);
+    let from = kept.0.clone();
     let tree: super::ClipTree = Rc::new(move || {
-        let mut out = DataModel::new(kept.0.class_db().clone());
-        let copy = out.copy_from(&kept.0, kept.1).ok()?;
+        let mut out = DataModel::new(from.class_db().clone());
+        let copy = out.copy_from(&from, kept.1).ok()?;
         Some((out, copy))
     });
-    library.add(
-        &id,
-        AnimationAsset {
-            clip,
-            tree: Some(tree),
-        },
-    );
+    match AnimationAsset::read(&kept.0, kept.1, Some(tree)) {
+        Ok(asset) => library.add(&id, asset),
+        Err(why) => return fail(format!("the animation graph cannot be played: {why}")),
+    }
     Ok(LuaValue::String(lua.create_string(id)?))
 }
 

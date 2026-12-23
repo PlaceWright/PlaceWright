@@ -7,9 +7,10 @@
 use std::fmt;
 use std::rc::Rc;
 
+use placewright_classdata::attributes;
 use placewright_core::{ClassDb, DataModel, InstanceId};
 use placewright_replication::snapshot;
-use placewright_rig::{find_animation, read_clip, Clip, ClipReport};
+use placewright_rig::{find_animation, graph, read_clip, Clip, ClipReport};
 
 use crate::{detect, load_model, Error, Format};
 
@@ -37,6 +38,8 @@ pub enum AnimationError {
     NoAnimation,
     /// The animation has no keyframe, or no curve with a key.
     NoKeyframes,
+    /// It is an animation graph that cannot be played, for the reason given.
+    Graph(String),
 }
 
 impl fmt::Display for AnimationError {
@@ -56,6 +59,9 @@ impl fmt::Display for AnimationError {
                 write!(f, "the file holds no KeyframeSequence or CurveAnimation")
             }
             AnimationError::NoKeyframes => write!(f, "the animation has no keyframe"),
+            AnimationError::Graph(why) => {
+                write!(f, "the animation graph cannot be played: {why}")
+            }
         }
     }
 }
@@ -80,12 +86,20 @@ impl From<Error> for AnimationError {
 pub struct AnimationFile {
     /// The tree the file was read into.
     pub model: DataModel,
-    /// The `KeyframeSequence` or `CurveAnimation` in it.
+    /// The `KeyframeSequence`, `CurveAnimation` or `AnimationGraphDefinition` in it.
     pub instance: InstanceId,
-    /// What it plays.
+    /// What it plays. A graph's is empty: it plays those [`clips`](Self::clips) names.
     pub clip: Clip,
     /// What the clip leaves out of it.
     pub report: ClipReport,
+}
+
+impl AnimationFile {
+    /// The ids of the animations a graph in it plays.
+    pub fn clips(&self) -> Vec<Rc<str>> {
+        let named = graph::clips_named(&self.model, &attributes).into_iter();
+        named.map(|(_, id)| id).collect()
+    }
 }
 
 /// Reads an animation file, binary or XML, with the instances it holds.
@@ -98,7 +112,10 @@ pub fn read_animation_file(
     let (clip, report) = read_clip(&model, instance);
     let keyframes = model.children(instance).unwrap_or_default();
     let has_keyframe = keyframes.iter().any(|id| model.read(*id).is("Keyframe"));
-    if clip.is_empty() && clip.markers.is_empty() && !has_keyframe {
+    let is_graph = model.read(instance).is(graph::GRAPH_CLASS);
+    if is_graph {
+        graph::read_graph(&model, instance, &attributes).map_err(AnimationError::Graph)?;
+    } else if clip.is_empty() && clip.markers.is_empty() && !has_keyframe {
         return Err(AnimationError::NoKeyframes);
     }
     Ok(AnimationFile {
@@ -113,6 +130,14 @@ pub fn read_animation_file(
 pub fn read_animation(bytes: &[u8]) -> Result<Clip, AnimationError> {
     let classes = Rc::new(placewright_classdata::class_db());
     read_animation_file(bytes, &classes).map(|file| file.clip)
+}
+
+/// Reads an animation file, and gives the ids of the animations it plays when it is an
+/// animation graph.
+pub fn read_animation_names(bytes: &[u8]) -> Result<Vec<String>, AnimationError> {
+    let classes = Rc::new(placewright_classdata::class_db());
+    let clips = read_animation_file(bytes, &classes)?.clips();
+    Ok(clips.iter().map(|id| id.to_string()).collect())
 }
 
 /// An animation file as a game's pack holds it: its animation's instances, alone in a

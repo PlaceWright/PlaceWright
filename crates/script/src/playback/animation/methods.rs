@@ -136,8 +136,12 @@ pub(super) fn register(
                 nothing()
             }),
             // Only an animation graph has any.
-            ("GetParameterDefaults", |lua, _, _, _| {
-                Ok(LuaValue::Table(lua.create_table()?))
+            ("GetParameterDefaults", |lua, s, track, _| {
+                let table = lua.create_table()?;
+                for (name, value) in tracks::graph_defaults(s, track) {
+                    table.raw_set(name, s.to_lua(lua, &value)?)?;
+                }
+                Ok(LuaValue::Table(table))
             }),
         ],
     )?;

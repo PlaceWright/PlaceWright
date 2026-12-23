@@ -96,7 +96,7 @@ pub(crate) struct ViewStreams {
 }
 
 /// Whether two lists of tracks differ in more than time passing: a track started,
-/// stopped, changed speed or began a fade.
+/// stopped, changed speed, began a fade or had a parameter set.
 pub fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
     told.len() != now.len()
         || told.iter().zip(now).any(|(a, b)| {
@@ -105,6 +105,7 @@ pub fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
                 || a.speed != b.speed
                 || a.target != b.target
                 || a.fade_rate != b.fade_rate
+                || a.parameters != b.parameters
         })
 }
 

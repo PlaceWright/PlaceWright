@@ -25,3 +25,29 @@ pub const RAISE: &str = r#"<roblox version="4">
       <float name="Weight">1</float></Properties></Item>
   </Item>
 </Item></roblox>"#;
+
+/// An `AnimationGraphDefinition` as a file holds one: asset 42, laid over nothing by as
+/// much as its parameter `Lift` says, which starts at 0.
+pub const GRAPH: &str = r#"<roblox version="4">
+<Item class="AnimationGraphDefinition" referent="A">
+  <Properties><string name="Name">Lifting</string><token name="Priority">2</token>
+    <BinaryString name="AttributesSerialize">AQAAAAQAAABMaWZ0BgAAAAAAAAAA</BinaryString></Properties>
+  <Item class="AnimationNodeDefinition" referent="B">
+    <Properties><string name="Name">Output</string><token name="NodeType">6</token></Properties>
+    <Item class="ObjectValue" referent="C"><Properties><string name="Name">Pose</string><Ref name="Value">D</Ref></Properties></Item>
+  </Item>
+  <Item class="AnimationNodeDefinition" referent="D">
+    <Properties><string name="Name">Over</string><token name="NodeType">2</token></Properties>
+    <Item class="ObjectValue" referent="E"><Properties><string name="Name">Over</string><Ref name="Value">G</Ref></Properties></Item>
+    <Item class="ObjectValue" referent="F"><Properties><string name="Name">Weight</string><Ref name="Value">I</Ref></Properties></Item>
+  </Item>
+  <Item class="AnimationNodeDefinition" referent="G">
+    <Properties><string name="Name">Raise</string><token name="NodeType">5</token>
+      <BinaryString name="AttributesSerialize">AQAAAAsAAABBbmltYXRpb25JZAIPAAAAcmJ4YXNzZXRpZDovLzQy</BinaryString></Properties>
+  </Item>
+  <Item class="AnimationValueNodeDefinition" referent="H">
+    <Properties><string name="Name">Clamped</string><token name="NodeType">1</token>
+      <BinaryString name="AttributesSerialize">AQAAAAoAAABFeHByZXNzaW9uAhYAAABtYXRoLmNsYW1wKExpZnQsIDAsIDEp</BinaryString></Properties>
+    <Item class="AnimationValueOutputDefinition" referent="I"><Properties><string name="Name">Value</string></Properties></Item>
+  </Item>
+</Item></roblox>"#;

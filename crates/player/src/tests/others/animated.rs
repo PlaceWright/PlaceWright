@@ -3,17 +3,20 @@
 
 use placewright_pack::{Kind, Loader, Location, MemoryFetch, PackBuilder, Sides};
 
-use placewright_testkit::animations::RAISE;
+use placewright_testkit::animations::{GRAPH, RAISE};
 
 use super::*;
 use crate::client::AnimationFeed;
 
-/// A pack with [`RAISE`] as asset 42.
+/// A pack with [`RAISE`] as asset 42, and [`GRAPH`], which plays it, as 43.
 fn feed() -> AnimationFeed {
     let mut builder = PackBuilder::new();
-    let animation = placewright_place::pack_animation(RAISE.as_bytes()).unwrap();
-    builder.add("placewright://assets/42", Kind::Animation, animation);
-    builder.alias("rbxassetid://42", "placewright://assets/42");
+    for (id, file) in [(42, RAISE), (43, GRAPH)] {
+        let animation = placewright_place::pack_animation(file.as_bytes()).unwrap();
+        let ours = format!("placewright://assets/{id}");
+        builder.add(&ours, Kind::Animation, animation);
+        builder.alias(&format!("rbxassetid://{id}"), &ours);
+    }
     let pack = builder.build("b", Sides::BOTH).unwrap();
     let mut fetch = MemoryFetch::new();
     fetch.insert_folder("game", pack.folder());
@@ -136,6 +139,43 @@ fn the_clients_see_an_animation_the_server_plays_on_a_rig_of_its_own() {
 }
 
 #[test]
+fn the_parameters_of_a_graph_reach_the_other_side_whichever_side_sets_them() {
+    let mut game = game();
+    frames(&mut game, 30);
+    let play = r#"
+        local animation = Instance.new("Animation")
+        animation.AnimationId = "rbxassetid://43"
+        _G.graph = RIG.Humanoid.Animator:LoadAnimation(animation)
+        _G.graph:Play(0)
+    "#;
+    let guard = play.replace("RIG", "workspace.Guard");
+    game.server.run_source("play", &guard);
+    let ada = play.replace("RIG", "game:GetService('Players').LocalPlayer.Character");
+    game.clients[0].client.runtime.run_source("play", &ada);
+    frames(&mut game, 45);
+    let shown = |game: &Game, name: &str| {
+        let server = raised(&game.server.runtime().model().borrow(), name);
+        [
+            server,
+            raised(&game.model(0), name),
+            raised(&game.model(1), name),
+        ]
+    };
+    let down = shown(&game, "Guard");
+    assert!(down.iter().all(|up| up.abs() < 0.01), "{down:?}");
+
+    game.server
+        .run_source("set", "_G.graph:SetParameter('Lift', 5)");
+    let ada = &game.clients[0].client.runtime;
+    ada.run_source("set", "_G.graph:SetParameter('Lift', 1)");
+    frames(&mut game, 45);
+    for name in ["Guard", "Ada"] {
+        let up = shown(&game, name);
+        assert!(up.iter().all(|up| up.abs() > 0.99), "{name}: {up:?}");
+    }
+}
+
+#[test]
 fn a_players_own_client_shows_what_the_server_plays_on_the_character() {
     let mut game = game();
     frames(&mut game, 30);
@@ -201,7 +241,7 @@ fn an_id_the_pack_lacks_is_said_once_and_plays_nothing() {
     let mut game = game();
     let load = r#"
         local animation = Instance.new("Animation")
-        animation.AnimationId = "rbxassetid://43"
+        animation.AnimationId = "rbxassetid://44"
         local animator = workspace.Guard.Humanoid.Animator
         local a, b = animator:LoadAnimation(animation), animator:LoadAnimation(animation)
         a:Play()
@@ -211,6 +251,6 @@ fn an_id_the_pack_lacks_is_said_once_and_plays_nothing() {
     game.server.run_source("load", load);
     frames(&mut game, 5);
     let told = game.server_printed();
-    let warnings = told.iter().filter(|line| line.contains("rbxassetid://43"));
+    let warnings = told.iter().filter(|line| line.contains("rbxassetid://44"));
     assert_eq!(warnings.count(), 1, "{told:?}");
 }

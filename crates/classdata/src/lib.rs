@@ -9,6 +9,7 @@
 //!
 //! How names are handled is described in [`names`].
 
+mod attributes;
 mod bricks;
 mod convert;
 mod extras;
@@ -25,6 +26,7 @@ use rbx_reflection::{
     ClassTag, PropertyDescriptor, PropertyKind, PropertySerialization, PropertyTag, Scriptability,
 };
 
+pub use attributes::attributes;
 pub use bricks::{brick_color_rgb, brick_rgb, nearest_brick_color};
 pub use convert::{convert, opaque, other_variant, value_type, variant_type};
 pub use fonts::{font_family, font_of_item, item_of_font, UNKNOWN_FONT};

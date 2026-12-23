@@ -9,12 +9,16 @@
 //! - [`providers`]: `KeyframeSequenceProvider` and `AnimationClipProvider`.
 //! - [`keyframes`]: `KeyframeSequence`, `Keyframe` and `Pose`.
 //! - [`curves`]: the curve classes and the values they are made of.
+//! - [`formulas`] and [`pins`]: the expressions of an animation graph, and the inputs
+//!   of its nodes.
 
 mod curve_keys;
 mod curves;
+mod formulas;
 mod keyframes;
 mod library;
 mod methods;
+mod pins;
 mod providers;
 mod tracks;
 mod value_curve;
@@ -24,6 +28,7 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_rig::graph::NODE_CLASS;
 
 use crate::runtime::call::{guard, Args};
 use crate::runtime::signal::flush_if_immediate;
@@ -32,6 +37,7 @@ use crate::runtime::Shared;
 pub(crate) use curve_keys::{key_field, set_key_field};
 pub(crate) use library::{feed, loaded, take_wanted};
 pub use library::{AnimationAsset, ClipTree};
+pub(crate) use pins::was_set;
 pub(crate) use providers::register_yielding;
 pub use tracks::TrackMirror;
 pub(crate) use tracks::{mirror, step, tracks_of, AnimationState, Whose};
@@ -45,7 +51,7 @@ const KEYFRAMES: &str = "KeyframeSequenceProvider";
 const CLIPS: &str = "AnimationClipProvider";
 
 /// The methods only some classes have, with a class that has each.
-pub(crate) const METHODS: [(&str, &str); 76] = [
+pub(crate) const METHODS: [(&str, &str); 80] = [
     ("LoadAnimation", ANIMATOR),
     ("LoadAnimation", CONTROLLER),
     ("LoadAnimation", HUMANOID),
@@ -122,6 +128,10 @@ pub(crate) const METHODS: [(&str, &str); 76] = [
     ("GetMarkers", "MarkerCurve"),
     ("InsertMarkerAtTime", "MarkerCurve"),
     ("RemoveMarkerAtIndex", "MarkerCurve"),
+    ("AddInputPin", NODE_CLASS),
+    ("GetOrderedInputPinNames", NODE_CLASS),
+    ("RemoveInputPin", NODE_CLASS),
+    ("SetOrderedInputPinNames", NODE_CLASS),
 ];
 
 /// The signals this module fires, by the class of the instance that has them.
@@ -131,6 +141,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     (CONTROLLER, &[PLAYED]),
     (HUMANOID, &[PLAYED]),
     ("RunService", &[PRE_ANIMATION]),
+    (NODE_CLASS, &[pins::CHANGED]),
 ];
 
 const PLAYED: &str = "AnimationPlayed";
@@ -215,6 +226,7 @@ pub(crate) fn register(
     methods::register(lua, shared, raw, libraries)?;
     providers::register(lua, shared, raw)?;
     keyframes::register(lua, shared, raw)?;
+    pins::register(lua, shared, raw)?;
     curves::register(lua, shared, raw, libraries)
 }
 

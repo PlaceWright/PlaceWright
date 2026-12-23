@@ -8,16 +8,18 @@
 mod animation;
 
 pub use animation::{
-    animation_flag, pack_animation, read_animation, read_animation_file, AnimationError,
-    AnimationFile,
+    animation_flag, pack_animation, read_animation, read_animation_file, read_animation_names,
+    AnimationError, AnimationFile,
 };
+
+pub use placewright_classdata::attributes;
 
 use std::collections::HashMap;
 use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
-use placewright_classdata::{convert, names, opaque, other_variant, script_name};
+use placewright_classdata::{convert, names, opaque, script_name};
 use placewright_core::{ClassDb, DataModel, InstanceId, Value};
 use rbx_dom_weak::{Instance, WeakDom};
 use rbx_types::{Ref, Variant};
@@ -366,32 +368,6 @@ fn create_instances(
         );
     }
     Ok(created)
-}
-
-/// An instance's attributes, by name, in the names' order.
-pub fn attributes(model: &DataModel, id: InstanceId) -> Vec<(String, Value)> {
-    let Ok(properties) = model.properties(id) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for (_, value) in properties {
-        let Value::Other(other) = value else {
-            continue;
-        };
-        if let Some(Variant::Attributes(attributes)) = other_variant(other) {
-            for (name, value) in attributes.iter() {
-                // A text attribute is kept as bytes.
-                let value = match value {
-                    Variant::BinaryString(bytes) => {
-                        Value::string(String::from_utf8_lossy(bytes.as_ref()))
-                    }
-                    value => convert(value, None, &|_| None),
-                };
-                found.push((name.clone(), value));
-            }
-        }
-    }
-    found
 }
 
 /// Whether the value is an empty tag list or an empty attribute map.

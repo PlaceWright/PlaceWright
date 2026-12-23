@@ -17,6 +17,9 @@ pub const MAX_STATES: usize = 64;
 /// The most tracks one [`ToServer::Animation`] carries.
 pub const MAX_TRACKS: usize = 64;
 
+/// The most parameters one track of an animation graph is told of.
+pub const MAX_PARAMETERS: usize = 64;
+
 /// One change to the client's copy of the tree. A client applies them in the order
 /// they arrive.
 #[derive(Clone, Debug, PartialEq)]
@@ -129,6 +132,8 @@ pub struct TrackReport {
     /// The weight it fades towards, and how fast, in weight per second.
     pub target: f32,
     pub fade_rate: f32,
+    /// For a track of an animation graph: the parameters set, and their values.
+    pub parameters: Vec<(String, WireValue)>,
 }
 
 /// From a client to its game server.
@@ -396,7 +401,8 @@ fn read_states(payload: &mut Reader<'_>) -> Result<Vec<u32>, FrameError> {
         .collect()
 }
 
-/// The first [`MAX_TRACKS`] of them: a message with more could not be read.
+/// The first [`MAX_TRACKS`] of them, with the first [`MAX_PARAMETERS`] of each: a
+/// message with more could not be read.
 fn write_tracks(out: &mut Writer, tracks: &[TrackReport]) {
     let tracks = &tracks[..tracks.len().min(MAX_TRACKS)];
     out.u32(tracks.len() as u32);
@@ -415,6 +421,12 @@ fn write_tracks(out: &mut Writer, tracks: &[TrackReport]) {
                 track.fade_rate,
             ],
         );
+        let parameters = &track.parameters[..track.parameters.len().min(MAX_PARAMETERS)];
+        out.u32(parameters.len() as u32);
+        for (name, value) in parameters {
+            out.str(name);
+            write_value(out, value);
+        }
     }
 }
 
@@ -426,6 +438,9 @@ fn read_tracks(payload: &mut Reader<'_>) -> Result<Vec<TrackReport>, FrameError>
         let flags = payload.u8()?;
         let priority = payload.u8()?;
         let [time, speed, weight, target, fade_rate] = read_floats(payload)?;
+        let parameters = (0..count(payload, MAX_PARAMETERS, "parameters")?)
+            .map(|_| Ok((payload.str()?.to_owned(), read_value(payload)?)))
+            .collect::<Result<_, FrameError>>()?;
         tracks.push(TrackReport {
             key,
             animation,
@@ -437,6 +452,7 @@ fn read_tracks(payload: &mut Reader<'_>) -> Result<Vec<TrackReport>, FrameError>
             weight,
             target,
             fade_rate,
+            parameters,
         });
     }
     Ok(tracks)

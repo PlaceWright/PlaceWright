@@ -44,6 +44,10 @@ pub(crate) fn tracks_of(shared: &Shared, animator: InstanceId, whose: Whose) -> 
             weight: track.weight,
             target: track.target,
             fade_rate: track.fade_rate(),
+            parameters: match track.graph() {
+                Some(_) => handle.parameters.clone().into_iter().collect(),
+                None => Vec::new(),
+            },
         });
     }
     out
@@ -100,6 +104,13 @@ pub(crate) fn mirror(shared: &Shared, animator: InstanceId, tracks: &[TrackMirro
         let reported: HashMap<u32, &TrackMirror> =
             tracks.iter().map(|report| (report.key, report)).collect();
         for (key, (id, _)) in &player.mirrored {
+            let told = reported.get(key).map(|report| &report.parameters);
+            let handle = player.handles.iter_mut().find(|h| h.id == *id);
+            if let (Some(told), Some(handle)) = (told, handle) {
+                for (name, value) in told {
+                    graph::set(&mut player.mixer, handle, name.clone(), value.clone());
+                }
+            }
             let Some(handle) = player.handles.iter_mut().find(|h| h.id == *id) else {
                 continue;
             };
