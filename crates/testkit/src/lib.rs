@@ -1,6 +1,7 @@
 //! What the crates' tests share, so that none of it is written twice. It is a
 //! dev-dependency alone: no program and no library links it.
 //!
+//! - [`animations`]: an animation file.
 //! - [`places`]: the saved places of `fixtures/places`, and finding things in a tree.
 //! - [`world`]: a runtime whose output is kept, parts to stand on, and the simulation.
 //!   Behind the feature `world`.
@@ -9,6 +10,7 @@
 //! - [`unions`]: unions as a place file keeps them.
 //! - [`links`]: connections that lose, count or end what they carry.
 
+pub mod animations;
 pub mod links;
 pub mod meshes;
 pub mod places;

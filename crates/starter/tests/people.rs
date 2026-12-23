@@ -138,3 +138,65 @@ fn a_name_is_shown_over_another_character_within_its_distance() {
     );
     assert_eq!(shown(), ["false true"]);
 }
+
+#[test]
+fn a_humanoid_tells_of_its_animations_and_loads_them_as_its_animator_does() {
+    let world = World::new();
+    world.frames(30);
+    let printed = world.eval(
+        r#"
+        local humanoid = game.Players.LocalPlayer.Character.Humanoid
+        humanoid.AnimationPlayed:Connect(function(track) print("played", track.Animation.Name) end)
+        local wave = Instance.new("Animation")
+        wave.Name, wave.AnimationId = "hello", "placewright://animations/wave"
+        local track = humanoid:LoadAnimation(wave)
+        track:Play()
+        print(table.find(humanoid:GetPlayingAnimationTracks(), track) ~= nil)
+        print(track.Parent, humanoid.Animator:GetTrackByAnimationId(wave.AnimationId) == track)
+        "#,
+    );
+    assert_eq!(printed, ["true", "nil true", "played hello"]);
+}
+
+#[test]
+fn a_character_of_six_parts_walks_and_jumps_with_clips_of_its_own() {
+    let mut model = place();
+    let starter = model.service("StarterPlayer").unwrap();
+    let rig = placewright_rig::bundled::classic_rig().unwrap();
+    let character = rig.build(&mut model).unwrap();
+    let name = placewright_core::Value::string("StarterCharacter");
+    model.set(character, "Name", name).unwrap();
+    model.set_parent(character, Some(starter)).unwrap();
+    let world = World::over(model, Wanted::ALL);
+    world.frames(30);
+    assert_eq!(world.playing(), ["idle"]);
+    let legs = r#"
+        local character = game.Players.LocalPlayer.Character
+        local root = character.HumanoidRootPart.CFrame
+        local ids = {}
+        for _, track in character.Humanoid:GetPlayingAnimationTracks() do
+            table.insert(ids, track.Animation.AnimationId)
+        end
+        table.sort(ids)
+        print(table.concat(ids, " "))
+        print(root:ToObjectSpace(character["Left Leg"].CFrame).Position.Z)
+        print(root:ToObjectSpace(character["Right Leg"].CFrame).Position.Z)
+    "#;
+    world.key(Key::W, true);
+    world.frames(40);
+    let mut furthest: f64 = 0.0;
+    for _ in 0..30 {
+        world.frames(1);
+        let now = world.eval(legs);
+        assert_eq!(
+            now[0],
+            "placewright://animations/classic/idle placewright://animations/classic/walk"
+        );
+        let [left, right] = [&now[1], &now[2]].map(|z| z.parse::<f64>().unwrap());
+        furthest = furthest.max((left - right).abs());
+    }
+    assert!(furthest > 0.5, "the legs swing only {furthest} apart");
+    world.key(Key::Space, true);
+    world.frames(5);
+    assert!(world.playing().contains(&"jump".to_owned()));
+}

@@ -17,6 +17,7 @@ use winit::window::Window;
 use super::view::View;
 use crate::dev::replay::Replay;
 use crate::dev::timings::{self, Timings};
+use crate::machine::gamepads::Gamepads;
 use crate::machine::graphics;
 use crate::screens::screen::Choice;
 use crate::session::game::Game;
@@ -87,6 +88,8 @@ pub struct App {
     pub phase: Phase,
     /// The game's client content, made on a thread of its own as the window opens.
     pub content: Coming,
+    /// The gamepads, but in a hidden run, which takes only recorded input.
+    pub gamepads: Option<Gamepads>,
     /// The window's own clock, for what moves on the loading screen.
     pub opened: Instant,
     /// When the client being joined started its clock.

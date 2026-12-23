@@ -33,7 +33,7 @@ fn wide(v: &Vector3) -> [f32; 3] {
     [v.x, v.y, v.z]
 }
 
-fn ray(origin: [f32; 3], direction: [f32; 3]) -> Value {
+pub(crate) fn ray(origin: [f32; 3], direction: [f32; 3]) -> Value {
     let v = |a: [f32; 3]| Vector3::new(a[0], a[1], a[2]);
     opaque(&Variant::Ray(Ray::new(v(origin), v(direction))))
 }

@@ -99,7 +99,8 @@ done
 cat > "$folder/README.txt" <<EOF
 PlaceWright $version
 
-PlaceWright turns a game's place files into a standalone game you own and host.
+A Roblox-compatible game engine. It turns a game's place files into a standalone
+game you own and host.
 
   PlaceWright.exe       opens the wizard: choose place files and outputs, then Build.
   placewright-cli.exe   the same from a terminal:

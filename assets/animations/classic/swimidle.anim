@@ -1,0 +1,496 @@
+placewright-animation 1
+
+# swimidle, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name swimidle
+length 3
+looped true
+priority Movement
+
+at 0
+  Torso      rot 24.00 0.00 0.00  pos 0.000 -0.407 -0.086
+  Head       rot -20.00 0.00 0.00
+  Left_Arm   rot -17.64 28.53 -93.20
+  Right_Arm  rot -12.08 -19.20 91.92
+  Left_Leg   rot -10.57 4.03 -17.62
+  Right_Leg  rot -6.84 -4.84 46.47
+
+at 0.05
+  Torso      rot 23.97 0.00 0.63  pos 0.000 -0.406 -0.086
+  Head       rot -19.97 0.00 -0.63
+  Left_Arm   rot -17.23 27.41 -93.40
+  Right_Arm  rot -12.37 -20.25 91.95
+  Left_Leg   rot -10.35 3.20 -16.50
+  Right_Leg  rot -7.05 -5.70 47.45
+
+at 0.1
+  Torso      rot 23.90 0.00 1.25  pos 0.000 -0.405 -0.086
+  Head       rot -19.90 0.00 -1.25
+  Left_Arm   rot -16.71 26.08 -93.59
+  Right_Arm  rot -12.79 -21.45 91.95
+  Left_Leg   rot -10.07 2.35 -15.34
+  Right_Leg  rot -7.31 -6.57 48.19
+
+at 0.15
+  Torso      rot 23.79 0.00 1.85  pos 0.000 -0.403 -0.085
+  Head       rot -19.79 0.00 -1.85
+  Left_Arm   rot -16.08 24.57 -93.77
+  Right_Arm  rot -13.34 -22.78 91.88
+  Left_Leg   rot -9.75 1.51 -14.14
+  Right_Leg  rot -7.62 -7.42 48.66
+
+at 0.2
+  Torso      rot 23.65 0.00 2.44  pos 0.000 -0.401 -0.084
+  Head       rot -19.65 0.00 -2.44
+  Left_Arm   rot -15.42 22.94 -93.88
+  Right_Arm  rot -13.97 -24.20 91.78
+  Left_Leg   rot -9.39 0.67 -12.94
+  Right_Leg  rot -7.96 -8.27 48.91
+
+at 0.25
+  Torso      rot 23.48 0.00 3.00  pos 0.000 -0.398 -0.083
+  Head       rot -19.48 0.00 -3.00
+  Left_Arm   rot -14.71 21.22 -93.95
+  Right_Arm  rot -14.72 -25.68 91.58
+  Left_Leg   rot -9.00 -0.14 -11.77
+  Right_Leg  rot -8.33 -9.08 48.94
+
+at 0.3
+  Torso      rot 23.30 0.00 3.53  pos 0.000 -0.396 -0.082
+  Head       rot -19.30 0.00 -3.53
+  Left_Arm   rot -13.99 19.45 -93.92
+  Right_Arm  rot -15.54 -27.20 91.32
+  Left_Leg   rot -8.59 -0.90 -10.65
+  Right_Leg  rot -8.71 -9.85 48.80
+
+at 0.35
+  Torso      rot 23.10 0.00 4.01  pos 0.000 -0.392 -0.080
+  Head       rot -19.10 0.00 -4.01
+  Left_Arm   rot -13.27 17.68 -93.82
+  Right_Arm  rot -16.45 -28.71 90.97
+  Left_Leg   rot -8.17 -1.61 -9.60
+  Right_Leg  rot -9.12 -10.55 48.46
+
+at 0.4
+  Torso      rot 22.90 0.00 4.46  pos 0.000 -0.389 -0.079
+  Head       rot -18.90 0.00 -4.46
+  Left_Arm   rot -12.56 15.94 -93.67
+  Right_Arm  rot -17.41 -30.19 90.53
+  Left_Leg   rot -7.74 -2.27 -8.66
+  Right_Leg  rot -9.54 -11.20 47.97
+
+at 0.45
+  Torso      rot 22.70 0.00 4.85  pos 0.000 -0.386 -0.077
+  Head       rot -18.70 0.00 -4.85
+  Left_Arm   rot -11.86 14.29 -93.45
+  Right_Arm  rot -18.41 -31.60 90.02
+  Left_Leg   rot -7.32 -2.85 -7.86
+  Right_Leg  rot -9.94 -11.77 47.35
+
+at 0.5
+  Torso      rot 22.52 0.00 5.20  pos 0.000 -0.383 -0.076
+  Head       rot -18.52 0.00 -5.20
+  Left_Arm   rot -11.22 12.74 -93.19
+  Right_Arm  rot -19.40 -32.91 89.47
+  Left_Leg   rot -6.92 -3.36 -7.23
+  Right_Leg  rot -10.33 -12.26 46.63
+
+at 0.55
+  Torso      rot 22.35 0.00 5.48  pos 0.000 -0.380 -0.075
+  Head       rot -18.35 0.00 -5.48
+  Left_Arm   rot -10.61 11.35 -92.91
+  Right_Arm  rot -20.38 -34.10 88.89
+  Left_Leg   rot -6.56 -3.78 -6.81
+  Right_Leg  rot -10.69 -12.65 45.81
+
+at 0.6
+  Torso      rot 22.21 0.00 5.71  pos 0.000 -0.378 -0.074
+  Head       rot -18.21 0.00 -5.71
+  Left_Arm   rot -10.09 10.15 -92.61
+  Right_Arm  rot -21.27 -35.13 88.35
+  Left_Leg   rot -6.23 -4.11 -6.63
+  Right_Leg  rot -11.02 -12.95 44.93
+
+at 0.65
+  Torso      rot 22.10 0.00 5.87  pos 0.000 -0.376 -0.073
+  Head       rot -18.10 0.00 -5.87
+  Left_Arm   rot -9.63 9.16 -92.34
+  Right_Arm  rot -22.07 -36.00 87.85
+  Left_Leg   rot -5.95 -4.34 -6.72
+  Right_Leg  rot -11.31 -13.15 43.98
+
+at 0.7
+  Torso      rot 22.03 0.00 5.97  pos 0.000 -0.375 -0.073
+  Head       rot -18.03 0.00 -5.97
+  Left_Arm   rot -9.29 8.44 -92.10
+  Right_Arm  rot -22.70 -36.65 87.47
+  Left_Leg   rot -5.74 -4.48 -7.13
+  Right_Leg  rot -11.54 -13.25 43.03
+
+at 0.75
+  Torso      rot 22.00 0.00 6.00  pos 0.000 -0.375 -0.073
+  Head       rot -18.00 0.00 -6.00
+  Left_Arm   rot -9.06 8.00 -91.92
+  Right_Arm  rot -23.12 -37.08 87.25
+  Left_Leg   rot -5.58 -4.52 -7.87
+  Right_Leg  rot -11.70 -13.25 42.05
+
+at 0.8
+  Torso      rot 22.03 0.00 5.97  pos 0.000 -0.375 -0.073
+  Head       rot -18.03 0.00 -5.97
+  Left_Arm   rot -8.96 7.84 -91.80
+  Right_Arm  rot -23.32 -37.31 87.20
+  Left_Leg   rot -5.49 -4.45 -9.10
+  Right_Leg  rot -11.82 -13.14 40.96
+
+at 0.85
+  Torso      rot 22.10 0.00 5.87  pos 0.000 -0.376 -0.073
+  Head       rot -18.10 0.00 -5.87
+  Left_Arm   rot -8.94 7.90 -91.72
+  Right_Arm  rot -23.36 -37.37 87.30
+  Left_Leg   rot -5.44 -4.26 -10.90
+  Right_Leg  rot -11.89 -12.91 39.66
+
+at 0.9
+  Torso      rot 22.21 0.00 5.71  pos 0.000 -0.378 -0.074
+  Head       rot -18.21 0.00 -5.71
+  Left_Arm   rot -8.99 8.16 -91.66
+  Right_Arm  rot -23.26 -37.30 87.55
+  Left_Leg   rot -5.42 -3.99 -13.14
+  Right_Leg  rot -11.93 -12.59 38.16
+
+at 0.95
+  Torso      rot 22.35 0.00 5.48  pos 0.000 -0.380 -0.075
+  Head       rot -18.35 0.00 -5.48
+  Left_Arm   rot -9.11 8.61 -91.64
+  Right_Arm  rot -23.02 -37.09 87.91
+  Left_Leg   rot -5.44 -3.60 -15.78
+  Right_Leg  rot -11.93 -12.16 36.52
+
+at 1
+  Torso      rot 22.52 0.00 5.20  pos 0.000 -0.383 -0.076
+  Head       rot -18.52 0.00 -5.20
+  Left_Arm   rot -9.30 9.22 -91.64
+  Right_Arm  rot -22.66 -36.74 88.38
+  Left_Leg   rot -5.49 -3.14 -18.72
+  Right_Leg  rot -11.90 -11.66 34.76
+
+at 1.05
+  Torso      rot 22.70 0.00 4.85  pos 0.000 -0.386 -0.077
+  Head       rot -18.70 0.00 -4.85
+  Left_Arm   rot -9.51 9.96 -91.65
+  Right_Arm  rot -22.24 -36.27 88.91
+  Left_Leg   rot -5.56 -2.57 -21.87
+  Right_Leg  rot -11.86 -11.07 32.90
+
+at 1.1
+  Torso      rot 22.90 0.00 4.46  pos 0.000 -0.389 -0.079
+  Head       rot -18.90 0.00 -4.46
+  Left_Arm   rot -9.77 10.81 -91.69
+  Right_Arm  rot -21.73 -35.70 89.48
+  Left_Leg   rot -5.65 -1.94 -25.17
+  Right_Leg  rot -11.78 -10.42 31.01
+
+at 1.15
+  Torso      rot 23.10 0.00 4.01  pos 0.000 -0.392 -0.080
+  Head       rot -19.10 0.00 -4.01
+  Left_Arm   rot -10.04 11.76 -91.72
+  Right_Arm  rot -21.19 -35.02 90.07
+  Left_Leg   rot -5.77 -1.22 -28.52
+  Right_Leg  rot -11.68 -9.71 29.08
+
+at 1.2
+  Torso      rot 23.30 0.00 3.53  pos 0.000 -0.396 -0.082
+  Head       rot -19.30 0.00 -3.53
+  Left_Arm   rot -10.34 12.77 -91.76
+  Right_Arm  rot -20.62 -34.25 90.67
+  Left_Leg   rot -5.89 -0.45 -31.84
+  Right_Leg  rot -11.56 -8.97 27.16
+
+at 1.25
+  Torso      rot 23.48 0.00 3.00  pos 0.000 -0.398 -0.083
+  Head       rot -19.48 0.00 -3.00
+  Left_Arm   rot -10.65 13.84 -91.79
+  Right_Arm  rot -20.06 -33.40 91.23
+  Left_Leg   rot -6.02 0.38 -35.03
+  Right_Leg  rot -11.44 -8.18 25.27
+
+at 1.3
+  Torso      rot 23.65 0.00 2.44  pos 0.000 -0.401 -0.084
+  Head       rot -19.65 0.00 -2.44
+  Left_Arm   rot -10.96 14.94 -91.83
+  Right_Arm  rot -19.50 -32.49 91.75
+  Left_Leg   rot -6.17 1.25 -38.04
+  Right_Leg  rot -11.28 -7.36 23.47
+
+at 1.35
+  Torso      rot 23.79 0.00 1.85  pos 0.000 -0.403 -0.085
+  Head       rot -19.79 0.00 -1.85
+  Left_Arm   rot -11.27 16.05 -91.84
+  Right_Arm  rot -18.96 -31.53 92.23
+  Left_Leg   rot -6.33 2.15 -40.76
+  Right_Leg  rot -11.12 -6.52 21.77
+
+at 1.4
+  Torso      rot 23.90 0.00 1.25  pos 0.000 -0.405 -0.086
+  Head       rot -19.90 0.00 -1.25
+  Left_Arm   rot -11.56 17.14 -91.87
+  Right_Arm  rot -18.47 -30.54 92.63
+  Left_Leg   rot -6.49 3.06 -43.13
+  Right_Leg  rot -10.95 -5.69 20.20
+
+at 1.45
+  Torso      rot 23.97 0.00 0.63  pos 0.000 -0.406 -0.086
+  Head       rot -19.97 0.00 -0.63
+  Left_Arm   rot -11.84 18.20 -91.89
+  Right_Arm  rot -18.03 -29.54 92.95
+  Left_Leg   rot -6.67 3.96 -45.05
+  Right_Leg  rot -10.76 -4.85 18.80
+
+at 1.5
+  Torso      rot 24.00 0.00 0.00  pos 0.000 -0.407 -0.086
+  Head       rot -20.00 0.00 0.00
+  Left_Arm   rot -12.08 19.20 -91.92
+  Right_Arm  rot -17.64 -28.53 93.20
+  Left_Leg   rot -6.84 4.84 -46.47
+  Right_Leg  rot -10.57 -4.03 17.62
+
+at 1.55
+  Torso      rot 23.97 0.00 -0.63  pos 0.000 -0.406 -0.086
+  Head       rot -19.97 0.00 0.63
+  Left_Arm   rot -12.37 20.25 -91.95
+  Right_Arm  rot -17.23 -27.41 93.40
+  Left_Leg   rot -7.05 5.70 -47.45
+  Right_Leg  rot -10.35 -3.20 16.50
+
+at 1.6
+  Torso      rot 23.90 0.00 -1.25  pos 0.000 -0.405 -0.086
+  Head       rot -19.90 0.00 1.25
+  Left_Arm   rot -12.79 21.45 -91.95
+  Right_Arm  rot -16.71 -26.08 93.59
+  Left_Leg   rot -7.31 6.57 -48.19
+  Right_Leg  rot -10.07 -2.35 15.34
+
+at 1.65
+  Torso      rot 23.79 0.00 -1.85  pos 0.000 -0.403 -0.085
+  Head       rot -19.79 0.00 1.85
+  Left_Arm   rot -13.34 22.78 -91.88
+  Right_Arm  rot -16.08 -24.57 93.77
+  Left_Leg   rot -7.62 7.42 -48.66
+  Right_Leg  rot -9.75 -1.51 14.14
+
+at 1.7
+  Torso      rot 23.65 0.00 -2.44  pos 0.000 -0.401 -0.084
+  Head       rot -19.65 0.00 2.44
+  Left_Arm   rot -13.97 24.20 -91.78
+  Right_Arm  rot -15.42 -22.94 93.88
+  Left_Leg   rot -7.96 8.27 -48.91
+  Right_Leg  rot -9.39 -0.67 12.94
+
+at 1.75
+  Torso      rot 23.48 0.00 -3.00  pos 0.000 -0.398 -0.083
+  Head       rot -19.48 0.00 3.00
+  Left_Arm   rot -14.72 25.68 -91.58
+  Right_Arm  rot -14.71 -21.22 93.95
+  Left_Leg   rot -8.33 9.08 -48.94
+  Right_Leg  rot -9.00 0.14 11.77
+
+at 1.8
+  Torso      rot 23.30 0.00 -3.53  pos 0.000 -0.396 -0.082
+  Head       rot -19.30 0.00 3.53
+  Left_Arm   rot -15.54 27.20 -91.32
+  Right_Arm  rot -13.99 -19.45 93.92
+  Left_Leg   rot -8.71 9.85 -48.80
+  Right_Leg  rot -8.59 0.90 10.65
+
+at 1.85
+  Torso      rot 23.10 0.00 -4.01  pos 0.000 -0.392 -0.080
+  Head       rot -19.10 0.00 4.01
+  Left_Arm   rot -16.45 28.71 -90.97
+  Right_Arm  rot -13.27 -17.68 93.82
+  Left_Leg   rot -9.12 10.55 -48.46
+  Right_Leg  rot -8.17 1.61 9.60
+
+at 1.9
+  Torso      rot 22.90 0.00 -4.46  pos 0.000 -0.389 -0.079
+  Head       rot -18.90 0.00 4.46
+  Left_Arm   rot -17.41 30.19 -90.53
+  Right_Arm  rot -12.56 -15.94 93.67
+  Left_Leg   rot -9.54 11.20 -47.97
+  Right_Leg  rot -7.74 2.27 8.66
+
+at 1.95
+  Torso      rot 22.70 0.00 -4.85  pos 0.000 -0.386 -0.077
+  Head       rot -18.70 0.00 4.85
+  Left_Arm   rot -18.41 31.60 -90.02
+  Right_Arm  rot -11.86 -14.29 93.45
+  Left_Leg   rot -9.94 11.77 -47.35
+  Right_Leg  rot -7.32 2.85 7.86
+
+at 2
+  Torso      rot 22.52 0.00 -5.20  pos 0.000 -0.383 -0.076
+  Head       rot -18.52 0.00 5.20
+  Left_Arm   rot -19.40 32.91 -89.47
+  Right_Arm  rot -11.22 -12.74 93.19
+  Left_Leg   rot -10.33 12.26 -46.63
+  Right_Leg  rot -6.92 3.36 7.23
+
+at 2.05
+  Torso      rot 22.35 0.00 -5.48  pos 0.000 -0.380 -0.075
+  Head       rot -18.35 0.00 5.48
+  Left_Arm   rot -20.38 34.10 -88.89
+  Right_Arm  rot -10.61 -11.35 92.91
+  Left_Leg   rot -10.69 12.65 -45.81
+  Right_Leg  rot -6.56 3.78 6.81
+
+at 2.1
+  Torso      rot 22.21 0.00 -5.71  pos 0.000 -0.378 -0.074
+  Head       rot -18.21 0.00 5.71
+  Left_Arm   rot -21.27 35.13 -88.35
+  Right_Arm  rot -10.09 -10.15 92.61
+  Left_Leg   rot -11.02 12.95 -44.93
+  Right_Leg  rot -6.23 4.11 6.63
+
+at 2.15
+  Torso      rot 22.10 0.00 -5.87  pos 0.000 -0.376 -0.073
+  Head       rot -18.10 0.00 5.87
+  Left_Arm   rot -22.07 36.00 -87.85
+  Right_Arm  rot -9.63 -9.16 92.34
+  Left_Leg   rot -11.31 13.15 -43.98
+  Right_Leg  rot -5.95 4.34 6.72
+
+at 2.2
+  Torso      rot 22.03 0.00 -5.97  pos 0.000 -0.375 -0.073
+  Head       rot -18.03 0.00 5.97
+  Left_Arm   rot -22.70 36.65 -87.47
+  Right_Arm  rot -9.29 -8.44 92.10
+  Left_Leg   rot -11.54 13.25 -43.03
+  Right_Leg  rot -5.74 4.48 7.13
+
+at 2.25
+  Torso      rot 22.00 0.00 -6.00  pos 0.000 -0.375 -0.073
+  Head       rot -18.00 0.00 6.00
+  Left_Arm   rot -23.12 37.08 -87.25
+  Right_Arm  rot -9.06 -8.00 91.92
+  Left_Leg   rot -11.70 13.25 -42.05
+  Right_Leg  rot -5.58 4.52 7.87
+
+at 2.3
+  Torso      rot 22.03 0.00 -5.97  pos 0.000 -0.375 -0.073
+  Head       rot -18.03 0.00 5.97
+  Left_Arm   rot -23.32 37.31 -87.20
+  Right_Arm  rot -8.96 -7.84 91.80
+  Left_Leg   rot -11.82 13.14 -40.96
+  Right_Leg  rot -5.49 4.45 9.10
+
+at 2.35
+  Torso      rot 22.10 0.00 -5.87  pos 0.000 -0.376 -0.073
+  Head       rot -18.10 0.00 5.87
+  Left_Arm   rot -23.36 37.37 -87.30
+  Right_Arm  rot -8.94 -7.90 91.72
+  Left_Leg   rot -11.89 12.91 -39.66
+  Right_Leg  rot -5.44 4.26 10.90
+
+at 2.4
+  Torso      rot 22.21 0.00 -5.71  pos 0.000 -0.378 -0.074
+  Head       rot -18.21 0.00 5.71
+  Left_Arm   rot -23.26 37.30 -87.55
+  Right_Arm  rot -8.99 -8.16 91.66
+  Left_Leg   rot -11.93 12.59 -38.16
+  Right_Leg  rot -5.42 3.99 13.14
+
+at 2.45
+  Torso      rot 22.35 0.00 -5.48  pos 0.000 -0.380 -0.075
+  Head       rot -18.35 0.00 5.48
+  Left_Arm   rot -23.02 37.09 -87.91
+  Right_Arm  rot -9.11 -8.61 91.64
+  Left_Leg   rot -11.93 12.16 -36.52
+  Right_Leg  rot -5.44 3.60 15.78
+
+at 2.5
+  Torso      rot 22.52 0.00 -5.20  pos 0.000 -0.383 -0.076
+  Head       rot -18.52 0.00 5.20
+  Left_Arm   rot -22.66 36.74 -88.38
+  Right_Arm  rot -9.30 -9.22 91.64
+  Left_Leg   rot -11.90 11.66 -34.76
+  Right_Leg  rot -5.49 3.14 18.72
+
+at 2.55
+  Torso      rot 22.70 0.00 -4.85  pos 0.000 -0.386 -0.077
+  Head       rot -18.70 0.00 4.85
+  Left_Arm   rot -22.24 36.27 -88.91
+  Right_Arm  rot -9.51 -9.96 91.65
+  Left_Leg   rot -11.86 11.07 -32.90
+  Right_Leg  rot -5.56 2.57 21.87
+
+at 2.6
+  Torso      rot 22.90 0.00 -4.46  pos 0.000 -0.389 -0.079
+  Head       rot -18.90 0.00 4.46
+  Left_Arm   rot -21.73 35.70 -89.48
+  Right_Arm  rot -9.77 -10.81 91.69
+  Left_Leg   rot -11.78 10.42 -31.01
+  Right_Leg  rot -5.65 1.94 25.17
+
+at 2.65
+  Torso      rot 23.10 0.00 -4.01  pos 0.000 -0.392 -0.080
+  Head       rot -19.10 0.00 4.01
+  Left_Arm   rot -21.19 35.02 -90.07
+  Right_Arm  rot -10.04 -11.76 91.72
+  Left_Leg   rot -11.68 9.71 -29.08
+  Right_Leg  rot -5.77 1.22 28.52
+
+at 2.7
+  Torso      rot 23.30 0.00 -3.53  pos 0.000 -0.396 -0.082
+  Head       rot -19.30 0.00 3.53
+  Left_Arm   rot -20.62 34.25 -90.67
+  Right_Arm  rot -10.34 -12.77 91.76
+  Left_Leg   rot -11.56 8.97 -27.16
+  Right_Leg  rot -5.89 0.45 31.84
+
+at 2.75
+  Torso      rot 23.48 0.00 -3.00  pos 0.000 -0.398 -0.083
+  Head       rot -19.48 0.00 3.00
+  Left_Arm   rot -20.06 33.40 -91.23
+  Right_Arm  rot -10.65 -13.84 91.79
+  Left_Leg   rot -11.44 8.18 -25.27
+  Right_Leg  rot -6.02 -0.38 35.03
+
+at 2.8
+  Torso      rot 23.65 0.00 -2.44  pos 0.000 -0.401 -0.084
+  Head       rot -19.65 0.00 2.44
+  Left_Arm   rot -19.50 32.49 -91.75
+  Right_Arm  rot -10.96 -14.94 91.83
+  Left_Leg   rot -11.28 7.36 -23.47
+  Right_Leg  rot -6.17 -1.25 38.04
+
+at 2.85
+  Torso      rot 23.79 0.00 -1.85  pos 0.000 -0.403 -0.085
+  Head       rot -19.79 0.00 1.85
+  Left_Arm   rot -18.96 31.53 -92.23
+  Right_Arm  rot -11.27 -16.05 91.84
+  Left_Leg   rot -11.12 6.52 -21.77
+  Right_Leg  rot -6.33 -2.15 40.76
+
+at 2.9
+  Torso      rot 23.90 0.00 -1.25  pos 0.000 -0.405 -0.086
+  Head       rot -19.90 0.00 1.25
+  Left_Arm   rot -18.47 30.54 -92.63
+  Right_Arm  rot -11.56 -17.14 91.87
+  Left_Leg   rot -10.95 5.69 -20.20
+  Right_Leg  rot -6.49 -3.06 43.13
+
+at 2.95
+  Torso      rot 23.97 0.00 -0.63  pos 0.000 -0.406 -0.086
+  Head       rot -19.97 0.00 0.63
+  Left_Arm   rot -18.03 29.54 -92.95
+  Right_Arm  rot -11.84 -18.20 91.89
+  Left_Leg   rot -10.76 4.85 -18.80
+  Right_Leg  rot -6.67 -3.96 45.05
+
+at 3
+  Torso      rot 24.00 0.00 0.00  pos 0.000 -0.407 -0.086
+  Head       rot -20.00 0.00 0.00
+  Left_Arm   rot -17.64 28.53 -93.20
+  Right_Arm  rot -12.08 -19.20 91.92
+  Left_Leg   rot -10.57 4.03 -17.62
+  Right_Leg  rot -6.84 -4.84 46.47

@@ -32,20 +32,22 @@ Whoever decides the tree calls `attach`: a game server, for each player that joi
 
 ## The default scripts
 
-Six `LocalScript`s, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
+Seven `LocalScript`s and a `ModuleScript`, original Luau written against the script API of the [design](../core-design.md#topic-files), in `assets/scripts/` and compiled into the starter crate, which a game server and a client both link. `placewright_starter::defaults::install(&mut DataModel, Wanted)` puts them into the place before any player's scripts are copied, and makes `StarterPlayer` and its two containers if the place lacks them:
 
 | Script | File | Goes into | Left out when |
 |---|---|---|---|
 | `DefaultControl` | `control.luau` | `StarterPlayerScripts` | It holds a child named `PlayerModule` or `DefaultControl`, or `StarterPlayer.CreateDefaultPlayerModule` is false |
+| `PlayerModule` | `player_module.luau` | `StarterPlayerScripts` | `DefaultControl` is |
 | `DefaultCamera` | `camera.luau` | `StarterPlayerScripts` | The same, with `DefaultCamera` |
 | `DefaultTools` | `tools.luau` | `StarterPlayerScripts` | It holds a child named `DefaultTools` |
 | `DefaultNames` | `names.luau` | `StarterPlayerScripts` | It holds a child named `DefaultNames` |
+| `DefaultSelection` | `selection.luau` | `StarterPlayerScripts` | It holds a child named `DefaultSelection` |
 | `DefaultAnimate` | `animate.luau` | `StarterCharacterScripts` | It holds a child named `Animate` or `DefaultAnimate` |
 | `DefaultSounds` | `sounds.luau` | `StarterPlayerScripts` | It holds a child named `RbxCharacterSounds` or `DefaultSounds` |
 
 So a place's own `PlayerModule`, `Animate` or `RbxCharacterSounds` replaces the default, as on Roblox; a place that names a script as ours replaces that one alone. `Wanted` lets the host leave any of them out. The sounds script plays the [death sound](sound.md#the-death-sound).
 
-**Both sides carry a copy, and none crosses.** A game server installs all of them when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: a `LocalScript` with a default's name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
+**Both sides carry a copy, and none crosses.** A game server installs all of them when it starts, so its tree shows them where Studio does, and [`attach`](#the-starter-containers) copies them into each player's `PlayerScripts` and characters with the place's own. It never runs them: a server's runtime has no local player. A client installs its own from its own build. `defaults::is_default(model, id)` says an instance is one of them, in a starter container or a copy: one of a default's class and name and exactly its source. The server's replicator [skips](client-and-server.md#what-a-client-is-told) those, so the source of a default script is never sent; a place's own script, whatever its name, is told like any instance. Both sides read the same replicated starter containers, so both leave out the same defaults.
 
 ## Starting a client
 
@@ -57,43 +59,66 @@ The `Client` does this once the server has said which `Player` is its own, in `C
 
 ## The control script
 
-Bound to the render step at priority 100. Each frame it calls `Humanoid:Move(direction, true)` on the local player's character, so the walk is relative to the camera, and sets `Humanoid.Jump` while Space is down, so a held Space jumps again on landing.
+Bound to the render step at priority 100. Each frame it calls `Humanoid:Move` on the local player's character, relative to the camera, and sets `Humanoid.Jump` while a jump is held, so a held one jumps again on landing.
 
-| Key | Does |
+| | Walk | Jump |
+|---|---|---|
+| Keyboard | W, A, S, D, Up, Down | Space |
+| Gamepad | Left stick; under 0.2 is still, and from there to the rim it goes from nothing to a full stride | A |
+| Touch | The thumbstick | The button at the lower right |
+
+- Keys and gamepads are bound through `ContextActionService` at `Medium` priority, by `Enum.PlayerActions` where there is one, and passed on. So a place that binds the same input and sinks it takes it from here.
+- In a `VehicleSeat` the way is the vehicle's own, wherever the camera looks, and the right and left triggers drive it forwards and back.
+- It does nothing while the movement mode is `Scriptable`, the `Humanoid`'s `Health` is zero, or the place turned the controls off: `require(PlayerScripts.PlayerModule):GetControls():Disable()`. `Enable` turns them on again and `GetMoveVector` says where the player asks to go. **Proposed.**
+
+**The movement mode** is `DevTouchMovementMode` while `PreferredInput` is `Touch` and `DevComputerMovementMode` otherwise, or for `UserChoice` the one of `UserGameSettings`.
+
+| Mode | Does |
 |---|---|
-| W, Up | Forward |
-| S, Down | Back |
-| A, D | Left, right |
-| Space | Jump |
+| `DynamicThumbstick`, and `Default` on touch | The thumbstick comes up where a thumb comes down in the lower left: 0.4 of the width and 0.67 of the height |
+| `Thumbstick` | It stays in its corner |
+| `Thumbpad`, `DPad` | A larger pad with arrows; `DPad` goes eight ways at full stride |
+| `ClickToMove` | A click or a tap in the world is walked to, straight, jumping over what is low and over gaps. It is given up after 1.5 seconds without getting nearer |
 
-Opposite keys cancel. It does nothing while `Player.DevComputerMovementMode` is `Scriptable` or the `Humanoid`'s `Health` is zero.
+The touch controls are a `ScreenGui` named `TouchGui` in `PlayerGui`, of our own design, smaller where the screen's shorter side is 500 pixels or less. They show while touch is preferred, `GuiService.TouchControlsEnabled` is on and `UserInputService.ModalEnabled` is off. A thumb that walks into something low jumps over it if `AutoJumpEnabled`.
 
 ## The camera script
 
-Bound to the render step at priority 200. When it starts it sets the current camera's `CameraType` to `Custom`; from then on it moves the camera only while the type is `Custom`, and leaves the camera, the mouse and the character alone otherwise. For each new character it sets `CameraSubject` to the `Humanoid`.
+Bound to the render step at priority 200. When it starts it sets the current camera's `CameraType` to `Custom`; for each new character it sets `CameraSubject` to the `Humanoid`.
 
-- **What it follows.** For a `Humanoid`, the point 1.5 studs above the middle of its character's root part, moved by `Humanoid.CameraOffset`; for one whose `Health` is 0, the middle of the character's `Head`, which it follows down as the dead character [comes apart](players.md#health-and-death), and the root part once the head is gone; for a part, its position. The followed point closes on that at a rate, and jumps to it when it is more than 20 studs off. `Camera.Focus` is the followed point.
-- **Where it is.** Behind the followed point by the zoom distance, along the way it looks: `CFrame.new(point) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0) * CFrame.new(0, 0, distance)`. Every new character is looked at from behind, at the pitch the camera starts with, as Studio does after a respawn; the zoom is kept.
-- **Turning.** The mouse turns it while the right button is down, and the left and right arrows turn it. While the button is down `MouseBehavior` is `LockCurrentPosition`.
-- **Zoom.** The wheel, or I and O, change the wanted distance, between `Player.CameraMinZoomDistance` and `CameraMaxZoomDistance`; the distance closes on it at a rate. `CameraMode` `LockFirstPerson` holds it at the nearest.
+| `CameraType` | Does |
+|---|---|
+| `Custom` | The camera mode of the player, below |
+| `Fixed`, `Scriptable` | Leaves the camera, the mouse and the character alone |
+| `Follow`, `Orbital` | As the mode of that name |
+| `Track` | Goes with the subject and does not turn |
+| `Attach` | Turns with the subject |
+| `Watch` | Stays where it is and looks at the subject |
+
+The mode is `DevTouchCameraMode` on touch and `DevComputerCameraMode` otherwise: `Classic` turns only by hand; `Follow` also comes round behind a subject that walks sideways; `Orbital` keeps its height and goes round; `CameraToggle` has the right button switch turning on and off. `Default` is `Follow` on touch and `Classic` otherwise. **Proposed.**
+
+- **What it follows.** For a `Humanoid`, the point 1.5 studs above the middle of its character's root part, moved by `Humanoid.CameraOffset`; for one whose `Health` is 0, the middle of the character's `Head`, which it follows down as the dead character [comes apart](players.md#health-and-death), and the root part once the head is gone; for a part, its position; for one that drives, a point above the seat, and the camera comes round behind the vehicle a second after the player last turned it. The followed point closes on that at a rate, and jumps to it when it is more than 20 studs off. `Camera.Focus` is the followed point.
+- **Where it is.** Behind the followed point by the zoom distance, along the way it looks. Every new character is looked at from behind, at the pitch the camera starts with, as Studio does after a respawn; the zoom is kept.
+- **Turning.** The mouse with the right button down, while `MouseBehavior` is `LockCurrentPosition`; the left and right arrows; a finger outside the thumbstick; two on a trackpad; the right stick.
+- **Zoom.** The wheel, I and O, or a pinch change the wanted distance, between `Player.CameraMinZoomDistance` and `CameraMaxZoomDistance`; a press of the right stick goes through 0.5, 10 and 20 studs. `CameraMode` `LockFirstPerson` holds it at the nearest.
 - **First person.** A wanted distance under 1 stud goes to the nearest allowed. Then `MouseBehavior` is `LockCenter`, the mouse turns the view with no button, and the character is turned the way the camera faces: the script sets `Humanoid.AutoRotate` false and writes the root part's `CFrame`.
 - **Mouse lock.** Either Shift key switches it, unless `Player.DevEnableMouseLock` is false. It holds the mouse and turns the character as first person does, but not one that swims, from 1.75 studs to the right of the followed point. While it is on, `UserInputService.MouseIcon` is `placewright://cursors/mouse-lock`, a white ring and dot edged in dark that `placewright-scene` draws in `cursors`; first person alone keeps the arrow.
-- **Hiding.** In first person, and whenever the camera is nearer than 1.5 studs, every part of the character gets `LocalTransparencyModifier` 1; 0 again afterwards.
-- **What is in the way.** Unless `Player.DevCameraOcclusionMode` is `Invisicam`, one ray is cast with `Workspace:Raycast` from the followed point to 2 studs past the camera, through the character. A hit pulls the camera in at once, to 0.7 studs off the surface and no nearer the point than 0.5; it moves back out at the zoom's rate.
+- **Hiding.** The character fades by `LocalTransparencyModifier` as the camera comes from 2.5 studs to 1.5, and is not drawn nearer.
+- **What is in the way.** With `Zoom`, a ray from the followed point to 2 studs past the camera, through the character and what is clear or does not collide, pulls the camera in at once, to 0.7 studs off the surface and no nearer the point than 0.5; it moves back out at the zoom's rate. With `Invisicam`, what is in the way is made 0.75 see-through instead.
 
-Every number is a choice for the feel pass:
+Every number is a choice for the feel pass, at the top of the script:
 
 | What | Value |
 |---|---|
 | Distance and pitch at the start | 12.5 studs, looking 15 degrees down |
 | Pitch limit | 80 degrees up and down |
-| Turn | 0.4 degrees a pixel, times `UserInputService.MouseDeltaSensitivity`; 120 degrees a second for an arrow |
+| Turn | 0.4 degrees a pixel of the mouse, times `UserInputService.MouseDeltaSensitivity`; 0.35 a pixel of a finger; 120 degrees a second for an arrow; 200 across and 120 up and down for a stick |
 | One notch of zoom | A fifth of the distance, and a stud at least |
 | Rates | Zoom 12, following 60: each second closes all but `exp(-rate)` of the gap |
 
 ## The animation script
 
-One copy runs in each character. It loads the [bundled clips](rig-and-animation.md#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
+One copy runs in each character. It loads the [bundled clips](rig-and-animation.md#bundled-content), those of a body of six parts for an R6 character, through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
 
 | Clip | Plays |
 |---|---|
@@ -103,7 +128,7 @@ One copy runs in each character. It loads the [bundled clips](rig-and-animation.
 | fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
 | swim | While swimming faster than 2 studs a second, at the speed divided by 11.5; fades over 0.3 seconds |
 | swimidle | While swimming slower than that; fades over 0.3 seconds |
-| climb | While climbing, at the speed divided by 11.2; fades over 0.15 seconds |
+| climb | While climbing, at the speed divided by 8; fades over 0.15 seconds |
 | sit | While sitting; fades over 0.2 seconds |
 | toolnone | While a tool with a handle is held, over the rest: the arm straight ahead |
 | toolslash, toollunge | Once, when a `StringValue` named `toolanim` whose value is `Slash` or `Lunge` is put in the tool, as Roblox's own script does |
@@ -114,8 +139,12 @@ Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim o
 
 ## The tool bar
 
-`DefaultTools` shows the player's tools in a row along the bottom of the screen, in the order they came: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. Its look is our own.
+`DefaultTools` shows the player's tools in a row along the bottom of the screen, in the order they came: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. A gamepad's L1 and R1 go through the tools and its right trigger uses one, and a tap in the world does as a click. Its look is our own.
 
 ## Names and health
 
 `DefaultNames` puts a sign over the head of each character but the player's own: its `DisplayName`, or else the model's name, and a bar of its health. It looks ten times a second at who is near enough, by `DisplayDistanceType`, `NameDisplayDistance`, `HealthDisplayDistance`, `HealthDisplayType` and `NameOcclusion`, as documented.
+
+## What is selected
+
+`DefaultSelection` shows where `GuiService.SelectedObject` is: an outline round it, or the object's own `SelectionImageObject` or `PlayerGui`'s, gliding from one to the next. What the selection does is [the interface's](gui.md#the-selection).

@@ -9,9 +9,11 @@ mod animation;
 mod unions;
 
 pub use animation::{
-    animation_flag, read_animation, read_animation_with_report, AnimationError, AnimationReport,
+    animation_flag, pack_animation, read_animation, read_animation_file, read_animation_names,
+    AnimationError, AnimationFile,
 };
 
+pub use placewright_classdata::attributes;
 pub use unions::{make_unions, may_hold_unions, Unions};
 
 use std::collections::HashMap;
@@ -156,35 +158,50 @@ pub fn load(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Error> {
 /// there is, which ends the process. Do not load binary places from strangers until
 /// that is closed.
 pub fn load_with_report(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<(DataModel, Report), Error> {
+    let mut model = DataModel::new(classes.clone());
+    let report = load_into(bytes, classes, &mut model, None)?;
+    Ok((model, report))
+}
+
+/// Loads a model file, binary or XML, into a new tree, and says what was left out.
+///
+/// It is read as [`load_with_report`] reads a place, but that its top-level instances
+/// need not be services: they are in the `Folder` this gives, which has no parent.
+pub fn load_model(
+    bytes: &[u8],
+    classes: &Rc<ClassDb>,
+) -> Result<(DataModel, InstanceId, Report), Error> {
+    let mut model = DataModel::new(classes.clone());
+    let holder = model.create("Folder")?;
+    let report = load_into(bytes, classes, &mut model, Some(holder))?;
+    Ok((model, holder, report))
+}
+
+/// Loads a file's instances into a tree: under `holder`, or as services where there is
+/// none.
+fn load_into(
+    bytes: &[u8],
+    classes: &Rc<ClassDb>,
+    model: &mut DataModel,
+    holder: Option<InstanceId>,
+) -> Result<Report, Error> {
     let format = detect(bytes).ok_or(Error::UnknownFormat)?;
     let dom = read(bytes, format).map_err(|message| Error::Malformed { format, message })?;
 
-    let mut model = DataModel::new(classes.clone());
     let mut report = Report {
         format,
         skipped: Vec::new(),
     };
-    let created = create_instances(&dom, None, &mut model, &mut report)?;
-    set_all(&dom, &created, &mut model)?;
-    Ok((model, report))
-}
-
-/// Sets the properties of every instance created from a file.
-fn set_all(
-    dom: &WeakDom,
-    created: &[(Ref, InstanceId)],
-    model: &mut DataModel,
-) -> Result<(), Error> {
-    let classes = model.class_db().clone();
+    let created = create_instances(&dom, classes, model, holder, &mut report)?;
     let ids: HashMap<Ref, InstanceId> = created.iter().copied().collect();
-    for (referent, id) in created {
+    for (referent, id) in &created {
         if let Some(instance) = dom.get_by_ref(*referent) {
-            set_properties(instance, *id, &classes, &ids, model)?;
+            set_properties(instance, *id, classes, &ids, model)?;
         }
     }
     // Nothing is connected yet, but leave no events behind for the first listener.
     model.take_pending();
-    Ok(())
+    Ok(report)
 }
 
 /// Reads the file into the reader's own tree, or says why not.
@@ -295,15 +312,14 @@ fn check_binary_framing(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Creates every instance that is kept, parents before children and in file order,
-/// and returns each file reference with the instance made for it. The file's top level
-/// is of services, or goes `under` an instance if one is given.
+/// and returns each file reference with the instance made for it.
 fn create_instances(
     dom: &WeakDom,
-    under: Option<InstanceId>,
+    classes: &ClassDb,
     model: &mut DataModel,
+    holder: Option<InstanceId>,
     report: &mut Report,
 ) -> Result<Vec<(Ref, InstanceId)>, Error> {
-    let classes = &model.class_db().clone();
     let mut skip = |instance: &Instance, reason| {
         report.skipped.push(Skipped {
             class: instance.class.to_string(),
@@ -319,7 +335,7 @@ fn create_instances(
         .children()
         .iter()
         .rev()
-        .map(|child| (*child, under))
+        .map(|child| (*child, holder))
         .collect();
     while let Some((referent, parent)) = pending.pop() {
         let Some(instance) = dom.get_by_ref(referent) else {
@@ -355,32 +371,6 @@ fn create_instances(
         );
     }
     Ok(created)
-}
-
-/// An instance's attributes, by name, in the names' order.
-pub fn attributes(model: &DataModel, id: InstanceId) -> Vec<(String, Value)> {
-    let Ok(properties) = model.properties(id) else {
-        return Vec::new();
-    };
-    let mut found = Vec::new();
-    for (_, value) in properties {
-        let Value::Other(other) = value else {
-            continue;
-        };
-        if let Some(Variant::Attributes(attributes)) = other_variant(other) {
-            for (name, value) in attributes.iter() {
-                // A text attribute is kept as bytes.
-                let value = match value {
-                    Variant::BinaryString(bytes) => {
-                        Value::string(String::from_utf8_lossy(bytes.as_ref()))
-                    }
-                    value => convert(value, None, &|_| None),
-                };
-                found.push((name.clone(), value));
-            }
-        }
-    }
-    found
 }
 
 /// Whether the value is an empty tag list or an empty attribute map.

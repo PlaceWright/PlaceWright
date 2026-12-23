@@ -92,7 +92,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 88. The curves of animation easing. The design takes `TweenService`'s cubic, elastic (a period of 0.3) and bounce curves, with a pose's `In` as their out and its `Out` as their in, for `Cubic` and `CubicV2` alike, although the reference calls `Cubic` reversed between the editor and play. A `Constant` pose holds whatever its direction, where the reference says the direction picks the keyframe it snaps to. Every pose in the default animations is `Linear`, so none of this could be checked against them.
 89. What a `Pose.Weight` between 0 and 1 does. The design treats any weight above 0 as a full key; Studio saves only 0 and 1 in the default animations.
 90. Whether `KeyframeReached` fires for a named keyframe at time 0 when a track starts. The design fires it only when a track wraps round to it.
-91. Whether an animation authored for one `HipHeight` is changed on a character of another, as `KeyframeSequence.AuthoredHipHeight` suggests. The design plays it as it is.
+91. How an animation authored for one `HipHeight` is changed on a character of another. The design scales its moves by the two heights, on an R15 `Humanoid` alone. It takes 1.35, which the reference gives as the standard character's, for the 2 that Studio now writes.
 92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
 93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
 94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
@@ -247,14 +247,43 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 277. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
 278. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
 279. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.
-280. The older fog: whether it is a straight line between `FogStart` and `FogEnd`, and what it does to the sky. The design says a line, and covers the sky by it.
-281. How wide shadows' edges are under the older `Technology` items and a `LightingStyle` of `Soft`. The design has 6 studs.
-282. Which way `Rotation` turns a `Decal`, and whether `UVOffset` and `UVScale` are taken before or after it.
-283. How a `Decal` lies on a `MeshPart`, and on a `SpecialMesh` of a file. The design lays it flat along the face's axis over the box of the mesh.
-284. How `Reflectance` looks on each material, and how clear the edge of `Glass` is.
-285. How thick a truss's posts, rungs and supports are, in each `Style`, and how a truss lying down is built.
-286. What the `Prism`, `Pyramid`, `ParallelRamp` and `RightAngleRamp` of a `SpecialMesh` look like, or whether they show at all.
-287. How large the pin of a `Hinge` and a `Motor` surface is, its colour, and on which classes and materials it shows.
-288. The sizes and shades of the [adornments](rendering.md#adornments): where `LineThickness` lies, how large a `SelectionSphere` and `Handles` are, which way a cone, a pyramid, a line and an image point, and how strong `XRay` is.
-289. A real union: that `ChildData2` or `ChildData` holds its parts as the study says, for a union, a negative, an intersection and a union of unions, in places saved by old and new Studios; that they stand about the union's own middle; that the box they make is `InitialSize`; and which colour a cut face has. The design leaves one that does not come out at the stated size as its box.
-290. What `UsePartColor` does to the parts inside a union of unions, and how `SmoothingAngle` treats an edge at just that angle.
+280. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
+281. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
+282. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
+283. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
+284. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
+285. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
+286. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
+287. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
+288. How the graph editor stores a property tied straight to a parameter, a parameter that sets itself back, and the transitions of a state machine; and the bytes of `InputPinData` with pins of a node's own. A graph saved from Studio would show all four.
+289. How long an animation graph's transition is when nothing sets it, and whether an input starts again when it is selected. The design takes 0.15 seconds, and starts it again.
+290. The weights of a `Blend2D` between its inputs, and what a `PrioritySelect` plays when no condition holds. The design uses gradient bands, and stays with what it plays.
+291. The `Length` and `TimePosition` of a graph's track, and what setting `TimePosition` or `Looped` does to one. The design moves nothing.
+292. What `Workspace.Retargeting` changes on an R15 character of another height, and whether it does anything to an R6 one. The design scales the moves of an R15 one by its `HipHeight`.
+293. Whether a track goes on after the script that played it is destroyed. The design lets it.
+294. In what order the interface, `ContextActionService`, the Input Action System and `UserInputService` hear an input, and whether an action that sinks it makes `gameProcessedEvent` true. The design has them in that order, actions and contexts in one line by priority, and does.
+295. How far and how long a finger goes for a tap, a long press, a pan and a swipe, and what `TouchPinch`, `TouchPan` and `TouchRotate` pass at their beginning and end.
+296. Whether a tap that no interface takes fires `Mouse.Button1Down` and `Button1Up`, and when. The design fires both.
+297. How much of a stick and of a trigger is dead, and from how far a trigger is `Begin`. The design has 0.1 for all, without stretching what is left.
+298. What `GetStringForKeyCode` gives for each key and each kind of gamepad.
+299. How the selection finds the next object, how soon a held stick moves it again, and what `ButtonSelect` selects first. The design takes the nearest that way, again after 0.4 seconds and then every 0.12.
+300. Which way each axis of the device's acceleration, gravity and rotation goes, on a phone held upright and on its side.
+301. Whether `Player.Idled` fires every 30 seconds after the first two minutes.
+302. What the axes of `PointerAction` are and how large a pinch is.
+303. Which camera a touch screen has by `Default`. The design has `Follow`, and `Classic` with a mouse.
+304. How the `Follow` camera comes round, how fast a vehicle's camera does, and at what distances a character fades.
+305. What `Camera:Interpolate`, `ZoomToExtents` and `TiltUnits` do at their limits, and what error each older method raises for a camera that is not `Scriptable`.
+306. What `Camera.OrthographicSize` measures in each `OrthographicMode`, and whether what is behind an orthographic camera shows.
+307. Whether a drawn `MouseIcon` is centred on the pointer at the image's own size.
+308. What the `Mouse` and `InputObject` positions are under a `ScreenGui` with `IgnoreGuiInset`, for a finger as for the mouse.
+309. The older fog: whether it is a straight line between `FogStart` and `FogEnd`, and what it does to the sky. The design says a line, and covers the sky by it.
+310. How wide shadows' edges are under the older `Technology` items and a `LightingStyle` of `Soft`. The design has 6 studs.
+311. Which way `Rotation` turns a `Decal`, and whether `UVOffset` and `UVScale` are taken before or after it.
+312. How a `Decal` lies on a `MeshPart`, and on a `SpecialMesh` of a file. The design lays it flat along the face's axis over the box of the mesh.
+313. How `Reflectance` looks on each material, and how clear the edge of `Glass` is.
+314. How thick a truss's posts, rungs and supports are, in each `Style`, and how a truss lying down is built.
+315. What the `Prism`, `Pyramid`, `ParallelRamp` and `RightAngleRamp` of a `SpecialMesh` look like, or whether they show at all.
+316. How large the pin of a `Hinge` and a `Motor` surface is, its colour, and on which classes and materials it shows.
+317. The sizes and shades of the [adornments](rendering.md#adornments): where `LineThickness` lies, how large a `SelectionSphere` and `Handles` are, which way a cone, a pyramid, a line and an image point, and how strong `XRay` is.
+318. A real union: that `ChildData2` or `ChildData` holds its parts as the study says, for a union, a negative, an intersection and a union of unions, in places saved by old and new Studios; that they stand about the union's own middle; that the box they make is `InitialSize`; and which colour a cut face has. The design leaves one that does not come out at the stated size as its box.
+319. What `UsePartColor` does to the parts inside a union of unions, and how `SmoothingAngle` treats an edge at just that angle.

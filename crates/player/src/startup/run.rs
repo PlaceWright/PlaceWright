@@ -15,6 +15,7 @@ use winit::event_loop::{ControlFlow, EventLoop};
 use super::files;
 use super::options::Options;
 use crate::dev::timings::Timings;
+use crate::machine::gamepads::Gamepads;
 use crate::machine::graphics;
 use crate::session::roles::{self, Roles, ServerSetup};
 use crate::session::{pack, saves};
@@ -233,6 +234,11 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         view: None,
         phase: Phase::Opening,
         content: Coming::Thread(Some(content)),
+        gamepads: if options.hidden {
+            None
+        } else {
+            Gamepads::open()
+        },
         opened: Instant::now(),
         client_started: Instant::now(),
         focused: false,

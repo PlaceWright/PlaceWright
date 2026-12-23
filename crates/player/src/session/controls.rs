@@ -49,18 +49,21 @@ impl Game {
     /// Holds, frees, hides or shows the pointer as scripts last asked, and says what
     /// pointer the picture is to hold.
     ///
-    /// A free pointer is the window system's, wearing our image. A held one is hidden
-    /// and drawn in the picture instead, where it stays exactly still and moves with
+    /// A free pointer is the window system's, wearing our image. A held one, and one a
+    /// script gave an image of the game's, is hidden and drawn in the picture instead. A
+    /// held one is there so that it stays exactly still and moves with
     /// the camera's own frame; the real one is put back under it every frame, and what
     /// the mouse did in between still arrives as movement of the device.
     pub fn apply_pointer_mode(&mut self, view: &View, focused: bool) -> Option<Pointer> {
+        let behavior = self.client.runtime.mouse_behavior();
+        let was_held_at = self.mouse.held_at();
+        let held_at = self.mouse.follow(behavior, view.middle());
+        let drawn = self.world.pointer(&self.client, &self.mouse);
         let wanted = (
-            self.client.runtime.mouse_behavior(),
-            self.client.runtime.mouse_icon_enabled(),
+            behavior,
+            self.client.runtime.mouse_icon_enabled() && drawn.is_none(),
             self.client.runtime.mouse_icon(),
         );
-        let was_held_at = self.mouse.held_at();
-        let held_at = self.mouse.follow(wanted.0, view.middle());
         if wanted != self.pointer_mode {
             // A platform that cannot hold the pointer leaves it free.
             let _ = view.window.set_cursor_grab(match held_at {
@@ -85,19 +88,12 @@ impl Game {
                 Some(cursor) => view.window.set_cursor(cursor.system.clone()),
                 None => view.window.set_cursor(CursorIcon::Default),
             }
-            self.pointer_image = cursor.map(|cursor| (cursor.name, cursor.hot, cursor.size));
             self.pointer_mode = wanted;
         }
-        let at = held_at?;
-        if focused {
+        if let (Some(at), true) = (held_at, focused) {
             view.put_pointer(at);
         }
-        let (name, hot, size) = self.pointer_image?;
-        self.pointer_mode.1.then(|| Pointer {
-            image: name.into(),
-            position: [at[0] - hot[0], at[1] - hot[1]],
-            size,
-        })
+        drawn
     }
 
     /// Takes in what the window says, as input for the game.
@@ -147,6 +143,19 @@ impl Game {
                         .runtime
                         .push_input(InputEvent::MouseMove { position, delta });
                 }
+            }
+            WindowEvent::Touch(touch) => {
+                self.client.runtime.push_input(InputEvent::Touch {
+                    id: touch.id,
+                    phase: input::phase(touch.phase),
+                    position: [touch.location.x as f32, touch.location.y as f32],
+                });
+            }
+            WindowEvent::PinchGesture { delta, .. } => {
+                self.client.runtime.push_input(InputEvent::Trackpad {
+                    pan: [0.0; 2],
+                    pinch: *delta as f32,
+                });
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let notches = match delta {

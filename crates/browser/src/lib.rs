@@ -25,13 +25,14 @@
 mod audio;
 mod c_runtime;
 mod coordinator;
+mod devices;
 mod fetch;
 mod input;
 mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, Client, FontFeed, MeshFeed, Sounds};
+use placewright_client::{limits, AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
 use placewright_roles::CoordinatorLink;
@@ -105,6 +106,9 @@ pub struct BrowserClient {
     mouse: Mouse,
     /// Where the page last saw the pointer, to take movement from.
     pointer_seen: Option<[f32; 2]>,
+    /// Whether the last picture held the pointer, so the page's own is not to show.
+    pointer_drawn: bool,
+    devices: devices::PageDevices,
     /// The page's audio, started at the first key or button.
     audio: audio::PageAudio,
 }
@@ -337,6 +341,7 @@ pub async fn start(
     }
     if let Some(pack) = pack.as_deref() {
         client.set_fonts(FontFeed::new(scene::loader(pack)));
+        client.set_animations(AnimationFeed::new(scene::loader(pack)));
         client.set_meshes(MeshFeed::new(scene::loader(pack)));
     }
     Ok(BrowserClient {
@@ -356,6 +361,8 @@ pub async fn start(
         size: [width, height],
         mouse: Mouse::default(),
         pointer_seen: None,
+        pointer_drawn: false,
+        devices: devices::PageDevices::default(),
         audio,
     })
 }
@@ -410,10 +417,14 @@ impl BrowserClient {
             client.start_scripts(Wanted::ALL).map_err(error)?;
         }
         let shot = Shot {
-            camera: placewright_scene::camera(&client.runtime.model().borrow()).unwrap_or_default(),
-            // The page shows the system's pointer.
-            pointer: None,
+            camera: placewright_view::camera(client).unwrap_or_default(),
+            // Where no mouse was seen there is no pointer to draw.
+            pointer: self
+                .pointer_seen
+                .or(self.mouse.held_at())
+                .and_then(|_| self.world.pointer(client, &self.mouse)),
         };
+        self.pointer_drawn = shot.pointer.is_some();
         let picture = self
             .world
             .picture(client, &mut self.renderer, shot, &budget, &mut ())
@@ -589,8 +600,7 @@ impl BrowserClient {
         let Some(client) = &self.client else {
             return "null".to_owned();
         };
-        let model = client.runtime.model().borrow();
-        let camera = placewright_scene::camera(&model).unwrap_or_default();
+        let camera = placewright_view::camera(client).unwrap_or_default();
         format!(
             r#"{{"position":{:?},"rotation":{:?},"fieldOfView":{}}}"#,
             camera.transform.position, camera.transform.rotation, camera.field_of_view

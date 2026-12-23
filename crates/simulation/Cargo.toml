@@ -9,18 +9,18 @@ publish.workspace = true
 
 [dependencies]
 placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-pack.workspace = true
 placewright-script.workspace = true
 placewright-physics.workspace = true
 placewright-character.workspace = true
 placewright-rig.workspace = true
 placewright-replication.workspace = true
-placewright-pack.workspace = true
 placewright-mesh.workspace = true
 
 [dev-dependencies]
 placewright-transport.workspace = true
 placewright-testkit = { workspace = true, features = ["world"] }
-placewright-classdata.workspace = true
 placewright-place.workspace = true
 
 [lints]

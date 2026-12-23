@@ -1,0 +1,57 @@
+placewright-animation 1
+
+# A wave: the right arm goes up at the side and the forearm swings three times.
+
+name wave
+length 1.9
+looped false
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0
+
+at 0.35 cubic-in-out
+  UpperTorso     rot 0 0 3
+  Head           rot 2 -8 4
+  RightUpperArm  rot 10 0 150
+  RightLowerArm  rot 0 0 -35
+
+at 0.55 cubic-in-out
+  UpperTorso     rot 0 0 3
+  Head           rot 2 -8 4
+  RightUpperArm  rot 10 0 150
+  RightLowerArm  rot 0 0 20
+
+at 0.75 cubic-in-out
+  UpperTorso     rot 0 0 3
+  Head           rot 2 -8 4
+  RightUpperArm  rot 10 0 150
+  RightLowerArm  rot 0 0 -35
+
+at 0.95 cubic-in-out
+  UpperTorso     rot 0 0 3
+  Head           rot 2 -8 4
+  RightUpperArm  rot 10 0 150
+  RightLowerArm  rot 0 0 20
+
+at 1.15 cubic-in-out
+  UpperTorso     rot 0 0 3
+  Head           rot 2 -8 4
+  RightUpperArm  rot 10 0 150
+  RightLowerArm  rot 0 0 -35
+
+at 1.35 cubic-in-out
+  UpperTorso     rot 0 0 3
+  Head           rot 2 -8 4
+  RightUpperArm  rot 10 0 150
+  RightLowerArm  rot 0 0 20
+
+at 1.9
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0

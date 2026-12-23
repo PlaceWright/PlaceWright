@@ -7,6 +7,7 @@ name fall
 length 0.6
 looped true
 priority Action
+authored-hip-height 2.191
 
 at 0 cubic-in-out
   UpperTorso     rot -6 0 0

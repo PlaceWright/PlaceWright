@@ -9,6 +9,7 @@ length 1
 looped true
 priority Movement
 authored-speed 11.5
+authored-hip-height 2.191
 
 at 0.00
   UpperTorso     rot 2.00 0.00 0.00

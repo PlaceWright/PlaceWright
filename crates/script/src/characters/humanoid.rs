@@ -49,7 +49,6 @@ pub(crate) const SIGNALS: &[&str] = &[
     "Strafing",
     "StateEnabledChanged",
     "ApplyDescriptionFinished",
-    "AnimationPlayed",
     "Touched",
 ];
 

@@ -242,6 +242,17 @@ pub(crate) struct Shared {
     watchdog: Watchdog,
     /// The keyboard and the mouse, and the functions bound to the render step.
     pub(crate) input: InputState,
+    /// What the player has to play with.
+    pub(crate) devices: crate::interface::devices::DeviceState,
+    pub(crate) touch: crate::interface::touch::TouchState,
+    /// The functions of `ContextActionService`, and the input action system.
+    pub(crate) actions: crate::interface::actions::ActionState,
+    pub(crate) bindings: crate::interface::bindings::BindingState,
+    pub(crate) mouse: crate::interface::mouse::MouseState,
+    /// What is selected in the interface.
+    pub(crate) navigation: crate::interface::navigation::NavigationState,
+    pub(crate) haptics: crate::interface::haptics::HapticState,
+    pub(crate) camera: crate::camera::CameraState,
     /// The clips scripts can load and the tracks that play them.
     pub(crate) animation: crate::playback::animation::AnimationState,
     /// The host's simulation, run in each step between `Stepped` and
@@ -703,6 +714,14 @@ impl Runtime {
             refusing: Cell::new(false),
             watchdog: Watchdog::new(),
             input: InputState::default(),
+            devices: Default::default(),
+            touch: Default::default(),
+            actions: Default::default(),
+            bindings: Default::default(),
+            mouse: Default::default(),
+            navigation: Default::default(),
+            haptics: Default::default(),
+            camera: Default::default(),
             animation: crate::playback::animation::AnimationState::new()?,
             simulation: RefCell::new(None),
             players: RefCell::new(placewright_players::Server::new()),
@@ -780,6 +799,7 @@ impl Runtime {
         unicode::register(&lua, &raw)?;
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
+        crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
         crate::remote::register(&lua, &shared, &raw)?;
         crate::world::queries::register(&lua, &shared, &raw)?;
         crate::world::groups::register(&lua, &shared, &raw)?;
@@ -796,6 +816,8 @@ impl Runtime {
         raw.raw_set("collections", collections)?;
         // After the rest: a method of theirs stays for their classes.
         crate::characters::register(&lua, &shared, &raw)?;
+        crate::interface::register(&lua, &shared, &raw)?;
+        crate::camera::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,
@@ -1150,10 +1172,46 @@ impl Runtime {
         self.shared.animation.add_clip(name, clip);
     }
 
+    /// Says the host answers for the animations scripts and places name that the
+    /// runtime does not have: from now on [`take_wanted_animations`](Self::take_wanted_animations)
+    /// gives their ids and the host gives each back with
+    /// [`animation_loaded`](Self::animation_loaded). Without a host that does, an id
+    /// nobody added names nothing. The host says so at startup.
+    pub fn feed_animations(&self) {
+        crate::playback::animation::feed(&self.shared);
+    }
+
+    /// The ids of the animations to load, asked for since this was last called.
+    pub fn take_wanted_animations(&self) -> Vec<String> {
+        crate::playback::animation::take_wanted(&self.shared)
+    }
+
+    /// Gives the runtime an animation it asked for, or says why there is none. The
+    /// tracks loaded from it go on from there, and the threads that wait for it are
+    /// resumed.
+    pub fn animation_loaded(&self, id: &str, asset: Result<crate::AnimationAsset, String>) {
+        crate::playback::animation::loaded(&self.shared, id, asset);
+        self.resumption_point();
+    }
+
     /// What each track of an `Animator` that plays or still fades out is doing: what
-    /// a client tells its server of the `Animator` of its own character.
+    /// a server tells the clients that do not play on it themselves.
     pub fn animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
-        crate::playback::animation::tracks_of(&self.shared, animator)
+        use crate::playback::animation::{tracks_of, Whose};
+        tracks_of(&self.shared, animator, Whose::All)
+    }
+
+    /// As [`animator_tracks`](Self::animator_tracks), without the tracks that follow
+    /// another side's: what a client tells its server of the `Animator` of its own
+    /// character, and the server that client.
+    pub fn own_animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
+        use crate::playback::animation::{tracks_of, Whose};
+        tracks_of(&self.shared, animator, Whose::Own)
+    }
+
+    /// Every `Animator` that has loaded a track and is still there.
+    pub fn animators(&self) -> Vec<InstanceId> {
+        self.shared.animation.animators()
     }
 
     /// Makes an `Animator` play what the other side's copy of it plays, as told by
@@ -1232,10 +1290,14 @@ impl Runtime {
     pub fn render_step(&self, dt: f64) {
         let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
         self.shared.frames.set(self.shared.frames.get() + 1);
+        crate::interface::begin_frame(&self.shared, dt);
         for event in self.shared.input.begin_frame() {
             input::deliver(&self.shared, event);
             self.resumption_point();
         }
+        crate::interface::end_input(&self.shared, dt);
+        self.resumption_point();
+        crate::camera::advance(&self.shared, dt);
         input::run_render_bindings(&self.shared, &self.lua, dt);
         let run_service = self.shared.model.borrow().service("RunService");
         if let Some(run_service) = run_service {
@@ -1256,6 +1318,18 @@ impl Runtime {
         self.shared.gui.gui.borrow_mut()
     }
 
+    /// Whether a finger that taps there, in the viewport's pixels, begins to type in a
+    /// text box, for a host that must bring up its keyboard while it hears the tap.
+    pub fn text_box_at(&self, pixel: [f32; 2]) -> bool {
+        crate::interface::gui::text_box_at(&self.shared, pixel)
+    }
+
+    /// Whether the player is typing in a text box, so that the host keeps its on-screen
+    /// keyboard up.
+    pub fn is_typing(&self) -> bool {
+        crate::interface::gui::is_typing(&self.shared)
+    }
+
     /// What scripts asked the mouse to do: `UserInputService.MouseBehavior`. The host
     /// locks or frees the pointer to match.
     pub fn mouse_behavior(&self) -> MouseBehavior {
@@ -1271,6 +1345,11 @@ impl Runtime {
     /// for the usual pointer.
     pub fn mouse_icon(&self) -> String {
         input::mouse_icon(&self.shared)
+    }
+
+    /// What changed of how hard the gamepads' motors are to run since this was last asked.
+    pub fn take_rumble(&self) -> Vec<placewright_core::input::Rumble> {
+        crate::interface::haptics::take(&self.shared)
     }
 
     /// Tells scripts the size of what the host draws into, in pixels: the current

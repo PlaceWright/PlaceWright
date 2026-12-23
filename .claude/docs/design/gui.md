@@ -87,11 +87,24 @@ Each event goes to the interface first. The objects under the pointer are found 
 - After each frame the pointer is looked at again, so a dialog that opened under a pointer at rest is noticed.
 - While the camera holds the mouse, the interface has no pointer. A `Modal` button that shows frees it.
 
+- A finger presses, drags and lets go as the first mouse button does. One on a `ScrollingFrame` or a `UIPageLayout` that moves more than 10 pixels scrolls it instead and presses nothing, and the canvas glides on when it leaves. Each finger is followed by itself.
+
 Positions a script is given, `InputObject.Position` and the numbers of the mouse signals, count from below the top bar, as `AbsolutePosition` does. `UserInputService:GetMouseLocation` counts from the window's corner.
+
+## The selection
+
+`GuiService.SelectedObject` is what a gamepad's d-pad and left stick, the arrow keys and W, A, S and D, move about. The right stick scrolls. `ButtonSelect` or the backslash key begins it and ends it.
+
+- The next object is the one `NextSelectionUp` and its like name, or else the nearest `Selectable` one that way, by its distance along and across. A `SelectionGroup` whose `SelectionBehavior` that way is `Stop` keeps the selection in.
+- A stick that is held moves it again after 0.4 seconds and then every 0.12.
+- A, the right trigger or Enter presses what is selected. What is selected is scrolled into view.
+- While something is selected the stick and the buttons that move it are sunk, so the character stays.
+
+**Proposed:** the distance and the times.
 
 ## Typing
 
-A `TextBox` takes the focus when pressed or by `CaptureFocus`, and loses it by a press elsewhere, Enter in a single-line box, Escape or `ReleaseFocus`. While it has it every key is sunk, and the default controls and camera ignore the keyboard.
+A `TextBox` takes the focus when pressed, when tapped, or by `CaptureFocus`, and loses it by a press elsewhere, Enter in a single-line box, Escape or `ReleaseFocus`. While it has it every key is sunk, and the default controls and camera ignore the keyboard.
 
 - Letters come as `InputEvent::Text`, one character at a time, as the system's keyboard layout makes them; keys such as the arrows come as `KeyDown`, repeated when held.
 - The arrows, Home and End move the caret; Shift selects; Control moves by words, and with A, C, X and V selects all, copies, cuts and pastes. The clipboard is the interface's own, not the system's.

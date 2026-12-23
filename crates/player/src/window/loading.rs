@@ -5,17 +5,17 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use placewright_scene::images::ImageFeed;
-use placewright_script::{terminal_output, MouseBehavior, Outcome};
+use placewright_script::{terminal_output, InputEvent, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::Connection;
 use placewright_view::join::Step;
 use placewright_view::{empty_frame, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{Client, FontFeed, MeshFeed, Sounds};
+use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
-use crate::machine::{audio, graphics};
+use crate::machine::{audio, graphics, input};
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
 
@@ -134,6 +134,7 @@ impl App {
         let sounds = content.open(found)?;
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
         client.set_fonts(FontFeed::new(content.open(found)?));
+        client.set_animations(AnimationFeed::new(content.open(found)?));
         client.set_meshes(MeshFeed::new(content.open(found)?));
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
@@ -160,6 +161,11 @@ impl App {
         let mut world = WorldView::new(Some(images));
         world.set_detail(&self.detail);
         let let_in = self.client_started.elapsed().as_secs_f64();
+        let runtime = &client.runtime;
+        runtime.push_input(InputEvent::Devices(input::devices()));
+        if let Some(gamepads) = &mut self.gamepads {
+            gamepads.tell_all(&mut |event| runtime.push_input(event));
+        }
         Ok(Game {
             client,
             server,
@@ -175,7 +181,6 @@ impl App {
             // Not what a runtime starts with, so the first frame sets the pointer up.
             pointer_mode: (MouseBehavior::Default, false, String::new()),
             motion: [0.0, 0.0],
-            pointer_image: None,
             loading: Loading::new(let_in),
             warmed: false,
             shown: false,

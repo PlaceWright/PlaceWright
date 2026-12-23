@@ -8,7 +8,12 @@
 //! its `Humanoid` enters; and the tracks its `Animator` plays. The client draws the
 //! root a little in the past, between two movements, and poses the rest from the
 //! tracks, as its owner does.
+//!
+//! What plays on any other `Animator`, a character's that no player has, is told in the
+//! same way, and so are not the places of the parts its joints hold. What the server
+//! plays on a player's character is told to that player's client too.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
@@ -37,8 +42,8 @@ pub(crate) struct Streamed {
 pub(crate) struct Streams {
     /// The living characters of players, found once a turn.
     characters: Vec<Streamed>,
-    /// Every instance under one of them: their parts' places and velocities are not
-    /// told as changes.
+    /// Every instance under one of them, and every part an animation that plays may
+    /// move: their places and velocities are not told as changes.
     pub(crate) parts: HashSet<InstanceId>,
     /// Each of their `Humanoid`s, with its player: its state is not told as a change
     /// to the other clients.
@@ -47,10 +52,36 @@ pub(crate) struct Streams {
     pending: HashMap<InstanceId, Vec<u32>>,
     /// The states to tell this turn.
     entered: HashMap<InstanceId, Vec<u32>>,
-    /// What plays on each `Animator`, with a number that goes up when it changes in
-    /// more than time passing.
-    tracks: HashMap<InstanceId, (u64, Vec<TrackReport>)>,
+    /// What plays on each `Animator` that has played anything.
+    tracks: HashMap<InstanceId, Playing>,
     changes: u64,
+}
+
+/// What plays on an `Animator`.
+#[derive(Debug, Default)]
+struct Playing {
+    /// All of it: what every client is told but the one that owns the character.
+    all: Numbered,
+    /// What the server plays there: what the owner is told, as it plays the rest.
+    own: Numbered,
+}
+
+/// A list of tracks, with a number that goes up when it changes in more than time
+/// passing.
+#[derive(Debug, Default)]
+struct Numbered {
+    number: u64,
+    tracks: Vec<TrackReport>,
+}
+
+impl Numbered {
+    fn set(&mut self, tracks: Vec<TrackReport>, changes: &mut u64) {
+        if tracks_differ(&self.tracks, &tracks) {
+            *changes += 1;
+            self.number = *changes;
+        }
+        self.tracks = tracks;
+    }
 }
 
 /// What one client has been told of the characters it does not own.
@@ -65,7 +96,7 @@ pub(crate) struct ViewStreams {
 }
 
 /// Whether two lists of tracks differ in more than time passing: a track started,
-/// stopped, changed speed or began a fade.
+/// stopped, changed speed, began a fade or had a parameter set.
 pub fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
     told.len() != now.len()
         || told.iter().zip(now).any(|(a, b)| {
@@ -74,7 +105,24 @@ pub fn tracks_differ(told: &[TrackReport], now: &[TrackReport]) -> bool {
                 || a.speed != b.speed
                 || a.target != b.target
                 || a.fade_rate != b.fade_rate
+                || a.parameters != b.parameters
         })
+}
+
+/// The parts that the joints of an `Animator`'s rig hold. While something plays there,
+/// each side places them from the rig's root and the tracks.
+fn posed_parts(model: &DataModel, animator: InstanceId) -> Vec<InstanceId> {
+    let above = |id| model.parent(id).ok().flatten();
+    let Some(rig) = above(animator).and_then(above) else {
+        return Vec::new();
+    };
+    let joints = model.descendants(rig).unwrap_or_default().into_iter();
+    joints
+        .map(|id| model.read(id))
+        .filter(|joint| joint.is("Motor6D") && joint.flag("Enabled", true))
+        .filter(|joint| joint.instance("Part0").is_some())
+        .filter_map(|joint| joint.instance("Part1"))
+        .collect()
 }
 
 impl Streams {
@@ -135,43 +183,37 @@ impl Streams {
                 self.entered.insert(*humanoid, states);
             }
         }
-        let animators: HashSet<InstanceId> =
-            self.characters.iter().filter_map(|c| c.animator).collect();
         self.tracks
-            .retain(|animator, _| animators.contains(animator));
+            .retain(|animator, _| model.is_destroyed(*animator) == Ok(false));
+        for (animator, playing) in &self.tracks {
+            if !playing.all.tracks.is_empty() {
+                self.parts.extend(posed_parts(model, *animator));
+            }
+        }
     }
 }
 
 impl Replicator {
-    /// The `Animator`s of the players' living characters, found at the last
-    /// [`gather`](Self::gather). The host tells what plays on each with
-    /// [`set_tracks`](Self::set_tracks) before it asks for each client's messages.
-    pub fn streamed_animators(&self) -> Vec<InstanceId> {
-        let streams = &self.streams;
-        streams
-            .characters
-            .iter()
-            .filter_map(|c| c.animator)
-            .collect()
-    }
-
-    /// What plays on the `Animator` of a player's character now, as the server's copy
-    /// plays it. A client that has not been told the same is told it.
-    pub fn set_tracks(&mut self, animator: InstanceId, tracks: Vec<TrackReport>) {
+    /// What plays on an `Animator` now, a player's character's or any other's: `all` of
+    /// it, and of that the server's `own`, which no client told it of. Each client that
+    /// has not been told the same is told it: the client whose character it is of the
+    /// server's own, and every other of all. The host says it of every `Animator` that
+    /// has played anything, before it asks for each client's messages.
+    pub fn set_tracks(
+        &mut self,
+        animator: InstanceId,
+        all: Vec<TrackReport>,
+        own: Vec<TrackReport>,
+    ) {
         let streams = &mut self.streams;
-        match streams.tracks.get_mut(&animator) {
-            Some((number, told)) => {
-                if tracks_differ(told, &tracks) {
-                    streams.changes += 1;
-                    *number = streams.changes;
-                }
-                *told = tracks;
-            }
-            None => {
-                streams.changes += 1;
-                streams.tracks.insert(animator, (streams.changes, tracks));
-            }
-        }
+        let playing = match streams.tracks.entry(animator) {
+            Entry::Occupied(told) => told.into_mut(),
+            // Nothing has played there that a client could have been told of.
+            Entry::Vacant(_) if all.is_empty() => return,
+            Entry::Vacant(new) => new.insert(Playing::default()),
+        };
+        playing.all.set(all, &mut streams.changes);
+        playing.own.set(own, &mut streams.changes);
     }
 
     /// The `Humanoid` of a player's character entered these states by its owner's
@@ -265,20 +307,25 @@ impl Replicator {
                     out.push(ToClient::States { humanoid, states });
                 }
             }
-            if let Some(animator) = character.animator {
-                let Some((number, tracks)) = streams.tracks.get(&animator) else {
-                    continue;
-                };
-                let Some(name) = view.name(animator) else {
-                    continue;
-                };
-                if view.streams.tracks.get(&animator) != Some(number) {
-                    view.streams.tracks.insert(animator, *number);
-                    out.push(ToClient::Animation {
-                        animator: name,
-                        tracks: tracks.clone(),
-                    });
-                }
+        }
+        for (animator, playing) in &streams.tracks {
+            // One the client has lost, as when it streamed out, is told again when it
+            // comes back.
+            let Some(name) = view.name(*animator).filter(|_| view.knows(*animator)) else {
+                view.streams.tracks.remove(animator);
+                continue;
+            };
+            let owned = streams.characters.iter().any(|character| {
+                character.animator == Some(*animator) && Some(character.player) == mine
+            });
+            let playing = if owned { &playing.own } else { &playing.all };
+            let told = view.streams.tracks.get(animator).copied().unwrap_or(0);
+            if told != playing.number {
+                view.streams.tracks.insert(*animator, playing.number);
+                out.push(ToClient::Animation {
+                    animator: name,
+                    tracks: playing.tracks.clone(),
+                });
             }
         }
         out

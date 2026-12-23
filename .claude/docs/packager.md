@@ -208,7 +208,7 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 - A file whose id no place names is packed too.
 - A file not named for an id is listed as not used.
 
-**Into the packs.** A file the engine can use is packed as it is, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
+**Into the packs.** A file the engine can use is packed as it is, but for an animation, as `placewright://assets/<id>`, with an `alias` for `rbxassetid://<id>` and for each other way the places write it:
 
 | File | In the game |
 |---|---|
@@ -217,7 +217,8 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 | Mesh file | Yes, in a `MeshPart` or a `SpecialMesh`; one that does not [read](design/meshes.md#reading-a-mesh-file) is not used, and the report says why |
 | List of a `SurfaceAppearance`'s images (its `TexturePack`) | Not needed: the place names each image itself |
 | GIF, BMP or WebP image; Ogg, MP3 or FLAC sound | No: nothing is converted, and the report says which type to save it as |
-| Model, module, animation, font, video | No: the engine does not read them by asset id yet |
+| Model file with an animation or an animation graph in it | Yes, on both sides, as [its instances](design/rig-and-animation.md#a-games-own-animations). The animations a graph plays are listed with the assets the game needs |
+| Any other model, a module, font or video | No: the engine does not read them by asset id yet |
 
 `build` gives a line for each asset that is missing or whose file is not used, with why, and builds without it.
 
@@ -359,7 +360,7 @@ The runtime is not changed, so the id lives in the pack and is read at startup: 
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
 - **Ids the scan could tell and does not:** those in a text that is split or decoded (`string.split`, `JSONDecode`), sent through a `BindableEvent`, put in a value by a script (`value.Value = 5`), or given through a framework that finds modules by name.
-- **Converting assets:** Ogg to what the engine reads; models, animations and fonts by asset id.
+- **Converting assets:** Ogg to what the engine reads; models and fonts by asset id.
 - **A download from the real service:** the downloader has run against a stand-in alone.
 - **Assets the developer may fetch but does not own**, as free ones: the list does not tell them from their own.
 - **Slice 8**, the clean machine run.

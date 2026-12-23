@@ -12,7 +12,10 @@ The host tells the runtime what the keyboard, the mouse and the window did, and 
 |---|---|
 | `Key` | A key, named after its `KeyCode` item (`Key::W`, `Key::LeftShift`). `Key::name()` gives that name; the number comes from the class data. `Key::from_code` takes the UI Events `code` name a page and the native window both use (`KeyW`, `ShiftLeft`) |
 | `MouseButton` | `Left`, `Right`, `Middle`: `UserInputType.MouseButton1`, `2` and `3`. `from_index` takes a page's `MouseEvent.button` |
-| `InputEvent` | `KeyDown(Key)`, `KeyUp(Key)`, `MouseButtonDown(MouseButton)`, `MouseButtonUp(MouseButton)`, `MouseMove { position, delta }`, `MouseWheel(f32)`, `Text(char)`, `FocusLost`, `FocusGained` |
+| `InputEvent` | Keys, `Text(char)`, mouse buttons, `MouseMove { position, delta }`, `MouseWheel(f32)`, `FocusLost`, `FocusGained`; `Touch { id, phase, position }`, `Trackpad { pan, pinch }`; `PadConnected`, `PadDisconnected`, `PadButton`, `PadStick`; `Motion` of the sensors, `ScreenKeyboard` and `Devices` |
+| `Devices` | What the player has: a keyboard, a mouse, touch, a touch screen, sensors. A host says it once at the start and again when it changes |
+| `PadButton`, `Stick`, `PadKind` | A gamepad's buttons and sticks, named after their `KeyCode` items, and whose names its buttons bear. `PadButton::from_standard` takes a page's index |
+| `Rumble` | How hard a gamepad's motors are to run |
 | `MouseBehavior` | `Default`, `LockCenter`, `LockCurrentPosition` |
 
 `Text` is a letter as the keyboard layout makes it, for [text boxes](gui.md#typing) alone; it comes after the `KeyDown` of its key and fires nothing on `UserInputService`.
@@ -27,8 +30,10 @@ On the script crate's `Runtime`:
 | `render_step(dt)` | Runs the part of a frame that comes before it is drawn; see below |
 | `set_viewport_size([f32; 2])` | Sets the current camera's `ViewportSize`. If `Workspace.CurrentCamera` is nil, the workspace's first `Camera` becomes current, or one is made |
 | `mouse_behavior()` | `UserInputService.MouseBehavior`, or `Default` while a `Modal` button shows, for the host to lock or free the pointer |
-| `mouse_icon_enabled()` | `UserInputService.MouseIconEnabled`, for the host to show or hide the pointer |
-| `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, its `CFrame` and its `FieldOfView`. None if there is no current camera |
+| `mouse_icon_enabled()`, `mouse_icon()` | `UserInputService.MouseIconEnabled` and the pointer's image, `Mouse.Icon` or `MouseIcon` |
+| `take_rumble()` | The gamepads whose motors are to run differently from now on |
+| `text_box_at(pixel)`, `is_typing()` | Whether a tap there begins to type, and whether the player types, for a host with an on-screen keyboard |
+| `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, and the `CFrame` and vertical field of view to draw it with, which for an [orthographic camera](#the-camera) are not its own. None if there is no current camera |
 
 While the mouse is locked the host reports the movement the user tried to make as `delta` and leaves `position` where the pointer is held.
 
@@ -36,7 +41,7 @@ While the mouse is locked the host reports the movement the user tried to make a
 
 `render_step(dt)` takes the seconds since the previous frame. It does not advance time and resumes no waiting task; `step` does that. In order:
 
-1. Each queued event is delivered in the order pushed: what is held and where the mouse is are updated, the event's `InputObject` is updated, [the interface](gui.md#input) takes it or lets it through, the signal of `UserInputService` fires, and a resumption point follows. So a listener sees the state as of its own event, even when a key goes down and comes up in one frame.
+1. Each queued event is delivered in the order pushed: what is held and where the mouse is are updated, the event's `InputObject` is updated, [the interface](gui.md#input) takes it or lets it through, [actions](#actions) hear it, the signal of `UserInputService` fires, and a resumption point follows. So a listener sees the state as of its own event, even when a key goes down and comes up in one frame.
 2. The functions bound with `BindToRenderStep` are called with `dt`, lowest priority number first and, among equals, in the order bound. Each runs in its own thread; an error in one is reported and the rest still run.
 3. `PreRender(dt)`, then `RenderStepped(dt)`, fire on `RunService`.
 4. A resumption point.
@@ -52,9 +57,11 @@ The host calls it once a frame, then runs the scheduler steps that are due, then
 | `MouseMove` | `InputChanged` | `MouseMovement` | `Change` | The pointer, Z 0 | The movement, Z 0 |
 | `MouseWheel` | `InputChanged` | `MouseWheel` | `Change` | The pointer, Z the turn | 0, 0, 0 |
 
-- Each signal passes the `InputObject` and `gameProcessedEvent`, which is true when [the interface](gui.md#input) took the event.
+- A finger is one `InputObject` of type `Touch` from its `Begin` to its `End`, or `Cancel` if the system takes it away. It also fires `TouchStarted`, `TouchMoved`, `TouchEnded` and the gestures, and moves the `Mouse`.
+- A gamepad's button is `Begin` when pressed and `End` when let go, `Change` in between for a trigger, with how far it is in `Position.Z`; a stick is `Change` with `Position.X` and `Y`, right and up. A stick or trigger within 0.1 of its rest is at rest. **Proposed.**
+- Each signal passes the `InputObject` and `gameProcessedEvent`, which is true when [the interface](gui.md#input) or an [action](#actions) took the event.
 - `Position` counts from below the 58 pixels of the top bar, as `GuiObject.AbsolutePosition` does; `GetMouseLocation` counts from the window's corner. **Proposed.**
-- An `InputObject` is an instance with no parent. `KeyCode` is the key for the keyboard and `Unknown` otherwise. There is one object for each key, each mouse button, the mouse's movement and the wheel; it is updated for each event, so its change signals fire.
+- An `InputObject` is an instance with no parent. `KeyCode` is the key for the keyboard and `Unknown` otherwise. There is one object for each key, each button, stick and finger, the mouse's movement and the wheel; it is updated for each event, so its change signals fire.
 - A `KeyDown` for a key already held is ignored, which drops the repeats a held key sends, except by a text box with the focus. A `KeyUp` or `MouseButtonUp` for something not held is ignored.
 - `KeyDown(Space)` also fires `JumpRequest`, once, unless the interface took it.
 - `FocusLost` releases every key and then every button held, each with its `InputEnded`, in the order they went down, and then fires `WindowFocusReleased`. `FocusGained` fires `WindowFocused`.
@@ -64,8 +71,40 @@ The host calls it once a frame, then runs the scheduler steps that are due, then
 - **`UserInputService`:** the signals above; `IsKeyDown(keyCode)`, `IsMouseButtonPressed(userInputType)`, `GetKeysPressed()`, `GetMouseButtonsPressed()`, `GetMouseLocation()`, `GetMouseDelta()`; and the properties `MouseBehavior` and `MouseIconEnabled`. `IsKeyDown` and `IsMouseButtonPressed` give false for anything that is not an item of their enum, and raise `Argument 1 missing or nil` for nil, as Studio does.
 - `GetMouseDelta()` is the sum of the movement delivered in the current frame, and zero while `MouseBehavior` is `Default`.
 - **`RunService`:** `PreRender`, `RenderStepped`, `BindToRenderStep(name, priority, function)` and `UnbindFromRenderStep(name)`. Binding a name again replaces the function. Unbinding a name that is not bound does nothing. A priority that is not a number raises `Unable to cast RenderPriority to int`, as Studio does.
-- **`Camera`:** `Workspace.CurrentCamera` and the properties `CFrame`, `Focus`, `FieldOfView`, `CameraType`, `CameraSubject` and `ViewportSize` are plain properties from the class data. `ViewportSize` is read-only to scripts. Nothing in the runtime moves the camera: a script does.
 - These methods and signals are members of their own service only. On any other instance the name is "not a valid member".
+
+- [The input list](../features/input.md) has every member and what is built of it.
+
+## Actions
+
+After the interface, an input goes down one list, highest priority first: the actions bound with `ContextActionService`, the last bound first among equals, and the enabled `InputContext`s, which come before actions of the same priority. A function that returns `Sink` or nothing, or a context with `Sink`, keeps it from those below. `UserInputService` still tells of it, with `gameProcessedEvent` true if a function sank it. **Proposed:** the one list.
+
+- What the interface sank, and what is typed, reaches no action.
+- An action unbound while its input is held is told `Cancel`.
+- `BindAction` with a touch button makes one on a touch screen, a round button of our own design in `PlayerGui.ContextActionGui`, up to seven round the jump button.
+- An `InputAction`'s `Bool` is pressed from `PressedThreshold` and released under `ReleasedThreshold`; an axis or a direction is the sum of its bindings. `Pressed` or `Released` fires before `StateChanged`.
+
+The code is in the script crate's `interface` folder: `input` the order of a frame and the delivery, `devices` gamepads and sensors, `touch` the gestures, `actions` and `bindings` the two action systems, `mouse`, `haptics` and `navigation`.
+
+## Gestures
+
+**Proposed**, every number: a finger that stays within 10 pixels and leaves within half a second is a tap, and one that stays for half a second a long press; further is a pan, or a swipe if it leaves the screen fast. Two fingers pinch and turn. `crates/script/src/interface/touch.rs` holds them for `UserInputService` and for GUI objects alike.
+
+## Pictures of buttons
+
+`GetImageForKeyCode` gives `placewright://keys/<name>`, for each of `GLYPHS` in `placewright_core::input`: the buttons of a gamepad by what its maker prints on them, and of a mouse. They are 64 pixels square, white on dark, drawn in code by `placewright-assets` (`glyphs`) and part of every client pack.
+
+## The camera
+
+`crates/script/src/camera` holds the methods. A `Lens` is the camera's place, its picture's size and what it takes in; the methods, `Mouse`, the interface and the host's picture all ask it, so they agree on what is under a pixel.
+
+- The three fields of view are views of one: `FieldOfViewMode` says which stays when the picture changes shape.
+- An orthographic camera's rays run side by side, and its points are exact. The renderer has one kind of projection, so the picture is drawn through a long lens 400 studs behind the camera, and the air's density is cut to what would be before the camera. **Proposed.**
+- `Workspace.CurrentCamera` is never nil on a client for longer than a frame: a camera that is destroyed is replaced, and setting another removes the other cameras in `Workspace`.
+- `Interpolate` runs in the render step, before the functions bound to it.
+- Nothing else in the runtime moves the camera: [the camera script](client-scripts.md#the-camera-script) does.
+
+[The camera list](../features/camera.md) has every member.
 
 ## Value arithmetic
 

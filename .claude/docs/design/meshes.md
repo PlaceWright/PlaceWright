@@ -44,7 +44,7 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 ## Drawing
 
 - `ModelPainter` keeps one vertex and index buffer for each mesh and one copy of each image, whatever the number of parts that show them. Parts alike are drawn as instances in one call.
-- **Bending** is done in the vertex shader (`bend.wgsl`): each frame's bones go to the device in one storage buffer, and a mesh's weights are held beside it. A device whose vertex shader can read no storage buffer has the mesh bent on the processor, once for each pose, and kept 120 frames after it was last drawn. `Attached::bent_on_processor` asks for that, and a test holds the two to the same picture.
+- **Bending** is done in the vertex shader (`bend.wgsl`): each frame's bones go to the device in one storage buffer, and a mesh's weights are held beside it. A device whose vertex shader can read no storage buffer has the mesh bent on the processor, once for each pose, and kept 120 frames after it was last drawn. `Attached::bent_on_processor` asks for that, and a test holds the two to the same picture. A `Bone` an animation moves changes the pose every frame, so many animated creatures at once cost the processor that work each frame and keep 120 poses each.
 - **Images on faces.** A `Decal` or `Texture` is the mesh drawn once more under its image, laid flat along the face's axis over the box of the mesh as it was made, on every point turned towards that face. So one on a creature moves with its skin.
 - A part outside the view is not drawn, nor into a shadow map it cannot cast into.
 - A pipeline is made when a frame first wants it, through the [runner](rendering.md#the-renderers-start).

@@ -1,0 +1,32 @@
+placewright-animation 1
+
+# fall, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name fall
+length 0.6
+looped true
+priority Action
+
+at 0 cubic-in-out
+  Torso      rot 6.00 0.00 0.00  pos 0.000 -0.105 -0.005
+  Head       rot 6.00 0.00 0.00
+  Left_Arm   rot -100.96 31.14 -19.89
+  Right_Arm  rot -94.49 -23.18 15.48
+  Left_Leg   rot -6.69 0.51 -2.71
+  Right_Leg  rot -7.77 0.09 -7.34
+
+at 0.3 cubic-in-out
+  Torso      rot 4.00 0.00 0.00  pos 0.000 -0.070 -0.002
+  Head       rot 6.00 0.00 0.00
+  Left_Arm   rot -95.13 21.00 -15.24
+  Right_Arm  rot -101.98 -28.66 19.38
+  Left_Leg   rot -7.76 -0.36 9.32
+  Right_Leg  rot -6.70 -0.28 0.73
+
+at 0.6
+  Torso      rot 6.00 0.00 0.00  pos 0.000 -0.105 -0.005
+  Head       rot 6.00 0.00 0.00
+  Left_Arm   rot -100.96 31.14 -19.89
+  Right_Arm  rot -94.49 -23.18 15.48
+  Left_Leg   rot -6.69 0.51 -2.71
+  Right_Leg  rot -7.77 0.09 -7.34

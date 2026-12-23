@@ -1,0 +1,98 @@
+placewright-animation 1
+
+# A laugh: the hands go to the belly, the head goes back and the chest shakes, then the
+# body folds and straightens.
+
+name laugh
+length 2.4
+looped false
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 0 0 -1
+  LeftLowerArm   rot 4 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0
+
+at 0.3 cubic-in-out
+  UpperTorso     rot 10 0 0
+  Head           rot 24 0 0
+  LeftUpperArm   rot 30 0 10
+  LeftLowerArm   rot 82 0 0
+  RightUpperArm  rot 30 0 -10
+  RightLowerArm  rot 82 0 0
+
+at 0.45 cubic-in-out
+  UpperTorso     rot 4 0 0
+  Head           rot 16 0 0
+  LeftUpperArm   rot 33 0 11
+  LeftLowerArm   rot 80 0 0
+  RightUpperArm  rot 33 0 -11
+  RightLowerArm  rot 80 0 0
+
+at 0.6 cubic-in-out
+  UpperTorso     rot 10 0 0
+  Head           rot 24 0 0
+  LeftUpperArm   rot 30 0 10
+  LeftLowerArm   rot 82 0 0
+  RightUpperArm  rot 30 0 -10
+  RightLowerArm  rot 82 0 0
+
+at 0.75 cubic-in-out
+  UpperTorso     rot 4 0 0
+  Head           rot 16 0 0
+  LeftUpperArm   rot 33 0 11
+  LeftLowerArm   rot 80 0 0
+  RightUpperArm  rot 33 0 -11
+  RightLowerArm  rot 80 0 0
+
+at 0.9 cubic-in-out
+  UpperTorso     rot 10 0 0
+  Head           rot 24 0 0
+  LeftUpperArm   rot 30 0 10
+  LeftLowerArm   rot 82 0 0
+  RightUpperArm  rot 30 0 -10
+  RightLowerArm  rot 82 0 0
+
+at 1.05 cubic-in-out
+  UpperTorso     rot 4 0 0
+  Head           rot 16 0 0
+  LeftUpperArm   rot 33 0 11
+  LeftLowerArm   rot 80 0 0
+  RightUpperArm  rot 33 0 -11
+  RightLowerArm  rot 80 0 0
+
+at 1.2 cubic-in-out
+  UpperTorso     rot 10 0 0
+  Head           rot 24 0 0
+  LeftUpperArm   rot 30 0 10
+  LeftLowerArm   rot 82 0 0
+  RightUpperArm  rot 30 0 -10
+  RightLowerArm  rot 82 0 0
+
+at 1.6 cubic-in-out
+  UpperTorso     rot -14 0 0
+  Head           rot -8 0 0
+  LeftUpperArm   rot 38 0 12
+  LeftLowerArm   rot 80 0 0
+  RightUpperArm  rot 38 0 -12
+  RightLowerArm  rot 80 0 0
+
+at 1.9 cubic-in-out
+  UpperTorso     rot -14 0 0
+  Head           rot -8 0 0
+  LeftUpperArm   rot 38 0 12
+  LeftLowerArm   rot 80 0 0
+  RightUpperArm  rot 38 0 -12
+  RightLowerArm  rot 80 0 0
+
+at 2.4
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 0 0 -1
+  LeftLowerArm   rot 4 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0

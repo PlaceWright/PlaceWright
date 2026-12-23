@@ -12,14 +12,19 @@ pub struct Stage {
     pub model: DataModel,
     pub rig: Rig,
     pub character: InstanceId,
+    pub posed: joints::Posed,
 }
 
 impl Stage {
     /// The default rig under `Workspace`, in its rest pose.
     pub fn new() -> Stage {
+        Stage::of(bundled::default_rig().unwrap())
+    }
+
+    /// That rig under `Workspace`, in its rest pose.
+    pub fn of(rig: Rig) -> Stage {
         let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
         let workspace = model.create_service("Workspace").unwrap();
-        let rig = bundled::default_rig().unwrap();
         let character = rig.build(&mut model).unwrap();
         model.set_parent(character, Some(workspace)).unwrap();
         model.take_pending();
@@ -27,6 +32,7 @@ impl Stage {
             model,
             rig,
             character,
+            posed: joints::Posed::default(),
         }
     }
 
@@ -53,7 +59,13 @@ impl Stage {
     pub fn pose(&mut self, clip: &Clip, time: f64) {
         let pose: BTreeMap<Rc<str>, JointPose> =
             clip.pose_at(time).map(|(k, v)| (k.clone(), v)).collect();
-        joints::apply_pose(&mut self.model, self.character, &pose);
+        joints::apply_pose(
+            &mut self.model,
+            self.character,
+            &pose,
+            &BTreeMap::new(),
+            &mut self.posed,
+        );
         joints::assemble(&mut self.model);
     }
 }

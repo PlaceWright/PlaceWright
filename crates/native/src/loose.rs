@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use placewright_core::value::asset::asset_id;
+use placewright_core::value::asset::{asset_id, references_to};
 use placewright_core::{ClassDb, DataModel};
 use placewright_pack::{ids, FileType, Kind, Loader, Location, MemoryFetch, PackBuilder, Side};
 use placewright_place::{load_with_report, make_unions, may_hold_unions, Report, Unions};
@@ -19,40 +19,30 @@ pub fn folder(place: impl AsRef<Path>) -> PathBuf {
 
 /// Adds every file of an assets folder that the engine can use, under the ways a
 /// place writes its id: a file named for an asset id that is a PNG or JPEG image, a
-/// mesh or a WAV sound. Any other is left out, as the packager would leave it, and so is
-/// one of a kind `wanted` does not name.
+/// mesh, a WAV sound or a model file with an animation in it. Any other is left out, as
+/// the packager would leave it, and so is one of a kind `wanted` does not name.
 pub fn add(
     builder: &mut PackBuilder,
     folder: &Path,
     wanted: impl Fn(Kind) -> bool,
 ) -> Result<(), String> {
-    let Ok(read) = std::fs::read_dir(folder) else {
-        return Ok(());
-    };
-    let mut paths: Vec<PathBuf> = read.flatten().map(|item| item.path()).collect();
-    paths.sort();
-    for path in paths {
-        let id = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .and_then(|stem| stem.parse::<u64>().ok());
-        let (Some(id), true) = (id, path.is_file()) else {
-            continue;
-        };
-        let bytes = files::read(&path)?;
+    for (id, path) in files::numbered(folder) {
+        let mut bytes = files::read(&path)?;
         let Ok(kind) = FileType::of(&bytes).packed_as() else {
             continue;
         };
         if !wanted(kind) {
             continue;
         }
+        if kind == Kind::Animation {
+            bytes = match placewright_place::pack_animation(&bytes) {
+                Ok(animation) => animation,
+                Err(_) => continue,
+            };
+        }
         let ours = ids::asset(id);
         builder.add(&ours, kind, bytes);
-        for reference in [
-            format!("rbxassetid://{id}"),
-            format!("http://www.roblox.com/asset/?id={id}"),
-            format!("https://www.roblox.com/asset/?id={id}"),
-        ] {
+        for reference in references_to(id) {
             builder.alias(&reference, &ours);
         }
     }
@@ -74,12 +64,8 @@ pub fn open(
 /// The bytes of an asset in an assets folder, by the reference a place has to it.
 fn asset(folder: &Path, reference: &str) -> Option<Vec<u8>> {
     let id = asset_id(reference)?;
-    let mut read = std::fs::read_dir(folder).ok()?.flatten();
-    let named = |path: &PathBuf| {
-        let stem = path.file_stem().and_then(|stem| stem.to_str());
-        stem.and_then(|stem| stem.parse().ok()) == Some(id)
-    };
-    let path = read.find_map(|item| Some(item.path()).filter(named))?;
+    let all = files::numbered(folder);
+    let (_, path) = all.into_iter().find(|(known, _)| *known == id)?;
     files::read(path).ok()
 }
 
@@ -104,29 +90,51 @@ pub fn add_place(
     add(builder, &folder(place), |_| true)
 }
 
-/// A loader over the meshes beside a place file and those of its unions, for a host whose
-/// parts collide as them and which draws none.
-pub fn meshes(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<Loader, String> {
+/// What a host that draws nothing reads of the assets beside a place file while it runs:
+/// the meshes parts collide as, those of its unions among them, and the animations.
+pub struct Beside {
+    files: MemoryFetch,
+    build: String,
+}
+
+/// Reads the assets beside a place file and the meshes of its unions, for a host that draws nothing.
+pub fn beside(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<Beside, String> {
     let mut builder = PackBuilder::new();
     builder.store_plain();
     add_unions(&mut builder, unions);
-    add(&mut builder, &folder(place), |kind| kind == Kind::Mesh)?;
+    add(&mut builder, &folder(place), |kind| {
+        matches!(kind, Kind::Mesh | Kind::Animation)
+    })?;
     let pack = builder
         .build(build, Side::Server.into())
         .map_err(|error| error.to_string())?;
-    let mut fetch = MemoryFetch::new();
-    fetch.insert_folder("beside", pack.folder());
-    Ok(
-        Loader::new(Box::new(fetch), Location::Folder("beside".to_owned()))
-            .expect_build(build)
-            .expect_side(Side::Server),
-    )
+    let mut files = MemoryFetch::new();
+    files.insert_folder("beside", pack.folder());
+    Ok(Beside {
+        files,
+        build: build.to_owned(),
+    })
+}
+
+impl Beside {
+    /// A loader over them.
+    pub fn loader(&self) -> Loader {
+        let location = Location::Folder("beside".to_owned());
+        Loader::new(Box::new(self.files.clone()), location)
+            .expect_build(&self.build)
+            .expect_side(Side::Server)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use placewright_pack::{image, Sides};
+
+    const RAISE: &str = r#"<roblox version="4"><Item class="KeyframeSequence" referent="A">
+        <Item class="Keyframe" referent="B"><Item class="Pose" referent="C">
+        <Properties><string name="Name">Head</string></Properties>
+        </Item></Item></Item></roblox>"#;
 
     #[test]
     fn a_place_played_alone_takes_the_assets_folder_beside_it() {
@@ -138,6 +146,7 @@ mod tests {
         let png = image::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
         std::fs::write(folder.join("42.png"), &png).unwrap();
         std::fs::write(folder.join("43.rbxm"), b"<roblox!").unwrap();
+        std::fs::write(folder.join("45.rbxmx"), RAISE).unwrap();
         std::fs::write(folder.join("44.mesh"), b"version 1.00\n0\n").unwrap();
         std::fs::write(folder.join("notes.png"), &png).unwrap();
         let all = |wanted: fn(Kind) -> bool| {
@@ -153,10 +162,11 @@ mod tests {
             .is_some());
         assert!(every.resolve("rbxassetid://43").is_none());
         assert!(every.resolve("rbxassetid://44").is_some());
+        assert!(every.resolve("rbxassetid://45").is_some());
         assert!(meshes.resolve("rbxassetid://44").is_some());
         assert!(meshes.resolve("rbxassetid://42").is_none());
         // No folder is no assets, and no fault.
         add(&mut PackBuilder::new(), &folder, |_| true).unwrap();
-        assert!(super::meshes(&place, &Unions::default(), "test").is_ok());
+        assert!(beside(&place, &Unions::default(), "test").is_ok());
     }
 }

@@ -8,6 +8,7 @@ name idle
 length 3
 looped true
 priority Idle
+authored-hip-height 2.191
 
 at 0 cubic-in-out
   UpperTorso     rot 1 0 0       pos 0 0 0

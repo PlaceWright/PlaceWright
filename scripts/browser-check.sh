@@ -4,6 +4,7 @@
 # completing a ticketed join, drawing with images from a client pack and leaving, and
 # the mixed session: the browser client and a native client on one game server, the
 # browser player walking, jumping and turning its camera by DevTools input events.
+# One check plays a small place by touch and by gamepad.
 # Opt-in, since they need Chrome and, for the client, the WASI SDK
 # (scripts/wasm-env.sh); PLACEWRIGHT_CHROME names Chrome if it is not in a usual place.
 # The game server runs the Baseplate fixture in fixtures/places/01-baseplate, or the

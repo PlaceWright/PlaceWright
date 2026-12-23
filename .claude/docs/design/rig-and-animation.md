@@ -1,6 +1,6 @@
 # The rig and animation
 
-Part of the [headless core design](../core-design.md): the rig and clip formats, joints, bundled content and playback.
+Part of the [headless core design](../core-design.md): the rig and clip formats, joints, bundled content and playback. Every member and what is built of it is in the [feature detail](../features/animation.md).
 
 `placewright-rig` holds the rig and clip formats, the joints, and animation playback. It reads text from memory and knows nothing of files or scripts. The script crate puts the playback behind `Animator` and `AnimationTrack`.
 
@@ -12,13 +12,16 @@ A rig is text: one line for each part and each joint. The first line is `placewr
 name DefaultRig
 root HumanoidRootPart
 hip-height 2
+[kind R15 | R6]
+[joints-in child | parent]
 part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>] [shape head | bevel]
-joint <Name> <parent part> <child part> at <x y z>
+joint <Name> <parent part> <child part> at <x y z> [turn <x y z>]
 image <Name> <part> <face> <content name>
 ```
 
 - Positions are studs in the rest pose: upright on Y = 0, centred on the origin, facing -Z. A part's `at` is its centre; a joint's `at` is where it turns. Colours are 0 to 255. No part is turned in the rest pose.
-- A joint's `C0` is its pivot seen from the parent part's centre, and its `C1` the pivot seen from the child's. Neither turns anything, so one pivot and the two centres state both exactly.
+- A joint's `C0` is its pivot seen from the parent part's centre, and its `C1` the pivot seen from the child's. Neither turns anything unless the joint has a `turn`, in degrees as `CFrame.Angles` takes them, which both then have. An R6 body's joints are turned, and its animations are made for that.
+- `kind` is the `Humanoid`'s `RigType`, R15 if not given, and `joints-in` whether a joint is inside its child part or its parent.
 - `shape head` draws a part as a head and `shape bevel` as a block with bevelled edges; see [the scene](rendering.md#the-scene). An `image` is a decal on one face of a part: `Right`, `Top`, `Back`, `Left`, `Bottom` or `Front`.
 - The joints must make one tree from the root that reaches every part, each joint after the one that holds its parent. A file that does not is refused, with the line of a mistake where there is one.
 - It is our own format because a rig of simple shapes needs no mesh format: text is written by hand, shows in a diff, and needs no dependency.
@@ -28,8 +31,8 @@ image <Name> <part> <face> <content name>
 - a `Part` of `SmoothPlastic` for each part, named as the file names it, at its rest place, with `CanCollide` false, smooth top and bottom faces and, for all but the root, `Massless` true;
 - a `SpecialMesh` named `Mesh` inside each part with a shape, its `MeshType` `Head` or `Torso`;
 - a `Decal` for each image, inside its part, with `Face` and `TextureContent`;
-- a `Motor6D` for each joint, inside its child part, with `Part0`, `Part1`, `C0` and `C1`;
-- a `Humanoid` with the rig's `HipHeight` and `RigType` R15, holding an `Animator`;
+- a `Motor6D` for each joint, inside its child part or, if the rig says so, its parent, with `Part0`, `Part1`, `C0` and `C1`;
+- a `Humanoid` with the rig's `HipHeight` and `RigType`, holding an `Animator`;
 - the root part as the model's `PrimaryPart`.
 
 That is a [character](character.md#what-a-character-is) as the controller finds one. Whoever spawns it sets the root part's `CFrame` and the `Humanoid`'s numbers, and gives it a parent.
@@ -61,6 +64,7 @@ length 0.5
 looped true
 priority Movement
 authored-speed 16
+authored-hip-height 2.191
 at <seconds> [<easing>]
   <Part> [rot <x y z>] [pos <x y z>]
 ```
@@ -69,14 +73,14 @@ at <seconds> [<easing>]
 - `rot` is degrees, turned as `CFrame.Angles(x, y, z)`; `pos` is studs. Together they are the joint's `Transform`.
 - A keyframe's easing shapes the way from it to the joint's next keyframe; it is linear if not given. It is `linear`, `constant`, or `cubic`, `elastic` or `bounce` with `-in`, `-out` or `-in-out`, named as `TweenService` names its curves. `constant` holds, then jumps.
 - A joint a keyframe leaves out is not keyed there. Before its first keyframe and after its last, a joint holds that pose. A joint the clip never names is not moved by it.
-- `priority` is an item of `AnimationPriority`. `authored-speed` is the speed in studs per second at which the clip's feet do not slide.
+- `priority` is an item of `AnimationPriority`. `authored-speed` is the speed in studs per second at which the clip's feet do not slide, and `authored-hip-height` the `HipHeight` of the rig it was made on; see [the hip height](#the-hip-height).
 - Between two keyframes the move is a straight line and the turn the shortest one, at a steady rate before easing.
 
-`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose. A clip also holds markers, each a time, a name and, for a marker that is not a named keyframe, a value. Only [animations from Studio](#animations-from-studio) have them: the text has no way to write one.
+`Clip::parse(&str)` reads one; `Clip::sample(part, time)` gives a joint's pose. A clip also holds markers, each a time, a name and, for a marker that is not a named keyframe, a value; numbers a face is moved by; and, for a joint, curves in place of keys. Only [animations made of instances](#animations-made-of-instances) have them: the text is for our own clips and has no way to write one.
 
 ## Bundled content
 
-The default rig and eleven clips are compiled into the rig crate from `assets/`, and `placewright_rig::bundled` gives them parsed. Each has a content name of our own:
+Two rigs and 36 clips are compiled into the rig crate from `assets/`, and `placewright_rig::bundled` gives them parsed. Each has a content name of our own:
 
 | Content name | File | Length | Loops | Priority |
 |---|---|---|---|---|
@@ -87,57 +91,122 @@ The default rig and eleven clips are compiled into the rig crate from `assets/`,
 | `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
 | `placewright://animations/swim` | `assets/animations/swim.anim` | 1 | Yes | Movement |
 | `placewright://animations/swimidle` | `assets/animations/swimidle.anim` | 3 | Yes | Movement |
-| `placewright://animations/sit` | `assets/animations/sit.anim` | 3.2 | Yes | Movement |
 | `placewright://animations/climb` | `assets/animations/climb.anim` | 0.6 | Yes | Movement |
-| `placewright://animations/toolnone` | `assets/animations/toolnone.anim` | 0.5 | Yes | Idle |
-| `placewright://animations/toolslash` | `assets/animations/toolslash.anim` | 0.45 | No | Action |
-| `placewright://animations/toollunge` | `assets/animations/toollunge.anim` | 0.5 | No | Action |
+| `placewright://animations/sit` | `assets/animations/sit.anim` | 3 | Yes | Movement |
+| `placewright://animations/toolnone` | `assets/animations/toolnone.anim` | 1 | Yes | Action |
+| `placewright://animations/toolslash` | `assets/animations/toolslash.anim` | 0.45 | No | Action2 |
+| `placewright://animations/toollunge` | `assets/animations/toollunge.anim` | 0.6 | No | Action2 |
+| `placewright://animations/wave` | `assets/animations/wave.anim` | 1.9 | No | Action |
+| `placewright://animations/point` | `assets/animations/point.anim` | 1.6 | No | Action |
+| `placewright://animations/dance` | `assets/animations/dance.anim` | 1.6 | Yes | Action |
+| `placewright://animations/dance2` | `assets/animations/dance2.anim` | 2 | Yes | Action |
+| `placewright://animations/dance3` | `assets/animations/dance3.anim` | 1.2 | Yes | Action |
+| `placewright://animations/laugh` | `assets/animations/laugh.anim` | 2.4 | No | Action |
+| `placewright://animations/cheer` | `assets/animations/cheer.anim` | 2 | No | Action |
 
-`assets/rigs/classic.rig` is a plain R6 body of our own, for `Players:CreateHumanoidModelFromDescription` asked for one.
+`assets/rigs/classic.rig` is a plain R6 body of our own, for `Players:CreateHumanoidModelFromDescription` asked for one. Each clip has a form for such a body, `placewright://animations/classic/<name>` in `assets/animations/classic`, with the same length, loop and priority. `assets/source/make_classic.rs` makes them from ours for the default rig: a stiff limb points the way the bent one goes from its top to its end, and the body rises or sinks until the lower foot is on the ground.
 
-An `Animation` whose `AnimationId` is one of these names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and an `asset` address with `id=123` on any `roblox.com` host, in any case and with `http` or `https`, are one name. `placewright_core::value::asset` holds the rule, and sounds use it too. The [pack](../packs.md) holds the rig and the clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
+An `Animation` whose `AnimationId` is one of these names loads that clip. So does one that names a default animation of Roblox's by its id: `bundled::replacement` gives ours that does the same, for the R15 ids and for those of the older R6 character, so that no game asks for Roblox's own and the packager never packs one. [The default animation script](client-scripts.md#the-animation-script) plays all but the emotes, from `classic/` for an R6 character; `Humanoid:PlayEmote` plays those.
 
-## Animations from Studio
+`Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and an `asset` address with `id=123` on any `roblox.com` host, in any case and with `http` or `https`, are one name. `placewright_core::value::asset` holds the rule, and sounds use it too. The [pack](../packs.md) holds the rig and the clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
 
-A developer's animations are made in Studio's Animation Editor for an R15 character and saved as a `KeyframeSequence`. `placewright_place::read_animation(bytes)` reads a model file holding one, binary or XML, into a `Clip`; `read_animation_with_report` also lists what it left out. It takes bytes, not paths.
+## A game's own animations
 
-- The first `KeyframeSequence` in the file is the animation. Its `Name`, `Loop` and `Priority` become the clip's; its length is the time of its last `Keyframe`, as the [`KeyframeSequence` reference](https://create.roblox.com/docs/reference/engine/classes/KeyframeSequence) states. Keyframes are sorted by `Time`.
+A game's animations come from its pack by asset id, on the server and on clients in the same way.
+
+- **What a file may hold.** A model file, binary or XML, with a `KeyframeSequence`, a `CurveAnimation` or an `AnimationGraphDefinition` in it; the first, in file order, is the one read. `placewright_place::read_animation(bytes)` gives its clip, and `read_animation_file` its instances and what the clip leaves out as well.
+- **Into the pack.** `placewright_place::pack_animation(bytes)` writes the animation's instances alone, as the frames a [baked place](../packs.md#kinds-and-sides) is made of, because the client reads no model file. The [packager](../packager.md#the-files) does it for each file it is given, and a player or server on a bare place for each file in the `assets` folder beside it.
+- **Out of it.** `placewright_simulation::animations::AnimationFeed` holds a loader over the pack. The runtime notes each id something names for the first time, the feed asks the pack for it, and `Runtime::animation_loaded` gives it back or says why not. The game server runs it each turn and the client each frame.
+- **Meanwhile** a track of it can be played, and stands at its start with a `Length` of 0. It goes on when the animation comes, as on Roblox while an animation loads. An id the pack lacks warns once and its tracks stay empty.
+- **`KeyframeSequenceProvider` and `AnimationClipProvider`** give an animation a script built an id, for the side that registered it alone, and make new instances of any animation the library has.
+
+## Animations made of instances
+
+`placewright_rig::read_clip(model, id)` turns a `KeyframeSequence` or a `CurveAnimation` in a tree into a clip, whether it came from a file or a script built it.
+
+**A `KeyframeSequence`:**
+
+- Its `Name`, `Loop`, `Priority` and `AuthoredHipHeight` become the clip's; its length is the time of its last `Keyframe`, as the [`KeyframeSequence` reference](https://create.roblox.com/docs/reference/engine/classes/KeyframeSequence) states. Keyframes are sorted by `Time`.
 - Every `Pose` under a keyframe, however deep, keys the joint whose `Part1` has the pose's name, at the keyframe's time, with its `CFrame` as the joint's `Transform` ([`Pose`](https://create.roblox.com/docs/reference/engine/classes/Pose)). The nesting follows the rig's joints and adds nothing. A pose with a `Weight` of 0 keys nothing: Studio saves one for the root part and for a joint that is not keyed at that time, to hold the poses under it. A joint posed twice in one keyframe keeps the first.
 - A pose's `EasingStyle` and `EasingDirection` shape the way to the joint's next key. `PoseEasingDirection` names `In` and `Out` the other way round from `TweenService` ([`PoseEasingDirection`](https://create.roblox.com/docs/reference/engine/enums/PoseEasingDirection)), so a pose's `Out` is a clip's `-in` curve. `Cubic` and `CubicV2` are both cubic. `Constant` holds whatever the direction.
 - A keyframe not named `Keyframe` becomes a marker with its name, and a `KeyframeMarker` a marker with its name and `Value`.
-- Left out: `NumberPose`s, which drive the face's controls, and the `Folder`s that hold them; `AnimationRigData`; and any other class. Poses that name no part of the rig, such as the bones and attachments of a skinned body, are kept in the clip and move nothing.
-- A file with no `KeyframeSequence` but a `CurveAnimation` is refused as not supported yet.
+- A `NumberPose` keys the property of the character's `FaceControls` that has its name.
+- `AnimationRigData` and any class not named here are left out. Poses that name nothing the rig has are kept in the clip and move nothing.
 
-The default R15 animations of Roblox's avatar play on the default rig: the 15 joints are matched by name and the bodies agree on a `HipHeight` of 2. A test reads each from the folder `PLACEWRIGHT_ROBLOX_ANIMATIONS` names, when it names one, plays it for its length, and checks that every joint stays attached, no value is lost, looped ones loop and the others stop. The files are never in the repo and are kept for that test only; [the decision log](../../history/decisions.md) has the rule.
+**A `CurveAnimation`:** folders named for the parts or bones, nested as the rig is, each with a `Position` that is a `Vector3Curve` and a `Rotation` that is an `EulerRotationCurve` or a `RotationCurve`; a `FloatCurve` in a face's folder drives that control; a `MarkerCurve` gives markers.
 
-The reader lives in `placewright-place`, which is not client-safe, so the browser client cannot read a model file. The packager is to turn each animation into our [clip format](#the-clip-format) when it packs a game, and ship that text under the asset's id; the client reads only text. That needs a writer for the clip format, and markers in it, which do not exist yet.
+- A curve's keys are in its `ValuesAndTimes` bytes, as files hold them, with times in 2400ths of a second. `placewright_rig::curve` reads and writes them, from the layout public community documentation of the file format gives.
+- A key's `Interpolation` shapes the way to the next key: constant, linear, or cubic, a Hermite curve through the two values with the tangents the keys give; a tangent not given is 0. A turn between two `RotationCurve` keys is the shortest one, eased by the same curve.
+- An `EulerRotationCurve` is turned in its `RotationOrder`. An axis with no key is 0.
+
+The default R15 animations of Roblox's avatar play on the default rig: the 15 joints are matched by name. A test reads each from the folder `PLACEWRIGHT_ROBLOX_ANIMATIONS` names, when it names one, plays it for its length, and checks that every joint stays attached, no value is lost, looped ones loop and the others stop. The files are never in the repo and are kept for that test only; [the decision log](../../history/decisions.md) has the rule.
 
 ## Playback
 
 `placewright_rig::Animator` plays clips for one rig. It touches neither the tree nor a clock: the caller advances it and takes the pose.
 
 - `load(clip)` makes a track. A track has a time, a speed, a weight, the weight it is fading towards, and its own `looped` and `priority`, which start as the clip's.
-- `play(track, fade, weight, speed)` fades the weight to `weight` over `fade` seconds. A track that was not playing starts from the beginning.
+- `play(track, fade, weight, speed)` fades the weight to `weight` over `fade` seconds. The track starts from the beginning, or from the end at a negative speed, whether or not it was playing.
 - `stop(track, fade)` fades the weight to zero. The track is no longer playing at once, and goes on moving joints until its weight is zero.
-- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped`, `Ended`, and `Reached` for each marker a playing track passes, after the time it was at and up to the time it reaches. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
+- `advance(dt)` moves every track on and reports `DidLoop`, `Stopped`, `Ended`, and `Reached` for each marker a playing track passes, after the time it was at and up to the time it reaches, and one at the time it starts from. A looped track wraps round. A track that does not loop holds its last pose and stops itself with a fade of 0.1 seconds, which starts at the next call.
 - `pose()` gives each joint its mixed pose. For one joint, the tracks of the highest priority that move it are mixed by their weights. If those weights add up to less than one, what is left goes to the next priority down in the same way, and what is left at the bottom to the rest pose. Weights that add up to more than one are shares of the whole.
+- A looped track of a single keyframe holds that pose, and never loops.
 - Priorities run `Core`, `Idle`, `Movement`, `Action`, `Action2`, `Action3`, `Action4`, lowest first.
+
+### The hip height
+
+**Proposed:** unless `Workspace.Retargeting` is `Disabled`, a clip's moves, not its turns, are multiplied by the character's `HipHeight` over the clip's authored one, when the rig's holder is an R15 `Humanoid` and both are more than 0. So a crouch made on a tall character takes a short one down by as large a part of its height. `KeyframeSequence.AuthoredHipHeight` is documented as the height the animation was made for and not how it is used. An authored height of 1.35, which the reference calls the standard character's, is read as 2, which is what Studio now writes for one.
+
+## Animation graphs
+
+`placewright_rig::graph` plays them. `read_graph` turns an `AnimationGraphDefinition` into a `Graph`, which never changes, and a `GraphPlay` is one track's playing of it. The rig crate has no Luau: the script crate works out the value of each expression before a step, in `playback/animation/formulas.rs`, with nothing in reach but the parameters and a few libraries, and with no loops, so that every one ends.
+
+**How a graph is stored**, from the public pages on the classes and the editor:
+
+- A node is an `AnimationNodeDefinition`, and its properties are its attributes.
+- An `ObjectValue` in a node that points at another node is the input of that name; its attributes are that input's properties.
+- An `ObjectValue` that points at an `AnimationValueOutputDefinition` drives the property of its name by an expression.
+- The parameters are the attributes of the graph.
+
+**Proposed**, because the public pages do not say:
+
+- An `ObjectValue` that points at any other instance ties its property to the parameter of that instance's name. Whatever is in a state machine and has a `To` is a transition.
+- `InputPinData` is a version, a count, and each name after its length. A list of pins in another form is read as the pins its node type starts with.
+- A blend on a plane goes by gradient bands: an input counts fully where it stands and less towards every other. With `InputMode` by direction, a turn counts twice what a distance does.
+- A transition with no duration of its own takes 0.15 seconds.
+- An input that is selected starts again. One that is left in the middle of a blend holds the pose it had.
+- A `PrioritySelect` none of whose conditions holds stays as it is, and its interrupt rule keeps it only from an input higher up.
+- Choices are made at the start of a step, from where the last one ended.
+- A graph's track ends only when it is stopped, and `Looped` does nothing to it. Its `Length` is what the graph is at its start with the parameters it starts with, its `TimePosition` is the time since `Play`, and setting that moves nothing.
 
 ## The script API of animation
 
-- **`Animator:LoadAnimation(animation)`** gives a new `AnimationTrack`, an instance with no parent. An `AnimationId` that names no clip warns `Animation "x" is not known; its track is empty` and gives a track of length 0. Nil raises `Argument 1 missing or nil`; an instance that is not an `Animation` raises `Unable to cast Instance to Animation`.
-- **`Animator:GetPlayingAnimationTracks()`** lists the tracks that are playing.
-- **`AnimationTrack:Play(fadeTime, weight, speed)`**, **`:Stop(fadeTime)`**, **`:AdjustSpeed(speed)`** and **`:AdjustWeight(weight, fadeTime)`**. A fade is 0.1 seconds, and a weight and a speed 1, if not given.
-- **Properties:** `Animation`, `Length`, `IsPlaying`, `Speed`, `WeightCurrent` and `WeightTarget` are read; `TimePosition`, `Looped` and `Priority` can be set. What a script sets takes effect at the next step, or at the track's next method call.
-- **Signals:** `Stopped` when a track stops playing, `Ended` when it has also faded out, `DidLoop` each time a looped track wraps round, `KeyframeReached(name)` when it passes a named keyframe.
-- An `Animator` poses the joints under the instance its parent is in: the model that holds its `Humanoid` or `AnimationController`. Once it has loaded a track, a joint no track moves is put back to rest every step.
+The [feature detail](../features/animation.md) lists every member. What its lines do not say:
+
+- **`LoadAnimation`** gives a new `AnimationTrack`, an instance with no parent. An id there is no animation of warns and gives a track of length 0. Nil raises `Argument 1 missing or nil`; an instance that is not an `Animation` raises `Unable to cast Instance to Animation`; an `Animator` that is not in the game raises an error. On a `Humanoid` or an `AnimationController` it uses the `Animator` there, and makes one if there is none.
+- **A fade** is 0.1 seconds, and a weight and a speed 1, if not given. What a script sets on a property takes effect at the next step, or at the track's next method call.
+- **An `Animator` poses** the joints, `AnimationConstraint`s and bones under the instance its parent is in: the model that holds its `Humanoid` or `AnimationController`. A joint no track moves is left as it is, for a script to pose; one a track has just let go is put back to rest.
+- **A track lives** while it plays, fades or a script holds it. One nobody can play again is let go.
+- **A script that is stopped** hears no more of its tracks' markers and signals. The tracks go on, since they are the `Animator`'s.
+- **`ApplyJointVelocities`** gives the parts of a joint that has been disabled the speed the animation moved them at, so that a character that comes apart goes on as it was going.
 - **`PlaceWrightDev.DefaultRig()`** is temporary and for development: it gives a new default rig with no parent, so a script can show one that is no player's character.
+
+## What the other sides see
+
+A joint's `Transform` is never sent: each side poses its own rigs from the tracks that play.
+
+- A client reports the tracks it plays on its own character, and the server's copy plays the same.
+- The server tells each client what plays on every `Animator`, a player's character's or any other's, when more changes than time passing: what it is told of a character by the client that owns it goes to the others, and what the server itself plays there goes to all.
+- `AnimationPlayed`, the markers and the tracks' other signals fire on each side as its copy plays. A script on another side that stops such a track stops its own copy, until the next report.
+- A track of a graph is sent with its parameters, up to 64 of them. What its nodes have chosen is not sent.
+- While something plays on a rig, where its joints hold its parts is not sent either: each side places them from the root. That holds for a character that is no player's too, whichever side simulates it: the client that walks it tells where its root is, the others see the root a tenth of a second ago, and every side poses the limbs from what the server plays.
+- A track of an animation a script registered is not reported, as its id means nothing on another side.
 
 ## One step of animation
 
 The runtime does this inside [a scheduler step](scheduler-and-luau.md#the-task-scheduler); a host calls nothing for it.
 
-1. Before `PreSimulation`: every `Animator` that has loaded a track takes what scripts set on its tracks, advances by the step's length, writes each track's state to its instance and each joint's pose to its `Transform`, and fires the tracks' signals.
+1. `RunService.PreAnimation` fires. Then every `Animator` that has loaded a track takes what scripts set on its tracks, advances by the step's length, writes each track's state to its instance and each joint's pose to its `Transform`, and fires the tracks' signals.
 2. `PreSimulation` and `Stepped` fire.
 3. The host's simulation runs: the character controller and physics move the root parts.
 4. `assemble` places every jointed part from its root.

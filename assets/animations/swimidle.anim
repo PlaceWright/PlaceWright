@@ -8,6 +8,7 @@ name swimidle
 length 3
 looped true
 priority Movement
+authored-hip-height 2.191
 
 at 0.00
   UpperTorso     rot -24.00 0.00 0.00

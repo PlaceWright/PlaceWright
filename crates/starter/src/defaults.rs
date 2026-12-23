@@ -12,10 +12,17 @@ pub struct DefaultScript {
     pub source: &'static str,
 }
 
-/// Turns the keyboard into `Humanoid:Move` and `Humanoid.Jump`.
+/// Turns the keyboard, gamepads and fingers into `Humanoid:Move` and `Humanoid.Jump`.
 pub const CONTROL: DefaultScript = DefaultScript {
     name: "DefaultControl",
     source: include_str!("../../../assets/scripts/control.luau"),
+};
+
+/// The module a place's scripts turn the controls off by. It has the name such scripts
+/// look for.
+pub const PLAYER_MODULE: DefaultScript = DefaultScript {
+    name: PLACE_PLAYER_MODULE,
+    source: include_str!("../../../assets/scripts/player_module.luau"),
 };
 
 /// The follow camera.
@@ -48,6 +55,12 @@ pub const NAMES: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/names.luau"),
 };
 
+/// Shows what a gamepad or the keyboard has selected in the interface.
+pub const SELECTION: DefaultScript = DefaultScript {
+    name: "DefaultSelection",
+    source: include_str!("../../../assets/scripts/selection.luau"),
+};
+
 /// The name of a place's own script that replaces the default control and camera.
 pub const PLACE_PLAYER_MODULE: &str = "PlayerModule";
 /// The name of a place's own script that replaces the default animation script.
@@ -57,26 +70,43 @@ pub const PLACE_ANIMATE: &str = "Animate";
 pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
 
 /// The default scripts.
-pub const ALL: [DefaultScript; 6] = [CONTROL, CAMERA, ANIMATE, SOUNDS, TOOLS, NAMES];
+pub const ALL: [DefaultScript; 8] = [
+    PLAYER_MODULE,
+    CONTROL,
+    CAMERA,
+    ANIMATE,
+    SOUNDS,
+    TOOLS,
+    NAMES,
+    SELECTION,
+];
 
 /// Whether the instance is one of the default scripts, wherever it is: in a starter
 /// container, or a copy in a player's `PlayerScripts` or in a character. It is a
-/// `LocalScript` with a default script's name and that script's source, so a place's
+/// `LocalScript`, or for the player module a `ModuleScript`, with a default script's name and that script's source, so a place's
 /// own script is never one, whatever it is called.
 ///
 /// A game server and each client put the default scripts into their own trees from
 /// their own builds, so a server never tells a client of one.
 pub fn is_default(model: &DataModel, id: InstanceId) -> bool {
-    if model.class_name(id).ok().as_deref() != Some("LocalScript") {
-        return false;
-    }
-    let Ok(name) = model.name(id) else {
+    let (Ok(class), Ok(name)) = (model.class_name(id), model.name(id)) else {
         return false;
     };
     let Some(script) = ALL.iter().find(|script| script.name == &*name) else {
         return false;
     };
+    if &*class != class_of(script) {
+        return false;
+    }
     matches!(model.set_value(id, "Source"), Ok(Some(Value::String(source))) if **source == *script.source)
+}
+
+/// The class a default script is of.
+fn class_of(script: &DefaultScript) -> &'static str {
+    match script.name {
+        PLACE_PLAYER_MODULE => "ModuleScript",
+        _ => "LocalScript",
+    }
 }
 
 /// Which default scripts the host wants.
@@ -94,6 +124,8 @@ pub struct Wanted {
     pub tools: bool,
     /// The names script.
     pub names: bool,
+    /// The selection script.
+    pub selection: bool,
 }
 
 impl Wanted {
@@ -105,6 +137,7 @@ impl Wanted {
         sounds: true,
         tools: true,
         names: true,
+        selection: true,
     };
 }
 
@@ -146,7 +179,7 @@ fn add(
     script: DefaultScript,
     installed: &mut Installed,
 ) -> Result<(), Error> {
-    let instance = model.create_unchecked("LocalScript")?;
+    let instance = model.create_unchecked(class_of(&script))?;
     model.set(instance, "Name", Value::string(script.name))?;
     model.set_unchecked(instance, "Source", Value::string(script.source))?;
     model.set_parent(instance, Some(parent))?;
@@ -154,17 +187,17 @@ fn add(
     Ok(())
 }
 
-/// Puts the default scripts into the place's starter containers, as `LocalScript`s,
-/// unless the place brings its own:
+/// Puts the default scripts into the place's starter containers unless the place brings its own:
 ///
 /// - the control and camera scripts go into `StarterPlayerScripts`, unless it holds a
 ///   child named `PlayerModule` or `StarterPlayer.CreateDefaultPlayerModule` is false.
-///   Either is left out on its own if a child already has its name;
+///   Either is left out on its own if a child already has its name. The player module
+///   comes with the control script;
 /// - the animation script goes into `StarterCharacterScripts`, unless it holds a
 ///   child named `Animate` or one of the script's own name;
 /// - the sounds script goes into `StarterPlayerScripts`, unless it holds a child
 ///   named `RbxCharacterSounds` or one of the script's own name;
-/// - the tools and the names scripts go into `StarterPlayerScripts`, each unless it
+/// - the tools, the names and the selection scripts go into `StarterPlayerScripts`, each unless it
 ///   holds a child of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
@@ -182,6 +215,9 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
         Ok(Value::Bool(false))
     );
     if create_module && !has_child(model, player_scripts, &[PLACE_PLAYER_MODULE]) {
+        if wanted.control && !has_child(model, player_scripts, &[CONTROL.name]) {
+            add(model, player_scripts, PLAYER_MODULE, &mut installed)?;
+        }
         for (script, wanted) in [(CONTROL, wanted.control), (CAMERA, wanted.camera)] {
             if wanted && !has_child(model, player_scripts, &[script.name]) {
                 add(model, player_scripts, script, &mut installed)?;
@@ -195,7 +231,11 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
     if wanted.sounds && !has_child(model, player_scripts, &own_sounds) {
         add(model, player_scripts, SOUNDS, &mut installed)?;
     }
-    for (script, wanted) in [(TOOLS, wanted.tools), (NAMES, wanted.names)] {
+    for (script, wanted) in [
+        (TOOLS, wanted.tools),
+        (NAMES, wanted.names),
+        (SELECTION, wanted.selection),
+    ] {
         if wanted && !has_child(model, player_scripts, &[script.name]) {
             add(model, player_scripts, script, &mut installed)?;
         }

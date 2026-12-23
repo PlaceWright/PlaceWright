@@ -17,4 +17,4 @@ mod world;
 
 pub use loading::Loading;
 pub use mouse::Mouse;
-pub use world::{empty_frame, Meter, Picture, Shot, WorldView};
+pub use world::{camera, empty_frame, Meter, Picture, Shot, WorldView};

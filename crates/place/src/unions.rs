@@ -16,7 +16,7 @@ use placewright_core::{union, ClassDb, DataModel, InstanceId, Reader, Value};
 use placewright_mesh::{Join, Solid};
 use placewright_pack::{ids, Hash};
 
-use crate::{create_instances, detect, read, set_all, Format, Report};
+use crate::{detect, load_model, Format};
 
 /// Where a union keeps its parts, the newer property first.
 const PARTS: [&str; 2] = ["ChildData2", "ChildData"];
@@ -181,21 +181,8 @@ impl Maker<'_> {
 
     /// Reads a model file into a tree of its own, in an instance of it.
     fn open(&self, bytes: &[u8]) -> Result<(DataModel, InstanceId), String> {
-        let format = detect(bytes).ok_or("its parts are not a model file")?;
-        let dom = read(bytes, format).map_err(|why| format!("its parts cannot be read: {why}"))?;
-        let mut tree = DataModel::new(Rc::clone(&self.classes));
-        let mut report = Report {
-            format: Format::Binary,
-            skipped: Vec::new(),
-        };
-        let failed = |why: &dyn std::fmt::Display| format!("its parts cannot be read: {why}");
-        let top = tree.create("Folder").map_err(|why| failed(&why))?;
-        let root = tree.root();
-        tree.set_parent(top, Some(root))
-            .map_err(|why| failed(&why))?;
-        let created = create_instances(&dom, Some(top), &mut tree, &mut report)
-            .map_err(|why| failed(&why))?;
-        set_all(&dom, &created, &mut tree).map_err(|why| failed(&why))?;
+        let (tree, top, _) = load_model(bytes, &self.classes)
+            .map_err(|why| format!("its parts cannot be read: {why}"))?;
         Ok((tree, top))
     }
 

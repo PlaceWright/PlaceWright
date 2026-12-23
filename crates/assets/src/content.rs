@@ -225,6 +225,9 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
     for (id, image) in avatar::all().into_iter().chain(effects) {
         pack.add(id, Kind::Image, png(&image)?);
     }
+    for (id, image) in crate::glyphs::all() {
+        pack.add(&id, Kind::Image, png(&image)?);
+    }
     for images in TERRAIN_IMAGES.iter().chain(&TERRAIN_SIDES) {
         let name = images.name;
         pack.add(

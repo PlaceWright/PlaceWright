@@ -35,6 +35,40 @@ impl DataModel {
         self.copy_all(source, &originals).map(Some)
     }
 
+    /// Copies an instance of another tree, and everything under it, into this one. The
+    /// copy has no parent. A reference to an instance outside the subtree is none.
+    pub fn copy_from(
+        &mut self,
+        other: &DataModel,
+        source: InstanceId,
+    ) -> Result<InstanceId, Error> {
+        let mut originals = vec![source];
+        originals.extend(other.descendants(source)?);
+        let mut copies: HashMap<InstanceId, InstanceId> = HashMap::new();
+        for &original in &originals {
+            let copy = self.create_unchecked(&other.class_name(original)?)?;
+            self.set(copy, "Name", Value::String(other.name(original)?))?;
+            copies.insert(original, copy);
+        }
+        for (original, &copy) in &copies {
+            for (name, value) in other.properties(*original)? {
+                let value = match value {
+                    Value::Instance(to) => {
+                        Value::Instance(to.and_then(|to| copies.get(&to).copied()))
+                    }
+                    other => other.clone(),
+                };
+                self.set_unchecked(copy, name, value)?;
+            }
+        }
+        for original in originals.iter().skip(1) {
+            let parent = other.parent(*original)?;
+            let parent = parent.and_then(|parent| copies.get(&parent).copied());
+            self.set_parent(copies[original], parent)?;
+        }
+        Ok(copies[&source])
+    }
+
     /// Copies an instance alone, with none of those under it. The copy has no parent.
     pub fn copy_alone(&mut self, source: InstanceId) -> Result<InstanceId, Error> {
         self.copy_all(source, &[source])

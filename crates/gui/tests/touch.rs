@@ -1,0 +1,169 @@
+//! What fingers and a gamepad do to the interface.
+
+mod support;
+
+use placewright_core::input::TouchPhase;
+use placewright_core::{InstanceId, Value};
+use placewright_gui::{Way, INSET};
+use support::{open, px, World};
+
+fn touch(w: &mut World, phase: TouchPhase, x: f32, y: f32) -> (Vec<String>, bool) {
+    w.refresh();
+    let at = [x, y + INSET];
+    let told = w.gui.touch(&mut w.model, 7, phase, at, &open);
+    w.refresh();
+    (w.told(&told.fires), told.sunk)
+}
+
+fn put(w: &mut World, class: &str, name: &str, parent: InstanceId, y: i32) -> InstanceId {
+    w.put(
+        parent,
+        class,
+        &[
+            ("Name", Value::string(name)),
+            ("Size", px(100, 40)),
+            ("Position", px(0, y)),
+        ],
+    )
+}
+
+/// A frame of 200 by 100 with a canvas 500 high and a button at its top.
+fn scrolling(w: &mut World) -> (InstanceId, InstanceId) {
+    let frame = w.put(
+        w.screen,
+        "ScrollingFrame",
+        &[
+            ("Name", Value::string("Scroll")),
+            ("Size", px(200, 100)),
+            ("CanvasSize", px(0, 500)),
+        ],
+    );
+    let button = put(w, "TextButton", "B", frame, 0);
+    (frame, button)
+}
+
+fn canvas(w: &World, frame: InstanceId) -> f32 {
+    match w.model.get(frame, "CanvasPosition").unwrap() {
+        Value::Vector2([_, y]) => y,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_tap_clicks_a_button() {
+    let mut w = World::new();
+    let screen = w.screen;
+    put(&mut w, "TextButton", "B", screen, 0);
+    let (told, sunk) = touch(&mut w, TouchPhase::Began, 10.0, 10.0);
+    assert_eq!(told, ["B.MouseEnter", "B.InputBegan", "B.MouseButton1Down"]);
+    assert!(sunk);
+    let (told, sunk) = touch(&mut w, TouchPhase::Ended, 10.0, 10.0);
+    let expected = [
+        "B.InputEnded",
+        "B.MouseButton1Up",
+        "B.MouseButton1Click",
+        "B.Activated",
+        "B.MouseLeave",
+    ];
+    assert_eq!(told, expected);
+    assert!(sunk);
+    // One the system took away clicks nothing.
+    touch(&mut w, TouchPhase::Began, 10.0, 10.0);
+    let (told, _) = touch(&mut w, TouchPhase::Cancelled, 10.0, 10.0);
+    assert!(!told.contains(&"B.Activated".to_owned()));
+    assert!(!touch(&mut w, TouchPhase::Began, 400.0, 400.0).1);
+}
+
+#[test]
+fn a_finger_scrolls_and_the_canvas_glides_on() {
+    let mut w = World::new();
+    let (frame, _) = scrolling(&mut w);
+    touch(&mut w, TouchPhase::Began, 10.0, 30.0);
+    w.gui.glide(&mut w.model, 1.0 / 60.0);
+    touch(&mut w, TouchPhase::Moved, 10.0, 10.0);
+    assert_eq!(canvas(&w, frame), 20.0);
+    let (told, _) = touch(&mut w, TouchPhase::Ended, 10.0, 10.0);
+    assert!(!told.contains(&"B.Activated".to_owned()), "{told:?}");
+    for _ in 0..600 {
+        w.gui.glide(&mut w.model, 1.0 / 60.0);
+        w.refresh();
+    }
+    let rest = canvas(&w, frame);
+    assert!(rest > 100.0 && rest <= 400.0, "{rest}");
+    w.gui.glide(&mut w.model, 1.0);
+    assert_eq!(canvas(&w, frame), rest);
+}
+
+#[test]
+fn a_text_box_is_typed_in_after_a_tap() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let boxed = put(&mut w, "TextBox", "T", screen, 0);
+    touch(&mut w, TouchPhase::Began, 10.0, 10.0);
+    assert_eq!(w.gui.focused(), None);
+    touch(&mut w, TouchPhase::Ended, 10.0, 10.0);
+    assert_eq!(w.gui.focused(), Some(boxed));
+    touch(&mut w, TouchPhase::Began, 400.0, 400.0);
+    assert_eq!(w.gui.focused(), None);
+}
+
+#[test]
+fn the_selection_goes_to_the_nearest_that_way() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let [a, b, c] = [("A", 0), ("B", 60), ("C", 120)]
+        .map(|(name, y)| put(&mut w, "TextButton", name, screen, y));
+    let aside = put(&mut w, "TextButton", "Aside", screen, 60);
+    w.set(aside, "Position", px(300, 60));
+    w.refresh();
+    assert_eq!(w.gui.first_choice(&w.model, None), Some(a));
+    assert_eq!(w.gui.next_choice(&w.model, a, Way::Down), Some(b));
+    assert_eq!(w.gui.next_choice(&w.model, b, Way::Right), Some(aside));
+    assert_eq!(w.gui.next_choice(&w.model, a, Way::Up), None);
+    w.set(a, "NextSelectionDown", Value::Instance(Some(c)));
+    assert_eq!(w.gui.next_choice(&w.model, a, Way::Down), Some(c));
+    w.set(c, "SelectionOrder", Value::Int(-1));
+    assert_eq!(w.gui.first_choice(&w.model, None), Some(c));
+    w.set(b, "Selectable", Value::Bool(false));
+    assert!(!w.gui.is_selectable(&w.model, b));
+}
+
+#[test]
+fn a_group_keeps_the_selection_until_it_may_leave() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let group = put(&mut w, "Frame", "Group", screen, 0);
+    w.set(group, "SelectionGroup", Value::Bool(true));
+    let inside = put(&mut w, "TextButton", "In", group, 0);
+    let out = put(&mut w, "TextButton", "Out", screen, 100);
+    w.refresh();
+    assert_eq!(w.gui.next_choice(&w.model, inside, Way::Down), Some(out));
+    let stop = w.item("SelectionBehavior", 1);
+    w.set(group, "SelectionBehaviorDown", stop);
+    assert_eq!(w.gui.next_choice(&w.model, inside, Way::Down), None);
+}
+
+#[test]
+fn what_is_selected_is_scrolled_into_view_and_pressed() {
+    let mut w = World::new();
+    let (frame, _) = scrolling(&mut w);
+    let low = put(&mut w, "TextButton", "Low", frame, 200);
+    w.refresh();
+    w.gui.show_choice(&mut w.model, low);
+    w.refresh();
+    assert_eq!(canvas(&w, frame), 140.0);
+    w.gui.press_choice(&mut w.model, low, true);
+    let up = w.gui.press_choice(&mut w.model, low, false);
+    let told = w.told(&up.fires);
+    assert_eq!(
+        told,
+        [
+            "Low.InputEnded",
+            "Low.MouseButton1Up",
+            "Low.MouseButton1Click",
+            "Low.Activated"
+        ]
+    );
+    assert!(w.gui.scroll_choice(&mut w.model, low, [0.0, -500.0]));
+    assert_eq!(canvas(&w, frame), 0.0);
+}

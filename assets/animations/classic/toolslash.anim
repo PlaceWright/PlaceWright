@@ -1,0 +1,20 @@
+placewright-animation 1
+
+# toolslash, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name toolslash
+length 0.45
+looped false
+priority Action2
+
+at 0 cubic-out
+  Right_Arm  rot 0.00 0.00 90.00
+
+at 0.12 cubic-in
+  Right_Arm  rot -26.66 65.71 -139.70
+
+at 0.25 cubic-out
+  Right_Arm  rot 34.13 4.52 14.64
+
+at 0.45
+  Right_Arm  rot 0.00 0.00 90.00

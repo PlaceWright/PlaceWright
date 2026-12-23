@@ -34,8 +34,6 @@ pub struct Game {
     pub pointer_mode: (MouseBehavior, bool, String),
     /// How far the mouse has moved while held, since the last frame told of it.
     pub motion: [f32; 2],
-    /// The pointer now shown: its name, its point and its size.
-    pub pointer_image: Option<(&'static str, [f32; 2], [f32; 2])>,
     /// The wait for the world to be ready to be shown.
     pub loading: Loading,
     /// Whether the world, ready to be shown, has been drawn once behind the loading
@@ -97,11 +95,13 @@ impl Game {
     /// the picture comes from the free camera.
     fn place_camera(&self) -> Option<Camera> {
         let view = self.client.runtime.camera()?;
-        let model = self.client.runtime.model().borrow();
-        let taken = || model.read(view.instance).item_name("CameraType");
+        let taken = || {
+            let model = self.client.runtime.model().borrow();
+            model.read(view.instance).item_name("CameraType")
+        };
         if self.fly && taken().as_deref() != Some("Scriptable") {
             return None;
         }
-        placewright_scene::camera(&model)
+        placewright_view::camera(&self.client)
     }
 }

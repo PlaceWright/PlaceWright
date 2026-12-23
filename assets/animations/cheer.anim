@@ -1,0 +1,144 @@
+placewright-animation 1
+
+# A cheer: both fists are thrown up three times, the knees giving between.
+
+name cheer
+length 2
+looped false
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 0 0 -1
+  LeftLowerArm   rot 4 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0
+  LeftUpperLeg   rot 0 0 0
+  LeftLowerLeg   rot 0 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 0 0 0
+  RightLowerLeg  rot 0 0 0
+  RightFoot      rot 0 0 0
+
+at 0.25 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.14 0
+  UpperTorso     rot -4 0 0
+  Head           rot 6 0 0
+  LeftUpperArm   rot 135 0 -22
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 135 0 22
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 23.1 0 0
+  LeftLowerLeg   rot -44 0 0
+  LeftFoot       rot 20.9 0 0
+  RightUpperLeg  rot 23.1 0 0
+  RightLowerLeg  rot -44 0 0
+  RightFoot      rot 20.9 0 0
+
+at 0.45 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot 6 0 0
+  Head           rot 14 0 0
+  LeftUpperArm   rot 172 0 -14
+  LeftLowerArm   rot 8 0 0
+  RightUpperArm  rot 172 0 14
+  RightLowerArm  rot 8 0 0
+  LeftUpperLeg   rot 0 0 0
+  LeftLowerLeg   rot 0 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 0 0 0
+  RightLowerLeg  rot 0 0 0
+  RightFoot      rot 0 0 0
+
+at 0.7 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.14 0
+  UpperTorso     rot -4 0 0
+  Head           rot 6 0 0
+  LeftUpperArm   rot 135 0 -22
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 135 0 22
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 23.1 0 0
+  LeftLowerLeg   rot -44 0 0
+  LeftFoot       rot 20.9 0 0
+  RightUpperLeg  rot 23.1 0 0
+  RightLowerLeg  rot -44 0 0
+  RightFoot      rot 20.9 0 0
+
+at 0.9 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot 6 0 0
+  Head           rot 14 0 0
+  LeftUpperArm   rot 172 0 -14
+  LeftLowerArm   rot 8 0 0
+  RightUpperArm  rot 172 0 14
+  RightLowerArm  rot 8 0 0
+  LeftUpperLeg   rot 0 0 0
+  LeftLowerLeg   rot 0 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 0 0 0
+  RightLowerLeg  rot 0 0 0
+  RightFoot      rot 0 0 0
+
+at 1.15 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.14 0
+  UpperTorso     rot -4 0 0
+  Head           rot 6 0 0
+  LeftUpperArm   rot 135 0 -22
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 135 0 22
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 23.1 0 0
+  LeftLowerLeg   rot -44 0 0
+  LeftFoot       rot 20.9 0 0
+  RightUpperLeg  rot 23.1 0 0
+  RightLowerLeg  rot -44 0 0
+  RightFoot      rot 20.9 0 0
+
+at 1.35 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot 6 0 0
+  Head           rot 14 0 0
+  LeftUpperArm   rot 172 0 -14
+  LeftLowerArm   rot 8 0 0
+  RightUpperArm  rot 172 0 14
+  RightLowerArm  rot 8 0 0
+  LeftUpperLeg   rot 0 0 0
+  LeftLowerLeg   rot 0 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 0 0 0
+  RightLowerLeg  rot 0 0 0
+  RightFoot      rot 0 0 0
+
+at 1.6 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot 6 0 0
+  Head           rot 14 0 0
+  LeftUpperArm   rot 172 0 -14
+  LeftLowerArm   rot 8 0 0
+  RightUpperArm  rot 172 0 14
+  RightLowerArm  rot 8 0 0
+  LeftUpperLeg   rot 0 0 0
+  LeftLowerLeg   rot 0 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 0 0 0
+  RightLowerLeg  rot 0 0 0
+  RightFoot      rot 0 0 0
+
+at 2
+  LowerTorso     rot 0 0 0  pos 0 0 0
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 0 0 -1
+  LeftLowerArm   rot 4 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0
+  LeftUpperLeg   rot 0 0 0
+  LeftLowerLeg   rot 0 0 0
+  LeftFoot       rot 0 0 0
+  RightUpperLeg  rot 0 0 0
+  RightLowerLeg  rot 0 0 0
+  RightFoot      rot 0 0 0

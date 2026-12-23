@@ -1,18 +1,20 @@
 placewright-animation 1
 
-# Holding a tool: the right arm straight ahead, and nothing else.
+# Holding a tool: the right arm straight out ahead, and nothing else, so that whatever
+# plays below it goes on.
 
 name toolnone
-length 0.5
+length 1
 looped true
-priority Idle
+priority Action
+authored-hip-height 2.191
 
-at 0.0000
-  RightUpperArm  rot 90.00 0.00 0.00
-  RightLowerArm  rot 0.00 0.00 0.00
-  RightHand      rot 0.00 0.00 0.00
+at 0
+  RightUpperArm  rot 90 0 0
+  RightLowerArm  rot 0 0 0
+  RightHand      rot 0 0 0
 
-at 0.5000
-  RightUpperArm  rot 90.00 0.00 0.00
-  RightLowerArm  rot 0.00 0.00 0.00
-  RightHand      rot 0.00 0.00 0.00
+at 1
+  RightUpperArm  rot 90 0 0
+  RightLowerArm  rot 0 0 0
+  RightHand      rot 0 0 0

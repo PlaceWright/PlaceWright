@@ -2,7 +2,7 @@
 
 Status: **Proposed.** Nothing here is settled until it is confirmed.
 
-This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig with the images drawn on it, and four animations. All of them are made in this repo as original work: the rig and the animations written as data, the images drawn in code. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
+This is the brief for making the version 1 assets on the [asset list](baseplate-contents.md#asset-track): seven images, the default rig with the images drawn on it, and its animations. All of them are made in this repo as original work: the rig and the animations written as data, the images drawn in code. Property values come from [baseplate-contents.md](baseplate-contents.md). Facts about Roblox come from its public documentation, linked where used. Where that documentation is silent, this brief says so.
 
 ## Section map
 
@@ -226,11 +226,14 @@ All are in `assets/animations/`, authored on the default rig. They move only the
 | Fall | `fall.anim` | Yes | 0.6 seconds | Action | Arms out and a little up, clear of the head, legs loose, the two sides trading places |
 | Swim | `swim.anim` | Yes | 1 second for one stroke | Movement | A breaststroke for a body the controller has laid flat: the arms stretch ahead, sweep out and back and fold under the chest while the knees draw up and kick. Authored at 11.5 studs per second. Made by `assets/source/make_swim.rs` |
 | Swim idle | `swimidle.anim` | Yes | 3 seconds | Movement | Treading water, upright: the arms scull out to the sides and the legs pedal in turn. Made by `assets/source/make_swim.rs` |
-| Sit | `sit.anim` | Yes | 3.2 seconds | Movement | The thighs level and the hands on them, breathing slowly |
-| Climb | `climb.anim` | Yes | 0.6 seconds for two reaches | Movement | Each hand goes up with the other side's foot, at 11.2 studs a second |
-| Tool held | `toolnone.anim` | Yes | 0.5 seconds | Idle | The right arm straight ahead, and nothing else |
-| Tool swung | `toolslash.anim` | No | 0.45 seconds | Action | From over the shoulder down across the front |
-| Tool thrust | `toollunge.anim` | No | 0.5 seconds | Action | Straight ahead |
+| Climb | `climb.anim` | Yes | 0.6 seconds for two reaches | Movement | Hand over hand, the leg across from the reaching arm drawn up. Authored at 8 studs per second |
+| Sit | `sit.anim` | Yes | 3 seconds | Movement | Thighs level, shins down, breathing slowly |
+| Tool held | `toolnone.anim` | Yes | 1 second | Action | The right arm straight ahead, and nothing else |
+| Tool slash, tool lunge | `toolslash.anim`, `toollunge.anim` | No | 0.45 and 0.6 seconds | Action2 | A cut down across the body; a thrust ahead. Both start and end where a tool is held |
+| Wave, point, laugh, cheer | `wave.anim`, `point.anim`, `laugh.anim`, `cheer.anim` | No | 1.6 to 2.4 seconds | Action | Emotes that end as they begin |
+| Dances | `dance.anim`, `dance2.anim`, `dance3.anim` | Yes | 1.2 to 2 seconds | Action | Three dances on the spot, both feet on the ground |
+
+Each has a form for a body of six parts in `assets/animations/classic/`, made from the one here by `assets/source/make_classic.rs`.
 
 - **Looping.** The last keyframe equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player does not blend there either.
 - **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of 0.5 seconds covers 8 studs, 4 per step. That is longer than this character's legs can reach, so at this scale the "walk" is a run: each foot is down for 0.15 of the cycle, 0.075 seconds and 1.2 studs, the left from 0 and the right from 0.25 seconds, and both are in the air in between. The generator places each ankle on such a path and solves the hip and knee for it. A test holds a planted foot's speed to within 5% of 16 over any 1/160 second and 1% over the stance, and its sole to within 0.02 studs of the ground.
@@ -238,9 +241,9 @@ All are in `assets/animations/`, authored on the default rig. They move only the
 - **Jump timing.** With gravity 196.2 and jump height 7.2, take-off speed is about 53 studs per second, the top is reached after 0.27 seconds and the character lands after 0.54 seconds on flat ground. There is no room for a crouch before take-off: the jump starts on the key press.
 - **The jump hands over to the fall.** The jump's last pose is the fall's first. Walking off an edge goes straight to the fall.
 - **Priority.** Jump and fall override idle and walk; walk overrides idle. Roblox does this with animation priorities ([Animation Editor][editor]), and each clip states its own.
-- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time. It is not written yet.
+- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time. It climbs, sits, swims and holds tools as well.
 
-Roblox's own defaults also include run and climb, and two idle variants ([using animations][using]). Ours are only the six above.
+Roblox's own defaults have a run and two idle variants ([using animations][using]). Ours have one idle, and one clip for a walk and a run.
 
 ## Delivery formats
 
@@ -290,7 +293,7 @@ The roadmap's [asset track](roadmap.md#tracks-that-run-alongside) asks for textu
 8. **Settled: assets live in the repo.** Exports go in `assets/`; source files and a provenance note per asset go in `assets/source/`. The repo is public, so everything there is published.
 9. **Are the standard part and joint names acceptable to use?** This is for the legal review. Recommendation: build with them now, as the overview states. The names are in one place, the rig file, so a change is cheap.
 10. **Proposed: the default rig's joints are `Motor6D`,** not the AnimationConstraint joints new Roblox places use. See [parts and joints](#parts-and-joints).
-11. **Is the rig's look good enough for version 1?** Its colours, face, clothes and the six animations are a first pass, judged from still pictures only. It has no hair yet.
+11. **Is the rig's look good enough for version 1?** Its colours, face, clothes and the animations are a first pass, judged from still pictures only. It has no hair yet.
 12. **A `SpecialMesh` of type `Torso` bevels a part.** The default rig's parts are bevelled that way, and its head rounded by one of type `Head`. Roblox's documentation names both types and describes neither; see [design/rendering.md](design/rendering.md#the-scene).
 
 [decal]: https://create.roblox.com/docs/reference/engine/classes/Decal

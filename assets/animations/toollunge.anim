@@ -1,38 +1,40 @@
 placewright-animation 1
 
-# A thrust of what is held, straight ahead.
+# A lunge: the arm draws back, thrusts the tool ahead with the body behind it, holds, and
+# returns to where it is held.
 
 name toollunge
-length 0.5
+length 0.6
 looped false
-priority Action
+priority Action2
+authored-hip-height 2.191
 
-at 0.0000
-  UpperTorso     rot 0.00 0.00 0.00
-  RightUpperArm  rot 90.00 0.00 0.00
-  RightLowerArm  rot 0.00 0.00 0.00
-  RightHand      rot 0.00 0.00 0.00
+at 0 cubic-out
+  UpperTorso     rot 0 0 0
+  RightUpperArm  rot 90 0 0
+  RightLowerArm  rot 0 0 0
+  RightHand      rot 0 0 0
 
-at 0.1200
-  UpperTorso     rot 4.00 -20.00 0.00
-  RightUpperArm  rot 40.00 0.00 8.00
-  RightLowerArm  rot 70.00 0.00 0.00
-  RightHand      rot -70.00 0.00 0.00
+at 0.12 cubic-in
+  UpperTorso     rot 4 -20 0
+  RightUpperArm  rot 35 0 8
+  RightLowerArm  rot 80 0 0
+  RightHand      rot -25 0 0
 
-at 0.2000
-  UpperTorso     rot -10.00 24.00 0.00
-  RightUpperArm  rot 96.00 0.00 -6.00
-  RightLowerArm  rot 0.00 0.00 0.00
-  RightHand      rot -80.00 0.00 0.00
+at 0.22 linear
+  UpperTorso     rot -14 24 0
+  RightUpperArm  rot 100 0 -10
+  RightLowerArm  rot 0 0 0
+  RightHand      rot -10 0 0
 
-at 0.3400
-  UpperTorso     rot -10.00 24.00 0.00
-  RightUpperArm  rot 96.00 0.00 -6.00
-  RightLowerArm  rot 0.00 0.00 0.00
-  RightHand      rot -80.00 0.00 0.00
+at 0.4 cubic-in-out
+  UpperTorso     rot -14 24 0
+  RightUpperArm  rot 100 0 -10
+  RightLowerArm  rot 0 0 0
+  RightHand      rot -10 0 0
 
-at 0.5000
-  UpperTorso     rot 0.00 0.00 0.00
-  RightUpperArm  rot 90.00 0.00 0.00
-  RightLowerArm  rot 0.00 0.00 0.00
-  RightHand      rot 0.00 0.00 0.00
+at 0.6
+  UpperTorso     rot 0 0 0
+  RightUpperArm  rot 90 0 0
+  RightLowerArm  rot 0 0 0
+  RightHand      rot 0 0 0

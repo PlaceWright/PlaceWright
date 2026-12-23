@@ -7,6 +7,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::paging::Turn;
 use crate::style::{Kind, LayoutKind};
+use crate::touch::{Finger, Glide};
 use crate::tree::{State, Where};
 use crate::world::meet;
 use crate::{turn, Gui, Step, INSET};
@@ -80,12 +81,16 @@ pub(crate) struct Input {
     /// What is under the pointer.
     over: Vec<InstanceId>,
     /// The button each mouse button went down on.
-    pressed: [Option<InstanceId>; 3],
+    pressed: [Option<InstanceId>; 4],
     /// Whether each press was the interface's.
-    sunk: [bool; 3],
+    sunk: [bool; 4],
     /// The button that shows the pointer is on it.
     lit: Option<InstanceId>,
     drag: Option<Drag>,
+    pub(crate) fingers: Vec<Finger>,
+    pub(crate) glides: Vec<Glide>,
+    /// The button held down by something that is no pointer.
+    pub(crate) chosen: Option<InstanceId>,
 }
 
 /// An object under the pointer.
@@ -102,6 +107,7 @@ fn number(button: MouseButton) -> usize {
         MouseButton::Left => 0,
         MouseButton::Right => 1,
         MouseButton::Middle => 2,
+        MouseButton::Back => 3,
     }
 }
 
@@ -109,7 +115,7 @@ fn holds(edges: [f32; 4], point: [f32; 2]) -> bool {
     point[0] >= edges[0] && point[0] < edges[2] && point[1] >= edges[1] && point[1] < edges[3]
 }
 
-fn fire(target: InstanceId, signal: &'static str, carries: Carries) -> Fire {
+pub(crate) fn fire(target: InstanceId, signal: &'static str, carries: Carries) -> Fire {
     Fire {
         target,
         signal,
@@ -176,7 +182,7 @@ impl Gui {
 
     /// The targets down to the first that takes a press for itself, and whether one
     /// does.
-    fn reached(&self, mut targets: Vec<Target>) -> (Vec<Target>, bool) {
+    pub(crate) fn reached(&self, mut targets: Vec<Target>) -> (Vec<Target>, bool) {
         let sink = targets.iter().position(|target| {
             self.tree
                 .object(target.index)
@@ -189,20 +195,25 @@ impl Gui {
     }
 
     /// The first button among the targets.
-    fn button(&self, targets: &[Target]) -> Option<(Target, bool)> {
+    pub(crate) fn button(&self, targets: &[Target]) -> Option<(Target, bool)> {
         targets.iter().find_map(|target| {
             let object = self.tree.object(target.index)?;
             (object.kind == Kind::Button && object.interactable).then_some((*target, object.active))
         })
     }
 
-    fn set_state(&mut self, id: InstanceId, state: State) {
+    pub(crate) fn set_state(&mut self, id: InstanceId, state: State) {
         if let Some(index) = self.tree.find(id) {
             if self.tree.get(index).state != state {
                 self.tree.get_mut(index).state = state;
                 self.tree.repaint(index);
             }
         }
+    }
+
+    /// Whether the pointer is on a button.
+    pub fn is_on_button(&self) -> bool {
+        self.input.lit.is_some()
     }
 
     /// Shows which button the pointer is on.
@@ -346,7 +357,7 @@ impl Gui {
             let signal = match button {
                 MouseButton::Left => Some("MouseButton1Down"),
                 MouseButton::Right => Some("MouseButton2Down"),
-                MouseButton::Middle => None,
+                MouseButton::Middle | MouseButton::Back => None,
             };
             if let Some(signal) = signal {
                 let point = Carries::Point(self.point());
@@ -386,7 +397,7 @@ impl Gui {
             let (up, click) = match button {
                 MouseButton::Left => ("MouseButton1Up", "MouseButton1Click"),
                 MouseButton::Right => ("MouseButton2Up", "MouseButton2Click"),
-                MouseButton::Middle => {
+                MouseButton::Middle | MouseButton::Back => {
                     self.light(&reached);
                     return response;
                 }
@@ -468,7 +479,7 @@ impl Gui {
     }
 
     /// Scrolls a frame, no further than its canvas reaches.
-    fn scroll_to(&mut self, model: &mut DataModel, index: usize, to: [f32; 2]) {
+    pub(crate) fn scroll_to(&mut self, model: &mut DataModel, index: usize, to: [f32; 2]) {
         let node = self.tree.get(index);
         let reach = node.canvas.reach();
         let to = [0, 1].map(|axis| to[axis].clamp(0.0, reach[axis]));

@@ -22,7 +22,7 @@ const PIXELS_PER_NOTCH: f64 = 100.0;
 const LINES_PER_NOTCH: f64 = 3.0;
 
 impl BrowserClient {
-    fn push(&mut self, event: InputEvent) {
+    pub(crate) fn push(&mut self, event: InputEvent) {
         if let Some(client) = &mut self.client {
             client.runtime.push_input(event);
         }
@@ -129,12 +129,13 @@ impl BrowserClient {
         self.mouse.held_at().is_some()
     }
 
-    /// Whether the page shows the pointer: scripts have not hidden it and it is not
-    /// held.
+    /// Whether the page shows the pointer: scripts have not hidden it, it is not held,
+    /// and it is not in the picture.
     pub fn pointer_shown(&self) -> bool {
         self.client
             .as_ref()
             .is_some_and(|client| client.runtime.mouse_icon_enabled())
             && self.mouse.held_at().is_none()
+            && !self.pointer_drawn
     }
 }

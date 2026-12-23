@@ -9,10 +9,13 @@
 //! This crate is client-safe: no files, threads, sockets or clock.
 
 mod arrange;
+pub mod gesture;
 mod input;
+mod navigate;
 mod paging;
 mod solve;
 mod style;
+mod touch;
 mod tree;
 mod typing;
 mod world;
@@ -24,6 +27,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_text::{Fonts, TextLayout};
 
 pub use input::{Blocked, Carries, Fire, InputPhase, Response};
+pub use navigate::Way;
 pub use paging::Turn;
 pub use solve::turn;
 pub use style::{

@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Value};
-use placewright_place::read_animation_with_report;
+use placewright_place::read_animation_file;
 use placewright_rig::{bundled, joints, Animator, TrackEvent};
 
 const STEP: f64 = 1.0 / 60.0;
@@ -68,8 +68,9 @@ fn play(folder: &Path, name: &str) -> (String, Vec<String>) {
             return (said, failures);
         }
     };
-    let (clip, report) = match read_animation_with_report(&bytes) {
-        Ok(read) => read,
+    let classes = placewright_testkit::places::classes();
+    let (clip, report) = match read_animation_file(&bytes, &classes) {
+        Ok(read) => (read.clip, read.report),
         Err(error) => {
             failures.push(format!("{name}: {error}"));
             return (said, failures);
@@ -128,6 +129,7 @@ fn play(folder: &Path, name: &str) -> (String, Vec<String>) {
     let track = animator.load(Rc::new(clip));
     animator.play(track, 0.0, 1.0, 1.0);
     let steps = ((length * if looped { 2.5 } else { 1.0 }) / STEP).ceil() as usize + 30;
+    let mut posed = joints::Posed::default();
     let mut events: BTreeMap<&str, usize> = BTreeMap::new();
     let mut farthest = 0.0f32;
     let mut problem = None;
@@ -151,7 +153,13 @@ fn play(folder: &Path, name: &str) -> (String, Vec<String>) {
             problem = Some(format!("step {step}: {part} is not a number"));
             break;
         }
-        joints::apply_pose(&mut model, character, &pose);
+        joints::apply_pose(
+            &mut model,
+            character,
+            &pose,
+            &animator.numbers(),
+            &mut posed,
+        );
         joints::assemble(&mut model);
         let base = cframe(&model, root, "CFrame");
         for joint in joints::joints_under(&model, character) {

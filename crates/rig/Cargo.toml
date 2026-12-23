@@ -22,5 +22,9 @@ name = "make_walk"
 path = "../../assets/source/make_walk.rs"
 
 [[example]]
+name = "make_classic"
+path = "../../assets/source/make_classic.rs"
+
+[[example]]
 name = "make_swim"
 path = "../../assets/source/make_swim.rs"

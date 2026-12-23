@@ -9,6 +9,7 @@
 //!
 //! The design is in `.claude/docs/design/scheduler-and-luau.md`, "The Luau binding".
 
+mod camera;
 mod characters;
 mod instance;
 mod interface;
@@ -25,7 +26,7 @@ pub use placewright_core::scheduler::StepReport;
 pub use placewright_gui::Gui;
 pub use placewright_players::{Error as PlayerError, Request, User};
 pub use placewright_rig::Priority;
-pub use playback::animation::TrackMirror;
+pub use playback::animation::{AnimationAsset, ClipTree, TrackMirror};
 pub use remote::session::{ExitReason, SoundPlayed};
 pub use runtime::{
     compile, terminal_output, Error, Outcome, OutputLevel, OutputSink, Runtime,

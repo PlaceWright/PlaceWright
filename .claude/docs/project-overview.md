@@ -23,13 +23,13 @@ Everything here is decided unless it is marked **Proposed**. A proposed item is 
 
 ## What it is
 
-PlaceWright turns a Roblox game into a standalone game the developer owns and hosts.
+PlaceWright is a Roblox-compatible game engine: it runs a Roblox game's places and scripts as a standalone game the developer owns and hosts.
 
-The developer gives it their place files. PlaceWright fetches the assets, bakes everything into a game pack, and attaches that pack to a Roblox-compatible runtime. The result runs without Roblox: as a single-player exe, or as a client exe plus server files the developer runs on their own machines.
+The developer gives it their place files. PlaceWright fetches the assets, bakes everything into a game pack, and attaches that pack to the engine's runtime. The result runs without Roblox: as a single-player exe, or as a client exe plus server files the developer runs on their own machines.
 
 It is two things:
 
-- **A runtime:** an engine that loads baked places and runs their Luau scripts unchanged against its own implementation of the Roblox API.
+- **A runtime:** the engine itself, which loads baked places and runs their Luau scripts unchanged against its own implementation of the Roblox API.
 - **A packager:** a command-line tool that turns place files and assets into a game pack and emits the chosen output, and a wizard, a window that asks the developer for their places and the outputs they want and runs the same packager.
 
 It does not translate scripts into another language. The scripts stay Luau and run on the open-source Luau VM. **Proposed.**
@@ -264,6 +264,7 @@ The coordinator speaks HTTPS, through `axum` with `rustls`: it serves HTTPS itse
 | Packs | `sha2` 0.11 (MIT or Apache-2.0) names each piece; `miniz_oxide` 0.8 (MIT, Zlib or Apache-2.0) compresses text pieces; `png` 0.18 (MIT or Apache-2.0) reads and writes images. **Proposed** | Pure Rust, so the browser client links them and decodes in the module with no browser API. `png` and `miniz_oxide` were already in the build through the player, `sha2` through other crates |
 | Services and data | `tokio`, `sqlx`; `axum` for HTTP; `redis` 1.8 (BSD-3-Clause) with only `tokio-comp`. **Proposed:** `redis` | `tokio` is what `quinn` and `wtransport` run on; `sqlx` covers SQLite and Postgres with one query layer. `sqlx` is used without its default features or its build-time checked macros, with SQLite compiled in and the Postgres driver added in `placewright-netstore`, which only the server executable links. `redis` is the maintained Redis client for Rust, runs on `tokio` and needs no system library |
 | Sound output | `cpal` 0.18 (Apache-2.0) in the native player, through WASAPI on Windows and ALSA on Linux; the page's Web Audio through `web-sys` in the browser. **Proposed** | `cpal` is the maintained cross-platform device layer, and `rodio`, the usual player library, is built on it; taken alone it brings no decoders the engine does not use, and the mixing is ours, in a client-safe crate tested with no device. Linked by the player alone |
+| Gamepads | `gilrs` 0.11 (Apache-2.0 or MIT) in the native player, through Windows' gaming input and Linux's `udev`; the Gamepad API in the browser. **Proposed** | `gilrs` is maintained, reads the common gamepads through one layout and runs their motors |
 | Text | `skrifa` 0.49 (MIT or Apache-2.0) reads fonts and their outlines, `harfrust` 0.15 (MIT) shapes, `ab_glyph_rasterizer` 0.1 (Apache-2.0) fills outlines, `unicode-bidi` 0.3 and `unicode-segmentation` 1 (MIT or Apache-2.0) order and divide text. **Proposed** | Pure Rust with no system fonts, so text is laid out alike on every machine and in the browser; `egui` already brings every one of them, so they add no crate. Line breaking, rich text and strokes are ours, as no library lays text out as Roblox does. See [text](design/text.md) |
 | The coordinator's HTTPS | `axum` 0.8 (MIT) without default features, `tokio-rustls` 0.26 (MIT or Apache-2.0) on `ring`, `serde` 1 and `serde_json` 1 (MIT or Apache-2.0) for its health; `rustls-webpki` 0.103 (ISC) to read the key in a certificate; `ctrlc` 3 (MIT or Apache-2.0) to stop cleanly. **Proposed:** the client's end is our own small HTTP/1.1 over `rustls`, not a client library | `axum` and `tokio-rustls` are linked by the server executable alone. A client library would bring dozens of crates and a root store for one fixed exchange and hide the game key's check |
 
@@ -344,7 +345,7 @@ These are hard rules for everyone working on the project, agents included.
 - **Clean room.** Implement only from public documentation, the public API dump and observed behaviour. Never read, use or reference leaked, decompiled or reverse-engineered Roblox client or server code. Class data (property names, types and defaults) comes from the reflection database bundled with `rbx-dom`, which its maintainers generate from Studio's own API dump and a Studio-saved place.
 - **No Roblox-owned content.** Never bundle Roblox's own scripts (player, camera, animation and chat modules), avatars, default assets or marketplace items. PlaceWright ships its own replacements.
 - **The developer's own assets only.** The packager downloads with the developer's credentials and only what they own or are permitted to use.
-- **No Roblox branding.** No use of the Roblox name, logo or look in the product, and no claim of affiliation.
+- **No Roblox branding.** No use of the Roblox name, logo or look in the product, and no claim of affiliation. The one use of the name allowed is to say what PlaceWright is compatible with, as in "Roblox-compatible game engine", with "Not affiliated with Roblox Corporation" near it.
 
 ### Legal review
 
@@ -354,7 +355,7 @@ Questions for the review:
 
 1. Do Roblox's terms allow a developer to export their own assets?
 2. Do they restrict using Studio to author content for another runtime? This one affects the whole premise.
-3. How far can API compatibility go?
+3. How far can API compatibility go, and may the product be described as "Roblox-compatible"?
 4. Does the name clear? "PlaceWright" is close to Microsoft's Playwright.
 5. Does open core need a contributor agreement on top of MIT or Apache-2.0?
 6. Is `rbx-dom`'s reflection database, generated by a third party from Studio's API dump, an acceptable source of class data? And are the standard part and joint names of the default rig acceptable to reuse?
