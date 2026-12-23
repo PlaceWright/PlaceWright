@@ -13,7 +13,7 @@ mod tree;
 pub mod value;
 
 pub use classes::{
-    collision, constraint, effects, humanoid, material, mechanism, model, mover, older_names,
+    collision, constraint, effects, humanoid, lighting, material, mechanism, model, mover, older_names,
     ownership, part, remote, scale, streaming, touch, value_objects, workspace, world,
 };
 pub use motion::{easing, tween};

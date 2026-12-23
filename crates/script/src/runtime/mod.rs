@@ -267,6 +267,7 @@ pub(crate) struct Shared {
     pub(crate) sound: crate::playback::sound::SoundState,
     /// What was asked of effects, and the explosions to set off.
     pub(crate) effects: crate::playback::effects::EffectState,
+    pub(crate) lighting: crate::lighting::LightingState,
     /// Every tween and which of them move.
     pub(crate) tweens: crate::playback::tween::TweenState,
     /// The attributes, as last told, of the instances scripts listen to.
@@ -712,6 +713,7 @@ impl Runtime {
             stores: crate::stores::StoreState::default(),
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
+            lighting: crate::lighting::LightingState::default(),
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
             debris: crate::instance::instance_methods::DebrisState::default(),
@@ -753,6 +755,7 @@ impl Runtime {
         crate::world::terrain::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
+        crate::lighting::register(&lua, &shared, &raw)?;
         crate::instance::collections::register(&lua, &shared, &raw)?;
         closing::register(&lua, &shared, &raw)?;
         crate::values::region::register(&lua, &shared, &libraries)?;
@@ -842,6 +845,7 @@ impl Runtime {
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
         crate::playback::sound::watch(&shared);
         crate::playback::effects::watch(&shared);
+        crate::lighting::watch(&shared);
 
         sandbox::seal(&lua)?;
         Ok(Runtime { lua, shared })

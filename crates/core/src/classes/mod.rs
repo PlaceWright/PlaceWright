@@ -4,6 +4,7 @@ pub mod collision;
 pub mod constraint;
 pub mod effects;
 pub mod humanoid;
+pub mod lighting;
 pub mod material;
 pub mod mechanism;
 pub mod model;

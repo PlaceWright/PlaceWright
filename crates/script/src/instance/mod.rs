@@ -67,6 +67,7 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     ),
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
+    crate::lighting::SIGNALS,
     ("BasePart", &placewright_core::touch::SIGNALS),
     ("BodyPosition", &["ReachedTarget"]),
     ("RocketPropulsion", &["ReachedTarget"]),
