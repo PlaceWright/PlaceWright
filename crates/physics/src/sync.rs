@@ -13,8 +13,8 @@ use crate::assembly::{self, Part, Welds};
 use crate::constraint::Constraints;
 use crate::material;
 use crate::rapier::RapierWorld;
+use crate::terrain::water::{self, TerrainWater, WaterChunks};
 use crate::terrain::{self, TerrainMaterials};
-use crate::water::{self, TerrainWater, WaterChunks};
 use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld, Surface};
 
 /// The density of terrain water, in the units of a material's density: a part less

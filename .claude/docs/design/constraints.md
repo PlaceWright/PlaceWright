@@ -40,7 +40,7 @@ Constraints run where the parts they join are simulated, which is the server; a 
 
 ## Ropes, rods and ball sockets in series
 
-The engine settles joints one by one, a few times in each step, so the first link of a long chain never feels the weight at the end, and a rope of twenty links came apart. `crates/physics/src/chains.rs` solves them together. Each taut rope is one unknown, each rod one, and each ball socket three; those that share moving bodies are one set of linear equations, solved directly. It does this three times in each part of a step:
+The engine settles joints one by one, a few times in each step, so the first link of a long chain never feels the weight at the end, and a rope of twenty links came apart. `crates/physics/src/constraint/chains.rs` solves them together. Each taut rope is one unknown, each rod one, and each ball socket three; those that share moving bodies are one set of linear equations, solved directly. It does this three times in each part of a step:
 
 1. Before it, the pulls after which no ends will be parting. They go to the engine as forces.
 2. After it, the shifts that close what gap is left, without adding speed.

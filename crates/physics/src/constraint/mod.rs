@@ -5,6 +5,7 @@
 //! forces from where its two attachments are now; [`rows`] has the joints several of
 //! them share.
 
+pub(crate) mod chains;
 mod rows;
 mod solve;
 mod spec;

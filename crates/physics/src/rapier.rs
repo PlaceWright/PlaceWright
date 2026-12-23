@@ -13,7 +13,7 @@ use rapier3d::prelude::{
     PhysicsHooks, QueryFilter, Ray, RigidBody, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
-use crate::chains;
+use crate::constraint::chains;
 use crate::world::{
     BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
     Motion, PhysicsWorld, RayHit, Surface,
