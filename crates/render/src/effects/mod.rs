@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::device::faults::{shader, Faults};
-use crate::device::later::{Later, Runner};
+use crate::device::later::{Away, Later};
 use crate::device::make::{pipeline_layout, vertex_buffer};
 use crate::device::pipeline::{each_instance, picture_samples, strip, target, world_depth, Recipe};
 use crate::math::away;
@@ -254,8 +254,15 @@ impl EffectPainter {
         self.pipelines.failed()
     }
 
-    pub fn start(&mut self, run: &Runner) {
-        self.pipelines.start(run);
+    /// As [`start`](Self::start), if frames need them.
+    pub fn start_wanted(&mut self, away: &Away) {
+        if self.wanted {
+            self.start(away);
+        }
+    }
+
+    pub fn start(&mut self, away: &Away) {
+        self.pipelines.start(away);
     }
 
     /// Whether what frames need has been made, taking in what the runner has finished.

@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use crate::device::faults::{shader, Faults};
+use crate::device::later::Later;
 use crate::device::make::{
     bind_image, bind_whole, buffer_of, bytes, group_layout, image_entry, picture_pass,
     pipeline_layout, sampler_entry, texture_of, uniform_buffer, uniform_entry, write_patch,
@@ -56,7 +57,8 @@ struct Held {
 
 /// Draws the overlay with `wgpu`, in a pass of its own over the finished picture.
 pub(crate) struct OverlayPainter {
-    pipeline: wgpu::RenderPipeline,
+    /// Made when an overlay is first drawn, which a browser's page never asks for.
+    pipeline: Later<wgpu::RenderPipeline>,
     screen: wgpu::Buffer,
     screen_group: wgpu::BindGroup,
     image_layout: wgpu::BindGroupLayout,
@@ -85,18 +87,23 @@ impl OverlayPainter {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let shader = shader(device, "overlay", OVERLAY_SOURCE, faults);
-        const VERTEX: [wgpu::VertexAttribute; 3] =
-            wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
         let layout = pipeline_layout(device, "overlay", &[&screen_layout, &image_layout]);
-        let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-        let pipeline = Recipe {
-            fragment: Some("fragment"),
-            buffers: &[each_corner(VERTEX_BYTES, &VERTEX)],
-            target: target(format, blend),
-            ..Recipe::new("overlay", &layout, &shader)
-        }
-        .make(device);
+        let pipeline = {
+            let (device, faults) = (device.clone(), std::sync::Arc::clone(faults));
+            Later::new(Box::new(move || {
+                let shader = shader(&device, "overlay", OVERLAY_SOURCE, &faults);
+                const VERTEX: [wgpu::VertexAttribute; 3] =
+                    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
+                let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+                Recipe {
+                    fragment: Some("fragment"),
+                    buffers: &[each_corner(VERTEX_BYTES, &VERTEX)],
+                    target: target(format, blend),
+                    ..Recipe::new("overlay", &layout, &shader)
+                }
+                .make(&device)
+            }))
+        };
         OverlayPainter {
             pipeline,
             screen,
@@ -152,6 +159,11 @@ impl OverlayPainter {
             patch,
             image.rgba(),
         );
+    }
+
+    /// Why the pipeline could not be made, if it could not.
+    pub(crate) fn failed(&self) -> Option<&str> {
+        self.pipeline.failed()
     }
 
     pub(crate) fn set(&mut self, overlay: Overlay) {
@@ -220,7 +232,9 @@ impl OverlayPainter {
                 indices.len(),
             ));
         }
-        let (Some(vertex_buffer), Some(index_buffer)) = (&self.vertices, &self.indices) else {
+        let (Some(pipeline), Some(vertex_buffer), Some(index_buffer)) =
+            (self.pipeline.now(), &self.vertices, &self.indices)
+        else {
             return;
         };
         while vertices.len() % 4 != 0 {
@@ -237,7 +251,7 @@ impl OverlayPainter {
         queue.write_buffer(&self.screen, 0, &screen);
 
         let mut pass = picture_pass(encoder, "overlay", target, wgpu::LoadOp::Load, None);
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.screen_group, &[]);
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);

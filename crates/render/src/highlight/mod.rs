@@ -12,7 +12,7 @@ mod highlight_pipelines;
 use std::ops::Range;
 
 use crate::device::faults::Faults;
-use crate::device::later::{Later, Runner};
+use crate::device::later::{Away, Later};
 use crate::device::make::{
     bind, bytes, group_layout, picture_pass, pipeline_layout, samples_entry, uniform_buffer,
     uniform_entry,
@@ -130,19 +130,19 @@ impl HighlightPainter {
         self.pipelines.failed()
     }
 
-    /// Readies the pipelines if `frame` has a highlight: on the runner if there is one,
+    /// Readies the pipelines if `frame` has a highlight: elsewhere if there is somewhere,
     /// else here if `more` says so. Says how many still wait.
     pub fn prepare(
         &mut self,
         frame: &Frame,
-        runner: Option<&Runner>,
+        away: Option<&Away>,
         more: &mut dyn FnMut() -> bool,
     ) -> usize {
         if frame.highlights.is_empty() {
             return 0;
         }
-        match runner {
-            Some(runner) => self.pipelines.start(runner),
+        match away {
+            Some(away) => self.pipelines.start(away),
             None if self.pipelines.waits() && more() => {
                 self.pipelines.now();
             }

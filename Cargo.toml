@@ -200,3 +200,22 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# What a loading screen waits for is built for speed instead: the terrain's meshes, for
+# the picture and for the physics, the grass, and the images' decoding and smaller copies.
+[profile.web.package.placewright-terrain]
+opt-level = 3
+[profile.web.package.placewright-scene]
+opt-level = 3
+[profile.web.package.placewright-render]
+opt-level = 3
+[profile.web.package.placewright-physics]
+opt-level = 3
+[profile.web.package.png]
+opt-level = 3
+[profile.web.package.fdeflate]
+opt-level = 3
+[profile.web.package.miniz_oxide]
+opt-level = 3
+[profile.web.package.sha2]
+opt-level = 3

@@ -383,3 +383,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: parts another side moves are shown 0.1 seconds in the past, as other players' characters are, by the server's time of each list of changes. A jump of more than 20 studs is shown at once.
 - 2026-12-23: Proposed: the game server itself refuses a player past `Players.MaxPlayers`, with a close code of its own, besides the coordinator that seats no more.
 - 2026-12-23: Each host gives its physics the game's meshes: its pack's, or for a place file played with no pack those in the `assets` folder beside it.
+- 2026-12-23: Proposed: a browser compiles every pipeline away from the page, and the materials' patterns are drawn from a list of noises told to the shader and not written out in it, which its compiler took seconds over. A place with patterns still waits for that shader and is not first shown plain: it is ready about when the plain one and the images are.

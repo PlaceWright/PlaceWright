@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use crate::device::faults::Faults;
 use crate::device::images::Held;
-use crate::device::later::Later;
+use crate::device::later::{Away, Later};
 use crate::device::make::{bind, bytes, group_layout, image_entry, samples_entry, uniform_buffer};
 use crate::math::{Mat4, Sides};
 use crate::terrain::blades::{blade_box, plant, Blades, BLADE_CORNERS};
@@ -145,9 +145,9 @@ impl TerrainPainter {
         self.pipelines.waits()
     }
 
-    /// Gives the making of the pipelines to `run`, if it has not started.
-    pub fn start(&mut self, run: &crate::device::later::Runner) {
-        self.pipelines.start(run);
+    /// Gives the making of the pipelines to `away`, if it has not started.
+    pub fn start(&mut self, away: &Away) {
+        self.pipelines.start(away);
     }
 
     /// Takes in the pipelines if the runner has made them. Says whether they are

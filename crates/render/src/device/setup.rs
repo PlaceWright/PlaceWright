@@ -33,6 +33,7 @@ use crate::lighting::shadow::CASCADES;
 use crate::lighting::shadow_maps::{shadow_maps, shadow_pipeline, SHADOW_SIZE};
 use crate::models::model_painter::{self, ModelPainter};
 use crate::parts::block_pipelines::{instance_buffer, BlockMaker, Blocks};
+use crate::parts::material;
 use crate::parts::mesh::meshes;
 use crate::post::{self, PostPainter};
 use crate::terrain::terrain_painter::{self, TerrainPainter};
@@ -69,6 +70,7 @@ impl WgpuRenderer {
             },
         ];
         globals_entries.extend(local_lights::entries());
+        globals_entries.push(uniform_entry(5, wgpu::ShaderStages::FRAGMENT));
         let globals_layout = group_layout(&device, "globals", &globals_entries);
 
         let shadow_layout = group_layout(
@@ -92,12 +94,18 @@ impl WgpuRenderer {
         });
         let local_lights = LocalLights::new(&device, &shadow_layout);
         let [light_numbers, light_maps] = local_lights.bound();
+        let materials = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("materials"),
+            contents: &bytes(&material::told()),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let resources = [
             globals.as_entire_binding(),
             wgpu::BindingResource::TextureView(&all_shadow_maps),
             wgpu::BindingResource::Sampler(&shadow_sampler),
             light_numbers,
             light_maps,
+            materials.as_entire_binding(),
         ];
         let globals_group = bind(&device, "globals", &globals_layout, resources);
 
@@ -139,25 +147,19 @@ impl WgpuRenderer {
             "block",
             &[&globals_layout, &image_layout, &sky_layout],
         );
-        // The plain shader first: in a browser it is compiled first, and most places
-        // need little else.
         let blocks = |patterned: bool| {
-            let code = block_source(patterned);
             let maker = BlockMaker {
                 layout: layout.clone(),
                 shader: shader(
                     &device,
                     if patterned { "block" } else { "plain block" },
-                    &code,
+                    &block_source(patterned),
                     &faults,
                 ),
                 format: config.format,
                 patterned,
             };
-            // The block layout's bind groups, written out for the browser.
-            let groups: [&[wgpu::BindGroupLayoutEntry]; 3] =
-                [&globals_entries, &image_entries, &sky_entries];
-            Blocks::new(&device, maker, &code, &groups)
+            Blocks::new(&device, maker)
         };
         let plain = blocks(false);
         let patterned = blocks(true);
@@ -269,8 +271,8 @@ impl WgpuRenderer {
             &queue,
             model_painter::Setup {
                 format: config.format,
-                globals: (&globals_layout, &globals_entries),
-                sky: (&sky_layout, &sky_entries),
+                globals: &globals_layout,
+                sky: &sky_layout,
                 shadow: &shadow_layout,
                 sampler: &sampler,
                 sources: [false, true].map(model_source),
@@ -313,7 +315,8 @@ impl WgpuRenderer {
         );
 
         let stamps = Stamps::new(&device, &queue);
-        Self {
+        #[allow(unused_mut)] // Nothing is started here natively.
+        let mut renderer = Self {
             surface,
             device,
             queue,
@@ -355,13 +358,20 @@ impl WgpuRenderer {
             mesh,
             instances,
             instance_room,
-            runner: None,
+            away: None,
             host_prepares: false,
             faults,
             stamps,
             timer: None,
             detail: Detail::FULL,
             drawn_maps: Default::default(),
+        };
+        // A browser compiles away from the page from the start.
+        #[cfg(target_arch = "wasm32")]
+        {
+            renderer.away = Some(renderer.device.clone());
+            renderer.start_pipelines(false);
         }
+        renderer
     }
 }

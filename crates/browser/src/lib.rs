@@ -245,6 +245,8 @@ pub async fn start(
     // the page, which goes on while the game is joined.
     let (width, height) = (canvas.width().max(1), canvas.height().max(1));
     let renderer = WgpuRenderer::new(wgpu::SurfaceTarget::Canvas(canvas), width, height).await?;
+    // What it asked the browser to compile is sent on its way before the rest is done.
+    coordinator::sleep(0).await;
 
     let joining = coordinator.is_some();
     let mut user_id = None;

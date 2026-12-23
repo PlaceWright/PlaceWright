@@ -274,6 +274,18 @@ mod tests {
     }
 
     #[test]
+    fn the_block_shader_is_told_as_much_of_the_materials_as_it_expects() {
+        let module = check("block", &block_source(true));
+        let (_, materials) = module
+            .global_variables
+            .iter()
+            .find(|(_, variable)| variable.name.as_deref() == Some("materials"))
+            .unwrap();
+        let size = module.types[materials.ty].inner.size(module.to_ctx());
+        assert_eq!(size as usize, crate::parts::material::told().len() * 4);
+    }
+
+    #[test]
     fn the_terrain_shader_is_told_as_much_as_it_expects() {
         let module = check("terrain", &terrain_source());
         let size = |name: &str| {

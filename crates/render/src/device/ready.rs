@@ -2,36 +2,50 @@
 //! terrain's chunks and the grass near the camera.
 
 use crate::device::wgpu_renderer::WgpuRenderer;
-use crate::parts::block_pipelines::Blocks;
 use crate::terrain::grass::Reach;
 use crate::Frame;
 
 impl WgpuRenderer {
-    /// Starts each pipeline not yet started on the runner, if there is one: the
-    /// block pipelines once their shader is ready.
-    pub(super) fn start_pipelines(&mut self) {
-        let Some(run) = &self.runner else {
+    /// Starts each pipeline not yet started elsewhere, if there is somewhere. A browser
+    /// compiles only so many at once, and slower the more there are, so there those that
+    /// frames wait for come first, the terrain's among them if `terrain`, and the rest
+    /// once none of them is left.
+    pub(super) fn start_pipelines(&mut self, terrain: bool) {
+        let Some(away) = &self.away else {
             return;
         };
+        self.plain.made.start(away);
+        self.sky.start(away);
+        self.shadow.start(away);
+        self.gui.start(away);
+        self.patterned.made.start(away);
+        if cfg!(target_arch = "wasm32") {
+            if terrain {
+                self.terrain.start(away);
+            }
+            self.effects.start_wanted(away);
+            self.post.start_wanted(away);
+            let first = [self.plain.made.waits(), self.sky.waits()];
+            let then = [
+                self.shadow.waits(),
+                self.gui.waits(),
+                self.patterned.made.waits(),
+            ];
+            if first.contains(&true) || then.contains(&true) || (terrain && self.terrain.waits()) {
+                return;
+            }
+        }
+        self.terrain.start(away);
         for later in [
-            &mut self.sky,
             &mut self.vignette,
             &mut self.pointer,
             &mut self.pointer_last,
             &mut self.stretch,
         ] {
-            later.start(run);
+            later.start(away);
         }
-        self.shadow.start(run);
-        self.gui.start(run);
-        self.effects.start(run);
-        self.post.start(run);
-        for blocks in [&mut self.plain, &mut self.patterned] {
-            if blocks.may_make() {
-                blocks.made.start(run);
-            }
-        }
-        self.terrain.start(run);
+        self.effects.start(away);
+        self.post.start(away);
     }
 
     /// The pipelines, the terrain's among them if `terrain`, that are not yet ready,
@@ -61,15 +75,13 @@ impl WgpuRenderer {
     }
 
     /// Makes here the pipelines not yet ready while `more` says so, one at a time in
-    /// the order the picture needs them, the terrain's if `terrain`: the block
-    /// pipelines only once their shader is, and any the runner has been given by
-    /// waiting for it.
+    /// the order the picture needs them, the terrain's if `terrain`: any the
+    /// runner has been given by waiting for it.
     pub(super) fn make_pipelines(&mut self, terrain: bool, more: &mut dyn FnMut() -> bool) {
-        let may = |blocks: &Blocks| blocks.made.waits() && blocks.may_make();
         if self.sky.waits() && more() {
             self.sky.now();
         }
-        if may(&self.plain) && more() {
+        if self.plain.made.waits() && more() {
             self.plain.made.now();
         }
         if terrain && self.terrain.waits() && more() {
@@ -97,7 +109,7 @@ impl WgpuRenderer {
                 later.now();
             }
         }
-        if may(&self.patterned) && more() {
+        if self.patterned.made.waits() && more() {
             self.patterned.made.now();
         }
     }

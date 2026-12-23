@@ -1,10 +1,6 @@
 //! The pipelines that draw custom meshes, and the buffers they read.
 
-#[cfg(target_arch = "wasm32")]
-use std::rc::Rc;
-
 use crate::device::faults::{shader, Faults};
-use crate::device::later::Later;
 use crate::device::make::vertex_buffer;
 use crate::device::pipeline::{
     each_corner, each_instance, picture_samples, shadow_depth, target, triangles, world_depth,
@@ -31,25 +27,6 @@ pub(super) struct Variant {
     /// Whether the shader draws the materials' patterns.
     pub(super) patterned: bool,
     pub(super) double_sided: bool,
-}
-
-/// A pipeline made once a frame first wants it.
-pub(super) struct Pipeline {
-    pub(super) made: Later<wgpu::RenderPipeline>,
-    /// As `Blocks::warmed`.
-    #[cfg(target_arch = "wasm32")]
-    pub(super) warmed: Option<Rc<std::cell::Cell<bool>>>,
-}
-
-impl Pipeline {
-    /// Whether making it here costs no wait for its shader.
-    pub(super) fn may_make(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        if let Some(warmed) = &self.warmed {
-            return warmed.get();
-        }
-        true
-    }
 }
 
 /// What making a pipeline takes.
@@ -91,12 +68,12 @@ pub(crate) fn mark_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
 }
 
 impl Maker {
-    pub(super) fn with_descriptor<R>(
+    pub(super) fn make(
         &self,
+        device: &wgpu::Device,
         variant: Variant,
         shader: &wgpu::ShaderModule,
-        with: impl FnOnce(&wgpu::RenderPipelineDescriptor<'_>) -> R,
-    ) -> R {
+    ) -> wgpu::RenderPipeline {
         let clear = variant.pass == Pass::Clear;
         let cut = variant.pass == Pass::Cut;
         Recipe {
@@ -115,7 +92,7 @@ impl Maker {
             ),
             ..Recipe::new("model", &self.layout, shader)
         }
-        .with_descriptor(with)
+        .make(device)
     }
 }
 

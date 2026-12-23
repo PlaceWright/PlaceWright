@@ -1,8 +1,5 @@
 //! The pipelines that draw blocks, and the buffers they read.
 
-#[cfg(target_arch = "wasm32")]
-use std::rc::Rc;
-
 use crate::device::later::Later;
 use crate::device::make::vertex_buffer;
 use crate::device::pipeline::{
@@ -28,13 +25,8 @@ pub(crate) struct BlockMaker {
 }
 
 impl BlockMaker {
-    /// Calls `with` with the descriptor of a block pipeline that does or does not
-    /// write depth.
-    fn with_descriptor<R>(
-        &self,
-        writes_depth: bool,
-        with: impl FnOnce(&wgpu::RenderPipelineDescriptor<'_>) -> R,
-    ) -> R {
+    /// A block pipeline that does or does not write depth.
+    fn pipeline(&self, device: &wgpu::Device, writes_depth: bool) -> wgpu::RenderPipeline {
         Recipe {
             fragment: Some("fragment"),
             buffers: &block_buffers(),
@@ -53,68 +45,35 @@ impl BlockMaker {
                 &self.shader,
             )
         }
-        .with_descriptor(with)
+        .make(device)
     }
 
     fn make(&self, device: &wgpu::Device) -> BlockPipelines {
-        let make = |writes_depth| {
-            self.with_descriptor(writes_depth, |descriptor| {
-                device.create_render_pipeline(descriptor)
-            })
-        };
         BlockPipelines {
-            solid: make(true),
-            overlay: make(false),
+            solid: self.pipeline(device, true),
+            overlay: self.pipeline(device, false),
         }
     }
 }
 
-/// A pair of block pipelines, made later: on the host's runner, where it was given
-/// one; in a browser once the shader has been compiled away from the page.
+/// A pair of block pipelines, made later.
 pub(crate) struct Blocks {
     pub(crate) made: Later<BlockPipelines>,
     /// Whether frames need them: the plain ones always, the patterned ones once a
     /// frame has held a block to draw with a pattern. Until then they are not waited
     /// for.
     pub(crate) wanted: bool,
-    /// In a browser, whether the shader has been compiled away from the page; see
-    /// [`crate::device::warm`]. `None` for a shader made where it is first needed.
-    #[cfg(target_arch = "wasm32")]
-    warmed: Option<Rc<std::cell::Cell<bool>>>,
 }
 
 impl Blocks {
-    /// Readies the pipelines to be made from `maker`, whose shader is `code` and whose
-    /// layout's bind groups have the entries `groups`. In a browser the shader starts
-    /// compiling away from the page at once.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
-    pub(crate) fn new(
-        device: &wgpu::Device,
-        maker: BlockMaker,
-        code: &str,
-        groups: &[&[wgpu::BindGroupLayoutEntry]],
-    ) -> Self {
-        #[cfg(target_arch = "wasm32")]
-        let warmed = maker.with_descriptor(true, |descriptor| {
-            crate::device::warm::start(device, code, descriptor, groups)
-        });
+    /// Readies the pipelines to be made from `maker`.
+    pub(crate) fn new(device: &wgpu::Device, maker: BlockMaker) -> Self {
         let device = device.clone();
         let wanted = !maker.patterned;
         Blocks {
             wanted,
             made: Later::new(Box::new(move || maker.make(&device))),
-            #[cfg(target_arch = "wasm32")]
-            warmed,
         }
-    }
-
-    /// Whether making the pipelines here costs no wait for their shader.
-    pub(crate) fn may_make(&self) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        if let Some(warmed) = &self.warmed {
-            return warmed.get();
-        }
-        true
     }
 
     /// Whether what frames need has been made, taking in what the runner has finished.

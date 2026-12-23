@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::device::faults::Faults;
-use crate::device::later::{Later, Runner, Work};
+use crate::device::later::{Away, Later, Work};
 use crate::device::make::{
     buffer_of, group_layout, image_entry, picture_pass, sampler_entry, texture_of, uniform_entry,
     write_patch,
@@ -159,8 +159,8 @@ impl GuiPainter {
     }
 
     /// Starts making the pipelines on the runner.
-    pub(crate) fn start(&mut self, run: &Runner) {
-        self.pipelines.start(run);
+    pub(crate) fn start(&mut self, away: &Away) {
+        self.pipelines.start(away);
     }
 
     /// Takes in the pipelines, if the runner has made them, and says whether they are

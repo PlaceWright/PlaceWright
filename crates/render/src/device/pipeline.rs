@@ -41,14 +41,9 @@ impl<'a> Recipe<'a> {
         }
     }
 
-    /// Calls `with` with the descriptor the device takes, which a browser is also given
-    /// to compile the shader away from the page.
-    pub fn with_descriptor<R>(
-        &self,
-        with: impl FnOnce(&wgpu::RenderPipelineDescriptor<'_>) -> R,
-    ) -> R {
+    pub fn make(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
         let targets = self.target.clone().map(Some);
-        with(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(self.label),
             layout: Some(self.layout),
             vertex: wgpu::VertexState {
@@ -69,10 +64,6 @@ impl<'a> Recipe<'a> {
             multiview_mask: None,
             cache: None,
         })
-    }
-
-    pub fn make(&self, device: &wgpu::Device) -> wgpu::RenderPipeline {
-        self.with_descriptor(|descriptor| device.create_render_pipeline(descriptor))
     }
 }
 
