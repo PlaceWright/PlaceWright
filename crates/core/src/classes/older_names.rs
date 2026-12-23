@@ -4,7 +4,8 @@
 use crate::{DataModel, InstanceId};
 
 /// The older name, the class that has it, and the newer name.
-const NAMES: [(&str, &str, &str); 15] = [
+const NAMES: [(&str, &str, &str); 20] = [
+    ("CoordinateFrame", "Camera", "CFrame"),
     ("angularvelocity", "BodyAngularVelocity", "AngularVelocity"),
     ("archivable", "Instance", "Archivable"),
     ("brickColor", "BasePart", "BrickColor"),
@@ -12,19 +13,23 @@ const NAMES: [(&str, &str, &str); 15] = [
     ("changed", "Instance", "Changed"),
     ("childAdded", "Instance", "ChildAdded"),
     ("className", "Instance", "ClassName"),
+    ("focus", "Camera", "Focus"),
     ("force", "BodyMover", "Force"),
     ("formFactor", "FormFactorPart", "FormFactor"),
+    ("hit", "Mouse", "Hit"),
+    ("keyDown", "Mouse", "KeyDown"),
     ("location", "BodyThrust", "Location"),
     ("maxForce", "BodyMover", "MaxForce"),
     ("maxTorque", "BodyMover", "MaxTorque"),
     ("part1", "JointInstance", "Part1"),
     ("position", "BodyPosition", "Position"),
+    ("target", "Mouse", "Target"),
     ("velocity", "BodyVelocity", "Velocity"),
 ];
 
 /// The newer name of a member of an instance, if `key` is an older one.
 pub fn newer_name(model: &DataModel, id: InstanceId, key: &str) -> Option<&'static str> {
-    if !key.starts_with(|first: char| first.is_ascii_lowercase()) {
+    if !key.starts_with(|first: char| first.is_ascii_lowercase()) && key != NAMES[0].0 {
         return None;
     }
     NAMES

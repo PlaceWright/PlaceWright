@@ -9,8 +9,8 @@ pub fn add(a: Vector, b: Vector) -> Vector {
 }
 
 /// `a - b`.
-pub fn sub(a: Vector, b: Vector) -> Vector {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+pub fn sub<const N: usize>(a: [f32; N], b: [f32; N]) -> [f32; N] {
+    std::array::from_fn(|i| a[i] - b[i])
 }
 
 /// `a` times a number.

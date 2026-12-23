@@ -40,15 +40,11 @@ impl View {
     }
 }
 
-/// One pointer: as the window system shows it, and what the picture needs to draw it.
+/// One pointer as the window system shows it.
 pub struct Cursor {
     /// Its content name.
     pub name: &'static str,
     pub system: CustomCursor,
-    /// The pixel that is the point, from the image's top left.
-    pub hot: [f32; 2],
-    /// The image's width and height in pixels.
-    pub size: [f32; 2],
 }
 
 /// Draws `frame` off screen, with the overlay, and writes it to `path`.

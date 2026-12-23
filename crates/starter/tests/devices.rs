@@ -1,0 +1,465 @@
+//! The default controls and camera with a gamepad, with fingers and with clicks, and what
+//! the camera does for each `CameraType` and mode.
+
+mod support;
+
+use placewright_core::input::{Devices, PadButton, PadKind, Stick, TouchPhase};
+use placewright_core::value::vector::{dot, length, sub};
+use placewright_core::value::CFrame;
+use placewright_script::{InputEvent, Key, MouseButton};
+use placewright_testkit::world::anchored;
+use support::{place, unit, World};
+
+fn stick(stick: Stick, x: f32, y: f32) -> InputEvent {
+    InputEvent::PadStick {
+        pad: 0,
+        stick,
+        position: [x, y],
+    }
+}
+
+fn button(button: PadButton, value: f32) -> InputEvent {
+    InputEvent::PadButton {
+        pad: 0,
+        button,
+        value,
+    }
+}
+
+fn touch(id: u64, phase: TouchPhase, x: f32, y: f32) -> InputEvent {
+    InputEvent::Touch {
+        id,
+        phase,
+        position: [x, y],
+    }
+}
+
+fn with_pad() -> World {
+    let world = World::new();
+    world.frames(30);
+    world.push(InputEvent::PadConnected {
+        pad: 0,
+        kind: PadKind::Plain,
+        rumble: false,
+    });
+    world.frames(1);
+    world
+}
+
+/// A world on a phone: fingers, and no keyboard or mouse.
+fn on_a_phone() -> World {
+    let world = World::new();
+    world.push(InputEvent::Devices(Devices {
+        keyboard: false,
+        mouse: false,
+        touch: true,
+        touch_screen: true,
+        accelerometer: false,
+        gyroscope: false,
+    }));
+    world.frames(30);
+    world
+}
+
+/// How far the character goes in so many frames, over the ground.
+fn moved(world: &World, frames: usize) -> [f32; 3] {
+    let from = world.position();
+    world.frames(frames);
+    let by = sub(world.position(), from);
+    [by[0], 0.0, by[2]]
+}
+
+fn number(world: &World, source: &str) -> f32 {
+    world.eval(source)[0].parse().unwrap()
+}
+
+/// How far the camera is from what it looks at.
+fn distance(world: &World) -> f32 {
+    number(
+        world,
+        "local c = workspace.CurrentCamera print((c.CFrame.Position - c.Focus.Position).Magnitude)",
+    )
+}
+
+#[test]
+fn a_gamepad_walks_jumps_turns_and_zooms() {
+    let world = with_pad();
+    world.push(stick(Stick::Left, 0.0, 1.0));
+    world.frames(30);
+    let went = moved(&world, 60);
+    assert!((length(went) - 16.0).abs() < 0.3, "{went:?}");
+    assert!(dot(unit(went), [0.0, 0.0, -1.0]) > 0.99);
+    // Halfway from the dead zone to the rim is half as fast.
+    world.push(stick(Stick::Left, 0.6, 0.0));
+    world.frames(30);
+    let slow = length(moved(&world, 60));
+    assert!((slow - 8.0).abs() < 0.5, "{slow}");
+    world.push(stick(Stick::Left, 0.0, 0.0));
+    world.frames(30);
+    assert!(length(moved(&world, 10)) < 0.01);
+
+    let height = world.position()[1];
+    world.push(button(PadButton::A, 1.0));
+    world.frames(12);
+    assert!(world.position()[1] > height + 2.0);
+    world.push(button(PadButton::A, 0.0));
+    world.frames(60);
+
+    let before = world.camera().look_vector();
+    world.push(stick(Stick::Right, 1.0, 0.0));
+    world.frames(27);
+    world.push(stick(Stick::Right, 0.0, 0.0));
+    world.frames(2);
+    // 200 degrees a second for 0.45 seconds: a quarter turn to the right.
+    let after = world.camera().look_vector();
+    assert!(
+        dot(unit([after[0], 0.0, after[2]]), [1.0, 0.0, 0.0]) > 0.99,
+        "{before:?} {after:?}"
+    );
+
+    let far = distance(&world);
+    world.push(button(PadButton::R3, 1.0));
+    world.push(button(PadButton::R3, 0.0));
+    world.frames(60);
+    assert!(far < 13.0 && (distance(&world) - 20.0).abs() < 0.1);
+    world.push(button(PadButton::R3, 1.0));
+    world.frames(60);
+    assert!(distance(&world) < 1.0);
+}
+
+#[test]
+fn a_place_takes_the_controls_by_sinking_the_player_actions() {
+    let world = with_pad();
+    world.eval(
+        r#"
+        game:GetService("ContextActionService"):BindAction("freeze", function()
+            return Enum.ContextActionResult.Sink
+        end, false, unpack(Enum.PlayerActions:GetEnumItems()))
+        "#,
+    );
+    world.key(Key::W, true);
+    world.frames(10);
+    assert!(length(moved(&world, 30)) < 0.01);
+    world.key(Key::W, false);
+    world.eval(r#"game:GetService("ContextActionService"):UnbindAction("freeze")"#);
+    world.key(Key::W, true);
+    world.frames(10);
+    assert!(length(moved(&world, 30)) > 5.0);
+}
+
+#[test]
+fn a_thumb_walks_and_another_finger_turns_the_camera_meanwhile() {
+    let world = on_a_phone();
+    let gui = "game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame";
+    assert_eq!(
+        world.eval(&format!(
+            "print({gui}.Thumbstick.Visible, {gui}.JumpButton.Visible)"
+        )),
+        ["false true"]
+    );
+    world.push(touch(1, TouchPhase::Began, 200.0, 550.0));
+    world.push(touch(1, TouchPhase::Moved, 200.0, 420.0));
+    world.frames(30);
+    assert_eq!(
+        world.eval(&format!("print({gui}.Thumbstick.Visible)")),
+        ["true"]
+    );
+    let went = moved(&world, 60);
+    assert!((length(went) - 16.0).abs() < 0.3, "{went:?}");
+    assert!(dot(unit(went), [0.0, 0.0, -1.0]) > 0.99, "{went:?}");
+
+    let before = world.camera().look_vector();
+    world.push(touch(2, TouchPhase::Began, 800.0, 200.0));
+    world.push(touch(2, TouchPhase::Moved, 900.0, 200.0));
+    world.push(touch(2, TouchPhase::Ended, 900.0, 200.0));
+    world.frames(1);
+    let after = world.camera().look_vector();
+    assert!(after[0] > before[0] + 0.3, "{before:?} {after:?}");
+    world.push(touch(1, TouchPhase::Ended, 200.0, 420.0));
+    world.frames(30);
+    assert!(length(moved(&world, 10)) < 0.01);
+
+    // Two fingers apart bring the camera nearer.
+    let far = distance(&world);
+    world.push(touch(3, TouchPhase::Began, 700.0, 200.0));
+    world.push(touch(4, TouchPhase::Began, 800.0, 200.0));
+    world.push(touch(4, TouchPhase::Moved, 900.0, 200.0));
+    world.push(touch(3, TouchPhase::Ended, 700.0, 200.0));
+    world.push(touch(4, TouchPhase::Ended, 900.0, 200.0));
+    world.frames(60);
+    assert!((distance(&world) - far / 2.0).abs() < 0.3);
+
+    // The button jumps, and the place can take the controls away.
+    let at = world.eval(&format!(
+        "local b = {gui}.JumpButton local m = b.AbsolutePosition + b.AbsoluteSize / 2 print(m.X) print(m.Y)"
+    ));
+    let [x, y] = [
+        at[0].parse::<f32>().unwrap(),
+        at[1].parse::<f32>().unwrap() + 58.0,
+    ];
+    let height = world.position()[1];
+    world.push(touch(5, TouchPhase::Began, x, y));
+    world.frames(12);
+    assert!(world.position()[1] > height + 2.0);
+    world.push(touch(5, TouchPhase::Ended, x, y));
+    world.eval("game.UserInputService.ModalEnabled = true");
+    world.frames(2);
+    assert_eq!(
+        world.eval("print(game.Players.LocalPlayer.PlayerGui.TouchGui.Enabled)"),
+        ["false"]
+    );
+}
+
+#[test]
+fn every_touch_mode_walks_or_leaves_it_to_the_place() {
+    for (mode, walks) in [
+        ("Thumbstick", true),
+        ("DPad", true),
+        ("Thumbpad", true),
+        ("Scriptable", false),
+    ] {
+        let world = on_a_phone();
+        world.eval(&format!(
+            "game.Players.LocalPlayer.DevTouchMovementMode = Enum.DevTouchMovementMode.{mode}"
+        ));
+        world.frames(2);
+        let middle = world.eval(
+            "local b = game.Players.LocalPlayer.PlayerGui.TouchGui.TouchControlFrame.Thumbstick
+            local m = b.AbsolutePosition + b.AbsoluteSize / 2 print(m.X) print(m.Y - b.AbsoluteSize.Y / 2)",
+        );
+        let at: Vec<f32> = middle.iter().map(|n| n.parse().unwrap()).collect();
+        world.push(touch(1, TouchPhase::Began, at[0], at[1] + 60.0));
+        world.frames(30);
+        let went = moved(&world, 30);
+        assert_eq!(length(went) > 5.0, walks, "{mode}: {went:?}");
+    }
+}
+
+#[test]
+fn a_click_is_walked_to() {
+    let world = World::new();
+    world.eval(
+        "game.Players.LocalPlayer.DevComputerMovementMode = Enum.DevComputerMovementMode.ClickToMove",
+    );
+    world.frames(30);
+    let at = world.eval(
+        "local p = workspace.CurrentCamera:WorldToViewportPoint(Vector3.new(6, 0, -10)) print(p.X) print(p.Y)",
+    );
+    let position = [at[0].parse().unwrap(), at[1].parse().unwrap()];
+    world.push(InputEvent::MouseMove {
+        position,
+        delta: [0.0; 2],
+    });
+    world.push(InputEvent::MouseButtonDown(MouseButton::Left));
+    world.push(InputEvent::MouseButtonUp(MouseButton::Left));
+    world.frames(120);
+    let there = world.position();
+    let off = length([there[0] - 6.0, 0.0, there[2] + 10.0]);
+    assert!(off < 2.5, "{there:?}");
+    world.key(Key::W, true);
+    assert!(length(moved(&world, 30)) < 0.1);
+}
+
+#[test]
+fn each_camera_type_does_what_it_is_documented_to() {
+    let world = World::new();
+    world.frames(30);
+    world.eval(
+        r#"
+        _G.camera = workspace.CurrentCamera
+        _G.box = Instance.new("Part")
+        _G.box.Anchored, _G.box.Position = true, Vector3.new(0, 5, 0)
+        _G.box.Parent = workspace
+        function _G.try(kind)
+            _G.box.CFrame = CFrame.new(0, 5, 0)
+            _G.camera.CFrame = CFrame.lookAt(Vector3.new(0, 5, 20), Vector3.new(0, 5, 0))
+            _G.camera.CameraSubject = _G.box
+            _G.camera.CameraType = kind
+        end
+        "#,
+    );
+    let after = |kind: &str| -> Vec<String> {
+        world.eval(&format!("_G.try(Enum.CameraType.{kind})"));
+        world.frames(3);
+        world.eval("_G.box.CFrame = CFrame.new(20, 5, 0) * CFrame.Angles(0, math.rad(90), 0)");
+        world.frames(3);
+        world.eval(
+            "local c = _G.camera.CFrame
+            local p, l = c.Position, c.LookVector
+            print(math.round(p.X), math.round(p.Y), math.round(p.Z))
+            print(math.round(l.X * 10), math.round(l.Z * 10))",
+        )
+    };
+    let clean = |lines: Vec<String>| lines.join(" / ").replace("-0", "0");
+    assert_eq!(clean(after("Fixed")), "0 5 20 / 0 -10");
+    assert_eq!(clean(after("Watch")), "0 5 20 / 7 -7");
+    assert_eq!(clean(after("Track")), "20 5 20 / 0 -10");
+    assert_eq!(clean(after("Attach")), "40 5 0 / -10 0");
+}
+
+#[test]
+fn a_camera_that_follows_comes_round_and_an_orbital_one_keeps_its_height() {
+    for (mode, turns) in [("Classic", false), ("Follow", true)] {
+        let world = World::new();
+        world.eval(&format!(
+            "game.Players.LocalPlayer.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.{mode}"
+        ));
+        world.frames(70);
+        world.key(Key::D, true);
+        world.frames(60);
+        let turned = world.camera().look_vector()[0].abs() > 0.3;
+        assert_eq!(turned, turns, "{mode}");
+    }
+    let world = World::new();
+    world.eval(
+        "game.Players.LocalPlayer.DevComputerCameraMode = Enum.DevComputerCameraMovementMode.Orbital",
+    );
+    world.frames(30);
+    let before = world.camera();
+    world.push(InputEvent::MouseButtonDown(MouseButton::Right));
+    world.mouse([200.0, 200.0]);
+    world.frames(2);
+    let after = world.camera();
+    assert!((before.position[1] - after.position[1]).abs() < 0.05);
+    assert!((before.position[0] - after.position[0]).abs() > 5.0);
+}
+
+#[test]
+fn invisicam_makes_what_is_in_the_way_see_through_and_solid_again() {
+    let mut model = place();
+    let wall = anchored(
+        &mut model,
+        "Part",
+        "Wall",
+        CFrame::from_position([0.0, 10.0, 6.0]),
+        [20.0, 20.0, 1.0],
+    );
+    let world = World::over(model, placewright_starter::defaults::Wanted::ALL);
+    let modifier = || {
+        let model = world.model.borrow();
+        model.read(wall).number("LocalTransparencyModifier", 0.0)
+    };
+    world.frames(60);
+    assert!(distance(&world) < 7.0);
+    assert_eq!(modifier(), 0.0);
+    world.eval(
+        "game.Players.LocalPlayer.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Invisicam",
+    );
+    world.frames(60);
+    assert!(distance(&world) > 12.0);
+    assert_eq!(modifier(), 0.75);
+    world.eval("workspace.Wall.Position = Vector3.new(100, 10, 6)");
+    world.frames(2);
+    assert_eq!(modifier(), 0.0);
+}
+
+#[test]
+fn a_gamepad_goes_through_the_tools_and_uses_one() {
+    let world = with_pad();
+    world.eval(
+        r#"
+        for _, name in { "Sword", "Torch" } do
+            local tool = Instance.new("Tool")
+            tool.Name, tool.RequiresHandle = name, false
+            tool.Equipped:Connect(function(mouse) print(name, "equipped", mouse) end)
+            tool.Activated:Connect(function() print(name, "used") end)
+            tool.Deactivated:Connect(function() print(name, "rests") end)
+            tool.Parent = game.Players.LocalPlayer.Backpack
+        end
+        "#,
+    );
+    world.frames(2);
+    let before = world.output.borrow().len();
+    for pressed in [PadButton::R1, PadButton::R1, PadButton::R2] {
+        for value in [1.0, 0.0] {
+            world.push(button(pressed, value));
+            world.frames(2);
+        }
+    }
+    let told: Vec<String> = world.output.borrow()[before..]
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "Sword equipped PlayerMouse",
+            "Torch equipped PlayerMouse",
+            "Torch used",
+            "Torch rests",
+        ]
+    );
+}
+
+#[test]
+fn a_vehicle_is_driven_its_own_way_wherever_the_camera_looks() {
+    let world = with_pad();
+    world.eval(
+        r#"
+        local seat = Instance.new("VehicleSeat")
+        seat.Anchored, seat.CFrame = true, CFrame.new(20, 2, 0) * CFrame.Angles(0, math.rad(90), 0)
+        seat.Parent = workspace
+        _G.seat = seat
+        seat:Sit(game.Players.LocalPlayer.Character.Humanoid)
+        "#,
+    );
+    world.frames(10);
+    world.push(button(PadButton::R2, 1.0));
+    world.push(stick(Stick::Left, 1.0, 0.0));
+    world.frames(5);
+    assert_eq!(
+        world.eval("print(_G.seat.Throttle, _G.seat.Steer)"),
+        ["1 1"]
+    );
+    world.push(button(PadButton::R2, 0.0));
+    world.push(button(PadButton::L2, 1.0));
+    world.push(stick(Stick::Left, 0.0, 0.0));
+    world.key(Key::A, true);
+    world.frames(5);
+    assert_eq!(
+        world.eval("print(_G.seat.Throttle, _G.seat.Steer)"),
+        ["-1 -1"]
+    );
+}
+
+#[test]
+fn what_is_selected_has_an_outline() {
+    let world = with_pad();
+    world.eval(
+        r#"
+        local screen = Instance.new("ScreenGui")
+        local b = Instance.new("TextButton")
+        b.Position, b.Size = UDim2.fromOffset(50, 60), UDim2.fromOffset(200, 40)
+        b.Parent = screen
+        screen.Parent = game.Players.LocalPlayer.PlayerGui
+        _G.button = b
+        "#,
+    );
+    world.push(button(PadButton::Select, 1.0));
+    world.push(button(PadButton::Select, 0.0));
+    world.frames(2);
+    let outline = "local s = game.Players.LocalPlayer.PlayerGui.DefaultSelection
+        print(s.Enabled, s.Selection.AbsolutePosition, s.Selection.AbsoluteSize)";
+    assert_eq!(world.eval(outline), ["true 50, 60 200, 40"]);
+    world.eval("_G.button:Destroy()");
+    world.frames(2);
+    assert_eq!(world.eval("print(game.GuiService.SelectedObject)"), ["nil"]);
+    assert!(world.eval(outline)[0].starts_with("false"));
+}
+
+#[test]
+fn a_place_turns_the_controls_off_and_on_through_the_player_module() {
+    let world = with_pad();
+    let ask = |what: &str| {
+        let get = "local controls = require(game.Players.LocalPlayer.PlayerScripts.PlayerModule):GetControls()";
+        world.eval(&format!("{get} {what}"))
+    };
+    ask("controls:Disable()");
+    world.push(stick(Stick::Left, 0.0, 1.0));
+    world.frames(10);
+    assert!(length(moved(&world, 30)) < 0.01);
+    ask("controls:Enable()");
+    world.frames(30);
+    assert!(length(moved(&world, 30)) > 7.0);
+    assert_eq!(ask("print(controls:GetMoveVector())"), ["0, 0, -1"]);
+}

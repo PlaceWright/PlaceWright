@@ -391,3 +391,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: animation graphs are built from the public pages on their classes and editor. What those leave open, such as how a transition is stored and the weights of a blend on a plane, is our own reading, listed in `design/rig-and-animation.md`.
 - 2026-12-23: The tracks a side reports carry their graph's parameters, which raised the wire's revision to 5.
 - 2026-12-23: PlaceWright is described first as a Roblox-compatible game engine, the README's tag line. The branding rule allows the Roblox name in product text to state compatibility, with the notice of no affiliation near it.
+- 2026-12-23: Proposed: gamepads on a desktop come through `gilrs` (Apache-2.0 or MIT), and in a browser through the Gamepad API. A player built on Linux needs `libudev`.
+- 2026-12-23: Proposed: an input goes to the interface, then to bound actions and input contexts in one order by priority, then to `UserInputService`, with `gameProcessedEvent` true if the interface or an action sank it.
+- 2026-12-23: Proposed: the touch controls, the pictures of buttons and the outline of what is selected are our own designs. The thumbstick comes up under the thumb, and the camera of a touch screen is `Follow` unless the place says otherwise.
+- 2026-12-23: Proposed: the default controls are bound through `ContextActionService` and passed on, so that a place takes them by binding the same inputs; and a module named `PlayerModule` lets it turn them off, as scripts written for Roblox do.
+- 2026-12-23: Proposed: an orthographic camera is drawn through a long lens 400 studs behind it, with the air thinned to match, until the renderer has a second projection.
+- 2026-12-23: Proposed: a pointer a place gives an image is drawn in the picture, on a desktop and in a browser alike, and not by the system.
+- 2026-12-23: Proposed: the page brings a phone's keyboard up with an unseen text box of its own, and does not ask an iPhone's player for its motion sensors.

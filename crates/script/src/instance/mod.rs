@@ -159,6 +159,8 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
             let all = SERVICE_SIGNALS
                 .iter()
                 .chain(crate::interface::gui::SIGNALS)
+                .chain(crate::interface::SIGNALS)
+                .chain([&crate::camera::SIGNALS])
                 .chain(&crate::remote::SIGNALS)
                 .chain(crate::playback::animation::SIGNALS)
                 .chain(crate::characters::SIGNALS);
@@ -450,6 +452,8 @@ pub(crate) fn register(
             }
             crate::characters::was_set(&s, id, &key);
             crate::playback::animation::was_set(&s, id, &key);
+            crate::interface::was_set(&s, id, &key);
+            crate::camera::was_set(&s, id, &key);
             flush_if_immediate(&s);
             Ok(())
         })?,

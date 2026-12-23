@@ -13,15 +13,27 @@
 //! 1.7 button up Right
 //! 2.0 wheel 3
 //! 2.2 text Hello there
+//! 2.3 touch began 1 200 550
+//! 2.4 touch moved 1 200 420
+//! 2.5 touch ended 1 200 420
+//! 2.5 pad connected Xbox
+//! 2.6 pad stick Thumbstick1 0 1
+//! 2.7 pad button ButtonR2 0.5
 //! 2.5 screenshot target/walk.png
 //! 3.0 close
 //! ```
 //!
 //! A key is named as its `KeyCode` item and a button is `Left`, `Right` or `Middle`.
 //! `move` is in pixels, to the right and down. `wheel` is in notches, away from the
-//! user. `text` types the rest of its line. `screenshot` writes the frame drawn at that moment to a PNG file, and
+//! user. `text` types the rest of its line. `touch` is a finger by its number, `began`,
+//! `moved`, `ended` or `cancelled` at a pixel; `touchscreen` says the game is played by
+//! touch, with no keyboard or mouse. `pad` is the first gamepad, `connected` as `Plain`,
+//! `Xbox` or `PlayStation`, or `disconnected`; a stick and a button are named as their
+//! `KeyCode` items, a stick with how far it is to the right and up, and a button with how
+//! far it is down, from 0 to 1. `screenshot` writes the frame drawn at that moment to a PNG file, and
 //! `close` ends the run.
 
+use placewright_core::input::{Devices, PadButton, PadKind, Stick, TouchPhase};
 use placewright_script::{InputEvent, Key, MouseButton};
 
 /// What a line of the file asks for.
@@ -101,6 +113,53 @@ fn pressed(word: Option<&str>) -> Result<bool, String> {
     }
 }
 
+/// What the first gamepad does.
+fn pad<'a>(words: &mut impl Iterator<Item = &'a str>) -> Result<InputEvent, String> {
+    Ok(match words.next() {
+        Some("connected") => InputEvent::PadConnected {
+            pad: 0,
+            kind: match words.next() {
+                Some("Plain") => PadKind::Plain,
+                Some("Xbox") => PadKind::Xbox,
+                Some("PlayStation") => PadKind::PlayStation,
+                other => {
+                    let word = other.unwrap_or_default();
+                    return Err(format!("`{word}` is not a kind of gamepad"));
+                }
+            },
+            rumble: false,
+        },
+        Some("disconnected") => InputEvent::PadDisconnected(0),
+        Some("stick") => {
+            let name = words.next().unwrap_or_default();
+            let stick = [Stick::Left, Stick::Right]
+                .into_iter()
+                .find(|stick| stick.name() == name)
+                .ok_or_else(|| format!("`{name}` is not a stick"))?;
+            let x = number(words.next(), "how far to the right")?;
+            let y = number(words.next(), "how far up")?;
+            InputEvent::PadStick {
+                pad: 0,
+                stick,
+                position: [x, y],
+            }
+        }
+        Some("button") => {
+            let name = words.next().unwrap_or_default();
+            InputEvent::PadButton {
+                pad: 0,
+                button: PadButton::from_name(name)
+                    .ok_or_else(|| format!("`{name}` is not a gamepad's button"))?,
+                value: number(words.next(), "how far down")?,
+            }
+        }
+        other => {
+            let word = other.unwrap_or_default();
+            return Err(format!("`{word}` is nothing a gamepad does"));
+        }
+    })
+}
+
 fn parse_line(line: &str) -> Result<(f64, Action), String> {
     let mut words = line.split_whitespace();
     let at = f64::from(number(words.next(), "the time")?);
@@ -150,6 +209,34 @@ fn parse_line(line: &str) -> Result<(f64, Action), String> {
                 delta: [x, y],
             })
         }
+        "touch" => {
+            let phase = match words.next() {
+                Some("began") => TouchPhase::Began,
+                Some("moved") => TouchPhase::Moved,
+                Some("ended") => TouchPhase::Ended,
+                Some("cancelled") => TouchPhase::Cancelled,
+                other => {
+                    let word = other.unwrap_or_default();
+                    return Err(format!("`{word}` is nothing a finger does"));
+                }
+            };
+            let id = number(words.next(), "the finger")? as u64;
+            let x = number(words.next(), "the place across")?;
+            let y = number(words.next(), "the place down")?;
+            Action::Input(InputEvent::Touch {
+                id,
+                phase,
+                position: [x, y],
+            })
+        }
+        "touchscreen" => Action::Input(InputEvent::Devices(Devices {
+            keyboard: false,
+            mouse: false,
+            touch: true,
+            touch_screen: true,
+            ..Devices::default()
+        })),
+        "pad" => Action::Input(pad(&mut words)?),
         "wheel" => Action::Input(InputEvent::MouseWheel(number(words.next(), "the turn")?)),
         "screenshot" => {
             // The rest of the line, so a path may hold spaces.
@@ -214,6 +301,40 @@ mod tests {
     }
 
     #[test]
+    fn fingers_and_a_gamepad_are_recorded_too() {
+        let text = "1 touchscreen\n1 touch began 2 30 40\n1 pad connected Xbox\n\
+                    1 pad stick Thumbstick2 -1 0.5\n1 pad button ButtonR2 0.5\n1 pad disconnected\n";
+        let events: Vec<_> = Replay::parse(text).unwrap().due(1.0);
+        assert_eq!(
+            events[1..],
+            [
+                InputEvent::Touch {
+                    id: 2,
+                    phase: TouchPhase::Began,
+                    position: [30.0, 40.0]
+                },
+                InputEvent::PadConnected {
+                    pad: 0,
+                    kind: PadKind::Xbox,
+                    rumble: false
+                },
+                InputEvent::PadStick {
+                    pad: 0,
+                    stick: Stick::Right,
+                    position: [-1.0, 0.5]
+                },
+                InputEvent::PadButton {
+                    pad: 0,
+                    button: PadButton::R2,
+                    value: 0.5
+                },
+                InputEvent::PadDisconnected(0),
+            ]
+            .map(Action::Input)
+        );
+    }
+
+    #[test]
     fn a_bad_line_is_named() {
         for (text, wanted) in [
             ("1 key down Wrong", "line 1: `Wrong` is not a key"),
@@ -225,6 +346,14 @@ mod tests {
             ("1 jump", "line 1: `jump` is not an event"),
             ("1 close now", "line 1: unexpected `now`"),
             ("1 screenshot", "line 1: a file is missing"),
+            (
+                "1 touch flew 1 0 0",
+                "line 1: `flew` is nothing a finger does",
+            ),
+            (
+                "1 pad button Fire 1",
+                "line 1: `Fire` is not a gamepad's button",
+            ),
             (
                 "1 button down Fourth",
                 "line 1: `Fourth` is not a mouse button",

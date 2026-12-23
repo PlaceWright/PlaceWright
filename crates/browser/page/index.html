@@ -8,8 +8,14 @@
 <script type="importmap">{ "imports": { "wasi_snapshot_preview1": "./wasi-shim.js" } }</script>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #111; }
-  canvas { width: 100%; height: 100%; display: block; outline: none; }
+  canvas { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
   canvas.hidden-pointer { cursor: none; }
+  /* The box that brings an on-screen keyboard up. Its letters are as large as they are
+     so that no browser zooms in on it. */
+  #typing {
+    position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0;
+    opacity: 0; font-size: 16px; pointer-events: none;
+  }
   /* The loading screen: over the canvas until the game can be seen. */
   #loading {
     position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
@@ -126,65 +132,10 @@
     for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
     return bytes;
   };
-  // The page's keyboard, mouse and focus, handed to the client as they come. Keys are
-  // heard on the whole window; the mouse on the canvas, in its pixels.
-  const listen = (canvas, client) => {
-    const scale = () => window.devicePixelRatio || 1;
-    const locked = () => document.pointerLockElement === canvas;
-    const key = (down) => (event) => {
-      // The browser keeps its own shortcuts: with Control or Meta held, and F5 and F12.
-      const own = event.ctrlKey || event.metaKey || event.code === "F5" || event.code === "F12";
-      if (client.key(event.code, down) && !own) event.preventDefault();
-      // A key that types is named by the character; the others have longer names.
-      const typed = down && !event.ctrlKey && !event.metaKey && [...event.key].length === 1;
-      if (typed) client.text(event.key);
-    };
-    window.addEventListener("keydown", key(true));
-    window.addEventListener("keyup", key(false));
-    canvas.addEventListener("mousedown", (event) => {
-      canvas.focus();
-      client.button(event.button, true);
-      event.preventDefault();
-    });
-    // A button let go outside the canvas still comes up.
-    window.addEventListener("mouseup", (event) => client.button(event.button, false));
-    window.addEventListener("mousemove", (event) => {
-      const box = canvas.getBoundingClientRect();
-      const s = scale();
-      client.pointer_moved(
-        (event.clientX - box.left) * s, (event.clientY - box.top) * s,
-        event.movementX * s, event.movementY * s, locked(),
-      );
-    });
-    canvas.addEventListener("wheel", (event) => {
-      client.wheel(event.deltaY, event.deltaMode);
-      event.preventDefault();
-    }, { passive: false });
-    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
-    window.addEventListener("blur", () => client.focus(false));
-    window.addEventListener("focus", () => client.focus(true));
-  };
-  // Asks for pointer lock while scripts hold the pointer, and lets it go when they
-  // free it; hides the pointer as they ask. The browser may refuse the lock, such as
-  // without a click first, and the pointer then stays free and its movement still
-  // counts.
-  let lockAsked = false;
-  const holdPointer = (canvas, client) => {
-    const held = client.pointer_held();
-    if (held && !lockAsked && document.pointerLockElement !== canvas) {
-      lockAsked = true;
-      try {
-        Promise.resolve(canvas.requestPointerLock()).catch(() => {});
-      } catch {}
-    } else if (!held && lockAsked) {
-      lockAsked = false;
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
-    }
-    canvas.classList.toggle("hidden-pointer", !client.pointer_shown());
-  };
   try {
     const { default: init, start } = await import("./pkg/placewright_browser.js");
     const { bind } = await import("./wasi-shim.js");
+    const { listen } = await import("./input.js");
     const canvas = document.getElementById("canvas");
     const fit = () => {
       const scale = window.devicePixelRatio || 1;
@@ -211,13 +162,14 @@
     status.characters = () => JSON.parse(client.characters());
     status.camera = () => JSON.parse(client.camera());
     status.user = client.user();
-    listen(canvas, client);
+    const input = listen(canvas, client);
     status.started = true;
     status.startedMs = performance.now();
     status.renderer = client.renderer();
     const tick = (now) => {
       try {
         if (fit()) client.resize(canvas.width, canvas.height);
+        input.before();
         client.frame(now);
         // Whether the frame drew every block as it looks, which it does not while the
         // renderer's shaders are still being compiled.
@@ -231,7 +183,7 @@
         status.imagesPending = client.images_pending();
         status.terrainWaiting = client.terrain_waiting();
         status.graphicsWaiting = client.graphics_waiting();
-        holdPointer(canvas, client);
+        input.after();
         // The loading screen goes once a whole frame with something to see has been
         // presented: the world, its images and its terrain when joined, the static
         // scene when only a pack was named, and any frame otherwise. A frame has been

@@ -35,6 +35,7 @@ placewright-native.workspace = true
 placewright-simulation.workspace = true
 placewright-sound.workspace = true
 winit.workspace = true
+gilrs.workspace = true
 cpal.workspace = true
 egui.workspace = true
 pollster.workspace = true

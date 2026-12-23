@@ -33,6 +33,13 @@
 //! - In the seventh, the scripts of a place on both sides talk through every kind of
 //!   remote, and the browser's player simulates a loose part.
 //!
+//! - In the eighth, `tests/browser/devices.mjs` plays a small place as a phone would,
+//!   by touch events over the DevTools protocol: it walks, jumps and turns the camera
+//!   with the default touch controls, spreads two fingers, and types in a text box. Then
+//!   it plays by gamepad. The protocol cannot make one, so the page is given a
+//!   `navigator.getGamepads` of the driver's own, which the page reads as it would the
+//!   browser's.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -549,6 +556,36 @@ fn native_walk() -> String {
     lines
 }
 
+/// Runs a driver of `tests/browser` by its name, to its end, and returns the JSON it
+/// ended with.
+fn drive(name: &str, url: &str, work: &Path) -> String {
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/browser/{name}.mjs"));
+    let mut node = Command::new("node")
+        .arg(&driver)
+        .arg(url)
+        .arg(chrome())
+        .arg(work)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("cannot start node");
+    let (_, lines) = collect(node.stdout.take().unwrap());
+    let _node = Stopped(node);
+    let end = format!("{}-DONE ", name.to_uppercase());
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(150) {
+        let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) else {
+            continue;
+        };
+        eprintln!("page: {line}");
+        if let Some(done) = line.strip_prefix(&end) {
+            return done.to_owned();
+        }
+    }
+    panic!("the page did not finish");
+}
+
 /// A number field of the driver's JSON result, as `"name":<number>`.
 fn number(json: &str, name: &str) -> Option<f64> {
     let start = json.find(&format!("\"{name}\":"))? + name.len() + 3;
@@ -595,28 +632,7 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
     let (native_errors, _) = collect(native.stderr.take().unwrap());
     let mut native = Stopped(native);
 
-    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/mixed.mjs");
-    let mut node = Command::new("node")
-        .arg(&driver)
-        .arg(&running.url)
-        .arg(chrome())
-        .arg(dir.join("page"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .expect("cannot start node");
-    let (_, lines) = collect(node.stdout.take().unwrap());
-    let _node = Stopped(node);
-    let mut done = None;
-    let started = Instant::now();
-    while done.is_none() && started.elapsed() < Duration::from_secs(150) {
-        let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) else {
-            continue;
-        };
-        eprintln!("page: {line}");
-        done = line.strip_prefix("MIXED-DONE ").map(str::to_owned);
-    }
+    let done = drive("mixed", &running.url, &dir.join("page"));
 
     // The native client closes by itself once its recorded input ends.
     let waited = Instant::now();
@@ -633,7 +649,6 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
         "the native client did not finish cleanly: {status:?}"
     );
 
-    let done = done.expect("the page did not finish");
     assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
     let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
     let user = field("user");
@@ -685,6 +700,31 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
     );
     let has = |text: &str| log.iter().any(|line| line.contains(text));
     assert!(has(&format!("user {user} joined")), "{log:#?}");
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browser_plays_by_touch_and_by_gamepad() {
+    let dir = folder("browser", "devices");
+    let web = client_web(&dir);
+    let place = dir.join("devices.rbxlx");
+    let client = include_str!("browser/devices.luau");
+    std::fs::write(&place, remotes::scripted(client, "")).unwrap();
+    let running = run(&dir, &web, Some(&place), &[]);
+    let done = drive("devices", &running.url, &dir.join("page"));
+    stop(running, 1);
+    assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
+    let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
+    for (what, least) in [
+        ("touchWalked", 3.0),
+        ("touchJumped", 1.0),
+        ("touchTurned", 10.0),
+        ("padWalked", 3.0),
+        ("padJumped", 1.0),
+        ("padTurned", 10.0),
+    ] {
+        assert!(field(what) > least, "{what} is too little: {done}");
+    }
 }
 
 #[test]

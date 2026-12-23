@@ -1,18 +1,27 @@
 //! One frame of a game, as every host runs and draws it.
 
+use std::rc::Rc;
+
 use placewright_client::Client;
 use placewright_render::{
-    Automatic, Camera, Color, Detail, Frame, FrameTimes, Lighting, Pointer, Post, Renderer,
+    Automatic, Camera, Color, Detail, Frame, FrameTimes, Image, Lighting, Pointer, Post, Renderer,
+    Transform,
 };
+use placewright_scene::cursors::ARROW;
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
 use placewright_scene::{EffectsCache, TerrainCache};
 use placewright_simulation::pace::Pace;
 
+use crate::mouse::Mouse;
 use crate::work::{Budget, Work};
 
 /// What is shown until there is a sky to draw, and behind a loading screen.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
+
+/// How far from an orthographic camera what it looks at is taken to be, in studs, for how
+/// much air is before it.
+const NEAR: f32 = 100.0;
 
 /// The longest a frame is taken to have lasted, in seconds, however long it did.
 const LONGEST_FRAME: f64 = 0.25;
@@ -77,6 +86,10 @@ pub struct WorldView {
     graphics_left: usize,
     /// How many images have been given to the renderer.
     images_given: usize,
+    /// The pointers of our own, each with the pixel that is its point, and whether the
+    /// renderer has them.
+    cursors: Vec<(&'static str, Image, [u32; 2])>,
+    cursors_given: bool,
 }
 
 impl WorldView {
@@ -95,6 +108,8 @@ impl WorldView {
             // Not known to be ready until a picture has been.
             graphics_left: 1,
             images_given: 0,
+            cursors: placewright_scene::cursors::all(),
+            cursors_given: false,
         }
     }
 
@@ -127,6 +142,42 @@ impl WorldView {
         Ok(self.passed)
     }
 
+    /// The pointer the picture is to hold, if the system's own is not to show: an image
+    /// of the game's that a script chose, wherever the pointer is, by its middle and at
+    /// its own size; or one of ours where the pointer is held. `None` where scripts hid
+    /// it too. The system's pointer stands in for an image until it has come.
+    pub fn pointer(&mut self, client: &Client, mouse: &Mouse) -> Option<Pointer> {
+        if !client.runtime.mouse_icon_enabled() {
+            return None;
+        }
+        let icon = client.runtime.mouse_icon();
+        let ours = |name: &str| self.cursors.iter().find(|(ours, ..)| *ours == name);
+        let named = ours(&icon);
+        if named.is_none() && !icon.is_empty() {
+            let name: Rc<str> = icon.into();
+            let size = self
+                .images
+                .as_mut()
+                .and_then(|images| images.size_of(&name));
+            if let Some(size) = size {
+                let size = size.map(|side| side as f32);
+                let at = mouse.at();
+                return Some(Pointer {
+                    image: name,
+                    position: [at[0] - size[0] / 2.0, at[1] - size[1] / 2.0],
+                    size,
+                });
+            }
+        }
+        let at = mouse.held_at()?;
+        let (name, image, hot) = named.or_else(|| ours(ARROW))?;
+        Some(Pointer {
+            image: (*name).into(),
+            position: [at[0] - hot[0] as f32, at[1] - hot[1] as f32],
+            size: [image.width() as f32, image.height() as f32],
+        })
+    }
+
     /// The picture of the client's tree after [`step`](Self::step), from `shot`'s
     /// camera, with the renderer given what it needs to draw it as far as `budget`
     /// allows: the terrain is meshed, the images that have come are decoded and handed
@@ -139,6 +190,12 @@ impl WorldView {
         budget: &Budget,
         meter: &mut impl Meter,
     ) -> Result<Picture, String> {
+        if shot.pointer.is_some() && !self.cursors_given {
+            self.cursors_given = true;
+            for (name, image, _) in &self.cursors {
+                renderer.set_image(name, image);
+            }
+        }
         let now = self.last_frame.unwrap_or(0.0);
         let passed = self.passed;
         let meshing = self.may(client, Work::Mesh);
@@ -202,10 +259,17 @@ impl WorldView {
         let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
         let effects = self.effects.read(&model, &shot.camera, passed, &asked);
         let time = client.runtime.time();
+        let mut lighting = placewright_scene::lighting(&model);
+        // An orthographic camera is drawn from far behind it, and the air in between is
+        // not in the picture.
+        let back = client.runtime.camera().map_or(0.0, |camera| camera.back);
+        if let Some(air) = &mut lighting.atmosphere {
+            air.density *= NEAR / (NEAR + back);
+        }
         Frame {
             clear: BACKGROUND,
             camera: shot.camera,
-            lighting: placewright_scene::lighting(&model),
+            lighting,
             blocks,
             highlights,
             terrain: self.terrain.read_within(&model, more),
@@ -294,6 +358,18 @@ impl WorldView {
     pub fn graphics_left(&self) -> usize {
         self.graphics_left
     }
+}
+
+/// The camera to draw a client's picture from, as its scripts left it, if there is one.
+pub fn camera(client: &Client) -> Option<Camera> {
+    let view = client.runtime.camera()?;
+    Some(Camera {
+        transform: Transform {
+            position: view.cframe.position,
+            rotation: view.cframe.rotation,
+        },
+        field_of_view: view.field_of_view,
+    })
 }
 
 /// The picture of nothing: what is shown behind a loading screen.

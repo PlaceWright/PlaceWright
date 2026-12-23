@@ -79,8 +79,14 @@ event:FireServer("ping", player:GetNetworkPing() > 0)
 event:FireServer("done")
 "#;
 
-/// The place as a file: a floor, a spawn location, a loose block near it and the scripts.
+/// The place as a file.
 pub fn place() -> String {
+    scripted(CLIENT, SERVER)
+}
+
+/// A place with a floor, a spawn location, a loose block near it, and the source of a
+/// script for each player and of one for the server.
+pub fn scripted(client: &str, server: &str) -> String {
     let part = |class: &str, name: &str, anchored: bool, at: [f32; 3], size: [f32; 3]| {
         let ([x, y, z], [w, h, d]) = (at, size);
         format!(
@@ -122,13 +128,13 @@ pub fn place() -> String {
         [12.0, 1.0, 12.0],
     );
     let block = part("Part", "Block", false, [14.0, 6.0, 0.0], [2.0; 3]);
-    let scripts = service("StarterPlayerScripts", &script("LocalScript", CLIENT));
+    let scripts = service("StarterPlayerScripts", &script("LocalScript", client));
     [
         r#"<roblox version="4">"#.to_owned(),
         service("Workspace", &(floor + &spawn + &block)),
         service("Players", ""),
         service("ReplicatedStorage", ""),
-        service("ServerScriptService", &script("Script", SERVER)),
+        service("ServerScriptService", &script("Script", server)),
         service("StarterPlayer", &scripts),
         "</roblox>\n".to_owned(),
     ]

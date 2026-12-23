@@ -58,7 +58,6 @@ impl App {
         let cursors = placewright_scene::cursors::all()
             .into_iter()
             .filter_map(|(name, image, hot)| {
-                renderer.set_image(name, &image);
                 let source = CustomCursor::from_rgba(
                     image.rgba().to_vec(),
                     u16::try_from(image.width()).ok()?,
@@ -70,8 +69,6 @@ impl App {
                 Some(Cursor {
                     name,
                     system: event_loop.create_custom_cursor(source),
-                    hot: [hot[0] as f32, hot[1] as f32],
-                    size: [image.width() as f32, image.height() as f32],
                 })
             })
             .collect();

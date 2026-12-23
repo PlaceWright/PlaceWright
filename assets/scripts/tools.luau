@@ -1,7 +1,9 @@
 -- The default backpack: a row of the player's tools along the bottom of the screen, the
 -- number keys that take one in the hand and put it away, the mouse that uses it, and
--- Backspace that drops it. Original work, written against the engine's own script API.
+-- Backspace that drops it. On a gamepad L1 and R1 go through them and R2 uses the one in
+-- the hand; on a touch screen a tap on the world does. Original work, written against the engine's own script API.
 
+local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
@@ -216,3 +218,38 @@ UserInputService.InputEnded:Connect(function(input)
 		end
 	end
 end)
+
+UserInputService.TouchTapInWorld:Connect(function(_, taken)
+	local held = heldTool()
+	if held and not taken and not held.ManualActivationOnly then
+		held:Activate()
+		held:Deactivate()
+	end
+end)
+
+-- Takes the next tool in the hand, or the one before. After the last comes none.
+local function step(by)
+	local count = math.min(#tools, #KEYS)
+	if count == 0 or not isOn() then
+		return
+	end
+	local held = heldTool()
+	local index = (held and table.find(tools, held) or 0) + by
+	index %= count + 1
+	if index > 0 then
+		toggle(tools[index])
+	elseif held then
+		toggle(held)
+	end
+end
+
+ContextActionService:BindActionAtPriority("defaulttools", function(_, state, input)
+	if state == Enum.UserInputState.Begin then
+		step(if input.KeyCode == Enum.KeyCode.ButtonR1 then 1 else -1)
+	end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.ContextActionPriority.Medium.Value, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1)
+
+for index = 1, 8 do
+	ContextActionService:BindActivate(Enum.UserInputType["Gamepad" .. index], Enum.KeyCode.ButtonR2)
+end

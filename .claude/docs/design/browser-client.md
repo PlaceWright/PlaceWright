@@ -69,7 +69,7 @@ A fetch that fails at once, as when nothing listens or the coordinator does not 
 
 ## Input
 
-The page listens for its DOM events and hands each to the module, which turns it into the engine's `InputEvent`s with the native window's tables: `Key::from_code` maps a `KeyboardEvent.code` (the UI Events table the window's key codes are named after too), `MouseButton::from_index` a `MouseEvent.button`. What each method does, in `crates/browser/src/input.rs`:
+The page listens for its DOM events and hands each to the module, which turns it into the engine's `InputEvent`s with the native window's tables: `Key::from_code` maps a `KeyboardEvent.code` (the UI Events table the window's key codes are named after too), `MouseButton::from_index` a `MouseEvent.button`. `page/input.js` listens; what each method does, in `crates/browser/src/input.rs` and `devices.rs`:
 
 | Page event | Method | Engine input |
 |---|---|---|
@@ -78,9 +78,20 @@ The page listens for its DOM events and hands each to the module, which turns it
 | `mousedown` on the canvas, `mouseup` on the window | `button(index, down)` | `MouseButtonDown`, `MouseButtonUp`. The canvas's context menu is turned off |
 | `mousemove` on the window | `pointer_moved(x, y, dx, dy, locked)` | `MouseMove`, positions in the canvas's pixels (CSS pixels times the device pixel ratio) |
 | `wheel` on the canvas | `wheel(deltaY, deltaMode)` | `MouseWheel`: 100 pixels, 3 lines or 1 page a notch, the sign turned to positive away |
+| `wheel` with Control held | `pinch(deltaY)` | `Trackpad`: a browser tells of a pinch so |
+| `touchstart`, `touchmove`, `touchend`, `touchcancel` on the canvas | `touch(id, phase, x, y)` | `Touch`. The page does not scroll or zoom, and no mouse comes of it |
+| Before each frame, `navigator.getGamepads()` | `pad(index, id, rumble, buttons, axes)`, `pad_gone(index)` | What changed since the last frame. Only a gamepad of the standard layout |
+| `devicemotion`, `deviceorientation` | `accelerated(x, y, z)`, `turned(alpha, beta, gamma)` | `Motion`; gravity comes from how the device is turned, which every browser tells alike |
+| At the start, and when a key or a sensor is first heard | `devices(...)` | `Devices`: played by touch if the main pointer is coarse |
 | `blur`, `focus` on the window | `focus(gained)` | `FocusLost`, which releases what is held, and `FocusGained` |
 
 The pointer is held as in the native player, by the same rule (`Mouse` in `placewright-view`): while `MouseBehavior` is not `Default`, after each frame the module holds it at the middle of the canvas (`LockCenter`, shift lock) or where it was (`LockCurrentPosition`, the right button turning the camera), and reports it there with the mouse's movement as the delta. The page then asks for pointer lock once, and exits it when scripts free the pointer. Under pointer lock the delta is the event's `movementX` and `movementY`; without it, because the browser refused it (it wants a click or key press first, and Escape gives it up), the pointer moves and the delta is the change of position. The canvas hides the pointer while it is held or `MouseIconEnabled` is false. The canvas is sized to its box in device pixels each frame, so a resize or a change of zoom reaches the renderer and `ViewportSize`.
+
+**The on-screen keyboard.** A browser brings it up only for an element that takes the focus while a tap is heard. So at `touchend` the page asks `text_box_at`, and if a text box of the game's is there gives the focus to an unseen `<input>` of its own. What changes in that is told as `Backspace` and letters, which also carries words the keyboard corrects or composes. It leaves when the game's box does; and a player who puts the keyboard away has the game's box left, as with Escape. The part of the canvas that `visualViewport` says is covered is `OnScreenKeyboardPosition` and `Size`.
+
+**Motors.** After each frame `rumble()` gives the gamepads whose motors are to change, and the page plays a `dual-rumble` effect of 5 seconds, asked for again every 4 while it lasts.
+
+**The pointer's image.** A held pointer, and one with an image of the game's, is drawn in the picture as on the desktop, and the page's own hidden.
 
 **Proposed:** the same key table for page and window by `code` name, the wheel's 100 pixels and 3 lines to a notch, and the browser shortcuts left to the browser.
 
@@ -96,6 +107,8 @@ On this machine (Chrome 159, Windows 11) the module is 8.9 MB, 3.1 MB with gzip 
 
 **The mixed session** is the third check `scripts/browser-check.sh` runs, given the Baseplate: the browser client and a native client, `placewright-player --join --hidden`, on one game server. `crates/server/tests/browser/mixed.mjs` drives the page over the DevTools protocol, so its input takes the page's own DOM path: it waits for the native player, screenshots the page while that player projects inside the view (`<target>/tmp/browser/mixed/page/mixed-session.png`), walks with W, jumps with Space, turns the camera by dragging with the right button, and reloads the page. The native client walks forwards and back by recorded input and prints where it sees the browser player. It passes if the browser player walked more than 3 studs, rose more than 1, the camera turned more than 10 degrees, each side saw the other's character move, and the reload gave the same user id.
 
-A joined client's sounds come from its client pack and play through the page's Web Audio once a key or a button has been pressed; see [sound](sound.md). Not in the page yet: touch, and the pointer's own images, which the native player draws; the page shows the system's pointer. `Renderer::capture` fails in a browser; the page's `snapshot` reads the canvas instead.
+**Touch and gamepad** are the eighth check: `devices.mjs` plays a small place at 800 by 400 as a phone, with the protocol's touch events: it walks by thumbstick, jumps by the button, turns the camera, pinches, presses a button and types into a text box through the page's unseen one. Then it plays by gamepad. The protocol cannot make a gamepad, so `navigator.getGamepads` is the test's own; the rest of the way is the page's. No real phone, gamepad or on-screen keyboard is part of it. `driver.mjs` holds what the two sessions share.
+
+A joined client's sounds come from its client pack and play through the page's Web Audio once a key, a button or a finger has been pressed; see [sound](sound.md). `Renderer::capture` fails in a browser; the page's `snapshot` reads the canvas instead.
 
 **Proposed:** the crate split (`placewright-simulation` for what both sides step, `placewright-client` for the client, `placewright-browser` for the module); the page holding the frame loop; the `web` profile without `wasm-opt`; the browser check as a script of its own that CI may opt into; and the pack scene as a development aid.

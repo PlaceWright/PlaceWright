@@ -326,6 +326,48 @@ impl World {
         }
     }
 
+    /// A world over the bundled class data in which someone plays: the local player, with
+    /// a `PlayerGui` and a character of one part. The picture is 800 by 600 pixels.
+    pub fn played() -> World {
+        let world = Self::real();
+        let player = {
+            let players = world.service("Players");
+            let workspace = world.service("Workspace");
+            let mut model = world.model.borrow_mut();
+            let player = model.create_unchecked("Player").unwrap();
+            let gui = model.create_unchecked("PlayerGui").unwrap();
+            model.set_parent(gui, Some(player)).unwrap();
+            model.set_parent(player, Some(players)).unwrap();
+            let character = model.create("Model").unwrap();
+            for class in ["Humanoid", "Part"] {
+                let part = model.create(class).unwrap();
+                model.set_parent(part, Some(character)).unwrap();
+            }
+            model.set_parent(character, Some(workspace)).unwrap();
+            for (id, name, to) in [
+                (player, "Character", character),
+                (players, "LocalPlayer", player),
+            ] {
+                let to = Value::Instance(Some(to));
+                model.set_unchecked(id, name, to).unwrap();
+            }
+            model.take_pending();
+            player
+        };
+        world.runtime.start_client_scripts(player);
+        world.runtime.set_viewport_size([800.0, 600.0]);
+        world.runtime.render_step(STEP);
+        world
+    }
+
+    /// Runs one frame with these events in it.
+    pub fn frame(&self, events: &[placewright_script::InputEvent]) {
+        for event in events {
+            self.runtime.push_input(*event);
+        }
+        self.runtime.render_step(STEP);
+    }
+
     /// The service of a class, made if there is none.
     pub fn service(&self, class: &str) -> InstanceId {
         self.model

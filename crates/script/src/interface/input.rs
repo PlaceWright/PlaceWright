@@ -9,12 +9,13 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use mlua::{Function, Lua, Table, Value as LuaValue};
-use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
-use placewright_core::{DataModel, EnumKey, InstanceId, Value};
+use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton, PadButton};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::{InputPhase, Response, INSET};
 
+use super::devices::tell as tell_service;
+use super::report::{number as number_of, object, shown, Objects, Report, Source};
 use crate::runtime::call::{fail, missing, Args};
-use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 
@@ -58,23 +59,13 @@ pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) 
         .chain(crate::world::parts::methods())
         .chain(crate::world::queries::methods())
         .chain(crate::characters::methods())
+        .chain(crate::interface::methods())
+        .chain(crate::camera::methods())
         .filter(|(name, _)| *name == method)
         .map(|(_, class)| class)
         .peekable();
     classes.peek()?;
     Some(classes.any(|class| model.is_a(id, class).unwrap_or(false)))
-}
-
-/// What an `InputObject` stands for. There is one object for each.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Source {
-    Key(Key),
-    Button(MouseButton),
-    Movement,
-    Wheel,
-    /// The pointer coming onto a GUI object, and leaving it.
-    Came,
-    Went,
 }
 
 /// A function bound to the render step.
@@ -95,12 +86,14 @@ pub(crate) struct InputState {
     keys: RefCell<Vec<(Key, u32)>>,
     /// The buttons held, in the order they went down.
     buttons: RefCell<Vec<MouseButton>>,
-    position: Cell<[f32; 2]>,
+    pub(super) position: Cell<[f32; 2]>,
     /// How far the mouse moved in the events of the current frame.
     delta: Cell<[f32; 2]>,
-    objects: RefCell<HashMap<Source, InstanceId>>,
+    pub(super) objects: Objects,
     bindings: RefCell<Vec<Binding>>,
     next_binding: Cell<u64>,
+    /// The inputs in progress, as they were last told.
+    running: RefCell<HashMap<Source, Report>>,
 }
 
 impl InputState {
@@ -119,13 +112,6 @@ impl InputState {
         self.delta.set([0.0; 2]);
         std::mem::take(&mut *self.queue.borrow_mut())
     }
-}
-
-fn enum_number(model: &DataModel, enum_name: &str, item: &str) -> Option<u32> {
-    model
-        .class_db()
-        .enum_item(enum_name, EnumKey::Name(item))
-        .map(|item| item.value)
 }
 
 /// The mouse behaviour scripts asked for.
@@ -152,75 +138,41 @@ pub(crate) fn mouse_icon_enabled(shared: &Shared) -> bool {
 /// The image scripts want as the mouse pointer; empty for the usual one.
 pub(crate) fn mouse_icon(shared: &Shared) -> String {
     let model = shared.model.borrow();
-    model.service(SERVICE).map_or_else(String::new, |service| {
+    let asked = model.service(SERVICE).map_or_else(String::new, |service| {
         model.read(service).content_id("MouseIcon").to_string()
-    })
-}
-
-/// What one `InputObject` holds after an event.
-struct Report {
-    source: Source,
-    /// The `UserInputType` item.
-    kind: &'static str,
-    /// The `UserInputState` item.
-    state: &'static str,
-    key_code: u32,
-    position: [f32; 3],
-    delta: [f32; 3],
-    /// The signal of the service that carries it.
-    signal: &'static str,
-}
-
-/// The object for a source, made on first use. `None` if the class data has no
-/// `InputObject`.
-fn object(shared: &Shared, source: Source) -> Option<InstanceId> {
-    if let Some(id) = shared.input.objects.borrow().get(&source) {
-        return Some(*id);
+    });
+    if asked.is_empty() && !crate::interface::gui::is_on_button(shared) {
+        return super::mouse::icon(shared, &model).unwrap_or_default();
     }
-    let id = shared
-        .model
-        .borrow_mut()
-        .create_unchecked("InputObject")
-        .ok()?;
-    shared.input.objects.borrow_mut().insert(source, id);
-    Some(id)
+    asked
 }
 
-/// Updates the object of the report's source and returns it with the service.
-fn shown(shared: &Shared, report: &Report) -> Option<(InstanceId, Option<InstanceId>)> {
-    let object = object(shared, report.source)?;
-    let service = {
-        let mut model = shared.model.borrow_mut();
-        let kind = enum_number(&model, "UserInputType", report.kind);
-        let state = enum_number(&model, "UserInputState", report.state);
-        let mut set = |name: &str, value: Value| {
-            // A class data without the property simply does not show it.
-            let _ = model.set(object, name, value);
-        };
-        set("KeyCode", Value::enum_item("KeyCode", report.key_code));
-        if let Some(kind) = kind {
-            set("UserInputType", Value::enum_item("UserInputType", kind));
-        }
-        set("Position", Value::Vector3(report.position));
-        set("Delta", Value::Vector3(report.delta));
-        if let Some(state) = state {
-            set("UserInputState", Value::enum_item("UserInputState", state));
-        }
-        model.service(SERVICE)
-    };
-    flush_if_immediate(shared);
-    Some((object, service))
-}
-
-/// Tells the interface's objects of an input, and then fires the service's signal, which
-/// says whether the interface took it.
-fn report(shared: &Shared, report: Report, response: Response) {
-    let found = shown(shared, &report);
+/// Takes in what an input came to: the interface's objects are told of it, then the
+/// actions and input contexts are asked, and then the service's signal is fired, which
+/// says whether anyone took it. Returns the input's object and whether anyone did.
+pub(super) fn take_in(
+    shared: &Shared,
+    report: Report,
+    response: Response,
+) -> Option<(InstanceId, bool)> {
+    super::devices::used(shared, report.kind);
+    super::bindings::note(shared, &report);
+    let object = shown(shared, &report);
     let sunk = response.sunk;
-    crate::interface::gui::tell(shared, response, found.map(|(object, _)| object));
-    if let Some((object, Some(service))) = found {
-        let args = [Value::Instance(Some(object)), Value::Bool(sunk)];
-        fire(shared, service, report.signal, &args);
+    let fires = response.fires.clone();
+    crate::interface::gui::tell(shared, response, object);
+    super::buttons::heard(shared, &fires, &report, object);
+    let taken = super::actions::offer(shared, &report, object, sunk) || sunk;
+    let object = object?;
+    let args = [Value::Instance(Some(object)), Value::Bool(taken)];
+    tell_service(shared, report.signal(), &args);
+    Some((object, taken))
+}
+
+/// The input that is in progress for a source, as it was last told.
+impl InputState {
+    pub(super) fn held_report(&self, source: Source) -> Option<Report> {
+        self.running.borrow().get(&source).copied()
     }
 }
 
@@ -238,20 +190,12 @@ pub(crate) fn pointer_object(shared: &Shared, phase: InputPhase) -> Option<Insta
         key_code: 0,
         position: screen(shared.input.position.get()),
         delta: [0.0; 3],
-        signal: "",
     };
-    shown(shared, &report).map(|(object, _)| object)
-}
-
-fn fire_plain(shared: &Shared, signal: &str) {
-    let service = shared.model.borrow().service(SERVICE);
-    if let Some(service) = service {
-        fire(shared, service, signal, &[]);
-    }
+    shown(shared, &report)
 }
 
 /// A place in the window as an `InputObject` tells it: from below the top bar.
-fn screen(position: [f32; 2]) -> [f32; 3] {
+pub(super) fn screen(position: [f32; 2]) -> [f32; 3] {
     [position[0], position[1] - INSET, 0.0]
 }
 
@@ -263,7 +207,6 @@ fn key_report(key: Key, number: u32, began: bool) -> Report {
         key_code: number,
         position: [0.0; 3],
         delta: [0.0; 3],
-        signal: if began { "InputBegan" } else { "InputEnded" },
     }
 }
 
@@ -275,18 +218,60 @@ fn button_report(shared: &Shared, button: MouseButton, began: bool) -> Report {
         key_code: 0,
         position: screen(shared.input.position.get()),
         delta: [0.0; 3],
-        signal: if began { "InputBegan" } else { "InputEnded" },
+    }
+}
+
+/// Asks for a jump, if there is a character to jump.
+pub(super) fn ask_to_jump(shared: &Shared) {
+    // Without a player nobody says whose the keyboard is.
+    let model = shared.model.borrow();
+    let alone = super::devices::local_player(&model).is_none();
+    let has = alone || super::devices::local_character(&model).is_some();
+    drop(model);
+    if has {
+        tell_service(shared, "JumpRequest", &[]);
     }
 }
 
 /// Delivers one event: updates what is held and where the mouse is, and tells scripts.
 pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
     let input = &shared.input;
-    if let InputEvent::MouseMove { position, .. } = event {
-        input.position.set(position);
+    match event {
+        InputEvent::Touch {
+            id,
+            phase,
+            position,
+        } => {
+            super::gui::refresh(shared);
+            return super::touch::deliver(shared, id, phase, position);
+        }
+        InputEvent::PadButton { .. }
+        | InputEvent::PadStick { .. }
+        | InputEvent::PadConnected { .. }
+        | InputEvent::PadDisconnected(_)
+        | InputEvent::Motion(_)
+        | InputEvent::ScreenKeyboard(_)
+        | InputEvent::Devices(_) => return deliver_other(shared, event),
+        InputEvent::Trackpad { pan, pinch } => {
+            return pointer_action(shared, 0.0, pan, pinch, false);
+        }
+        InputEvent::MouseMove { position, .. } => input.position.set(position),
+        _ => {}
     }
-    let response = crate::interface::gui::take(shared, event);
+    let event = match event {
+        InputEvent::MouseMove { position, delta } => {
+            let by = sensitivity(shared);
+            InputEvent::MouseMove {
+                position,
+                delta: delta.map(|n| n * by),
+            }
+        }
+        other => other,
+    };
+    let chosen = super::navigation::take(shared, event);
+    let response = chosen.unwrap_or_else(|| crate::interface::gui::take(shared, event));
     let sunk = response.sunk;
+    let mut took = sunk;
     match event {
         InputEvent::KeyDown(key) => {
             if input.is_held(key) {
@@ -294,19 +279,20 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
                 crate::interface::gui::tell(shared, response, None);
                 return;
             }
-            let number = enum_number(&shared.model.borrow(), "KeyCode", key.name()).unwrap_or(0);
+            let number = super::report::key_number(shared, key.name());
             input.keys.borrow_mut().push((key, number));
-            report(shared, key_report(key, number, true), response);
+            took = begin(shared, key_report(key, number, true), response);
             if key == Key::Space && !sunk {
-                fire_plain(shared, "JumpRequest");
+                ask_to_jump(shared);
             }
         }
         InputEvent::KeyUp(key) => {
             let found = input.keys.borrow().iter().position(|(k, _)| *k == key);
-            if let Some(index) = found {
-                let (_, number) = input.keys.borrow_mut().remove(index);
-                report(shared, key_report(key, number, false), response);
-            }
+            let Some(index) = found else {
+                return;
+            };
+            let (_, number) = input.keys.borrow_mut().remove(index);
+            begin(shared, key_report(key, number, false), response);
         }
         InputEvent::Text(_) => crate::interface::gui::tell(shared, response, None),
         InputEvent::MouseButtonDown(button) => {
@@ -314,63 +300,122 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
                 return;
             }
             input.buttons.borrow_mut().push(button);
-            report(shared, button_report(shared, button, true), response);
+            took = begin(shared, button_report(shared, button, true), response);
         }
         InputEvent::MouseButtonUp(button) => {
             let found = input.buttons.borrow().iter().position(|b| *b == button);
-            if let Some(index) = found {
-                input.buttons.borrow_mut().remove(index);
-                report(shared, button_report(shared, button, false), response);
-            }
+            let Some(index) = found else {
+                return;
+            };
+            input.buttons.borrow_mut().remove(index);
+            begin(shared, button_report(shared, button, false), response);
         }
         InputEvent::MouseMove { position, delta } => {
             let moved = input.delta.get();
             input.delta.set([moved[0] + delta[0], moved[1] + delta[1]]);
-            report(
-                shared,
-                Report {
-                    source: Source::Movement,
-                    kind: "MouseMovement",
-                    state: "Change",
-                    key_code: 0,
-                    position: screen(position),
-                    delta: [delta[0], delta[1], 0.0],
-                    signal: "InputChanged",
-                },
-                response,
-            );
+            let report = Report {
+                source: Source::Movement,
+                kind: "MouseMovement",
+                state: "Change",
+                key_code: 0,
+                position: screen(position),
+                delta: [delta[0], delta[1], 0.0],
+            };
+            took = begin(shared, report, response);
         }
         InputEvent::MouseWheel(turn) => {
             let [x, y, _] = screen(input.position.get());
-            report(
-                shared,
-                Report {
-                    source: Source::Wheel,
-                    kind: "MouseWheel",
-                    state: "Change",
-                    key_code: 0,
-                    position: [x, y, turn],
-                    delta: [0.0; 3],
-                    signal: "InputChanged",
-                },
-                response,
-            );
+            let report = Report {
+                source: Source::Wheel,
+                kind: "MouseWheel",
+                state: "Change",
+                key_code: 0,
+                position: [x, y, turn],
+                delta: [0.0; 3],
+            };
+            took = begin(shared, report, response);
+            pointer_action(shared, turn, [0.0; 2], 0.0, took);
         }
         InputEvent::FocusLost => {
             crate::interface::gui::tell(shared, response, None);
+            super::touch::release(shared);
             let keys = std::mem::take(&mut *input.keys.borrow_mut());
             for (key, number) in keys {
-                report(shared, key_report(key, number, false), Response::default());
+                let ended = key_report(key, number, false);
+                begin(shared, ended, Response::default());
             }
             let buttons = std::mem::take(&mut *input.buttons.borrow_mut());
             for button in buttons {
                 let ended = button_report(shared, button, false);
-                report(shared, ended, Response::default());
+                begin(shared, ended, Response::default());
             }
-            fire_plain(shared, "WindowFocusReleased");
+            tell_service(shared, "WindowFocusReleased", &[]);
         }
-        InputEvent::FocusGained => fire_plain(shared, "WindowFocused"),
+        InputEvent::FocusGained => tell_service(shared, "WindowFocused", &[]),
+        _ => {}
     }
+    super::mouse::heard(shared, event, took);
+}
+
+/// Takes in a report and remembers it for as long as it is in progress. Says whether
+/// anyone took it.
+fn begin(shared: &Shared, report: Report, response: Response) -> bool {
+    {
+        let mut running = shared.input.running.borrow_mut();
+        if report.is_over() {
+            running.remove(&report.source);
+        } else if report.state == "Begin" {
+            running.insert(report.source, report);
+        }
+    }
+    let sunk = response.sunk;
+    take_in(shared, report, response).map_or(sunk, |(_, taken)| taken)
+}
+
+/// Delivers an event of a gamepad, a sensor or the on-screen keyboard, or a change of
+/// what there is.
+fn deliver_other(shared: &Shared, event: InputEvent) {
+    let mut chosen = super::navigation::take(shared, event);
+    super::devices::deliver(shared, event, &mut |report| {
+        let response = chosen.take().unwrap_or_default();
+        let sunk = response.sunk;
+        begin(shared, report, response);
+        let jumps = matches!(report.source, Source::PadButton(_, PadButton::A));
+        if jumps && report.state == "Begin" && !sunk {
+            ask_to_jump(shared);
+        }
+    });
+    if let Some(left) = chosen {
+        // The device had nothing new to say, and the interface did.
+        crate::interface::gui::tell(shared, left, None);
+    }
+}
+
+/// Tells of the wheel, and of two fingers on a trackpad.
+fn pointer_action(shared: &Shared, wheel: f32, pan: [f32; 2], pinch: f32, processed: bool) {
+    if pan != [0.0; 2] || pinch != 0.0 {
+        let said = [
+            ("TrackpadPan", [pan[0], pan[1], 0.0]),
+            ("TrackpadPinch", [pinch, 0.0, 0.0]),
+        ];
+        super::bindings::moved(shared, &said);
+    }
+    let args = [
+        Value::Number(f64::from(wheel)),
+        Value::Vector2(pan),
+        Value::Number(f64::from(pinch)),
+        Value::Bool(processed),
+    ];
+    tell_service(shared, "PointerAction", &args);
+}
+
+/// How much scripts want of the mouse's movement.
+fn sensitivity(shared: &Shared) -> f32 {
+    let model = shared.model.borrow();
+    model.service(SERVICE).map_or(1.0, |service| {
+        let given = model.read(service).number("MouseDeltaSensitivity", 1.0);
+        given.clamp(0.0, 10.0)
+    })
 }
 
 /// Calls every function bound to the render step, lowest priority number first and,
@@ -441,7 +486,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         let pressed = number.is_some_and(|n| {
             buttons
                 .iter()
-                .any(|b| enum_number(&model, "UserInputType", b.name()) == Some(n))
+                .any(|b| number_of(&model, "UserInputType", b.name()) == Some(n))
         });
         Ok(LuaValue::Boolean(pressed))
     })?;

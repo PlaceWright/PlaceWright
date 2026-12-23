@@ -383,6 +383,7 @@ pub enum LayoutKind {
         style: u32,
         direction: u32,
         wheel: bool,
+        touch: bool,
     },
 }
 
@@ -448,6 +449,7 @@ fn layout(read: Reader<'_>) -> Layout {
             style: read.item("EasingStyle", 0),
             direction: read.item("EasingDirection", 0),
             wheel: read.flag("ScrollWheelInputEnabled", true),
+            touch: read.flag("TouchInputEnabled", true),
         }
     } else {
         LayoutKind::List {

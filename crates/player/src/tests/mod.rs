@@ -44,6 +44,7 @@ mod others;
 mod owners;
 mod packaged;
 mod parts;
+mod pointer;
 mod remotes;
 mod replicated;
 mod servers;

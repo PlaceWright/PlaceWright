@@ -15,6 +15,7 @@
 pub mod content;
 pub mod disk;
 mod file;
+mod glyphs;
 mod http;
 pub mod serve;
 

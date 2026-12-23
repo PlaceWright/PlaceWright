@@ -4,6 +4,13 @@
 //! These are plain values with no window types in them: a native window and a browser
 //! canvas both translate their own events into [`InputEvent`]s.
 
+mod devices;
+
+pub use devices::{
+    Devices, Motion, PadButton, PadKind, Rumble, Stick, TouchPhase, GLYPHS, MOTORS, PADS,
+    PAD_BUTTONS,
+};
+
 macro_rules! keys {
     ($($name:ident),* $(,)?) => {
         /// A key of the keyboard, by where it is and not by what it types. Each is
@@ -79,6 +86,9 @@ keys!(
     F10,
     F11,
     F12,
+    F13,
+    F14,
+    F15,
     Space,
     Return,
     Escape,
@@ -108,6 +118,10 @@ keys!(
     Print,
     Pause,
     Menu,
+    Clear,
+    Help,
+    Undo,
+    Power,
     Minus,
     Equals,
     LeftBracket,
@@ -190,6 +204,9 @@ const CODES: &[(&str, Key)] = &[
     ("F10", Key::F10),
     ("F11", Key::F11),
     ("F12", Key::F12),
+    ("F13", Key::F13),
+    ("F14", Key::F14),
+    ("F15", Key::F15),
     ("Space", Key::Space),
     ("Enter", Key::Return),
     ("Escape", Key::Escape),
@@ -221,6 +238,10 @@ const CODES: &[(&str, Key)] = &[
     ("PrintScreen", Key::Print),
     ("Pause", Key::Pause),
     ("ContextMenu", Key::Menu),
+    ("NumpadClear", Key::Clear),
+    ("Help", Key::Help),
+    ("Undo", Key::Undo),
+    ("Power", Key::Power),
     ("Minus", Key::Minus),
     ("Equal", Key::Equals),
     ("BracketLeft", Key::LeftBracket),
@@ -272,36 +293,55 @@ pub enum MouseButton {
     Right,
     /// The wheel's button: `Enum.UserInputType.MouseButton3`.
     Middle,
+    /// The button that goes back: `Enum.KeyCode.MouseBackButton`, which only input
+    /// bindings know.
+    Back,
 }
 
 impl MouseButton {
     /// Every button.
-    pub const ALL: &'static [MouseButton] =
-        &[MouseButton::Left, MouseButton::Right, MouseButton::Middle];
+    pub const ALL: &'static [MouseButton] = &[
+        MouseButton::Left,
+        MouseButton::Right,
+        MouseButton::Middle,
+        MouseButton::Back,
+    ];
 
-    /// The name of the `UserInputType` item for this button.
+    /// The name of the `UserInputType` item for this button; the one that goes back has
+    /// none of its own.
     pub fn name(self) -> &'static str {
         match self {
             MouseButton::Left => "MouseButton1",
             MouseButton::Right => "MouseButton2",
             MouseButton::Middle => "MouseButton3",
+            MouseButton::Back => "None",
+        }
+    }
+
+    /// The name of the `KeyCode` item an input binding names this button by.
+    pub fn key_name(self) -> &'static str {
+        match self {
+            MouseButton::Left => "MouseLeftButton",
+            MouseButton::Right => "MouseRightButton",
+            MouseButton::Middle => "MouseMiddleButton",
+            MouseButton::Back => "MouseBackButton",
         }
     }
 
     /// The button numbered as a page's `MouseEvent.button` numbers it: 0 the main
-    /// button, 1 the wheel's, 2 the secondary. Others, such as back and forward, have
-    /// none.
+    /// button, 1 the wheel's, 2 the secondary, 3 back. Others, such as forward, have none.
     pub fn from_index(index: i16) -> Option<MouseButton> {
         match index {
             0 => Some(MouseButton::Left),
             1 => Some(MouseButton::Middle),
             2 => Some(MouseButton::Right),
+            3 => Some(MouseButton::Back),
             _ => None,
         }
     }
 }
 
-/// One thing that happened to the keyboard, the mouse or the window. Positions are in
+/// One thing that happened to a device of input or the window. Positions are in
 /// pixels from the top left corner of the viewport, with Y growing downwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum InputEvent {
@@ -326,6 +366,43 @@ pub enum InputEvent {
     },
     /// The wheel turned: positive away from the user, one per notch.
     MouseWheel(f32),
+    /// A finger came onto the screen, moved on it or left it.
+    Touch {
+        /// Tells this finger from the others for as long as it stays.
+        id: u64,
+        phase: TouchPhase,
+        position: [f32; 2],
+    },
+    /// Two fingers moved on a trackpad: how far, and by how much they spread.
+    Trackpad { pan: [f32; 2], pinch: f32 },
+    /// A gamepad came, numbered from 0 to 7.
+    PadConnected {
+        pad: u8,
+        kind: PadKind,
+        /// Whether its motors can be run.
+        rumble: bool,
+    },
+    /// A gamepad went.
+    PadDisconnected(u8),
+    /// A gamepad's button is pressed this far, from 0 to 1.
+    PadButton {
+        pad: u8,
+        button: PadButton,
+        value: f32,
+    },
+    /// A gamepad's stick is here: right and up are positive, up to 1.
+    PadStick {
+        pad: u8,
+        stick: Stick,
+        position: [f32; 2],
+    },
+    /// The device itself was moved or turned.
+    Motion(Motion),
+    /// The on-screen keyboard came over this part of the viewport, a corner and a size,
+    /// or went.
+    ScreenKeyboard(Option<[f32; 4]>),
+    /// What the player has to play with is this from now on.
+    Devices(Devices),
     /// The window lost the keyboard: every key and button held is released.
     FocusLost,
     /// The window has the keyboard again.

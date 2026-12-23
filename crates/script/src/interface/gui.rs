@@ -9,8 +9,8 @@ use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::input::{InputEvent, Key, MouseButton};
 use placewright_core::value::vector::length;
 use placewright_core::world::Filter;
-use placewright_core::{InstanceId, Signal, Value};
-use placewright_gui::{Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
+use placewright_core::{DataModel, InstanceId, Signal, Value};
+use placewright_gui::{Blocked, Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
 use placewright_text::{Face, Request};
 
 use crate::runtime::call::Args;
@@ -199,6 +199,25 @@ fn fire_all(shared: &Shared, fires: Vec<Fire>, input: Option<InstanceId>) {
     }
 }
 
+/// Lends the interface, laid out as it is now, and the tree.
+pub(super) fn with<T: Default>(
+    shared: &Shared,
+    ask: impl FnOnce(&mut Gui, &mut DataModel, Blocked) -> T,
+) -> T {
+    let mut gui = shared.gui.gui.borrow_mut();
+    if !gui.is_attached() {
+        return T::default();
+    }
+    let blocked = |from: [f32; 3], direction: [f32; 3]| blocked(shared, from, direction);
+    ask(&mut gui, &mut shared.model.borrow_mut(), &blocked)
+}
+
+/// Whether the pointer is on a button.
+pub(super) fn is_on_button(shared: &Shared) -> bool {
+    let gui = shared.gui.gui.try_borrow();
+    gui.is_ok_and(|gui| gui.is_on_button())
+}
+
 /// What the interface makes of an event before the game sees it.
 pub(crate) fn take(shared: &Shared, event: InputEvent) -> Response {
     refresh(shared);
@@ -239,6 +258,22 @@ pub(crate) fn take(shared: &Shared, event: InputEvent) -> Response {
     }
 }
 
+/// Whether a finger that taps there, in pixels, begins to type in a text box.
+pub(crate) fn text_box_at(shared: &Shared, pixel: [f32; 2]) -> bool {
+    refresh(shared);
+    with(shared, |gui, model, blocked| {
+        let (reached, _) = gui.pressed_at(pixel, blocked);
+        reached.last().is_some_and(|id| {
+            model.is_a(*id, "TextBox") == Ok(true) && model.read(*id).flag("TextEditable", true)
+        })
+    })
+}
+
+/// Whether the player is typing in a text box.
+pub(crate) fn is_typing(shared: &Shared) -> bool {
+    shared.gui.gui.borrow().focused().is_some()
+}
+
 /// Tells scripts what the interface made of an event.
 pub(crate) fn tell(shared: &Shared, response: Response, input: Option<InstanceId>) {
     fire_all(shared, response.fires, input);
@@ -251,6 +286,7 @@ pub(crate) fn frame(shared: &Shared, seconds: f64) {
         return;
     }
     let moved = shared.gui.gui.borrow_mut().advance(seconds as f32);
+    with(shared, |gui, model, _| gui.glide(model, seconds as f32));
     refresh(shared);
     let blocked = |from: [f32; 3], direction: [f32; 3]| blocked(shared, from, direction);
     let crossed = shared.gui.gui.borrow_mut().look_again(&blocked);
