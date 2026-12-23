@@ -19,7 +19,8 @@ use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 
-use placewright_classdata::{convert, names, opaque, script_name};
+use placewright_classdata::{convert, names, opaque, other_variant, script_name};
+use placewright_core::tags::Tags;
 use placewright_core::{ClassDb, DataModel, InstanceId, Value};
 use rbx_dom_weak::{Instance, WeakDom};
 use rbx_types::{Ref, Variant};
@@ -371,11 +372,13 @@ fn create_instances(
 }
 
 /// Whether the value is an empty tag list or an empty attribute map.
-fn is_empty_collection(variant: &Variant) -> bool {
-    match variant {
-        Variant::Tags(tags) => tags.is_empty(),
-        Variant::Attributes(attributes) => attributes.is_empty(),
-        _ => false,
+fn is_empty_collection(value: &Value) -> bool {
+    let Value::Other(other) = value else {
+        return false;
+    };
+    match other_variant(other) {
+        Some(Variant::Attributes(attributes)) => attributes.is_empty(),
+        _ => Tags::of(value).is_some_and(|tags| tags.iter().next().is_none()),
     }
 }
 
@@ -406,10 +409,13 @@ fn set_properties(
             model.set_unchecked(id, key, opaque(variant))?;
             continue;
         };
-        if DROPPED.contains(&name) || is_empty_collection(variant) {
+        if DROPPED.contains(&name) {
             continue;
         }
         let value = convert(variant, expected(name).as_ref(), &resolve);
+        if is_empty_collection(&value) {
+            continue;
+        }
         model.set_unchecked(id, name, value)?;
     }
     Ok(())

@@ -26,7 +26,7 @@ Part of the [headless core design](../core-design.md): the value type every prop
 | `Font` | Family, weight, style |
 | `PhysicalProperties` | Default, or the custom numbers |
 | `NumberSequenceKeypoint`, `ColorSequenceKeypoint`, `TweenInfo` | What scripts make sequences and [tweens](tweens.md) from. Only a `Tween` holds one, and none crosses the wire |
-| `Other` | A type name and an opaque payload, for any type not listed. It loads and round-trips. Scripts can use a `BrickColor`, `Region3`, `Region3int16` and `Vector3int16`, and no other |
+| `Other` | A type name and an opaque payload, for any type not listed. It loads and round-trips. Scripts can use every one that [the data types](../features/data-types.md) list; those the reflection database has no type for, such as a `PathWaypoint`, are the classdata crate's `Record` |
 
 `Value::type_name()` gives the script-facing type name (`"number"`, `"Vector3"`, `"Instance"`). Values compare with `==`; a property set to an equal value changes nothing and fires nothing.
 
@@ -55,6 +55,7 @@ The core only runs links; it names no class. The classdata crate registers them:
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |
 | `BasePart` | `Color` | `BrickColor`, the palette colour nearest it | `Color`, `BrickColor` |
 | `TextLabel`, `TextButton`, `TextBox` | `FontFace` | `Font`, the item with that face, or `Unknown` | `FontFace`, `Font` |
+| `Model` | `WorldPivotData` | `WorldPivot` | `WorldPivot` |
 | `ScreenGui` | `ScreenInsets` | `IgnoreGuiInset` | `ScreenInsets`, `IgnoreGuiInset` |
 | Any class with a content-id property that files store as a `Content` | The `Content` property (`TextureContent`, `SkyboxBackContent`) | The content id, as a string (`Texture`, `SkyboxBk`) | The `Content` property, then the content id |
 

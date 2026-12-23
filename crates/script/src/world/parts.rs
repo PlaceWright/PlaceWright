@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
+use placewright_classdata::opaque;
 use placewright_core::collision::{group_of, CollisionGroups};
 use placewright_core::value::vector::{add, cross, sub};
 use placewright_core::value::CFrame;
@@ -15,7 +16,6 @@ use crate::runtime::call::{add_methods, cannot_cast, fail, missing, or_fail, Arg
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 use crate::values::from_lua;
-use crate::values::region::other;
 
 const CLASS: &str = "BasePart";
 
@@ -140,7 +140,7 @@ pub(crate) fn worked_out(s: &Shared, id: InstanceId, key: &str) -> Option<Value>
         "ResizeableFaces" => {
             let truss = model.is_a(id, "TrussPart") == Ok(true);
             let size = model.read(id).vector("Size").unwrap_or_default();
-            other(Variant::Faces(if truss {
+            opaque(&Variant::Faces(if truss {
                 match longest(size) {
                     0 => Faces::RIGHT.union(Faces::LEFT),
                     1 => Faces::TOP.union(Faces::BOTTOM),

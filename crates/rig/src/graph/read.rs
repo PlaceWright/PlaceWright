@@ -206,10 +206,14 @@ impl Reader<'_> {
     }
 }
 
-/// The animations the graphs in a tree play: each node that names one, and the id it
-/// names.
-pub fn clips_named(model: &DataModel, attributes: Attributes<'_>) -> Vec<(InstanceId, Rc<str>)> {
-    let all = model.descendants(model.root()).unwrap_or_default();
+/// The animations the graphs under an instance play: each node that names one, and the
+/// id it names, in tree order.
+pub fn clips_named(
+    model: &DataModel,
+    within: InstanceId,
+    attributes: Attributes<'_>,
+) -> Vec<(InstanceId, Rc<str>)> {
+    let all = model.descendants(within).unwrap_or_default();
     let nodes = all.into_iter().filter(|id| model.read(*id).is(NODE_CLASS));
     let named = nodes.filter_map(|id| {
         let mut all = attributes(model, id).into_iter();

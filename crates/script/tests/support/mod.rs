@@ -326,11 +326,12 @@ impl World {
         }
     }
 
+    /// The service of a class, made if there is none.
     pub fn service(&self, class: &str) -> InstanceId {
         self.model
-            .borrow()
-            .service(class)
-            .expect("the service exists")
+            .borrow_mut()
+            .create_service(class)
+            .expect("the class is a service")
     }
 
     /// Creates an instance of `class` named `name` under `parent`, without events.

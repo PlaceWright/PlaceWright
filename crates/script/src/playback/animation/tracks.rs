@@ -13,7 +13,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::{Animator, Clip, Marker, Posed, Priority, TrackEvent, TrackId, DEFAULT_FADE};
 
 use super::library::{Found, Library};
-use super::{ANIMATOR, HUMANOID, PLAYED, PRE_ANIMATION, PRIORITY_ENUM, TRACK};
+use super::{ANIMATOR, HUMANOID, PLAYED, PRIORITY_ENUM, TRACK};
 use crate::instance::set_if_changed;
 use crate::runtime::call::{fail, or_fail};
 use crate::runtime::signal::fire;
@@ -239,15 +239,11 @@ fn announce_played(shared: &Shared, animator: InstanceId, track: InstanceId) {
     }
 }
 
-/// The animation part of one step: fires `RunService.PreAnimation`, lets `dt` seconds
+/// The animation part of one step, after `RunService.PreAnimation`: lets `dt` seconds
 /// pass for every track, gives each joint its pose as its `Transform`, and fires the
 /// tracks' signals. It runs before `PreSimulation`, so a script may still change a
 /// `Transform` before the parts are placed.
 pub(crate) fn step(shared: &Shared, dt: f64) {
-    let run_service = shared.model.borrow().service("RunService");
-    if let Some(run_service) = run_service {
-        fire(shared, run_service, PRE_ANIMATION, &[Value::Number(dt)]);
-    }
     let state = &shared.animation;
     let animators: Vec<InstanceId> = state.players.borrow().keys().copied().collect();
     for animator in animators {

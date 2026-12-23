@@ -21,5 +21,5 @@ print("marker", marker:GetFullName(), workspace:FindFirstChild("Marker") == mark
 
 print("lighting", game:GetService("Lighting").Brightness, game.Lighting.Sky.SunAngularSize)
 print("spawn at", workspace.SpawnLocation.Position, "clock", game.Lighting.ClockTime)
-print("no host access", io == nil, loadstring == nil, os.execute == nil)
+print("no host access", io == nil, not pcall(loadstring, "return 1"), os.execute == nil)
 print("done at step time", math.floor(os.clock() * 60 + 0.5))

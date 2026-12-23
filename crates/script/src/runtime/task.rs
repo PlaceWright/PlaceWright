@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mlua::thread::ThreadStatus;
 use mlua::{Lua, Table, Thread, Value as LuaValue, Variadic};
 
-use crate::runtime::call::{fail, guard};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
 
 /// The shortest time the legacy `wait` waits, in seconds.
@@ -49,6 +49,22 @@ impl Task {
     }
 }
 
+impl Shared {
+    /// The thread an argument names, or a new one for a function, with its script as its
+    /// owner.
+    fn thread_to_start(&self, lua: &Lua, args: &Args, index: usize) -> mlua::Result<Thread> {
+        let thread = args.thread_or_function(lua, index)?;
+        match args.get(index) {
+            LuaValue::Function(function) => {
+                self.running
+                    .own(&thread, self.running.of_function(function));
+            }
+            _ => self.running.adopt(&thread),
+        }
+        Ok(thread)
+    }
+}
+
 /// Adds the task functions to the table the glue wraps.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     // The two waits schedule the calling thread; the glue then yields it.
@@ -75,7 +91,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     raw.raw_set(
         "spawn",
         guard(lua, "spawn", move |lua, args| {
-            let thread = args.thread_or_function(lua, 0)?;
+            let thread = s.thread_to_start(lua, &args, 0)?;
             s.unschedule(&thread);
             s.resume(&thread, args.rest(1));
             Ok(thread)
@@ -86,7 +102,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     raw.raw_set(
         "defer",
         guard(lua, "defer", move |lua, args| {
-            let thread = args.thread_or_function(lua, 0)?;
+            let thread = s.thread_to_start(lua, &args, 0)?;
             s.unschedule(&thread);
             let task = Task::Thread {
                 thread: thread.clone(),
@@ -103,7 +119,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "delay",
         guard(lua, "delay", move |lua, args| {
             let seconds = args.number_or(0, 0.0)?;
-            let thread = args.thread_or_function(lua, 1)?;
+            let thread = s.thread_to_start(lua, &args, 1)?;
             s.unschedule(&thread);
             let task = Task::Thread {
                 thread: thread.clone(),
@@ -125,6 +141,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 ThreadStatus::Resumable => {
                     // Closing the thread also stops a later event from resuming it.
                     s.close.call::<Variadic<LuaValue>>(&thread)?;
+                    s.finish_cancelled(&thread);
                     Ok(())
                 }
                 ThreadStatus::Running | ThreadStatus::Normal => {

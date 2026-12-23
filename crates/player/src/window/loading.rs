@@ -14,6 +14,7 @@ use placewright_view::{empty_frame, Loading, Mouse, WorldView};
 use super::app::{App, Coming, Phase};
 use crate::client::{AnimationFeed, Client, FontFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
+use crate::host::give_real_time;
 use crate::machine::{audio, graphics};
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
@@ -38,11 +39,13 @@ impl App {
                 let started = Instant::now();
                 *client_started = started;
                 let failed = Rc::clone(failed);
-                Client::new(
+                let client = Client::new(
                     connection,
                     terminal_output(move || failed.set(true)),
                     move || started.elapsed().as_secs_f64(),
-                )
+                )?;
+                give_real_time(&client.runtime);
+                Ok(client)
             };
             self.timings.part("join", || {
                 join.poll(&mut **coordinator, &mut **connector, &mut make, now)

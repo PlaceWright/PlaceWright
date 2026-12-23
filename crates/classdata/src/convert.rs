@@ -1,9 +1,8 @@
 //! Converts `rbx_types` values and types to the core's.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use placewright_core::tags::{self, Tags};
 use placewright_core::value::{
     CFrame, ColorSequenceKeypoint, CustomPhysicalProperties, Font, FontStyle, NumberRange,
     NumberSequenceKeypoint, OtherValue, Rect, UDim, UDim2,
@@ -59,31 +58,13 @@ fn type_name(ty: VariantType) -> String {
 /// Keeps a file value whole and undecoded, as `Value::Other` named after its file type.
 /// [`convert`] does this for every type the core has no variant for; the place loader
 /// does it for every property the database does not know.
-///
-/// Two such values are equal only if they are one: every `BrickColor` of one colour is,
-/// so that a team's colour can be compared with a player's.
 pub fn opaque(variant: &Variant) -> Value {
-    thread_local! {
-        static BRICKS: RefCell<BTreeMap<u16, OtherValue>> = const { RefCell::new(BTreeMap::new()) };
-    }
-    if let Variant::BrickColor(color) = variant {
-        return BRICKS.with_borrow_mut(|bricks| {
-            let brick = bricks.entry(*color as u16).or_insert_with(|| OtherValue {
-                type_name: type_name(variant.ty()).into(),
-                payload: Rc::new(variant.clone()),
-            });
-            Value::Other(brick.clone())
-        });
-    }
-    Value::Other(OtherValue {
-        type_name: type_name(variant.ty()).into(),
-        payload: Rc::new(variant.clone()),
-    })
+    Value::Other(OtherValue::new(type_name(variant.ty()), variant.clone()))
 }
 
 /// The `rbx_types` value kept inside a `Value::Other` made by [`convert`].
 pub fn other_variant(value: &OtherValue) -> Option<&Variant> {
-    value.payload.downcast_ref::<Variant>()
+    value.payload::<Variant>()
 }
 
 pub(crate) fn v3(v: rbx_types::Vector3) -> [f32; 3] {
@@ -101,6 +82,23 @@ fn udim(u: rbx_types::UDim) -> UDim {
     }
 }
 
+fn holds_tags(expected: Option<&ValueType>) -> bool {
+    matches!(expected, Some(ValueType::Other(name)) if **name == *tags::PROPERTY)
+}
+
+/// The tags in the bytes a file and the wire keep them as: each tag's text, with a zero
+/// byte between two.
+pub(crate) fn tags_in(bytes: &[u8]) -> Value {
+    let tags = bytes.split(|byte| *byte == 0);
+    Tags::new(tags.map(String::from_utf8_lossy)).into()
+}
+
+/// The bytes [`tags_in`] reads.
+pub(crate) fn tag_bytes(tags: &Tags) -> Vec<u8> {
+    let tags: Vec<&str> = tags.iter().map(|tag| &**tag).collect();
+    tags.join("\0").into_bytes()
+}
+
 /// Converts a file value to a core value.
 ///
 /// - `expected` is the property's type, if the class data knows the property. Files
@@ -112,9 +110,9 @@ fn udim(u: rbx_types::UDim) -> UDim {
 ///   instances, as for class defaults.
 ///
 /// 32-bit floats are widened exactly, so 0.8 reads as 0.800000011920929, as it does to
-/// a script. Byte colours become floats, each channel divided by 255. A custom physical
-/// material loses its acoustic absorption, which the core does not hold. Every type the
-/// core has no variant for is kept whole as `Other`; see [`other_variant`].
+/// a script. Byte colours become floats, each channel divided by 255. Every type the
+/// core has no variant for is kept whole as `Other`; see [`other_variant`]. Tags, which a
+/// file may hold as plain bytes too, become the core's [`Tags`].
 pub fn convert(
     variant: &Variant,
     expected: Option<&ValueType>,
@@ -128,6 +126,9 @@ pub fn convert(
         Variant::Float64(n) => Value::Number(*n),
         Variant::String(s) => Value::String(s.as_str().into()),
         Variant::ContentId(id) => Value::String(id.as_str().into()),
+        Variant::Tags(tags) => Tags::new(tags.iter()).into(),
+        Variant::BinaryString(bytes) if holds_tags(expected) => tags_in(bytes.as_ref()),
+        Variant::SharedString(shared) if holds_tags(expected) => tags_in(shared.data()),
         Variant::BinaryString(bytes) => {
             let bytes: &[u8] = bytes.as_ref();
             Value::Bytes(bytes.into())
@@ -205,6 +206,7 @@ pub fn convert(
                 elasticity: custom.elasticity(),
                 friction_weight: custom.friction_weight(),
                 elasticity_weight: custom.elasticity_weight(),
+                acoustic_absorption: custom.acoustic_absorption(),
             }),
         }),
         _ => opaque(variant),

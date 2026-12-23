@@ -30,11 +30,10 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::graph::NODE_CLASS;
 
-use crate::runtime::call::{guard, Args};
+use crate::runtime::call::{guard, share_method, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 
-pub(crate) use curve_keys::{key_field, set_key_field};
 pub(crate) use library::{feed, loaded, take_wanted};
 pub use library::{AnimationAsset, ClipTree};
 pub(crate) use pins::was_set;
@@ -140,12 +139,10 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     (ANIMATOR, &[PLAYED]),
     (CONTROLLER, &[PLAYED]),
     (HUMANOID, &[PLAYED]),
-    ("RunService", &[PRE_ANIMATION]),
     (NODE_CLASS, &[pins::CHANGED]),
 ];
 
 const PLAYED: &str = "AnimationPlayed";
-const PRE_ANIMATION: &str = "PreAnimation";
 
 /// A property of one of the animation classes that is worked out when it is read, or
 /// that has a value before anything gave it one. `None` for any other.
@@ -187,7 +184,8 @@ fn add(
     let methods: Table = raw.raw_get("methods")?;
     for &(name, call) in list {
         let named = METHODS.iter().filter(|(method, _)| *method == name);
-        let classes: Vec<&str> = named.map(|(_, class)| *class).collect();
+        let classes: Vec<&'static str> = named.map(|(_, class)| *class).collect();
+        let of = classes.clone();
         let s = shared.clone();
         let function = guard(lua, name, move |lua, args| {
             let id = args.this_of_any(&s, &classes)?;
@@ -195,7 +193,7 @@ fn add(
             flush_if_immediate(&s);
             Ok(result)
         })?;
-        methods.raw_set(name, function)?;
+        share_method(lua, shared, &methods, name, of, function)?;
     }
     Ok(())
 }
@@ -227,7 +225,7 @@ pub(crate) fn register(
     providers::register(lua, shared, raw)?;
     keyframes::register(lua, shared, raw)?;
     pins::register(lua, shared, raw)?;
-    curves::register(lua, shared, raw, libraries)
+    curves::register(lua, shared, raw)
 }
 
 /// No results.

@@ -5,12 +5,12 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, Table, Value as LuaValue};
+use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::effects::EffectCommand;
 use placewright_core::value::vector::length;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 
-use crate::runtime::call::guard;
+use crate::runtime::call::{guard, share_method};
 use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
@@ -286,12 +286,5 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         ask(&s, EffectCommand::Clear { effect });
         Ok(LuaValue::Nil)
     })?;
-    let mut clear = match methods.raw_get::<Option<Function>>("Clear")? {
-        Some(other) => other,
-        None => mine.clone(),
-    };
-    for class in [EMITTER, TRAIL] {
-        clear = crate::playback::sound::by_class(lua, shared, class, mine.clone(), clear)?;
-    }
-    methods.raw_set("Clear", clear)
+    share_method(lua, shared, &methods, "Clear", vec![EMITTER, TRAIL], mine)
 }

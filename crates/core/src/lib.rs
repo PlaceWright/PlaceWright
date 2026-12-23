@@ -13,11 +13,11 @@ mod tree;
 pub mod value;
 
 pub use classes::{
-    collision, constraint, effects, humanoid, material, mover, older_names, part, streaming, touch,
-    workspace, world,
+    collision, constraint, effects, humanoid, material, model, mover, older_names, part, scale,
+    streaming, touch, value_objects, workspace, world,
 };
 pub use motion::{easing, tween};
-pub use tree::{classdb, datamodel};
+pub use tree::{classdb, datamodel, tags};
 
 pub use tree::classdb::{
     ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey,

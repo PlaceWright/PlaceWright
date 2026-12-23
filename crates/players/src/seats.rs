@@ -31,6 +31,23 @@ struct Rider {
     weld: InstanceId,
     /// How often it had sat down before this: once more, and its mover knows.
     seated: u32,
+    /// How high its root part was when last seen.
+    height: f32,
+}
+
+/// Keeps a character that is made larger or smaller as far above its seat as it was.
+fn keep_above(model: &mut DataModel, rider: &mut Rider) {
+    let Some((_, root)) = humanoid::root_part(model, rider.humanoid) else {
+        return;
+    };
+    let height = model.read(root).vector("Size").unwrap_or_default()[1];
+    let more = height - std::mem::replace(&mut rider.height, height);
+    let held = model.read(rider.weld).cframe("C0");
+    if let Some(mut at) = held.filter(|_| more != 0.0) {
+        at.position[1] += more / 2.0;
+        // Fails only for a weld that is gone, which holds nothing.
+        let _ = model.set(rider.weld, "C0", Value::CFrame(at));
+    }
 }
 
 /// The seats of the place, and who sits in them.
@@ -54,7 +71,8 @@ impl Seats {
             return Ok(false);
         };
         let size = |part| model.read(part).vector("Size").unwrap_or_default();
-        let up = size(seat)[1] / 2.0 + LEG_ROOM + size(root)[1] / 2.0;
+        let height = size(root)[1];
+        let up = size(seat)[1] / 2.0 + LEG_ROOM + height / 2.0;
         if self.riders.contains_key(&seat)
             || model.read(seat).flag("Disabled", false)
             || humanoid::seat_of(model, humanoid).is_some()
@@ -83,6 +101,7 @@ impl Seats {
                 humanoid,
                 weld,
                 seated,
+                height,
             },
         );
         Ok(true)
@@ -103,6 +122,10 @@ impl Seats {
             }
         }
         self.standing.retain(|_, until| *until > now);
+
+        for rider in self.riders.values_mut() {
+            keep_above(model, rider);
+        }
 
         let seats: Vec<(InstanceId, Solid)> = free_seats(model)
             .into_iter()

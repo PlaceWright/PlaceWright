@@ -82,7 +82,7 @@ impl WireValue {
     ) -> Option<WireValue> {
         match value {
             Value::Other(opaque) => Some(WireValue::Other {
-                type_name: opaque.type_name.clone(),
+                type_name: opaque.type_name().clone(),
                 bytes: other?(opaque)?.into(),
             }),
             Value::Instance(target) => Some(WireValue::Instance(target.and_then(net))),
@@ -297,6 +297,7 @@ pub fn write_value(out: &mut Writer, value: &WireValue) {
                         custom.elasticity,
                         custom.friction_weight,
                         custom.elasticity_weight,
+                        custom.acoustic_absorption,
                     ],
                 );
             }
@@ -394,7 +395,7 @@ pub fn read_value(payload: &mut Reader<'_>) -> Result<WireValue, FrameError> {
             },
         }),
         PHYSICAL_PROPERTIES => Value::PhysicalProperties(if flag(payload)? {
-            let [density, friction, elasticity, friction_weight, elasticity_weight] =
+            let [density, friction, elasticity, friction_weight, elasticity_weight, absorption] =
                 read_floats(payload)?;
             Some(CustomPhysicalProperties {
                 density,
@@ -402,6 +403,7 @@ pub fn read_value(payload: &mut Reader<'_>) -> Result<WireValue, FrameError> {
                 elasticity,
                 friction_weight,
                 elasticity_weight,
+                acoustic_absorption: absorption,
             })
         } else {
             None

@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
+use placewright_core::model::{break_joints, joints};
 use placewright_core::value::vector::{dot, scale, sub};
 use placewright_core::value::CFrame;
 use placewright_core::world::{Filter, Overlap, Probe};
@@ -62,23 +63,6 @@ fn parts_of(s: &Shared, id: InstanceId) -> mlua::Result<Vec<InstanceId>> {
     Ok(all)
 }
 
-/// The joints and welds between two parts, with the two.
-fn joints(model: &DataModel) -> Vec<(InstanceId, [Option<InstanceId>; 2])> {
-    let classes = model.class_db();
-    let mut found = Vec::new();
-    for class in classes.classes() {
-        let name = class.name();
-        if !(classes.is_a(name, "JointInstance") || &**name == "WeldConstraint") {
-            continue;
-        }
-        for id in model.instances_of(name) {
-            let ends = ["Part0", "Part1"].map(|end| model.read(id).instance(end));
-            found.push((id, ends));
-        }
-    }
-    found
-}
-
 fn destroy_joints(
     s: &Shared,
     breaks: impl Fn(&[Option<InstanceId>; 2]) -> bool,
@@ -96,10 +80,8 @@ fn destroy_joints(
 }
 
 fn break_all(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    let parts = parts_of(s, id)?;
-    destroy_joints(s, |ends| {
-        ends.iter().flatten().any(|end| parts.contains(end))
-    })?;
+    or_fail(break_joints(&mut s.model.borrow_mut(), id))?;
+    flush_if_immediate(s);
     ().into_lua_multi(lua)
 }
 
@@ -191,9 +173,12 @@ fn joint_between(one: u32, two: u32) -> Option<&'static str> {
     const INLET: u32 = 4;
     const UNIVERSAL: u32 = 5;
     const MOTOR: u32 = 7;
+    const UNJOINABLE: u32 = 10;
     let has = |surface: u32| one == surface || two == surface;
     let snaps = |surface: u32| matches!(surface, STUDS | INLET | UNIVERSAL);
-    if has(HINGE) {
+    if has(UNJOINABLE) {
+        None
+    } else if has(HINGE) {
         Some("Rotate")
     } else if has(MOTOR) {
         Some("RotateV")

@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_classdata::convert;
+use placewright_classdata::{convert, opaque};
 use placewright_core::value::{FontStyle, UDim};
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use rbx_types::{Attributes, BinaryString, ColorSequence, ColorSequenceKeypoint, EnumItem};
@@ -19,7 +19,7 @@ use rbx_types::{NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
 use crate::runtime::call::{fail, guard, or_fail};
 use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
-use crate::values::region::{other, variant};
+use crate::values::region::variant;
 use crate::values::{from_lua, script_type_name};
 
 /// The property the attributes are kept in.
@@ -42,6 +42,11 @@ fn read(model: &DataModel, id: InstanceId) -> Option<&Attributes> {
         Variant::Attributes(attributes) => Some(attributes),
         _ => None,
     }
+}
+
+/// The value of an instance's attribute.
+pub(crate) fn value(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
+    read(model, id)?.get(name).map(to_value)
 }
 
 /// The signal of one attribute. A script cannot make a signal of this name in another
@@ -198,7 +203,7 @@ fn set(shared: &Shared, id: InstanceId, name: &str, value: &LuaValue) -> mlua::R
     if let Some(told) = shared.attributes.told.borrow_mut().get_mut(&id) {
         *told = attributes.clone();
     }
-    let value = other(Variant::Attributes(attributes));
+    let value = opaque(&Variant::Attributes(attributes));
     or_fail(model.set_unchecked_quietly(id, PROPERTY, value))?;
     tell(&mut model, id, name);
     Ok(())
@@ -213,9 +218,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "GetAttribute",
         guard(lua, "GetAttribute", move |lua, args| {
             let (id, name) = (args.this()?, args.string(1)?);
-            let value = read(&s.model.borrow(), id)
-                .and_then(|attributes| attributes.get(name.as_str()))
-                .map(to_value);
+            let value = value(&s.model.borrow(), id, &name);
             s.to_lua(lua, &value.unwrap_or(Value::Nil))
         })?,
     )?;

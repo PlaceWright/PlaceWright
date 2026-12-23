@@ -101,12 +101,26 @@ impl GameServer {
     /// through the store services and each step polls; dropping the server closes
     /// them.
     pub fn start(
+        model: DataModel,
+        listener: Box<dyn Listener>,
+        door: Door,
+        stores: Stores,
+        sink: impl OutputSink + 'static,
+        clock: impl Fn() -> f64 + 'static,
+    ) -> Result<GameServer, String> {
+        Self::start_prepared(model, listener, door, stores, sink, clock, |_| {})
+    }
+
+    /// As [`start`](Self::start), with `prepare` called on the runtime before the
+    /// place's scripts start: a host gives it the time of day there.
+    pub fn start_prepared(
         mut model: DataModel,
         listener: Box<dyn Listener>,
         door: Door,
         stores: Stores,
         sink: impl OutputSink + 'static,
         clock: impl Fn() -> f64 + 'static,
+        prepare: impl FnOnce(&Runtime),
     ) -> Result<GameServer, String> {
         // The default scripts are in the place's starter containers, where a
         // developer finds them. They never run here and are never sent: each client
@@ -126,6 +140,7 @@ impl GameServer {
             simulation::player_of(model, character).is_none()
         });
         runtime.feed_animations();
+        prepare(&runtime);
         runtime.start_scripts();
         Ok(GameServer {
             runtime,
@@ -296,7 +311,12 @@ impl GameServer {
                         // client's. The others hear of the new player now too.
                         self.send();
                         let player = self.replicator.name(player);
-                        self.send_to(index, &ToClient::LocalPlayer { player });
+                        let job = {
+                            let model = self.runtime.model().borrow();
+                            let job = model.read(model.root()).text("JobId");
+                            job.map(|job| job.to_string()).unwrap_or_default()
+                        };
+                        self.send_to(index, &ToClient::LocalPlayer { player, job });
                     }
                     Err(error) => {
                         warn(&format!("a player could not join: {error}"));

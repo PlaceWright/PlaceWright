@@ -36,7 +36,7 @@ use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
 use placewright_roles::CoordinatorLink;
 use placewright_scene::images::ImageFeed;
-use placewright_script::{Outcome, OutputLevel};
+use placewright_script::{Outcome, OutputLevel, Runtime};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
 use placewright_view::join::{AnswerWait, Step, GAME, PLACE};
@@ -116,6 +116,22 @@ fn page_clock() -> Result<impl Fn() -> f64, JsError> {
         .and_then(|window| window.performance())
         .ok_or_else(|| JsError::new("the page has no clock"))?;
     Ok(move || performance.now() / 1000.0)
+}
+
+/// Gives a runtime the page's time of day, the player's time zone, and a seed of its own
+/// for what is random.
+fn give_page_time(runtime: &Runtime) -> Result<(), JsError> {
+    runtime.set_wall_clock(|| js_sys::Date::now() / 1000.0);
+    runtime.set_local_offset(|seconds| {
+        let date = js_sys::Date::new(&JsValue::from_f64(seconds * 1000.0));
+        // The page gives how many minutes local time is behind UTC.
+        -date.get_timezone_offset() * 60.0
+    });
+    let mut seed = [0u8; 8];
+    getrandom::fill(&mut seed)
+        .map_err(|error| JsError::new(&format!("the page has no randomness: {error}")))?;
+    runtime.set_random_seed(u64::from_le_bytes(seed));
+    Ok(())
 }
 
 /// How long a frame under the loading screen may spend on the work spread over frames,
@@ -290,6 +306,7 @@ pub async fn start(
     };
     let mut client =
         Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
+    give_page_time(&client.runtime)?;
     if let Some(ticket) = &ticket {
         // The server answers with the place and then with which player is the
         // client's, or closes the connection if it refuses the ticket.

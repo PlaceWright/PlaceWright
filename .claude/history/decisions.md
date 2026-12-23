@@ -363,6 +363,11 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: A game's own animations are packed as their instances, not as clip text, so that a script gets the instances back from `KeyframeSequenceProvider` and nothing of the file is lost. An id of one of Roblox's default animations is one of ours; Roblox's are never packed.
 - 2026-12-23: The server tells clients the tracks that play on every rig, and not where the joints of that rig hold its parts.
 - 2026-12-23: Proposed: an animation's moves are scaled by the character's `HipHeight` over the `AuthoredHipHeight`, on an R15 `Humanoid`.
+- 2026-12-23: Proposed: `Random` is a PCG32 of our own. Roblox does not document its generator, so a seed cannot give the same numbers within the clean-room rule.
+- 2026-12-23: Proposed: scaling a model scales forces, torques and springs by the powers of the scale that keep its motion alike; the public page says only that they scale.
+- 2026-12-23: Proposed: what a ModuleScript's code started goes on after the script that required it stops, a message written by a listener of the log is not told to it again, and dates are written in 12 languages.
+- 2026-12-23: A server given notice to stop runs what the game bound to its close for up to 30 seconds, as Roblox documents, so a launcher waits 40 seconds before it kills one, up from 10.
+- 2026-12-23: `ToClient::LocalPlayer` carries the server's `JobId`, which raised the wire's revision to 3.
 - 2026-12-23: The owner decided how players get an avatar: PlaceWright makes its own system, in which a player selects avatar options when they first play a game, and the game's developer can turn it off or customise it when packaging. It is not built. What the options are, where the choice is kept and the project file's settings are Proposed, in `design/appearance.md`.
 - 2026-12-23: Proposed: a chosen look reaches the server as the properties of a `HumanoidDescription`, is kept with the user, and is worn at every spawn through the same path as `Humanoid:ApplyDescription`. A `StarterCharacter` and a `StarterHumanoidDescription` come before it.
 - 2026-12-23: Proposed: a character in a seat has no body: the seat's side carries it, so the driver's client and the server cannot disagree about where it is. The cost is that a vehicle does not feel its rider.

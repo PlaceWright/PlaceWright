@@ -10,12 +10,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, Table, Value as LuaValue};
+use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::easing::ease;
 use placewright_core::tween::{can_tween, interpolate, TweenInfo};
 use placewright_core::{InstanceId, Signal, Value};
 
-use crate::runtime::call::{fail, guard, or_fail, Args};
+use crate::runtime::call::{fail, guard, or_fail, share_method, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::task::Task;
 use crate::runtime::Shared;
@@ -595,11 +595,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             }
             Ok(())
         })?;
-        let function = match methods.raw_get::<Option<Function>>(name)? {
-            Some(other) => crate::playback::sound::by_class(lua, shared, TWEEN, mine, other)?,
-            None => mine,
-        };
-        methods.raw_set(name, function)?;
+        share_method(lua, shared, &methods, name, vec![TWEEN], mine)?;
     }
 
     let older: [(&'static str, &[&str]); 3] = [

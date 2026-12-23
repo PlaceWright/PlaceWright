@@ -1,149 +1,83 @@
-//! The keys of curves as scripts hold them: `FloatCurveKey`, `RotationCurveKey` and
-//! `ValueCurveKey`.
+//! The keys of curves as scripts hold them, `FloatCurveKey`, `RotationCurveKey` and
+//! `ValueCurveKey`, and as a curve works with them.
 
-use std::rc::Rc;
-
-use mlua::Value as LuaValue;
-use placewright_core::value::{CFrame, OtherValue};
+use placewright_classdata::{CurveKey as ScriptKey, Record};
+use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_rig::curve::{CurveKey, Interpolation};
 
-use crate::runtime::call::{cannot_cast, fail};
-use crate::runtime::Shared;
-use crate::values::from_lua;
-use crate::values::value_types::enum_number;
-
-pub(super) const FLOAT_KEY: &str = "FloatCurveKey";
-pub(super) const ROTATION_KEY: &str = "RotationCurveKey";
-pub(super) const VALUE_KEY: &str = "ValueCurveKey";
-pub(super) const MODE: &str = "KeyInterpolationMode";
-
-/// A key as a script holds it.
-pub(super) fn key_value<V: 'static>(name: &str, key: CurveKey<V>) -> Value {
-    Value::Other(OtherValue {
-        type_name: name.into(),
-        payload: Rc::new(key),
-    })
+/// What a key of a curve holds, with the type a script has for such a key.
+pub(super) trait KeyValue: Clone + 'static {
+    /// The name of the script's type.
+    const KEY: &'static str;
+    /// The key as a script holds it.
+    fn record(key: CurveKey<Self>) -> Record;
+    /// The key a script holds, if it is of this type.
+    fn key(record: &Record) -> Option<CurveKey<Self>>;
 }
 
-/// The key of this kind that a value holds.
-pub(super) fn key_of<V: Clone + 'static>(value: &Value) -> Option<CurveKey<V>> {
-    match value {
-        Value::Other(other) => other.payload.downcast_ref::<CurveKey<V>>().cloned(),
-        _ => None,
-    }
-}
+impl KeyValue for f64 {
+    const KEY: &'static str = "FloatCurveKey";
 
-/// A field that both kinds of key have.
-fn shared_field<V>(key: &CurveKey<V>, field: &str) -> Option<Value> {
-    let tangent = |slope: Option<f64>| slope.map_or(Value::Nil, Value::Number);
-    Some(match field {
-        "Time" => Value::Number(key.time),
-        "Interpolation" => Value::enum_item(MODE, key.interpolation.number()),
-        "LeftTangent" => tangent(key.left),
-        "RightTangent" => tangent(key.right),
-        _ => return None,
-    })
-}
+    fn record(key: CurveKey<f64>) -> Record {
+        Record::FloatCurveKey(to_script(key, |value| value as f32))
+    }
 
-/// A field of a curve's key, or `None` if the value is not one or has no such field.
-pub(crate) fn key_field(value: &Value, field: &str) -> Option<Value> {
-    if let Some(key) = key_of::<f64>(value) {
-        return match field {
-            "Value" => Some(Value::Number(key.value)),
-            _ => shared_field(&key, field),
-        };
-    }
-    if let Some(key) = key_of::<Value>(value) {
-        return match field {
-            "Value" => Some(key.value),
-            _ => shared_field(&key, field),
-        };
-    }
-    let key = key_of::<[f64; 4]>(value)?;
-    match field {
-        "Value" => Some(Value::CFrame(CFrame::from_quaternion([0.0; 3], key.value))),
-        _ => shared_field(&key, field),
-    }
-}
-
-/// A key with one of the fields both kinds have set. `None` for another field.
-fn with_shared_field<V>(
-    shared: &Shared,
-    mut key: CurveKey<V>,
-    field: &str,
-    given: &LuaValue,
-) -> mlua::Result<Option<CurveKey<V>>> {
-    let number = |what: &str| match from_lua(given) {
-        Ok(Value::Number(n)) => Ok(n),
-        _ => cannot_cast(given, what),
-    };
-    match field {
-        "Time" => key.time = number("float")?,
-        "Interpolation" => {
-            let mode = enum_number(shared, given, MODE).and_then(Interpolation::from_number);
-            let Some(mode) = mode else {
-                return cannot_cast(given, MODE);
-            };
-            key.interpolation = mode;
-            if mode != Interpolation::Cubic {
-                key.right = None;
-            }
+    fn key(record: &Record) -> Option<CurveKey<f64>> {
+        match record {
+            Record::FloatCurveKey(key) => Some(from_script(key, |value| f64::from(*value))),
+            _ => None,
         }
-        "LeftTangent" if given.is_nil() => key.left = None,
-        "RightTangent" if given.is_nil() => key.right = None,
-        "LeftTangent" => key.left = Some(number("float")?),
-        "RightTangent" if key.interpolation != Interpolation::Cubic => {
-            return fail("RightTangent can only be set on a key whose Interpolation is Cubic");
-        }
-        "RightTangent" => key.right = Some(number("float")?),
-        _ => return Ok(None),
     }
-    Ok(Some(key))
 }
 
-/// A curve's key with a field set, or `None` if the value is not one or has no such
-/// field.
-pub(crate) fn set_key_field(
-    shared: &Shared,
-    value: &Value,
-    field: &str,
-    given: &LuaValue,
-) -> mlua::Result<Option<Value>> {
-    if let Some(mut key) = key_of::<f64>(value) {
-        if field == "Value" {
-            match from_lua(given) {
-                Ok(Value::Number(n)) => key.value = n,
-                _ => return cannot_cast(given, "float"),
-            }
-            return Ok(Some(key_value(FLOAT_KEY, key)));
-        }
-        let changed = with_shared_field(shared, key, field, given)?;
-        return Ok(changed.map(|key| key_value(FLOAT_KEY, key)));
+impl KeyValue for [f64; 4] {
+    const KEY: &'static str = "RotationCurveKey";
+
+    fn record(key: CurveKey<[f64; 4]>) -> Record {
+        let turn = |turn| CFrame::from_quaternion([0.0; 3], turn);
+        Record::RotationCurveKey(to_script(key, turn))
     }
-    if let Some(mut key) = key_of::<Value>(value) {
-        if field == "Value" {
-            key.value = any(given)?;
-            return Ok(Some(key_value(VALUE_KEY, key)));
+
+    fn key(record: &Record) -> Option<CurveKey<[f64; 4]>> {
+        match record {
+            Record::RotationCurveKey(key) => Some(from_script(key, CFrame::to_quaternion)),
+            _ => None,
         }
-        let changed = with_shared_field(shared, key, field, given)?;
-        return Ok(changed.map(|key| key_value(VALUE_KEY, key)));
     }
-    let Some(mut key) = key_of::<[f64; 4]>(value) else {
-        return Ok(None);
-    };
-    if field == "Value" {
-        match from_lua(given) {
-            Ok(Value::CFrame(frame)) => key.value = frame.to_quaternion(),
-            _ => return cannot_cast(given, "CoordinateFrame"),
-        }
-        return Ok(Some(key_value(ROTATION_KEY, key)));
-    }
-    let changed = with_shared_field(shared, key, field, given)?;
-    Ok(changed.map(|key| key_value(ROTATION_KEY, key)))
 }
 
-/// A value of any type a key can hold.
-pub(super) fn any(given: &LuaValue) -> mlua::Result<Value> {
-    from_lua(given).or_else(|_| cannot_cast(given, "Variant"))
+impl KeyValue for Value {
+    const KEY: &'static str = "ValueCurveKey";
+
+    fn record(key: CurveKey<Value>) -> Record {
+        Record::ValueCurveKey(to_script(key, Box::new))
+    }
+
+    fn key(record: &Record) -> Option<CurveKey<Value>> {
+        match record {
+            Record::ValueCurveKey(key) => Some(from_script(key, |value| (**value).clone())),
+            _ => None,
+        }
+    }
+}
+
+fn to_script<V, S>(key: CurveKey<V>, value: impl FnOnce(V) -> S) -> ScriptKey<S> {
+    ScriptKey {
+        time: key.time as f32,
+        value: value(key.value),
+        interpolation: key.interpolation.number(),
+        left: key.left.map(|slope| slope as f32),
+        right: key.right.map(|slope| slope as f32),
+    }
+}
+
+fn from_script<V, S>(key: &ScriptKey<S>, value: impl FnOnce(&S) -> V) -> CurveKey<V> {
+    CurveKey {
+        time: f64::from(key.time),
+        value: value(&key.value),
+        interpolation: Interpolation::from_number(key.interpolation).unwrap_or_default(),
+        left: key.left.map(f64::from),
+        right: key.right.map(f64::from),
+    }
 }

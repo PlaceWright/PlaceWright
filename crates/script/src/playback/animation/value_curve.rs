@@ -35,17 +35,14 @@ impl Kept for ValueKey {
 
     fn kept(model: &DataModel, curve: InstanceId) -> Rc<Vec<Self>> {
         let kept = match model.read(curve).stored(KEYS_PROPERTY) {
-            Some(Value::Other(kept)) => kept.payload.clone().downcast().ok(),
+            Some(Value::Other(kept)) => kept.payload::<Rc<Vec<Self>>>().cloned(),
             _ => None,
         };
         kept.unwrap_or_default()
     }
 
     fn set_keys(s: &Shared, curve: InstanceId, keys: Vec<Self>) -> mlua::Result<()> {
-        let kept = Value::Other(OtherValue {
-            type_name: KEYS.into(),
-            payload: Rc::new(keys),
-        });
+        let kept = Value::Other(OtherValue::new(KEYS, Rc::new(keys)));
         let mut model = s.model.borrow_mut();
         or_fail(model.set_unchecked(curve, KEYS_PROPERTY, kept))
     }

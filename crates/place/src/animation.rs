@@ -97,7 +97,7 @@ pub struct AnimationFile {
 impl AnimationFile {
     /// The ids of the animations a graph in it plays.
     pub fn clips(&self) -> Vec<Rc<str>> {
-        let named = graph::clips_named(&self.model, &attributes).into_iter();
+        let named = graph::clips_named(&self.model, self.instance, &attributes).into_iter();
         named.map(|(_, id)| id).collect()
     }
 }

@@ -2,7 +2,7 @@
 //! the pushes a script gives it.
 
 use placewright_core::value::vector::{add, cross, scale, sub};
-use placewright_core::value::CFrame;
+use placewright_core::value::{CFrame, CustomPhysicalProperties};
 use placewright_core::world::{AssemblyView, Impulse, PartContact};
 use placewright_core::{DataModel, InstanceId, Value};
 use rapier3d::prelude::MassProperties;
@@ -13,7 +13,7 @@ use crate::shape::MeshShape;
 use crate::solids::joints::Together;
 use crate::solids::{Solid, Solids};
 use crate::sync::{Physics, ANGULAR_VELOCITY, LINEAR_VELOCITY};
-use crate::world::{BodyId, Motion, PhysicsWorld, Surface};
+use crate::world::{BodyId, Motion, PhysicsWorld};
 
 impl<W: PhysicsWorld> Physics<W> {
     /// The mass of one part and where its centre of mass is, as the part sees it.
@@ -32,7 +32,7 @@ impl<W: PhysicsWorld> Physics<W> {
 
     /// What a part is made of: its own `CustomPhysicalProperties`, or else those of its
     /// material.
-    pub fn surface_of(&self, model: &DataModel, part: InstanceId) -> Surface {
+    pub fn surface_of(&self, model: &DataModel, part: InstanceId) -> CustomPhysicalProperties {
         crate::solids::surface_of(model, part).0
     }
 

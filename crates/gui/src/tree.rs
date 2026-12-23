@@ -503,7 +503,7 @@ impl Tree {
                         self.changed(model, index, &property);
                     }
                 }
-                TreeChange::Parent { id } => {
+                TreeChange::Parent { id, .. } => {
                     moved = true;
                     self.moved(model, id);
                 }

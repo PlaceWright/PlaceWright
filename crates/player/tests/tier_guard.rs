@@ -170,12 +170,25 @@ const RULES: &[Rule] = &[
               can branch on it",
         instead: "call a role interface and let startup choose what stands behind it. If the \
                   tiers really differ here, the difference is a method of a role trait",
-        allow: &[Allow {
-            path: "crates/packager/src/shipping/outputs.rs",
-            item: Some("const STANDALONE_FOLDER"),
-            why: "names the folder on disk the packager puts the single-player game in, which \
-                  no running game reads",
-        }],
+        allow: &[
+            Allow {
+                path: "crates/packager/src/shipping/outputs.rs",
+                item: Some("const STANDALONE_FOLDER"),
+                why: "names the folder on disk the packager puts the single-player game in, \
+                      which no running game reads",
+            },
+            Allow {
+                path: "crates/script/src/instance/instance_methods.rs",
+                item: Some("const METHODS"),
+                why: "names `RunService:IsRunMode`, a method scripts call, which asks about a \
+                      test in an editor",
+            },
+            Allow {
+                path: "crates/script/src/instance/instance_methods.rs",
+                item: Some("fn register"),
+                why: "answers `RunService:IsRunMode`, which is false in every tier",
+            },
+        ],
     },
     Rule {
         id: "process-switch",
@@ -204,9 +217,9 @@ const RULES: &[Rule] = &[
                   role goes in this rule's allow-list, with the reason",
         allow: &[
             Allow {
-                path: "crates/classdata/src/convert.rs",
+                path: "crates/core/src/value/mod.rs",
                 item: None,
-                why: "reads the place reader's value kept in a `Value::Other`, not a role",
+                why: "reads the value of any type kept in an `OtherValue`, not a role",
             },
             Allow {
                 path: "crates/script/src/characters/describe.rs",
@@ -244,19 +257,9 @@ const RULES: &[Rule] = &[
                 why: "reads the protocol name from quinn's handshake data, not a role",
             },
             Allow {
-                path: "crates/script/src/playback/animation/curve_keys.rs",
-                item: Some("fn key_of"),
-                why: "reads a curve's key a script keeps in a `Value::Other`, not a role",
-            },
-            Allow {
                 path: "crates/script/src/playback/animation/curves.rs",
                 item: Some("fn kept"),
                 why: "gives back the keys last read of a curve, by their type, not a role",
-            },
-            Allow {
-                path: "crates/script/src/playback/animation/value_curve.rs",
-                item: Some("fn kept"),
-                why: "reads the keys a `ValueCurve` keeps in a `Value::Other`, not a role",
             },
         ],
     },

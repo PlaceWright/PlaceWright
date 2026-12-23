@@ -145,8 +145,8 @@ pub(crate) fn field(
     to_lua(shared, lua, &found).map(Some)
 }
 
-/// A value with one of its fields changed. Only a `Font`'s fields can be set. `None`
-/// if the value has no such field to set.
+/// A value with one of its fields changed. Only the fields of a `Font`, of a curve's key
+/// and of a control point can be set. `None` if the value has no such field to set.
 fn with_field(
     shared: &Shared,
     value: &Value,
@@ -154,7 +154,7 @@ fn with_field(
     given: &LuaValue,
 ) -> mlua::Result<Option<Value>> {
     let Value::Font(font) = value else {
-        return Ok(None);
+        return crate::values::records::with_field(shared, value, key, given);
     };
     let mut font = font.clone();
     let wrong = |expected: &str| {
@@ -194,9 +194,6 @@ pub(crate) fn set_field(
     given: &LuaValue,
 ) -> mlua::Result<Value> {
     if let Some(changed) = with_field(shared, value, key, given)? {
-        return Ok(changed);
-    }
-    if let Some(changed) = crate::playback::animation::set_key_field(shared, value, key, given)? {
         return Ok(changed);
     }
     if crate::values::field(shared, lua, value, key)?.is_some() {
@@ -311,11 +308,20 @@ pub(crate) fn arithmetic(name: &str, left: &LuaValue, right: &LuaValue) -> Optio
     })
 }
 
+const COLOR_METHODS: [&str; 6] = [
+    "Lerp",
+    "ToHSV",
+    "ToHex",
+    "GetLuminance",
+    "GetContrastRatio",
+    "GetContrastingColor",
+];
+
 /// Whether one of these values has a method of that name.
 pub(crate) fn has_method(value: &Value, name: &str) -> bool {
     match value {
         Value::UDim2(_) => name == "Lerp",
-        Value::Color3(_) => matches!(name, "Lerp" | "ToHSV" | "ToHex"),
+        Value::Color3(_) => COLOR_METHODS.contains(&name),
         _ => false,
     }
 }
@@ -340,12 +346,58 @@ pub(crate) fn call_method(call: &Call, value: &Value) -> mlua::Result<Option<Out
         (Value::Color3(color), "ToHSV") => {
             Out::Numbers(to_hsv(*color).into_iter().map(f64::from).collect())
         }
+        (Value::Color3(color), "GetLuminance") => Out::Number(luminance(*color)),
+        (Value::Color3(color), "GetContrastRatio") => {
+            let Ok(Value::Color3(other)) = argument(1) else {
+                return call.wrong(1, "Color3");
+            };
+            Out::Number(contrast(*color, other))
+        }
+        (Value::Color3(color), "GetContrastingColor") => {
+            let mut candidates = Vec::new();
+            for index in 1..=call.count() {
+                match argument(index) {
+                    Ok(Value::Color3(candidate)) => candidates.push(candidate),
+                    _ => return call.wrong(index, "Color3"),
+                }
+            }
+            if candidates.is_empty() {
+                candidates = vec![[0.0; 3], [1.0; 3]];
+            }
+            let mut best = candidates[0];
+            for candidate in candidates {
+                // The first of two as good is kept.
+                if contrast(*color, candidate) > contrast(*color, best) {
+                    best = candidate;
+                }
+            }
+            Out::Value(Value::Color3(best))
+        }
         (Value::Color3(color), "ToHex") => Out::Value(Value::string(to_hex(*color))),
         _ => return Ok(None),
     }))
 }
 
 // ----- Colours -----
+
+/// The relative luminance of WCAG 2.1, 0 for black to 1 for white.
+fn luminance(color: [f32; 3]) -> f64 {
+    let [r, g, b] = color.map(|channel| {
+        let channel = f64::from(channel.clamp(0.0, 1.0));
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// The contrast ratio of WCAG 2.1, from 1 to 21.
+fn contrast(a: [f32; 3], b: [f32; 3]) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
 
 /// Hue, saturation and value, each 0 to 1. A grey has a hue and a saturation of zero.
 fn to_hsv([r, g, b]: [f32; 3]) -> [f32; 3] {

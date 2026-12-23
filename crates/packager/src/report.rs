@@ -210,7 +210,7 @@ fn not_carried(model: &DataModel) -> Vec<String> {
                     found.push(format!(
                         "{}.{property} ({})",
                         model.full_name(id).unwrap_or_default(),
-                        other.type_name
+                        other.type_name()
                     ));
                 }
             }
@@ -228,7 +228,8 @@ fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
         None => full_name(spot.object),
     };
     let scan = scripts::scan(model);
-    let graphs = placewright_rig::graph::clips_named(model, &placewright_place::attributes);
+    let graphs =
+        placewright_rig::graph::clips_named(model, model.root(), &placewright_place::attributes);
     let mut in_graphs = graphs.into_iter().peekable();
     let mut in_scripts = scan.found.into_iter().peekable();
     let mut uses = Vec::new();

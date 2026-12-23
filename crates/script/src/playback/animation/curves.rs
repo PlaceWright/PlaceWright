@@ -1,5 +1,4 @@
-//! The curves of a `CurveAnimation` as scripts build and read them, and the values they
-//! are made of: `FloatCurveKey`, `RotationCurveKey` and `ValueCurveKey`.
+//! The curves of a `CurveAnimation` as scripts build and read them.
 //!
 //! A key is a copy: changing one changes no curve until it is put in with `InsertKey`
 //! or `SetKeys`. A curve keeps its keys in the bytes a file does, whose times are in
@@ -11,6 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
+use placewright_classdata::Record;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::curve::{
@@ -20,13 +20,14 @@ use placewright_rig::curve::{
 };
 use placewright_rig::{axis_curves, rotation_order, turn_of, KEYS_PROPERTY};
 
-use super::curve_keys::{any, key_of, key_value, FLOAT_KEY, MODE, ROTATION_KEY, VALUE_KEY};
+use super::curve_keys::KeyValue;
 use super::value_curve::{value_at, ValueKey};
 use super::{add, array};
-use crate::runtime::call::{cannot_cast, fail, guard, missing, or_fail, Args};
+use crate::runtime::call::{cannot_cast, fail, missing, or_fail, Args};
 use crate::runtime::Shared;
-use crate::values::value_types::{enum_arg, enum_number};
-use crate::values::{from_lua, library};
+use crate::values::from_lua;
+use crate::values::records::INTERPOLATION;
+use crate::values::value_types::enum_number;
 
 /// The most characters the value of a marker has.
 const LONGEST_MARKER: usize = 64;
@@ -149,6 +150,11 @@ fn place(args: &Args, n: usize, length: usize) -> mlua::Result<usize> {
     Ok(index as usize - 1)
 }
 
+/// The time a script gave, as fine as a key's.
+fn time_arg(args: &Args) -> mlua::Result<f64> {
+    Ok(f64::from(args.cast_number(1)? as f32))
+}
+
 /// Takes keys out of a curve from an index on, and gives how many.
 fn remove<K: Kept>(s: &Shared, curve: InstanceId, args: &Args) -> mlua::Result<LuaValue> {
     let mut all = keys::<K>(&s.model.borrow(), curve).to_vec();
@@ -165,18 +171,14 @@ fn remove<K: Kept>(s: &Shared, curve: InstanceId, args: &Args) -> mlua::Result<L
 }
 
 /// The key a script gave at an argument.
-fn key_arg<V: Clone + 'static>(
-    value: &LuaValue,
-    n: usize,
-    name: &str,
-) -> mlua::Result<CurveKey<V>> {
+fn key_arg<V: KeyValue>(value: &LuaValue, n: usize) -> mlua::Result<CurveKey<V>> {
     if value.is_nil() {
         return missing(n);
     }
-    let key = from_lua(value).ok().as_ref().and_then(key_of::<V>);
-    match key {
+    let held = from_lua(value).ok();
+    match held.as_ref().and_then(Record::of).and_then(V::key) {
         Some(key) => Ok(key),
-        None => cannot_cast(value, name),
+        None => cannot_cast(value, V::KEY),
     }
 }
 
@@ -186,17 +188,16 @@ fn added(lua: &Lua, (added, index): (bool, usize)) -> mlua::Result<LuaValue> {
     array(lua, [LuaValue::Boolean(added), index])
 }
 
-fn put_key<V: Clone + 'static>(
+fn put_key<V: KeyValue>(
     lua: &Lua,
     s: &Shared,
     curve: InstanceId,
     args: &Args,
-    name: &str,
 ) -> mlua::Result<LuaValue>
 where
     CurveKey<V>: Kept,
 {
-    put(lua, s, curve, key_arg::<V>(args.get(1), 1, name)?)
+    put(lua, s, curve, key_arg::<V>(args.get(1), 1)?)
 }
 
 /// Puts a key in a curve, and gives a script's answer to that.
@@ -210,12 +211,7 @@ fn put<K: Kept>(lua: &Lua, s: &Shared, curve: InstanceId, key: K) -> mlua::Resul
     added(lua, answer)
 }
 
-fn put_keys<V: Clone + 'static>(
-    s: &Shared,
-    curve: InstanceId,
-    args: &Args,
-    name: &str,
-) -> mlua::Result<LuaValue>
+fn put_keys<V: KeyValue>(s: &Shared, curve: InstanceId, args: &Args) -> mlua::Result<LuaValue>
 where
     CurveKey<V>: Kept,
 {
@@ -228,7 +224,7 @@ where
     };
     let mut all = Vec::new();
     for key in table.sequence_values::<LuaValue>() {
-        all.push(key_arg::<V>(&key?, 1, name)?);
+        all.push(key_arg::<V>(&key?, 1)?);
     }
     let all = sorted(all);
     let there = keys::<CurveKey<V>>(&s.model.borrow(), curve);
@@ -242,22 +238,19 @@ where
 
 /// Does one thing with a curve whichever kind of key it has.
 macro_rules! for_kind {
-    ($s:expr, $curve:expr, $kind:ident, $name:ident => $do:expr) => {{
+    ($s:expr, $curve:expr, $kind:ident => $do:expr) => {{
         let class = $s.model.borrow().class_name($curve);
         match class.as_deref() {
             Ok(<RotationKey as Kept>::CURVE) => {
                 type $kind = [f64; 4];
-                let $name = ROTATION_KEY;
                 $do
             }
             Ok(<ValueKey as Kept>::CURVE) => {
                 type $kind = Value;
-                let $name = VALUE_KEY;
                 $do
             }
             _ => {
                 type $kind = f64;
-                let $name = FLOAT_KEY;
                 $do
             }
         }
@@ -266,11 +259,11 @@ macro_rules! for_kind {
 
 /// Every key of a curve as a script holds it.
 fn values(s: &Shared, curve: InstanceId) -> Vec<Value> {
-    for_kind!(s, curve, V, name => {
+    for_kind!(s, curve, V => {
         let all = keys::<CurveKey<V>>(&s.model.borrow(), curve);
         all.iter()
             .cloned()
-            .map(|key| key_value(name, key))
+            .map(|key| V::record(key).into())
             .collect()
     })
 }
@@ -305,12 +298,7 @@ fn marker(lua: &Lua, key: &MarkerKey) -> mlua::Result<LuaValue> {
 }
 
 /// Adds the methods to the table the glue wraps, and the libraries that make keys.
-pub(super) fn register(
-    lua: &Lua,
-    shared: &Rc<Shared>,
-    raw: &Table,
-    libraries: &Table,
-) -> mlua::Result<()> {
+pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     add(
         lua,
         shared,
@@ -321,8 +309,8 @@ pub(super) fn register(
                 s.to_lua(lua, &all[place(args, 1, all.len())?])
             }),
             ("GetKeyIndicesAtTime", |lua, s, curve, args| {
-                let time = args.cast_number(1)?;
-                let (before, after) = for_kind!(s, curve, V, _name => {
+                let time = time_arg(args)?;
+                let (before, after) = for_kind!(s, curve, V => {
                     indices_at(&keys::<CurveKey<V>>(&s.model.borrow(), curve), time)
                 });
                 array(lua, [before, after].map(|n| LuaValue::Number(n as f64)))
@@ -333,7 +321,7 @@ pub(super) fn register(
                 array(lua, all.collect::<mlua::Result<Vec<_>>>()?)
             }),
             ("GetValueAtTime", |lua, s, curve, args| {
-                let time = args.cast_number(1)?;
+                let time = time_arg(args)?;
                 let model = s.model.borrow();
                 let of = model.read(curve);
                 if of.is(FloatKey::CURVE) {
@@ -356,33 +344,36 @@ pub(super) fn register(
             }),
             (
                 "InsertKey",
-                |lua, s, curve, args| for_kind!(s, curve, V, name => put_key::<V>(lua, s, curve, args, name)),
+                |lua, s, curve, args| for_kind!(s, curve, V => put_key::<V>(lua, s, curve, args)),
             ),
             ("InsertKeyValue", |lua, s, curve, args| {
-                let time = args.cast_number(1)?;
-                let Some(mode) = enum_number(s, args.get(3), MODE) else {
-                    return cannot_cast(args.get(3), MODE);
+                let time = time_arg(args)?;
+                let Some(mode) = enum_number(s, args.get(3), INTERPOLATION) else {
+                    return cannot_cast(args.get(3), INTERPOLATION);
                 };
                 let mode = Interpolation::from_number(mode).unwrap_or_default();
-                put(lua, s, curve, CurveKey::new(time, any(args.get(2))?, mode))
+                let Ok(given) = from_lua(args.get(2)) else {
+                    return cannot_cast(args.get(2), "Variant");
+                };
+                put(lua, s, curve, CurveKey::new(time, given, mode))
             }),
             (
                 "SetKeys",
-                |_, s, curve, args| for_kind!(s, curve, V, name => put_keys::<V>(s, curve, args, name)),
+                |_, s, curve, args| for_kind!(s, curve, V => put_keys::<V>(s, curve, args)),
             ),
             (
                 "RemoveKeyAtIndex",
-                |_, s, curve, args| for_kind!(s, curve, V, _name => remove::<CurveKey<V>>(s, curve, args)),
+                |_, s, curve, args| for_kind!(s, curve, V => remove::<CurveKey<V>>(s, curve, args)),
             ),
             ("X", |lua, s, curve, _| axis(lua, s, curve, 0)),
             ("Y", |lua, s, curve, _| axis(lua, s, curve, 1)),
             ("Z", |lua, s, curve, _| axis(lua, s, curve, 2)),
             ("GetAnglesAtTime", |lua, s, curve, args| {
-                let time = args.cast_number(1)?;
+                let time = time_arg(args)?;
                 three(lua, axes_at(&s.model.borrow(), curve, time))
             }),
             ("GetRotationAtTime", |lua, s, curve, args| {
-                let time = args.cast_number(1)?;
+                let time = time_arg(args)?;
                 let turn = {
                     let model = s.model.borrow();
                     let angles = axes_at(&model, curve, time).map(|angle| angle.unwrap_or(0.0));
@@ -395,7 +386,7 @@ pub(super) fn register(
                 marker(lua, &all[place(args, 1, all.len())?])
             }),
             ("InsertMarkerAtTime", |lua, s, curve, args| {
-                let time = args.cast_number(1)?;
+                let time = time_arg(args)?;
                 let value = args.cast_string(2)?;
                 let printable = value.chars().all(|c| !c.is_control());
                 if value.chars().count() > LONGEST_MARKER || !printable {
@@ -421,47 +412,7 @@ pub(super) fn register(
                 array(lua, all.collect::<mlua::Result<Vec<_>>>()?)
             }),
         ],
-    )?;
-
-    let s = shared.clone();
-    let float = guard(lua, "new", move |lua, args| {
-        let (time, value) = (args.number(0)?, args.number(1)?);
-        s.to_lua(
-            lua,
-            &key_value(
-                FLOAT_KEY,
-                CurveKey::new(time, value, mode(&s, &args, Interpolation::Cubic)?),
-            ),
-        )
-    })?;
-    let s = shared.clone();
-    let rotation = guard(lua, "new", move |lua, args| {
-        let time = args.number(0)?;
-        let Ok(Value::CFrame(frame)) = from_lua(args.get(1)) else {
-            return args.bad(1, "CFrame");
-        };
-        let key = CurveKey::new(
-            time,
-            frame.to_quaternion(),
-            mode(&s, &args, Interpolation::Cubic)?,
-        );
-        s.to_lua(lua, &key_value(ROTATION_KEY, key))
-    })?;
-    let s = shared.clone();
-    let value = guard(lua, "new", move |lua, args| {
-        let mode = mode(&s, &args, Interpolation::Constant)?;
-        let key = CurveKey::new(args.number(0)?, any(args.get(1))?, mode);
-        s.to_lua(lua, &key_value(VALUE_KEY, key))
-    })?;
-    libraries.raw_set(VALUE_KEY, library(lua, vec![("new", value)])?)?;
-    libraries.raw_set(FLOAT_KEY, library(lua, vec![("new", float)])?)?;
-    libraries.raw_set(ROTATION_KEY, library(lua, vec![("new", rotation)])?)
-}
-
-/// The interpolation given to a key's constructor, or `usual` if none is.
-fn mode(s: &Shared, args: &Args, usual: Interpolation) -> mlua::Result<Interpolation> {
-    let number = enum_arg(s, args, 2, MODE, usual.number())?;
-    Ok(Interpolation::from_number(number).unwrap_or_default())
+    )
 }
 
 /// Three numbers as a table; one that is not there leaves its place empty.

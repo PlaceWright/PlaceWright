@@ -9,7 +9,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 pub fn describe(model: &DataModel, value: &Value) -> String {
     match value {
         Value::Instance(Some(id)) => format!("Instance({})", model.full_name(*id).unwrap()),
-        Value::Other(other) => format!("Other({}, {:?})", other.type_name, other_variant(other)),
+        Value::Other(other) => format!("Other({}, {:?})", other.type_name(), other_variant(other)),
         plain => format!("{plain:?}"),
     }
 }

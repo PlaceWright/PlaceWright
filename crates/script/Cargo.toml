@@ -24,6 +24,8 @@ mlua.workspace = true
 rbx_types.workspace = true
 # The encoding of what the store services keep and send.
 serde_json.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
 
 [lints]
 workspace = true

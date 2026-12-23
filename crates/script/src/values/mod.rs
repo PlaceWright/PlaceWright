@@ -1,7 +1,14 @@
 //! Tree values as script values: conversion, constructors, fields, arithmetic, enums.
 
+mod arithmetic;
 pub(crate) mod brick_color;
+pub(crate) mod date_time;
+pub(crate) mod enums;
+mod locales;
+pub(crate) mod random;
+pub(crate) mod records;
 pub(crate) mod region;
+pub(crate) mod small_types;
 pub(crate) mod value_methods;
 pub(crate) mod value_types;
 
@@ -10,7 +17,7 @@ use std::rc::Rc;
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
 use placewright_core::value::vector::length;
-use placewright_core::value::{CFrame, EnumValue};
+use placewright_core::value::{CFrame, OtherValue};
 use placewright_core::{EnumKey, Value};
 
 use crate::instance::InstanceRef;
@@ -18,11 +25,12 @@ use crate::runtime::call::{fail, guard, key_text, Args};
 use crate::runtime::signal::{ConnectionRef, SignalRef};
 use crate::runtime::Shared;
 
-/// A value that has no Luau type of its own, such as a `Vector3` or an enum item.
-pub(crate) struct ValueData(pub(crate) Value);
+pub(crate) use arithmetic::{operand, Operand};
+pub(crate) use enums::{enum_item, EnumRef};
 
-/// `Enum` itself (`None`), or one enum such as `Enum.Material`.
-pub(crate) struct EnumRef(pub(crate) Option<Rc<str>>);
+/// A value that has no Luau type of its own, such as a `CFrame` or an enum item. A
+/// `Vector3` is Luau's own vector and is never in one.
+pub(crate) struct ValueData(pub(crate) Value);
 
 /// Takes the named metamethods of a userdata type from the glue, and names the type
 /// for Luau's own error messages.
@@ -65,30 +73,12 @@ impl UserData for ValueData {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_function("__eq", |_, (a, b): (AnyUserData, AnyUserData)| {
             Ok(match (a.borrow::<ValueData>(), b.borrow::<ValueData>()) {
-                (Ok(a), Ok(b)) => crate::values::region::equal(&a.0, &b.0),
+                (Ok(a), Ok(b)) => a.0 == b.0,
                 _ => false,
             })
         });
         methods.add_meta_method("__tostring", |lua, this, ()| {
             Ok(value_text(shared_of(lua).as_deref(), &this.0))
-        });
-    }
-}
-
-impl UserData for EnumRef {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        glue_meta(fields, "enum", "Enum", &["__index"]);
-    }
-
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_meta_function("__eq", |_, (a, b): (AnyUserData, AnyUserData)| {
-            Ok(match (a.borrow::<EnumRef>(), b.borrow::<EnumRef>()) {
-                (Ok(a), Ok(b)) => a.0 == b.0,
-                _ => false,
-            })
-        });
-        methods.add_meta_method("__tostring", |_, this, ()| {
-            Ok(this.0.as_deref().unwrap_or("Enums").to_owned())
         });
     }
 }
@@ -102,33 +92,20 @@ pub(crate) fn to_lua(shared: &Shared, lua: &Lua, value: &Value) -> mlua::Result<
         Value::Number(n) => LuaValue::Number(*n),
         Value::String(text) => LuaValue::String(lua.create_string(&**text)?),
         Value::Bytes(bytes) => LuaValue::String(lua.create_string(&**bytes)?),
-        Value::Content(uri) => LuaValue::String(lua.create_string(uri.as_deref().unwrap_or(""))?),
+        Value::Vector3([x, y, z]) => LuaValue::Vector(mlua::Vector::new(*x, *y, *z)),
+        // A part with none of its own has nothing there.
+        Value::PhysicalProperties(None) => LuaValue::Nil,
         Value::Instance(Some(id)) => shared.instance(lua, *id)?,
         Value::Enum(item) => LuaValue::UserData(enum_item(shared, lua, item)?),
+        Value::Other(other) if other.payload::<Carried>().is_some() => {
+            let carried = other.payload::<Carried>();
+            carried.map_or(LuaValue::Nil, |Carried(value)| value.clone())
+        }
         other => match crate::characters::describe::emote_table(lua, other)? {
             Some(table) => LuaValue::Table(table),
             None => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
         },
     })
-}
-
-/// An enum's item as scripts hold it: the same object each time, so that a table can be
-/// keyed by it.
-fn enum_item(shared: &Shared, lua: &Lua, item: &EnumValue) -> mlua::Result<AnyUserData> {
-    let of_enum = match shared.enum_cache.raw_get(&*item.enum_name)? {
-        LuaValue::Table(of_enum) => of_enum,
-        _ => {
-            let of_enum = lua.create_table()?;
-            shared.enum_cache.raw_set(&*item.enum_name, &of_enum)?;
-            of_enum
-        }
-    };
-    if let LuaValue::UserData(held) = of_enum.raw_get(item.value)? {
-        return Ok(held);
-    }
-    let made = lua.create_userdata(ValueData(Value::Enum(item.clone())))?;
-    of_enum.raw_set(item.value, &made)?;
-    Ok(made)
 }
 
 /// A script value as a tree value. Fails with the value's type name for a table,
@@ -143,6 +120,7 @@ pub(crate) fn from_lua(value: &LuaValue) -> Result<Value, &'static str> {
             Ok(text) => Value::string(&*text),
             Err(_) => Value::Bytes(Rc::from(&*text.as_bytes())),
         }),
+        LuaValue::Vector(v) => Ok(Value::Vector3([v.x(), v.y(), v.z()])),
         LuaValue::UserData(data) => {
             if let Ok(instance) = data.borrow::<InstanceRef>() {
                 Ok(Value::Instance(Some(instance.id)))
@@ -177,14 +155,21 @@ pub(crate) fn script_type_name(value: &LuaValue) -> String {
         if let Ok(node) = data.borrow::<EnumRef>() {
             return if node.0.is_some() { "Enum" } else { "Enums" }.to_owned();
         }
+        if crate::instance::collections::is_collection(data) {
+            return "Collection".to_owned();
+        }
+        if random::is_random(data) {
+            return "Random".to_owned();
+        }
     }
     match value {
         LuaValue::Integer(_) => "number".to_owned(),
+        LuaValue::Vector(_) => "Vector3".to_owned(),
         other => other.type_name().to_owned(),
     }
 }
 
-fn join(numbers: &[f32]) -> String {
+pub(crate) fn join(numbers: &[f32]) -> String {
     let parts: Vec<String> = numbers.iter().map(|n| n.to_string()).collect();
     parts.join(", ")
 }
@@ -217,8 +202,10 @@ fn value_text(shared: Option<&Shared>, value: &Value) -> String {
                 None => format!("Enum.{}.{}", item.enum_name, item.value),
             }
         }
-        other => crate::values::value_types::text(shared, other)
-            .or_else(|| crate::values::region::text(other))
+        other => value_types::text(shared, other)
+            .or_else(|| region::text(other))
+            .or_else(|| small_types::text(other))
+            .or_else(|| records::text(other))
             .unwrap_or_else(|| other.type_name().to_owned()),
     }
 }
@@ -239,6 +226,7 @@ pub(crate) fn current_name<'a>(value: &Value, name: &'a str) -> &'a str {
         ("lerp", "Lerp"),
         ("dot", "Dot"),
         ("cross", "Cross"),
+        ("isClose", "FuzzyEq"),
     ];
     const COLOR: &[(&str, &str)] = &[("r", "R"), ("g", "G"), ("b", "B"), ("lerp", "Lerp")];
     const FRAME: &[(&str, &str)] = &[
@@ -257,6 +245,12 @@ pub(crate) fn current_name<'a>(value: &Value, name: &'a str) -> &'a str {
         ("pointToObjectSpace", "PointToObjectSpace"),
         ("vectorToWorldSpace", "VectorToWorldSpace"),
         ("vectorToObjectSpace", "VectorToObjectSpace"),
+        ("components", "GetComponents"),
+        ("toAxisAngle", "ToAxisAngle"),
+        ("toEulerAngles", "ToEulerAngles"),
+        ("toEulerAnglesXYZ", "ToEulerAnglesXYZ"),
+        ("toEulerAnglesYXZ", "ToEulerAnglesYXZ"),
+        ("toOrientation", "ToOrientation"),
     ];
     let names = match value {
         Value::Vector2(_) | Value::Vector3(_) => VECTOR,
@@ -267,6 +261,15 @@ pub(crate) fn current_name<'a>(value: &Value, name: &'a str) -> &'a str {
     };
     let found = names.iter().find(|(older, _)| *older == name);
     found.map_or(name, |(_, current)| current)
+}
+
+/// A script's own value of any type, such as a table, carried through an event.
+#[derive(PartialEq)]
+struct Carried(LuaValue);
+
+/// A value that is given to a listener as it is.
+pub(crate) fn opaque_lua(value: LuaValue) -> Value {
+    Value::Other(OtherValue::new("Variant", Carried(value)))
 }
 
 /// A field of a value, or `None` if the value has no such field.
@@ -327,119 +330,18 @@ pub(crate) fn field(
                 None => Some(LuaValue::String(lua.create_string("")?)),
             }
         }
-        (Value::Enum(item), "EnumType") => Some(LuaValue::UserData(
-            lua.create_userdata(EnumRef(Some(item.enum_name.clone())))?,
-        )),
-        (Value::Other(_), _) => match crate::values::region::field(value, key)
-            .or_else(|| crate::playback::animation::key_field(value, key))
-        {
-            Some(found) => return wrap(found),
-            None => None,
-        },
-        _ => return crate::values::value_types::field(shared, lua, value, key),
-    })
-}
-
-pub(crate) enum Operand {
-    Number(f32),
-    Vector2([f32; 2]),
-    Vector3([f32; 3]),
-    CFrame(CFrame),
-    Other,
-}
-
-pub(crate) fn operand(value: &LuaValue) -> Operand {
-    match value {
-        LuaValue::Integer(n) => Operand::Number(*n as f32),
-        LuaValue::Number(n) => Operand::Number(*n as f32),
-        LuaValue::UserData(data) => match data.borrow::<ValueData>().as_deref() {
-            Ok(ValueData(Value::Vector2(v))) => Operand::Vector2(*v),
-            Ok(ValueData(Value::Vector3(v))) => Operand::Vector3(*v),
-            Ok(ValueData(Value::CFrame(frame))) => Operand::CFrame(*frame),
-            _ => Operand::Other,
-        },
-        _ => Operand::Other,
-    }
-}
-
-fn zip<const N: usize>(a: [f32; N], b: [f32; N], op: fn(f32, f32) -> f32) -> [f32; N] {
-    let mut out = a;
-    for (x, y) in out.iter_mut().zip(b) {
-        *x = op(*x, y);
-    }
-    out
-}
-
-/// Arithmetic on a frame: `*` with a frame or a vector, `+` and `-` with a vector.
-fn frame_arithmetic(name: &str, frame: &CFrame, args: &Args) -> mlua::Result<Value> {
-    let right = operand(args.get(2));
-    Ok(match (name, right) {
-        ("mul", Operand::CFrame(other)) => Value::CFrame(frame.times(&other)),
-        ("mul", Operand::Vector3(point)) => Value::Vector3(frame.point_to_world(point)),
-        ("add", Operand::Vector3(by)) => {
-            Value::CFrame(frame.with_position(zip(frame.position, by, |a, b| a + b)))
+        (Value::Enum(item), "EnumType") => Some(LuaValue::UserData(enums::enum_node(
+            shared,
+            lua,
+            &item.enum_name,
+        )?)),
+        (Value::Other(_) | Value::Content(_) | Value::PhysicalProperties(_), _) => {
+            let found = region::field(value, key)
+                .or_else(|| small_types::field(value, key))
+                .or_else(|| records::field(value, key));
+            return found.map(|found| to_lua(shared, lua, &found)).transpose();
         }
-        ("sub", Operand::Vector3(by)) => {
-            Value::CFrame(frame.with_position(zip(frame.position, by, |a, b| a - b)))
-        }
-        ("mul" | "add" | "sub", _) => {
-            return fail(format!(
-                "invalid argument #2 (Vector3 expected, got {})",
-                script_type_name(args.get(2))
-            ))
-        }
-        _ => return fail(format!("attempt to perform arithmetic ({name}) on CFrame")),
-    })
-}
-
-/// Arithmetic on vectors: `+` and `-` between two of a kind, `*`, `/` and `//` between
-/// two of a kind or with a number, and unary minus. A frame on the left goes its own
-/// way; see [`frame_arithmetic`].
-fn arithmetic(args: &Args) -> mlua::Result<Value> {
-    let name = args.string(0)?;
-    let op: fn(f32, f32) -> f32 = match name.as_str() {
-        "add" => |a, b| a + b,
-        "sub" | "unm" => |a, b| a - b,
-        "mul" => |a, b| a * b,
-        "idiv" => |a, b| (a / b).floor(),
-        _ => |a, b| a / b,
-    };
-    if let Some(sum) = crate::values::value_types::arithmetic(&name, args.get(1), args.get(2)) {
-        return Ok(sum);
-    }
-    let scales = matches!(name.as_str(), "mul" | "div" | "idiv");
-    let (left, right) = (operand(args.get(1)), operand(args.get(2)));
-    if let Operand::CFrame(frame) = &left {
-        return frame_arithmetic(&name, frame, args);
-    }
-    if matches!(right, Operand::CFrame(_)) {
-        return fail(format!(
-            "invalid argument #1 (CFrame expected, got {})",
-            script_type_name(args.get(1))
-        ));
-    }
-    Ok(match (left, right) {
-        (Operand::Vector3(a), _) if name == "unm" => Value::Vector3(zip([0.0; 3], a, op)),
-        (Operand::Vector2(a), _) if name == "unm" => Value::Vector2(zip([0.0; 2], a, op)),
-        (Operand::Vector3(a), Operand::Vector3(b)) => Value::Vector3(zip(a, b, op)),
-        (Operand::Vector2(a), Operand::Vector2(b)) => Value::Vector2(zip(a, b, op)),
-        (Operand::Vector3(a), Operand::Number(n)) if scales => Value::Vector3(zip(a, [n; 3], op)),
-        (Operand::Number(n), Operand::Vector3(b)) if scales => Value::Vector3(zip([n; 3], b, op)),
-        (Operand::Vector2(a), Operand::Number(n)) if scales => Value::Vector2(zip(a, [n; 2], op)),
-        (Operand::Number(n), Operand::Vector2(b)) if scales => Value::Vector2(zip([n; 2], b, op)),
-        _ if name == "unm" => {
-            return fail(format!(
-                "attempt to perform arithmetic (unm) on {}",
-                script_type_name(args.get(1))
-            ))
-        }
-        _ => {
-            return fail(format!(
-                "attempt to perform arithmetic ({name}) on {} and {}",
-                script_type_name(args.get(1)),
-                script_type_name(args.get(2))
-            ))
-        }
+        _ => return value_types::field(shared, lua, value, key),
     })
 }
 
@@ -466,17 +368,14 @@ pub(crate) fn register(
     raw.raw_set(
         "value_index",
         guard(lua, "index", move |lua, args| {
-            let LuaValue::UserData(data) = args.get(0) else {
+            let Ok(value) = from_lua(args.get(0)) else {
                 return fail("attempt to index a value that is not a datatype");
             };
-            let value = data.borrow::<ValueData>()?.0.clone();
             let key = key_text(args.get(1));
             match field(&s, lua, &value, &key)? {
                 Some(found) => Ok((found, false)),
                 // The glue makes the function for a method.
-                None if crate::values::value_methods::is_method(&value, &key) => {
-                    Ok((LuaValue::Nil, true))
-                }
+                None if value_methods::is_method(&value, &key) => Ok((LuaValue::Nil, true)),
                 None => fail(format!(
                     "{key} is not a valid member of {}",
                     value.type_name()
@@ -489,14 +388,14 @@ pub(crate) fn register(
     raw.raw_set(
         "value_newindex",
         guard(lua, "newindex", move |lua, args| {
-            let LuaValue::UserData(data) = args.get(0) else {
+            let Ok(value) = from_lua(args.get(0)) else {
                 return fail("attempt to index a value that is not a datatype");
             };
-            let value = data.borrow::<ValueData>()?.0.clone();
             let key = key_text(args.get(1));
-            let changed =
-                crate::values::value_types::set_field(&s, lua, &value, &key, args.get(2))?;
-            data.borrow_mut::<ValueData>()?.0 = changed;
+            let changed = value_types::set_field(&s, lua, &value, &key, args.get(2))?;
+            if let LuaValue::UserData(data) = args.get(0) {
+                data.borrow_mut::<ValueData>()?.0 = changed;
+            }
             Ok(())
         })?,
     )?;
@@ -505,39 +404,18 @@ pub(crate) fn register(
     raw.raw_set(
         "arith",
         guard(lua, "arith", move |lua, args| {
-            s.to_lua(lua, &arithmetic(&args)?)
+            s.to_lua(lua, &arithmetic::arithmetic(&args)?)
         })?,
     )?;
 
-    let s = shared.clone();
+    // What `tostring` gives for a vector.
     raw.raw_set(
-        "enum_index",
-        guard(lua, "index", move |lua, args| {
-            let LuaValue::UserData(data) = args.get(0) else {
-                return fail("attempt to index a value that is not an enum");
-            };
-            let node = data.borrow::<EnumRef>()?.0.clone();
-            let key = key_text(args.get(1));
-            let model = s.model.borrow();
-            let classes = model.class_db();
-            match node {
-                None => match classes.enum_info(&key) {
-                    Some(info) => lua.create_userdata(EnumRef(Some(info.name().clone()))),
-                    None => fail(format!("{key} is not a valid member of \"Enum\"")),
-                },
-                Some(name) => match classes.enum_item(&name, EnumKey::Name(&key)) {
-                    Some(item) => {
-                        let item = EnumValue {
-                            enum_name: name,
-                            value: item.value,
-                        };
-                        enum_item(&s, lua, &item)
-                    }
-                    None => fail(format!("{key} is not a valid member of \"Enum.{name}\"")),
-                },
-            }
+        "vector_text",
+        lua.create_function(|_, value: LuaValue| {
+            Ok(from_lua(&value).map_or_else(|_| String::new(), |value| value_text(None, &value)))
         })?,
     )?;
+    enums::register(lua, shared, raw)?;
 
     let original: Function = lua.globals().raw_get("typeof")?;
     raw.raw_set(
@@ -558,17 +436,49 @@ pub(crate) fn register(
     };
     let vector3 = library(
         lua,
-        vec![(
-            "new",
-            value(shared, "new", |args| {
-                Ok(Value::Vector3([
-                    float(args, 0)?,
-                    float(args, 1)?,
-                    float(args, 2)?,
-                ]))
-            })?,
-        )],
+        vec![
+            (
+                "new",
+                value(shared, "new", |args| {
+                    Ok(Value::Vector3([
+                        float(args, 0)?,
+                        float(args, 1)?,
+                        float(args, 2)?,
+                    ]))
+                })?,
+            ),
+            (
+                "max",
+                value(shared, "max", |args| {
+                    value_methods::vector3_extreme(args, f32::max)
+                })?,
+            ),
+            (
+                "min",
+                value(shared, "min", |args| {
+                    value_methods::vector3_extreme(args, f32::min)
+                })?,
+            ),
+        ],
     )?;
+    // The directions of the faces of a part and of the axes, by enum item.
+    for (name, older, enum_name) in [
+        ("FromNormalId", "fromNormalId", "NormalId"),
+        ("FromAxis", "fromAxis", "Axis"),
+    ] {
+        let s = shared.clone();
+        let function = guard(lua, name, move |lua, args| {
+            let Some(number) = value_types::enum_number(&s, args.get(0), enum_name) else {
+                return args.bad(0, enum_name);
+            };
+            let mut direction = [0.0; 3];
+            // The last three faces are opposite the first three.
+            direction[number as usize % 3] = if number < 3 { 1.0 } else { -1.0 };
+            s.to_lua(lua, &Value::Vector3(direction))
+        })?;
+        vector3.raw_set(name, &function)?;
+        vector3.raw_set(older, function)?;
+    }
     let vector2 = library(
         lua,
         vec![
@@ -581,13 +491,13 @@ pub(crate) fn register(
             (
                 "max",
                 value(shared, "max", |args| {
-                    crate::values::value_methods::vector2_extreme(args, f32::max)
+                    value_methods::vector2_extreme(args, f32::max)
                 })?,
             ),
             (
                 "min",
                 value(shared, "min", |args| {
-                    crate::values::value_methods::vector2_extreme(args, f32::min)
+                    value_methods::vector2_extreme(args, f32::min)
                 })?,
             ),
         ],
@@ -614,7 +524,7 @@ pub(crate) fn register(
             ),
         ],
     )?;
-    let cframe = crate::values::value_methods::frame_library(lua, shared)?;
+    let cframe = value_methods::frame_library(lua, shared)?;
     libraries.raw_set("Vector3", vector3)?;
     libraries.raw_set("Vector2", vector2)?;
     libraries.raw_set("Color3", color3)?;
@@ -625,7 +535,11 @@ pub(crate) fn register(
 pub(crate) fn add_constants(lua: &Lua, globals: &Table) -> mlua::Result<()> {
     let constant = |library: &str, name: &str, value: Value| {
         let table: Table = globals.raw_get(library)?;
-        table.raw_set(name, lua.create_userdata(ValueData(value))?)
+        let value = match value {
+            Value::Vector3([x, y, z]) => LuaValue::Vector(mlua::Vector::new(x, y, z)),
+            other => LuaValue::UserData(lua.create_userdata(ValueData(other))?),
+        };
+        table.raw_set(name, value)
     };
     constant("Vector3", "zero", Value::Vector3([0.0; 3]))?;
     constant("Vector3", "one", Value::Vector3([1.0; 3]))?;
@@ -636,5 +550,6 @@ pub(crate) fn add_constants(lua: &Lua, globals: &Table) -> mlua::Result<()> {
     constant("Vector2", "one", Value::Vector2([1.0; 2]))?;
     constant("Vector2", "xAxis", Value::Vector2([1.0, 0.0]))?;
     constant("Vector2", "yAxis", Value::Vector2([0.0, 1.0]))?;
+    constant("Content", "none", Value::Content(None))?;
     constant("CFrame", "identity", Value::CFrame(CFrame::IDENTITY))
 }

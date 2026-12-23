@@ -212,16 +212,31 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 242. What a query with an unregistered `CollisionGroup` meets: everything, in the design.
 243. Whether an overlap query returns `Terrain`, and where a sent shape meets water. The design returns it where its ground is, and tests the water ahead of the shape's middle.
 244. How far a `Default` and a `PreciseConvexDecomposition` mesh is from its picture in Studio, and what such a `MeshPart` weighs there.
-245. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it.
+245. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it, and joins nothing to a `SmoothNoOutlines` face.
 246. Whether `BindToCollisionSummaries` calls back in a step with no contact. The design does not.
 247. What setting the velocity of a character's root part does while it stands: the design takes it off the ground when it goes up, and slows the rest at the rate it walks.
 248. What `ApplyImpulse` on one client's own character weighs: the design counts every part of its assembly.
 249. What a `TrussPart` with a missing side is solid as. The design has its whole box.
-250. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
-251. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
-252. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
-253. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
-254. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
-255. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
-256. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
-257. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
+250. What `Random` does with arguments that are not whole or out of order. The design drops the fraction and swaps the two.
+251. What `tostring` gives for `Axes`, `Faces`, `Ray`, `Region3`, `PhysicalProperties`, `RaycastParams`, `Content`, `PathWaypoint`, `DateTime` and the curve keys.
+252. How `Vector3int16` and `Vector2int16` treat numbers past 16 bits and division. The design rounds down and wraps, and cuts a quotient off towards zero.
+253. How `DateTime` writes each format token in languages other than English, and whether `ToIsoDate` gives milliseconds. The design gives them when they are not zero.
+254. Whether a running script stops when it moves to a place in the tree where its kind does not run, and what becomes of what a module's code started when the script that required it stops. In the design the first stops and the second goes on.
+255. Whether a `Script` runs on the server from a player's `Backpack`, and one whose `RunContext` is Client from `Workspace`. In the design both do.
+256. The words of the errors of `require` for a path, of `loadstring` when it is not allowed, and of `BindToClose` on a client.
+257. The first values of `UserGameSettings`, such as its sensitivities. The design gives 1.
+258. What `Model:MoveTo` does for a model with no `PrimaryPart`, and whether it always turns the model upright. The design moves it by its largest part and does.
+259. What `Model:ScaleTo` does to forces, torques, springs, speeds, lights and sounds. The design keeps the motion alike.
+260. What an instance's name longer than 100 characters becomes. The design cuts it.
+261. Whether an `IntValue` given 2.7 holds 2 or 3. The design holds 2.
+262. Which `CloseReason` a server gives when its host stops it, and whether functions bound during the close run.
+263. The errors of a selector that cannot be read, and what a selector's property test does with a value of another type.
+264. Whether `Model:BreakJoints` kills a `Humanoid` in the same step.
+265. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
+266. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
+267. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
+268. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
+269. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
+270. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
+271. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
+272. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.

@@ -342,3 +342,71 @@ fn columns_build_a_frame() {
     );
     assert_eq!(frame(A).back_vector(), [A[5], A[8], A[11]]);
 }
+
+#[test]
+fn every_rotation_order_goes_there_and_back() {
+    use placewright_core::value::RotationOrder;
+    for number in 0..6 {
+        let order = RotationOrder::from_number(number).unwrap();
+        for angles in [[0.3, -0.7, 1.1], [-1.2, 0.4, 2.9], [0.0, 0.0, 0.0]] {
+            let there = CFrame::from_euler(angles, order);
+            let back = CFrame::from_euler(there.to_euler(order), order);
+            close(&numbers(&there), &numbers(&back));
+        }
+        // A quarter turn of the middle axis, where two axes are one.
+        for quarter in [0.5, -0.5] {
+            let turned = [quarter * std::f64::consts::PI; 3];
+            let there = CFrame::from_euler(turned, order);
+            let back = CFrame::from_euler(there.to_euler(order), order);
+            close(&numbers(&there), &numbers(&back));
+        }
+    }
+    let angles = [0.3, -0.7, 1.1];
+    assert_eq!(
+        CFrame::from_euler(angles, RotationOrder::Xyz),
+        CFrame::from_euler_xyz_radians(angles)
+    );
+    assert_eq!(
+        CFrame::from_euler(angles, RotationOrder::Yxz),
+        CFrame::from_euler_yxz_radians(angles)
+    );
+    assert_eq!(RotationOrder::from_number(6), None);
+}
+
+#[test]
+fn an_axis_and_an_angle_come_back_out() {
+    let axis = [0.6, 0.0, -0.8];
+    let (found, angle) = CFrame::from_axis_angle(axis, 1.25).to_axis_angle();
+    close(&found, &axis);
+    close(&[angle as f32], &[1.25]);
+    assert_eq!(CFrame::IDENTITY.to_axis_angle(), ([1.0, 0.0, 0.0], 0.0));
+    close(&[a().angle_to(&a()) as f32], &[0.0]);
+    let turned = a() * CFrame::from_axis_angle(axis, -0.75);
+    close(&[a().angle_to(&turned) as f32], &[0.75]);
+}
+
+#[test]
+fn the_shortest_turn_between_two_directions() {
+    let turn = CFrame::between_directions([0.0, 2.0, 0.0], [3.0, 0.0, 0.0]);
+    close(&turn.vector_to_world([0.0, 1.0, 0.0]), &[1.0, 0.0, 0.0]);
+    for direction in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.3, -0.4, 0.5]] {
+        let back = direction.map(|n: f32| -n);
+        let turn = CFrame::between_directions(direction, back);
+        close(&turn.vector_to_world(direction), &back);
+        let still = CFrame::between_directions(direction, direction);
+        close(&numbers(&still), &numbers(&CFrame::IDENTITY));
+    }
+}
+
+#[test]
+fn a_skewed_frame_is_made_square() {
+    let skewed = CFrame {
+        position: [1.0, 2.0, 3.0],
+        rotation: [[2.0, 0.5, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 3.0]],
+    };
+    same(
+        &skewed.orthonormalized(),
+        [1.0, 2.0, 3.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    );
+    close(&numbers(&a().orthonormalized()), &numbers(&a()));
+}

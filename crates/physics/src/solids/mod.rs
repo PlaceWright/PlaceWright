@@ -201,7 +201,7 @@ impl Solids {
         let mut changed: BTreeMap<InstanceId, Changed> = BTreeMap::new();
         for change in changes {
             let (id, what) = match change {
-                TreeChange::Parent { id } => (id, Changed::Parent),
+                TreeChange::Parent { id, .. } => (id, Changed::Parent),
                 TreeChange::Property { id, property } => {
                     let of_groups = [collision::PROPERTY, SHARES_GROUPS].contains(&&*property);
                     if of_groups && (Some(id) == place || Some(id) == workspace) {

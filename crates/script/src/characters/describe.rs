@@ -1,8 +1,6 @@
 //! The script API of a `HumanoidDescription`: its accessories as a table, and its
 //! emotes.
 
-use std::rc::Rc;
-
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::value::OtherValue;
 use placewright_core::{InstanceId, Value};
@@ -145,11 +143,8 @@ type Emotes = Vec<(String, Vec<i64>)>;
 type Equipped = Vec<(String, i64)>;
 
 /// A list of emotes as the argument of a signal, which carries values of the tree.
-fn told<T: 'static>(list: T) -> Value {
-    Value::Other(OtherValue {
-        type_name: "Emotes".into(),
-        payload: Rc::new(list),
-    })
+fn told<T: PartialEq + 'static>(list: T) -> Value {
+    Value::Other(OtherValue::new("Emotes", list))
 }
 
 /// The table such an argument is to a script. `None` for any other value.
@@ -157,10 +152,10 @@ pub(crate) fn emote_table(lua: &Lua, value: &Value) -> mlua::Result<Option<Table
     let Value::Other(value) = value else {
         return Ok(None);
     };
-    if let Some(emotes) = value.payload.downcast_ref::<Emotes>() {
+    if let Some(emotes) = value.payload::<Emotes>() {
         return emotes_table(lua, emotes).map(Some);
     }
-    let equipped = value.payload.downcast_ref::<Equipped>();
+    let equipped = value.payload::<Equipped>();
     equipped.map(|list| equipped_table(lua, list)).transpose()
 }
 

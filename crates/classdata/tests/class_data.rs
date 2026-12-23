@@ -248,7 +248,7 @@ fn values_convert() {
     let Value::Other(kept) = convert(&token, None, &none) else {
         panic!("an enum with no name should stay opaque");
     };
-    assert_eq!(&*kept.type_name, "Enum");
+    assert_eq!(&**kept.type_name(), "Enum");
     assert_eq!(other_variant(&kept), Some(&token));
 
     // References go through the resolver; the null reference never does.
