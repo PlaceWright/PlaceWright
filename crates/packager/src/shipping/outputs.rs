@@ -39,10 +39,10 @@ use placewright_http::{GameKey, PRIVATE_FILE, PUBLIC_FILE};
 use placewright_pack::Pack;
 
 use crate::build::Built;
-use crate::icon;
 use crate::project::{Hosting, Project, AGENTS_NEED_COORDINATOR, CLIENT_NEEDS_COORDINATOR};
-use crate::version;
-use crate::zip;
+use crate::shipping::icon;
+use crate::shipping::version;
+use crate::shipping::zip;
 
 /// The runtimes for Windows on x86-64, under the runtimes folder.
 pub const WINDOWS: &str = "windows-x86_64";
@@ -525,7 +525,7 @@ fn player_exe(project: &Project, player: &Path, built: &Built) -> Result<Vec<u8>
 /// What a build made, in the words `placewright build` prints: each asset that is
 /// missing or whose file is not used, each output made and each skipped, one a line.
 pub fn report(built: &Built, written: &Written) -> Vec<String> {
-    let mut lines = crate::assets::report(&built.assets);
+    let mut lines = crate::asset_refs::assets::report(&built.assets);
     for (path, what) in &written.made {
         lines.push(format!("made {}: {what}", path.display()));
     }

@@ -7,10 +7,10 @@ use placewright_assets::content;
 use placewright_core::{DataModel, Value};
 use placewright_pack::{Hash, Index, Kind, Pack, Side, Sides};
 
-use crate::assets::{self, Asset, Seen};
-use crate::icon;
+use crate::asset_refs::assets::{self, Asset, Seen};
 use crate::project::Project;
 use crate::report::{self, PlaceReport};
+use crate::shipping::icon;
 
 /// How far a build has got: step `step` of `steps`, doing `what`.
 #[derive(Clone, Copy, Debug)]

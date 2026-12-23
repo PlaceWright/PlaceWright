@@ -2,7 +2,7 @@
 //!
 //! - A reference written out in a string, as `"rbxassetid://123"`, is sure.
 //! - Where a reference's id is joined to it, as `"rbxassetid://" .. id`, what the id can
-//!   be is [followed](crate::follow) back to where it is written: a variable, a table, a
+//!   be is [followed](crate::scripts::follow) back to where it is written: a variable, a table, a
 //!   module, an object of the place. What is found is sure; where some or all of it
 //!   cannot be told, the line is given with why.
 //! - A number with no prefix is only taken where the words round it say it is an asset:
@@ -12,15 +12,18 @@
 //!
 //! Every number passes [`ids::check`]; one that fails is given with why.
 
+pub(crate) mod follow;
+pub(crate) mod luau;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::follow::{loaded_by, At, Env, Follower, Origin, Script, Val, Why};
-use crate::ids::{self, Refusal, Sure};
-use crate::luau::{self, Node, Source};
-use crate::references::{self, AssetKind};
+use crate::asset_refs::ids::{self, Refusal, Sure};
+use crate::asset_refs::references::{self, AssetKind};
+use crate::scripts::follow::{loaded_by, At, Env, Follower, Origin, Script, Val, Why};
+use crate::scripts::luau::{Node, Source};
 
 /// Where an id is written.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

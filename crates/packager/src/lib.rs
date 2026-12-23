@@ -13,21 +13,17 @@
 //! - [`outputs::write`] makes the outputs from the packs and the prebuilt runtimes,
 //!   and [`outputs::report`] says what it made in the command's words.
 
-pub mod assets;
+mod asset_refs;
 pub mod build;
-mod follow;
-pub mod icon;
-pub mod ids;
-mod luau;
-pub mod outputs;
 pub mod project;
-pub mod references;
 pub mod report;
 pub mod scripts;
-pub mod version;
-mod zip;
+mod shipping;
 
+pub use asset_refs::{assets, ids, references};
+pub use shipping::{icon, outputs, version};
+
+pub use asset_refs::references::{AssetKind, Resolution};
 pub use build::{build, Built, Progress};
 pub use project::{read, Hosting, Outputs, PlaceEntry, Project, ProjectError};
-pub use references::{AssetKind, Resolution};
 pub use report::{inspect, MadeId, PlaceReport, Reference, Use};

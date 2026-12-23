@@ -9,7 +9,7 @@ use std::rc::Rc;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_place::{Format, SkipReason};
 
-use crate::references::{self, AssetKind, Resolution};
+use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::scripts;
 
 /// What a place holds.

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 pub use placewright_pack::Saves;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike};
 
-use crate::ids::{self, Sure};
+use crate::asset_refs::ids::{self, Sure};
 
 /// The project file's name.
 pub const FILE_NAME: &str = "placewright.toml";
@@ -100,7 +100,7 @@ pub struct Project {
     /// holds it.
     pub sign: Option<Vec<String>>,
     /// The folder of files for the project's assets, from the project file's folder;
-    /// see [`crate::assets`].
+    /// see [`crate::asset_refs::assets`].
     pub assets: PathBuf,
     /// The assets the developer adds by hand, by id, in the order added: those the places
     /// do not name in a way that can be read.

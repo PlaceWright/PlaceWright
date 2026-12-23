@@ -171,7 +171,7 @@ const RULES: &[Rule] = &[
         instead: "call a role interface and let startup choose what stands behind it. If the \
                   tiers really differ here, the difference is a method of a role trait",
         allow: &[Allow {
-            path: "crates/packager/src/outputs.rs",
+            path: "crates/packager/src/shipping/outputs.rs",
             item: Some("const STANDALONE_FOLDER"),
             why: "names the folder on disk the packager puts the single-player game in, which \
                   no running game reads",

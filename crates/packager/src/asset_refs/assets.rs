@@ -12,9 +12,9 @@ use std::time::SystemTime;
 
 use placewright_pack::{Kind, PackBuilder};
 
-use crate::ids::{self, Sure};
+use crate::asset_refs::ids::{self, Sure};
+use crate::asset_refs::references::{self, AssetKind, Resolution};
 use crate::project::Project;
-use crate::references::{self, AssetKind, Resolution};
 use crate::report::{MadeId, PlaceReport, Use};
 
 /// What is added to the name of a file another has taken the place of. Such a file is

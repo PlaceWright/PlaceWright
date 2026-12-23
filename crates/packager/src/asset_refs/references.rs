@@ -3,13 +3,13 @@
 //!
 //! A reference to one of Roblox's defaults is never fetched: it is mapped by an
 //! `alias` line to the engine's own original. A reference by id to anything else is an
-//! asset the developer supplies or downloads; see [`crate::assets`].
+//! asset the developer supplies or downloads; see [`crate::asset_refs::assets`].
 
 use std::fmt;
 
 use placewright_assets::content::REPLACEMENTS;
 
-use crate::ids::{self, Sure};
+use crate::asset_refs::ids::{self, Sure};
 
 /// What stands for a reference in a pack.
 #[derive(Clone, Debug, PartialEq, Eq)]

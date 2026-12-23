@@ -142,7 +142,7 @@ fn read_part(part: &str) -> Result<std::ops::RangeInclusive<u64>, String> {
             return Ok(from..=to);
         }
     }
-    let id = match crate::references::id_text(part) {
+    let id = match crate::asset_refs::references::id_text(part) {
         Some(id) => one(id)?,
         None if part.contains("://") => return Err(format!("{part} names no asset id")),
         None => one(part)?,

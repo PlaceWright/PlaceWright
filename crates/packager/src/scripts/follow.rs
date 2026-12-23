@@ -15,9 +15,9 @@ use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::ids;
-use crate::luau::{self, BindId, ExprId, FnId, Goes, Node, Source, Tree};
-use crate::references::{self, AssetKind};
+use crate::asset_refs::ids;
+use crate::asset_refs::references::{self, AssetKind};
+use crate::scripts::luau::{self, BindId, ExprId, FnId, Goes, Node, Source, Tree};
 
 /// How many steps one value is followed through before it is given up.
 const MOST_STEPS: usize = 20_000;
