@@ -4,7 +4,7 @@
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 use placewright_physics::{BodyId, BoxDesc, CapsuleDesc, Motion, PhysicsWorld, Surface};
 
 /// How far the capsule reaches above the root part, in studs: room for a head.
@@ -188,16 +188,7 @@ pub(super) fn shape_of(
         .unwrap_or(crate::build::ROOT_PART_SIZE);
     let radius = (size[0] / 2.0).max(0.1);
     let height = (size[1] + HEAD_ROOM).max(radius * 2.0);
-    let mut float = model.read(hum).number("HipHeight", 0.0);
-    // An R6 character stands on its legs as well: its hip height is measured from
-    // their top.
-    if matches!(model.get(hum, "RigType"), Ok(Value::Enum(item)) if item.value == 0) {
-        if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
-            if let Some(leg) = model.read(leg).vector("Size") {
-                float += leg[1];
-            }
-        }
-    }
+    let mut float = humanoid::standing_height(model, character, hum);
     if humanoid::state(model, hum) == HumanoidState::Seated {
         float = float.min(SITTING_HEIGHT);
     }

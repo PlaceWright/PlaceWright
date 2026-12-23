@@ -1,6 +1,8 @@
 //! The script API of the characters and of their players.
 
+pub(crate) mod describe;
 mod humanoid;
+pub(crate) mod looks;
 mod moves;
 pub(crate) mod players;
 mod social;
@@ -9,10 +11,11 @@ mod tools;
 
 use std::rc::Rc;
 
-use mlua::{Lua, MultiValue, Table};
+use mlua::{Function, Lua, MultiValue, Table};
+use placewright_core::humanoid::{root_part, CLASS};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::runtime::call::{guard, not_its_method, Args, Method};
+use crate::runtime::call::{guard, instance_of, not_its_method, Args, Method};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 
@@ -22,11 +25,17 @@ type Methods = (&'static str, &'static [(&'static str, Method)]);
 /// The methods here, by class. Two classes may each have one of the same name.
 const METHODS: &[Methods] = &[
     humanoid::METHODS,
+    looks::HUMANOID_METHODS,
+    looks::PLAYERS_METHODS,
+    looks::PLAYER_METHODS,
+    describe::METHODS,
+    describe::ACCESSORY_METHODS,
     moves::METHODS,
     players::PLAYERS_METHODS,
     players::PLAYER_METHODS,
     social::PLAYERS_METHODS,
     social::PLAYER_METHODS,
+    social::STARTER_METHODS,
     teams::TEAM_METHODS,
     teams::TEAMS_METHODS,
     tools::HUMANOID_METHODS,
@@ -41,6 +50,10 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     (placewright_core::humanoid::CLASS, humanoid::SIGNALS),
     ("Players", players::PLAYERS_SIGNALS),
     ("Player", players::PLAYER_SIGNALS),
+    (
+        placewright_players::appearance::DESCRIPTION,
+        describe::SIGNALS,
+    ),
     ("Team", teams::SIGNALS),
     ("Tool", tools::SIGNALS),
 ];
@@ -54,10 +67,14 @@ pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
 /// Adds every method here to the method table the glue wraps.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     let table: Table = raw.raw_get("methods")?;
+    let mut done = Vec::new();
     for (name, _) in methods() {
-        if table.contains_key(name)? {
+        if done.contains(&name) {
             continue;
         }
+        done.push(name);
+        // Another class of the engine may have a method of the same name.
+        let other: Option<Function> = table.raw_get(name)?;
         let s = shared.clone();
         let function = guard(lua, name, move |lua, args| {
             let id = args.this()?;
@@ -68,7 +85,18 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             flush_if_immediate(&s);
             result
         })?;
-        table.raw_set(name, function)?;
+        let Some(other) = other else {
+            table.raw_set(name, function)?;
+            continue;
+        };
+        let s = shared.clone();
+        let either = lua.create_function(move |_, values: MultiValue| {
+            let this = values.front().and_then(instance_of);
+            let ours = this.is_some_and(|id| method_of(&s.model.borrow(), id, name).is_some());
+            let chosen = if ours { &function } else { &other };
+            chosen.call::<MultiValue>(values)
+        })?;
+        table.raw_set(name, either)?;
     }
     Ok(())
 }
@@ -122,21 +150,40 @@ fn instance_arg(
 
 /// A script set a property: what others say of the same thing follows at once.
 pub(crate) fn was_set(shared: &Shared, id: InstanceId, property: &str) {
-    let team = matches!(property, "Team" | "TeamColor" | "Neutral");
-    if !team && property != "Parent" {
+    let of = |classes: &[&'static str]| {
+        let model = shared.model.borrow();
+        let mut classes = classes.iter().copied();
+        classes.find(|class| model.is_a(id, class) == Ok(true))
+    };
+    let class = match property {
+        "Team" | "TeamColor" | "Neutral" => of(&["Player"]),
+        "Parent" => of(&["Tool", "Accoutrement", "BodyColors", "NumberValue"]),
+        "Value" => of(&["NumberValue"]),
+        "AutomaticScalingEnabled" => of(&[CLASS]),
+        _ if property.contains("Color") => of(&["BodyColors"]),
+        _ => None,
+    };
+    let Some(class) = class else {
         return;
-    }
+    };
     let mut model = shared.model.borrow_mut();
-    if team && model.is_a(id, "Player") == Ok(true) {
-        shared.players.borrow_mut().team_set(&mut model);
-    } else if !team && model.is_a(id, "Tool") == Ok(true) {
-        shared.players.borrow_mut().tool_moved(&mut model, id);
+    let mut server = shared.players.borrow_mut();
+    match class {
+        "Player" => server.team_set(&mut model),
+        "Tool" => server.tool_moved(&mut model, id),
+        // A number is anybody's; one in a `Humanoid` may be a size.
+        "NumberValue" => {
+            let holder = model.parent(id).ok().flatten();
+            if holder.is_some_and(|holder| model.is_a(holder, CLASS) == Ok(true)) {
+                server.look_set(&mut model);
+            }
+        }
+        _ => server.look_set(&mut model),
     }
 }
 
 /// A property that is worked out when it is read, and not kept in the tree.
 pub(crate) fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> Option<Value> {
-    use placewright_core::humanoid::{root_part, CLASS};
     let limb = match property {
         "RootPart" => {
             let root = model.is_a(id, CLASS).ok()?.then(|| root_part(model, id))?;

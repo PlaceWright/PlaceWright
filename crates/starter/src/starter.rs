@@ -21,7 +21,7 @@ enum Which {
 
 /// The properties a joining player takes from `StarterPlayer`: the name there, and
 /// the name on the `Player`.
-pub const PLAYER_SETTINGS: [(&str, &str); 7] = [
+pub const PLAYER_SETTINGS: [(&str, &str); 13] = [
     ("CameraMaxZoomDistance", "CameraMaxZoomDistance"),
     ("CameraMinZoomDistance", "CameraMinZoomDistance"),
     ("CameraMode", "CameraMode"),
@@ -29,6 +29,12 @@ pub const PLAYER_SETTINGS: [(&str, &str); 7] = [
     ("DevComputerCameraMovementMode", "DevComputerCameraMode"),
     ("DevComputerMovementMode", "DevComputerMovementMode"),
     ("EnableMouseLockOption", "DevEnableMouseLock"),
+    ("DevTouchCameraMovementMode", "DevTouchCameraMode"),
+    ("DevTouchMovementMode", "DevTouchMovementMode"),
+    ("AutoJumpEnabled", "AutoJumpEnabled"),
+    ("NameDisplayDistance", "NameDisplayDistance"),
+    ("HealthDisplayDistance", "HealthDisplayDistance"),
+    ("LoadCharacterAppearance", "CanLoadCharacterAppearance"),
 ];
 
 /// The child of `StarterPlayer` whose class is exactly `class`.

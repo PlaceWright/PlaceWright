@@ -206,6 +206,12 @@ pub fn root_part(model: &DataModel, humanoid: InstanceId) -> Option<(InstanceId,
         .then_some((character, root))
 }
 
+/// The hidden property of a `Humanoid` and of an accessory that says what size it was
+/// last brought to along each axis, against its own; and that of a `Humanoid`'s head.
+pub const APPLIED_SCALE: &str = "AppliedScale";
+/// See [`APPLIED_SCALE`].
+pub const APPLIED_HEAD_SCALE: &str = "AppliedHeadScale";
+
 /// The hidden property that counts the calls of `Humanoid:MoveTo`. It crosses to the
 /// side that moves the character, which starts to walk when the number is one it has not
 /// seen. The side that decides the tree counts in even numbers and one that follows it
@@ -263,6 +269,19 @@ pub fn seat_weld(model: &DataModel, seat: InstanceId, root: InstanceId) -> Optio
         model.is_a(*weld, "Weld").unwrap_or(false)
             && model.read(*weld).instance("Part1") == Some(root)
     })
+}
+
+/// How high the underside of a character's root part is above the floor it stands on:
+/// its hip height and, for an R6 body, whose hip height is measured from the top of
+/// its legs, the length of a leg.
+pub fn standing_height(model: &DataModel, character: InstanceId, humanoid: InstanceId) -> f32 {
+    let mut height = model.read(humanoid).number("HipHeight", 0.0);
+    if matches!(model.get(humanoid, "RigType"), Ok(Value::Enum(item)) if item.value == 0) {
+        if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
+            height += model.read(leg).vector("Size").map_or(0.0, |size| size[1]);
+        }
+    }
+    height
 }
 
 /// Where a sitting character's seat has its root part.

@@ -25,6 +25,7 @@ pub(super) const METHODS: Methods = (
         ("GetStateEnabled", get_state_enabled),
         ("TakeDamage", take_damage),
         ("takeDamage", take_damage),
+        ("GetCanCollideOnDeath", collides_dead),
     ],
 );
 
@@ -47,6 +48,9 @@ pub(crate) const SIGNALS: &[&str] = &[
     "Ragdoll",
     "Strafing",
     "StateEnabledChanged",
+    "ApplyDescriptionFinished",
+    "AnimationPlayed",
+    "Touched",
 ];
 
 /// A value's type as the error for a wrong argument names it.
@@ -147,6 +151,11 @@ pub(super) fn walk(
     };
     humanoid::set_walk_direction(&mut shared.model.borrow_mut(), id, direction);
     Ok(MultiValue::new())
+}
+
+/// No rules of ours say how the dead collide, so the script's own answer stands.
+fn collides_dead(lua: &Lua, _: &Shared, _: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    matches!(args.get(2), LuaValue::Boolean(true)).into_lua_multi(lua)
 }
 
 fn get_state(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {

@@ -6,12 +6,15 @@
 //! `pcall` goes on.
 
 use mlua::{IntoLuaMulti, Lua, MultiValue};
-use placewright_core::InstanceId;
+use placewright_core::{InstanceId, Value};
+
+use placewright_players::Ping;
 
 use super::players::{players_of, with_id};
 use super::Methods;
-use crate::runtime::call::{fail, Args};
+use crate::runtime::call::{cannot_cast, fail, or_fail, Args};
 use crate::runtime::Shared;
+use crate::values::from_lua;
 
 pub(super) const PLAYERS_METHODS: Methods = (
     "Players",
@@ -53,8 +56,22 @@ pub(super) const PLAYER_METHODS: Methods = (
         ("GetJoinData", join_data),
         ("WaitForDataReady", yes),
         ("waitForDataReady", yes),
+        ("GetNetworkPing", ping),
+        ("PromptAgeCheck", nothing_shown),
+        ("AddReplicationFocus", nothing_shown),
+        ("RemoveReplicationFocus", nothing_shown),
     ],
 );
+
+pub(super) const STARTER_METHODS: Methods = (
+    "StarterPlayer",
+    &[
+        ("GetLoadCharacterLayeredClothing", layered),
+        ("SetLoadCharacterLayeredClothing", set_layered),
+    ],
+);
+
+const LAYERED: &str = "LoadCharacterLayeredClothing";
 
 type Answer = mlua::Result<MultiValue>;
 
@@ -87,6 +104,33 @@ fn join_data(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> Answer {
     let data = lua.create_table()?;
     data.raw_set("LaunchData", "")?;
     data.into_lua_multi(lua)
+}
+
+/// The round trip a host measured, in seconds; none for a player on this machine.
+fn ping(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
+    let model = shared.model.borrow();
+    let ping = model.attached::<Ping>(id);
+    ping.map_or(0.0, |ping| ping.0.get()).into_lua_multi(lua)
+}
+
+/// There is no check of anybody's age, and the whole place is always there: nothing is
+/// streamed that a focus could change.
+fn nothing_shown(_: &Lua, _: &Shared, _: InstanceId, _: &Args) -> Answer {
+    super::nothing()
+}
+
+fn layered(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
+    let now = shared.model.borrow().get(id, LAYERED);
+    let now = now.unwrap_or_else(|_| Value::enum_item(LAYERED, 0));
+    shared.to_lua(lua, &now)?.into_lua_multi(lua)
+}
+
+fn set_layered(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
+    let Ok(mode) = from_lua(args.get(1)) else {
+        return cannot_cast(args.get(1), LAYERED);
+    };
+    or_fail(shared.model.borrow_mut().set(id, LAYERED, mode))?;
+    super::nothing()
 }
 
 /// No picture, and not ready.

@@ -1,5 +1,9 @@
 //! The players of one place: joining, loading a character, and respawning.
 
+mod acts;
+mod looks;
+
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -7,6 +11,7 @@ use placewright_core::humanoid::CLASS as HUMANOID;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::Rig;
 
+use crate::appearance::{self, Appearance};
 use crate::health::Health;
 use crate::request::Request;
 use crate::seats::Seats;
@@ -41,6 +46,11 @@ impl Default for User {
     }
 }
 
+/// How long a message takes to a player and back, in seconds, attached to its `Player`
+/// by a host that measures it.
+#[derive(Debug, Default)]
+pub struct Ping(pub Cell<f64>);
+
 /// A player could not be added or a character could not be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error(String);
@@ -74,6 +84,7 @@ pub struct Server {
     seats: Seats,
     tools: Tools,
     teams: Teams,
+    looks: Appearance,
     /// On a side that follows: what the local player asks of the server, the pedals it
     /// last told, and the `Humanoid` it last said is dead.
     asked: Vec<Request>,
@@ -81,6 +92,8 @@ pub struct Server {
     died: Option<InstanceId>,
     /// Each spawn `ForceField` and when it goes.
     fields: Vec<(InstanceId, f64)>,
+    /// What went wrong that the developer should hear of.
+    warnings: Vec<String>,
     /// Seconds stepped so far.
     time: f64,
     random: Box<dyn FnMut() -> u32>,
@@ -121,10 +134,12 @@ impl Server {
             seats: Seats::default(),
             tools: Tools::default(),
             teams: Teams::default(),
+            looks: Appearance::default(),
             asked: Vec::new(),
             pedals: [0.0; 2],
             died: None,
             fields: Vec::new(),
+            warnings: Vec::new(),
             time: 0.0,
             random: Box::new(move || {
                 state ^= state << 13;
@@ -179,6 +194,7 @@ impl Server {
             ("Name", Value::string(user.name.as_str())),
             ("DisplayName", Value::string(user.display_name.as_str())),
             ("UserId", Value::Int(user.user_id)),
+            ("CharacterAppearanceId", Value::Int(user.user_id)),
             ("Neutral", Value::Bool(true)),
         ];
         for (name, value) in set {
@@ -235,6 +251,8 @@ impl Server {
             }
         }
         remove_character(model, player);
+        let user = model.read(player).whole("UserId", 0);
+        self.looks.forget(model, user);
         let _ = model.destroy(player);
     }
 
@@ -252,6 +270,21 @@ impl Server {
         &mut self,
         model: &mut DataModel,
         player: InstanceId,
+    ) -> Result<InstanceId, Error> {
+        self.load_character_as(model, player, None)
+    }
+
+    /// `Player:LoadCharacterWithHumanoidDescription`: as
+    /// [`load_character`](Self::load_character), and the character looks as the
+    /// description says. With none given it looks as the place's
+    /// `StarterHumanoidDescription` says, or as the player
+    /// [chose](Self::set_appearance), and as our own rig does if neither is there. A
+    /// place's own `StarterCharacter` is dressed only when a description is given.
+    pub fn load_character_as(
+        &mut self,
+        model: &mut DataModel,
+        player: InstanceId,
+        description: Option<InstanceId>,
     ) -> Result<InstanceId, Error> {
         if self.follows() {
             return Err(Error(
@@ -276,19 +309,20 @@ impl Server {
             }
         }
 
-        if self.rig.is_none() {
-            let rig = placewright_rig::bundled::default_rig();
-            self.rig = Some(rig.map_err(|error| Error(error.to_string()))?);
-        }
-        let Some(rig) = &self.rig else {
-            return Err(Error("there is no default rig".to_owned()));
-        };
+        let description = description.or_else(|| self.look_of(model, player));
+        let rig = own_rig(&mut self.rig)?;
         let point = spawn::choose(model, player, &mut *self.random);
         let character = spawn::build(model, rig, player, &point).map_err(tree)?;
         if let Ok(Some(field)) = model.find_first_child_of_class(character, "ForceField") {
             self.fields.push((field, self.time + point.protection));
         }
         fill_backpack(model, player).map_err(tree)?;
+        if let Some(description) = description {
+            if let Some(humanoid) = appearance::humanoid_of(model, character) {
+                let dressed = self.looks.dress(model, humanoid, description, false);
+                self.warnings.extend(dressed.map_err(tree)?);
+            }
+        }
 
         let value = Value::Instance(Some(character));
         model
@@ -366,6 +400,7 @@ impl Server {
             teams::touch_spawns(model, &touchers);
             self.tools.pick_up(model, &touchers);
             self.seats.step(model, now, &touchers);
+            self.looks.step(model);
         }
         self.teams.refresh(model, follows);
         self.tools.step(model, follows);
@@ -400,6 +435,11 @@ impl Server {
         }
     }
 
+    /// What a script should be warned of since this was last called.
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.warnings)
+    }
+
     /// What the local player asked of the server since this was last called. Nothing on
     /// a side that decides for itself.
     pub fn take_requests(&mut self) -> Vec<Request> {
@@ -419,105 +459,16 @@ impl Server {
             .filter_map(|character| model.find_first_child_of_class(character, HUMANOID).ok()?)
             .collect()
     }
+}
 
-    /// `Seat:Sit`: puts the character of the `Humanoid` in the seat.
-    pub fn sit(
-        &mut self,
-        model: &mut DataModel,
-        seat: InstanceId,
-        humanoid: InstanceId,
-    ) -> Result<(), Error> {
-        if !self.follows() {
-            self.seats.sit(model, seat, humanoid).map_err(tree)?;
-        }
-        Ok(())
+/// The default rig, read when it is first needed.
+fn own_rig(kept: &mut Option<Rig>) -> Result<&Rig, Error> {
+    if kept.is_none() {
+        let rig = placewright_rig::bundled::default_rig();
+        *kept = Some(rig.map_err(|error| Error(error.to_string()))?);
     }
-
-    /// A script set a property that says what team a player is on: the rest follows at
-    /// once.
-    pub fn team_set(&mut self, model: &mut DataModel) {
-        self.teams.refresh(model, self.follows());
-    }
-
-    /// A script moved a tool: the hand it left or came to follows at once. On a side
-    /// that follows, what the local player's own script does is asked of the server.
-    pub fn tool_moved(&mut self, model: &mut DataModel, tool: InstanceId) {
-        let follows = self.follows();
-        if follows {
-            let player = model.service("Players");
-            let player = player.and_then(|players| model.read(players).instance("LocalPlayer"));
-            let character = player.and_then(|player| character_of(model, player));
-            let held = character.is_some_and(|of| self.held_tool(of) == Some(tool));
-            let to = model.parent(tool).ok().flatten();
-            if character.is_some() && to == character && !held {
-                self.asked.push(Request::Equip(tool));
-            } else if held && to.is_some() && to == model.service("Workspace") {
-                self.asked.push(Request::Drop);
-            } else if held && to != character {
-                self.asked.push(Request::Unequip);
-            }
-        }
-        self.tools.refresh(model, follows);
-    }
-
-    /// `Teams:RebalanceTeams`.
-    pub fn rebalance_teams(&mut self, model: &mut DataModel) {
-        teams::rebalance(model);
-        self.teams.refresh(model, self.follows());
-    }
-
-    /// `Humanoid:EquipTool`.
-    pub fn equip(
-        &mut self,
-        model: &mut DataModel,
-        character: InstanceId,
-        tool: InstanceId,
-    ) -> Result<(), Error> {
-        let follows = self.follows();
-        if follows && model.parent(tool) != Ok(Some(character)) {
-            self.asked.push(Request::Equip(tool));
-        }
-        self.tools
-            .equip(model, character, tool, follows)
-            .map_err(tree)
-    }
-
-    /// `Humanoid:UnequipTools`.
-    pub fn unequip(&mut self, model: &mut DataModel, character: InstanceId) {
-        let follows = self.follows();
-        if follows {
-            self.asked.push(Request::Unequip);
-        }
-        self.tools.unequip(model, character, follows);
-    }
-
-    /// The character lets go of the tool it holds, if that may be dropped.
-    pub(crate) fn drop_tool(&mut self, model: &mut DataModel, character: InstanceId) {
-        self.tools.drop_held(model, character);
-    }
-
-    /// The tool a character holds.
-    pub fn held_tool(&self, character: InstanceId) -> Option<InstanceId> {
-        self.tools.held_by(character)
-    }
-
-    /// Uses the tool, or stops: `Activated` or `Deactivated` fires if a character holds
-    /// it and it is `Enabled`. Says whether it did.
-    pub fn activate(&mut self, model: &mut DataModel, tool: InstanceId, on: bool) -> bool {
-        let can = self.tools.is_held(tool) && model.read(tool).flag("Enabled", true);
-        if can {
-            let signal = if on { "Activated" } else { "Deactivated" };
-            model.fire_named(tool, signal, &[]);
-            if self.follows() {
-                self.asked.push(if on {
-                    Request::Activate(tool)
-                } else {
-                    Request::Deactivate(tool)
-                });
-            }
-        }
-        can
-    }
+    let missing = || Error("there is no default rig".to_owned());
+    kept.as_ref().ok_or_else(missing)
 }
 
 /// Fires `CharacterRemoving` and destroys the player's character, if it has one.

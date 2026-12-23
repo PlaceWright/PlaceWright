@@ -5,7 +5,7 @@ Part of the [headless core design](../core-design.md): what a character is and h
 `placewright-character` has two modules, kept apart because they end up on different sides of the wire:
 
 - `build` makes a character in the tree. When and where one is made is the server's business.
-- `controller` moves every character in the tree. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](../project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them. `Characters::take_entered()` gives the states each character it moves entered since the last call, in order, for a client to [tell its server](characters-over-the-wire.md#the-character-across-the-wire).
+- `controller` moves every character in the tree. It has a file for each thing it does: walking, swimming, climbing, sitting, lying loose, walking to a point, and pushing. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](../project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them. `Characters::take_entered()` gives the states each character it moves entered since the last call, in order, for a client to [tell its server](characters-over-the-wire.md#the-character-across-the-wire).
 - `follow` fires, on a copy of a character the other side moves, the signals the controller would: `Follower` on a game server.
 
 ## What a character is
@@ -26,20 +26,22 @@ The script crate and the controller do not know each other. Both read and write 
 | `NetworkHumanoidState`, hidden from scripts | The controller, and `Humanoid:ChangeState` | `Humanoid:GetState`, and the controller: a state it did not write is a request |
 | `Jump` | A script sets it true; the controller sets it false | Both |
 | `MoveDirection`, `FloorMaterial` | The controller | Scripts, which cannot set them |
-| `AssemblyLinearVelocity` of the root part | The controller, quietly, every step | Scripts, which cannot yet set it |
+| `AssemblyLinearVelocity` of the root part | The controller, quietly, every step | Scripts. One they set is taken as the body's velocity |
+| `WalkToPoint`, `WalkToPart` | `Humanoid:MoveTo` and scripts | The controller; see [walking to a point](#walking-to-a-point) |
+| `Sit`, `PlatformStand`, `EvaluateStateMachine` | Scripts, and the [server](seats-tools-teams.md#seats) for `Sit` | The controller |
 | `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower`, `HipHeight`, `MaxSlopeAngle`, `AutoRotate` | Scripts | The controller, every step |
 
-The two hidden properties are in the class data as hidden and not scriptable. `HumanoidState` is the `HumanoidStateType` enum in the core.
+The hidden properties are in the class data as hidden and not scriptable. `HumanoidState` is the `HumanoidStateType` enum in the core.
 
-Which states a `Humanoid` may enter is no property: `humanoid::set_state_enabled` and `humanoid::state_enabled` keep it [with the instance](instance-tree.md), every state enabled until something says otherwise. `Humanoid:SetStateEnabled` and `GetStateEnabled` write and read it; the controller reads it for `Swimming`.
+Which states a `Humanoid` may enter is no property: `humanoid::set_state_enabled` and `humanoid::state_enabled` keep it [with the instance](instance-tree.md), every state enabled until something says otherwise. `Humanoid:SetStateEnabled` and `GetStateEnabled` write and read it, and the controller enters no state that is off.
 
 ## The script API of a Humanoid
 
-- **Properties** are those of the class data. `Health`, `MaxHealth` and `BreakJointsOnDeath` are the server's; see [health and death](players.md#health-and-death). `Sit` and `PlatformStand` are held and do nothing.
+- **Properties** are those of the class data. `Health`, `MaxHealth` and `BreakJointsOnDeath` are the server's; see [health and death](players.md#health-and-death). The rest of its members are in [the feature list](../features/characters.md).
 - **`Move(direction, relativeToCamera)`** keeps the direction to walk in. With `relativeToCamera` the direction is turned, when the call is made, by the turn of `Workspace.CurrentCamera` about the vertical, so that -Z is the way the camera faces along the ground. While the state is `Swimming` it is turned by the whole of the camera's turn, so that looking down and moving forward dives. The errors are Studio's: `Argument 1 missing or nil`, `Unable to cast double to Vector3`, `Unable to cast string to bool`.
 - **`GetState()`** gives the state: `None` for a `Humanoid` nothing has simulated, as in Studio.
 - **`ChangeState(state)`** takes an item, an item's name or an item's number. Nil, `None` and a name that is no state do nothing. An item of another enum raises `Unable to cast Material to HumanoidStateType`, as in Studio.
-- **Signals:** `StateChanged(old, new)`, `Running(speed)`, `Swimming(speed)`, `Jumping(active)` and `FreeFalling(active)` are fired by the controller, and `Died` and `HealthChanged(health)` by the [server](players.md#health-and-death). `MoveToFinished`, `Seated`, `Climbing`, `GettingUp`, `FallingDown`, `PlatformStanding`, `Ragdoll` and `Strafing` can be connected and never fire.
+- **Signals:** `StateChanged(old, new)`, the signal of each state, and `MoveToFinished(reached)` are fired by the controller, and `Died` and `HealthChanged(health)` by the [server](players.md#health-and-death). `Seated(active, seat)` gives the seat.
 
 ## One step
 
@@ -80,6 +82,8 @@ Every number here is a choice for the feel pass to tune, not a measurement.
 |---|---|
 | Walking | The horizontal velocity moves towards `MoveDirection` times `WalkSpeed` by at most 120 studs per second each second on the floor: 0 to 16 in 0.13 seconds |
 | In the air | The same, at 60 |
+| On a floor that moves | It is carried along and turned with it, and `Running` tells its speed over that floor |
+| `AutoJumpEnabled` | Walking into something it can jump onto, it jumps, for a player with a touch screen and no keyboard |
 | `MoveDirection` | The direction asked for, flattened to the ground and no longer than 1. A shorter one walks slower |
 | On a slope | The vertical velocity follows the floor, so the horizontal speed stays the walk speed |
 | Height | An error in the standing height is taken out at 20 times its size a second; on the step it lands, at once, which ends the fall at the standing height |
@@ -105,12 +109,38 @@ A character swims in the [terrain's water](physics.md#water), read each step fro
 
 `MoveDirection` is the direction asked for, up and down included, and `FloorMaterial` is `Air`.
 
+## Climbing
+
+A character that walks towards a `TrussPart` or a ladder within `CLIMB_REACH` (0.75 studs) of its capsule takes hold of it. A ladder is parts one over another with `RUNG_GAP` (0.25 to 2.5 studs) of space between them, none more than half a stud ahead of the next, found by rays a quarter of a stud apart. So a wall is no ladder, nor is a stair. **Proposed:** those numbers; Roblox documents only that trusses and such ladders are climbed.
+
+- Walking towards it climbs at `CLIMB_SPEED` (0.7) times `WalkSpeed`, as documented, and walking away climbs down. Asked for nothing, it holds on.
+- A jump lets go. Over the top it steps onto what is there, and at the bottom it walks off. It takes no hold again for half a second.
+- `Climbing(speed)` tells how fast, down as a negative speed.
+
+## Sitting
+
+In a [seat](seats-tools-teams.md#seats), the character is `Seated` and placed from the seat's weld each step: its body is held and hits nothing. With `Sit` set and no seat it sits where it is, half a stud up, and does not walk. A jump clears `Sit` and it leaps off.
+
+## Lying loose
+
+In `FallingDown`, `Ragdoll`, `PlatformStanding`, `Physics` and `Flying` the character is left to physics as one box that turns. One that stood is tipped over as it lets go. It gets up from `FallingDown` after 3 seconds and from `Ragdoll` after 1, through `GettingUp` for 0.4; from `PlatformStanding` when `PlatformStand` is set false; from the others when a script says so. **Proposed:** those times, the one box in place of loose limbs, and that nothing but a script or `PlatformStand` makes a character fall over: Roblox does not document when one trips.
+
+With `EvaluateStateMachine` off the state changes only when a script changes it.
+
+## Walking to a point
+
+`MoveTo(point, part)` sets `WalkToPoint` and `WalkToPart`; with a part, the point is in the part's own space and moves with it. The character walks straight there. `MoveToFinished(true)` fires within `ARRIVAL` (1 stud) of it over the ground, and `MoveToFinished(false)` after `WALK_SECONDS` (8, as documented). A `Move` in another direction ends the walk; the signal still comes. **Proposed:** how near counts as there.
+
 ## States
 
 A new character is in `None` until its first step.
 
 | From | To | When |
 |---|---|---|
+| Any | One of those [left to physics](#lying-loose) | A script asked, or `PlatformStand` is set |
+| Any | `Seated` | `Sit` is true, or a seat holds it |
+| `Seated` | `Jumping` | `Jump` is true |
+| `Running`, `Freefall`, `Climbing` | `Climbing` | It walks into something [to climb](#climbing) |
 | `Running`, `Landed` | `Jumping` | `Jump` is true and a floor holds it. `Jump` is set false in the same step, jump or no jump, so one asked for in the air is dropped |
 | Any | `Jumping` | A script called `ChangeState(Jumping)`: it jumps from where it is, the air included |
 | Any but `Jumping` | `Swimming` | It has reached the water, as [swimming](#swimming) says. This is looked at before the floor |

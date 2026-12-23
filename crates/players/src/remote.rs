@@ -6,6 +6,8 @@
 
 use placewright_core::{DataModel, InstanceId, Value};
 
+use crate::appearance::DESCRIPTION;
+
 const PLAYERS: &str = "Players";
 const PLAYER: &str = "Player";
 
@@ -23,10 +25,15 @@ pub fn set_local_player(
 }
 
 /// An instance arrived under a parent. A `Player` under `Players` fires
-/// `PlayerAdded(player)`.
+/// `PlayerAdded(player)`, and what a `Humanoid` was dressed with fires
+/// `ApplyDescriptionFinished(description)`.
 pub fn parented(model: &mut DataModel, id: InstanceId, parent: InstanceId) {
     if is_player(model, id) && Some(parent) == model.service(PLAYERS) {
         model.fire_named(parent, "PlayerAdded", &[Value::Instance(Some(id))]);
+    }
+    if model.is_a(id, DESCRIPTION) == Ok(true) && model.is_a(parent, "Humanoid") == Ok(true) {
+        let told = [Value::Instance(Some(id))];
+        model.fire_named(parent, "ApplyDescriptionFinished", &told);
     }
 }
 

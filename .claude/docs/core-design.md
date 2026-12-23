@@ -23,6 +23,8 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [character.md](design/character.md) | Working on the `Humanoid`, the character controller, its body, movement or states |
 | [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio or playback |
 | [players.md](design/players.md) | Working on joining, loading a character, spawn points, health, death or respawning |
+| [appearance.md](design/appearance.md) | Working on accessories, clothes, body size or colours, `HumanoidDescription`, or a player's own choice of look |
+| [seats-tools-teams.md](design/seats-tools-teams.md) | Working on seats, tools, the backpack, teams, or what a client asks of the server for its character |
 | [input-and-camera.md](design/input-and-camera.md) | Working on input, `UserInputService`, the host's side of a frame or value arithmetic |
 | [client-scripts.md](design/client-scripts.md) | Working on where client scripts run, the starter containers or the default control, camera, animation and sounds scripts |
 | [tweens.md](design/tweens.md) | Working on easing curves, `TweenService`, or `GuiObject:TweenPosition` and its like |

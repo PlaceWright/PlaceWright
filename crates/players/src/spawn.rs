@@ -5,20 +5,30 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 use placewright_rig::Rig;
 
+use crate::appearance::{dress, DESCRIPTION};
+
 /// The name of the `Model` under `StarterPlayer` that replaces the default rig.
 const STARTER_CHARACTER: &str = "StarterCharacter";
+
+/// The name of the `HumanoidDescription` under `StarterPlayer` that every player's
+/// character looks as.
+const STARTER_DESCRIPTION: &str = "StarterHumanoidDescription";
 
 /// The name of the `Humanoid` under `StarterPlayer` that replaces the default one.
 const STARTER_HUMANOID: &str = "StarterHumanoid";
 
 /// What `StarterPlayer` says of a character's `Humanoid`: the property there, and the
 /// property of the `Humanoid` it sets.
-const STARTER_SETTINGS: [(&str, &str); 5] = [
+const STARTER_SETTINGS: [(&str, &str); 9] = [
     ("CharacterWalkSpeed", "WalkSpeed"),
     ("CharacterJumpHeight", "JumpHeight"),
     ("CharacterJumpPower", "JumpPower"),
     ("CharacterUseJumpPower", "UseJumpPower"),
     ("CharacterMaxSlopeAngle", "MaxSlopeAngle"),
+    ("CharacterBreakJointsOnDeath", "BreakJointsOnDeath"),
+    ("AutoJumpEnabled", "AutoJumpEnabled"),
+    ("NameDisplayDistance", "NameDisplayDistance"),
+    ("HealthDisplayDistance", "HealthDisplayDistance"),
 ];
 
 /// Where a character is put.
@@ -191,6 +201,16 @@ fn starter(model: &DataModel, name: &str, class: &str) -> Option<InstanceId> {
     model.is_a(found, class).unwrap_or(false).then_some(found)
 }
 
+/// How the place says every player looks, if it does.
+pub(crate) fn starter_description(model: &DataModel) -> Option<InstanceId> {
+    starter(model, STARTER_DESCRIPTION, DESCRIPTION)
+}
+
+/// Whether the place brings its own character, which nothing dresses.
+pub(crate) fn has_own_character(model: &DataModel) -> bool {
+    starter(model, STARTER_CHARACTER, "Model").is_some()
+}
+
 /// Gives the default rig the place's `StarterHumanoid` in place of its own. The rig
 /// keeps what belongs to it: the hip height, the rig type and an `Animator`.
 fn replace_humanoid(
@@ -236,7 +256,7 @@ pub(crate) fn build(
     let character = match starter(model, STARTER_CHARACTER, "Model") {
         Some(custom) => model.clone_tree(custom)?,
         None => {
-            let character = rig.build(model)?;
+            let character = dress::build(model, rig, false)?;
             match starter(model, STARTER_HUMANOID, HUMANOID) {
                 Some(starter_humanoid) => replace_humanoid(model, character, starter_humanoid)?,
                 None => apply_starter_settings(model, character)?,
@@ -254,7 +274,7 @@ pub(crate) fn build(
         }
         let full = model.get(humanoid, "MaxHealth")?;
         model.set(humanoid, "Health", full)?;
-        standing += model.read(humanoid).number("HipHeight", 0.0);
+        standing += placewright_core::humanoid::standing_height(model, character, humanoid);
     }
     if let Some(root) = model.find_first_child(character, ROOT_PART_NAME)? {
         if let Some(size) = model.read(root).vector("Size") {

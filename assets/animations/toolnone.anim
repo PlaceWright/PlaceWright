@@ -1,0 +1,18 @@
+placewright-animation 1
+
+# Holding a tool: the right arm straight ahead, and nothing else.
+
+name toolnone
+length 0.5
+looped true
+priority Idle
+
+at 0.0000
+  RightUpperArm  rot 90.00 0.00 0.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00
+
+at 0.5000
+  RightUpperArm  rot 90.00 0.00 0.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00

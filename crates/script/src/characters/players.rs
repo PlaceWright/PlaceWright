@@ -76,6 +76,8 @@ pub(super) fn players_of(model: &DataModel, service: InstanceId) -> Vec<Instance
 pub(crate) fn step(shared: &Shared, dt: f64) {
     let mut server = shared.players.borrow_mut();
     server.step(&mut shared.model.borrow_mut(), dt);
+    drop(server);
+    super::looks::warn(shared);
 }
 
 fn get_players(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {

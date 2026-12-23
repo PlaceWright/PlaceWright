@@ -105,7 +105,10 @@ pub(crate) fn to_lua(shared: &Shared, lua: &Lua, value: &Value) -> mlua::Result<
         Value::Content(uri) => LuaValue::String(lua.create_string(uri.as_deref().unwrap_or(""))?),
         Value::Instance(Some(id)) => shared.instance(lua, *id)?,
         Value::Enum(item) => LuaValue::UserData(enum_item(shared, lua, item)?),
-        other => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
+        other => match crate::characters::describe::emote_table(lua, other)? {
+            Some(table) => LuaValue::Table(table),
+            None => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
+        },
     })
 }
 

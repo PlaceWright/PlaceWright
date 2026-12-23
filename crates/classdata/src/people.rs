@@ -76,15 +76,54 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
 
 /// Adds the defaults, and the properties that are our own.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
-    // Our own, hidden from scripts: how often `Humanoid:MoveTo` was called.
-    let mut request = PropertyInfo::new(humanoid::WALK_REQUEST, ValueType::Int);
-    request.tags = PropertyTags {
+    // Our own, hidden from scripts.
+    let hidden = PropertyTags {
         hidden: true,
         not_scriptable: true,
         does_not_serialize: true,
         ..PropertyTags::default()
     };
-    builder.add_property(humanoid::CLASS, request.with_default(Value::Int(0)));
+    let one = || Value::Vector3([1.0; 3]);
+    let applied = humanoid::APPLIED_SCALE;
+    for (class, name, value_type, value) in [
+        // How often `Humanoid:MoveTo` was called.
+        (
+            humanoid::CLASS,
+            humanoid::WALK_REQUEST,
+            ValueType::Int,
+            Value::Int(0),
+        ),
+        (humanoid::CLASS, applied, ValueType::Vector3, one()),
+        (
+            humanoid::CLASS,
+            humanoid::APPLIED_HEAD_SCALE,
+            ValueType::Number,
+            Value::Number(1.0),
+        ),
+        ("Accoutrement", applied, ValueType::Vector3, one()),
+        (
+            "HumanoidDescription",
+            "EmoteList",
+            ValueType::String,
+            Value::string(""),
+        ),
+        (
+            "HumanoidDescription",
+            "EquippedEmoteList",
+            ValueType::String,
+            Value::string(""),
+        ),
+        (
+            "AccessoryDescription",
+            "AppliedInstance",
+            ValueType::Instance,
+            Value::Instance(None),
+        ),
+    ] {
+        let info = PropertyInfo::new(name, value_type).with_tags(hidden);
+        builder.add_property(class, info.with_default(value));
+    }
+    describe(builder);
     let white = || Value::Color3([1.0; 3]);
     for (name, value) in [
         ("CameraOffset", Value::Vector3([0.0; 3])),
@@ -142,7 +181,83 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     ] {
         builder.add_default("Player", name, value);
     }
+    builder
+        .add_default("Player", "CharacterAppearance", text())
+        .add_default("Team", "AutoColorCharacters", Value::Bool(true))
+        .add_default("Team", "Score", Value::Int(0));
     builder.add_default("Player", "TeamColor", brick_color(&white()));
+    // Newer than the database.
+    for (name, of, items, now) in [
+        ("Presence", "PlayerPresence", ["Loading", "Connected"], 1),
+        ("AgeChecked", "AgeCheckStatus", ["Unchecked", "Checked"], 0),
+    ] {
+        let items = items.into_iter().zip(0..);
+        builder.add_enum(of, items);
+        let info = PropertyInfo::new(name, ValueType::Enum(of.into()));
+        builder.add_property("Player", info.read_only().with_default(item(of, now)));
+    }
+}
+
+/// The defaults of a `HumanoidDescription` and of what is in one.
+fn describe(builder: &mut ClassDbBuilder) {
+    let class = "HumanoidDescription";
+    for limb in LIMBS {
+        builder.add_default(class, limb, Value::Int(0)).add_default(
+            class,
+            format!("{limb}Color"),
+            Value::Color3([0.0; 3]),
+        );
+    }
+    for name in [
+        "Back",
+        "Face",
+        "Front",
+        "Hair",
+        "Hat",
+        "Neck",
+        "Shoulders",
+        "Waist",
+    ] {
+        builder.add_default(class, format!("{name}Accessory"), Value::string(""));
+    }
+    for (name, value) in [
+        ("AccessoryBlob", Value::string("")),
+        ("MoodAnimation", Value::Int(0)),
+        ("StaticFacialAnimation", Value::Bool(false)),
+        ("UseAvatarSettings", Value::Bool(false)),
+        ("HeightScale", Value::Number(1.0)),
+        ("WidthScale", Value::Number(1.0)),
+        ("DepthScale", Value::Number(1.0)),
+        ("HeadScale", Value::Number(1.0)),
+        ("BodyTypeScale", Value::Number(0.0)),
+        ("ProportionScale", Value::Number(0.0)),
+    ] {
+        builder.add_default(class, name, value);
+    }
+    let class = "AccessoryDescription";
+    for (name, value) in [
+        ("AccessoryType", Value::enum_item("AccessoryType", 0)),
+        ("AssetId", Value::Int(0)),
+        ("Instance", Value::Instance(None)),
+        ("IsLayered", Value::Bool(false)),
+        ("Order", Value::Int(0)),
+        ("Position", Value::Vector3([0.0; 3])),
+        ("Puffiness", Value::Number(1.0)),
+        ("Rotation", Value::Vector3([0.0; 3])),
+        ("Scale", Value::Vector3([1.0; 3])),
+    ] {
+        builder.add_default(class, name, value);
+    }
+    let class = "BodyPartDescription";
+    for (name, value) in [
+        ("AssetId", Value::Int(0)),
+        ("BodyPart", Value::enum_item("BodyPart", 0)),
+        ("Color", Value::Color3([0.0; 3])),
+        ("HeadShape", Value::string("")),
+        ("Instance", Value::Instance(None)),
+    ] {
+        builder.add_default(class, name, value);
+    }
 }
 
 fn same(value: &Value) -> Value {

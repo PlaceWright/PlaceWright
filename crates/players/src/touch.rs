@@ -3,7 +3,7 @@
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::vector::{cross, dot, length, sub};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId};
+use placewright_core::{DataModel, InstanceId, Value};
 
 /// How far apart two boxes may be and still touch, in studs: a character stands a hair
 /// over what it stands on.
@@ -11,6 +11,23 @@ const MARGIN: f32 = 0.15;
 
 /// How far a head reaches above the root part, in studs.
 const HEAD: f32 = 1.0;
+
+/// A limb of a character came to touch another part: `Humanoid.Touched(other, limb)`
+/// fires, unless that part is of the same character. Whoever finds what touches what
+/// calls it for every limb.
+pub fn limb_touched(model: &mut DataModel, limb: InstanceId, other: InstanceId) {
+    let Ok(Some(character)) = model.parent(limb) else {
+        return;
+    };
+    let humanoid = model.find_first_child_of_class(character, humanoid::CLASS);
+    let Ok(Some(humanoid)) = humanoid else {
+        return;
+    };
+    if model.is_descendant_of(other, character) != Ok(true) {
+        let told = [other, limb].map(|part| Value::Instance(Some(part)));
+        model.fire_named(humanoid, "Touched", &told);
+    }
+}
 
 /// A box turned any way.
 #[derive(Clone, Copy, Debug)]
@@ -89,10 +106,7 @@ pub(crate) fn touchers(model: &DataModel) -> Vec<Toucher> {
         let Some(mut solid) = Solid::of(model, root) else {
             continue;
         };
-        let mut legs = model.read(humanoid).number("HipHeight", 0.0).max(0.0);
-        if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
-            legs += model.read(leg).vector("Size").map_or(0.0, |size| size[1]);
-        }
+        let legs = humanoid::standing_height(model, character, humanoid).max(0.0);
         let middle = CFrame::from_position([0.0, (HEAD - legs) / 2.0, 0.0]);
         solid.at = solid.at.times(&middle);
         solid.half[1] += (HEAD + legs) / 2.0;

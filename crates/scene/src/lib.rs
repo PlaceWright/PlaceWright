@@ -32,7 +32,7 @@ use placewright_render::{
     Transform, Vignette,
 };
 
-use parts::{constraints, highlights, models};
+use parts::{clothing, constraints, highlights, models};
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///
@@ -174,6 +174,9 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         if let Some(offset) = model.read(mesh).vector("Offset") {
             transform.position = transform.point_to_world(offset);
         }
+    } else if let Some(body) = clothing::body_mesh(model, id) {
+        custom = Some(body);
+        size = [1.0; 3];
     } else if let Some((mesh, shaped)) = shaping_mesh(model, id) {
         // A mesh fills the part's whole box, whatever the part's own shape.
         size = whole;
@@ -189,6 +192,13 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
             bevel = BEVEL.min(shortest * BEVEL_SHARE);
         }
     }
+    let mut surfaces = if custom.is_none() {
+        clothing::surfaces(model, id, size)
+    } else {
+        Vec::new()
+    };
+    let decals = model.children(id).unwrap_or_default().into_iter();
+    surfaces.extend(decals.filter_map(|child| surface(model, child)));
     Some(Block {
         transform,
         size,
@@ -203,12 +213,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         } else {
             finish(model, id, material)
         },
-        surfaces: model
-            .children(id)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|child| surface(model, child))
-            .collect(),
+        surfaces,
         model: custom,
     })
 }
