@@ -19,7 +19,8 @@ An attachment may be inside another, and one in the `Terrain` is fixed to the wo
 - A `WeldConstraint` holds its parts as they stood when it took hold. The other welds put the second part where their offsets say.
 - **Proposed:** two anchored parts are never of one group. What is welded to both goes with the nearer.
 - **Proposed:** setting the `CFrame` of any part of a group moves the whole group.
-- A part welded to a character's limb collides with nothing and is placed after the limbs are, once in each scheduler step.
+- A part welded to a character's limb goes where the limb goes, whether it is parented in the character, in an `Accessory` or `Tool` there, or elsewhere. It collides with nothing and is placed after the limbs are, once in each scheduler step. Every side places its own copy.
+- The side that simulates writes where a `WeldConstraint` holds its parts to the weld's `CFrame0`, the property place files keep it in, and a client goes by that: a character is never quite where the server had it when the weld took hold. The server does not read it.
 
 ## A step of a constraint
 

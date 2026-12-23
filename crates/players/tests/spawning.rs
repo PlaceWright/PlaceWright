@@ -211,6 +211,42 @@ fn a_starter_character_replaces_the_default_rig() {
     assert!(world.child(world.character().unwrap(), "Head").is_none());
 }
 
+/// What a `StarterCharacter` has welded on stays where it is held, however far from the
+/// spawn and whichever way the model stands.
+#[test]
+fn a_starter_character_keeps_what_is_welded_to_it() {
+    let mut place = support::baseplate();
+    let custom = starter_character(&mut place);
+    let root = place.find_first_child(custom, "HumanoidRootPart").unwrap();
+    let from = CFrame {
+        position: [50.0, 9.0, -20.0],
+        rotation: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
+    };
+    let offset = CFrame::from_position([0.5, 1.0, 1.5]);
+    let pack = place.create("Part").unwrap();
+    let weld = place.create("WeldConstraint").unwrap();
+    for (id, name, value) in [
+        (root.unwrap(), "CFrame", Value::CFrame(from)),
+        (pack, "Name", Value::string("Pack")),
+        (pack, "CFrame", Value::CFrame(from.times(&offset))),
+        (weld, "Part0", Value::Instance(root)),
+        (weld, "Part1", Value::Instance(Some(pack))),
+    ] {
+        place.set(id, name, value).unwrap();
+    }
+    place.set_parent(weld, Some(pack)).unwrap();
+    place.set_parent(pack, Some(custom)).unwrap();
+    let world = World::over(place);
+    world.join();
+    world.steps(30);
+    let pack = world.child(world.character().unwrap(), "Pack").unwrap();
+    let wanted = world.cframe(world.root()).times(&offset).position;
+    let now = world.cframe(pack).position;
+    let off = [0, 1, 2].map(|axis| (now[axis] - wanted[axis]).abs());
+    assert!(off.iter().all(|off| *off < 0.01), "{off:?}");
+    assert!(world.position()[0].abs() < 1.0, "{:?}", world.position());
+}
+
 #[test]
 fn a_starter_humanoid_replaces_the_rigs_humanoid() {
     let mut place = support::baseplate();

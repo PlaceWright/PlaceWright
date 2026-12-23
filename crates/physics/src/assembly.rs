@@ -34,7 +34,16 @@ pub(crate) struct Assembly {
 #[derive(Debug, Default)]
 pub(crate) struct Welds {
     held: BTreeMap<InstanceId, Weld>,
+    /// Each `WeldConstraint` that took hold since this was last emptied, with the
+    /// offset it holds.
+    pub(crate) took: Vec<(InstanceId, CFrame)>,
 }
+
+/// The property of a `WeldConstraint`, of no concern to scripts, that says where it
+/// holds its second part from its first. The side that simulates writes it, for one
+/// that follows: there the parts of a character are not where they were when it took
+/// hold.
+pub(crate) const HELD_AT: &str = "CFrame0";
 
 fn two_parts(model: &DataModel, id: InstanceId) -> Option<[InstanceId; 2]> {
     let part = |name: &str| model.read(id).instance_of(name, "BasePart");
@@ -47,8 +56,14 @@ fn cframe(model: &DataModel, id: InstanceId, name: &str) -> CFrame {
 }
 
 impl Welds {
-    /// The enabled welds among those instances, in their order.
-    pub(crate) fn read(&mut self, model: &DataModel, all: &[InstanceId]) -> Vec<Weld> {
+    /// The enabled welds among those instances, in their order. One that `follows`
+    /// another side's simulation holds a `WeldConstraint`'s parts where that side said.
+    pub(crate) fn read(
+        &mut self,
+        model: &DataModel,
+        all: &[InstanceId],
+        follows: bool,
+    ) -> Vec<Weld> {
         let mut welds = Vec::new();
         let mut held = BTreeMap::new();
         for id in all {
@@ -75,11 +90,16 @@ impl Welds {
                         continue;
                     };
                     let last = self.held.get(id).filter(|weld| weld.parts == parts);
-                    let weld = last.copied().unwrap_or_else(|| Weld {
-                        parts,
-                        offset: cframe(model, parts[0], "CFrame")
+                    let told = follows.then(|| model.read(*id).cframe(HELD_AT)).flatten();
+                    let told = told.map(|offset| Weld { parts, offset });
+                    let weld = told.or(last.copied()).unwrap_or_else(|| {
+                        let offset = cframe(model, parts[0], "CFrame")
                             .inverse()
-                            .times(&cframe(model, parts[1], "CFrame")),
+                            .times(&cframe(model, parts[1], "CFrame"));
+                        if !follows {
+                            self.took.push((*id, offset));
+                        }
+                        Weld { parts, offset }
                     });
                     held.insert(*id, weld);
                     weld
@@ -126,24 +146,29 @@ impl Welds {
 
 /// The parts welds hold, straight or through others, to one of `leaders`, which
 /// something else moves, with the part each hangs from and where it is from that.
-/// The order is one they can be placed in.
+/// The order is one they can be placed in. A part of `idle` leads only if no leader
+/// is welded to it.
 pub(crate) fn followers(
     leaders: &BTreeSet<InstanceId>,
+    idle: &BTreeSet<InstanceId>,
     welds: &[Weld],
 ) -> Vec<(InstanceId, InstanceId, CFrame)> {
     let mut found = Vec::new();
-    let mut reached = leaders.clone();
+    let mut reached = BTreeSet::new();
     let touching = by_part(welds);
-    let mut todo: VecDeque<InstanceId> = leaders
-        .iter()
-        .filter(|leader| touching.contains_key(leader))
-        .copied()
-        .collect();
-    while let Some(from) = todo.pop_front() {
-        for (to, offset) in touching.get(&from).map(Vec::as_slice).unwrap_or_default() {
-            if reached.insert(*to) {
-                found.push((from, *to, *offset));
-                todo.push_back(*to);
+    for leaders in [leaders, idle] {
+        let mut todo: VecDeque<InstanceId> = leaders
+            .iter()
+            .filter(|leader| touching.contains_key(leader) && !reached.contains(*leader))
+            .copied()
+            .collect();
+        reached.extend(&todo);
+        while let Some(from) = todo.pop_front() {
+            for (to, offset) in touching.get(&from).map(Vec::as_slice).unwrap_or_default() {
+                if reached.insert(*to) {
+                    found.push((from, *to, *offset));
+                    todo.push_back(*to);
+                }
             }
         }
     }

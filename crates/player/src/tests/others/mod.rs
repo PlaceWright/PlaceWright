@@ -12,6 +12,7 @@ mod coming;
 mod cost;
 mod death;
 mod walking;
+mod welded;
 
 /// One client in a [`Game`].
 struct Joined {

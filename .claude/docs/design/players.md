@@ -29,7 +29,7 @@ The server copies nothing into the containers. The scripts of `StarterPlayerScri
 3. A spawn point is chosen.
 4. The character is built: a copy of the `Model` named `StarterCharacter` under `StarterPlayer` if there is one, else the default rig. The rig's `Humanoid` is a copy of the `Humanoid` named `StarterHumanoid` under `StarterPlayer` if there is one, keeping the rig's `HipHeight`, `RigType` and `Animator`; otherwise it takes `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower` and `MaxSlopeAngle` from `StarterPlayer`'s `Character` properties.
 5. The model is named after the player, its `Humanoid.DisplayName` is the player's, and its `Health` is its `MaxHealth`.
-6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, which is where it stands, and turned the way the spawn faces along the ground. The jointed parts are placed from it.
+6. The root part is put upright over the spawn point, `HipHeight` and half its own height above it, which is where it stands, and turned the way the spawn faces along the ground. The rest of the model goes with it, and the jointed parts are placed from it.
 7. If the spawn's `Duration` is above zero, the character gets a `ForceField`, destroyed that many seconds later. The scene [draws it](rendering.md#the-scene). The Baseplate's spawn has a `Duration` of 0, so a character there gets none; a `SpawnLocation` new from Studio has 10.
 8. The character is parented to `Workspace`, `Player.Character` is set, and `CharacterAdded(character)` and then `CharacterAppearanceLoaded(character)` fire.
 
