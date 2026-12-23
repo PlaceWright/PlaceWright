@@ -18,12 +18,7 @@ const KEY: &str = "made-up-key";
 
 /// A folder of its own for a test, under the build folder.
 fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("download")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
+    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "download", name)
 }
 
 /// Waits short enough for a test.

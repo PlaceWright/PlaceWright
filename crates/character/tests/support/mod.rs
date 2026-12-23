@@ -3,29 +3,30 @@
 #![allow(dead_code)]
 
 use std::cell::RefCell;
+use std::ops::Deref;
 use std::rc::Rc;
 
-use placewright_character::{build_character, Character, CharacterSettings, Characters};
+use placewright_character::{build_character, Character, CharacterSettings};
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
-use placewright_physics::{BodyId, Physics, PhysicsWorld};
-use placewright_script::{Outcome, OutputLevel, Runtime};
+use placewright_core::{DataModel, Value};
+use placewright_physics::{BodyId, PhysicsWorld};
+use placewright_testkit::places;
+use placewright_testkit::world::{self, anchored, Simulation};
 
-pub const STEP: f64 = 1.0 / 60.0;
-
-/// The physics world and the controller, as the host's simulation holds them.
-pub struct Simulation {
-    pub physics: Physics,
-    pub characters: Characters,
+/// A world with one character in it.
+pub struct World {
+    world: world::World,
+    pub simulation: Rc<RefCell<Simulation>>,
+    pub character: Character,
 }
 
-pub struct World {
-    pub model: Rc<RefCell<DataModel>>,
-    pub runtime: Runtime,
-    pub simulation: Rc<RefCell<Simulation>>,
-    pub output: Rc<RefCell<Vec<(OutputLevel, String)>>>,
-    pub character: Character,
+impl Deref for World {
+    type Target = world::World;
+
+    fn deref(&self) -> &world::World {
+        &self.world
+    }
 }
 
 /// The settings of the Baseplate: jump by height.
@@ -36,18 +37,6 @@ pub fn settings() -> CharacterSettings {
     }
 }
 
-/// An anchored part.
-pub fn anchored(model: &mut DataModel, name: &str, cframe: CFrame, size: [f32; 3]) -> InstanceId {
-    let workspace = model.create_service("Workspace").unwrap();
-    let part = model.create("Part").unwrap();
-    model.set(part, "Name", Value::string(name)).unwrap();
-    model.set(part, "Anchored", Value::Bool(true)).unwrap();
-    model.set(part, "Size", Value::Vector3(size)).unwrap();
-    model.set(part, "CFrame", Value::CFrame(cframe)).unwrap();
-    model.set_parent(part, Some(workspace)).unwrap();
-    part
-}
-
 impl World {
     /// A floor the size of the Baseplate with its top at Y = 0, and a character whose
     /// root part is at `at`.
@@ -56,59 +45,25 @@ impl World {
     }
 
     pub fn with(at: [f32; 3], settings: &CharacterSettings, floor: [f32; 3]) -> World {
-        let classes = Rc::new(placewright_classdata::class_db());
-        let mut model = DataModel::new(classes);
+        let mut model = DataModel::new(places::classes());
         let centre = CFrame::from_position([0.0, -floor[1] / 2.0, 0.0]);
-        anchored(&mut model, "Floor", centre, floor);
+        anchored(&mut model, "Part", "Floor", centre, floor);
         let character = build_character(&mut model, settings, CFrame::from_position(at)).unwrap();
         Self::over(model, character)
     }
 
     pub fn over(model: DataModel, character: Character) -> World {
-        let model = Rc::new(RefCell::new(model));
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let sink = {
-            let output = output.clone();
-            move |level: OutputLevel, text: &str| output.borrow_mut().push((level, text.to_owned()))
-        };
-        let runtime = Runtime::new(model.clone(), sink).unwrap();
-        let simulation = Rc::new(RefCell::new(Simulation {
-            physics: Physics::new(),
-            characters: Characters::new(),
-        }));
-        let held = simulation.clone();
-        runtime.set_simulation(move |model, dt| {
-            let simulation = &mut *held.borrow_mut();
-            simulation
-                .characters
-                .step(&mut model.borrow_mut(), &mut simulation.physics, dt);
-        });
+        let world = world::World::over(model);
+        let simulation = Simulation::attach(&world.runtime);
         World {
-            model,
-            runtime,
+            world,
             simulation,
-            output,
             character,
         }
     }
 
-    /// Runs a chunk; it must not fail.
-    pub fn run(&self, source: &str) {
-        let outcome = self.runtime.run_source("test", source);
-        assert_ne!(outcome, Outcome::Failed, "{:?}", self.output.borrow());
-    }
-
-    pub fn steps(&self, count: usize) {
-        for _ in 0..count {
-            self.runtime.step(STEP);
-        }
-    }
-
     pub fn root_cframe(&self) -> CFrame {
-        match self.model.borrow().get(self.character.root_part, "CFrame") {
-            Ok(Value::CFrame(cframe)) => cframe,
-            other => panic!("no CFrame: {other:?}"),
-        }
+        self.cframe(self.character.root_part)
     }
 
     pub fn position(&self) -> [f32; 3] {
@@ -126,23 +81,7 @@ impl World {
     }
 
     pub fn humanoid(&self, property: &str) -> Value {
-        self.model
-            .borrow()
-            .get(self.character.humanoid, property)
-            .unwrap()
-    }
-
-    /// What scripts printed, and nothing else: a warning or an error fails the test.
-    pub fn printed(&self) -> Vec<String> {
-        let output = self.output.borrow();
-        for (level, text) in output.iter() {
-            assert_eq!(*level, OutputLevel::Print, "{text}");
-        }
-        output.iter().map(|(_, text)| text.clone()).collect()
-    }
-
-    pub fn clear_output(&self) {
-        self.output.borrow_mut().clear();
+        self.get(self.character.humanoid, property)
     }
 }
 

@@ -1,11 +1,9 @@
 //! The terrain of `fixtures/places/04-terrain` as a body: rays straight down find the
 //! ground where Studio's did, a loose block rests on it, and a write to its voxels
 //! builds again only the chunks whose mesh changed.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 #![allow(clippy::disallowed_types)] // It times the build with the wall clock.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -13,25 +11,9 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, Physics, PhysicsWorld, TERRAIN_CHUNKS_PER_SYNC};
 use placewright_terrain::{Live, Material, Voxel};
+use placewright_testkit::places::{terrain_place, terrain_rays, TerrainRay};
 
 const DT: f64 = 1.0 / 60.0;
-
-fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain")
-}
-
-/// The place, and its `Terrain`.
-fn place() -> (DataModel, InstanceId) {
-    let classes = Rc::new(placewright_classdata::class_db());
-    let bytes = std::fs::read(folder().join("Terrain.rbxlx")).unwrap();
-    let model = placewright_place::load(&bytes, &classes).unwrap();
-    let workspace = model.service("Workspace").unwrap();
-    let terrain = model
-        .find_first_child_of_class(workspace, "Terrain")
-        .unwrap()
-        .unwrap();
-    (model, terrain)
-}
 
 /// The physics of the place, synced and stepped once so that queries see it.
 fn physics_of(model: &mut DataModel) -> Physics {
@@ -43,33 +25,22 @@ fn physics_of(model: &mut DataModel) -> Physics {
     physics
 }
 
-/// Each row of Studio's record: x, z, the ground's height and its material.
-fn rays() -> Vec<(f32, f32, f32, String)> {
-    let record = std::fs::read_to_string(folder().join("record/rays.csv")).unwrap();
-    record
-        .lines()
-        .skip(1)
-        .map(|line| {
-            let fields: Vec<&str> = line.split(',').collect();
-            (
-                fields[0].parse().unwrap(),
-                fields[1].parse().unwrap(),
-                fields[2].parse().unwrap(),
-                fields[3].to_owned(),
-            )
-        })
-        .collect()
-}
-
 #[test]
 fn rays_down_find_the_ground_and_the_material_studio_found() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let physics = physics_of(&mut model);
     assert!(physics.tracks(terrain));
-    let rays = rays();
+    let rays = terrain_rays();
     let (mut off, mut named) = (0.0f32, 0);
     // Studio's record of the ground was cast with `IgnoreWater` on.
-    for (x, z, y, material) in &rays {
+    for TerrainRay {
+        x,
+        z,
+        ground: y,
+        material,
+        ..
+    } in &rays
+    {
         let hit = physics
             .cast_ray_with([*x, 200.0, *z], [0.0, -400.0, 0.0], &|_| false, true)
             .unwrap_or_else(|| panic!("nothing under {x}, {z}"));
@@ -97,7 +68,7 @@ fn rays_down_find_the_ground_and_the_material_studio_found() {
 
 #[test]
 fn a_loose_block_dropped_on_the_flat_rests_on_it() {
-    let (mut model, _) = place();
+    let (mut model, _) = terrain_place();
     let workspace = model.service("Workspace").unwrap();
     let block = model.create("Part").unwrap();
     model
@@ -146,7 +117,7 @@ fn ground(physics: &Physics, x: f32, z: f32) -> Option<f32> {
 
 #[test]
 fn the_body_is_built_again_only_when_the_grid_changes() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);
     for _ in 0..3 {
         physics.step(&mut model, DT);
@@ -205,7 +176,7 @@ fn the_body_is_built_again_only_when_the_grid_changes() {
 
 #[test]
 fn a_write_to_the_voxels_builds_again_only_the_chunks_it_changed() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);
     let before = physics.terrain_chunk_builds();
     assert!((ground(&physics, 302.0, 302.0).unwrap() - 10.0).abs() < 0.01);
@@ -257,7 +228,7 @@ fn a_write_to_the_voxels_builds_again_only_the_chunks_it_changed() {
 
 #[test]
 fn many_chunks_written_at_once_are_built_over_several_syncs() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);
     let before = physics.terrain_chunk_builds();
     let live = live(&model, terrain);
@@ -297,7 +268,7 @@ fn many_chunks_written_at_once_are_built_over_several_syncs() {
 
 #[test]
 fn emptying_the_voxels_takes_the_body_away() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);
     assert!(physics.tracks(terrain));
     live(&model, terrain).borrow_mut().grid_mut().clear();
@@ -310,7 +281,7 @@ fn emptying_the_voxels_takes_the_body_away() {
 
 #[test]
 fn digging_through_the_ground_lets_a_ray_pass() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);
     // Every voxel of a column, as deep and high as the grid goes.
     live(&model, terrain)
@@ -327,7 +298,7 @@ fn digging_through_the_ground_lets_a_ray_pass() {
 #[test]
 #[ignore = "a timing, for a release build: cargo test --release -p placewright-physics --test terrain -- --ignored --nocapture"]
 fn time_a_small_write() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = physics_of(&mut model);
     let live = live(&model, terrain);
     let rock = Material::from_name("Rock").unwrap();
@@ -349,7 +320,7 @@ fn time_a_small_write() {
 
 #[test]
 fn a_host_that_builds_the_terrain_itself_spreads_it_over_its_budget() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = Physics::new();
     physics.leave_terrain_to_host();
     // A sync or a step builds none of it: the host does.
@@ -382,7 +353,7 @@ fn a_host_that_builds_the_terrain_itself_spreads_it_over_its_budget() {
     // Built, it is the same ground the whole build gives.
     let whole = physics_of(&mut model);
     physics.step(&mut model, DT);
-    for (x, z, _, _) in rays().into_iter().step_by(7) {
+    for TerrainRay { x, z, .. } in terrain_rays().into_iter().step_by(7) {
         assert_eq!(ground(&physics, x, z), ground(&whole, x, z), "at {x}, {z}");
     }
 }

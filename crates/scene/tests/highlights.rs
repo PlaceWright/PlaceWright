@@ -1,14 +1,13 @@
 //! Which parts each `Highlight` marks, read from small trees built by hand and from the
 //! place in `fixtures/places/07-highlight`.
-#![allow(clippy::disallowed_methods)]
 
 use std::collections::BTreeSet;
-use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Block, Color, Highlight, MOST_HIGHLIGHTS};
 use placewright_scene::blocks_and_highlights;
+use placewright_testkit::places::{self, find};
 
 struct Tree {
     model: DataModel,
@@ -18,7 +17,7 @@ struct Tree {
 
 impl Tree {
     fn new() -> Tree {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        let mut model = DataModel::new(places::classes());
         let workspace = model.create_service("Workspace").unwrap();
         Tree {
             model,
@@ -201,21 +200,12 @@ fn no_more_show_than_the_limit_and_those_switched_off_count() {
 
 #[test]
 fn the_place_marks_what_each_station_says() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/places/07-highlight/Highlight.rbxlx"
-    );
-    let bytes = std::fs::read(path).unwrap();
-    let classes = Rc::new(placewright_classdata::class_db());
-    let model = placewright_place::load(&bytes, &classes).unwrap();
+    let model = places::load("07-highlight/Highlight.rbxlx");
     let (blocks, highlights) = blocks_and_highlights(&model);
 
     // Every part a station's highlights mark, counted, with how many of them show.
     let of = |path: &str| {
-        let mut at = model.service("Workspace").unwrap();
-        for name in format!("Stations.{path}").split('.') {
-            at = model.find_first_child(at, name).unwrap().unwrap();
-        }
+        let at = find(&model, &format!("Workspace.Stations.{path}")).unwrap();
         let position = pad_position(&model, at);
         let near = |block: &usize| {
             let there = blocks[*block].transform.position;

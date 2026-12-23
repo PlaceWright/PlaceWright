@@ -1,7 +1,9 @@
 //! Runs the built command.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
+
+use placewright_testkit::places::{self, BASEPLATE};
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_placewright-cli"))
@@ -157,45 +159,33 @@ fn the_tree_of_a_small_place_with_properties() {
 /// The Baseplate fixture.
 #[test]
 fn the_tree_of_the_baseplate() {
-    let folder =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/01-baseplate");
-    {
-        let name = "Baseplate.rbxlx";
-        let path = folder.join(name);
-        if !path.exists() {
-            println!("SKIPPED: no {}", path.display());
-            return;
-        }
-        let path = path.to_str().unwrap();
-        let output = run(&["tree", path]);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let text = stdout(&output);
-        assert_eq!(text.lines().count(), 84);
-        assert!(text.starts_with("[Workspace] Workspace\n  [Camera] Camera\n  [Part] Baseplate\n"));
-        // The same file prints the same text every time.
-        assert_eq!(stdout(&run(&["tree", path])), text);
+    let path = places::path(BASEPLATE);
+    let path = path.to_str().unwrap();
+    let output = run(&["tree", path]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert_eq!(text.lines().count(), 84);
+    assert!(text.starts_with("[Workspace] Workspace\n  [Camera] Camera\n  [Part] Baseplate\n"));
+    // The same file prints the same text every time.
+    assert_eq!(stdout(&run(&["tree", path])), text);
 
-        let with = stdout(&run(&["tree", path, "--properties"]));
-        assert_eq!(with, stdout(&run(&["tree", path, "--properties"])));
-        assert!(with.contains("\n    Size = (100, 16, 100)\n"));
-        // A view is not listed; the property that holds its value is.
-        assert!(with.contains("\n      TextureContent = Content(\"rbxassetid://6372755229\")\n"));
-        assert!(!with.contains("\n      Texture = "));
-        assert!(with.contains("\n  CurrentCamera = -> Workspace.Camera\n"));
-        assert!(with.contains("\n  RespawnTime = 3\n"));
-    }
+    let with = stdout(&run(&["tree", path, "--properties"]));
+    assert_eq!(with, stdout(&run(&["tree", path, "--properties"])));
+    assert!(with.contains("\n    Size = (100, 16, 100)\n"));
+    // A view is not listed; the property that holds its value is.
+    assert!(with.contains("\n      TextureContent = Content(\"rbxassetid://6372755229\")\n"));
+    assert!(!with.contains("\n      Texture = "));
+    assert!(with.contains("\n  CurrentCamera = -> Workspace.Camera\n"));
+    assert!(with.contains("\n  RespawnTime = 3\n"));
 }
 
 /// Runs a script of `tests/fixtures` on the Baseplate for that many steps, and checks
 /// what it prints.
 fn runs_on_the_baseplate(script: &str, steps: &str, expected: &str) {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let place = here.join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    if !place.exists() {
-        eprintln!("skipped: {} is not present", place.display());
-        return;
-    }
-    let script = here.join("tests/fixtures").join(script);
+    let place = places::path(BASEPLATE);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(script);
     let output = run(&[
         "run",
         place.to_str().unwrap(),
@@ -369,16 +359,7 @@ fn check_lists_the_baseplate_and_refuses_a_bad_project() {
         stderr(&output)
     );
 
-    let place = std::env::var_os("PLACEWRIGHT_BASEPLATE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
-        });
-    if !place.is_file() {
-        println!("SKIPPED: no Baseplate at {}", place.display());
-        return;
-    }
+    let place = places::baseplate_file(std::env::var_os(places::BASEPLATE_VARIABLE));
     let project = dir.join("placewright.toml");
     let file = place.to_str().unwrap().replace('\\', "/");
     std::fs::write(

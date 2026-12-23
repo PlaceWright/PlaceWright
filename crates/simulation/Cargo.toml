@@ -16,6 +16,7 @@ placewright-rig.workspace = true
 placewright-replication.workspace = true
 
 [dev-dependencies]
+placewright-testkit = { workspace = true, features = ["world"] }
 placewright-classdata.workspace = true
 placewright-place.workspace = true
 

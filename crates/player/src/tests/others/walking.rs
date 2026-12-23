@@ -1,9 +1,9 @@
 //! What one client sees of another's character as it walks, jumps and stops, over a
 //! good connection and a bad one.
 
-use super::links::LossyIn;
+use placewright_testkit::links::{Lossy, LossyIn};
+
 use super::*;
-use crate::tests::connections::Lossy;
 
 /// What one client sees of another's walk, jump and stop: Bob's copy of Ada, frame
 /// by frame, and what crossed to Bob while she moved.
@@ -69,7 +69,7 @@ fn two_clients_see_each_other_walk_jump_and_leave() {
     let bob = {
         let counts = Rc::clone(&counts);
         game.join_with("Bob", move |connection| {
-            Box::new(Received {
+            Box::new(CountReceived {
                 inner: connection,
                 counts,
             })
@@ -218,9 +218,7 @@ fn another_players_character_plays_the_same_tracks() {
 fn another_players_character_stays_smooth_though_datagrams_go_astray() {
     let mut game = Game::new(place());
     let ada = game.join_with("Ada", |connection| Box::new(Lossy::new(connection)));
-    let bob = game.join_with("Bob", |connection| {
-        Box::new(LossyIn::new(Box::new(connection)))
-    });
+    let bob = game.join_with("Bob", |connection| Box::new(LossyIn::new(connection)));
     game.frames(30);
     let watched = walk_and_jump(&mut game, ada, bob);
     // Nearly every frame moves her no farther than her walk does. Where no datagram

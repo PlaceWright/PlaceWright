@@ -2,7 +2,7 @@
 
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use placewright_pack::{Loader, Location, MemoryFetch, Pack, Side};
 use placewright_packager::{Built, Project};
@@ -12,12 +12,7 @@ pub const BUILD: &str = "test-build";
 
 /// An empty folder of its own for a test, in its file's `group` under the build folder.
 pub fn folder(group: &str, name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(group)
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
+    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), group, name)
 }
 
 /// Builds a project, checking that every step is said.

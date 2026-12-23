@@ -6,7 +6,8 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use support::{folder, place, Coordinator, Process, PATIENCE};
+use placewright_testkit::process::PATIENCE;
+use support::{folder, place, server, Coordinator, Process};
 
 /// A coordinator alone, with the flags given.
 fn coordinator(dir: &Path, extra: &[&str]) -> Coordinator {
@@ -31,7 +32,7 @@ fn agent(of: &Coordinator, dir: &Path, name: &str, secret: &Path, extra: &[&str]
         secret.to_str().unwrap(),
     ];
     args.extend(extra);
-    Process::start(&args, &dir.join(name), false)
+    Process::start(server().args(&args).arg("--save").arg(dir.join(name)))
 }
 
 /// Where the coordinator keeps the agents' secret.

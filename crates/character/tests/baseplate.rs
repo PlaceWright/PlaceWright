@@ -2,32 +2,19 @@
 //!
 //! It reads the fixture in `fixtures/places/01-baseplate`, whose baseplate is 100
 //! studs wide.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 
 mod support;
-
-use std::path::PathBuf;
-use std::rc::Rc;
 
 use placewright_character::{build_character, CharacterSettings};
 use placewright_core::humanoid::HumanoidState;
 use placewright_core::value::CFrame;
 use placewright_core::Value;
+use placewright_testkit::places::{self, BASEPLATE};
 use support::World;
 
 #[test]
 fn a_character_with_the_places_settings_walks_and_jumps_on_the_saved_baseplate() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            println!("SKIPPED: cannot read {}: {error}", path.display());
-            return;
-        }
-    };
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model = placewright_place::load(&bytes, &classes).unwrap();
+    let mut model = places::load(BASEPLATE);
 
     // The place asks for a jump by height, which is not the class default.
     let settings = CharacterSettings::from_starter_player(&model);

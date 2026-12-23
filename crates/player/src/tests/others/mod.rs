@@ -4,14 +4,13 @@
 use std::cell::Cell;
 
 use placewright_roles::ServerNotice;
+use placewright_testkit::links::{CountReceived, Vanishing};
 
 use super::*;
-use links::{Received, Vanishing};
 
 mod coming;
 mod cost;
 mod death;
-mod links;
 mod walking;
 
 /// One client in a [`Game`].

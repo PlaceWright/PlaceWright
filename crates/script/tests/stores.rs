@@ -1,6 +1,8 @@
 //! `DataStoreService`, `MemoryStoreService` and `MessagingService` from Luau, over
 //! the in-process roles.
 
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -56,12 +58,11 @@ impl Game {
 /// A runtime with no stores, its output captured.
 fn bare() -> Game {
     let model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-    let lines = Lines::default();
-    let sink = {
-        let lines = Rc::clone(&lines);
-        move |level: OutputLevel, text: &str| lines.borrow_mut().push((level, text.to_owned()))
-    };
-    let runtime = Runtime::new(Rc::new(RefCell::new(model)), sink).unwrap();
+    let support::World {
+        runtime,
+        output: lines,
+        ..
+    } = support::World::on(model);
     Game { runtime, lines }
 }
 

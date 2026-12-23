@@ -12,6 +12,7 @@ placewright-packager.workspace = true
 placewright-pack.workspace = true
 placewright-download.workspace = true
 placewright-roles.workspace = true
+placewright-native.workspace = true
 eframe.workspace = true
 rfd.workspace = true
 modern-egui.workspace = true
@@ -20,6 +21,7 @@ modern-egui.workspace = true
 keyring.workspace = true
 
 [dev-dependencies]
+placewright-testkit.workspace = true
 egui_kittest.workspace = true
 png.workspace = true
 

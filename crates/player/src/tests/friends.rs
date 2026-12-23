@@ -7,25 +7,16 @@ use std::time::Instant;
 
 use placewright_http::{GameKey, HttpsClient, JoinCode, KeyPin};
 use placewright_roles::{JoinAnswer, UserRecord, BUILD_ID};
+use placewright_testkit::process::{build_folder, folder, PATIENCE};
 
 use super::*;
 use crate::server::SHUT_DOWN_REASON;
 use crate::session::roles::{self, Hosting, PlaceFrom, Roles, ServerSetup};
 
-const PATIENCE: Duration = Duration::from_secs(60);
-
 /// A fresh save folder for one test and one player.
 pub(super) fn save(test: &str, player: &str) -> std::path::PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    let folder = exe.parent().unwrap().parent().unwrap();
-    let folder = folder
-        .join("test-files")
-        .join("friends")
-        .join(test)
-        .join(player);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
+    let friends = build_folder().join("test-files/friends");
+    folder(friends, test, player)
 }
 
 /// Starts taking in friends on 127.0.0.1, the place baked as a pack gives it, and returns the host's roles.

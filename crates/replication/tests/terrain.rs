@@ -1,30 +1,22 @@
 //! A terrain's voxels across the wire: the grid as it is now to a client that
 //! joins, then only the chunks that changed.
 
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
-
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use std::collections::BTreeSet;
 
 use placewright_core::value::CFrame;
-use placewright_core::{ClassDb, DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::terrain::{self, TERRAIN_BYTES_PER_MESSAGE, TERRAIN_BYTES_PER_TURN};
 use placewright_replication::{ClientView, Mirror, NetId, Replicator, ToClient};
 use placewright_terrain::{Grid, Material, Voxel, CHUNK, CHUNK_STUDS};
+use placewright_testkit::places::{self, classes};
 use placewright_transport::{decode, encode};
-
-fn classes() -> Rc<ClassDb> {
-    Rc::new(placewright_classdata::class_db())
-}
 
 /// The terrain place, as a server holds it, with streaming turned off so that every
 /// client is sent all of it.
 fn fixture() -> DataModel {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain");
-    let bytes = std::fs::read(folder.join("Terrain.rbxlx")).unwrap();
-    let mut model = placewright_place::load(&bytes, &classes()).unwrap();
+    let mut model = places::load(places::TERRAIN);
     let workspace = model.service("Workspace").unwrap();
     model
         .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))

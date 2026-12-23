@@ -1,11 +1,12 @@
 //! Effects from scripts: their methods reach what shows them, their properties read
 //! and write, and an explosion hits, throws and breaks what is near it.
 
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use placewright_core::effects::EffectCommand;
-use placewright_core::{DataModel, Value};
 use placewright_script::{OutputLevel, Runtime};
 
 const STEP: f64 = 1.0 / 60.0;
@@ -17,20 +18,9 @@ struct World {
 
 impl World {
     fn new() -> World {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-        let workspace = model.create_service("Workspace").unwrap();
-        let item = model.class_db().enum_item("SignalBehavior", "Deferred");
-        let item = Value::enum_item("SignalBehavior", item.unwrap().value);
-        model.set(workspace, "SignalBehavior", item).unwrap();
-        model.create_service("RunService").unwrap();
-        model.take_pending();
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let sink = output.clone();
-        let runtime = Runtime::new(
-            Rc::new(RefCell::new(model)),
-            move |level: OutputLevel, text: &str| sink.borrow_mut().push((level, text.to_owned())),
-        )
-        .unwrap();
+        let support::World {
+            runtime, output, ..
+        } = support::World::real();
         World { runtime, output }
     }
 

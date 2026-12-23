@@ -40,12 +40,7 @@ fn key(byte: u8) -> GuestKey {
 
 /// A folder of its own under the target folder, empty.
 fn folder(name: &str) -> PathBuf {
-    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join("identity")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
+    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "identity", name)
 }
 
 fn identity_on(records: impl UserRecords + 'static) -> GuestIdentity {

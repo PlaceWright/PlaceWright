@@ -18,7 +18,7 @@ struct Gallery {
 
 impl Gallery {
     fn open() -> Gallery {
-        let mut pair = Pair::over(fixture("06-gui/Gui.rbxlx"), |connection| {
+        let mut pair = Pair::over(places::load("06-gui/Gui.rbxlx"), |connection| {
             Box::new(connection)
         });
         pair.join();

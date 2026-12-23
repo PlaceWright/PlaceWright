@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use placewright_packager::outputs;
+use placewright_testkit::places;
 
 /// Says what the game server holds once its scripts have started.
 const SERVER: &str = r#"
@@ -29,12 +30,7 @@ print("client", workspace.Baseplate.Size, workspace.SpawnLocation.Position,
 "#;
 
 fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("packaged")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
+    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "packaged", name)
 }
 
 /// Plays for a while with the scripts above, and gives what the scripts printed.
@@ -70,16 +66,7 @@ fn play(dir: &Path, program: &Path, game: &[&str]) -> Vec<String> {
 
 #[test]
 fn a_packaged_baseplate_plays_as_the_place_file_does() {
-    let place = std::env::var_os("PLACEWRIGHT_BASEPLATE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
-        });
-    if !place.is_file() {
-        println!("SKIPPED: no Baseplate at {}", place.display());
-        return;
-    }
+    let place = places::baseplate_file(std::env::var_os(places::BASEPLATE_VARIABLE));
     let dir = folder("baseplate");
     let project = dir.join("placewright.toml");
     let file = place.to_string_lossy().replace('\\', "/");

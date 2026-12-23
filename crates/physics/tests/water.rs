@@ -1,35 +1,17 @@
 //! The terrain's water: a ray stops at it unless told to pass, a part less dense than
 //! water floats and a denser one sinks, a write to the voxels takes effect at the next
 //! sync, and a terrain with no water costs nothing.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, Physics, PhysicsWorld};
 use placewright_terrain::{Live, Material, Voxel};
+use placewright_testkit::places::{terrain_place, terrain_rays};
 
 const DT: f64 = 1.0 / 60.0;
-
-fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain")
-}
-
-/// The terrain place, and its `Terrain`.
-fn place() -> (DataModel, InstanceId) {
-    let classes = Rc::new(placewright_classdata::class_db());
-    let bytes = std::fs::read(folder().join("Terrain.rbxlx")).unwrap();
-    let model = placewright_place::load(&bytes, &classes).unwrap();
-    let workspace = model.service("Workspace").unwrap();
-    let terrain = model
-        .find_first_child_of_class(workspace, "Terrain")
-        .unwrap()
-        .unwrap();
-    (model, terrain)
-}
 
 fn live(model: &DataModel, terrain: InstanceId) -> Rc<RefCell<Live>> {
     model.attached::<RefCell<Live>>(terrain).unwrap()
@@ -74,26 +56,15 @@ fn position(model: &DataModel, part: InstanceId) -> [f32; 3] {
 
 /// Each row of Studio's record over water: x, z, the ground and the water's height.
 fn rays_over_water() -> Vec<(f32, f32, f32, f32)> {
-    let record = std::fs::read_to_string(folder().join("record/rays.csv")).unwrap();
-    record
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let fields: Vec<&str> = line.split(',').collect();
-            let water = fields.get(4).filter(|f| !f.is_empty())?.parse().ok()?;
-            Some((
-                fields[0].parse().ok()?,
-                fields[1].parse().ok()?,
-                fields[2].parse().ok()?,
-                water,
-            ))
-        })
+    terrain_rays()
+        .into_iter()
+        .filter_map(|ray| Some((ray.x, ray.z, ray.ground, ray.water?)))
         .collect()
 }
 
 #[test]
 fn a_ray_stops_at_the_pond_unless_it_ignores_water() {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     let mut physics = Physics::new();
     physics.step(&mut model, DT);
     let rays = rays_over_water();
@@ -141,7 +112,7 @@ fn a_ray_stops_at_the_pond_unless_it_ignores_water() {
 
 #[test]
 fn a_wooden_block_floats_and_a_metal_one_sinks() {
-    let (mut model, _) = place();
+    let (mut model, _) = terrain_place();
     // Over the deep middle of the pond, whose bottom is 25 studs down and whose top
     // is at 4.
     let wood = block(&mut model, [55.7, 12.0, -12.7], "Wood");
@@ -190,7 +161,7 @@ fn a_wooden_block_floats_and_a_metal_one_sinks() {
 /// A place whose terrain is a floor of grass, 64 studs square, with its ground at 2,
 /// and whatever else is asked for; the physics synced once.
 fn floor() -> (DataModel, InstanceId, Physics) {
-    let (mut model, terrain) = place();
+    let (mut model, terrain) = terrain_place();
     // The spawn location stands over the floor: away with it.
     let workspace = model.service("Workspace").unwrap();
     let spawn = model
@@ -302,7 +273,7 @@ fn a_terrain_with_no_water_costs_nothing() {
     assert_eq!(physics.water_work(), (0, 0));
 
     // On the terrain place, which has a pond, parts far from it cost nothing either.
-    let (mut model, _) = place();
+    let (mut model, _) = terrain_place();
     let mut physics = Physics::new();
     for i in 0..20 {
         let x = 300.0 + (i % 5) as f32 * 6.0;

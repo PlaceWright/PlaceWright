@@ -1,5 +1,4 @@
-//! What the wizard's tests share: a folder of their own, a small place of our own,
-//! and the Baseplate where it is present.
+//! What the wizard's tests share: a folder of their own and a small place of our own.
 
 #![allow(dead_code)]
 
@@ -23,12 +22,7 @@ pub const SMALL_PLACE: &str = r#"<roblox version="4">
 
 /// An empty folder for one test, under the build folder.
 pub fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("wizard")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
+    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "wizard", name)
 }
 
 /// Writes the small place into a folder.
@@ -36,22 +30,6 @@ pub fn small_place(folder: &Path, name: &str) -> PathBuf {
     let path = folder.join(name);
     std::fs::write(&path, SMALL_PLACE).unwrap();
     path
-}
-
-/// The Baseplate, from `PLACEWRIGHT_BASEPLATE` or the repository's `places` folder.
-pub fn baseplate() -> Option<PathBuf> {
-    let path = std::env::var_os("PLACEWRIGHT_BASEPLATE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
-        });
-    if path.is_file() {
-        Some(path)
-    } else {
-        println!("SKIPPED: no Baseplate at {}", path.display());
-        None
-    }
 }
 
 /// A runtimes folder of this program's build, as `scripts/fill-runtimes.sh` lays one

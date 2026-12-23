@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-rig.workspace = true
 
 [dev-dependencies]
+placewright-testkit = { workspace = true, features = ["world"] }
 placewright-classdata.workspace = true
 placewright-character.workspace = true
 placewright-physics.workspace = true

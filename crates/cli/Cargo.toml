@@ -18,6 +18,9 @@ placewright-pack.workspace = true
 placewright-assets.workspace = true
 placewright-packager.workspace = true
 
+[dev-dependencies]
+placewright-testkit.workspace = true
+
 [lints]
 workspace = true
 

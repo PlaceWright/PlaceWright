@@ -11,10 +11,10 @@ publish.workspace = true
 placewright-core.workspace = true
 
 [dev-dependencies]
+placewright-testkit = { workspace = true, features = ["world"] }
 placewright-classdata.workspace = true
 placewright-script.workspace = true
-placewright-physics.workspace = true
-placewright-character.workspace = true
+placewright-simulation.workspace = true
 placewright-rig.workspace = true
 
 [lints]

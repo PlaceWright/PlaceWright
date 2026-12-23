@@ -2,10 +2,11 @@
 
 mod common;
 
-use common::{at, classes, lines};
+use common::{at, lines};
 use placewright_classdata::other_variant;
 use placewright_core::{DataModel, Value};
 use placewright_place::{detect, load, load_with_report, Error, Format, SkipReason};
+use placewright_testkit::places::classes;
 use rbx_dom_weak::{InstanceBuilder, WeakDom};
 use rbx_types::{Color3uint8, Content, Enum, Ref, Variant, Vector3};
 

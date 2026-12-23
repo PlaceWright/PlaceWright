@@ -32,7 +32,7 @@ fn an_override_database_on_the_machine_is_ignored() {
         rbx_xml::EncodeOptions::new().reflection_database(rbx_reflection_database::get_bundled());
     rbx_xml::to_writer(&mut xml, &dom, dom.root().children(), options).unwrap();
 
-    let classes = common::classes();
+    let classes = placewright_testkit::places::classes();
     for bytes in [binary, xml] {
         let model = load(&bytes, &classes).unwrap();
         assert_eq!(

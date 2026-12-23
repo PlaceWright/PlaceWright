@@ -3792,6 +3792,7 @@ dependencies = [
  "placewright-rig",
  "placewright-scene",
  "placewright-sound",
+ "placewright-testkit",
  "placewright-text",
 ]
 
@@ -3829,6 +3830,7 @@ dependencies = [
  "placewright-physics",
  "placewright-place",
  "placewright-script",
+ "placewright-testkit",
 ]
 
 [[package]]
@@ -3856,6 +3858,7 @@ dependencies = [
  "placewright-roles",
  "placewright-script",
  "placewright-simulation",
+ "placewright-testkit",
 ]
 
 [[package]]
@@ -3891,6 +3894,7 @@ dependencies = [
  "flate2",
  "placewright-pack",
  "placewright-packager",
+ "placewright-testkit",
  "rustls",
  "serde_json",
  "ureq",
@@ -3935,6 +3939,7 @@ dependencies = [
  "placewright-login",
  "placewright-roles",
  "placewright-store",
+ "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
 ]
@@ -3955,6 +3960,9 @@ dependencies = [
 [[package]]
 name = "placewright-mesh"
 version = "0.0.0"
+dependencies = [
+ "placewright-testkit",
+]
 
 [[package]]
 name = "placewright-native"
@@ -3993,19 +4001,19 @@ dependencies = [
  "editpe",
  "miniz_oxide 0.8.9",
  "placewright-assets",
- "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-http",
  "placewright-http1",
  "placewright-mesh",
  "placewright-pack",
- "placewright-physics",
  "placewright-place",
  "placewright-replication",
  "placewright-roles",
  "placewright-script",
+ "placewright-simulation",
  "placewright-sound",
+ "placewright-testkit",
  "toml_edit",
 ]
 
@@ -4017,6 +4025,7 @@ dependencies = [
  "placewright-core",
  "placewright-place",
  "placewright-terrain",
+ "placewright-testkit",
  "rapier3d",
 ]
 
@@ -4027,6 +4036,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-rig",
+ "placewright-testkit",
  "rbx_binary",
  "rbx_dom_weak",
  "rbx_reflection_database",
@@ -4064,6 +4074,7 @@ dependencies = [
  "placewright-sound",
  "placewright-starter",
  "placewright-store",
+ "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
  "placewright-view",
@@ -4086,6 +4097,7 @@ dependencies = [
  "placewright-place",
  "placewright-rig",
  "placewright-script",
+ "placewright-testkit",
 ]
 
 [[package]]
@@ -4123,6 +4135,7 @@ dependencies = [
  "placewright-core",
  "placewright-place",
  "placewright-terrain",
+ "placewright-testkit",
  "placewright-transport",
  "rbx_types",
 ]
@@ -4151,6 +4164,7 @@ dependencies = [
  "placewright-place",
  "placewright-render",
  "placewright-terrain",
+ "placewright-testkit",
  "placewright-text",
 ]
 
@@ -4196,6 +4210,7 @@ dependencies = [
  "placewright-simulation",
  "placewright-starter",
  "placewright-store",
+ "placewright-testkit",
  "placewright-ticket",
  "placewright-transport",
  "rcgen",
@@ -4218,6 +4233,7 @@ dependencies = [
  "placewright-replication",
  "placewright-rig",
  "placewright-script",
+ "placewright-testkit",
 ]
 
 [[package]]
@@ -4228,12 +4244,12 @@ version = "0.0.0"
 name = "placewright-starter"
 version = "0.0.0"
 dependencies = [
- "placewright-character",
  "placewright-classdata",
  "placewright-core",
- "placewright-physics",
  "placewright-rig",
  "placewright-script",
+ "placewright-simulation",
+ "placewright-testkit",
 ]
 
 [[package]]
@@ -4256,6 +4272,20 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-place",
+ "placewright-testkit",
+]
+
+[[package]]
+name = "placewright-testkit"
+version = "0.0.0"
+dependencies = [
+ "placewright-character",
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-physics",
+ "placewright-place",
+ "placewright-script",
+ "placewright-transport",
 ]
 
 [[package]]
@@ -4313,9 +4343,11 @@ dependencies = [
  "keyring",
  "modern-egui",
  "placewright-download",
+ "placewright-native",
  "placewright-pack",
  "placewright-packager",
  "placewright-roles",
+ "placewright-testkit",
  "png",
  "rfd",
 ]

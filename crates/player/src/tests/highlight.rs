@@ -7,7 +7,7 @@ use placewright_scene::blocks_and_highlights;
 use super::*;
 
 fn open(server_script: Option<&str>) -> Pair {
-    let mut place = fixture("07-highlight/Highlight.rbxlx");
+    let mut place = places::load("07-highlight/Highlight.rbxlx");
     if let Some(source) = server_script {
         let script = place.create("Script").unwrap();
         let source = Value::string(source);

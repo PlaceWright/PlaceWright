@@ -1,6 +1,7 @@
 //! Not checks: what a turn and a walk cost, printed.
 
-use super::connections::*;
+use placewright_testkit::links::CountSent;
+
 use super::*;
 
 /// Not a check: prints what a server's turn costs on the Baseplate with one client
@@ -9,10 +10,7 @@ use super::*;
 #[test]
 #[ignore = "a measurement, not a check"]
 fn the_cost_of_a_turn_on_the_baseplate() {
-    let Some(place) = baseplate() else {
-        return;
-    };
-    let (mut server, mut client) = joined(place);
+    let (mut server, mut client) = joined(places::load(BASEPLATE));
     client.start_scripts(Wanted::ALL).unwrap();
     let frame = |server: &mut GameServer, client: &mut Client| {
         server.pump_steps(1);
@@ -55,9 +53,8 @@ fn the_cost_of_walking() {
     let counts = Rc::new(RefCell::new((0, 0, 0)));
     let mut pair = {
         let counts = Rc::clone(&counts);
-        let place = baseplate().unwrap_or_else(place);
-        Pair::over(place, move |connection| {
-            Box::new(Counting {
+        Pair::over(places::load(BASEPLATE), move |connection| {
+            Box::new(CountSent {
                 inner: connection,
                 counts,
             })

@@ -8,7 +8,8 @@ use placewright_core::humanoid::HumanoidState;
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_physics::BodyId;
-use support::{anchored, settings, World, WATCH};
+use placewright_testkit::world::anchored;
+use support::{settings, World, WATCH};
 
 /// The centre of the root part above the floor when standing: hip height 2 and half
 /// of a root part 2 studs tall.
@@ -317,7 +318,13 @@ fn it_walks_up_a_low_step_and_down_again() {
     {
         // The size of the Baseplate's spawn location: one stud high.
         let at = CFrame::from_position([12.0, 0.5, 0.0]);
-        anchored(&mut world.model.borrow_mut(), "Step", at, [12.0, 1.0, 12.0]);
+        anchored(
+            &mut world.model.borrow_mut(),
+            "Part",
+            "Step",
+            at,
+            [12.0, 1.0, 12.0],
+        );
     }
     world.steps(10);
     world.run(WATCH);
@@ -344,6 +351,7 @@ fn it_stands_still_on_a_slope_it_can_walk_and_slides_down_one_it_cannot() {
         let ramp = CFrame::from_orientation([0.0, 0.0, 30.0]).with_position([0.0, 2.0, 0.0]);
         anchored(
             &mut world.model.borrow_mut(),
+            "Part",
             "Ramp",
             ramp,
             [40.0, 1.0, 40.0],

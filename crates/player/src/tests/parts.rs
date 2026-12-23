@@ -106,7 +106,7 @@ fn a_player_walks_a_loose_ball_along_and_the_client_sees_it_roll() {
 /// physics did with it, and reads the same measures from its constraints.
 #[test]
 fn the_client_follows_the_constraints_place() {
-    let place = fixture("08-constraints/Constraints.rbxlx");
+    let place = places::load("08-constraints/Constraints.rbxlx");
     let mut pair = Pair::over(place, |connection| Box::new(connection));
     pair.join();
     pair.client.start_scripts(Wanted::ALL).unwrap();

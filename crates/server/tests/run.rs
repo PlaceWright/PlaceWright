@@ -2,21 +2,20 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::UdpSocket;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use placewright_http::{CoordinatorUrl, GamePublicKey, HttpsClient};
 use placewright_roles::JoinAnswer;
-use support::{folder, place, Coordinator};
+use placewright_testkit::process::{free_ports, kill};
+use support::{folder, place, server, Coordinator, Process};
 
 #[test]
 fn plain_http_on_an_address_other_than_this_machines_is_refused() {
     let dir = folder("run", "plain");
     let place = place(&dir);
     let save = dir.join("save");
-    let output = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
+    let output = server()
         .args([
             "run",
             &place,
@@ -53,23 +52,16 @@ fn a_certificate_from_files_is_served() {
     std::fs::write(dir.join("key.pem"), key.serialize_pem()).unwrap();
     let trusted = GamePublicKey(rcgen::PublicKeyData::subject_public_key_info(&key));
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
-        .args(["run", &place, "--certificate"])
-        .arg(dir.join("cert.pem"))
-        .arg("--private-key")
-        .arg(dir.join("key.pem"))
-        .arg("--save")
-        .arg(dir.join("save"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let url = CoordinatorUrl::parse(line.trim().strip_prefix("coordinator ").unwrap()).unwrap();
+    let mut process = Process::start(
+        server()
+            .args(["run", &place, "--certificate"])
+            .arg(dir.join("cert.pem"))
+            .arg("--private-key")
+            .arg(dir.join("key.pem"))
+            .arg("--save")
+            .arg(dir.join("save")),
+    );
+    let url = CoordinatorUrl::parse(&process.coordinator_address()).unwrap();
     let answered = HttpsClient::new(url.clone(), Some(trusted))
         .unwrap()
         .request("GET", "/v1/health", None);
@@ -79,8 +71,7 @@ fn a_certificate_from_files_is_served() {
     let refused = HttpsClient::new(url, Some(other))
         .unwrap()
         .request("GET", "/v1/health", None);
-    writeln!(child.stdin.take().unwrap(), "stop").unwrap();
-    assert!(child.wait().unwrap().success());
+    process.stop();
     let (status, body) = answered.unwrap();
     assert_eq!((status, body.as_slice()), (200, &br#"{"servers":[]}"#[..]));
     assert!(refused.is_err());
@@ -97,45 +88,9 @@ fn start(dir: &Path, extra: &[&str]) -> Coordinator {
 /// Kills the process of a game server, as a crash would end it, and waits until the
 /// coordinator has seen it go.
 fn kill_server(run: &Coordinator, server: u64) {
-    let line = run
-        .process
-        .wait_for(&format!("started game server {server} (process "));
-    let process = line
-        .split("(process ")
-        .nth(1)
-        .and_then(|rest| rest.split(')').next())
-        .unwrap_or_else(|| panic!("no process id in {line:?}"));
-    let killed = if cfg!(windows) {
-        Command::new("taskkill")
-            .args(["/F", "/PID", process])
-            .output()
-    } else {
-        Command::new("kill").args(["-9", process]).output()
-    };
-    assert!(killed.unwrap().status.success());
+    kill(&run.process.game_server(server));
     run.process
         .wait_for(&format!("game server {server} failed"));
-}
-
-/// `count` UDP ports in a row on 127.0.0.1 that the system says are free now, each
-/// held by a socket until the test lets it go. They are drawn at random from below
-/// the ports the system hands out itself (from 32768 on Linux, 49152 on Windows), so
-/// that neither another test's port nor one the system chooses lands in them.
-fn free_ports(count: u16) -> (u16, Vec<UdpSocket>) {
-    use std::hash::{BuildHasher, Hasher};
-    for _ in 0..500 {
-        let random = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish();
-        let first = 20_000 + (random % 12_000) as u16;
-        let held: Result<Vec<_>, _> = (0..count)
-            .map(|offset| UdpSocket::bind(("127.0.0.1", first + offset)))
-            .collect();
-        if let Ok(held) = held {
-            return (first, held);
-        }
-    }
-    panic!("no {count} free UDP ports in a row");
 }
 
 /// The port of a `quic://` address.
@@ -217,7 +172,7 @@ fn a_range_that_is_malformed_empty_reversed_or_holds_port_0_is_refused_at_startu
         ("ports", "needs a port or a range of ports"),
         ("", "needs a port or a range of ports"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
+        let output = server()
             .args(["run", &place, "--server-ports", range, "--save"])
             .arg(dir.join("save"))
             .output()
@@ -237,7 +192,7 @@ fn a_launched_server_whose_port_is_taken_says_so() {
     let place = place(&dir);
     let (port, _held) = free_ports(1);
     let address = format!("127.0.0.1:{port}");
-    let output = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
+    let output = server()
         .args([
             "place",
             &place,

@@ -271,10 +271,15 @@ impl World {
     /// A world in deferred mode over the bundled class data: every class, property
     /// and enum there is.
     pub fn real() -> World {
+        Self::real_with("Deferred")
+    }
+
+    /// The same in the mode named.
+    pub fn real_with(behavior: &str) -> World {
         thread_local! {
             static CLASSES: Rc<ClassDb> = Rc::new(placewright_classdata::class_db());
         }
-        Self::over(CLASSES.with(Rc::clone), "Deferred")
+        Self::over(CLASSES.with(Rc::clone), behavior)
     }
 
     pub fn with_behavior(behavior: &str) -> World {
@@ -286,9 +291,8 @@ impl World {
             .enum_item("SignalBehavior", behavior)
             .expect("a known behaviour")
             .value;
-        let model = Rc::new(RefCell::new(DataModel::new(classes)));
+        let mut model = DataModel::new(classes);
         {
-            let mut model = model.borrow_mut();
             let workspace = model.create_service("Workspace").unwrap();
             model.create_service("RunService").unwrap();
             model.create_service("ServerScriptService").unwrap();
@@ -301,6 +305,12 @@ impl World {
                 .unwrap();
             model.take_pending();
         }
+        Self::on(model)
+    }
+
+    /// A runtime over a tree a test made.
+    pub fn on(model: DataModel) -> World {
+        let model = Rc::new(RefCell::new(model));
         let output = Rc::new(RefCell::new(Vec::new()));
         let sink = output.clone();
         let runtime = Runtime::new(model.clone(), move |level: OutputLevel, text: &str| {

@@ -1,6 +1,7 @@
 //! A client's own character, followed by the server's copy of it.
 
-use super::connections::*;
+use placewright_testkit::links::{CountSent, Lossy};
+
 use super::*;
 
 const WATCH_STATES: &str = r#"
@@ -275,7 +276,7 @@ fn the_servers_copy_converges_though_datagrams_are_lost_repeated_and_reordered()
     let mut pair = {
         let counts = Rc::clone(&counts);
         Pair::over(place(), move |connection| {
-            Box::new(Counting {
+            Box::new(CountSent {
                 inner: Lossy::new(connection),
                 counts,
             })

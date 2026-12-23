@@ -3,12 +3,14 @@
 //! `.claude/docs/physics-places.md`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
+use placewright_testkit::places;
+
+/// The folder of the station places in `fixtures/places`.
+const FOLDER: &str = "03-physics";
 
 /// Scheduler steps a second.
 pub const RATE: f64 = 60.0;
@@ -36,14 +38,6 @@ pub struct Run {
 /// Studio's has gone, and how far it goes in a twentieth of a second.
 pub fn tolerance(travelled: f32, speed: f32) -> f32 {
     0.5 + 0.15 * travelled + 0.05 * speed
-}
-
-fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/03-physics")
-}
-
-fn read(path: PathBuf) -> Vec<u8> {
-    std::fs::read(&path).unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
 }
 
 fn position(model: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
@@ -76,8 +70,7 @@ fn broken_in_studio(station: &str, part: &str) -> bool {
 /// Plays the station place of that file name, without its extension, for as long
 /// as Studio's record of it runs.
 pub fn run(station: &str) -> Run {
-    let record = String::from_utf8(read(folder().join("record").join(format!("{station}.csv"))))
-        .expect("the record is text");
+    let record = places::text(&format!("{FOLDER}/record/{station}.csv"));
     let mut names = Vec::new();
     let mut index = BTreeMap::new();
     let mut times = Vec::new();
@@ -124,19 +117,12 @@ pub fn run(station: &str) -> Run {
         }
     }
 
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model =
-        placewright_place::load(&read(folder().join(format!("{station}.rbxlx"))), &classes)
-            .expect("the place loads");
-    let workspace = model.service("Workspace").expect("a Workspace");
-    let stations = model
-        .find_first_child(workspace, "Stations")
-        .unwrap()
-        .expect("a Stations folder");
-    let root = model.children(stations).unwrap()[0];
+    let mut model = places::load(&format!("{FOLDER}/{station}.rbxlx"));
+    let root = places::stations(&model)[0];
     let parts: Vec<InstanceId> = names
         .iter()
         .map(|path| {
+            // A part's name may hold a dot.
             path.split('/').fold(root, |at, name| {
                 model
                     .find_first_child(at, name)

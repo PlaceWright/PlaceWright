@@ -4,10 +4,10 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+
+use support::Process;
 
 /// A folder under the target folder holding a copy of the server executable, as the
 /// packager's server output does, and the place, with `config` as its server.toml.
@@ -39,34 +39,15 @@ fn started_with_no_arguments_beside_its_config_it_serves_and_says_how() {
                  listen = \"127.0.0.1:0\"\n"
             )),
         );
-        let mut child = Command::new(program(&dir))
-            .current_dir(&dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let said = support::keep_lines(child.stderr.take().unwrap());
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let log = || said.lock().unwrap().join("\n");
+        let mut process = Process::start(Command::new(program(&dir)).current_dir(&dir));
+        let line = process.read_line();
         assert!(
             line.starts_with("coordinator https://127.0.0.1:"),
             "{name}: {line:?}\n{}",
-            log()
+            process.said()
         );
-        let started = Instant::now();
-        while !log().contains("Close this window or press Ctrl+C to stop") {
-            assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "{name}: no banner:\n{}",
-                log()
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let banner = log();
+        process.wait_for("Close this window or press Ctrl+C to stop");
+        let banner = process.said();
         assert!(
             banner.contains("Players on this machine join at"),
             "{banner}"
@@ -78,8 +59,7 @@ fn started_with_no_arguments_beside_its_config_it_serves_and_says_how() {
         assert!(banner.contains("set listen to 0.0.0.0:"), "{banner}");
         // Its settings came from the file: the save folder beside it.
         assert!(dir.join("save").is_dir(), "{name}: {banner}");
-        writeln!(child.stdin.take().unwrap(), "stop").unwrap();
-        assert!(child.wait().unwrap().success(), "{name}: {}", log());
+        process.stop();
     }
 }
 

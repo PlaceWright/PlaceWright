@@ -3,6 +3,7 @@
 mod common;
 
 use placewright_packager::{inspect, project};
+use placewright_testkit::places;
 use placewright_wizard::{Notice, Step, Wizard};
 
 #[test]
@@ -117,10 +118,7 @@ fn places_have_their_own_ids_and_one_start() {
 #[test]
 fn a_project_saved_from_the_wizard_reads_back_the_same() {
     let folder = common::folder("save");
-    let place = match common::baseplate() {
-        Some(path) => path,
-        None => common::small_place(&folder, "Baseplate.rbxlx"),
-    };
+    let place = places::baseplate_file(std::env::var_os(places::BASEPLATE_VARIABLE));
     let inner = common::small_place(&folder, "Arena.rbxlx");
     let mut wizard = Wizard::new();
     wizard.start_new();

@@ -4,14 +4,12 @@
 #![allow(clippy::disallowed_methods)] // The tests read the fixture; the crate does not.
 #![allow(clippy::disallowed_types)] // The timing uses the wall clock.
 
-use std::path::PathBuf;
-use std::rc::Rc;
-
 use placewright_core::constraint::worked_out;
 use placewright_core::value::vector::{angle_about, angle_between, length, sub};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
+use placewright_testkit::places::{self, constraints_station, find_in, stations};
 
 const RATE: f64 = 60.0;
 const GRAVITY: f32 = 196.2;
@@ -23,42 +21,18 @@ struct Place {
     station: InstanceId,
 }
 
-fn load() -> DataModel {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/08-constraints/Constraints.rbxlx");
-    let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load(&std::fs::read(path).unwrap(), &classes).expect("the place loads")
-}
-
-fn stations(model: &DataModel) -> Vec<InstanceId> {
-    let workspace = model.service("Workspace").unwrap();
-    let folder = model.find_first_child(workspace, "Stations").unwrap();
-    model.children(folder.unwrap()).unwrap()
-}
-
 impl Place {
     fn new(number: usize) -> Place {
-        let mut model = load();
-        let all = stations(&model);
-        for (at, station) in all.iter().enumerate() {
-            if at + 1 != number {
-                model.destroy(*station).unwrap();
-            }
-        }
+        let (model, station) = constraints_station(number);
         Place {
             model,
             physics: Physics::new(),
-            station: all[number - 1],
+            station,
         }
     }
 
     fn find(&self, name: &str) -> InstanceId {
-        name.split('.').fold(self.station, |at, name| {
-            self.model
-                .find_first_child(at, name)
-                .unwrap()
-                .unwrap_or_else(|| panic!("no {name}"))
-        })
+        find_in(&self.model, self.station, name).unwrap_or_else(|| panic!("no {name}"))
     }
 
     fn step(&mut self) {
@@ -697,7 +671,7 @@ fn s30_what_is_pushed_gives_way() {
 /// Everything at once: nothing flies off, falls out or stops being a number.
 #[test]
 fn the_whole_place_holds_together() {
-    let mut model = load();
+    let mut model = places::load("08-constraints/Constraints.rbxlx");
     let mut physics = Physics::new();
     let count = |model: &DataModel| {
         let workspace = model.service("Workspace").unwrap();
@@ -733,8 +707,7 @@ fn the_whole_place_holds_together() {
 
 /// A bare tree, and a way to put things in its workspace.
 fn empty() -> (DataModel, InstanceId) {
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model = DataModel::new(classes);
+    let mut model = DataModel::new(places::classes());
     let workspace = model.create_service("Workspace").unwrap();
     (model, workspace)
 }
@@ -804,7 +777,11 @@ fn cost(name: &str, model: &mut DataModel, steps: u32) {
 #[test]
 #[ignore = "a measurement, not a check"]
 fn what_a_step_costs() {
-    cost("the whole place", &mut load(), 300);
+    cost(
+        "the whole place",
+        &mut places::load("08-constraints/Constraints.rbxlx"),
+        300,
+    );
 
     let (mut model, workspace) = empty();
     for at in 0..500 {

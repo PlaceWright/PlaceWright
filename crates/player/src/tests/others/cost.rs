@@ -9,18 +9,15 @@ use super::*;
 #[test]
 #[ignore = "a measurement, not a check"]
 fn the_cost_of_many_players() {
-    if baseplate().is_none() {
-        return;
-    }
     for count in [2, 8, 32] {
-        let mut game = Game::new(baseplate().unwrap());
+        let mut game = Game::new(places::load(BASEPLATE));
         let counts = Rc::new(RefCell::new((0, 0, 0)));
         for index in 0..count {
             let name = format!("P{index:02}");
             if index == 0 {
                 let counts = Rc::clone(&counts);
                 game.join_with(&name, move |connection| {
-                    Box::new(Received {
+                    Box::new(CountReceived {
                         inner: connection,
                         counts,
                     })

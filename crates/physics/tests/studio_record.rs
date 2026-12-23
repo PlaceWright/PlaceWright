@@ -71,19 +71,17 @@ station! {
 #[ignore = "a report, not a check: run with --ignored --nocapture"]
 fn report() {
     let only = std::env::var("STATION").ok();
-    let mut names: Vec<String> = std::fs::read_dir(
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/places/03-physics/record"),
-    )
-    .unwrap()
-    .map(|entry| {
-        entry
+    let mut names: Vec<String> =
+        std::fs::read_dir(placewright_testkit::places::path("03-physics/record"))
             .unwrap()
-            .file_name()
-            .to_string_lossy()
-            .replace(".csv", "")
-    })
-    .collect();
+            .map(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .replace(".csv", "")
+            })
+            .collect();
     names.sort();
     for name in names {
         if only

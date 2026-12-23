@@ -1,23 +1,12 @@
 //! Writing to a grid: the voxels it then holds, what it says changed, and its bytes.
 
-#![allow(clippy::disallowed_methods)] // A test reads its fixtures from disk.
-
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use placewright_core::Value;
 use placewright_terrain::{mesh_chunk, ChunkMesh, Grid, Material, Voxel};
 
 fn fixture_bytes() -> Vec<u8> {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain");
-    let classes = std::rc::Rc::new(placewright_classdata::class_db());
-    let bytes = std::fs::read(folder.join("Terrain.rbxlx")).unwrap();
-    let model = placewright_place::load(&bytes, &classes).unwrap();
-    let workspace = model.service("Workspace").unwrap();
-    let terrain = model
-        .find_first_child_of_class(workspace, "Terrain")
-        .unwrap()
-        .unwrap();
+    let (model, terrain) = placewright_testkit::places::terrain_place();
     let Value::Bytes(grid) = model.get(terrain, "SmoothGrid").unwrap() else {
         panic!("SmoothGrid is not bytes");
     };

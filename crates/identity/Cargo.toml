@@ -13,6 +13,7 @@ placewright-login.workspace = true
 getrandom.workspace = true
 
 [dev-dependencies]
+placewright-testkit.workspace = true
 placewright-store.workspace = true
 placewright-ticket.workspace = true
 placewright-transport.workspace = true

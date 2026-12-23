@@ -13,6 +13,7 @@ placewright-terrain.workspace = true
 placewright-transport.workspace = true
 
 [dev-dependencies]
+placewright-testkit.workspace = true
 placewright-classdata.workspace = true
 placewright-place.workspace = true
 rbx_types.workspace = true

@@ -2,10 +2,11 @@
 //! host's output is given, and its time runs by the step once its clip's length is
 //! known.
 
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use placewright_core::{DataModel, Value};
 use placewright_script::{OutputLevel, Runtime};
 use placewright_sound::{Command, Settings, VoiceId};
 
@@ -19,20 +20,9 @@ struct World {
 impl World {
     /// A world in deferred mode whose host hears its sounds.
     fn new() -> World {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-        let workspace = model.create_service("Workspace").unwrap();
-        let item = model.class_db().enum_item("SignalBehavior", "Deferred");
-        let item = Value::enum_item("SignalBehavior", item.unwrap().value);
-        model.set(workspace, "SignalBehavior", item).unwrap();
-        model.create_service("RunService").unwrap();
-        model.take_pending();
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let sink = output.clone();
-        let runtime = Runtime::new(
-            Rc::new(RefCell::new(model)),
-            move |level: OutputLevel, text: &str| sink.borrow_mut().push((level, text.to_owned())),
-        )
-        .unwrap();
+        let support::World {
+            runtime, output, ..
+        } = support::World::real();
         runtime.hear_sounds();
         World { runtime, output }
     }
@@ -210,13 +200,7 @@ fn a_sound_ends_once_its_clip_has_played_and_pause_keeps_its_place() {
 fn a_host_that_does_not_hear_is_given_nothing() {
     let world = World::new();
     let quiet = World {
-        runtime: Runtime::new(
-            Rc::new(RefCell::new(DataModel::new(Rc::new(
-                placewright_classdata::class_db(),
-            )))),
-            |_: OutputLevel, _: &str| {},
-        )
-        .unwrap(),
+        runtime: support::World::real().runtime,
         output: world.output.clone(),
     };
     quiet.run(&format!("{MAKE} _G.sound:Play()"));

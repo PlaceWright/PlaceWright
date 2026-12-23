@@ -4,17 +4,15 @@
 
 mod common;
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use common::{bake, load, BUILD};
-use placewright_character::Characters;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{Kind, Pack, Side};
 use placewright_packager::{project, Resolution};
-use placewright_physics::Physics;
-use placewright_script::{OutputLevel, RaycastHit, Runtime, User};
+use placewright_script::User;
+use placewright_testkit::places::{baseplate_file, classes, BASEPLATE_VARIABLE};
+use placewright_testkit::world::World;
 
 /// A place with a script of each kind, a module, a part that falls, a default
 /// texture and a reference nothing stands for.
@@ -115,23 +113,6 @@ fn folder(name: &str) -> PathBuf {
     common::folder("packager", name)
 }
 
-/// The Baseplate, from `PLACEWRIGHT_BASEPLATE` or the repository's `places` folder,
-/// or `None` with a note.
-fn baseplate() -> Option<PathBuf> {
-    let path = std::env::var_os("PLACEWRIGHT_BASEPLATE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx")
-        });
-    if path.is_file() {
-        Some(path)
-    } else {
-        println!("SKIPPED: no Baseplate at {}", path.display());
-        None
-    }
-}
-
 /// A project of one place, read back from its file.
 fn project_for(place: &Path, name: &str) -> project::Project {
     let dir = folder(name);
@@ -155,51 +136,21 @@ fn test_place(test: &str) -> PathBuf {
     path
 }
 
-fn classes() -> Rc<placewright_core::ClassDb> {
-    Rc::new(placewright_classdata::class_db())
-}
-
 /// Plays a place as `placewright run` does, with its one player joining, and gives
 /// what it printed and the tree it ended with.
 fn play(model: DataModel) -> (Vec<String>, Vec<String>) {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let sink = {
-        let output = Rc::clone(&output);
-        move |level: OutputLevel, text: &str| {
-            output.borrow_mut().push(format!("{level:?}: {text}"));
-        }
-    };
-    let model = Rc::new(RefCell::new(model));
-    let runtime = Runtime::new(Rc::clone(&model), sink).unwrap();
-    let physics = Rc::new(RefCell::new(Physics::new()));
-    let mut characters = Characters::new();
-    let world = Rc::clone(&physics);
-    runtime.set_simulation(move |model, dt| {
-        characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
-    });
-    runtime.set_raycast(move |query| {
-        let hit = physics.borrow().cast_ray_with(
-            query.origin,
-            query.direction,
-            query.skip,
-            query.ignore_water,
-        )?;
-        Some(RaycastHit {
-            instance: hit.part,
-            position: hit.point,
-            normal: hit.normal,
-            distance: hit.distance,
-            material: hit.material,
-        })
-    });
+    let world = World::over(model);
+    let runtime = &world.runtime;
+    placewright_simulation::attach(runtime, |_, _| true);
     runtime.start_scripts();
     runtime.add_local_player(&User::default()).unwrap();
-    for _ in 0..90 {
-        runtime.step(1.0 / 60.0);
-    }
-    let dump = dump(&model.borrow());
-    drop(runtime);
-    let lines = output.borrow().clone();
+    world.steps(90);
+    let dump = dump(&world.model.borrow());
+    let output = world.output.borrow();
+    let lines = output
+        .iter()
+        .map(|(level, text)| format!("{level:?}: {text}"))
+        .collect();
     (lines, dump)
 }
 
@@ -280,9 +231,10 @@ fn a_baked_place_plays_as_its_place_file_does() {
 
 #[test]
 fn the_baked_baseplate_plays_as_its_place_file_does() {
-    if let Some(place) = baseplate() {
-        plays_the_same(&place, "baseplate-plays");
-    }
+    plays_the_same(
+        &baseplate_file(std::env::var_os(BASEPLATE_VARIABLE)),
+        "baseplate-plays",
+    );
 }
 
 #[test]
@@ -301,10 +253,10 @@ fn the_test_place_prints_what_its_scripts_say() {
 
 #[test]
 fn the_baseplate_needs_nothing_of_roblox() {
-    let Some(place) = baseplate() else {
-        return;
-    };
-    let project = project_for(&place, "baseplate-defaults");
+    let project = project_for(
+        &baseplate_file(std::env::var_os(BASEPLATE_VARIABLE)),
+        "baseplate-defaults",
+    );
     let built = bake(&project);
     let report = &built.places[0];
     assert_eq!(report.unresolved().count(), 0, "{report}");

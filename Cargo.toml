@@ -47,6 +47,7 @@ placewright-packager = { path = "crates/packager" }
 placewright-download = { path = "crates/download" }
 placewright-wizard = { path = "crates/wizard" }
 placewright-netstore = { path = "crates/netstore" }
+placewright-testkit = { path = "crates/testkit" }
 rbx_types = "3.2.0"
 rbx_reflection = "7.0.1"
 # The feature makes every use of the database, ours and the place readers', the bundled

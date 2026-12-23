@@ -12,6 +12,7 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::{icon, project, Hosting};
+use placewright_testkit::places;
 use placewright_wizard::{screens, style, Dialogs, Notice, Step, Wizard};
 
 /// The test's stand-in for the file dialogs and the file manager: each dialog gives
@@ -138,10 +139,7 @@ fn a_developer_picks_a_place_answers_the_questions_and_builds() {
     use eframe::egui::accesskit::Role;
 
     let folder = common::folder("screens");
-    let place = match common::baseplate() {
-        Some(path) => path,
-        None => common::small_place(&folder, "Baseplate.rbxlx"),
-    };
+    let place = places::baseplate_file(std::env::var_os(places::BASEPLATE_VARIABLE));
     let arena = common::small_place(&folder, "Arena.rbxlx");
     let saved = folder.join(project::FILE_NAME);
     // The game's icon, larger than an icon is kept, and the runtimes, with this test

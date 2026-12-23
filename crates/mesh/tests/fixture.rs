@@ -1,13 +1,10 @@
 //! The meshes of the meshes place, where their files are: they are not in the repo, so
 //! without them these tests pass over.
 
-use std::path::Path;
-
 use placewright_mesh::read;
 
 fn files() -> Vec<(String, Vec<u8>)> {
-    let folder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/05-meshes/assets");
+    let folder = placewright_testkit::places::path("05-meshes/assets");
     let Ok(folder) = std::fs::read_dir(folder) else {
         println!("SKIPPED: the meshes place's assets are not on this machine");
         return Vec::new();

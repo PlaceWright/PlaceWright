@@ -6,25 +6,18 @@
 
 mod common;
 
-use std::path::PathBuf;
-
-use common::{at, classes, describe, differences, lines, lines_by_service};
+use common::{at, describe, differences, lines, lines_by_service};
 use placewright_classdata::other_variant;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Value};
 use placewright_place::{load, load_with_report, Format, Report, SkipReason};
+use placewright_testkit::places::{self, classes, BASEPLATE};
 use rbx_types::{BrickColor, Variant};
-
-/// The bytes of the fixture.
-fn fixture_bytes() -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    std::fs::read(&path).unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()))
-}
 
 /// The fixture, loaded.
 fn fixture() -> (DataModel, Report) {
-    load_with_report(&fixture_bytes(), &classes()).unwrap_or_else(|error| panic!("{error}"))
+    load_with_report(&places::bytes(BASEPLATE), &classes())
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 /// The fixture written out in the binary format, with every property it holds, and
@@ -32,7 +25,7 @@ fn fixture() -> (DataModel, Report) {
 fn fixture_as_binary() -> (DataModel, Report) {
     let options = rbx_xml::DecodeOptions::new()
         .property_behavior(rbx_xml::DecodePropertyBehavior::ReadUnknown);
-    let dom = rbx_xml::from_reader(fixture_bytes().as_slice(), options).unwrap();
+    let dom = rbx_xml::from_reader(places::bytes(BASEPLATE).as_slice(), options).unwrap();
     let mut bytes = Vec::new();
     rbx_binary::to_writer(&mut bytes, &dom, dom.root().children()).unwrap();
     load_with_report(&bytes, &classes()).unwrap_or_else(|error| panic!("binary: {error}"))
@@ -220,7 +213,7 @@ fn the_two_formats_give_the_same_tree() {
 #[test]
 fn loading_twice_gives_the_same_tree() {
     {
-        let (name, bytes) = ("Baseplate.rbxlx", fixture_bytes());
+        let (name, bytes) = ("Baseplate.rbxlx", places::bytes(BASEPLATE));
         let classes = classes();
         let first = load(&bytes, &classes).unwrap();
         let second = load(&bytes, &classes).unwrap();

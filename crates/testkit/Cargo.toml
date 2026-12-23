@@ -1,0 +1,25 @@
+[package]
+name = "placewright-testkit"
+description = "What the crates' tests share: the fixture places, a world with a simulation, processes and connections that lose what they carry. A dev-dependency alone: no crate links it."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# The parts, the runtime and the simulation a test world is made of. Apart, so that the
+# crates below the script runtime do not build it to run their own tests.
+world = ["dep:placewright-script", "dep:placewright-physics", "dep:placewright-character"]
+
+[dependencies]
+placewright-core.workspace = true
+placewright-classdata.workspace = true
+placewright-place.workspace = true
+placewright-transport.workspace = true
+placewright-script = { workspace = true, optional = true }
+placewright-physics = { workspace = true, optional = true }
+placewright-character = { workspace = true, optional = true }
+
+[lints]
+workspace = true

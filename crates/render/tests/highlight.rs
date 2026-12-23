@@ -3,10 +3,13 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod support;
+
 use placewright_render::{
-    Block, Camera, Color, Frame, Gpu, Graphics, Highlight, Image, Instance, Lighting, Material,
-    Renderer, Shape, Transform, WgpuRenderer,
+    Block, Camera, Color, Frame, Highlight, Image, Lighting, Material, Renderer, Shape, Transform,
+    WgpuRenderer,
 };
+use support::{close, near, renderer, rgb};
 
 /// Tall enough for an outline of three pixels.
 const SIZE: [u32; 2] = [900, 900];
@@ -68,36 +71,18 @@ fn draw(renderer: &mut WgpuRenderer, blocks: &[Block], highlights: &[Highlight])
     renderer.capture(&frame).unwrap()
 }
 
-fn rgb(image: &Image, x: u32, y: u32) -> [u8; 3] {
-    let [r, g, b, _] = image.pixel(x, y);
-    [r, g, b]
-}
-
-#[track_caller]
-fn close(got: [u8; 3], wanted: [u8; 3]) {
-    let near = got.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 3);
-    assert!(near, "got {got:?}, wanted {wanted:?}");
-}
-
 /// How many pixels of a row are this colour, or near it.
 fn count(image: &Image, y: u32, wanted: [u8; 3]) -> usize {
-    let near = |x: &u32| {
-        let got = rgb(image, *x, y);
-        got.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 12)
-    };
+    let near = |x: &u32| near(rgb(image, *x, y), wanted, 12);
     (0..SIZE[0]).filter(near).count()
 }
 
 #[test]
 fn highlights_are_drawn_as_they_are_asked_for() {
     for encodes in [true, false] {
-        let found = pollster::block_on(Graphics::request_timed(&Instance::new(), Gpu::Best));
-        let Ok(graphics) = found else {
-            println!("SKIPPED: no graphics adapter");
+        let Some(mut renderer) = renderer(SIZE[0], SIZE[1], encodes) else {
             return;
         };
-        let target = graphics.off_screen(SIZE[0], SIZE[1], encodes);
-        let mut renderer = WgpuRenderer::attached(target);
         a_fill_is_laid_as_srgb_numbers_and_an_outline_outside_it(&mut renderer);
         several_parts_are_outlined_as_one(&mut renderer);
         one_behind_a_wall_shows_only_if_it_is_on_top(&mut renderer);
@@ -134,10 +119,12 @@ fn a_fill_is_laid_as_srgb_numbers_and_an_outline_outside_it(renderer: &mut WgpuR
     close(
         rgb(&image, 450, 450),
         mix(rgb(&bare, 450, 450), [255, 0, 0]),
+        3,
     );
     close(
         rgb(&image, 336, 450),
         mix(rgb(&bare, 336, 450), [0, 255, 0]),
+        3,
     );
 }
 

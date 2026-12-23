@@ -3,32 +3,22 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod support;
+
 use std::rc::Rc;
 
 use placewright_render::{
-    Block, Camera, Color, Frame, Gpu, Graphics, GuiGradient, GuiGradientTile, GuiGroup, GuiJoin,
-    GuiLayer, GuiPaint, GuiPlace, GuiQuad, GuiShapes, Image, Instance, Lighting, Material, Pointer,
-    Renderer, Shape, Transform, WgpuRenderer,
+    Block, Camera, Color, Frame, GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer,
+    GuiPaint, GuiPlace, GuiQuad, GuiShapes, Image, Lighting, Material, Pointer, Renderer, Shape,
+    Transform, WgpuRenderer,
 };
+use support::{close, renderer, rgb};
 
 const WHITE: [f32; 4] = [1.0; 4];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
-
-/// A renderer of pictures this large, into a target that encodes sRGB itself or not.
-fn renderer(width: u32, height: u32, encodes: bool) -> Option<WgpuRenderer> {
-    match pollster::block_on(Graphics::request_timed(&Instance::new(), Gpu::Best)) {
-        Ok(graphics) => Some(WgpuRenderer::attached(
-            graphics.off_screen(width, height, encodes),
-        )),
-        Err(_) => {
-            println!("SKIPPED: no graphics adapter");
-            None
-        }
-    }
-}
 
 fn frame(gui: Vec<GuiLayer>) -> Frame {
     Frame {
@@ -68,17 +58,6 @@ fn screen(shapes: GuiShapes) -> GuiLayer {
 
 fn picture(renderer: &mut WgpuRenderer, shapes: GuiShapes) -> Image {
     renderer.capture(&frame(vec![screen(shapes)])).unwrap()
-}
-
-fn rgb(image: &Image, x: u32, y: u32) -> [u8; 3] {
-    let [r, g, b, _] = image.pixel(x, y);
-    [r, g, b]
-}
-
-#[track_caller]
-fn close(got: [u8; 3], wanted: [u8; 3], by: u8) {
-    let near = got.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= by);
-    assert!(near, "got {got:?}, wanted {wanted:?}");
 }
 
 /// How much black there is on the white picture, in pixels.

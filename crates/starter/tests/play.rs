@@ -3,10 +3,13 @@
 
 mod support;
 
+use placewright_core::value::vector::{dot, length, sub};
+use placewright_core::value::CFrame;
 use placewright_core::Value;
 use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
 use placewright_starter::defaults::Wanted;
-use support::{add_script, anchored, dot, length, place, starter_container, sub, unit, World};
+use placewright_testkit::world::anchored;
+use support::{add_script, place, starter_container, unit, World};
 
 /// How fast the character moves over the ground, in studs a second, measured over
 /// the next `frames` frames, and the way it went.
@@ -445,7 +448,7 @@ fn a_wall_or_the_ground_behind_the_camera_pulls_it_in() {
         &mut model,
         "Part",
         "Wall",
-        [0.0, 10.0, 6.5],
+        CFrame::from_position([0.0, 10.0, 6.5]),
         [40.0, 20.0, 1.0],
     );
     let world = World::over(model, placewright_starter::defaults::Wanted::ALL);

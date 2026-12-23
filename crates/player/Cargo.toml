@@ -50,3 +50,4 @@ workspace = true
 [dev-dependencies]
 serde_json.workspace = true
 placewright-packager.workspace = true
+placewright-testkit = { workspace = true, features = ["world"] }

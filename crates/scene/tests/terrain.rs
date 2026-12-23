@@ -200,12 +200,7 @@ fn the_grass_is_read_and_drawn_only_with_decoration_on() {
 
 #[test]
 fn the_terrain_place_is_grass_brick_and_ice_with_a_pond() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/places/04-terrain/Terrain.rbxlx"
-    );
-    let classes = Rc::new(placewright_classdata::class_db());
-    let model = placewright_place::load(&std::fs::read(path).unwrap(), &classes).unwrap();
+    let model = placewright_testkit::places::load(placewright_testkit::places::TERRAIN);
     let terrain = TerrainCache::new().read(&model).unwrap();
     let used = terrain.mesh.used_materials();
     let names: Vec<_> = (0..21)

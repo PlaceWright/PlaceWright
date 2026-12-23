@@ -1,21 +1,15 @@
 //! The effects of the effects place, read and run from its tree.
 
-#![allow(clippy::disallowed_methods)] // A test reads its fixture from disk.
-
 use std::rc::Rc;
 
 use placewright_core::effects::EffectCommand;
 use placewright_core::{DataModel, InstanceId};
 use placewright_render::{Camera, Detail, EffectKind, Effects, LightShape, Transform};
 use placewright_scene::effects::EffectsCache;
+use placewright_testkit::places;
 
 fn place() -> DataModel {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/places/09-effects/Effects.rbxlx"
-    );
-    let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load(&std::fs::read(path).unwrap(), &classes).unwrap()
+    places::load("09-effects/Effects.rbxlx")
 }
 
 /// The instance of `class` under the station named `station`.
@@ -136,7 +130,7 @@ fn a_budget_holds_the_particles_and_a_place_with_none_gives_nothing() {
         cache.read(&model, &Camera::default(), 1.0 / 60.0, &[]);
         assert!(cache.particles() <= 100);
     }
-    let empty = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let empty = DataModel::new(places::classes());
     let nothing = EffectsCache::new().read(&empty, &Camera::default(), 1.0, &[]);
     assert!(nothing.is_none());
 }

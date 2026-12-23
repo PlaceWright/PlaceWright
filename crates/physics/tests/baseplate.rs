@@ -2,26 +2,13 @@
 //!
 //! It reads the fixture in `fixtures/places/01-baseplate`, whose baseplate is 100
 //! studs wide.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
-
-use std::path::PathBuf;
-use std::rc::Rc;
 
 use placewright_physics::{BodyId, CapsuleDesc, Physics, PhysicsWorld};
+use placewright_testkit::places::{self, BASEPLATE};
 
 #[test]
 fn capsules_land_on_and_fall_past_the_saved_baseplate() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            println!("SKIPPED: cannot read {}: {error}", path.display());
-            return;
-        }
-    };
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model = placewright_place::load(&bytes, &classes).unwrap();
+    let mut model = places::load(BASEPLATE);
     let workspace = model.service("Workspace").unwrap();
     let plate = model
         .find_first_child(workspace, "Baseplate")

@@ -138,10 +138,7 @@ fn local_script(model: &mut DataModel, name: &str, source: &str, parent: Instanc
 /// and from nothing else.
 #[test]
 fn the_client_draws_the_baseplate_from_replicated_data_alone() {
-    let Some(place) = baseplate() else {
-        return;
-    };
-    let (server, client) = joined(place);
+    let (server, client) = joined(places::load(BASEPLATE));
     assert!(client.local_player().is_some());
 
     let theirs = server.runtime().model().borrow();

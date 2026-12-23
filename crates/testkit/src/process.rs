@@ -1,0 +1,222 @@
+//! A folder of a test's own, and a program run beside the test. A test passes its own
+//! `CARGO_TARGET_TMPDIR` and `CARGO_BIN_EXE_…` in: cargo gives them to it alone.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::UdpSocket;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The longest any wait for a process takes: a server loads its place first, and an
+/// agent that stops answering is dropped after 10 seconds.
+pub const PATIENCE: Duration = Duration::from_secs(60);
+
+/// An empty folder of one test's own, `name` in the tests' `group` under `target`.
+pub fn folder(target: impl AsRef<Path>, group: &str, name: &str) -> PathBuf {
+    let path = target.as_ref().join(group).join(name);
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+/// The folder this build's programs are in, `target/<profile>`, for a test inside a
+/// crate, which cargo gives neither its own folder nor the other crates' programs.
+pub fn build_folder() -> PathBuf {
+    let test = std::env::current_exe().unwrap();
+    // target/<profile>/deps/<this test>
+    test.parent().unwrap().parent().unwrap().to_owned()
+}
+
+/// Keeps each line a process writes, as it comes.
+pub fn keep_lines(output: impl Read + Send + 'static) -> Arc<Mutex<Vec<String>>> {
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&said);
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            kept.lock().unwrap().push(line);
+        }
+    });
+    said
+}
+
+/// A running program that stops when its input says `stop`, as the server executable
+/// does, with what it writes to standard error kept as it comes. One a test did not
+/// stop is stopped when the test ends, and killed if it will not.
+pub struct Process {
+    child: Child,
+    input: Option<ChildStdin>,
+    said: Arc<Mutex<Vec<String>>>,
+    output: BufReader<std::process::ChildStdout>,
+}
+
+impl Process {
+    pub fn start(command: &mut Command) -> Process {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap_or_else(|error| panic!("cannot start {command:?}: {error}"));
+        Process {
+            input: child.stdin.take(),
+            said: keep_lines(child.stderr.take().unwrap()),
+            output: BufReader::new(child.stdout.take().unwrap()),
+            child,
+        }
+    }
+
+    /// Waits for the next line of its standard output.
+    pub fn read_line(&mut self) -> String {
+        let mut line = String::new();
+        self.output.read_line(&mut line).unwrap();
+        line
+    }
+
+    /// The rest of its standard output, once it has ended.
+    pub fn read_rest(&mut self) -> String {
+        let mut rest = String::new();
+        self.output.read_to_string(&mut rest).unwrap();
+        rest
+    }
+
+    /// Waits for a coordinator's first line, and gives the address it says.
+    pub fn coordinator_address(&mut self) -> String {
+        let line = self.read_line();
+        line.trim()
+            .strip_prefix("coordinator ")
+            .unwrap_or_else(|| panic!("no address in {line:?}: {}", self.said()))
+            .to_owned()
+    }
+
+    /// The lines of its standard error so far.
+    pub fn lines(&self) -> Vec<String> {
+        self.said.lock().unwrap().clone()
+    }
+
+    /// Its standard error so far.
+    pub fn said(&self) -> String {
+        self.lines().join("\n")
+    }
+
+    /// Waits for a line of standard error holding `text`, and returns it.
+    pub fn wait_for(&self, text: &str) -> String {
+        let started = Instant::now();
+        loop {
+            if let Some(line) = self.lines().into_iter().find(|line| line.contains(text)) {
+                return line;
+            }
+            assert!(
+                started.elapsed() < PATIENCE,
+                "no `{text}` in {}",
+                self.said()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Waits until a coordinator says it started that game server, and gives the
+    /// server's process id.
+    pub fn game_server(&self, server: u64) -> String {
+        let line = self.wait_for(&format!("started game server {server} (process "));
+        line.split_once("(process ")
+            .and_then(|(_, rest)| rest.split_once(')'))
+            .unwrap_or_else(|| panic!("no process id in {line:?}"))
+            .0
+            .to_owned()
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        self.child.try_wait().unwrap().is_none()
+    }
+
+    /// Waits for it to exit by itself.
+    pub fn exit(&mut self) -> ExitStatus {
+        let started = Instant::now();
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status;
+            }
+            assert!(started.elapsed() < PATIENCE, "it ran on: {}", self.said());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Ends its input, saying nothing more.
+    pub fn close_input(&mut self) {
+        self.input = None;
+    }
+
+    /// Asks it to stop, as a line on its input, and waits until it has.
+    pub fn ask_to_stop(&mut self) -> ExitStatus {
+        let mut input = self.input.take().unwrap();
+        writeln!(input, "stop").unwrap();
+        drop(input);
+        self.exit()
+    }
+
+    /// Stops it, which must go cleanly, and gives all it wrote to standard error.
+    pub fn stop(mut self) -> Vec<String> {
+        let status = self.ask_to_stop();
+        // Its standard error is read to the end on another thread.
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(status.success(), "{}", self.said());
+        self.lines()
+    }
+
+    /// Kills it, as a machine that is switched off would end it.
+    pub fn kill(&mut self) {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(mut input) = self.input.take() {
+            let _ = writeln!(input, "stop");
+        }
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(20) {
+            if let Ok(Some(_)) = self.child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Kills the process with that id, as a crash would end it.
+pub fn kill(process: &str) {
+    let killed = if cfg!(windows) {
+        Command::new("taskkill")
+            .args(["/F", "/PID", process])
+            .output()
+    } else {
+        Command::new("kill").args(["-9", process]).output()
+    };
+    assert!(killed.unwrap().status.success());
+}
+
+/// `count` UDP ports in a row on 127.0.0.1 that the system says are free now, each
+/// held by a socket until the test lets it go. They are drawn at random from below
+/// the ports the system hands out itself (from 32768 on Linux, 49152 on Windows), so
+/// that neither another test's port nor one the system chooses lands in them.
+pub fn free_ports(count: u16) -> (u16, Vec<UdpSocket>) {
+    use std::hash::{BuildHasher, Hasher};
+    for _ in 0..500 {
+        let random = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        let first = 20_000 + (random % 12_000) as u16;
+        let held: Result<Vec<_>, _> = (0..count)
+            .map(|offset| UdpSocket::bind(("127.0.0.1", first + offset)))
+            .collect();
+        if let Ok(held) = held {
+            return (first, held);
+        }
+    }
+    panic!("no {count} free UDP ports in a row");
+}

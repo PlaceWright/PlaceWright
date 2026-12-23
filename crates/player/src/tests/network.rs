@@ -6,22 +6,18 @@
 //! The server executable is the one built beside this test, as `cargo test
 //! --workspace` builds it.
 
-use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Mutex;
+use std::process::Command;
 use std::time::Instant;
 
 use placewright_http::api::Health;
 use placewright_http::{CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, PUBLIC_FILE};
 use placewright_replication::close;
 use placewright_roles::{JoinAnswer, UserRecord, BUILD_ID};
+use placewright_testkit::process::{build_folder, folder, free_ports, kill, Process, PATIENCE};
 
 use super::*;
 use crate::session::roles::{self, Roles};
-
-/// The longest any wait here takes: a server process loads its place first.
-const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A floor, a spawn location on it, and the players.
 pub(super) const PLACE: &str = r#"<roblox version="4">
@@ -60,15 +56,8 @@ pub(super) const PLACE: &str = r#"<roblox version="4">
 </roblox>
 "#;
 
-/// The target folder this test was built in.
-fn target() -> PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    // target/<profile>/deps/<this test>
-    exe.parent().unwrap().parent().unwrap().to_owned()
-}
-
 fn server_program() -> PathBuf {
-    let program = target().join(format!(
+    let program = build_folder().join(format!(
         "placewright-server{}",
         std::env::consts::EXE_SUFFIX
     ));
@@ -80,99 +69,43 @@ fn server_program() -> PathBuf {
     program
 }
 
-/// A folder of its own for one test, under the target folder, with the place in it.
-fn folder(name: &str) -> (PathBuf, PathBuf) {
-    let folder = target().join("test-files").join("network").join(name);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    let place = folder.join("place.rbxlx");
-    std::fs::write(&place, PLACE).unwrap();
-    (folder, place)
-}
-
-/// A `run` process, and what it has written to standard error.
+/// A `run` process, and how to reach it.
 struct Run {
     /// The test's folder: the place, the coordinator's save folder and the guests'.
     folder: PathBuf,
-    child: Child,
-    input: Option<ChildStdin>,
+    process: Process,
     url: String,
     key: Option<GamePublicKey>,
-    said: Arc<Mutex<Vec<String>>>,
 }
 
 impl Run {
     /// Starts one in a fresh folder for the test.
     fn start(name: &str, extra: &[&str]) -> Run {
-        let (folder, _) = folder(name);
+        let folder = folder(build_folder(), "test-files/network", name);
+        std::fs::write(folder.join("place.rbxlx"), PLACE).unwrap();
         Run::start_in(&folder, extra)
     }
 
     /// Starts one on what is in `folder`, as a restart does.
     fn start_in(folder: &std::path::Path, extra: &[&str]) -> Run {
-        let place = folder.join("place.rbxlx");
         let save = folder.join("save");
-        let mut child = Command::new(server_program())
-            .arg("run")
-            .arg(&place)
-            .arg("--save")
-            .arg(&save)
-            .args(extra)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("the server executable starts");
-        let said = Arc::new(Mutex::new(Vec::new()));
-        {
-            let said = Arc::clone(&said);
-            let errors = child.stderr.take().unwrap();
-            std::thread::spawn(move || {
-                for line in BufReader::new(errors).lines().map_while(Result::ok) {
-                    said.lock().unwrap().push(line);
-                }
-            });
-        }
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let url = line
-            .trim()
-            .strip_prefix("coordinator ")
-            .unwrap_or_else(|| panic!("no address in {line:?}: {:?}", said.lock().unwrap()))
-            .to_owned();
+        let mut process = Process::start(
+            Command::new(server_program())
+                .arg("run")
+                .arg(folder.join("place.rbxlx"))
+                .arg("--save")
+                .arg(&save)
+                .args(extra),
+        );
+        let url = process.coordinator_address();
         let key = std::fs::read_to_string(save.join(PUBLIC_FILE))
             .ok()
             .and_then(|text| GamePublicKey::from_hex(&text));
-        let input = child.stdin.take();
         Run {
             folder: folder.to_owned(),
-            child,
-            input,
+            process,
             url,
             key,
-            said,
-        }
-    }
-
-    fn said(&self) -> Vec<String> {
-        self.said.lock().unwrap().clone()
-    }
-
-    /// Waits for a line of standard error holding `text`, and returns it.
-    fn wait_for(&self, text: &str) -> String {
-        let started = Instant::now();
-        loop {
-            if let Some(line) = self.said().into_iter().find(|line| line.contains(text)) {
-                return line;
-            }
-            assert!(
-                started.elapsed() < PATIENCE,
-                "no `{text}` in {:#?}",
-                self.said()
-            );
-            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -196,40 +129,11 @@ impl Run {
             }
             assert!(
                 started.elapsed() < PATIENCE,
-                "{health:?}, {:#?}",
-                self.said()
+                "{health:?}, {}",
+                self.process.said()
             );
             std::thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    /// Asks it to stop, as a line on its input, and waits.
-    fn stop(mut self) -> (std::process::ExitStatus, Vec<String>) {
-        let mut input = self.input.take().unwrap();
-        writeln!(input, "stop").unwrap();
-        input.flush().unwrap();
-        let status = self.child.wait().unwrap();
-        // Its standard error is read to the end on another thread.
-        std::thread::sleep(Duration::from_millis(100));
-        (status, self.said())
-    }
-}
-
-impl Drop for Run {
-    /// One a test did not stop is stopped, and killed if it will not.
-    fn drop(&mut self) {
-        if let Some(mut input) = self.input.take() {
-            let _ = writeln!(input, "stop");
-        }
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_secs(20) {
-            if let Ok(Some(_)) = self.child.try_wait() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
@@ -336,7 +240,7 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
 
     let mut ada = join(&run, "Ada");
     // The coordinator started a server process for the join.
-    run.wait_for("started game server 1 (process");
+    run.process.wait_for("started game server 1 (process");
     assert_eq!(run.health().servers[0].players, 1);
     assert!(ada.client.replicated() > 3);
     assert!(find(&ada.client.runtime.model().borrow(), "Workspace.Floor").is_some());
@@ -390,16 +294,14 @@ fn clients_given_only_the_coordinator_join_see_each_other_walk_and_leave() {
     // fresh one.
     drop(bob);
     run.wait_for_servers(0);
-    run.wait_for("game server 1 exited");
+    run.process.wait_for("game server 1 exited");
     let cid = join(&run, "Cid");
     assert_ne!(cid.answer.server, ServerId(1), "a fresh server");
-    run.wait_for("started game server 2 (process");
+    run.process.wait_for("started game server 2 (process");
 
     // Stopping the coordinator stops its server too, cleanly.
-    let (status, said) = run.stop();
+    let said = run.process.stop().join("\n");
     drop(cid);
-    assert!(status.success(), "{said:#?}");
-    let said = said.join("\n");
     assert!(
         said.contains("stopped after"),
         "the server stopped by itself: {said}"
@@ -433,8 +335,7 @@ fn a_guest_is_the_same_user_after_a_restart_and_another_key_is_another_user() {
     let first = who(&run, "Ada");
     let other = who(&run, "Bob");
     assert_ne!(first.user, other.user, "another key is another user");
-    let (status, said) = run.stop();
-    assert!(status.success(), "{said:#?}");
+    run.process.stop();
 
     // The coordinator starts again on the same folder; Ada's client keeps its key.
     let run = Run::start_in(&folder, &[]);
@@ -535,51 +436,19 @@ fn a_server_process_that_is_killed_is_reported_and_replaced() {
     assert!(run.url.starts_with("http://127.0.0.1:"), "{}", run.url);
     let mut ada = join(&run, "Ada");
     play(&mut [&mut ada], 0.2);
-    let line = run.wait_for("started game server 1 (process ");
-    let process: u32 = line
-        .split("(process ")
-        .nth(1)
-        .and_then(|rest| rest.split(')').next())
-        .and_then(|id| id.parse().ok())
-        .unwrap_or_else(|| panic!("no process id in {line:?}"));
-    let killed = if cfg!(windows) {
-        Command::new("taskkill")
-            .args(["/F", "/PID", &process.to_string()])
-            .output()
-    } else {
-        Command::new("kill")
-            .args(["-9", &process.to_string()])
-            .output()
-    };
-    assert!(killed.unwrap().status.success());
+    kill(&run.process.game_server(1));
 
-    run.wait_for("game server 1 failed");
+    run.process.wait_for("game server 1 failed");
     run.wait_for_servers(0);
     drop(ada);
     let bob = join(&run, "Bob");
     assert_eq!(bob.answer.server, ServerId(2), "a new server");
 }
 
-/// A UDP port on 127.0.0.1 that the system says is free now. It is drawn at random
-/// from below the ports the system hands out itself, so that neither another test's
-/// port nor one the system chooses lands on it.
-fn free_port() -> u16 {
-    use std::hash::{BuildHasher, Hasher};
-    for _ in 0..500 {
-        let random = std::collections::hash_map::RandomState::new()
-            .build_hasher()
-            .finish();
-        let port = 20_000 + (random % 12_000) as u16;
-        if std::net::UdpSocket::bind(("127.0.0.1", port)).is_ok() {
-            return port;
-        }
-    }
-    panic!("no free UDP port");
-}
-
 #[test]
 fn a_port_from_the_range_is_bound_again_at_once_when_its_server_has_stopped() {
-    let port = free_port();
+    let (port, held) = free_ports(1);
+    drop(held);
     let run = Run::start("ports", &["--server-ports", &port.to_string()]);
     let mut ada = join(&run, "Ada");
     let at = format!("quic://127.0.0.1:{port}/");
@@ -588,7 +457,7 @@ fn a_port_from_the_range_is_bound_again_at_once_when_its_server_has_stopped() {
 
     // Ada leaves; her server stops cleanly, and the next server has its port.
     drop(ada);
-    run.wait_for("game server 1 exited");
+    run.process.wait_for("game server 1 exited");
     let bob = join(&run, "Bob");
     assert_eq!(bob.answer.server, ServerId(2), "a new server");
     assert!(bob.answer.address.0.starts_with(&at), "{:?}", bob.answer);

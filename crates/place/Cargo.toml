@@ -17,5 +17,8 @@ rbx_binary.workspace = true
 rbx_xml.workspace = true
 rbx_reflection_database.workspace = true
 
+[dev-dependencies]
+placewright-testkit.workspace = true
+
 [lints]
 workspace = true

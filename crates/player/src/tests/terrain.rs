@@ -6,7 +6,7 @@ use super::*;
 /// client draws the same terrain as the server holds.
 #[test]
 fn the_client_draws_the_terrain_from_replicated_data_alone() {
-    let mut place = fixture("04-terrain/Terrain.rbxlx");
+    let mut place = places::load(TERRAIN);
     // The place streams, which sends only the terrain near the player; here the
     // whole of it is to cross.
     let workspace = place.service("Workspace").unwrap();
@@ -17,14 +17,7 @@ fn the_client_draws_the_terrain_from_replicated_data_alone() {
 
     let theirs = server.runtime().model().borrow();
     let ours = client.runtime.model().borrow();
-    let workspace = |model: &DataModel| {
-        let workspace = model.service("Workspace").unwrap();
-        model
-            .find_first_child_of_class(workspace, "Terrain")
-            .unwrap()
-            .unwrap()
-    };
-    let (server_terrain, client_terrain) = (workspace(&theirs), workspace(&ours));
+    let (server_terrain, client_terrain) = (places::terrain(&theirs), places::terrain(&ours));
     assert_eq!(
         ours.get(client_terrain, "SmoothGrid").unwrap(),
         theirs.get(server_terrain, "SmoothGrid").unwrap()
@@ -59,7 +52,7 @@ fn the_client_draws_the_terrain_from_replicated_data_alone() {
 /// alone, and they are the server's.
 #[test]
 fn a_streaming_place_sends_its_client_the_terrain_near_it() {
-    let place = fixture("04-terrain/Terrain.rbxlx");
+    let place = places::load(TERRAIN);
     let network = LoopbackNetwork::new();
     let listener = network.listen("game").unwrap();
     let mut server =
@@ -95,7 +88,7 @@ fn a_streaming_place_sends_its_client_the_terrain_near_it() {
 /// until it is built whole, and then runs them; a budget holds each frame's share.
 #[test]
 fn a_client_builds_its_terrain_under_a_budget_and_steps_once_it_is_built() {
-    let mut place = fixture("04-terrain/Terrain.rbxlx");
+    let mut place = places::load(TERRAIN);
     let workspace = place.service("Workspace").unwrap();
     place
         .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))

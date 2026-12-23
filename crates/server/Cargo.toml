@@ -42,6 +42,7 @@ ctrlc.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
+placewright-testkit.workspace = true
 rcgen = { workspace = true, features = ["pem"] }
 
 [lints]

@@ -1,15 +1,13 @@
 //! A place as a client is first told of it, kept in a pack and shown from it.
 
-use std::path::Path;
-use std::rc::Rc;
-
 use placewright_assets::content;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{Kind, Side, Sides};
 use placewright_replication::snapshot;
+use placewright_testkit::places::{self, find, BASEPLATE};
 
 fn model() -> DataModel {
-    DataModel::new(Rc::new(placewright_classdata::class_db()))
+    DataModel::new(places::classes())
 }
 
 fn child(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> InstanceId {
@@ -19,20 +17,8 @@ fn child(model: &mut DataModel, class: &str, name: &str, parent: InstanceId) -> 
     id
 }
 
-fn find(model: &DataModel, path: &[&str]) -> Option<InstanceId> {
-    let mut at = model.root();
-    for name in path {
-        at = model
-            .children(at)
-            .ok()?
-            .into_iter()
-            .find(|child| model.get(*child, "Name").ok() == Some(Value::string(*name)))?;
-    }
-    Some(at)
-}
-
 fn shown(bytes: &[u8]) -> DataModel {
-    content::read_place(bytes, &Rc::new(placewright_classdata::class_db())).unwrap()
+    content::read_place(bytes, &places::classes()).unwrap()
 }
 
 #[test]
@@ -70,31 +56,24 @@ fn a_client_shows_a_place_from_its_view_in_the_pack_without_its_server_scripts()
     loader.request(&id);
     let bytes = loader.poll(0.0).remove(0).result.unwrap();
     let client = shown(&bytes);
-    let floor = find(&client, &["Workspace", "Floor"]).unwrap();
+    let floor = find(&client, "Workspace.Floor").unwrap();
     assert_eq!(client.get(floor, "Size"), server.get(part, "Size"));
     // The script is there, as a client is told of it: with no source.
-    let secret = find(&client, &["Workspace", "Secret"]).unwrap();
+    let secret = find(&client, "Workspace.Secret").unwrap();
     assert_ne!(client.get(secret, "Source"), server.get(script, "Source"));
-    assert!(find(&client, &["ServerScriptService"]).is_none());
+    assert!(find(&client, "ServerScriptService").is_none());
 }
 
 #[test]
 fn the_baseplate_shows_from_its_view() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    let Ok(bytes) = std::fs::read(&file) else {
-        eprintln!("skipped: no Baseplate at {}", file.display());
-        return;
-    };
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut server = placewright_place::load(&bytes, &classes).unwrap();
+    let mut server = places::load(BASEPLATE);
     let view =
         snapshot::write(&mut server, Some(placewright_classdata::wire::encode_other)).unwrap();
     let client = shown(&view);
     for path in [
-        &["Workspace", "Baseplate"][..],
-        &["Workspace", "SpawnLocation"],
-        &["Lighting", "Sky"],
+        "Workspace.Baseplate",
+        "Workspace.SpawnLocation",
+        "Lighting.Sky",
     ] {
         assert!(find(&client, path).is_some(), "{path:?}");
     }

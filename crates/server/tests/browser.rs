@@ -43,7 +43,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use support::folder;
+use support::{folder, Process};
 
 /// How long the page has to finish.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -109,47 +109,39 @@ impl Drop for Stopped {
     }
 }
 
-/// A coordinator serving `web`, started with `run` in `dir`: its address, its log and
-/// its standard input.
+/// A coordinator serving `web`, and its address.
 struct Running {
     url: String,
-    log: Arc<Mutex<Vec<String>>>,
-    input: std::process::ChildStdin,
-    process: Stopped,
+    process: Process,
 }
 
+impl Running {
+    fn start(command: &mut Command) -> Running {
+        let mut process = Process::start(command);
+        Running {
+            url: process.coordinator_address(),
+            process,
+        }
+    }
+}
+
+/// Starts one with `run` in `dir`.
 fn run(dir: &Path, web: &Path, place: Option<&Path>, extra: &[&str]) -> Running {
     let place = match place {
         Some(place) => place.to_owned(),
         None => support::place(dir).into(),
     };
     // Plain HTTP on this machine: a browser counts http://127.0.0.1 as a secure origin.
-    let mut server = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
-        .arg("run")
-        .arg(&place)
-        .args(["--plain-http", "--listen", "127.0.0.1:0", "--web-root"])
-        .arg(web)
-        .arg("--save")
-        .arg(dir.join("save"))
-        .args(extra)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(server.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let url = line.trim().strip_prefix("coordinator ").unwrap().to_owned();
-    let (log, _) = collect(server.stderr.take().unwrap());
-    let input = server.stdin.take().unwrap();
-    Running {
-        url,
-        log,
-        input,
-        process: Stopped(server),
-    }
+    Running::start(
+        support::server()
+            .arg("run")
+            .arg(&place)
+            .args(["--plain-http", "--listen", "127.0.0.1:0", "--web-root"])
+            .arg(web)
+            .arg("--save")
+            .arg(dir.join("save"))
+            .args(extra),
+    )
 }
 
 /// What a page said.
@@ -248,23 +240,21 @@ fn base64(text: &str) -> Vec<u8> {
 }
 
 /// Waits for the server to hear `users` leave, then stops it, and returns its log.
-fn stop(mut running: Running, users: usize) -> Vec<String> {
-    let left = |log: &[String]| {
+fn stop(running: Running, users: usize) -> Vec<String> {
+    let left = || {
+        let log = running.process.lines();
         log.iter()
             .filter(|line| line.contains("left game server"))
             .count()
     };
     let waited = Instant::now();
-    while left(&running.log.lock().unwrap()) < users && waited.elapsed() < Duration::from_secs(15) {
+    while left() < users && waited.elapsed() < Duration::from_secs(15) {
         std::thread::sleep(Duration::from_millis(50));
     }
-    writeln!(running.input, "stop").unwrap();
-    let status = running.process.0.wait().unwrap();
-    let log = running.log.lock().unwrap().clone();
+    let log = running.process.stop();
     for line in &log {
         eprintln!("server: {line}");
     }
-    assert!(status.success(), "the coordinator did not stop cleanly");
     log
 }
 
@@ -445,7 +435,7 @@ fn a_page_from_another_origin_joins_a_ready_server() {
     // The game server is ready before the page asks.
     let waited = Instant::now();
     let ready = |log: &[String]| log.iter().any(|line| line.contains("is ready"));
-    while !ready(&running.log.lock().unwrap()) && waited.elapsed() < Duration::from_secs(60) {
+    while !ready(&running.process.lines()) && waited.elapsed() < Duration::from_secs(60) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let page = format!("{origin}/client-check.html?join={}", running.url);
@@ -706,36 +696,20 @@ fn a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds() {
     } else {
         "placewright-server-linux"
     });
-    let mut process = Command::new(program)
-        .args([
-            "run",
-            "--plain-http",
-            "--listen",
-            "127.0.0.1:0",
-            "--allow-origin",
-        ])
-        .arg(&origin)
-        .arg("--save")
-        .arg(dir.join("save"))
-        .current_dir(&server)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut line = String::new();
-    BufReader::new(process.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    let url = line.trim().strip_prefix("coordinator ").unwrap().to_owned();
-    let (log, _) = collect(process.stderr.take().unwrap());
-    let input = process.stdin.take().unwrap();
-    let running = Running {
-        url,
-        log,
-        input,
-        process: Stopped(process),
-    };
+    let running = Running::start(
+        Command::new(program)
+            .args([
+                "run",
+                "--plain-http",
+                "--listen",
+                "127.0.0.1:0",
+                "--allow-origin",
+            ])
+            .arg(&origin)
+            .arg("--save")
+            .arg(dir.join("save"))
+            .current_dir(&server),
+    );
 
     let page = format!("{}/client-check.html", running.url);
     let Said { checks, done, .. } = open(&dir.join("own"), &page, true);

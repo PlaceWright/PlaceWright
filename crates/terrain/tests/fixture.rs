@@ -2,36 +2,27 @@
 //! `fixtures/places/04-terrain/record` holds Studio's side: `voxels.csv` from
 //! `Terrain:ReadVoxelChannels`, `rays.csv` from `Workspace:Raycast` straight down.
 
-#![allow(clippy::disallowed_methods)] // A test reads its fixtures from disk.
-
-use std::path::PathBuf;
-
 use placewright_core::Value;
 use placewright_terrain::{mesh_chunk, Grid, Material, Mesh};
+use placewright_testkit::places::{self, TerrainRay};
 
-fn folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/04-terrain")
+/// What the place's `Terrain` keeps in a property of bytes.
+fn stored(property: &str) -> Vec<u8> {
+    let (model, terrain) = places::terrain_place();
+    match model.get(terrain, property) {
+        Ok(Value::Bytes(bytes)) => bytes.to_vec(),
+        other => panic!("{property} is not bytes: {other:?}"),
+    }
 }
 
 fn grid() -> Grid {
-    let classes = std::rc::Rc::new(placewright_classdata::class_db());
-    let bytes = std::fs::read(folder().join("Terrain.rbxlx")).unwrap();
-    let model = placewright_place::load(&bytes, &classes).unwrap();
-    let workspace = model.service("Workspace").unwrap();
-    let terrain = model
-        .find_first_child_of_class(workspace, "Terrain")
-        .unwrap()
-        .unwrap();
-    let Value::Bytes(grid) = model.get(terrain, "SmoothGrid").unwrap() else {
-        panic!("SmoothGrid is not bytes");
-    };
-    Grid::decode(&grid).unwrap()
+    Grid::decode(&stored("SmoothGrid")).unwrap()
 }
 
 #[test]
 fn voxels_are_what_studio_reads() {
     let grid = grid();
-    let record = std::fs::read_to_string(folder().join("record/voxels.csv")).unwrap();
+    let record = places::text("04-terrain/record/voxels.csv");
     let mut chunks = 0;
     for line in record.lines().skip(1) {
         let n: Vec<i64> = line.split(',').map(|f| f.parse().unwrap()).collect();
@@ -63,17 +54,7 @@ fn bad_bytes_are_errors_and_never_panics() {
     assert!(Grid::decode(&[1, 4]).is_err());
     assert!(Grid::decode(&[1, 5, 0, 0, 0]).is_err());
     // Every cut of a real grid's start, and the same with a byte changed.
-    let classes = std::rc::Rc::new(placewright_classdata::class_db());
-    let bytes = std::fs::read(folder().join("Terrain.rbxlx")).unwrap();
-    let model = placewright_place::load(&bytes, &classes).unwrap();
-    let workspace = model.service("Workspace").unwrap();
-    let terrain = model
-        .find_first_child_of_class(workspace, "Terrain")
-        .unwrap()
-        .unwrap();
-    let Value::Bytes(grid) = model.get(terrain, "SmoothGrid").unwrap() else {
-        panic!()
-    };
+    let grid = stored("SmoothGrid");
     for cut in (0..2000).step_by(7) {
         let _ = Grid::decode(&grid[..cut]);
         let mut changed = grid[..4000].to_vec();
@@ -112,18 +93,14 @@ fn the_surface_is_where_studio_ray_casts_find_it() {
         .filter(|c| (-2..=1).contains(&c[0]) && (-2..=1).contains(&c[2]))
         .map(|c| mesh_chunk(&grid, c))
         .collect();
-    let record = std::fs::read_to_string(folder().join("record/rays.csv")).unwrap();
     let (mut worst, mut sum, mut count, mut same_material) = (0.0f32, 0.0f32, 0, 0);
     // Within a voxel of ice, which is rough: our corners move as far as Studio's, but
     // not the same ways.
     let (mut rough_worst, mut rough_count) = (0.0f32, 0);
-    for line in record.lines().skip(1) {
-        let f: Vec<&str> = line.split(',').collect();
-        let (x, z, y): (f32, f32, f32) = (
-            f[0].parse().unwrap(),
-            f[1].parse().unwrap(),
-            f[2].parse().unwrap(),
-        );
+    for ray in places::terrain_rays() {
+        let TerrainRay {
+            x, z, ground: y, ..
+        } = ray;
         let ours = meshes
             .iter()
             .filter_map(|m| drop_onto(&m.solid, x, z))
@@ -153,9 +130,8 @@ fn the_surface_is_where_studio_ray_casts_find_it() {
             off < if rough { 1.0 } else { 0.02 },
             "at {x}, {z} Studio's ground is at {y} and ours at {ours}"
         );
-        same_material += usize::from(grid.material_near([x, ours - 0.5, z]).name() == f[3]);
-        if !f[4].is_empty() {
-            let water: f32 = f[4].parse().unwrap();
+        same_material += usize::from(grid.material_near([x, ours - 0.5, z]).name() == ray.material);
+        if let Some(water) = ray.water {
             let ours = meshes
                 .iter()
                 .filter_map(|m| drop_onto(&m.water, x, z))
@@ -214,17 +190,7 @@ fn the_slab_has_flat_faces_two_studs_outside_its_voxels() {
 /// is the same bytes.
 #[test]
 fn the_stored_slots_are_the_defaults() {
-    let classes = std::rc::Rc::new(placewright_classdata::class_db());
-    let bytes = std::fs::read(folder().join("Terrain.rbxlx")).unwrap();
-    let model = placewright_place::load(&bytes, &classes).unwrap();
-    let workspace = model.service("Workspace").unwrap();
-    let terrain = model
-        .find_first_child_of_class(workspace, "Terrain")
-        .unwrap()
-        .unwrap();
-    let Value::Bytes(stored) = model.get(terrain, "Materials").unwrap() else {
-        panic!("Materials is not bytes");
-    };
+    let stored = stored("Materials");
     let slots = placewright_terrain::Slots::decode(&stored).unwrap();
     assert_eq!(slots, placewright_terrain::Slots::default());
     assert_eq!(slots.look(2).unwrap().color, [111, 126, 62]);

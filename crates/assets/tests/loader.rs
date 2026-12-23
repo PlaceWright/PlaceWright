@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -25,12 +25,7 @@ fn pack() -> Pack {
 
 /// A fresh folder for one test.
 fn scratch(name: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("assets-loader")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    folder
+    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "assets-loader", name)
 }
 
 /// Polls until nothing is pending, on the machine's clock run `speed` times as fast,

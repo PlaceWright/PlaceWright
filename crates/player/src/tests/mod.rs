@@ -17,15 +17,16 @@ use placewright_roles::{
 use placewright_script::{InputEvent, Key, OutputLevel, Stores, User};
 use placewright_server::pace::Pace;
 use placewright_starter::defaults::Wanted;
+use placewright_testkit::places::{self, find, find_in, BASEPLATE, TERRAIN};
+use placewright_testkit::world::{floor, recording, spawn_location, Output};
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{
-    Channel, Connection, ConnectionState, LoopbackConnection, LoopbackNetwork, SendError,
+    Channel, Connection, ConnectionState, LoopbackConnection, LoopbackNetwork,
 };
 
 use crate::client::Client;
 use crate::server::{Door, GameServer};
 
-mod connections;
 mod costs;
 mod frames;
 mod friends;
@@ -44,38 +45,12 @@ mod sound;
 mod terrain;
 mod walking;
 
-type Output = Rc<RefCell<Vec<(OutputLevel, String)>>>;
-
-fn anchored(model: &mut DataModel, class: &str, name: &str, at: [f32; 3], size: [f32; 3]) {
-    let workspace = model.create_service("Workspace").unwrap();
-    let part = model.create(class).unwrap();
-    model.set(part, "Name", Value::string(name)).unwrap();
-    model.set(part, "Anchored", Value::Bool(true)).unwrap();
-    model.set(part, "Size", Value::Vector3(size)).unwrap();
-    let cframe = Value::CFrame(CFrame::from_position(at));
-    model.set(part, "CFrame", cframe).unwrap();
-    model.set_parent(part, Some(workspace)).unwrap();
-}
-
 /// A place like the Baseplate, with a short respawn time and something in each of
 /// the two services a client is never told of.
 fn place() -> DataModel {
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model = DataModel::new(classes);
-    anchored(
-        &mut model,
-        "Part",
-        "Baseplate",
-        [0.0, -8.0, 0.0],
-        [2048.0, 16.0, 2048.0],
-    );
-    anchored(
-        &mut model,
-        "SpawnLocation",
-        "SpawnLocation",
-        [0.0, 0.5, 0.0],
-        [12.0, 1.0, 12.0],
-    );
+    let mut model = DataModel::new(places::classes());
+    floor(&mut model, "Baseplate");
+    spawn_location(&mut model, "SpawnLocation", [0.0, 0.5, 0.0]);
     let players = model.create_service("Players").unwrap();
     let half_a_second = Value::Number(0.5);
     model.set(players, "RespawnTime", half_a_second).unwrap();
@@ -92,14 +67,6 @@ fn place() -> DataModel {
 }
 
 fn quiet(_: OutputLevel, _: &str) {}
-
-fn recording() -> (Output, impl Fn(OutputLevel, &str) + 'static) {
-    let output = Output::default();
-    let sink = output.clone();
-    (output, move |level: OutputLevel, text: &str| {
-        sink.borrow_mut().push((level, text.to_owned()));
-    })
-}
 
 fn user() -> User {
     User {
@@ -249,16 +216,6 @@ impl Pair {
     }
 }
 
-/// A saved place, by its path in `fixtures/places`.
-fn fixture(path: &str) -> DataModel {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places")
-        .join(path);
-    let bytes = std::fs::read(path).unwrap();
-    let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load(&bytes, &classes).unwrap()
-}
-
 /// A server on a place and a client joined to it, whose scripts' words go nowhere.
 fn joined(place: DataModel) -> (GameServer, Client) {
     let network = LoopbackNetwork::new();
@@ -271,23 +228,6 @@ fn joined(place: DataModel) -> (GameServer, Client) {
     server.pump_steps(0);
     client.receive().unwrap();
     (server, client)
-}
-
-/// The saved Baseplate, if this checkout has it: saved places stay out of the repo.
-fn baseplate() -> Option<DataModel> {
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    let bytes = std::fs::read(path).ok()?;
-    let classes = Rc::new(placewright_classdata::class_db());
-    Some(placewright_place::load(&bytes, &classes).expect("the Baseplate loads"))
-}
-
-fn find(model: &DataModel, path: &str) -> Option<InstanceId> {
-    let mut at = model.root();
-    for name in path.split('.') {
-        at = model.find_first_child(at, name).ok()??;
-    }
-    Some(at)
 }
 
 /// The lines of an output that begin with one of the words.
@@ -313,11 +253,8 @@ fn root_cframe(model: &DataModel, player: InstanceId) -> Option<CFrame> {
 
 /// An instance under a player's character, by its path from the character.
 fn in_character(model: &DataModel, player: InstanceId, path: &str) -> Option<InstanceId> {
-    let Ok(Value::Instance(Some(mut at))) = model.get(player, "Character") else {
+    let Ok(Value::Instance(Some(character))) = model.get(player, "Character") else {
         return None;
     };
-    for name in path.split('.') {
-        at = model.find_first_child(at, name).ok()??;
-    }
-    Some(at)
+    find_in(model, character, path)
 }

@@ -1,6 +1,8 @@
 //! The `Terrain`'s methods. Numbers marked as Studio's are what Studio gave for the
 //! same calls in the scratch area of the terrain fixture.
 
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -59,13 +61,11 @@ impl World {
         let terrain = model.create_unchecked("Terrain").unwrap();
         model.set_parent(terrain, Some(workspace)).unwrap();
         model.take_pending();
-        let model = Rc::new(RefCell::new(model));
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let sink = output.clone();
-        let runtime = Runtime::new(model.clone(), move |level: OutputLevel, text: &str| {
-            sink.borrow_mut().push((level, text.to_owned()));
-        })
-        .unwrap();
+        let support::World {
+            model,
+            runtime,
+            output,
+        } = support::World::on(model);
         World {
             model,
             runtime,

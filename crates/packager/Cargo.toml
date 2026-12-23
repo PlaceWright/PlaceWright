@@ -24,9 +24,9 @@ crc32fast.workspace = true
 editpe.workspace = true
 
 [dev-dependencies]
+placewright-testkit = { workspace = true, features = ["world"] }
 placewright-replication.workspace = true
-placewright-physics.workspace = true
-placewright-character.workspace = true
+placewright-simulation.workspace = true
 placewright-roles.workspace = true
 
 [lints]

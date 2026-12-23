@@ -1,10 +1,11 @@
 //! Animation from scripts: `Animator:LoadAnimation`, the track it gives, and the
 //! default rig moving under it.
 
+mod support;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use placewright_core::{DataModel, Value};
 use placewright_script::{OutputLevel, Runtime};
 
 const STEP: f64 = 1.0 / 60.0;
@@ -51,20 +52,9 @@ impl World {
     }
 
     fn with_behavior(behavior: &str) -> World {
-        let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-        let workspace = model.create_service("Workspace").unwrap();
-        let item = model.class_db().enum_item("SignalBehavior", behavior);
-        let item = Value::enum_item("SignalBehavior", item.unwrap().value);
-        model.set(workspace, "SignalBehavior", item).unwrap();
-        model.create_service("RunService").unwrap();
-        model.take_pending();
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let sink = output.clone();
-        let runtime = Runtime::new(
-            Rc::new(RefCell::new(model)),
-            move |level: OutputLevel, text: &str| sink.borrow_mut().push((level, text.to_owned())),
-        )
-        .expect("the runtime starts");
+        let support::World {
+            runtime, output, ..
+        } = support::World::real_with(behavior);
         let world = World { runtime, output };
         world.runtime.run_source("setup", SETUP);
         world

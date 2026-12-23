@@ -1,33 +1,23 @@
 //! A character on the terrain of `fixtures/places/04-terrain`: it stands where it
 //! spawns, walks up a hill as far as `MaxSlopeAngle` lets it, and its
 //! `FloorMaterial` is the terrain's material under it.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
 
 mod support;
-
-use std::path::PathBuf;
-use std::rc::Rc;
 
 use placewright_character::build_character;
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, Value};
-use support::{anchored, settings, World};
+use placewright_core::Value;
+use placewright_testkit::places::{self, TERRAIN};
+use placewright_testkit::world::anchored;
+use support::{settings, World};
 
 /// The centre of the root part above the ground when standing.
 const STANDING: f32 = 3.0;
 
-fn place() -> DataModel {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/04-terrain/Terrain.rbxlx");
-    let bytes = std::fs::read(path).unwrap();
-    let classes = Rc::new(placewright_classdata::class_db());
-    placewright_place::load(&bytes, &classes).unwrap()
-}
-
 /// The place with a character whose root part starts at `at`.
 fn world_at(at: [f32; 3]) -> World {
-    let mut model = place();
+    let mut model = places::load(TERRAIN);
     let character = build_character(&mut model, &settings(), CFrame::from_position(at)).unwrap();
     World::over(model, character)
 }
@@ -227,9 +217,9 @@ fn it_swims_where_the_water_reaches_its_root_part() {
         (1.5, HumanoidState::Running),
         (2.5, HumanoidState::Swimming),
     ] {
-        let mut model = place();
+        let mut model = places::load(TERRAIN);
         let floor = CFrame::from_position([POND[0], SURFACE - deep - 0.5, POND[1]]);
-        anchored(&mut model, "Shelf", floor, [16.0, 1.0, 16.0]);
+        anchored(&mut model, "Part", "Shelf", floor, [16.0, 1.0, 16.0]);
         let at = CFrame::from_position([POND[0], SURFACE - deep + STANDING + 0.1, POND[1]]);
         let character = build_character(&mut model, &settings(), at).unwrap();
         let world = World::over(model, character);

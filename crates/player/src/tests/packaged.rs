@@ -1,8 +1,6 @@
 //! A packaged game: the runtime finds its pack attached to it or beside it, and
 //! reads the place it starts in from it.
 
-use std::rc::Rc;
-
 use placewright_assets::content;
 use placewright_pack::{Kind, Sides};
 use placewright_roles::BUILD_ID;
@@ -13,8 +11,8 @@ use crate::session::pack::{self, Found};
 
 /// A place file's text as a pack holds the place: baked whole.
 pub(super) fn baked(place: &str) -> Vec<u8> {
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model = placewright_place::load(place.as_bytes(), &classes).unwrap();
+    let mut model =
+        placewright_place::load(place.as_bytes(), &placewright_testkit::places::classes()).unwrap();
     placewright_replication::snapshot::write_whole(
         &mut model,
         Some(placewright_classdata::wire::encode_other),

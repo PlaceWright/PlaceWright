@@ -1,32 +1,12 @@
-//! Blocks and the camera, read from the Baseplate. Skipped when the file is absent.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
+//! Blocks and the camera, read from the Baseplate.
 
-use std::path::PathBuf;
-use std::rc::Rc;
-
-use placewright_core::DataModel;
 use placewright_render::{Color, Face, Tiling, Transform};
 use placewright_scene::{blocks, camera, lighting, placeholders, sun_direction};
-
-/// The Baseplate, or `None` with a printed note if the file is not there.
-fn baseplate() -> Option<DataModel> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            let classes = Rc::new(placewright_classdata::class_db());
-            Some(placewright_place::load(&bytes, &classes).unwrap())
-        }
-        Err(error) => {
-            println!("SKIPPED: cannot read {}: {error}", path.display());
-            None
-        }
-    }
-}
+use placewright_testkit::places::{self, BASEPLATE};
 
 #[test]
 fn the_baseplate_is_two_blocks_each_with_an_image_on_top() {
-    let Some(model) = baseplate() else { return };
+    let model = places::load(BASEPLATE);
     let blocks = blocks(&model);
     assert_eq!(blocks.len(), 2);
 
@@ -68,7 +48,7 @@ fn the_baseplate_is_two_blocks_each_with_an_image_on_top() {
 
 #[test]
 fn the_baseplate_is_lit_by_an_afternoon_sun_under_a_sky() {
-    let Some(model) = baseplate() else { return };
+    let model = places::load(BASEPLATE);
     let light = lighting(&model);
     assert_eq!(light.sun_direction, sun_direction(14.5, 0.0));
     assert_eq!(light.brightness, 3.0);

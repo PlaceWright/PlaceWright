@@ -1,15 +1,8 @@
 //! Helpers shared by the place tests: describing a tree as text so two can be compared.
 #![allow(dead_code)]
 
-use std::rc::Rc;
-
 use placewright_classdata::other_variant;
-use placewright_core::{ClassDb, DataModel, InstanceId, Value};
-
-/// The class data from the bundled database.
-pub fn classes() -> Rc<ClassDb> {
-    Rc::new(placewright_classdata::class_db())
-}
+use placewright_core::{DataModel, InstanceId, Value};
 
 /// A value as text. Unlike `==` on values, this looks inside `Other`, and it names an
 /// instance by its path, so it can compare values from two trees.

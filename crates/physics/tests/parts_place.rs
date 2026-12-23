@@ -3,14 +3,11 @@
 //! neon cylinder stood on end.
 //!
 //! It reads the fixture `fixtures/places/02-parts/Parts.rbxlx`.
-#![allow(clippy::disallowed_methods)] // The test reads the place file; the crate does not.
-
-use std::path::PathBuf;
-use std::rc::Rc;
 
 use placewright_core::part::PartShape;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::Physics;
+use placewright_testkit::places;
 
 fn cframe(model: &DataModel, id: InstanceId) -> placewright_core::value::CFrame {
     match model.get(id, "CFrame").unwrap() {
@@ -21,12 +18,7 @@ fn cframe(model: &DataModel, id: InstanceId) -> placewright_core::value::CFrame 
 
 #[test]
 fn the_saved_parts_keep_their_shapes_and_their_places() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/places/02-parts/Parts.rbxlx");
-    let bytes = std::fs::read(&path)
-        .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
-    let classes = Rc::new(placewright_classdata::class_db());
-    let mut model = placewright_place::load(&bytes, &classes).unwrap();
+    let mut model = places::load("02-parts/Parts.rbxlx");
     let workspace = model.service("Workspace").unwrap();
     let parts: Vec<InstanceId> = model
         .children(workspace)
