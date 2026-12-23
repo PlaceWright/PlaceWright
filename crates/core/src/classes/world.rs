@@ -23,6 +23,8 @@ pub struct PartHit {
 /// What a query sees.
 #[derive(Clone, Copy)]
 pub struct Filter<'a> {
+    /// The `WorldModel` whose parts it sees; none for those of `Workspace`.
+    pub world: Option<InstanceId>,
     /// Says yes for a part it passes by.
     pub skip: &'a dyn Fn(InstanceId) -> bool,
     /// The collision group it asks as; one that is not registered meets every group.
@@ -37,6 +39,7 @@ impl<'a> Filter<'a> {
     /// One that sees all but what `skip` says yes to, and the water unless told not to.
     pub fn past(skip: &'a dyn Fn(InstanceId) -> bool, ignore_water: bool) -> Filter<'a> {
         Filter {
+            world: None,
             skip,
             group: None,
             by_can_collide: false,

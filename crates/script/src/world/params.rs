@@ -117,7 +117,12 @@ impl Params {
     }
 
     /// Asks something with these as the filter.
-    pub(crate) fn filtered<R>(&self, model: &DataModel, ask: impl FnOnce(&Filter) -> R) -> R {
+    pub(crate) fn filtered<R>(
+        &self,
+        model: &DataModel,
+        root: InstanceId,
+        ask: impl FnOnce(&Filter) -> R,
+    ) -> R {
         let set = |list: &[InstanceId]| list.iter().copied().collect::<BTreeSet<_>>();
         let listed = set(&self.listed);
         let excluded = self.excluded.as_deref().map(set).unwrap_or_default();
@@ -138,6 +143,7 @@ impl Params {
                 || included.as_ref().is_some_and(|all| !under(part, all))
         };
         ask(&Filter {
+            world: (model.is_a(root, "WorldModel") == Ok(true)).then_some(root),
             skip: &skip,
             group: Some(&self.group),
             by_can_collide: self.by_can_collide,

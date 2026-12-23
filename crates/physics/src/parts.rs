@@ -11,7 +11,7 @@ use crate::constraint::body_of;
 use crate::rapier::{array, vector};
 use crate::shape::MeshShape;
 use crate::solids::joints::Together;
-use crate::solids::Solid;
+use crate::solids::{Solid, Solids};
 use crate::sync::{Physics, ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::world::{BodyId, Motion, PhysicsWorld, Surface};
 
@@ -254,13 +254,19 @@ impl<W: PhysicsWorld> Physics<W> {
 
     /// The names of the meshes parts are to collide as that nobody has given yet.
     pub fn wanted_meshes(&self) -> impl Iterator<Item = std::rc::Rc<str>> {
-        self.solids.wanted_meshes().into_iter()
+        let all = self.models.values().map(|(solids, _)| solids);
+        let mut wanted = self.solids.wanted_meshes();
+        wanted.extend(all.flat_map(Solids::wanted_meshes));
+        wanted.into_iter()
     }
 
     /// Gives the mesh of a content name, or none for one that cannot be had. A part made from it is a box until it is given, and stays
     /// one if there is none.
     pub fn give_mesh(&mut self, model: &DataModel, content: &str, mesh: Option<MeshShape<'_>>) {
         self.solids.give_mesh(model, content, mesh);
+        for (solids, _) in self.models.values_mut() {
+            solids.give_mesh(model, content, mesh);
+        }
     }
 
     /// Where the parts of an assembly go when one of them is put somewhere: each other

@@ -85,7 +85,7 @@ impl Joints {
         let Some(workspace) = workspace else {
             return;
         };
-        let inside = |id: InstanceId| model.is_descendant_of(id, workspace) == Ok(true);
+        let inside = |id: InstanceId| super::world_of(model, id) == Some(workspace);
         for class in &self.classes {
             for id in model.instances_of(class) {
                 let Some(parts) = parts_of(model, id) else {

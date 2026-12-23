@@ -1261,6 +1261,13 @@ impl DataModel {
         Follower(followed.len() - 1)
     }
 
+    /// Keeps no more changes for a follower.
+    pub fn unfollow(&self, follower: Follower) {
+        if let Some(changes) = self.followed.borrow_mut().get_mut(follower.0) {
+            *changes = None;
+        }
+    }
+
     /// Empties a follower's journal, oldest first. `None` if it fell so far behind
     /// that its journal was dropped: it is to read the tree anew.
     pub fn changes_for(&self, follower: Follower) -> Option<Vec<TreeChange>> {

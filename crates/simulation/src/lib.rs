@@ -3,6 +3,7 @@
 //! [`pace`] turns real time into the steps they run, and [`tracks`] carries what plays
 //! on a character between the two.
 
+mod meshes;
 pub mod pace;
 pub mod tracks;
 
@@ -15,6 +16,7 @@ use placewright_core::{DataModel, InstanceId};
 use placewright_physics::{Answers, Physics};
 use placewright_script::Runtime;
 
+pub use meshes::MeshFeed;
 use pace::Pace;
 
 /// The states each character this side moves entered, in order, since they were
@@ -22,9 +24,10 @@ use pace::Pace;
 pub type Entered = Rc<RefCell<Vec<(InstanceId, HumanoidState)>>>;
 
 /// Gives a runtime its own physics world, a controller for the characters `mine`
-/// says are this side's to move, and a ray cast through that world.
-pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) {
-    attach_with(runtime, Physics::new(), mine, None);
+/// says are this side's to move, and a ray cast through that world. Returns the world,
+/// for a host that has more to give it, such as the [`MeshFeed`].
+pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) -> World {
+    attach_with(runtime, Physics::new(), mine, None)
 }
 
 /// The physics world a side's simulation runs, for what its host does between steps.

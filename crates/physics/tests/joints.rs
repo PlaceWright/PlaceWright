@@ -27,6 +27,8 @@ fn a_part_a_motor_holds_moves_as_one_body_with_the_first() {
     model
         .set(joint, "Part1", Value::Instance(Some(held)))
         .unwrap();
+    let above = Value::CFrame(CFrame::from_position([0.0, 3.0, 0.0]));
+    model.set(joint, "C0", above).unwrap();
     model.set_parent(joint, Some(held)).unwrap();
 
     let mut physics = Physics::new();

@@ -215,3 +215,27 @@ fn the_older_queries_still_answer() {
         0,
     );
 }
+
+#[test]
+fn a_world_model_is_a_world_of_its_own() {
+    passes(
+        r#"
+        local stage = Instance.new("WorldModel")
+        stage.Parent = workspace
+        local inner = part { Name = "Inner", Anchored = true, Position = Vector3.new(0, 10, 0), Parent = stage }
+        local outer = part { Name = "Outer", Anchored = true, Position = Vector3.new(0, 4, 0) }
+        local from, down = Vector3.new(0, 30, 0), Vector3.new(0, -100, 0)
+        check("the place's", workspace:Raycast(from, down).Instance, outer)
+        check("the model's", stage:Raycast(from, down).Instance, inner)
+        check("its overlaps", stage:GetPartBoundsInRadius(Vector3.new(0, 8, 0), 20), { inner })
+        inner.Parent = workspace
+        check("moved out", { workspace:Raycast(from, down).Instance, stage:Raycast(from, down) }, { inner })
+        -- What is in one is held where it is put.
+        local loose = part { Position = Vector3.new(50, 30, 0), Parent = stage }
+        task.wait(0.5)
+        near("does not fall", loose.Position.Y, 30)
+        print("done")
+        "#,
+        40,
+    );
+}

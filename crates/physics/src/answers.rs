@@ -26,7 +26,7 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         direction: [f32; 3],
         filter: &Filter,
     ) -> Option<PartHit> {
-        self.0.borrow_mut().look(model);
+        self.0.borrow_mut().look(model, filter.world);
         self.0.borrow().cast(origin, direction, filter)
     }
 
@@ -38,7 +38,7 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         sending: &Sending,
         filter: &Filter,
     ) -> Option<PartHit> {
-        self.0.borrow_mut().look(model);
+        self.0.borrow_mut().look(model, filter.world);
         self.0.borrow().cast_shape(probe, at, sending, filter)
     }
 
@@ -50,7 +50,7 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         of: Overlap,
         filter: &Filter,
     ) -> Vec<InstanceId> {
-        self.0.borrow_mut().look(model);
+        self.0.borrow_mut().look(model, filter.world);
         let physics = self.0.borrow();
         physics.overlapping(probe, at, of, filter)
     }
@@ -65,7 +65,7 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         part: InstanceId,
         point: [f32; 3],
     ) -> Option<[f32; 3]> {
-        self.0.borrow_mut().look(model);
+        self.0.borrow_mut().look(model, None);
         self.0.borrow().nearest_point(part, point)
     }
 

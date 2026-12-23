@@ -14,16 +14,48 @@ use rapier3d::parry::shape::SharedShape;
 use crate::rapier::{array, pose, vector};
 use crate::shape::{self, half};
 use crate::solids::query::{first_meeting, Met, Swept};
-use crate::solids::Sieve;
+use crate::solids::{Sieve, Solids};
 use crate::sync::Physics;
 use crate::terrain::water;
 use crate::world::{BodyId, Form, PhysicsWorld};
 
+/// How many syncs the parts of a `WorldModel` are kept after a query.
+const KEPT: u64 = 120;
+
 impl<W: PhysicsWorld> Physics<W> {
-    /// Brings the parts queries see up to date with the tree. It costs by what changed
-    /// since the last time.
-    pub fn look(&mut self, model: &DataModel) {
+    /// Brings the parts queries see up to date with the tree, those of a `WorldModel`
+    /// too if one is asked about. It costs by what changed since the last time.
+    pub fn look(&mut self, model: &DataModel, world: Option<InstanceId>) {
         self.solids.refresh(model);
+        if let Some(world) = world {
+            let pass = self.pass;
+            let (solids, asked) = self
+                .models
+                .entry(world)
+                .or_insert_with(|| (Solids::of_model(world), pass));
+            solids.refresh(model);
+            *asked = pass;
+        }
+    }
+
+    /// Lets go of each `WorldModel` nobody has asked about for a while.
+    pub(crate) fn leave_models(&mut self, model: &DataModel) {
+        let pass = self.pass;
+        self.models.retain(|_, (solids, asked)| {
+            let keep = *asked + KEPT > pass;
+            if !keep {
+                solids.leave(model);
+            }
+            keep
+        });
+    }
+
+    /// The parts a query sees, if there are any.
+    fn seen(&self, filter: &Filter) -> &Solids {
+        filter
+            .world
+            .and_then(|world| self.models.get(&world))
+            .map_or(&self.solids, |(solids, _)| solids)
     }
 
     /// Casts a ray as `Workspace:Raycast` does with no parameters: from `origin` along
@@ -58,7 +90,7 @@ impl<W: PhysicsWorld> Physics<W> {
         let reach = length(direction);
         let sieve = self.sieve(filter);
         let part = self
-            .solids
+            .seen(filter)
             .cast_ray(vector(origin), vector(way), reach, &sieve);
         let mut best = part.map(PartHit::from);
         if let Some(ground) = self.ground_for(filter) {
@@ -97,9 +129,9 @@ impl<W: PhysicsWorld> Physics<W> {
                 .map_or_else(|| form.shape.clone(), |(form, _)| form.shape)
         };
         let part = if grows {
-            self.solids.cast_growing(&swept, &grown, &sieve)
+            self.seen(filter).cast_growing(&swept, &grown, &sieve)
         } else {
-            self.solids.cast_shape(&swept, &sieve)
+            self.seen(filter).cast_shape(&swept, &sieve)
         };
         let mut best = part.map(PartHit::from);
         if let Some(ground) = self.ground_for(filter) {
@@ -173,9 +205,9 @@ impl<W: PhysicsWorld> Physics<W> {
             return Vec::new();
         };
         let sieve = self.sieve(filter);
-        let mut found = self
-            .solids
-            .overlaps(&*form.shape, &form.at, margin, boxes, &sieve, most);
+        let mut found =
+            self.seen(filter)
+                .overlaps(&*form.shape, &form.at, margin, boxes, &sieve, most);
         if found.len() < most {
             if let Some(BodyId::Instance(ground)) = self
                 .ground_for(filter)
@@ -224,9 +256,13 @@ impl<W: PhysicsWorld> Physics<W> {
                 (shape, Default::default(), PartShape::Ball)
             }
             Probe::Part(part, size) => {
-                let desc = self.solids.part(part)?.desc;
+                let all = self.models.values().map(|(solids, _)| solids);
+                let solids = std::iter::once(&self.solids)
+                    .chain(all)
+                    .find(|solids| solids.part(part).is_some())?;
+                let desc = solids.part(part)?.desc;
                 let size = size.unwrap_or(desc.size).map(|n| n * by);
-                let hulls = desc.hulls.map(|id| (&**self.solids.hulls(), id));
+                let hulls = desc.hulls.map(|id| (&**solids.hulls(), id));
                 let (shape, turned) = shape::solid(desc.shape, size, hulls);
                 (shape, turned, desc.shape)
             }
@@ -237,6 +273,9 @@ impl<W: PhysicsWorld> Physics<W> {
 
     /// The terrain's body, if it has one and the query sees it.
     fn ground_for(&self, filter: &Filter) -> Option<BodyId> {
+        if filter.world.is_some() {
+            return None;
+        }
         let id = self.terrain.as_ref()?.id;
         let met = match (self.group_of(filter), self.ground_group) {
             (Some(one), Some(two)) => self.solids.groups.collide(one, two),
@@ -270,7 +309,11 @@ impl<W: PhysicsWorld> Physics<W> {
         filter: &Filter,
     ) -> Option<PartHit> {
         let terrain = self.terrain.as_ref()?;
-        if filter.ignore_water || terrain.water.is_empty() || (filter.skip)(terrain.id) {
+        if filter.world.is_some()
+            || filter.ignore_water
+            || terrain.water.is_empty()
+            || (filter.skip)(terrain.id)
+        {
             return None;
         }
         let live = terrain.live.try_borrow().ok()?;

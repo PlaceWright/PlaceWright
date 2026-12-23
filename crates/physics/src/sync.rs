@@ -93,6 +93,8 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     movers: Movers,
     /// Every part as the tree has it, for queries and touches.
     pub(crate) solids: Solids,
+    /// The parts of each `WorldModel` a script asked about, and at which sync it last did.
+    pub(crate) models: BTreeMap<InstanceId, (Solids, u64)>,
     /// Which parts touch.
     touches: Touches,
     /// The parts listened to for touches, as of the last step.
@@ -106,7 +108,7 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     pub(crate) follows: bool,
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
     pub(crate) host_builds_terrain: bool,
-    pass: u64,
+    pub(crate) pass: u64,
     substeps: u32,
 }
 
@@ -150,6 +152,7 @@ impl<W: PhysicsWorld> Physics<W> {
             constraints: Constraints::default(),
             movers: Movers::default(),
             solids,
+            models: BTreeMap::new(),
             touches: Touches::default(),
             heard: BTreeSet::new(),
             reseated: BTreeSet::new(),
@@ -227,6 +230,7 @@ impl<W: PhysicsWorld> Physics<W> {
         self.pass += 1;
         let pass = self.pass;
         self.solids.refresh(model);
+        self.leave_models(model);
         self.world.set_groups(self.solids.groups.masks());
         if let Some(workspace) = model.service("Workspace") {
             self.world.set_gravity(gravity(model));

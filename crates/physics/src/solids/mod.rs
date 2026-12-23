@@ -99,10 +99,14 @@ enum Mesh {
     Told(Option<HullId>),
 }
 
-/// The parts under one tree's `Workspace`.
+/// The parts of one world of a tree: those under `Workspace` or a `WorldModel`, and not
+/// under another `WorldModel` below it.
 #[derive(Default)]
 pub(crate) struct Solids {
     follower: Option<Follower>,
+    /// The `WorldModel` whose parts these are; none for those of `Workspace`.
+    own: Option<InstanceId>,
+    /// What the parts are under, while it is there.
     workspace: Option<InstanceId>,
     slots: Vec<Option<Solid>>,
     free: Vec<u32>,
@@ -138,6 +142,21 @@ enum Changed {
 }
 
 impl Solids {
+    /// Those of a `WorldModel`.
+    pub(crate) fn of_model(model: InstanceId) -> Solids {
+        Solids {
+            own: Some(model),
+            ..Solids::default()
+        }
+    }
+
+    /// Lets go of its hold on the tree's changes.
+    pub(crate) fn leave(&mut self, model: &DataModel) {
+        if let Some(follower) = self.follower.take() {
+            model.unfollow(follower);
+        }
+    }
+
     pub(crate) fn hulls(&self) -> &Rc<Hulls> {
         &self.hulls
     }
@@ -153,7 +172,11 @@ impl Solids {
 
     /// Brings the parts up to date with the tree.
     pub(crate) fn refresh(&mut self, model: &DataModel) {
-        let workspace = model.service("Workspace");
+        let place = model.service("Workspace");
+        let workspace = match self.own {
+            Some(own) => model.contains(own).then_some(own),
+            None => place,
+        };
         let changes = match self.follower {
             Some(follower) if workspace == self.workspace => {
                 if !model.has_changes_for(follower) {
@@ -180,7 +203,7 @@ impl Solids {
             let (id, what) = match change {
                 TreeChange::Parent { id } => (id, Changed::Parent),
                 TreeChange::Property { id, property } => {
-                    if Some(id) == workspace && &*property == collision::PROPERTY {
+                    if Some(id) == place && &*property == collision::PROPERTY {
                         self.regroup(model);
                         continue;
                     }
@@ -258,8 +281,12 @@ impl Solids {
         }
         let inside = self
             .workspace
-            .is_some_and(|workspace| model.is_descendant_of(id, workspace) == Ok(true));
-        let below = model.descendants(id).unwrap_or_default();
+            .is_some_and(|workspace| world_of(model, id) == Some(workspace));
+        let below = if inside {
+            in_world(model, id)
+        } else {
+            model.descendants(id).unwrap_or_default()
+        };
         for id in std::iter::once(id).chain(below) {
             if self.joints.is_one(model, id) {
                 self.joints_changed = true;
@@ -290,7 +317,7 @@ impl Solids {
         let Some(workspace) = self.workspace else {
             return;
         };
-        for id in model.descendants(workspace).unwrap_or_default() {
+        for id in in_world(model, workspace) {
             self.read(model, id);
         }
         for class in ["Motor", "Motor6D"] {
@@ -444,6 +471,35 @@ impl Solids {
             self.read(model, id);
         }
     }
+}
+
+/// The class of a world beside `Workspace`.
+const WORLD_CLASS: &str = "WorldModel";
+
+/// What a part or a joint is under: the nearest `WorldModel` above it, or `Workspace`.
+pub(crate) fn world_of(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
+    let workspace = model.service("Workspace");
+    let mut above = model.parent(id).ok()?;
+    while let Some(one) = above {
+        if Some(one) == workspace || model.is_a(one, WORLD_CLASS) == Ok(true) {
+            return Some(one);
+        }
+        above = model.parent(one).ok()?;
+    }
+    None
+}
+
+/// Everything below an instance in the same world as what is right under it.
+fn in_world(model: &DataModel, id: InstanceId) -> Vec<InstanceId> {
+    let mut found = Vec::new();
+    let mut next = model.children(id).unwrap_or_default();
+    while let Some(one) = next.pop() {
+        found.push(one);
+        if model.is_a(one, WORLD_CLASS) != Ok(true) {
+            next.extend(model.children(one).unwrap_or_default());
+        }
+    }
+    found
 }
 
 /// Whether the instance has a say in what the materials of parts are made of.
