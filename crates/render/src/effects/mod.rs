@@ -9,8 +9,8 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::later::{Later, Runner};
-use crate::wgpu_renderer::{shader, Faults};
+use crate::device::later::{Later, Runner};
+use crate::device::wgpu_renderer::{shader, Faults};
 use crate::{Color, Transform};
 
 /// One particle.

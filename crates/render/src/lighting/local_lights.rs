@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use crate::effects::{away, Effects, LightShape, LocalLight};
+use crate::frame::plan::srgb_to_linear;
 use crate::math::{self, Mat4};
-use crate::plan::srgb_to_linear;
 use crate::{Camera, Detail, Transform};
 
 /// The most lights a frame is lit by, and the most shadow maps they have.

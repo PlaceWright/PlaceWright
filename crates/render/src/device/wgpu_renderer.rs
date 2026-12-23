@@ -5,24 +5,24 @@ use std::rc::Rc;
 
 use wgpu::util::DeviceExt;
 
+use crate::device::later::{Later, Runner};
 use crate::effects::{self, EffectPainter};
-use crate::frame_timer::{self, FrameTimer};
-use crate::grass::Reach;
+use crate::frame::frame_timer::{self, FrameTimer};
+use crate::frame::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
+use crate::frame::stamps::Stamps;
+use crate::gui::overlay::OverlayPainter;
 use crate::gui::{self, GuiPainter};
 use crate::highlight::{self, HighlightPainter};
-use crate::later::{Later, Runner};
-use crate::light::{self, Lit};
-use crate::local_lights::{self, LocalLights};
+use crate::lighting::light::{self, Lit};
+use crate::lighting::local_lights::{self, LocalLights};
+use crate::lighting::shadow::{self, Drawn, Redraw, CASCADES};
 use crate::math;
-use crate::mesh::meshes;
-use crate::model_painter::{self, ModelPainter};
-use crate::overlay::OverlayPainter;
-use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
+use crate::models::model_painter::{self, ModelPainter};
+use crate::parts::mesh::meshes;
 use crate::post::{self, PostPainter};
-use crate::shadow::{self, Drawn, Redraw, CASCADES};
 use crate::sky::{self, Small};
-use crate::stamps::Stamps;
-use crate::terrain_painter::{self, TerrainPainter};
+use crate::terrain::grass::Reach;
+use crate::terrain::terrain_painter::{self, TerrainPainter};
 use crate::{
     Detail, Frame, Image, MapKind, ModelMap, ModelMesh, Overlay, Pointer, Presented, RenderError,
     Renderer, Sky, Vignette,
@@ -163,7 +163,7 @@ impl BlockMaker {
 struct Blocks {
     made: Later<BlockPipelines>,
     /// In a browser, whether the shader has been compiled away from the page; see
-    /// [`crate::warm`]. `None` for a shader made where it is first needed.
+    /// [`crate::device::warm`]. `None` for a shader made where it is first needed.
     #[cfg(target_arch = "wasm32")]
     warmed: Option<Rc<std::cell::Cell<bool>>>,
 }
@@ -181,7 +181,7 @@ impl Blocks {
     ) -> Self {
         #[cfg(target_arch = "wasm32")]
         let warmed = maker.with_descriptor(true, |descriptor| {
-            crate::warm::start(device, code, descriptor, groups)
+            crate::device::warm::start(device, code, descriptor, groups)
         });
         let device = device.clone();
         Blocks {
@@ -609,7 +609,7 @@ async fn device_for(
             // Timing a whole frame costs nothing until a host asks for it.
             required_features: adapter.features()
                 & if timed {
-                    frame_timer::FEATURES | crate::stamps::FEATURES
+                    frame_timer::FEATURES | crate::frame::stamps::FEATURES
                 } else {
                     frame_timer::FEATURES
                 },
@@ -2321,14 +2321,14 @@ const UNIFORMITY_OFF: &str = "diagnostic(off, derivative_uniformity);";
 
 /// What the shaders that draw to the picture share: the globals and the sky's images.
 const SHARED_SOURCE: [&str; 2] = [
-    include_str!("globals.wgsl"),
-    include_str!("sky_images.wgsl"),
+    include_str!("../frame/globals.wgsl"),
+    include_str!("../sky/sky_images.wgsl"),
 ];
 
 /// The shader that draws blocks, with what it shares put first; with the materials'
 /// patterns or without them.
 fn block_source(patterned: bool) -> String {
-    shaded_source(patterned) + include_str!("block.wgsl")
+    shaded_source(patterned) + include_str!("../parts/block.wgsl")
 }
 
 /// What the shaders of blocks and of custom meshes share.
@@ -2344,11 +2344,11 @@ fn shaded_source(patterned: bool) -> String {
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         &behind,
-        &crate::material::shader_constants(),
-        include_str!("material.wgsl"),
-        include_str!("lit.wgsl"),
+        &crate::parts::material::shader_constants(),
+        include_str!("../parts/material.wgsl"),
+        include_str!("../lighting/lit.wgsl"),
         &local_lights::source(),
-        include_str!("shade.wgsl"),
+        include_str!("../lighting/shade.wgsl"),
         "",
     ]
     .join("\n")
@@ -2359,7 +2359,7 @@ fn shaded_source(patterned: bool) -> String {
 fn model_source(patterned: bool) -> String {
     let mut source = shaded_source(patterned);
     source.push_str(&model_painter::shader_constants());
-    source.push_str(include_str!("model.wgsl"));
+    source.push_str(include_str!("../models/model.wgsl"));
     source
 }
 
@@ -2373,18 +2373,18 @@ fn terrain_source() -> String {
         SHADOW_GAP,
         math::NEAR,
         math::FAR,
-        crate::grass::GRASS_THINS,
-        crate::grass::BLADE_STUDS
+        crate::terrain::grass::GRASS_THINS,
+        crate::terrain::grass::BLADE_STUDS
     );
     [
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         SHARED_SOURCE[1],
         &behind,
-        include_str!("lit.wgsl"),
+        include_str!("../lighting/lit.wgsl"),
         &local_lights::source(),
-        include_str!("terrain.wgsl"),
-        include_str!("grass.wgsl"),
+        include_str!("../terrain/terrain.wgsl"),
+        include_str!("../terrain/grass.wgsl"),
     ]
     .join("\n")
 }
@@ -2395,9 +2395,9 @@ fn effect_source() -> String {
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         &shadow_constants(),
-        include_str!("lit.wgsl"),
+        include_str!("../lighting/lit.wgsl"),
         &local_lights::source(),
-        include_str!("effects.wgsl"),
+        include_str!("../effects/effects.wgsl"),
     ]
     .join("\n")
 }
@@ -2408,8 +2408,8 @@ fn post_source() -> String {
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         &shadow_constants(),
-        include_str!("lit.wgsl"),
-        include_str!("post.wgsl"),
+        include_str!("../lighting/lit.wgsl"),
+        include_str!("../post/post.wgsl"),
     ]
     .join("\n")
 }
@@ -2420,8 +2420,8 @@ fn clouds_source() -> String {
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         &shadow_constants(),
-        include_str!("lit.wgsl"),
-        include_str!("clouds.wgsl"),
+        include_str!("../lighting/lit.wgsl"),
+        include_str!("../sky/clouds.wgsl"),
     ]
     .join("\n")
 }
@@ -2442,21 +2442,21 @@ fn sky_source() -> String {
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         SHARED_SOURCE[1],
-        include_str!("sky.wgsl"),
+        include_str!("../sky/sky.wgsl"),
     ]
     .join("\n")
 }
 
 /// The shader that draws a shadow map.
-const SHADOW_SOURCE: &str = include_str!("shadow.wgsl");
+const SHADOW_SOURCE: &str = include_str!("../lighting/shadow.wgsl");
 /// The shader that draws the terrain's ground into a shadow map.
-const TERRAIN_SHADOW_SOURCE: &str = include_str!("terrain_shadow.wgsl");
+const TERRAIN_SHADOW_SOURCE: &str = include_str!("../terrain/terrain_shadow.wgsl");
 /// The shader that draws custom meshes into a shadow map.
-const MODEL_SHADOW_SOURCE: &str = include_str!("model_shadow.wgsl");
-const POINTER_SOURCE: &str = include_str!("pointer.wgsl");
+const MODEL_SHADOW_SOURCE: &str = include_str!("../models/model_shadow.wgsl");
+const POINTER_SOURCE: &str = include_str!("../gui/pointer.wgsl");
 
-const STRETCH_SOURCE: &str = include_str!("stretch.wgsl");
-const VIGNETTE_SOURCE: &str = include_str!("vignette.wgsl");
+const STRETCH_SOURCE: &str = include_str!("../post/stretch.wgsl");
+const VIGNETTE_SOURCE: &str = include_str!("../post/vignette.wgsl");
 
 /// What the vignette's shader is told: its colour as the target takes it, which is
 /// linear light where the target encodes sRGB itself and sRGB where it does not, and its strength.
@@ -3129,7 +3129,7 @@ mod tests {
         check("effects", &effect_source());
         check("post", &post_source());
         check("clouds", &clouds_source());
-        check("overlay", crate::overlay::SOURCE);
+        check("overlay", crate::gui::overlay::SOURCE);
         check("gui", gui::SOURCE);
         check("highlight", highlight::SOURCE);
         check("highlight mark", &highlight::mark_source());

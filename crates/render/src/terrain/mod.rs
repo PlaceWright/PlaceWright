@@ -5,6 +5,9 @@
 //! triangles once, uploads again only the chunks the [`TerrainMesh`] says changed, and
 //! draws the chunks the camera can see.
 
+pub(crate) mod grass;
+pub(crate) mod terrain_painter;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -682,7 +685,7 @@ pub(crate) fn material_floats(
     layer: &dyn Fn(&str) -> Option<u32>,
     map: &dyn Fn(&str) -> Option<u32>,
 ) -> Vec<f32> {
-    use crate::plan::srgb_to_linear;
+    use crate::frame::plan::srgb_to_linear;
     let mut arrays: [Vec<f32>; MATERIAL_ARRAYS] = Default::default();
     let found = |at: Option<u32>| at.map_or(-1.0, |at| at as f32);
     for i in 0..TERRAIN_MATERIALS {

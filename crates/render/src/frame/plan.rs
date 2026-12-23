@@ -10,9 +10,9 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::material::has_pattern;
-use crate::mesh::meshes;
-use crate::model_painter::Stand;
+use crate::models::model_painter::Stand;
+use crate::parts::material::has_pattern;
+use crate::parts::mesh::meshes;
 use crate::{Block, Color, Face, Frame, Material, Shape, Surface, Tiling, Transform};
 
 /// Floats in one corner of the mesh: a position and a normal.

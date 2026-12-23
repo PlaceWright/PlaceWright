@@ -9,61 +9,51 @@
 //! This crate is client-safe: it does not open windows, read files or keep time. The
 //! host makes the window or canvas and hands it over as a surface target.
 
+mod device;
 mod effects;
 mod frame;
-mod frame_timer;
-mod grass;
 mod gui;
 mod highlight;
 mod image;
-mod later;
-mod light;
-mod local_lights;
-mod material;
+mod lighting;
 pub mod math;
-mod mesh;
-mod model;
-mod model_map;
-mod model_painter;
-mod overlay;
-mod plan;
+mod models;
+mod parts;
 mod post;
-pub mod quality;
-pub mod shadow;
 pub mod sky;
-mod stamps;
 mod terrain;
-mod terrain_painter;
-#[cfg(target_arch = "wasm32")]
-mod warm;
-mod wgpu_renderer;
 
+pub use frame::quality;
+pub use lighting::shadow;
+
+pub use device::later::{Job, Runner};
+pub use device::wgpu_renderer::{
+    Attached, Gpu, Graphics, Instance, Present, WgpuRenderer, WindowSurface,
+};
 pub use effects::{
     EffectBatch, EffectKind, Effects, LightShape, LocalLight, Ribbon, RibbonEnd, Sprite,
 };
+pub use frame::plan::uv_rows;
+pub use frame::quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use frame::{
     AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Frame, Highlight, Lighting,
     Material, Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
 };
-pub use grass::Grass;
+pub use gui::overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use gui::{
     GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
     GuiShapes,
 };
 pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;
-pub use later::{Job, Runner};
-pub use model::ModelMesh;
-pub use model_map::{MapKind, ModelMap};
-pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
-pub use plan::uv_rows;
+pub use models::model::ModelMesh;
+pub use models::model_map::{MapKind, ModelMap};
 pub use post::{Bloom, Clouds, Focus, Post, SunRays, NO_GRADE};
-pub use quality::{Automatic, Detail, FrameTimes, Level, Quality};
+pub use terrain::grass::Grass;
 pub use terrain::{
     Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,
     DEFAULT_MATERIALS, DEFAULT_TERRAIN_COLORS, DEFAULT_TILE_STUDS, TERRAIN_MATERIALS,
 };
-pub use wgpu_renderer::{Attached, Gpu, Graphics, Instance, Present, WgpuRenderer, WindowSurface};
 
 /// Why a renderer could not be made, or could not do what was asked.
 #[derive(Debug)]

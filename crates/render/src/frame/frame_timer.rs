@@ -2,9 +2,9 @@
 //! device's own counter as a frame's first pass begins and as its last one ends, read
 //! some frames later, once the device has done them.
 //!
-//! What picks a [quality](crate::quality) by how fast frames are drawn needs this: the
+//! What picks a [quality](crate::frame::quality) by how fast frames are drawn needs this: the
 //! time between frames says nothing of the room left, since each waits for the display.
-//! Unlike [`Stamps`](crate::stamps::Stamps), which measure each part of a frame, it
+//! Unlike [`Stamps`](crate::frame::stamps::Stamps), which measure each part of a frame, it
 //! needs only stamps at the ends of passes, which a browser offers too.
 
 use std::sync::atomic::{AtomicU8, Ordering};

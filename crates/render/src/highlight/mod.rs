@@ -8,13 +8,15 @@
 
 use std::ops::Range;
 
-use crate::later::{Later, Runner};
+use crate::device::later::{Later, Runner};
+use crate::device::wgpu_renderer::{
+    block_buffers, instance_buffer, is_srgb, shader, Faults, SAMPLES,
+};
+use crate::frame::plan::{srgb_to_linear, Plan, INSTANCE_FLOATS};
 use crate::math::{self, Mat4};
-use crate::mesh::meshes;
-use crate::model_painter::{self, ModelPainter, Stand};
-use crate::plan::{srgb_to_linear, Plan, INSTANCE_FLOATS};
+use crate::models::model_painter::{self, ModelPainter, Stand};
+use crate::parts::mesh::meshes;
 use crate::terrain::Sides;
-use crate::wgpu_renderer::{block_buffers, instance_buffer, is_srgb, shader, Faults, SAMPLES};
 use crate::{Block, Color, Frame, Highlight};
 
 /// The most highlights a frame draws: a number is a byte, and 0 is none.
@@ -39,7 +41,7 @@ const LOOKS_FLOATS: usize = 4 + 256 * 8;
 pub(crate) fn mark_source() -> String {
     [
         "diagnostic(off, derivative_uniformity);",
-        include_str!("globals.wgsl"),
+        include_str!("../frame/globals.wgsl"),
         &format!(
             "const NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst ON_TOP: u32 = {ON_TOP}u;",
             math::NEAR,

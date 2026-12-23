@@ -5,7 +5,7 @@
 //! [`Runner`], natively a thread of the host's, and each piece of work is given to it.
 //! With none, the work is done where it is first needed. A browser has no other thread
 //! to give; its block pipelines are compiled away from the page another way
-//! ([`crate::warm`]).
+//! ([`crate::device::warm`]).
 
 use std::sync::{Arc, Condvar, Mutex};
 

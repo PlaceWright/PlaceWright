@@ -7,17 +7,17 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::grass::{
+use crate::device::later::Later;
+use crate::device::wgpu_renderer::Held;
+use crate::math::Mat4;
+use crate::terrain::grass::{
     blades, box_distance, grass_floats, Cell, Lawn, Reach, Sown, BLADE_BYTES, BLADE_STUDS,
 };
-use crate::later::Later;
-use crate::math::Mat4;
 use crate::terrain::{
     material_floats, ripple_images, vertices_into, Sides, Terrain, TerrainChunk, TerrainMesh,
     TerrainTriangles, WaveClock, Waves, MATERIAL_ARRAYS, RIPPLE_LAYERS, RIPPLE_SIDE,
     TERRAIN_MATERIALS, TERRAIN_VERTEX_BYTES,
 };
-use crate::wgpu_renderer::Held;
 use crate::Image;
 
 /// The side of each layer of the material images, in pixels. An image of another size
@@ -185,7 +185,7 @@ pub(crate) struct Setup<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub source: String,
     pub shadow_source: &'static str,
-    pub faults: &'a crate::wgpu_renderer::Faults,
+    pub faults: &'a crate::device::wgpu_renderer::Faults,
 }
 
 pub(crate) struct TerrainPainter {
@@ -499,7 +499,7 @@ impl TerrainPainter {
     }
 
     /// Gives the making of the pipelines to `run`, if it has not started.
-    pub fn start(&mut self, run: &crate::later::Runner) {
+    pub fn start(&mut self, run: &crate::device::later::Runner) {
         self.pipelines.start(run);
     }
 
@@ -759,7 +759,8 @@ impl TerrainPainter {
             maps_at.get(name).copied()
         });
         let water = &terrain.water;
-        let linear = [water.color.r, water.color.g, water.color.b].map(crate::plan::srgb_to_linear);
+        let linear =
+            [water.color.r, water.color.g, water.color.b].map(crate::frame::plan::srgb_to_linear);
         floats.extend(linear);
         floats.push(1.0 - water.transparency.clamp(0.0, 1.0));
         let run = self.waves.advance(time, water.wave_speed);
@@ -965,7 +966,7 @@ impl TerrainPainter {
 /// What the terrain's pipelines are made from.
 struct PipelineMaker {
     /// Where a shader that does not compile is told.
-    faults: crate::wgpu_renderer::Faults,
+    faults: crate::device::wgpu_renderer::Faults,
     format: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     samples: u32,
@@ -981,7 +982,7 @@ struct PipelineMaker {
 impl PipelineMaker {
     fn make(&self, device: &wgpu::Device) -> Pipelines {
         let module = |label: &str, source: &str| {
-            crate::wgpu_renderer::shader(device, label, source, &self.faults)
+            crate::device::wgpu_renderer::shader(device, label, source, &self.faults)
         };
         let shader = module("terrain", &self.source);
         let shadow_shader = module("terrain shadow", self.shadow_source);

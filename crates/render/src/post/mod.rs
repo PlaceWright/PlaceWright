@@ -6,9 +6,9 @@
 //! nothing here. One that does is drawn into a picture of the painter's own, and the
 //! last pass here gives the frame's. Each part has its passes only when asked for.
 
-use crate::later::{Later, Runner};
+use crate::device::later::{Later, Runner};
+use crate::device::wgpu_renderer::{is_srgb, shader, Faults};
 use crate::math;
-use crate::wgpu_renderer::{is_srgb, shader, Faults};
 use crate::{Camera, Color, Detail};
 
 /// What is done to a picture, and the clouds in its sky.
@@ -378,7 +378,7 @@ impl PostPainter {
         self.changes = self.now.changes() && self.pipelines.get().is_some();
         if let Some(clouds) = &self.now.clouds {
             let Color { r, g, b } = clouds.color;
-            let [r, g, b] = [r, g, b].map(crate::plan::srgb_to_linear);
+            let [r, g, b] = [r, g, b].map(crate::frame::plan::srgb_to_linear);
             let floats = [
                 r,
                 g,

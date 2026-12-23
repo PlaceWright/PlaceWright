@@ -5,7 +5,7 @@
 //! several times of day; public documentation gives no formulas. Nothing here touches
 //! the device.
 
-use crate::plan::srgb_to_linear;
+use crate::frame::plan::srgb_to_linear;
 use crate::{Color, Lighting};
 
 /// The sun's light on a face square to it, for each unit of `Brightness`.

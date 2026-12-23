@@ -1,4 +1,4 @@
-// The sky's images. `sky.rs` states where each image lies; this does the same
+// The sky's images. `sky/mod.rs` states where each image lies; this does the same
 // arithmetic.
 //
 // `globals.wgsl` is put before this file.

@@ -16,7 +16,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use std::ops::Range;
 use std::sync::OnceLock;
 
-use crate::plan::{block_mesh, FACE_VERTICES, VERTEX_FLOATS};
+use crate::frame::plan::{block_mesh, FACE_VERTICES, VERTEX_FLOATS};
 use crate::{Face, Shape};
 
 /// How many flat sides the head's round wall is drawn with.

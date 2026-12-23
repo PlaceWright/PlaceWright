@@ -7,13 +7,15 @@
 //! draw. A layer whose shapes are the same `Rc` as the last frame's sends nothing but
 //! where it is.
 
+pub(crate) mod overlay;
+
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::later::{Later, Runner, Work};
+use crate::device::later::{Later, Runner, Work};
+use crate::device::wgpu_renderer::is_srgb;
 use crate::math::{self, Mat4};
-use crate::wgpu_renderer::is_srgb;
 use crate::Camera;
 
 /// One interface, all of whose shapes lie in one plane, in pixels, y down.
@@ -290,7 +292,7 @@ impl GuiPainter {
     pub(crate) fn new(
         device: &wgpu::Device,
         setup: Setup,
-        faults: &crate::wgpu_renderer::Faults,
+        faults: &crate::device::wgpu_renderer::Faults,
     ) -> GuiPainter {
         let buffer = |visibility, ty, has_dynamic_offset| wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -1234,9 +1236,9 @@ fn pipelines(
     device: &wgpu::Device,
     layouts: &[wgpu::BindGroupLayout; 3],
     setup: Setup,
-    faults: &crate::wgpu_renderer::Faults,
+    faults: &crate::device::wgpu_renderer::Faults,
 ) -> Pipelines {
-    let shader = crate::wgpu_renderer::shader(device, "gui", SOURCE, faults);
+    let shader = crate::device::wgpu_renderer::shader(device, "gui", SOURCE, faults);
     let groups = layouts.each_ref().map(Some);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("gui"),

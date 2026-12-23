@@ -29,7 +29,7 @@ struct Terrain {
     surface: array<vec4<f32>, 62>,
     // rgb: the water's colour, linear. w: how opaque it is.
     water: vec4<f32>,
-    // The water's waves, as `terrain.rs` has them. x: how high the swell rises, in
+    // The water's waves, as `terrain/mod.rs` has them. x: how high the swell rises, in
     // studs. y: how many of its crests there are to a stud. z: how far it has run, in
     // crests. w: how far the ripples are through their loop, 0 to 1.
     waves: vec4<f32>,
@@ -441,7 +441,7 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     return vec4<f32>(to_target(color), 1.0);
 }
 
-// The water's ripples: images of slopes that tile, which `terrain.rs` makes.
+// The water's ripples: images of slopes that tile, which `terrain/mod.rs` makes.
 @group(1) @binding(3) var ripple_images: texture_2d_array<f32>;
 // The picture's depth where the water is drawn: what lies behind it.
 @group(3) @binding(0) var scene_depth: texture_depth_multisampled_2d;

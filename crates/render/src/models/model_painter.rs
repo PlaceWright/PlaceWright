@@ -10,13 +10,13 @@ use std::rc::Rc;
 
 use wgpu::util::DeviceExt;
 
-use crate::later::{Later, Runner};
-use crate::material::has_pattern;
-use crate::model::MODEL_VERTEX_BYTES;
-use crate::plan::srgb_to_linear;
-use crate::shadow::{self, Cascade, Cast, CASCADES};
+use crate::device::later::{Later, Runner};
+use crate::device::wgpu_renderer::{shader, Faults};
+use crate::frame::plan::srgb_to_linear;
+use crate::lighting::shadow::{self, Cascade, Cast, CASCADES};
+use crate::models::model::MODEL_VERTEX_BYTES;
+use crate::parts::material::has_pattern;
 use crate::terrain::Sides;
-use crate::wgpu_renderer::{shader, Faults};
 use crate::{AlphaMode, Block, Color, Fit, MapKind, Material, Model, ModelMap, ModelMesh, Skin};
 
 /// Floats in one instance: six groups of four.
@@ -647,7 +647,7 @@ impl ModelPainter {
         #[cfg(target_arch = "wasm32")]
         let warmed = self.maker.with_descriptor(variant, &module, |descriptor| {
             let groups = [&*self.entries[0], &*self.entries[1], &*self.entries[2]];
-            crate::warm::start(device, &self.sources[which], descriptor, &groups)
+            crate::device::warm::start(device, &self.sources[which], descriptor, &groups)
         });
         let (maker, device) = (self.maker.clone(), device.clone());
         Pipeline {
