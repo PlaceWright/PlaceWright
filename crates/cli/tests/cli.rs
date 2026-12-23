@@ -488,10 +488,11 @@ fn a_mesh_beside_the_place_is_what_its_part_collides_as() {
         br#"
         task.wait(0.2)
         local down = workspace:Raycast(Vector3.new(0, 20, 0), Vector3.new(0, -50, 0))
-        print(down.Instance, down.Position.Y < 0)
+        -- In at the open top and down to the floor that stands in it. A box is hit at 4.
+        print(down.Instance, down.Position.Y)
         "#,
     );
     let output = run(&["run", &place, "--script", &script, "--steps", "30"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "Trough true\n");
+    assert_eq!(stdout(&output), "Floor 0.5\n");
 }
