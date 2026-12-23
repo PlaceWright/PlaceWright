@@ -17,7 +17,7 @@ use placewright_render::{
 };
 use placewright_text::{Fonts, GlyphKey, RectKind};
 
-use crate::images::ImageFeed;
+use crate::pictures::images::ImageFeed;
 
 /// The sides of the atlas's texture, at first and at most.
 const ATLAS: u32 = 1024;

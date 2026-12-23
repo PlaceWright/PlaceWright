@@ -7,22 +7,18 @@
 //!
 //! This crate is client-safe: no files, threads or clocks.
 
-pub mod avatar;
-mod constraints;
-pub mod cursors;
 pub mod effects;
 pub mod gui;
-mod highlights;
-pub mod images;
 mod lighting;
-mod models;
-pub mod placeholders;
-mod post;
+mod parts;
+mod pictures;
 pub mod terrain;
 
+pub use pictures::{avatar, cursors, images, placeholders};
+
 pub use effects::EffectsCache;
+pub use lighting::post::post;
 pub use lighting::{lighting, moon_direction, sun_direction};
-pub use post::post;
 pub use terrain::TerrainCache;
 
 use std::rc::Rc;
@@ -33,6 +29,8 @@ use placewright_render::{
     Block, Camera, Color, Face, Finish, Highlight, Material, Model, Shape, Surface, Tiling,
     Transform, Vignette,
 };
+
+use parts::{constraints, highlights, models};
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///

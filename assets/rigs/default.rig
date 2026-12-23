@@ -58,7 +58,7 @@ joint RightKnee      RightUpperLeg     RightLowerLeg  at 0.498 1.271 0
 joint RightAnkle     RightLowerLeg     RightFoot      at 0.498 0.262 0
 
 # image <name> <part> <face> <content name>: a decal. The images are drawn in
-# crates/scene/src/avatar.rs.
+# crates/scene/src/pictures/avatar.rs.
 image face    Head           Front  placewright://avatar/face
 
 image Shirt   UpperTorso     Front  placewright://avatar/shirt-front

@@ -1,5 +1,7 @@
 //! The `Lighting` service, its `Sky` and its `Atmosphere`, read into frame data.
 
+pub(crate) mod post;
+
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_render::{Atmosphere, Color, Lighting, Sky};
 

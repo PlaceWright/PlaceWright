@@ -52,7 +52,7 @@ A contact that loads a rope in the middle of a step is felt only by the second a
 
 ## What is drawn
 
-`crates/scene/src/constraints.rs` adds plain blocks to the scene for each attachment and enabled constraint whose `Visible` is on. The renderer knows nothing of them. **Proposed:** the looks are ours.
+`crates/scene/src/parts/constraints.rs` adds plain blocks to the scene for each attachment and enabled constraint whose `Visible` is on. The renderer knows nothing of them. **Proposed:** the looks are ours.
 
 | Class | Drawn as |
 |---|---|

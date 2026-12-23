@@ -1,0 +1,6 @@
+//! Images: those drawn in code, and those fetched from the game's pack.
+
+pub mod avatar;
+pub mod cursors;
+pub mod images;
+pub mod placeholders;
