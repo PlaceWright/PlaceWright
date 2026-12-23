@@ -60,7 +60,7 @@ What is dropped for being too much is said once in the server's output with the 
 
 - **`Player:Kick(message)`** on the server closes the connection with `KICKED` and the message, after everything sent before it. A message over 500 bytes is replaced by `The game disconnected you.`, which is also what is said for none. The client shows it as it shows any [lost connection](loading-screen.md). A player kicked in `PlayerAdded` is told nothing of the place. On a client only the local player can be kicked, which closes its own connection and shows its message.
 - **`Players.PlayerRemoving(player, reason)`** fires on every way out: a closed or lost connection, a kick, the same user joining from elsewhere, and the server stopping. Its listeners run before the `Player` and its character are destroyed, so they find `leaderstats` and the rest under it. `reason` is `CreatorKick` for a kick by a script and `Unknown` otherwise.
-- **`DataModel:BindToClose(function)`** runs the function, in a thread of its own, once the server is asked to stop. Nobody else is let in, those who play still play, and the server takes its turns until every such function has finished, at most 30 seconds, as on Roblox. It is told `Enum.CloseReason.ServerEmpty` when nobody is left and `DeveloperShutdown` otherwise. Then the players leave.
+- **A server that stops** runs what its scripts [bound to the end](instance-tree.md#the-end-of-a-game) while those who play still play. Nobody else is let in. Then the players leave.
 - **`Player:GetNetworkPing()`** is the connection's round trip in seconds. The server reads it from QUIC once a second and tells the client its own; in one process it is 0. On a client only the local player may be asked.
 
 ## Loading

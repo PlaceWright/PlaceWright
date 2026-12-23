@@ -45,6 +45,6 @@ What crosses between the server and its clients. In Roblox's client–server mod
 | `Player:Kick` | Built | The message is shown on the client |
 | `Players.PlayerRemoving` | Built | On every way out, with its `PlayerExitReason` |
 | `Player:GetNetworkPing` | Built | 0 in single player, where nothing crosses a network |
-| `DataModel:IsLoaded`, `Loaded` | Built | The tree arrives whole, before any client script runs |
+| `DataModel:IsLoaded`, `Loaded` | Built | The tree arrives whole, before any client script runs; see [loading](../design/remotes.md#loading) |
 | `ReplicatedFirst:RemoveDefaultLoadingScreen` | Built | |
-| `DataModel:BindToClose` | Built | The players are still there; 30 seconds at most; told a `CloseReason` |
+| `DataModel:BindToClose` | Built | The players are still there; see [the end of a game](../design/instance-tree.md#the-end-of-a-game) |

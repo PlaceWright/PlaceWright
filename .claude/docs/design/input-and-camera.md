@@ -73,9 +73,9 @@ Rotation maths is done in 64-bit and stored as 32-bit floats. The numbers match 
 
 | Type | Has |
 |---|---|
-| `CFrame` constructors | `new()`, `new(position)`, `new(position, lookAt)`, `new(x, y, z)`, `new(x, y, z, qX, qY, qZ, qW)`, `new` with 12 numbers, `lookAt(at, lookAt, up?)`, `lookAlong(at, direction, up?)`, `Angles` and `fromEulerAnglesXYZ`, `fromOrientation` and `fromEulerAnglesYXZ`, `fromAxisAngle`, `fromMatrix`, and `CFrame.identity` |
+| `CFrame` constructors | `new()`, `new(position)`, `new(position, lookAt)`, `new(x, y, z)`, `new(x, y, z, qX, qY, qZ, qW)`, `new` with 12 numbers, `lookAt(at, lookAt, up?)`, `lookAlong(at, direction, up?)`, `Angles` and `fromEulerAnglesXYZ`, `fromOrientation` and `fromEulerAnglesYXZ`, `fromEulerAngles` with a rotation order, `fromRotationBetweenVectors`, `fromAxisAngle`, `fromMatrix`, and `CFrame.identity` |
 | `CFrame` fields | `Position`, `Rotation`, `X`, `Y`, `Z`, `LookVector`, `RightVector`, `UpVector`, `XVector`, `YVector`, `ZVector` |
-| `CFrame` methods | `Inverse`, `Lerp`, `ToWorldSpace`, `ToObjectSpace`, `PointToWorldSpace`, `PointToObjectSpace`, `VectorToWorldSpace`, `VectorToObjectSpace`, `GetComponents`, `components`, `ToEulerAnglesXYZ`, `ToEulerAnglesYXZ`, `ToOrientation`, `FuzzyEq` |
+| `CFrame` methods | `Inverse`, `Lerp`, `ToWorldSpace`, `ToObjectSpace`, `PointToWorldSpace`, `PointToObjectSpace`, `VectorToWorldSpace`, `VectorToObjectSpace`, `GetComponents`, `components`, `ToEulerAnglesXYZ`, `ToEulerAnglesYXZ`, `ToEulerAngles`, `ToOrientation`, `ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `FuzzyEq` |
 | `CFrame` operators | `*` with a `CFrame` or a `Vector3`, `+` and `-` with a `Vector3` |
 | `Vector3` | `X`, `Y`, `Z`, `Magnitude`, `Unit`; `Dot`, `Cross`, `Lerp`, `FuzzyEq`, `Angle`, `Max`, `Min`, `Abs`, `Ceil`, `Floor`, `Sign`; `+`, `-`, `*`, `/`, `//`, unary minus; `zero`, `one`, `xAxis`, `yAxis`, `zAxis` |
 | `Vector2` | `X`, `Y`, `Magnitude`, `Unit`; the same methods, `Angle` with an optional `isSigned`; the same operators; `max` and `min`; `zero`, `one`, `xAxis`, `yAxis` |
@@ -83,7 +83,7 @@ Rotation maths is done in 64-bit and stored as 32-bit floats. The numbers match 
 | `Color3` | `R`, `G`, `B`; `new`, `fromRGB`, `fromHSV`, `fromHex`; `Lerp`, `ToHSV`, `ToHex` |
 | `NumberRange`, `Rect`, sequences and keypoints, `TweenInfo` | Every documented constructor and field |
 | `Font` | `new`, `fromEnum`, `fromName`, `fromId`; `Family`, `Weight`, `Style`, `Bold`, which can be set |
-| `BrickColor` | `new` from a name, a number, a `Color3` or three numbers, and the named ones such as `Red`; `Name`, `Number`, `Color`, `r`, `g`, `b`. No `palette` or `random` |
+| `BrickColor` | `new` from a name, a number, a `Color3` or three numbers, and the named ones such as `Red`; `Name`, `Number`, `Color`, `r`, `g`, `b`; `palette` and `random` |
 
 The older lower-case names of vectors, colours and frames (`v.x`, `v.magnitude`, `frame.p`, `lerp`) read as the current ones.
 

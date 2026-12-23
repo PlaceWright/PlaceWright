@@ -123,3 +123,60 @@ fn game_servers_of_one_process_reach_each_other_through_its_hubs() {
     assert_eq!(heard, ["hello noted"]);
     assert!(servers[0].1.borrow().is_empty());
 }
+
+/// A server that is asked to stop gives what the game bound to its close the time it
+/// takes, and stops only then.
+#[test]
+fn a_server_stops_once_what_is_bound_to_its_close_has_run() {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let (output, sink) = recording();
+    let script = r#"
+        game:BindToClose(function(reason)
+            task.wait(0.1)
+            print("closed", reason, #game.JobId)
+        end)
+    "#;
+    let mut served = crate::host::Served::start(
+        place(),
+        Box::new(listener),
+        door(),
+        stores(),
+        sink,
+        &[("closing".to_owned(), script.to_owned())],
+        || panic!("the script failed"),
+    )
+    .unwrap();
+    crate::host::serve(&mut served, |_| true);
+    let printed: Vec<String> = output
+        .borrow()
+        .iter()
+        .map(|(_, text)| text.clone())
+        .collect();
+    assert_eq!(printed, ["closed Enum.CloseReason.ServerEmpty 36"]);
+}
+
+#[test]
+fn a_client_knows_its_servers_job_id() {
+    let network = LoopbackNetwork::new();
+    let listener = network.listen("game").unwrap();
+    let name = |runtime: &placewright_script::Runtime| runtime.set_job_id("this one");
+    let mut server = GameServer::start_prepared(
+        place(),
+        Box::new(listener),
+        door(),
+        stores(),
+        quiet,
+        || 0.0,
+        name,
+    )
+    .unwrap();
+    let connection = network.connect("game").unwrap();
+    let mut client = Client::new(Box::new(connection), quiet, || 0.0).unwrap();
+    client.join(&ticket(&user())).unwrap();
+    server.pump_steps(0);
+    client.receive().unwrap();
+    let model = client.runtime.model().borrow();
+    let job = model.read(model.root()).text("JobId");
+    assert_eq!(job.as_deref(), Some("this one"));
+}

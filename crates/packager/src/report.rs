@@ -210,7 +210,7 @@ fn not_carried(model: &DataModel) -> Vec<String> {
                     found.push(format!(
                         "{}.{property} ({})",
                         model.full_name(id).unwrap_or_default(),
-                        other.type_name
+                        other.type_name()
                     ));
                 }
             }

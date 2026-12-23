@@ -3,19 +3,22 @@
 use std::rc::Rc;
 
 use mlua::{Lua, MultiValue, Table, Value as LuaValue};
+use placewright_classdata::Record;
 use placewright_core::value::vector::{between, cross, dot, length};
-use placewright_core::value::CFrame;
+use placewright_core::value::{CFrame, RotationOrder};
 use placewright_core::Value;
 
 use crate::runtime::call::{fail, guard, not_its_method, Args};
 use crate::runtime::Shared;
+use crate::values::value_types::enum_arg;
+use crate::values::{date_time, region, small_types, value_types};
 use crate::values::{float, from_lua, library, operand, script_type_name, Operand};
 
 /// The methods both kinds of vector have.
 const VECTOR_METHODS: [&str; 11] = [
     "Dot", "Cross", "Lerp", "FuzzyEq", "Angle", "Max", "Min", "Abs", "Ceil", "Floor", "Sign",
 ];
-const FRAME_METHODS: [&str; 14] = [
+const FRAME_METHODS: [&str; 17] = [
     "Inverse",
     "Lerp",
     "ToWorldSpace",
@@ -25,7 +28,10 @@ const FRAME_METHODS: [&str; 14] = [
     "VectorToWorldSpace",
     "VectorToObjectSpace",
     "GetComponents",
-    "components",
+    "Orthonormalize",
+    "ToEulerAngles",
+    "ToAxisAngle",
+    "AngleBetween",
     "ToEulerAnglesXYZ",
     "ToEulerAnglesYXZ",
     "ToOrientation",
@@ -38,8 +44,14 @@ pub(crate) fn is_method(value: &Value, name: &str) -> bool {
     match value {
         Value::Vector3(_) | Value::Vector2(_) => VECTOR_METHODS.contains(&name),
         Value::CFrame(_) => FRAME_METHODS.contains(&name),
-        Value::Other(_) => crate::values::region::has_method(value, name),
-        _ => crate::values::value_types::has_method(value, name),
+        Value::Other(_) => {
+            region::has_method(value, name)
+                || small_types::has_method(value, name)
+                || (matches!(Record::of(value), Some(Record::DateTime(_)))
+                    && date_time::METHODS.contains(&name))
+        }
+        Value::Enum(_) => name == "IsA",
+        _ => value_types::has_method(value, name),
     }
 }
 
@@ -68,7 +80,7 @@ impl Call<'_> {
         }
     }
 
-    fn vector3(&self, index: usize) -> mlua::Result<[f32; 3]> {
+    pub(crate) fn vector3(&self, index: usize) -> mlua::Result<[f32; 3]> {
         match operand(self.args.get(index + 1)) {
             Operand::Vector3(v) => Ok(v),
             _ => self.wrong(index, "Vector3"),
@@ -97,6 +109,13 @@ impl Call<'_> {
         }
     }
 
+    pub(crate) fn string(&self, index: usize) -> mlua::Result<String> {
+        match self.args.get(index + 1) {
+            LuaValue::String(text) => Ok(text.to_string_lossy()),
+            _ => self.wrong(index, "string"),
+        }
+    }
+
     fn number_or(&self, index: usize, default: f64) -> mlua::Result<f64> {
         if self.args.get(index + 1).is_nil() {
             Ok(default)
@@ -106,7 +125,7 @@ impl Call<'_> {
     }
 
     /// How many arguments follow the value the method is called on.
-    fn count(&self) -> usize {
+    pub(crate) fn count(&self) -> usize {
         self.args.all().len().saturating_sub(2)
     }
 }
@@ -118,6 +137,7 @@ pub(crate) enum Out {
     Bool(bool),
     Numbers(Vec<f64>),
     Values(Vec<Value>),
+    Lua(LuaValue),
 }
 
 fn near(a: &[f32], b: &[f32], epsilon: f32) -> bool {
@@ -166,6 +186,16 @@ pub(crate) fn vector2_extreme(args: &Args, pick: fn(f32, f32) -> f32) -> mlua::R
     Ok(Value::Vector2(extreme(at(0)?, others, pick)?))
 }
 
+/// `Vector3.max` and `Vector3.min`, as [`vector2_extreme`].
+pub(crate) fn vector3_extreme(args: &Args, pick: fn(f32, f32) -> f32) -> mlua::Result<Value> {
+    let at = |index| match operand(args.get(index)) {
+        Operand::Vector3(v) => Ok(v),
+        _ => args.bad(index, "Vector3"),
+    };
+    let others = (1..args.all().len()).map(at);
+    Ok(Value::Vector3(extreme(at(0)?, others, pick)?))
+}
+
 fn vector3_method(call: &Call, v: [f32; 3]) -> mlua::Result<Out> {
     if let Some(f) = by_component(call.name) {
         return Ok(Out::Value(Value::Vector3(v.map(f))));
@@ -184,7 +214,13 @@ fn vector3_method(call: &Call, v: [f32; 3]) -> mlua::Result<Out> {
         "Angle" => {
             let other = call.vector3(1)?;
             let lengths = length(v) * length(other);
-            Out::Number(f64::from((dot(v, other) / lengths).clamp(-1.0, 1.0).acos()))
+            let angle = (dot(v, other) / lengths).clamp(-1.0, 1.0).acos();
+            // Seen against the axis, a turn the other way round is negative.
+            let backward = !call.args.get(3).is_nil() && {
+                let axis = call.vector3(2)?;
+                dot(cross(v, other), axis) < 0.0
+            };
+            Out::Number(f64::from(if backward { -angle } else { angle }))
         }
         "Max" | "Min" => {
             let pick: fn(f32, f32) -> f32 = if call.name == "Max" {
@@ -243,7 +279,7 @@ fn frame_numbers(frame: &CFrame) -> Vec<f32> {
     numbers
 }
 
-fn frame_method(call: &Call, frame: CFrame) -> mlua::Result<Out> {
+fn frame_method(shared: &Shared, call: &Call, frame: CFrame) -> mlua::Result<Out> {
     // The methods that take any number of values and give back as many.
     let each_frame = |f: fn(&CFrame, &CFrame) -> CFrame| {
         let made = (1..=call.count().max(1))
@@ -272,7 +308,16 @@ fn frame_method(call: &Call, frame: CFrame) -> mlua::Result<Out> {
         "PointToObjectSpace" => each_vector(|frame, v| frame.point_to_object(v)),
         "VectorToWorldSpace" => each_vector(|frame, v| frame.vector_to_world(v)),
         "VectorToObjectSpace" => each_vector(|frame, v| frame.vector_to_object(v)),
-        "GetComponents" | "components" => Ok(Out::Numbers(
+        "Orthonormalize" => Ok(Out::Value(Value::CFrame(frame.orthonormalized()))),
+        "AngleBetween" => {
+            let angle = frame.angle_to(&call.frame(1)?);
+            Ok(Out::Number(f64::from(angle as f32)))
+        }
+        "ToEulerAngles" => {
+            let order = rotation_order(shared, call.args, 2)?;
+            Ok(Out::Numbers(angles(frame.to_euler(order))))
+        }
+        "GetComponents" => Ok(Out::Numbers(
             frame_numbers(&frame).into_iter().map(f64::from).collect(),
         )),
         "ToEulerAnglesXYZ" => Ok(Out::Numbers(angles(frame.to_euler_xyz_radians()))),
@@ -290,6 +335,12 @@ fn frame_method(call: &Call, frame: CFrame) -> mlua::Result<Out> {
         }
         _ => fail(format!("{} is not a valid member of CFrame", call.name)),
     }
+}
+
+/// The order of turns given at `index`, or X, Y, Z.
+fn rotation_order(shared: &Shared, args: &Args, index: usize) -> mlua::Result<RotationOrder> {
+    let number = enum_arg(shared, args, index, "RotationOrder", 0)?;
+    Ok(RotationOrder::from_number(number).unwrap_or_default())
 }
 
 /// Angles as scripts get them: each as the 32-bit float a frame's arithmetic gives.
@@ -376,9 +427,27 @@ pub(crate) fn frame_library(lua: &Lua, shared: &Rc<Shared>) -> mlua::Result<Tabl
         |args| Ok(Value::CFrame(CFrame::from_euler_xyz_radians(three(args)?)));
     let yxz: fn(&Args) -> mlua::Result<Value> =
         |args| Ok(Value::CFrame(CFrame::from_euler_yxz_radians(three(args)?)));
+    let s = shared.clone();
+    let in_order = guard(lua, "fromEulerAngles", move |lua, args| {
+        let order = rotation_order(&s, &args, 3)?;
+        s.to_lua(
+            lua,
+            &Value::CFrame(CFrame::from_euler(three(&args)?, order)),
+        )
+    })?;
     library(
         lua,
         vec![
+            ("fromEulerAngles", in_order),
+            (
+                "fromRotationBetweenVectors",
+                value("fromRotationBetweenVectors", |args| {
+                    let name = "fromRotationBetweenVectors";
+                    let from = vector3_arg(args, 0, name)?;
+                    let to = vector3_arg(args, 1, name)?;
+                    Ok(Value::CFrame(CFrame::between_directions(from, to)))
+                })?,
+            ),
             ("new", value("new", new_frame)?),
             (
                 "lookAt",
@@ -445,20 +514,39 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 name: crate::values::current_name(&this, &name),
                 args: &args,
             };
-            let out = match operand(args.get(1)) {
-                Operand::Vector3(v) => vector3_method(&call, v)?,
-                Operand::Vector2(v) => vector2_method(&call, v)?,
-                Operand::CFrame(frame) => frame_method(&call, frame)?,
-                _ if crate::values::region::is_method(args.get(1), &name) => Out::Value(
-                    crate::values::region::call(&name, args.get(1), args.get(2))?,
-                ),
-                _ => match crate::values::value_types::call_method(&call, &this)? {
-                    Some(out) => out,
-                    None => return not_its_method(&name),
+            let out = match &this {
+                Value::Vector3(v) => vector3_method(&call, *v)?,
+                Value::Vector2(v) => vector2_method(&call, *v)?,
+                Value::CFrame(frame) if call.name == "ToAxisAngle" => {
+                    let (axis, angle) = frame.to_axis_angle();
+                    let angle = f64::from(angle as f32);
+                    Out::Values(vec![Value::Vector3(axis), Value::Number(angle)])
+                }
+                Value::CFrame(frame) => frame_method(&s, &call, *frame)?,
+                Value::Enum(item) if call.name == "IsA" => {
+                    Out::Bool(call.string(1)? == *item.enum_name)
+                }
+                _ if region::is_method(args.get(1), &name) => {
+                    Out::Value(region::call(&name, args.get(1), args.get(2))?)
+                }
+                _ => match (
+                    Record::of(&this),
+                    date_time::METHODS.contains(&call.name),
+                    small_types::call(&s, &call, &this)?,
+                ) {
+                    (Some(Record::DateTime(at)), true, _) => {
+                        Out::Lua(date_time::call(lua, &s, &call, *at)?)
+                    }
+                    (_, _, Some(out)) => out,
+                    _ => match value_types::call_method(&call, &this)? {
+                        Some(out) => out,
+                        None => return not_its_method(&name),
+                    },
                 },
             };
             let values = match out {
                 Out::Value(value) => vec![s.to_lua(lua, &value)?],
+                Out::Lua(value) => vec![value],
                 Out::Number(n) => vec![LuaValue::Number(n)],
                 Out::Bool(b) => vec![LuaValue::Boolean(b)],
                 Out::Numbers(numbers) => numbers.into_iter().map(LuaValue::Number).collect(),

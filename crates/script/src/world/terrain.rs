@@ -23,7 +23,7 @@ use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 use crate::instance::set_any;
 use crate::runtime::call::{add_methods, cannot_cast, fail, missing, or_fail, Args, Method};
 use crate::runtime::Shared;
-use crate::values::region::{other, region3_of, region3int16, variant};
+use crate::values::region::{region3_of, region3int16, variant};
 use crate::values::{from_lua, script_type_name};
 
 const CLASS: &str = "Terrain";
@@ -1387,7 +1387,7 @@ fn set_material_color(
     let live = live(s, id)?;
     let mut colours = colours(s, id);
     colours.set_color(material, Color3uint8::new(rgb[0], rgb[1], rgb[2]));
-    let value = other(Variant::MaterialColors(colours));
+    let value = placewright_classdata::opaque(&Variant::MaterialColors(colours));
     set_any(&mut s.model.borrow_mut(), id, "MaterialColors", value)?;
     let mut live = live.borrow_mut();
     let mut slots = live.slots().clone();

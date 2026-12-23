@@ -83,7 +83,7 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
     }
 
     fn surface_of(&self, model: &DataModel, part: InstanceId) -> Option<CustomPhysicalProperties> {
-        Some(self.0.borrow().surface_of(model, part).into())
+        Some(self.0.borrow().surface_of(model, part))
     }
 
     fn assembly(&self, model: &DataModel, part: InstanceId) -> Option<AssemblyView> {

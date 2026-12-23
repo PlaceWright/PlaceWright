@@ -13,7 +13,13 @@ fn a_part_knows_its_mass_and_what_it_is_made_of() {
         near("property", block.Mass, 24 * 0.7, 0.01)
         check("held", block.AssemblyMass, math.huge)
         near("density", block.SpecificGravity, 0.7)
-        check("by its material", block.CurrentPhysicalProperties ~= nil, true)
+        check("by its material", block.CurrentPhysicalProperties, PhysicalProperties.new(Enum.Material.Plastic))
+        local own = PhysicalProperties.new(2, 0.1, 0.2, 3, 4, 0.5)
+        block.CustomPhysicalProperties = own
+        check("its own", block.CurrentPhysicalProperties, own)
+        near("its own density", block:GetMass(), 48, 0.01)
+        block.CustomPhysicalProperties = nil
+        near("its material's again", block:GetMass(), 24 * 0.7, 0.01)
         local ball = part { Shape = Enum.PartType.Ball, Position = Vector3.new(0, 20, 0) }
         near("ball", ball:GetMass(), 4 / 3 * math.pi * 8 * 0.7, 0.05)
         local wedge = part({ Anchored = true, Position = Vector3.new(0, 80, 0) }, "WedgePart")
@@ -178,6 +184,26 @@ fn joints_are_made_and_broken_by_the_older_calls() {
         top.Position = Vector3.new(8, 24, 0)
         task.wait(0.3)
         check("falls", top.Position.Y < 20, true)
+        local model = Instance.new("Model", workspace)
+        local one = part { Name = "One", Anchored = true, Position = Vector3.new(0, 40, 0), Size = Vector3.new(2, 2, 2) }
+        local two = part { Name = "Two", Anchored = true, Position = Vector3.new(2, 40, 0), Size = Vector3.new(2, 2, 2) }
+        one.Parent, two.Parent = model, model
+        model:MakeJoints()
+        check("smooth", #one:GetJoints(), 0)
+        one.RightSurface = Enum.SurfaceType.Weld
+        two.LeftSurface = Enum.SurfaceType.SmoothNoOutlines
+        model:MakeJoints()
+        check("unjoinable", #one:GetJoints(), 0)
+        two.LeftSurface = Enum.SurfaceType.Smooth
+        model:MakeJoints()
+        model:MakeJoints()
+        local made = one:GetJoints()
+        check("once", #made, 1)
+        local weld = made[1]
+        check("class", weld.ClassName, "Weld")
+        near("apart", (weld.C0 * weld.C1:Inverse()).Position.X, if weld.Part0 == one then 2 else -2, 0.001)
+        model:BreakJoints()
+        check("gone", weld.Parent, nil)
         print("done")
         "#,
         80,

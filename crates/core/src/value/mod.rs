@@ -11,7 +11,7 @@ use std::rc::Rc;
 use crate::motion::tween::TweenInfo;
 use crate::tree::datamodel::InstanceId;
 
-pub use cframe::slerp;
+pub use cframe::{slerp, RotationOrder};
 
 /// A position and a row-major 3 by 3 rotation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -232,22 +232,53 @@ pub struct CustomPhysicalProperties {
     pub friction_weight: f32,
     /// How much this part's elasticity counts against the other part's.
     pub elasticity_weight: f32,
+    /// How much sound the surface takes in, 0 to 1.
+    pub acoustic_absorption: f32,
 }
+
+/// Whether two payloads are equal; see [`OtherValue`].
+type Compare = fn(&dyn Any, &dyn Any) -> bool;
 
 /// A value of a type the core does not decode. It is kept so it can round-trip.
 ///
-/// Two of these are equal only if they share the same payload allocation.
+/// Two of these are equal if they have the same type name and their payloads are of one
+/// type and equal.
 #[derive(Clone)]
 pub struct OtherValue {
+    type_name: Rc<str>,
+    payload: Rc<dyn Any>,
+    equal: Compare,
+}
+
+impl OtherValue {
+    /// A value of the type named that keeps `payload`.
+    pub fn new<T: PartialEq + 'static>(type_name: impl Into<Rc<str>>, payload: T) -> Self {
+        OtherValue {
+            type_name: type_name.into(),
+            payload: Rc::new(payload),
+            equal: |a, b| match (a.downcast_ref::<T>(), b.downcast_ref::<T>()) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            },
+        }
+    }
+
     /// The type's name.
-    pub type_name: Rc<str>,
-    /// Whatever the crate that made the value wants to keep.
-    pub payload: Rc<dyn Any>,
+    pub fn type_name(&self) -> &Rc<str> {
+        &self.type_name
+    }
+
+    /// What the value keeps, if that is a `T`.
+    pub fn payload<T: 'static>(&self) -> Option<&T> {
+        self.payload.downcast_ref::<T>()
+    }
 }
 
 impl PartialEq for OtherValue {
     fn eq(&self, other: &Self) -> bool {
-        self.type_name == other.type_name && Rc::ptr_eq(&self.payload, &other.payload)
+        self.type_name == other.type_name
+            && (Rc::ptr_eq(&self.payload, &other.payload)
+                || (self.equal)(&*self.payload, &*other.payload))
     }
 }
 
@@ -502,6 +533,7 @@ impl ValueType {
             (ValueType::String, Value::Int(n)) => Ok(Value::String(n.to_string().into())),
             (ValueType::String, Value::Number(n)) => Ok(Value::String(number_text(*n).into())),
             (ValueType::Instance, Value::Nil) => Ok(Value::Instance(None)),
+            (ValueType::PhysicalProperties, Value::Nil) => Ok(Value::PhysicalProperties(None)),
             (ValueType::Content, Value::String(uri)) => Ok(Value::Content(if uri.is_empty() {
                 None
             } else {

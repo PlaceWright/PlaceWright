@@ -35,6 +35,11 @@ impl DataModel {
         self.copy_all(source, &originals).map(Some)
     }
 
+    /// Copies an instance alone, with none of those under it. The copy has no parent.
+    pub fn copy_alone(&mut self, source: InstanceId) -> Result<InstanceId, Error> {
+        self.copy_all(source, &[source])
+    }
+
     /// Copies the instances listed, `source` first and parents before their children.
     fn copy_all(
         &mut self,

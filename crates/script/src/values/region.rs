@@ -6,30 +6,14 @@
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_core::value::{CFrame, OtherValue};
+use placewright_classdata::opaque;
+use placewright_core::value::CFrame;
 use placewright_core::Value;
 use rbx_types::{Region3, Region3int16, Variant, Vector3, Vector3int16};
 
 use crate::runtime::call::{cannot_cast, fail, guard, missing, not_its_method, Args};
 use crate::runtime::Shared;
-use crate::values::{float, from_lua, library};
-
-/// A value of a type the core has no variant for.
-pub(crate) fn other(variant: Variant) -> Value {
-    let name = match &variant {
-        Variant::Region3(_) => "Region3",
-        Variant::Region3int16(_) => "Region3int16",
-        Variant::Vector3int16(_) => "Vector3int16",
-        Variant::MaterialColors(_) => "MaterialColors",
-        Variant::BrickColor(_) => "BrickColor",
-        Variant::Attributes(_) => "Attributes",
-        _ => "Variant",
-    };
-    Value::Other(OtherValue {
-        type_name: name.into(),
-        payload: Rc::new(variant),
-    })
-}
+use crate::values::{from_lua, library};
 
 /// The `rbx_types` value a `Value::Other` holds, if it holds one.
 pub(crate) fn variant(value: &Value) -> Option<&Variant> {
@@ -39,27 +23,18 @@ pub(crate) fn variant(value: &Value) -> Option<&Variant> {
     }
 }
 
-/// Whether two values are equal. Values the core has no variant for are compared by
-/// what they hold, not by which copy they are.
-pub(crate) fn equal(a: &Value, b: &Value) -> bool {
-    match (variant(a), variant(b)) {
-        (Some(a), Some(b)) => a == b,
-        _ => a == b,
-    }
-}
-
 pub(crate) fn region3(min: [f32; 3], max: [f32; 3]) -> Value {
     let v = |a: [f32; 3]| Vector3::new(a[0], a[1], a[2]);
-    other(Variant::Region3(Region3::new(v(min), v(max))))
+    opaque(&Variant::Region3(Region3::new(v(min), v(max))))
 }
 
 pub(crate) fn vector3int16(v: [i16; 3]) -> Value {
-    other(Variant::Vector3int16(Vector3int16::new(v[0], v[1], v[2])))
+    opaque(&Variant::Vector3int16(Vector3int16::new(v[0], v[1], v[2])))
 }
 
 pub(crate) fn region3int16(min: [i16; 3], max: [i16; 3]) -> Value {
     let v = |a: [i16; 3]| Vector3int16::new(a[0], a[1], a[2]);
-    other(Variant::Region3int16(Region3int16::new(v(min), v(max))))
+    opaque(&Variant::Region3int16(Region3int16::new(v(min), v(max))))
 }
 
 /// The corners of a `Region3`.
@@ -75,9 +50,9 @@ pub(crate) fn field(value: &Value, key: &str) -> Option<Value> {
     let int = |n: i16| Value::Number(f64::from(n));
     let v16 = |v: &Vector3int16| vector3int16([v.x, v.y, v.z]);
     match (variant(value)?, key) {
-        (Variant::Vector3int16(v), "X") => Some(int(v.x)),
-        (Variant::Vector3int16(v), "Y") => Some(int(v.y)),
-        (Variant::Vector3int16(v), "Z") => Some(int(v.z)),
+        (Variant::Vector3int16(v), "X" | "x") => Some(int(v.x)),
+        (Variant::Vector3int16(v), "Y" | "y") => Some(int(v.y)),
+        (Variant::Vector3int16(v), "Z" | "z") => Some(int(v.z)),
         (Variant::Region3int16(r), "Min") => Some(v16(&r.min)),
         (Variant::Region3int16(r), "Max") => Some(v16(&r.max)),
         (Variant::Region3(r), "CFrame") => {
@@ -151,11 +126,6 @@ pub(crate) fn call(name: &str, this: &LuaValue, resolution: &LuaValue) -> mlua::
     ))
 }
 
-/// A number as a 16-bit integer, its fraction dropped and held within range.
-fn int16(n: f32) -> i16 {
-    n.trunc().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16
-}
-
 fn vector3_or_zero(args: &Args, index: usize) -> [f32; 3] {
     match from_lua(args.get(index)) {
         Ok(Value::Vector3(v)) => v,
@@ -170,7 +140,7 @@ fn vector3int16_or_zero(args: &Args, index: usize) -> [i16; 3] {
     }
 }
 
-/// Adds the constructors of `Region3`, `Region3int16` and `Vector3int16`.
+/// Adds the constructors of `Region3` and `Region3int16`.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlua::Result<()> {
     let value = |name, make: fn(&Args) -> mlua::Result<Value>| {
         let s = shared.clone();
@@ -197,20 +167,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlu
             })?,
         )],
     )?;
-    let vector16 = library(
-        lua,
-        vec![(
-            "new",
-            value("new", |args| {
-                Ok(vector3int16([
-                    int16(float(args, 0)?),
-                    int16(float(args, 1)?),
-                    int16(float(args, 2)?),
-                ]))
-            })?,
-        )],
-    )?;
     libraries.raw_set("Region3", region)?;
-    libraries.raw_set("Region3int16", region16)?;
-    libraries.raw_set("Vector3int16", vector16)
+    libraries.raw_set("Region3int16", region16)
 }

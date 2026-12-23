@@ -86,6 +86,8 @@ pub(crate) fn is_immediate(shared: &Shared) -> bool {
 /// Delivers everything queued when it is called. Returns whether a listener ran.
 /// What those listeners queue waits for the next round.
 pub(crate) fn flush_round(shared: &Shared) -> bool {
+    shared.send_log();
+    crate::instance::collections::update(shared);
     let calls = shared.model.borrow_mut().take_pending();
     let mut ran = false;
     for call in &calls {
@@ -196,6 +198,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         guard(lua, "Connect", move |lua, args| {
             let function = args.function(1)?;
             let event = event_name(&s, &args)?;
+            let run = s.running.of_function(&function);
             let weak = Rc::downgrade(&s);
             let listener: Listener = Rc::new(move |values: &[Value]| {
                 let Some(shared) = weak.upgrade() else { return };
@@ -203,10 +206,14 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     return report_refused(&shared, &event, &function);
                 }
                 if let Some(lua) = shared.lua.try_upgrade() {
-                    shared.call_in_thread(&lua, &function, values);
+                    shared.telling_of(&event, || {
+                        shared.call_of_run(&lua, run, &function, values);
+                    });
                 }
             });
-            lua.create_userdata(ConnectionRef::Signal(connect(&s, &args, listener)?))
+            let connection = connect(&s, &args, listener)?;
+            s.own_connection(run, connection);
+            lua.create_userdata(ConnectionRef::Signal(connection))
         })?,
     )?;
 
@@ -216,6 +223,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         guard(lua, "Once", move |lua, args| {
             let function = args.function(1)?;
             let event = event_name(&s, &args)?;
+            let run = s.running.of_function(&function);
             let weak = Rc::downgrade(&s);
             let own = Rc::new(Cell::new(None));
             let slot = own.clone();
@@ -228,11 +236,14 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     return report_refused(&shared, &event, &function);
                 }
                 if let Some(lua) = shared.lua.try_upgrade() {
-                    shared.call_in_thread(&lua, &function, values);
+                    shared.telling_of(&event, || {
+                        shared.call_of_run(&lua, run, &function, values);
+                    });
                 }
             });
             let connection = connect(&s, &args, listener)?;
             own.set(Some(connection));
+            s.own_connection(run, connection);
             lua.create_userdata(ConnectionRef::Signal(connection))
         })?,
     )?;
@@ -242,7 +253,8 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     raw.raw_set(
         "signal_wait",
         guard(lua, "Wait", move |lua, args| {
-            let thread = lua.current_thread();
+            let thread = s.waiting_thread(lua);
+            let run = s.run_of_thread(&thread);
             let weak = Rc::downgrade(&s);
             let own = Rc::new(Cell::new(None));
             let slot = own.clone();
@@ -261,7 +273,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                     Err(error) => shared.report(&error),
                 }
             });
-            own.set(Some(connect(&s, &args, listener)?));
+            let connection = connect(&s, &args, listener)?;
+            own.set(Some(connection));
+            s.own_connection(run, connection);
             Ok(())
         })?,
     )?;

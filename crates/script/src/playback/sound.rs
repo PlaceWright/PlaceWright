@@ -12,13 +12,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
+use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::value::asset::canonical;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use placewright_sound::{Command, Settings, VoiceId};
 
 use crate::instance::set_if_changed;
-use crate::runtime::call::{guard, instance_of};
+use crate::runtime::call::{guard, share_method};
 use crate::runtime::signal::{fire, flush_if_immediate};
 use crate::runtime::Shared;
 
@@ -331,30 +331,6 @@ pub(crate) fn set_playing(shared: &Shared, id: InstanceId, playing: bool, from_s
     }
 }
 
-/// Wraps two functions of one method name: `mine` for an instance of `class`,
-/// `other` for anything else. Both report failure as the glue expects, so their
-/// results pass through as they are.
-pub(crate) fn by_class(
-    lua: &Lua,
-    shared: &Rc<Shared>,
-    class: &'static str,
-    mine: Function,
-    other: Function,
-) -> mlua::Result<Function> {
-    let s = Rc::downgrade(shared);
-    lua.create_function(move |_, args: MultiValue| {
-        let is_mine = match (s.upgrade(), args.front().and_then(instance_of)) {
-            (Some(shared), Some(id)) => shared.model.borrow().is_a(id, class) == Ok(true),
-            _ => false,
-        };
-        if is_mine {
-            mine.call::<MultiValue>(args)
-        } else {
-            other.call::<MultiValue>(args)
-        }
-    })
-}
-
 /// Adds the methods of `Sound` to the method table the glue wraps. It comes after
 /// the animation's, whose `Play` and `Stop` it shares.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
@@ -390,11 +366,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             flush_if_immediate(&s);
             Ok(LuaValue::Nil)
         })?;
-        let function = match methods.raw_get::<Option<Function>>(name)? {
-            Some(other) => by_class(lua, shared, CLASS, mine, other)?,
-            None => mine,
-        };
-        methods.raw_set(name, function)?;
+        share_method(lua, shared, &methods, name, vec![CLASS], mine)?;
     }
     Ok(())
 }

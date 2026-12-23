@@ -1,5 +1,6 @@
 //! Blocks and the camera, read from small trees built by hand.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_core::value::CFrame;
@@ -87,16 +88,18 @@ fn a_part_left_alone_has_the_defaults_of_its_class() {
 fn every_material_a_part_can_have_is_drawn_as_itself() {
     let (mut model, workspace) = model();
     let part = child(&mut model, "Part", workspace);
-    let items: Vec<_> = model
+    // An item may have older names too, each with its number.
+    let items: BTreeMap<_, _> = model
         .class_db()
         .enum_info("Material")
         .unwrap()
         .items()
         .iter()
-        .map(|item| (item.name.to_string(), item.value))
+        .rev()
+        .map(|item| (item.value, item.name.to_string()))
         .collect();
     assert_eq!(items.len(), Material::ALL.len() + 2);
-    for (name, value) in items {
+    for (value, name) in items {
         model
             .set(part, "Material", Value::enum_item("Material", value))
             .unwrap();

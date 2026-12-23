@@ -48,7 +48,7 @@ const MOST_WAITING: usize = 256;
 const MOST_WAITING_BYTES: usize = 4 * 1024 * 1024;
 
 /// The methods only these classes have.
-pub(crate) const METHODS: [(&str, &str); 17] = [
+pub(crate) const METHODS: [(&str, &str); 14] = [
     ("FireServer", BASE_EVENT),
     ("FireClient", BASE_EVENT),
     ("FireAllClients", BASE_EVENT),
@@ -62,17 +62,13 @@ pub(crate) const METHODS: [(&str, &str); 17] = [
     ("GetNetworkOwnershipAuto", ownership::PART),
     ("CanSetNetworkOwnership", ownership::PART),
     ("Kick", session::PLAYER),
-    ("IsLoaded", session::DATA_MODEL),
-    ("isLoaded", session::DATA_MODEL),
-    ("BindToClose", session::DATA_MODEL),
     ("RemoveDefaultLoadingScreen", session::REPLICATED_FIRST),
 ];
 
 /// The signals fired here.
-pub(crate) const SIGNALS: [(&str, &[&str]); 3] = [
+pub(crate) const SIGNALS: [(&str, &[&str]); 2] = [
     (BASE_EVENT, &[ON_SERVER_EVENT, ON_CLIENT_EVENT]),
     (BINDABLE_EVENT, &["Event"]),
-    (session::DATA_MODEL, &["Loaded"]),
 ];
 
 /// A script that waits for the other side's answer.

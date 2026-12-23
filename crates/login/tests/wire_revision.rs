@@ -7,11 +7,13 @@
 
 use std::rc::Rc;
 
+use placewright_core::remote::{Argument, RemoteLeaf, RemoteMessage};
 use placewright_core::value::{CFrame, UDim, UDim2};
-use placewright_core::Value;
+use placewright_core::{ClassDbBuilder, DataModel, Value};
 use placewright_login::{FromCoordinator, GuestKey, ToCoordinator};
 use placewright_replication::{
-    Change, Movement, NetId, RemoteMovement, ToClient, ToServer, TrackReport, WireValue,
+    Change, Movement, NetId, PartReport, RemoteMovement, ToClient, ToServer, TrackReport,
+    WireRemote, WireValue,
 };
 use placewright_roles::build::WIRE_REVISION;
 use placewright_roles::{
@@ -22,7 +24,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("1", 3_060_815_319);
+const RECORDED: (&str, u32) = ("4", 2_446_655_947);
 
 fn track() -> TrackReport {
     TrackReport {
@@ -80,6 +82,47 @@ fn values() -> Vec<WireValue> {
     values
 }
 
+/// Each way a remote is used, with each kind of argument.
+fn remotes() -> Vec<WireRemote> {
+    // Any instance does: it crosses as the name the receiver has for it.
+    let remote = DataModel::new(Rc::new(ClassDbBuilder::default().build())).root();
+    let leaves = [
+        RemoteLeaf::Value(Value::Number(1.5)),
+        RemoteLeaf::Buffer(Rc::from(&[1u8, 2][..])),
+        RemoteLeaf::Enum(Some(Rc::from("Material"))),
+        RemoteLeaf::Enum(None),
+    ];
+    let mut args = vec![Argument::Nil];
+    args.extend(leaves.map(Argument::Leaf));
+    args.push(Argument::Array(args.clone()));
+    args.push(Argument::Map(vec![(Rc::from(&b"key"[..]), Argument::Nil)]));
+    let event = |reliable| RemoteMessage::Event {
+        remote,
+        reliable,
+        args: args.clone(),
+    };
+    [
+        event(true),
+        event(false),
+        RemoteMessage::Invoke {
+            remote,
+            call: 1,
+            args: args.clone(),
+        },
+        RemoteMessage::Return {
+            call: 2,
+            result: Ok(args.clone()),
+        },
+        RemoteMessage::Return {
+            call: 3,
+            result: Err("no".to_owned()),
+        },
+    ]
+    .iter()
+    .map(|message| WireRemote::from_message(message, &|_| Some(NetId(5)), None).unwrap())
+    .collect()
+}
+
 fn frames() -> Vec<Vec<u8>> {
     fn frame(message: &impl Message) -> Vec<u8> {
         encode(message).unwrap()
@@ -113,7 +156,10 @@ fn frames() -> Vec<Vec<u8>> {
             changes,
             last: true,
         },
-        ToClient::LocalPlayer { player: NetId(7) },
+        ToClient::LocalPlayer {
+            player: NetId(7),
+            job: "job".to_owned(),
+        },
         ToClient::Correct {
             correction: 3,
             root: NetId(8),
@@ -135,8 +181,24 @@ fn frames() -> Vec<Vec<u8>> {
             animator: NetId(11),
             tracks: vec![track()],
         },
+        ToClient::Terrain {
+            terrain: NetId(12),
+            chunks: vec![1, 2],
+        },
+        ToClient::Ping { seconds: 0.25 },
+        ToClient::Clock { time: 2.5 },
+        ToClient::Own {
+            group: 4,
+            epoch: 2,
+            parts: vec![NetId(13)],
+        },
+        ToClient::Disown { group: 4 },
     ] {
         frames.push(frame(&message));
+    }
+    for used in remotes() {
+        frames.push(frame(&ToClient::Remote(used.clone())));
+        frames.push(frame(&ToServer::Remote(used)));
     }
     for message in [
         ToServer::Join {
@@ -160,6 +222,26 @@ fn frames() -> Vec<Vec<u8>> {
         ToServer::Animation {
             animator: NetId(5),
             tracks: vec![track()],
+        },
+        ToServer::Parts {
+            sequence: 6,
+            parts: vec![PartReport {
+                epoch: 2,
+                part: NetId(13),
+                cframe,
+                linear: [1.0, 2.0, 3.0],
+                angular: [0.0, 0.5, 0.0],
+            }],
+        },
+        ToServer::Sound {
+            sound: NetId(14),
+            playing: true,
+            from_start: false,
+        },
+        ToServer::Ask {
+            what: 1,
+            about: Some(NetId(15)),
+            numbers: [1.0, 2.0],
         },
     ] {
         frames.push(frame(&message));

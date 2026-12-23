@@ -26,7 +26,7 @@ The root is the `DataModel` instance itself (`game`). It cannot be destroyed or 
 
 **Kept with an instance.** `attached::<T>(id)` gives the one `T` kept with an instance, made from `T::default()` when first asked for and dropped when the instance is released. It is for state made from an instance's properties that everything reading the tree must share, and the tree never reads it. [A terrain's voxels](terrain.md#the-live-grid) are its one use.
 
-**The journal.** After `record_changes()` the tree keeps a list of what changed, in order, until `take_changes()` empties it: `Property { id, property }` for each stored property that took another value, `Name` among them, and `Parent { id }` for each instance that went under another parent or under none. Destroying records every instance of the subtree. An entry says what changed and not what to; whoever takes the journal reads the tree as it is by then. It is below signals: a change is recorded however it was made, [quietly](physics.md#keeping-it-in-step-with-the-tree) too, and no listener runs. A tree that was never asked keeps none. [Replication](client-and-server.md#what-a-client-is-told) uses it. `follow()` opens another list that is read and let go on its own, so one reader does not empty the next one's; [the parts index](physics.md#the-parts-index) has one. `set_value(id, property)` reads a stored value by the name the journal gives.
+**The journal.** After `record_changes()` the tree keeps a list of what changed, in order, until `take_changes()` empties it: `Property { id, property }` for each stored property that took another value, `Name` among them, and `Parent { id, from }`, with the parent it had, for each instance that went under another parent or under none. Destroying records every instance of the subtree. An entry says what changed and not what to; whoever takes the journal reads the tree as it is by then. It is below signals: a change is recorded however it was made, [quietly](physics.md#keeping-it-in-step-with-the-tree) too, and no listener runs. A tree that was never asked keeps none. [Replication](client-and-server.md#what-a-client-is-told) uses it. `follow()` opens another list that is read and let go on its own, so one reader does not empty the next one's; [the parts index](physics.md#the-parts-index) has one, and so have [collections](#tags) while there are any. `set_value(id, property)` reads a stored value by the name the journal gives.
 
 ## Signals
 
@@ -34,7 +34,7 @@ The core never calls a listener. A change **queues** events; the host takes them
 
 - `connect(id, signal, listener) -> ConnectionId`, `disconnect(connection)`, `is_connected(connection)`.
 - `Listener` is `Rc<dyn Fn(&[Value])>`.
-- `Signal` is one of: `Changed`, `PropertyChanged(name)`, `ChildAdded`, `ChildRemoved`, `DescendantAdded`, `DescendantRemoving`, `AncestryChanged`, `Destroying`, or `Named(name)` for signals a service fires itself, such as the scheduler's per-step signal.
+- `Signal` is one of: `Changed`, `PropertyChanged(name)`, `ChildAdded`, `ChildRemoved`, `DescendantAdded`, `DescendantRemoving`, `AncestryChanged`, `Destroying`, or `Named(name)` for signals a service fires itself, such as the scheduler's per-step signal. The tree itself also fires a named signal on the parent of a child that is renamed, which `WaitForChild` listens to.
 - `fire(id, signal, args)` queues one call per listener connected **at that moment**, in connection order.
 - `take_pending() -> Vec<PendingCall>` empties the queue. A `PendingCall` carries the connection, the listener and the arguments. The host skips a call whose connection has since been disconnected.
 - `flush(&Rc<RefCell<DataModel>>)` is the helper that does this in a loop until the queue is empty. After 80 rounds it drops what is left and returns an error, so two listeners cannot ping-pong for ever.
@@ -68,3 +68,21 @@ Moving between two parents: `DescendantRemoving` only on ancestors that are lost
 A property set: `Changed(name)` then `PropertyChanged(name)`. Setting the same value fires nothing.
 
 A [linked property](values-and-class-data.md#linked-properties) set: the same pair for each property the link fires, in the link's order, whichever of them was set. Setting `Position` fires for `CFrame`, `Position`, `Orientation`, then `Rotation`; setting `ClockTime` fires for `TimeOfDay`, then `ClockTime`; setting `Texture` fires for `TextureContent`, then `Texture`. Studio also fires `AssemblyCenterOfMass` between `Position` and `Orientation`; that belongs to physics and is not fired here.
+
+## Tags
+
+An instance's tags are its `Tags` property, a `tags::Tags`: a list of distinct names in the order they were added. The tree keeps an index from each tag to the instances under the root that have it, brought up to date wherever a property is stored or an instance moves, so `tagged(tag)` walks nothing. An instance that gains a tag, or comes into the tree with one, fires the tag's added signal on `CollectionService`; one that loses it or leaves fires the removed signal. `Changed` does not fire for tags. They load from place files and [replicate](client-and-server.md#the-messages) as any property.
+
+A `Collection`, from `CollectionService:CreateCollection(selector)`, keeps a journal of the tree of its own (`DataModel::follow`) and at the end of each round of signals looks again only at the instances a change can have brought in or put out. A selector with `:in-radius` is looked for afresh once a step.
+
+## Pivots and scale
+
+`placewright_core::model` works on the tree alone, so scripts, tests and other crates share it.
+
+- A part's pivot is its `CFrame` times `PivotOffset`. A model's is its `PrimaryPart`'s, or else its `WorldPivot`, which is the middle of its bounding box until something sets it.
+- `pivot_to` remembers where each part is from the pivot for as long as nothing else moves the part, so moving a model many times adds up no rounding.
+- `scale::scale_to` multiplies the lengths under a model, and what follows from them, by the change of its `Scale`, and remembers each value at scale 1 so that scaling back is exact. **Proposed:** forces go by the fourth power, torques by the fifth and spring stiffness and damping by the third, which moves a scaled model as the first moved.
+
+## The end of a game
+
+A host that stops calls `Runtime::begin_close()`, which fires `Close` and runs each function given to `game:BindToClose`, each in its own thread, with a `CloseReason`: `ServerEmpty` if there are no players and `DeveloperShutdown` otherwise. It then goes on giving the server its turns until `Runtime::is_closed()`, for 30 seconds at most, as documented for Roblox. `BindToClose` raises on a client.

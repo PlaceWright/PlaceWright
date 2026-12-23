@@ -1,22 +1,19 @@
 //! What a script asks of its connection rather than of the tree: `Player:Kick` and
-//! `GetNetworkPing`, whether the game has loaded, the default loading screen, and
-//! `DataModel:BindToClose`.
+//! `GetNetworkPing`, and the default loading screen.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
+use mlua::{Lua, Table};
 use placewright_core::{InstanceId, Value};
 use placewright_players::Ping;
 
-use crate::remote::callback::{outcome, run_function};
-use crate::remote::{decides, needs};
+use crate::remote::decides;
 use crate::runtime::call::{fail, guard};
 use crate::runtime::task::Task;
-use crate::runtime::{OutputLevel, Runtime, Shared};
+use crate::runtime::{Runtime, Shared};
 
 pub(crate) const PLAYER: &str = "Player";
-pub(crate) const DATA_MODEL: &str = "DataModel";
 pub(crate) const REPLICATED_FIRST: &str = "ReplicatedFirst";
 
 /// The most bytes a message to a kicked player may take; with a longer one the player is
@@ -27,15 +24,9 @@ const MOST_MESSAGE: usize = 500;
 pub(crate) struct SessionState {
     /// The players to disconnect, each with the words for it, if a script gave any.
     kicked: RefCell<Vec<(InstanceId, Option<String>)>>,
-    /// Whether the game has loaded, on a client.
-    loaded: Cell<bool>,
     screen_removed: Cell<bool>,
     /// The sounds this client's scripts played or stopped, for the server.
     sounds: RefCell<Vec<SoundPlayed>>,
-    /// The functions to run before the server stops.
-    closers: RefCell<Vec<Function>>,
-    /// How many of them have not finished.
-    closing: Rc<Cell<usize>>,
 }
 
 /// A `Sound` a script of a client played or stopped.
@@ -120,28 +111,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, methods: &Table) -> mlua:
     })?;
     methods.raw_set("Kick", kick)?;
 
-    for name in ["IsLoaded", "isLoaded"] {
-        let s = shared.clone();
-        let loaded = guard(lua, name, move |_, args| {
-            args.this_of(&s, DATA_MODEL)?;
-            // A server's tree is its own, and was whole before its scripts started.
-            Ok(decides(&s) || s.remote.session.loaded.get())
-        })?;
-        methods.raw_set(name, loaded)?;
-    }
-
-    let s = shared.clone();
-    let bind = guard(lua, "BindToClose", move |_, args| {
-        args.this_of(&s, DATA_MODEL)?;
-        needs(decides(&s), "BindToClose", "server")?;
-        let LuaValue::Function(function) = args.get(1) else {
-            return fail("Argument 1 of BindToClose must be a function");
-        };
-        s.remote.session.closers.borrow_mut().push(function.clone());
-        Ok(())
-    })?;
-    methods.raw_set("BindToClose", bind)?;
-
     let s = shared.clone();
     let remove = guard(lua, "RemoveDefaultLoadingScreen", move |_, args| {
         args.this_of(&s, REPLICATED_FIRST)?;
@@ -157,14 +126,6 @@ pub enum ExitReason {
     Unknown = 0,
     PlatformKick = 1,
     CreatorKick = 2,
-}
-
-/// Why a server stops, as a function bound with `BindToClose` is told: items of
-/// `CloseReason`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CloseReason {
-    DeveloperShutdown = 2,
-    ServerEmpty = 4,
 }
 
 /// Takes a player out of the tree, telling those who listen why.
@@ -183,50 +144,7 @@ pub(crate) fn remove_player(shared: &Rc<Shared>, player: InstanceId, reason: Exi
     crate::remote::player_left(shared, player);
 }
 
-/// The game has loaded on this client: `Loaded` fires, once.
-pub(crate) fn loaded(shared: &Shared) {
-    if !shared.remote.session.loaded.replace(true) {
-        let root = shared.model.borrow().root();
-        crate::runtime::signal::fire(shared, root, "Loaded", &[]);
-    }
-}
-
 impl Runtime {
-    /// The server is to stop: runs what scripts bound with `BindToClose`, each in a thread
-    /// of its own. The host steps on until [`closing`](Self::closing) says no more.
-    pub fn close(&self, reason: CloseReason) {
-        const NAME: &str = "BindToClose";
-        let shared = &self.shared;
-        let session = &shared.remote.session;
-        let closers = std::mem::take(&mut *session.closers.borrow_mut());
-        session.closing.set(session.closing.get() + closers.len());
-        for function in closers {
-            let left = Rc::clone(&session.closing);
-            let weak = Rc::downgrade(shared);
-            let finish = move |_: &Lua, values: MultiValue| {
-                left.set(left.get().saturating_sub(1));
-                if let (Some(shared), Err(why)) = (weak.upgrade(), outcome(NAME, values)) {
-                    shared.emit(OutputLevel::Error, &why);
-                }
-                Ok(())
-            };
-            let reason = Value::enum_item("CloseReason", reason as u32);
-            let stopped = run_function(shared, NAME, function, finish, |lua| {
-                Ok(vec![shared.to_lua(lua, &reason)?])
-            });
-            if stopped.is_some() {
-                let left = &session.closing;
-                left.set(left.get().saturating_sub(1));
-            }
-        }
-        self.resumption_point();
-    }
-
-    /// Whether a function that [`close`](Self::close) started has not finished.
-    pub fn closing(&self) -> bool {
-        self.shared.remote.session.closing.get() > 0
-    }
-
     /// The players a script kicked since the last time, each with the words it gave for
     /// the player, if any. The host disconnects them.
     pub fn take_kicked(&self) -> Vec<(InstanceId, Option<String>)> {

@@ -142,6 +142,8 @@ harfrust = "0.15.0"
 ab_glyph_rasterizer = "0.1.10"
 unicode-segmentation = "1.14.0"
 unicode-bidi = "0.3.18"
+# The normal forms behind `utf8.nfcnormalize` and `utf8.nfdnormalize`, MIT or Apache-2.0.
+unicode-normalization = "0.1.26"
 # The native player's sound output: the default audio device, through WASAPI on
 # Windows and ALSA on Linux. Apache-2.0. The player alone links it.
 cpal = "0.18.2"

@@ -1,0 +1,60 @@
+# Instances
+
+The detail of the instances row of the [feature list](index.md): what `Instance`, `PVInstance`, `Model`, `DataModel`, `CollectionService` and the value objects give a script. How the tree works is in [the instance tree](../design/instance-tree.md).
+
+Everything here is Built unless its note says otherwise. None of it has been compared with Studio but what the design file says was; what is a guess is in [to verify](../design/to-verify.md).
+
+## `Instance`
+
+| Member | Note |
+|---|---|
+| `Instance.new(class, parent)`, `Instance.fromExisting(instance)` | `fromExisting` copies the properties, attributes and tags, and no children |
+| `Name`, `ClassName`, `Parent`, `Archivable` | A name longer than 100 characters is cut |
+| `Capabilities`, `Sandboxed` | Kept, and do nothing |
+| `FindFirstChild`, `FindFirstChildOfClass`, `FindFirstChildWhichIsA`, `FindFirstAncestor`, `FindFirstAncestorOfClass`, `FindFirstAncestorWhichIsA` | `FindFirstDescendant` raises, as on Roblox |
+| `WaitForChild(name, timeout)` | Also resumes for a child that is renamed to the name |
+| `GetChildren`, `GetDescendants`, `QueryDescendants(selector)` | Selectors by class, `.tag`, `#name`, `[property]`, `[$attribute]`, `:not`, `:has`, `:in-radius`, `>` and `>>` |
+| `IsA`, `IsAncestorOf`, `IsDescendantOf`, `GetFullName`, `GetActor` | No `Actor` runs in parallel, so `GetActor` only finds the ancestor |
+| `Clone`, `Destroy`, `ClearAllChildren`, `Remove` | |
+| `AddTag`, `RemoveTag`, `HasTag`, `GetTags` | Tags load from place files and replicate |
+| `GetAttribute`, `SetAttribute`, `GetAttributes`, `GetAttributeChangedSignal` | |
+| `GetPropertyChangedSignal`, `IsPropertyModified`, `ResetPropertyToDefault` | |
+| `GetStyled`, `GetStyledPropertyChangedSignal` | No style sheet is applied, so they give the property itself |
+| `Changed`, `ChildAdded`, `ChildRemoved`, `DescendantAdded`, `DescendantRemoving`, `AncestryChanged`, `AttributeChanged`, `Destroying`, `StyledPropertiesChanged` | |
+| The older spellings: `children`, `getChildren`, `clone`, `destroy`, `remove`, `findFirstChild`, `isA`, `isDescendantOf`, `className`, `archivable`, `childAdded` | |
+
+## `PVInstance` and `Model`
+
+| Member | Note |
+|---|---|
+| `GetPivot`, `PivotTo`, `BasePart.PivotOffset`, `Model.WorldPivot`, `PrimaryPart` | A model moved many times does not drift apart |
+| `MoveTo`, `TranslateBy` | `MoveTo` turns the model upright and lifts it until it is clear of parts and terrain |
+| `GetBoundingBox`, `GetExtentsSize` | |
+| `ScaleTo`, `GetScale` | Scales parts, attachments, joints, constraints, lights, effects and sounds. **Proposed:** a force grows with the fourth power of the scale and a torque with the fifth |
+| `BreakJoints`, `MakeJoints` | A part has them too; see [physics](physics.md). A `Humanoid` that needs its neck dies when it is broken |
+| `GetPrimaryPartCFrame`, `SetPrimaryPartCFrame`, `GetModelCFrame`, `GetModelSize`, `ResetOrientationToIdentity`, `SetIdentityOrientation`, `move`, `moveTo`, `breakJoints`, `makeJoints` | The older members |
+| `AddPersistentPlayer`, `RemovePersistentPlayer`, `GetPersistentPlayers`, `ModelStreamingMode`, `LevelOfDetail` | Kept, and do nothing: the whole tree is sent to every client |
+
+`Folder`, `Configuration` and `WorldModel` have no script members of their own here.
+
+## `DataModel` and services
+
+| Member | Note |
+|---|---|
+| `GetService`, `FindService`, `service`, `getService`, `ServiceAdded`, `ServiceRemoving` | |
+| `Workspace`, `workspace`, `RunService`, `lighting` | |
+| `Loaded`, `IsLoaded` | False only while a client's scripts in `ReplicatedFirst` start; see [loading](../design/remotes.md#loading) |
+| `BindToClose`, `OnClose`, `Close` | See [the end of a game](../design/instance-tree.md#the-end-of-a-game) |
+| `JobId` | A UUID for each running server, the same on its clients |
+| `PlaceId`, `GameId`, `CreatorId`, `PlaceVersion`, `PrivateServerId`, `PrivateServerOwnerId`, `CreatorType`, `MatchmakingType` | 0 or empty: a standalone game has no page these name. `CreatorType` and `MatchmakingType` read their defaults |
+| `ItemChanged`, `GetMessage`, `GetRemoteBuildMode`, `IsGearTypeAllowed` | |
+| `SavePlace` | Raises: a running game does not change its place file |
+| `AllowedGearTypeChanged`, `ClientMemoryPressureChanged`, `GraphicsQualityChangeRequest`, `ServerLifecycleChanged`, `ServerLowMemoryWarning`, `ServerRestartScheduled` | Can be connected to and never fire |
+
+## `CollectionService`
+
+`AddTag`, `RemoveTag`, `HasTag`, `GetTags`, `GetTagged`, `GetAllTags`, `GetInstanceAddedSignal`, `GetInstanceRemovedSignal`, `TagAdded`, `TagRemoved`, `CreateCollection`, and the older `GetCollection`, `ItemAdded` and `ItemRemoved`. Only instances in the tree are tagged, as far as the lists and the signals go.
+
+## Value objects
+
+`BoolValue`, `BrickColorValue`, `CFrameValue`, `Color3Value`, `IntValue`, `NumberValue`, `ObjectValue`, `RayValue`, `StringValue`, `Vector3Value`, `IntConstrainedValue` and `DoubleConstrainedValue`. `Changed` gives the new value and fires for `Value` alone. A constrained value stays between `MinValue` and `MaxValue`.

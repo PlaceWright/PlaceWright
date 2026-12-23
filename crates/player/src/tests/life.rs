@@ -284,3 +284,33 @@ fn a_rocket_the_server_fires_flies_on_the_side_that_moves_it() {
         assert!(client > before + 3.0, "{path}: {before} to {client}");
     }
 }
+
+#[test]
+fn a_server_script_of_a_tool_runs_from_the_backpack_and_from_the_hand() {
+    let mut place = place();
+    let pack = place.create_service("StarterPack").unwrap();
+    let tool = place.create("Tool").unwrap();
+    place
+        .set(tool, "RequiresHandle", Value::Bool(false))
+        .unwrap();
+    let script = place.create("Script").unwrap();
+    let source = r#"
+        print("runs in", script.Parent.Parent.ClassName)
+        script.Parent.Equipped:Connect(function()
+            print("held by", script.Parent.Parent)
+        end)
+    "#;
+    place.set(script, "Source", Value::string(source)).unwrap();
+    place.set_parent(script, Some(tool)).unwrap();
+    place.set_parent(tool, Some(pack)).unwrap();
+    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    pair.join();
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.frames(30);
+    pair.server.run_source(
+        "equip",
+        "workspace.Ada.Humanoid:EquipTool(game.Players.Ada.Backpack.Tool)",
+    );
+    pair.frames(5);
+    assert_eq!(pair.server_printed(), ["runs in Backpack", "held by Ada"]);
+}

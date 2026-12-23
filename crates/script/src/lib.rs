@@ -25,7 +25,7 @@ pub use placewright_gui::Gui;
 pub use placewright_players::{Error as PlayerError, Request, User};
 pub use placewright_rig::Priority;
 pub use playback::animation::TrackMirror;
-pub use remote::session::{CloseReason, ExitReason, SoundPlayed};
+pub use remote::session::{ExitReason, SoundPlayed};
 pub use runtime::{
     compile, terminal_output, Error, Outcome, OutputLevel, OutputSink, Runtime,
     DEFAULT_SCRIPT_TIMEOUT,

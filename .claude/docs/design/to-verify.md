@@ -212,23 +212,38 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 242. What a query with an unregistered `CollisionGroup` meets: everything, in the design.
 243. Whether an overlap query returns `Terrain`, and where a sent shape meets water. The design returns it where its ground is, and tests the water ahead of the shape's middle.
 244. How far a `Default` and a `PreciseConvexDecomposition` mesh is from its picture in Studio, and what such a `MeshPart` weighs there.
-245. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it.
+245. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it, and joins nothing to a `SmoothNoOutlines` face.
 246. Whether `BindToCollisionSummaries` calls back in a step with no contact. The design does not.
 247. What setting the velocity of a character's root part does while it stands: the design takes it off the ground when it goes up, and slows the rest at the rate it walks.
 248. What `ApplyImpulse` on one client's own character weighs: the design counts every part of its assembly.
 249. What a `TrussPart` with a missing side is solid as. The design has its whole box.
-250. What an instance used as a table's key becomes across a remote. The design writes `<Instance> (Name)`.
-251. How many events wait on a remote nothing listens to before more are dropped, and how many are reported. The design keeps 256 and says so once.
-252. Whether an error in `OnServerInvoke` is also printed on the side it ran on. The design prints it there and raises it in the invoker.
-253. What an `InvokeClient` does when its player leaves or its client lacks the `RemoteFunction`. The design raises an error.
-254. How near a player must be to be given a loose part, how long it is kept, and how soon after a part is made. The design gives it within 40 studs, keeps it to 50, and decides every 0.2 seconds.
-255. What `GetNetworkOwner` gives for a part just given with `SetNetworkOwner`, before the next step. The design gives the player.
-256. The `PlayerExitReason` a client's own `PlayerRemoving` is given, and that of a player whose own client kicked it. The design gives `Unknown`.
-257. Whether `Changed` on a value object fires for its `Name`, and whether `Changed` on another instance fires for an attribute. The design fires neither.
-258. How soon the default loading screen goes when there is something in `ReplicatedFirst`. The design waits 5 seconds.
-259. What `SoundService.RespectFilteringEnabled` is in a place that never set it: the reference pages say true and the class data false. The design gives the property the default true.
-260. Whether a character that is no player's is given to a player near it as a loose part is, and what becomes of its owner when it dies. The design gives it as any part, and takes a dead one back to the server.
-261. Who owns a loose seat with more than one player in what it is part of. The design gives it to who sits in a `VehicleSeat`, and else to the first.
-262. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
-263. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
-264. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.
+250. What `Random` does with arguments that are not whole or out of order. The design drops the fraction and swaps the two.
+251. What `tostring` gives for `Axes`, `Faces`, `Ray`, `Region3`, `PhysicalProperties`, `RaycastParams`, `Content`, `PathWaypoint`, `DateTime` and the curve keys.
+252. How `Vector3int16` and `Vector2int16` treat numbers past 16 bits and division. The design rounds down and wraps, and cuts a quotient off towards zero.
+253. How `DateTime` writes each format token in languages other than English, and whether `ToIsoDate` gives milliseconds. The design gives them when they are not zero.
+254. Whether a running script stops when it moves to a place in the tree where its kind does not run, and what becomes of what a module's code started when the script that required it stops. In the design the first stops and the second goes on.
+255. Whether a `Script` runs on the server from a player's `Backpack`, and one whose `RunContext` is Client from `Workspace`. In the design both do.
+256. The words of the errors of `require` for a path, of `loadstring` when it is not allowed, and of `BindToClose` on a client.
+257. The first values of `UserGameSettings`, such as its sensitivities. The design gives 1.
+258. What `Model:MoveTo` does for a model with no `PrimaryPart`, and whether it always turns the model upright. The design moves it by its largest part and does.
+259. What `Model:ScaleTo` does to forces, torques, springs, speeds, lights and sounds. The design keeps the motion alike.
+260. What an instance's name longer than 100 characters becomes. The design cuts it.
+261. Whether an `IntValue` given 2.7 holds 2 or 3. The design holds 2.
+262. Which `CloseReason` a server gives when its host stops it, and whether functions bound during the close run.
+263. The errors of a selector that cannot be read, and what a selector's property test does with a value of another type.
+264. Whether `Model:BreakJoints` kills a `Humanoid` in the same step.
+265. What an instance used as a table's key becomes across a remote. The design writes `<Instance> (Name)`.
+266. How many events wait on a remote nothing listens to before more are dropped, and how many are reported. The design keeps 256 and says so once.
+267. Whether an error in `OnServerInvoke` is also printed on the side it ran on. The design prints it there and raises it in the invoker.
+268. What an `InvokeClient` does when its player leaves or its client lacks the `RemoteFunction`. The design raises an error.
+269. How near a player must be to be given a loose part, how long it is kept, and how soon after a part is made. The design gives it within 40 studs, keeps it to 50, and decides every 0.2 seconds.
+270. What `GetNetworkOwner` gives for a part just given with `SetNetworkOwner`, before the next step. The design gives the player.
+271. The `PlayerExitReason` a client's own `PlayerRemoving` is given, and that of a player whose own client kicked it. The design gives `Unknown`.
+272. Whether `Changed` on a value object fires for its `Name`, and whether `Changed` on another instance fires for an attribute. The design fires neither.
+273. How soon the default loading screen goes when there is something in `ReplicatedFirst`. The design waits 5 seconds.
+274. What `SoundService.RespectFilteringEnabled` is in a place that never set it: the reference pages say true and the class data false. The design gives the property the default true.
+275. Whether a character that is no player's is given to a player near it as a loose part is, and what becomes of its owner when it dies. The design gives it as any part, and takes a dead one back to the server.
+276. Who owns a loose seat with more than one player in what it is part of. The design gives it to who sits in a `VehicleSeat`, and else to the first.
+277. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
+278. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
+279. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.

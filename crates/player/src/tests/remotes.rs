@@ -219,12 +219,11 @@ fn a_server_that_stops_waits_for_what_its_scripts_bound_to_it() {
     pair.client
         .runtime
         .run_source("bind", "game:BindToClose(function() end)");
-    assert!(pair.printed()[0].contains("can only be called from the server"));
-    assert!(!pair.server.is_closing());
-    pair.server.close();
-    assert!(pair.server.is_closing());
+    assert!(pair.printed()[0].contains("can only be called on the server"));
+    pair.server.begin_close();
+    assert!(!pair.server.runtime().is_closed());
     let mut turns = 0;
-    while pair.server.is_closing() {
+    while !pair.server.runtime().is_closed() {
         pair.frames(1);
         turns += 1;
         assert!(turns < 30, "it never finished");

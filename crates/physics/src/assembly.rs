@@ -70,6 +70,11 @@ fn cframe(model: &DataModel, id: InstanceId, name: &str) -> CFrame {
 }
 
 impl Welds {
+    /// Whether where the weld took hold has been written to the tree.
+    fn told(&self, id: InstanceId) -> bool {
+        self.took.iter().all(|(weld, _)| *weld != id)
+    }
+
     /// The enabled welds among those instances, in their order. One that `follows`
     /// another side's simulation holds a `WeldConstraint`'s parts where that side said.
     /// One that holds a part of `reseated`, which was moved in its body, takes hold anew.
@@ -112,10 +117,14 @@ impl Welds {
                     let Some(parts) = two_parts(model, *id) else {
                         continue;
                     };
+                    // What the tree says is followed on the simulating side too once it
+                    // holds the weld: scaling a model scales where its welds hold.
                     let last = self.held.get(id).filter(|weld| {
                         weld.parts == parts && !parts.iter().any(|part| reseated.contains(part))
                     });
-                    let told = follows.then(|| model.read(*id).cframe(HELD_AT)).flatten();
+                    let told = (follows || last.is_some() && self.told(*id))
+                        .then(|| model.read(*id).cframe(HELD_AT))
+                        .flatten();
                     let told = told.map(|offset| Weld {
                         parts,
                         offset,

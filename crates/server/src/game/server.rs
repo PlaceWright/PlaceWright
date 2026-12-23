@@ -13,8 +13,8 @@ use placewright_replication::{
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
-    CloseReason, ExitReason, Outcome, OutputSink, Request, Runtime, SoundPlayed, Stores,
-    TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+    ExitReason, Outcome, OutputSink, Request, Runtime, SoundPlayed, Stores, TrackMirror, User,
+    DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -139,12 +139,26 @@ impl GameServer {
     /// through the store services and each step polls; dropping the server closes
     /// them.
     pub fn start(
+        model: DataModel,
+        listener: Box<dyn Listener>,
+        door: Door,
+        stores: Stores,
+        sink: impl OutputSink + 'static,
+        clock: impl Fn() -> f64 + 'static,
+    ) -> Result<GameServer, String> {
+        Self::start_prepared(model, listener, door, stores, sink, clock, |_| {})
+    }
+
+    /// As [`start`](Self::start), with `prepare` called on the runtime before the
+    /// place's scripts start: a host gives it the time of day there.
+    pub fn start_prepared(
         mut model: DataModel,
         listener: Box<dyn Listener>,
         door: Door,
         stores: Stores,
         sink: impl OutputSink + 'static,
         clock: impl Fn() -> f64 + 'static,
+        prepare: impl FnOnce(&Runtime),
     ) -> Result<GameServer, String> {
         // The default scripts are in the place's starter containers, where a
         // developer finds them. They never run here and are never sent: each client
@@ -176,6 +190,7 @@ impl GameServer {
             let most = Value::Int(i64::try_from(most).unwrap_or(i64::MAX));
             let _ = model.set_unchecked(players, "MaxPlayers", most);
         }
+        prepare(&runtime);
         runtime.start_scripts();
         Ok(GameServer {
             runtime,
@@ -245,22 +260,12 @@ impl GameServer {
         }
     }
 
-    /// The server is to stop: lets nobody else in, and runs what its scripts bound with
-    /// `BindToClose` while the players are still here. It is given turns until
-    /// [`is_closing`](Self::is_closing) says no.
-    pub fn close(&mut self) {
+    /// The server is to stop: lets nobody else in, and runs what its scripts bound to the
+    /// close while the players are still here. It is given turns until its runtime
+    /// [`is_closed`](Runtime::is_closed).
+    pub fn begin_close(&mut self) {
         self.closing = true;
-        let empty = self.clients.iter().all(|client| client.here().is_none());
-        self.runtime.close(if empty {
-            CloseReason::ServerEmpty
-        } else {
-            CloseReason::DeveloperShutdown
-        });
-    }
-
-    /// Whether a script still does what it bound to the server's end.
-    pub fn is_closing(&self) -> bool {
-        self.runtime.closing()
+        self.runtime.begin_close();
     }
 
     /// Accepts new connections and takes every message that has arrived.
@@ -400,7 +405,12 @@ impl GameServer {
                         // client's. The others hear of the new player now too.
                         self.send();
                         let player = self.replicator.name(player);
-                        self.send_to(index, &ToClient::LocalPlayer { player });
+                        let job = {
+                            let model = self.runtime.model().borrow();
+                            let job = model.read(model.root()).text("JobId");
+                            job.map(|job| job.to_string()).unwrap_or_default()
+                        };
+                        self.send_to(index, &ToClient::LocalPlayer { player, job });
                     }
                     Err(error) => {
                         warn(&format!("a player could not join: {error}"));

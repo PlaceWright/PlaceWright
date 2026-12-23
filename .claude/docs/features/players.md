@@ -66,7 +66,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | The bar of tools on the screen, its keys, `TextureId` | Built | [A default script](../design/client-scripts.md#the-tool-bar) of our own. No dragging, and no more than ten |
 | `ToolTip` | Not built | Held |
 | The arm that holds a tool, and `toolanim` | Built | Slash and lunge |
-| Scripts in a tool | Partial | A `LocalScript` runs in the backpack or the hand. A server `Script` runs once a script that arrives late [starts](../design/known-gaps.md) |
+| Scripts in a tool | Built | A `LocalScript` and a server `Script` run in the backpack and in the hand |
 
 ## Teams
 

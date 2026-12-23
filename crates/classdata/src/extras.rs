@@ -17,13 +17,103 @@ use placewright_core::humanoid;
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, ClassTags, PropertyInfo, PropertyTags, Value, ValueType};
 use placewright_terrain::{Material, NEW_PLACE_COLORS};
-use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
+use rbx_types::{Color3uint8, MaterialColors, SecurityCapabilities, TerrainMaterials, Variant};
 
-/// The older names of enum items: the enum, the older name and the item's number.
-pub(crate) const OLDER_ITEM_NAMES: [(&str, &str, u32); 1] = [("KeyCode", "Unknown", 0)];
+/// The older names of enum items, as the public API dump lists them: the enum, the older name and the item's number.
+pub(crate) const OLDER_ITEM_NAMES: [(&str, &str, u32); 37] = [
+    ("AccessoryType", "TeeShirt", 9),
+    ("Axis", "Left", 0),
+    ("Axis", "Right", 0),
+    ("Axis", "Bottom", 1),
+    ("Axis", "Top", 1),
+    ("Axis", "Back", 2),
+    ("Axis", "Front", 2),
+    ("ContextActionPriority", "Default", 2000),
+    ("ControlMode", "Mouse Lock Switch", 1),
+    ("ExplosionType", "CratersAndDebris", 1),
+    ("FluidForces", "Enabled", 1),
+    ("Font", "Montserrat", 17),
+    ("Font", "GothamSemibold", 18),
+    ("Font", "MontserratMedium", 18),
+    ("Font", "MontserratBold", 19),
+    ("Font", "MontserratBlack", 20),
+    ("FormFactor", "Block", 1),
+    ("InputType", "Action1", 0),
+    ("InputType", "Action2", 0),
+    ("InputType", "Action3", 0),
+    ("InputType", "Action4", 0),
+    ("InputType", "Action5", 0),
+    ("InputType", "LeftTread", 0),
+    ("InputType", "RightTread", 0),
+    ("InputType", "Steer", 0),
+    ("InputType", "Throtle", 0),
+    ("InputType", "Throttle", 0),
+    ("InputType", "UpDown", 0),
+    ("KeyCode", "Unknown", 0),
+    ("KeyCode", "Touch", 1034),
+    ("Material", "Corroded Metal", 1040),
+    ("Material", "Aluminum", 1072),
+    ("RaycastFilterType", "Blacklist", 0),
+    ("RaycastFilterType", "Whitelist", 1),
+    ("SurfaceType", "Spawn", 0),
+    ("SurfaceType", "Unjoinable", 0),
+    ("SurfaceType", "Bumps", 1),
+];
+
+/// Adds what a player's settings are until something changes them.
+fn add_user_settings(builder: &mut ClassDbBuilder) {
+    let settings = "UserGameSettings";
+    for (property, enum_name) in [
+        ("ComputerCameraMovementMode", "ComputerCameraMovementMode"),
+        ("ComputerMovementMode", "ComputerMovementMode"),
+        ("ControlMode", "ControlMode"),
+        ("RotationType", "RotationType"),
+        ("SavedQualityLevel", "SavedQualitySetting"),
+        ("TouchCameraMovementMode", "TouchCameraMovementMode"),
+        ("TouchMovementMode", "TouchMovementMode"),
+    ] {
+        builder.add_default(settings, property, Value::enum_item(enum_name, 0));
+    }
+    builder
+        .add_default(settings, "MouseSensitivity", Value::Number(1.0))
+        .add_default(settings, "GamepadCameraSensitivity", Value::Number(1.0))
+        .add_default(settings, "RCCProfilerRecordFrameRate", Value::Int(0))
+        .add_default(settings, "RCCProfilerRecordTimeFrame", Value::Int(0))
+        .add_default(settings, "VRSmoothRotationEnabled", Value::Bool(true))
+        .add_default(settings, "VignetteEnabled", Value::Bool(true));
+}
+
+/// Adds what the root says of a game that no website hosts: the ids are zero and the names
+/// empty, as in a place that was never published.
+fn add_game(builder: &mut ClassDbBuilder) {
+    let game = "DataModel";
+    for id in [
+        "CreatorId",
+        "GameId",
+        "PlaceId",
+        "PlaceVersion",
+        "PrivateServerOwnerId",
+        "VIPServerOwnerId",
+    ] {
+        builder.add_default(game, id, Value::Int(0));
+    }
+    for name in ["JobId", "PrivateServerId", "ServerRegion", "VIPServerId"] {
+        builder.add_default(game, name, Value::string(""));
+    }
+    for (property, enum_name, item) in [
+        ("CreatorType", "CreatorType", 0),
+        ("Genre", "Genre", 0),
+        ("GearGenreSetting", "GearGenreSetting", 0),
+        ("MatchmakingType", "MatchmakingType", 1),
+    ] {
+        builder.add_default(game, property, Value::enum_item(enum_name, item));
+    }
+}
 
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
+    add_user_settings(builder);
+    add_game(builder);
     crate::people::add_defaults(builder);
     let service = "UserInputService";
     builder
@@ -43,7 +133,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         )
         .add_default("TextBox", "CursorPosition", Value::Int(-1))
         .add_default("TextBox", "SelectionStart", Value::Int(-1))
-        .add_default(service, "MouseIcon", Value::Content(None))
+        .add_default(service, "MouseIcon", Value::string(""))
         .add_default(service, "MouseEnabled", Value::Bool(true))
         .add_default(service, "KeyboardEnabled", Value::Bool(true))
         .add_default(service, "MouseDeltaSensitivity", Value::Number(1.0))
@@ -100,6 +190,13 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default("Bone", "Transform", Value::CFrame(CFrame::IDENTITY));
     // The database lacks the property, and does not say that only `TweenService:Create`
     // makes a tween.
+    // The database holds it as closed to scripts, which the public API is not.
+    let kept = "SecurityCapabilities";
+    let mut capabilities = PropertyInfo::new("Capabilities", ValueType::Other(kept.into()));
+    capabilities.default = Some(crate::convert::opaque(&Variant::SecurityCapabilities(
+        SecurityCapabilities::default(),
+    )));
+    builder.add_property("Instance", capabilities);
     let mut tween_info = PropertyInfo::new("TweenInfo", ValueType::Other("TweenInfo".into()));
     tween_info.tags = PropertyTags {
         read_only: true,

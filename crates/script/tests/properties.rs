@@ -145,7 +145,7 @@ fn value_types_have_fields_arithmetic_and_equality() {
             "5, 8, 6 3, 4, 0 2, 4, 6 2, 4, 6 0.5, 1, 1.5 -1, -2, -3 4, 12, 9",
             "1 2 3 5 0, 1, 0",
             "true false true 0, 0, 0 1, 1, 1",
-            "Vector3 userdata number string nil table",
+            "Vector3 vector number string nil table",
             "3, 4 3 4 5 6, 8 true Vector2",
             "1, 0.5, 0 1 0.5 0 true Color3",
             "1, 2, 3 1 2 3 true CFrame",

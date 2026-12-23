@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::remote::{Argument, Carried, RemoteLeaf, MOST_DEPTH, MOST_VALUES};
+use placewright_core::value::OtherValue;
 use placewright_core::{DataModel, EnumKey, Value};
 
 use crate::runtime::call::{fail, instance_of};
@@ -29,16 +30,20 @@ pub(crate) enum Arguments {
     },
 }
 
+/// Each event's arguments are its own, even when another's say the same.
+impl PartialEq for Arguments {
+    fn eq(&self, _: &Self) -> bool {
+        false
+    }
+}
+
 /// The type name of the one value that stands for a list of [`Arguments`].
 const ARGUMENTS: &str = "Arguments";
 
 impl Arguments {
     /// The value a signal is fired with; [`expand`] gives the listener the arguments.
     pub(crate) fn into_value(self) -> Value {
-        Value::Other(placewright_core::value::OtherValue {
-            type_name: ARGUMENTS.into(),
-            payload: Rc::new(self),
-        })
+        Value::Other(OtherValue::new(ARGUMENTS, self))
     }
 
     /// About how many bytes the arguments from the other side take.
@@ -72,7 +77,7 @@ impl Arguments {
 /// What a listener is called with for the values its signal was fired with.
 pub(crate) fn expand(shared: &Shared, lua: &Lua, values: &[Value]) -> mlua::Result<Vec<LuaValue>> {
     if let [Value::Other(only)] = values {
-        if let Some(arguments) = only.payload.downcast_ref::<Arguments>() {
+        if let Some(arguments) = only.payload::<Arguments>() {
             return arguments.to_lua(shared, lua);
         }
     }

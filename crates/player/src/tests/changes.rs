@@ -220,9 +220,7 @@ fn a_sound_a_client_plays_is_the_servers_too_only_where_the_place_says_so() {
     }
 }
 
-/// To be enabled once `CollectionService` is built.
 #[test]
-#[ignore = "CollectionService is not built"]
 fn a_tag_the_server_adds_and_removes_reaches_the_client() {
     let mut pair = Pair::new();
     pair.join();

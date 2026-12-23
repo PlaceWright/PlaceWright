@@ -30,7 +30,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | Message | Kind | Channel | Holds |
 |---|---|---|---|
 | `ToClient::Changes` | 1 | Reliable | Whether it is the last of its list, and up to 1024 changes |
-| `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own |
+| `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own, and the server's `JobId` |
 | `ToClient::Correct` | 3 | Reliable | A correction number, the root part of the client's character and the `CFrame` to put it at |
 | `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](characters-over-the-wire.md#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
 | `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
@@ -132,7 +132,7 @@ The signals of players are not part of the tree, so the client fires them as it 
 
 - A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player, Enum.PlayerExitReason.Unknown)`.
 - A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`. For a `Player` that arrived in the same list these fire after the resumption point that runs the listeners of `PlayerAdded`, so a listener that connects to `CharacterAdded` there hears of the first character, as on Roblox.
-- `ToClient::LocalPlayer` sets `Players.LocalPlayer`.
+- `ToClient::LocalPlayer` sets `Players.LocalPlayer` and `game.JobId`.
 
 Every other signal is the tree's own: applying a change queues `ChildAdded`, `Changed` and the rest as any change does. Once everything that arrived is applied, `Runtime::deliver()` runs one resumption point.
 

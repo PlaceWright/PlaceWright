@@ -8,7 +8,6 @@ use placewright_core::{collision, material as variants, DataModel, InstanceId, V
 
 use super::{Mesh, Solids, PART_CLASS, TERRAIN_CLASS};
 use crate::assembly::Part;
-use crate::material;
 use crate::shape::{Fit, HullId};
 use crate::sync::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::world::{BoxDesc, Motion, Surface};
@@ -39,28 +38,15 @@ impl From<CustomPhysicalProperties> for Surface {
     }
 }
 
-impl From<Surface> for CustomPhysicalProperties {
-    fn from(surface: Surface) -> CustomPhysicalProperties {
-        CustomPhysicalProperties {
-            density: surface.density,
-            friction: surface.friction,
-            elasticity: surface.elasticity,
-            friction_weight: surface.friction_weight,
-            elasticity_weight: surface.elasticity_weight,
-        }
-    }
-}
-
 /// What a part is made of, and whether `MaterialService` has a say in it: its own
 /// `CustomPhysicalProperties`, then those of the `MaterialVariant` it names, then
 /// those of the variant that overrides its material, then its material's.
-pub(crate) fn surface_of(model: &DataModel, id: InstanceId) -> (Surface, bool) {
+pub(crate) fn surface_of(model: &DataModel, id: InstanceId) -> (CustomPhysicalProperties, bool) {
     if let Ok(Value::PhysicalProperties(Some(custom))) = model.get(id, "CustomPhysicalProperties") {
-        return (custom.into(), false);
+        return (custom, false);
     }
     let part = model.read(id);
     let name = part.item_name("Material");
-    let plain = name.as_deref().map_or(Surface::PLASTIC, material::surface);
     let base = part.item("Material", 256);
     let named = part.text("MaterialVariant").unwrap_or_default();
     let over = || variants::override_of(model, name.as_deref()?);
@@ -74,7 +60,8 @@ pub(crate) fn surface_of(model: &DataModel, id: InstanceId) -> (Surface, bool) {
             _ => None,
         },
     );
-    (custom.map_or(plain, Surface::from), true)
+    let plain = || variants::physical(name.as_deref().unwrap_or("Plastic"));
+    (custom.unwrap_or_else(plain), true)
 }
 
 impl Solids {
@@ -84,7 +71,8 @@ impl Solids {
             return None;
         }
         let read = model.read(id);
-        let (surface, varied) = surface_of(model, id);
+        let (made_of, varied) = surface_of(model, id);
+        let surface = Surface::from(made_of);
         let group = collision::group_of(model, id);
         let grouped = &*group != collision::DEFAULT;
         // Asked only of parts that say another group than the usual.

@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::rc::Rc;
 
+use crate::classes::value_objects;
 use crate::tree::classdb::ClassDb;
+use crate::tree::tags::{self, TagIndex};
 use crate::value::{Value, ValueType};
 
 /// The class name of the root instance.
@@ -18,6 +20,20 @@ pub const ROOT_CLASS: &str = "DataModel";
 
 /// How many rounds [`flush`] runs before it gives up.
 pub const FLUSH_DEPTH_LIMIT: usize = 80;
+
+/// The signal a parent fires when a child takes another name. Argument: the child. It is
+/// for the host: no event of a script's has a space in its name.
+pub const CHILD_RENAMED: &str = "Child renamed";
+
+/// The signal the root fires when an instance goes from one parent in the tree to another,
+/// for which the root sees nothing added or removed. Argument: the instance, with all that
+/// is under it. It is for the host too.
+pub const MOVED_WITHIN: &str = "Moved within";
+
+/// The signals of the root for a service that comes and one that is about to go.
+/// Argument: the service.
+const SERVICE_ADDED: &str = "ServiceAdded";
+const SERVICE_REMOVING: &str = "ServiceRemoving";
 
 /// Marks a connection that is still connected; see `Connection::cutoff`.
 const CONNECTED: u64 = u64::MAX;
@@ -88,6 +104,8 @@ pub enum TreeChange {
     Parent {
         /// The instance.
         id: InstanceId,
+        /// The parent it had before.
+        from: Option<InstanceId>,
     },
 }
 
@@ -288,6 +306,11 @@ const MOTION: [&str; 3] = [
     "AssemblyAngularVelocity",
 ];
 
+/// Whether a property is one a simulation writes at every step.
+pub fn is_motion(property: &str) -> bool {
+    MOTION.contains(&property)
+}
+
 struct Instance {
     class: Rc<str>,
     /// How many instances were made before it.
@@ -326,6 +349,8 @@ pub struct DataModel {
     next_seq: u64,
     /// How many times an instance has been moved in the tree.
     moves: u64,
+    /// The tagged instances in the tree.
+    pub(crate) tag_index: TagIndex,
     /// The changes made since the journal was last taken, if it is kept.
     journal: Option<Vec<TreeChange>>,
     /// The changes each follower has not read yet; none for one that fell too far behind.
@@ -362,6 +387,7 @@ impl DataModel {
             pending: Vec::new(),
             next_seq: 0,
             moves: 0,
+            tag_index: TagIndex::default(),
             journal: None,
             followed: RefCell::new(Vec::new()),
             attached: RefCell::new(HashMap::new()),
@@ -544,7 +570,10 @@ impl DataModel {
                 .inst(current)
                 .is_ok_and(|instance| instance.parent.is_none())
             {
-                self.note(|| TreeChange::Parent { id: current });
+                self.note(|| TreeChange::Parent {
+                    id: current,
+                    from: None,
+                });
             }
             self.reparent(current, None);
             if let Ok(instance) = self.inst_mut(current) {
@@ -705,6 +734,11 @@ impl DataModel {
         self.moves
     }
 
+    /// How many instances were made before this one.
+    pub(crate) fn serial(&self, id: InstanceId) -> Result<u64, Error> {
+        Ok(self.inst(id)?.serial)
+    }
+
     /// The properties that were explicitly set, sorted by name. This includes ones the
     /// class data does not know, and excludes `Name` and `Parent`. A view holds no
     /// value, so it is not listed; the property it is a view of is.
@@ -741,12 +775,16 @@ impl DataModel {
                     return Ok(());
                 };
                 if instance.name != name {
+                    let parent = instance.parent;
                     self.inst_mut(id)?.name = name;
                     self.note(|| TreeChange::Property {
                         id,
                         property: "Name".into(),
                     });
                     self.queue_changed(id, property);
+                    if let Some(parent) = parent {
+                        self.fire_named(parent, CHILD_RENAMED, &[Value::Instance(Some(id))]);
+                    }
                 }
                 Ok(())
             }
@@ -887,11 +925,16 @@ impl DataModel {
                 id,
                 property: property.clone(),
             });
+            let is_setting = !is_motion(&property);
             let instance = self.inst_mut(id)?;
-            if !MOTION.contains(&&*property) {
-                instance.settings += 1;
-            }
+            instance.settings += u64::from(is_setting);
             instance.edits = instance.edits.wrapping_add(1);
+            if *property == *tags::PROPERTY {
+                // Tags are told of through their own signals, never as a property.
+                let before = instance.properties.insert(property, value.clone());
+                self.retag(id, before.as_ref(), &value);
+                return Ok(());
+            }
             instance.properties.insert(property, value);
             for name in fires {
                 self.queue_changed(id, name);
@@ -900,21 +943,87 @@ impl DataModel {
         Ok(())
     }
 
-    fn queue_changed(&mut self, id: InstanceId, property: &str) {
-        let name: Rc<str> = property.into();
-        // A value object says only that its value changed, and to what. Attributes have
-        // signals of their own.
-        let says = if self.is_a(id, "ValueBase") == Ok(true) {
-            (property == "Value")
-                .then(|| self.get(id, property).ok())
-                .flatten()
-        } else {
-            (property != "Attributes").then(|| Value::String(name.clone()))
+    /// Puts a property back to its class's default.
+    pub fn reset(&mut self, id: InstanceId, property: &str) -> Result<(), Error> {
+        let classes = self.classes.clone();
+        let class = self.inst(id)?.class.clone();
+        let Some(info) = classes.property(&class, property) else {
+            return Err(self.not_a_member(id, property));
         };
-        if let Some(says) = says {
-            self.queue(id, &Signal::Changed, &[says]);
+        if info.tags.read_only {
+            return Err(Error::ReadOnly {
+                property: property.to_owned(),
+            });
         }
-        self.queue(id, &Signal::PropertyChanged(name), &[]);
+        if let Some(spread) = classes.spread(&class, property) {
+            for name in &spread.over {
+                self.reset(id, name)?;
+            }
+            return Ok(());
+        }
+        let link = classes.link(&class, property);
+        let stored = link.map_or(property, |link| &*link.stored);
+        let default = match classes.default(&class, stored) {
+            Some(default) => default.clone(),
+            None if info.value_type == ValueType::Instance => Value::Instance(None),
+            None => Value::Nil,
+        };
+        self.set_unchecked(id, stored, default)
+    }
+
+    /// Whether a property was set to something other than its class's default.
+    pub fn is_modified(&self, id: InstanceId, property: &str) -> Result<bool, Error> {
+        let instance = self.inst(id)?;
+        match property {
+            "Name" => return Ok(instance.name != instance.class),
+            "Parent" => return Ok(instance.parent.is_some()),
+            _ => {}
+        }
+        if self.classes.property(&instance.class, property).is_none() {
+            return Err(self.not_a_member(id, property));
+        }
+        let is_set = |stored: &str| {
+            let default = self.classes.default(&instance.class, stored);
+            match instance.properties.get(stored) {
+                None => false,
+                Some(Value::Nil | Value::Instance(None)) => {
+                    default.is_some_and(|d| *d != Value::Nil)
+                }
+                Some(set) => Some(set) != default,
+            }
+        };
+        if let Some(spread) = self.classes.spread(&instance.class, property) {
+            return Ok(spread.over.iter().any(|name| is_set(name)));
+        }
+        let link = self.classes.link(&instance.class, property);
+        Ok(is_set(link.map_or(property, |link| &*link.stored)))
+    }
+
+    /// Queues the signals of a change of the property. A value object's `Changed` tells
+    /// of its `Value` alone, and gives the value and not its name.
+    pub(crate) fn queue_changed(&mut self, id: InstanceId, property: &str) {
+        let name: Rc<str> = property.into();
+        let Ok(instance) = self.inst(id) else { return };
+        if !instance.connections.is_empty() {
+            if !self.classes.is_a(&instance.class, value_objects::CLASS) {
+                // Attributes have signals of their own.
+                if property != "Attributes" {
+                    self.queue(id, &Signal::Changed, &[Value::String(name.clone())]);
+                }
+            } else if property == value_objects::VALUE {
+                let value = self.current(instance, property);
+                self.queue(id, &Signal::Changed, &[value]);
+            }
+        }
+        self.queue(id, &Signal::PropertyChanged(name.clone()), &[]);
+        let root = self.root;
+        let heard = self
+            .inst(root)
+            .is_ok_and(|root| !root.connections.is_empty());
+        if heard && self.is_descendant_of(id, root) == Ok(true) {
+            let args = [Value::Instance(Some(id)), Value::String(name)];
+            self.fire_named(root, "ItemChanged", &args);
+        }
     }
 
     // ----- The tree -----
@@ -1005,6 +1114,11 @@ impl DataModel {
             .collect();
         let moved = self.subtree(id, false);
         let me = [Value::Instance(Some(id))];
+        let root = self.root;
+        let (was_in, is_in) = (old_chain.contains(&root), new_chain.contains(&root));
+        if old_parent == Some(root) {
+            self.fire_named(root, SERVICE_REMOVING, &me);
+        }
 
         for &instance in &moved {
             let args = [Value::Instance(Some(instance))];
@@ -1023,7 +1137,10 @@ impl DataModel {
             instance.parent = new_parent;
         }
         self.moves += 1;
-        self.note(|| TreeChange::Parent { id });
+        self.note(|| TreeChange::Parent {
+            id,
+            from: old_parent,
+        });
         if let Some(new) = new_parent {
             if let Ok(parent) = self.inst_mut(new) {
                 parent.children.push(id);
@@ -1047,6 +1164,15 @@ impl DataModel {
             self.queue(instance, &Signal::AncestryChanged, &args);
         }
         self.queue_changed(id, "Parent");
+        if new_parent == Some(root) {
+            self.fire_named(root, SERVICE_ADDED, &me);
+        }
+        if was_in && is_in {
+            self.fire_named(root, MOVED_WITHIN, &me);
+        }
+        if self.tag_index.used && was_in != is_in {
+            self.tagged_moved(&moved, is_in);
+        }
     }
 
     /// The instance's children, in the order they were added.

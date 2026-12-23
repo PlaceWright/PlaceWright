@@ -342,7 +342,7 @@ impl Replicator {
             views.into_iter().filter(|view| view.joined).collect();
         for change in journal {
             match change {
-                TreeChange::Parent { id } => {
+                TreeChange::Parent { id, .. } => {
                     // An instance that is gone for good needs no name. Each view
                     // keeps the name it knows the instance by until it is told.
                     if model.is_destroyed(id) != Ok(false) {
