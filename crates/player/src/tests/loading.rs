@@ -15,8 +15,8 @@ use placewright_transport::{Connection, ConnectionState, LoopbackNetwork};
 use super::join::files;
 use super::quiet;
 use crate::client::Client;
-use crate::join::{Fault, Join, Progress, Step};
-use crate::roles::{self, Roles, ServerSetup};
+use crate::session::join::{Fault, Join, Progress, Step};
+use crate::session::roles::{self, Roles, ServerSetup};
 
 /// A coordinator that gives the answers it is handed, one to each ask, when they
 /// are due.
@@ -200,7 +200,7 @@ fn a_join_goes_through_its_steps_to_the_player_let_in() {
     assert!(joined.client.local_player().is_some());
     assert!(steps.contains(&Step::Connecting), "{steps:?}");
     assert!(!steps.contains(&Step::StartingServer), "{steps:?}");
-    let crate::join::Joined {
+    let crate::session::join::Joined {
         client,
         server,
         user,

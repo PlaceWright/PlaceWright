@@ -18,7 +18,7 @@ use placewright_replication::close;
 use placewright_roles::{JoinAnswer, UserRecord, BUILD_ID};
 
 use super::*;
-use crate::roles::{self, Roles};
+use crate::session::roles::{self, Roles};
 
 /// The longest any wait here takes: a server process loads its place first.
 const PATIENCE: Duration = Duration::from_secs(60);

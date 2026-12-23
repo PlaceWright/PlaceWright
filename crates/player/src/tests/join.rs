@@ -14,7 +14,7 @@ use placewright_transport::MessageConnection;
 
 use super::*;
 use crate::host::{ServerThread, Turns};
-use crate::roles::{self, Roles, ServerSetup};
+use crate::session::roles::{self, Roles, ServerSetup};
 
 /// A server with a [`door`] whose word of who left goes to the returned channel, and
 /// a client connected to it.
@@ -346,7 +346,7 @@ fn a_join_through_the_roles_and_a_clean_leave() {
     let (place, save) = files("join-and-leave");
     let failed = Arc::new(AtomicBool::new(false));
     let setup = ServerSetup {
-        place: crate::roles::PlaceFrom::File(place),
+        place: crate::session::roles::PlaceFrom::File(place),
         scripts: vec![("hello".to_owned(), "print('hello')".to_owned())],
         failed: Arc::clone(&failed),
     };

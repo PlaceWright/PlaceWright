@@ -34,7 +34,7 @@ struct Allow {
 /// Startup: the code that may break every rule.
 const STARTUP: &[Allow] = &[
     Allow {
-        path: "crates/player/src/roles.rs",
+        path: "crates/player/src/session/roles.rs",
         item: None,
         why: "the one place that chooses the role implementations",
     },
@@ -122,7 +122,7 @@ const RULES: &[Rule] = &[
               the tier, so code that names one works in one tier only",
         instead: "take the role as its trait (`dyn Coordinator`, `dyn Launcher`, `dyn DataStore`, \
                   `dyn Identity`, `dyn Connector`, `dyn Listener`, `dyn Connection`), handed in \
-                  by the wiring in crates/player/src/roles.rs or crates/server/src/place.rs",
+                  by the wiring in crates/player/src/session/roles.rs or crates/server/src/place.rs",
         allow: &[
             Allow {
                 path: "crates/roles/",
@@ -1006,7 +1006,7 @@ fn no_tier_checks_outside_startup() {
     assert!(
         files
             .iter()
-            .any(|(path, _)| path == "crates/player/src/roles.rs"),
+            .any(|(path, _)| path == "crates/player/src/session/roles.rs"),
         "the guard found no startup wiring to check against"
     );
     // The game server, the server executable, the client and the browser client are
@@ -1098,7 +1098,7 @@ fn concrete_roles_are_found_outside_their_crates_and_startup() {
         ]
     );
     assert!(found("crates/roles/src/coordinator.rs", source).is_empty());
-    assert!(found("crates/player/src/roles.rs", source).is_empty());
+    assert!(found("crates/player/src/session/roles.rs", source).is_empty());
     // Traits and names that merely start alike are fine.
     assert!(found(
         PLAIN,

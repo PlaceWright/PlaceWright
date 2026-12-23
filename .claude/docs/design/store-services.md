@@ -10,7 +10,7 @@ They follow Roblox's public reference pages for `DataStoreService`, `GlobalDataS
 
 | Who starts the server | Data store | Memory store and messaging |
 |---|---|---|
-| The player, alone or taking in friends | `SqliteDataStore` in the save folder | `InProcessMemoryHub` and `InProcessMessageHub` made in `player/src/roles.rs`, shared by every game server of the process |
+| The player, alone or taking in friends | `SqliteDataStore` in the save folder | `InProcessMemoryHub` and `InProcessMessageHub` made in `player/src/session/roles.rs`, shared by every game server of the process |
 | `placewright-server place` | `SqliteDataStore`, or `PostgresDataStore` with `--data-url` | `RedisMemoryStore` and `RedisMessaging` with `--redis-url` or `PLACEWRIGHT_REDIS_URL`; without one, hubs of its own process, which reach that server alone |
 
 `run` and `agent` hand `--redis-url` to each game server they start in `PLACEWRIGHT_REDIS_URL`, as they hand `--data-url`, never on its command line; the URL is never written to the log. Each of their game servers is a process of its own, so without Redis none hears another's messages or reads another's memory store, and `run` and `agent` warn so when they start. See [the server executable](server-executable.md).

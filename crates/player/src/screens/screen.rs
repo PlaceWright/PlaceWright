@@ -5,7 +5,7 @@
 use egui::text::LayoutJob;
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Vec2};
 
-use crate::join::Fault;
+use crate::session::join::Fault;
 
 /// What the screen shows.
 pub enum Shown<'a> {

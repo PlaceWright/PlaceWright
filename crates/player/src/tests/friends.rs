@@ -9,8 +9,8 @@ use placewright_http::{GameKey, HttpsClient, JoinCode, KeyPin};
 use placewright_roles::{JoinAnswer, UserRecord, BUILD_ID};
 
 use super::*;
-use crate::roles::{self, Hosting, PlaceFrom, Roles, ServerSetup};
 use crate::server::SHUT_DOWN_REASON;
+use crate::session::roles::{self, Hosting, PlaceFrom, Roles, ServerSetup};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 

@@ -75,7 +75,7 @@ pub enum PlaceFrom {
     /// a name for it in messages.
     Pack {
         name: String,
-        found: crate::pack::Found,
+        found: crate::session::pack::Found,
     },
 }
 
@@ -553,7 +553,7 @@ fn start_server(
                 .map_err(|error| format!("{name}: {error}"))?
         }
         PlaceFrom::Pack { name, found } => {
-            let start = crate::pack::start_place(found)?;
+            let start = crate::session::pack::start_place(found)?;
             placewright_assets::content::read_place(&start.bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?
         }

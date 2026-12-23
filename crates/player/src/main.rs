@@ -17,20 +17,17 @@
 // started from a console writes to it all the same: see `notice::attach_console`.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod audio;
-mod fly_camera;
-mod graphics;
-mod input;
-mod join;
-mod notice;
-mod pack;
-mod replay;
-mod roles;
-mod screen;
+mod dev;
+mod machine;
+mod screens;
+mod session;
 #[cfg(test)]
 mod tests;
-mod timings;
-mod ui;
+
+use dev::{fly_camera, replay, timings};
+use machine::{audio, graphics, input};
+use screens::{notice, screen, ui};
+use session::{join, pack, roles};
 
 // The game server and what both sides share, from the crate the server executable
 // is built from, under the names the rest of the player uses.

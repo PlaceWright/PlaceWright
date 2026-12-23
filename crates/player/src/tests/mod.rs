@@ -1564,7 +1564,7 @@ fn the_work_spread_over_frames_takes_turns() {
 /// it, and the frames before play are left out.
 #[test]
 fn the_frames_of_play_are_summed_up_by_part() {
-    use crate::timings::{Timings, PLAYING};
+    use crate::dev::timings::{Timings, PLAYING};
     use std::time::Duration;
     let ms = Duration::from_millis;
     let mut timings = Timings::new(true);

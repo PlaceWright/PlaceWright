@@ -50,7 +50,7 @@ pub trait Output {
 | `Recording`: keeps what it is told, for tests | `placewright-sound` |
 | `Silent`: plays nothing | `placewright-sound` |
 | `Mixer`: mixes every voice, resampled with a straight line between samples, into a buffer a device asks to have filled | `placewright-sound` |
-| The default audio device, through `cpal`, with a `Mixer` on the device's thread told of voices over a channel | `crates/player/src/audio.rs` |
+| The default audio device, through `cpal`, with a `Mixer` on the device's thread told of voices over a channel | `crates/player/src/machine/audio.rs` |
 | The page's Web Audio: a buffer source and a gain node for each voice | `crates/browser/src/audio.rs` |
 
 **Native.** The player opens the default output device in its own format when a game starts. With no device, or one that will not open, it says so once on standard error and the game is silent. Under `--hidden` it opens no device at all. On Linux `cpal` speaks ALSA, so building the player there needs the ALSA headers (`libasound2-dev`); the server links none of it.

@@ -9,7 +9,7 @@ use placewright_roles::BUILD_ID;
 
 use super::friends::save;
 use super::network::PLACE;
-use crate::pack::{self, Found};
+use crate::session::pack::{self, Found};
 
 /// A place file's text as a pack holds the place: baked whole.
 pub(super) fn baked(place: &str) -> Vec<u8> {
