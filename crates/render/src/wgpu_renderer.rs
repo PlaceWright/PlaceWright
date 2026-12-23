@@ -8,6 +8,7 @@ use wgpu::util::DeviceExt;
 use crate::frame_timer::{self, FrameTimer};
 use crate::grass::Reach;
 use crate::gui::{self, GuiPainter};
+use crate::highlight::{self, HighlightPainter};
 use crate::later::{Later, Runner};
 use crate::light::{self, Lit};
 use crate::math;
@@ -26,7 +27,7 @@ use crate::{
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// How many samples each pixel of the picture has, to smooth the edges of blocks.
-const SAMPLES: u32 = 4;
+pub(crate) const SAMPLES: u32 = 4;
 /// How many studs wide a shadow's edge is at a `ShadowSoftness` of 1.
 const SHADOW_EDGE_PER_SOFTNESS: f32 = 3.75;
 
@@ -56,6 +57,8 @@ pub(crate) struct Held {
 /// What a frame is drawn into before it is brought down to one sample a pixel.
 struct Targets {
     color: wgpu::TextureView,
+    /// The same, viewed as an interface over the picture is mixed: for the highlights.
+    flat: wgpu::TextureView,
     depth: wgpu::TextureView,
     /// What is solid, one sample a pixel, which the water mirrors and is seen through.
     solid: wgpu::TextureView,
@@ -200,7 +203,7 @@ impl Blocks {
 }
 
 /// The block mesh's vertex buffers: the corners, then each instance.
-fn block_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+pub(crate) fn block_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     const CORNER: [wgpu::VertexAttribute; 2] =
         wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3];
     const INSTANCE: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
@@ -266,6 +269,8 @@ pub struct WgpuRenderer {
     terrain: TerrainPainter,
     /// Draws custom meshes.
     models: ModelPainter,
+    /// Draws highlights over what they mark.
+    highlights: HighlightPainter,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     /// One layer of the shadow maps, and what tells the shadow pass where it lies.
@@ -870,7 +875,7 @@ impl WgpuRenderer {
         // From here an error of the device is kept to be told, not a panic of
         // whichever thread made it.
         let faults = catch_errors(&device);
-        let targets = targets(&device, &config, 1.0);
+        let targets = targets(&device, &config, flat, 1.0);
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -1232,6 +1237,18 @@ impl WgpuRenderer {
             },
         );
 
+        let highlights = HighlightPainter::new(
+            &device,
+            highlight::Setup {
+                flat,
+                depth: DEPTH_FORMAT,
+                globals: &globals_layout,
+                image: &image_layout,
+                maps: models.map_layout(),
+                faults: &faults,
+            },
+        );
+
         let stamps = Stamps::new(&device, &queue);
         Self {
             surface,
@@ -1257,6 +1274,7 @@ impl WgpuRenderer {
             flat,
             terrain,
             models,
+            highlights,
             shadow,
             globals,
             globals_group,
@@ -1297,6 +1315,7 @@ impl WgpuRenderer {
             ("block", self.patterned.made.failed()),
             ("terrain", self.terrain.failed()),
             ("model", self.models.failed()),
+            ("highlight", self.highlights.failed()),
         ];
         fault_of(&self.faults, &named)
     }
@@ -1411,6 +1430,7 @@ impl WgpuRenderer {
         let terrain = frame.terrain.as_ref();
         self.make_pipelines(terrain.is_some(), &mut || true);
         self.models.prepare_all(&self.device, &frame.blocks);
+        self.highlights.prepare_all(frame);
         self.terrain
             .upload(&self.device, &self.queue, terrain, &mut || true);
         let (eye, reach) = (frame.camera.transform.position, self.grass_reach());
@@ -1428,7 +1448,8 @@ impl WgpuRenderer {
 
     /// Makes what a frame is drawn into anew, at the size the picture is drawn at.
     fn remake_targets(&mut self, resolution: f32) {
-        self.targets = targets(&self.device, &self.config, resolution);
+        self.targets = targets(&self.device, &self.config, self.flat, resolution);
+        self.highlights.forget_targets();
         if resolution < 1.0 {
             let view = target(
                 &self.device,
@@ -1501,12 +1522,11 @@ impl WgpuRenderer {
     }
 
     /// A pass that draws into the picture: cleared if `first`, and resolved into
-    /// `target` if `last`, when what it drew is not kept; else kept, and resolved into
-    /// the picture of what is solid, for the water.
+    /// `resolve` if there is one. What it drew is kept unless it is the `last`.
     fn main_pass<'e>(
         &self,
         encoder: &'e mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        resolve: Option<&wgpu::TextureView>,
         first: bool,
         last: bool,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
@@ -1521,7 +1541,7 @@ impl WgpuRenderer {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.targets.color,
                 depth_slice: None,
-                resolve_target: Some(if last { target } else { &self.targets.solid }),
+                resolve_target: resolve,
                 ops: wgpu::Operations {
                     // The sky covers every pixel.
                     load: if first {
@@ -1671,7 +1691,22 @@ impl WgpuRenderer {
             let first = std::mem::take(&mut first_pass);
             timing.and_then(|timer| timer.writes(first, last))
         };
-        self.models.plan(&self.device, &self.queue, &frame.blocks);
+        let aspect = self.config.width as f32 / self.config.height as f32;
+        let view_projection = math::view_projection(&frame.camera, aspect);
+        let drawn = [self.config.width, self.config.height]
+            .map(|side| drawn_side(side, self.targets.resolution));
+        let marks = self.highlights.number(&self.queue, frame, drawn);
+        self.models
+            .plan(&self.device, &self.queue, &frame.blocks, marks);
+        // Whether a highlight is in view, which takes passes of its own.
+        let highlit = self.highlights.plan(
+            &self.device,
+            &self.queue,
+            frame,
+            &self.models,
+            &view_projection,
+            drawn,
+        );
         let planned = plan::plan(frame, &|name| self.images.contains_key(name), &|block| {
             self.models.stand(block)
         });
@@ -1703,6 +1738,8 @@ impl WgpuRenderer {
         );
         // Whether all the frame wants is drawn as it is meant to be.
         let mut whole = frame.terrain.is_none() || !self.terrain.waits();
+        whole &= !highlit || self.highlights.ready();
+        let highlit = highlit && self.highlights.ready();
 
         let lit = Lit::new(&frame.lighting);
         let names = sky_names(frame.lighting.sky.as_ref());
@@ -1713,7 +1750,6 @@ impl WgpuRenderer {
             .collect();
         let sky_light = self.sky_group.as_ref().map_or([[0.0; 3]; 6], |sky| sky.2);
 
-        let aspect = self.config.width as f32 / self.config.height as f32;
         let maps = shadow::cascades(
             &frame.camera,
             aspect,
@@ -1772,7 +1808,6 @@ impl WgpuRenderer {
         self.queue
             .write_buffer(&self.instances, 0, &bytes(&instances));
 
-        let view_projection = math::view_projection(&frame.camera, aspect);
         if let Some((shadow_pipeline, clear_pipeline)) = shadow_pipeline {
             let mut casts = shadow::casts(
                 &instances,
@@ -1850,16 +1885,22 @@ impl WgpuRenderer {
         // With water in view, the picture is drawn in three passes: what is solid, then
         // the water, which reads the depth and the picture the first left, then what can
         // be seen through. Without, in one, which keeps nothing and copies nothing.
+        // Highlights go over all of that, in passes of their own, and what is over them
+        // then in one more.
         let water = self.terrain.sees_water(&view_projection);
         let mut draws = draws;
         let mut clear = draws.split_off(clear_from.min(draws.len()));
         {
             let mut pass = self.main_pass(
                 &mut encoder,
-                target,
+                match (water, highlit) {
+                    (true, _) => Some(&self.targets.solid),
+                    (false, true) => None,
+                    (false, false) => Some(target),
+                },
                 true,
-                !water,
-                timed(!water && small.is_none() && !over),
+                !water && !highlit,
+                timed(!water && !highlit && small.is_none() && !over),
             );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
@@ -1893,10 +1934,12 @@ impl WgpuRenderer {
             if !water {
                 whole &= self.draw_blocks(&mut pass, std::mem::take(&mut clear));
                 mark(&mut pass, "see-through blocks");
-                self.gui.draw_world(&mut pass, &frame.gui);
-                mark(&mut pass, "gui");
-                whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
-                mark(&mut pass, "vignette and pointer");
+                if !highlit {
+                    self.gui.draw_world(&mut pass, &frame.gui);
+                    mark(&mut pass, "gui");
+                    whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
+                    mark(&mut pass, "vignette and pointer");
+                }
             }
         }
         if water {
@@ -1930,10 +1973,10 @@ impl WgpuRenderer {
             }
             let mut pass = self.main_pass(
                 &mut encoder,
-                target,
+                (!highlit).then_some(target),
                 false,
-                true,
-                timed(small.is_none() && !over),
+                !highlit,
+                timed(!highlit && small.is_none() && !over),
             );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
@@ -1943,6 +1986,29 @@ impl WgpuRenderer {
             }
             whole &= self.draw_blocks(&mut pass, clear);
             mark(&mut pass, "see-through blocks");
+            if !highlit {
+                self.gui.draw_world(&mut pass, &frame.gui);
+                mark(&mut pass, "gui");
+                whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
+                mark(&mut pass, "vignette and pointer");
+            }
+        }
+        if highlit {
+            self.highlights.draw(
+                &self.device,
+                &mut encoder,
+                [&self.globals_group, &self.white.group],
+                &self.mesh,
+                &self.models,
+                &view_projection,
+                &self.targets.flat,
+                &self.targets.depth,
+                &mut mark,
+            );
+            let last = timed(small.is_none() && !over);
+            let mut pass = self.main_pass(&mut encoder, Some(target), false, true, last);
+            mark(&mut pass, "between passes");
+            pass.set_bind_group(0, &self.globals_group, &[]);
             self.gui.draw_world(&mut pass, &frame.gui);
             mark(&mut pass, "gui");
             whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
@@ -2429,7 +2495,8 @@ impl Renderer for WgpuRenderer {
         let models = self
             .models
             .prepare(&self.device, &frame.blocks, self.runner.as_ref(), more);
-        let pipelines = self.pipelines_waiting(terrain.is_some()) + models;
+        let highlights = self.highlights.prepare(frame, self.runner.as_ref(), more);
+        let pipelines = self.pipelines_waiting(terrain.is_some()) + models + highlights;
         if let Some(fault) = self.fault() {
             return Err(RenderError::Graphics(fault));
         }
@@ -2587,20 +2654,35 @@ fn target(
             dimension: wgpu::TextureDimension::D2,
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
-            view_formats: &[],
+            // The picture is drawn into as plain numbers too.
+            view_formats: match format == config.format && sample_count > 1 {
+                true => &config.view_formats,
+                false => &[],
+            },
             texture_binding_view_dimension: None,
         })
         .create_view(&Default::default())
 }
 
-fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, resolution: f32) -> Targets {
+fn targets(
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+    flat: wgpu::TextureFormat,
+    resolution: f32,
+) -> Targets {
     let read = wgpu::TextureUsages::TEXTURE_BINDING;
     let make = |what, usage| target(device, config, resolution, what, usage);
+    let color = make(
+        ("picture", config.format, SAMPLES),
+        wgpu::TextureUsages::empty(),
+    );
     Targets {
-        color: make(
-            ("picture", config.format, SAMPLES),
-            wgpu::TextureUsages::empty(),
-        ),
+        flat: color.texture().create_view(&wgpu::TextureViewDescriptor {
+            label: Some("flat picture"),
+            format: Some(flat),
+            ..Default::default()
+        }),
+        color,
         // The water reads it.
         depth: make(("depth", DEPTH_FORMAT, SAMPLES), read),
         solid: make(("solid", config.format, 1), read),
@@ -2609,7 +2691,7 @@ fn targets(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration, resolutio
     }
 }
 
-fn instance_buffer(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
+pub(crate) fn instance_buffer(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("instances"),
         size: (room * INSTANCE_FLOATS * 4) as u64,
@@ -2775,7 +2857,8 @@ mod tests {
             .unwrap_or_else(|error| panic!("{name}: {}", error.emit_to_string(source)));
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::empty(),
+            // The marks of highlights are written sample by sample.
+            naga::valid::Capabilities::MULTISAMPLED_SHADING,
         )
         .validate(&module)
         .unwrap_or_else(|error| panic!("{name}: {}", error.emit_to_string(source)));
@@ -2798,6 +2881,8 @@ mod tests {
         check("vignette", VIGNETTE_SOURCE);
         check("overlay", crate::overlay::SOURCE);
         check("gui", gui::SOURCE);
+        check("highlight", highlight::SOURCE);
+        check("highlight mark", &highlight::mark_source());
     }
 
     #[test]

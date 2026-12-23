@@ -121,6 +121,8 @@ struct Item {
     low: [f32; 3],
     high: [f32; 3],
     casts: bool,
+    /// The mark of the highlight it is in, or 0.
+    mark: u32,
     instance: [f32; INSTANCE_FLOATS],
 }
 
@@ -228,6 +230,11 @@ fn buffers(corner: usize, instance: usize) -> [Option<wgpu::VertexBufferLayout<'
             attributes: &INSTANCE[..instance],
         }),
     ]
+}
+
+/// The vertex buffers as the pass that marks what is highlighted reads them.
+pub(crate) fn mark_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    buffers(2, INSTANCE.len())
 }
 
 fn cull(double_sided: bool) -> wgpu::PrimitiveState {
@@ -750,8 +757,20 @@ impl ModelPainter {
         (number, flags)
     }
 
-    /// Lays out a frame's meshes, for the draws after it.
-    pub fn plan(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, blocks: &[Block]) {
+    /// The layout of the images of one mesh.
+    pub fn map_layout(&self) -> &wgpu::BindGroupLayout {
+        &self.map_layout
+    }
+
+    /// Lays out a frame's meshes, for the draws after it. `marks` has the mark of each
+    /// block's highlight, or is empty.
+    pub fn plan(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        blocks: &[Block],
+        marks: &[u32],
+    ) {
         self.frame += 1;
         let mut items = std::mem::take(&mut self.items);
         items.clear();
@@ -761,7 +780,12 @@ impl ModelPainter {
                 .iter()
                 .all(|side| side.is_finite() && *side > 0.0);
             if let (true, Some(model), Stand::Model) = (sized, &block.model, self.stand(block)) {
-                items.extend(self.item(device, index, block, model));
+                let mut item = self.item(device, index, block, model);
+                if let (Some(item), Some(mark)) = (&mut item, marks.get(index)) {
+                    item.mark = *mark;
+                    item.instance[23] = *mark as f32;
+                }
+                items.extend(item);
             }
         }
         items.sort_by_key(|item| (item.variant, item.mesh, item.look));
@@ -858,6 +882,7 @@ impl ModelPainter {
             low: box_low,
             high: box_high,
             casts: block.cast_shadow && variant.pass != Pass::Clear,
+            mark: 0,
             instance,
         })
     }
@@ -987,6 +1012,30 @@ impl ModelPainter {
         let draws =
             self.draws(|item| item.variant.pass != Pass::Clear && sides.hold(item.low, item.high));
         self.draw(pass, &draws, |variant| self.pipeline_for(variant))
+    }
+
+    /// The boxes round the marked meshes that can be in view.
+    pub fn marked(&self, sides: &Sides) -> Vec<([f32; 3], [f32; 3])> {
+        let marked = self.items.iter().filter(|item| item.mark != 0);
+        marked
+            .filter(|item| sides.hold(item.low, item.high))
+            .map(|item| (item.low, item.high))
+            .collect()
+    }
+
+    /// Draws the marked meshes in view with `pipelines`, one sided and both, which read
+    /// [`mark_buffers`]. The pass has what they need bound but the images, at 1.
+    pub fn draw_marked(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &crate::math::Mat4,
+        pipelines: &[wgpu::RenderPipeline; 2],
+    ) {
+        let sides = Sides::new(view);
+        let draws = self.draws(|item| item.mark != 0 && sides.hold(item.low, item.high));
+        self.draw(pass, &draws, |variant| {
+            Some(pipelines[usize::from(variant.double_sided)].clone())
+        });
     }
 
     /// Draws the mesh of one block of the frame that can be seen through.

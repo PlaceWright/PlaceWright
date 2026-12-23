@@ -411,11 +411,13 @@ impl BrowserClient {
         }
         let mut frame = {
             let model = client.runtime.model().borrow();
+            let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
             Frame {
                 clear: BACKGROUND,
                 camera: placewright_scene::camera(&model).unwrap_or_default(),
                 lighting: placewright_scene::lighting(&model),
-                blocks: placewright_scene::blocks(&model),
+                blocks,
+                highlights,
                 terrain: self.terrain.read_within(&model, &mut more),
                 time: client.runtime.time(),
                 vignette: placewright_scene::death_vignette(client.dying()),
