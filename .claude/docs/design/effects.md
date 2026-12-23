@@ -7,11 +7,11 @@ Part of the [headless core design](../core-design.md): particles, beams, trails,
 | Piece | Holds |
 |---|---|
 | `core::effects` | `EffectCommand`: an `Emit`, a `Clear` or a `SetTextureOffset`, on its way from a script to what draws |
-| `script::effects` | Those methods, and what an `Explosion` does to parts, joints and characters |
+| `script::playback::effects` | Those methods, and what an `Explosion` does to parts, joints and characters |
 | `scene::effects` | `EffectsCache`: every effect in `Workspace`, its settings, and its particles and trail pieces, run from frame to frame. `images` draws our own flame, puff, sparkle and particle in code |
-| `scene::post` | The post effects and `Clouds`, read into a `Post` |
+| `scene::lighting::post` | The post effects and `Clouds`, read into a `Post` |
 | `render::effects`, `effects.wgsl` | What draws particles and ribbons |
-| `render::local_lights`, `local_lights.wgsl` | What every lit shader is told of the lights, and their shadow maps |
+| `render::lighting::local_lights`, `local_lights.wgsl` | What every lit shader is told of the lights, and their shadow maps |
 | `render::post`, `post.wgsl`, `clouds.wgsl` | The passes over the finished picture, and the clouds |
 
 Effects run on the client alone, native and browser, by the time each frame takes. Nothing of a particle is in the tree, on a server or on the wire, so `Emit` and `Clear` called on a server do nothing for the clients. A server keeps no commands: the list is kept only from the first time a host asks for it.
@@ -79,4 +79,4 @@ In the effects place the effects take under 1 ms of the frame's work on the proc
 
 ## Checks
 
-`crates/scene/tests/effects.rs`, `crates/script/tests/effects.rs`, and the unit tests in `scene::effects`, `scene::post`, `render::effects`, `render::local_lights` and `render::post`. `every_shader_is_valid` reads the shaders with no device.
+`crates/scene/tests/effects.rs`, `crates/script/tests/effects.rs`, and the unit tests in `scene::effects`, `scene::lighting::post`, `render::effects`, `render::lighting::local_lights` and `render::post`. `every_shader_is_valid` reads the shaders with no device.

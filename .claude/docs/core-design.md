@@ -89,4 +89,6 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 
+A crate with several topics keeps a folder in `src` for each: the file with the folder's own name is its `mod.rs`, a shader lies beside the code it belongs to, and `lib.rs` re-exports what the crate offers, so a path outside the crate names no folder. A small crate stays flat.
+
 Each game and each side of it is single-threaded. Shared state is `Rc<RefCell<..>>`; nothing needs `Send`. A game server and a client share none of it, and the player runs each server on a thread of its own; see [client and server](design/client-and-server.md).

@@ -27,7 +27,7 @@ Each of these is **Proposed**, and [to verify](to-verify.md) 174 to 178:
 
 ## In the picture
 
-`highlight.rs` draws them after everything in the world but the interfaces, in two passes:
+`highlight/mod.rs` draws them after everything in the world but the interfaces, in two passes:
 
 1. **Marks.** What is marked is drawn again into a picture of numbers, one byte for each of the four samples of a pixel, with a depth of its own. Each highlight has a number, 1 the frontmost. An `Occluded` one leaves out the samples that something solid stands before, by the picture's depth. An `AlwaysOnTop` one has the nearer half of the depths to itself, so it shows through the other highlighted things. A custom mesh that its image cuts out is cut out here too.
 2. **Lay.** Each pixel that can be reached reads the numbers near it. A sample with a number gets that highlight's fill; the nearest highlight in front of it, within an outline's width, gets its outline over that. Only the 32-pixel squares that a marked part's box touches are drawn.
