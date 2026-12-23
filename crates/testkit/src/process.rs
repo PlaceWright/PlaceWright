@@ -1,6 +1,7 @@
 //! A folder of a test's own, and a program run beside the test. A test passes its own
 //! `CARGO_TARGET_TMPDIR` and `CARGO_BIN_EXE_…` in: cargo gives them to it alone.
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,33 @@ pub fn folder(target: impl AsRef<Path>, group: &str, name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).unwrap();
     path
+}
+
+/// The variable that has the tests draw in software, as a machine with no graphics card
+/// does, when it is set.
+pub const SOFTWARE_VARIABLE: &str = "PLACEWRIGHT_SOFTWARE_GRAPHICS";
+
+/// The variable that makes a test fail, and not be skipped, for want of a window or a
+/// graphics adapter when it is set, as it is in CI.
+pub const REQUIRE_VARIABLE: &str = "PLACEWRIGHT_REQUIRE_GRAPHICS";
+
+/// What a test gives the player it starts, for [`SOFTWARE_VARIABLE`]'s value.
+pub fn gpu(software: Option<OsString>) -> &'static [&'static str] {
+    match software {
+        Some(_) => &["--gpu", "software"],
+        None => &[],
+    }
+}
+
+/// Notes that a test, or a part of one, cannot run for want of a window or a graphics
+/// adapter: a failure if [`REQUIRE_VARIABLE`], whose value is `required`, is set.
+#[track_caller]
+pub fn no_graphics(required: Option<OsString>, why: &str) {
+    assert!(
+        required.is_none(),
+        "no window or graphics adapter here: {why}"
+    );
+    println!("SKIPPED: no window or graphics adapter here: {why}");
 }
 
 /// The folder this build's programs are in, `target/<profile>`, for a test inside a

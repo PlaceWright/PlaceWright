@@ -339,7 +339,10 @@ fn an_image_repeats_without_a_seam_and_shows_only_its_part(renderer: &mut WgpuRe
     for tile in 0..4 {
         for x in 0..8 {
             let wanted = if x < 4 { [255, 0, 0] } else { [0, 0, 255] };
-            assert_eq!(rgb(&image, tile * 8 + x, 4), wanted);
+            // A device's filter weights are in steps of 1/256, and one may land a step
+            // off the middle of a texel: that much light of the next, which is 13 in
+            // sRGB. A seam mixes the halves, which is over 100.
+            close(rgb(&image, tile * 8 + x, 4), wanted, 13);
         }
     }
     for x in 0..60 {

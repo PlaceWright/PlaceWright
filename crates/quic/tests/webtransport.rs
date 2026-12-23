@@ -119,13 +119,34 @@ fn a_long_reason_reaches_the_other_end_cut_to_what_webtransport_carries() {
     assert_eq!(why.reason, "x".repeat(1024));
 }
 
+/// Both ends of a connection made by `connect` to the address `listener` has now, and
+/// that address. A certificate renewed while the connection was being made is why it
+/// may be refused, and then it is made again; one refused with no renewal is a failure.
+fn connected(
+    listener: &mut QuicListener,
+    mut connect: impl FnMut(&str) -> QuicConnection,
+) -> (QuicConnection, QuicConnection, String) {
+    loop {
+        let presented = listener.certificate_hash();
+        let address = listener.address_for("127.0.0.1");
+        let client = connect(&address);
+        wait_until("the client to open or be refused", || {
+            client.state() == ConnectionState::Open || client.is_closed()
+        });
+        if !client.is_closed() {
+            return (client, accept(listener), address);
+        }
+        let why = closed_wait(&client);
+        assert_eq!(why.code, HANDSHAKE_FAILED, "{why:?}");
+        assert_ne!(listener.certificate_hash(), presented, "refused: {why:?}");
+    }
+}
+
 /// A listener renews its certificate on time; connections open on the old one carry
 /// on past its end, and new ones need the new hash.
 #[test]
 fn a_certificate_is_renewed_and_open_connections_keep_theirs() {
     let config = QuicConfig {
-        // The next renewal comes well after the old certificate ends, so the
-        // checks below have seconds to spare between the two.
         certificate_lifetime: Duration::from_millis(3200),
         certificate_renewal: Duration::from_secs(3),
         ..QuicConfig::default()
@@ -133,37 +154,37 @@ fn a_certificate_is_renewed_and_open_connections_keep_theirs() {
     let identity = ServerIdentity::generate_for(config.certificate_lifetime).unwrap();
     let mut listener = QuicListener::bind("127.0.0.1:0", &identity, config).unwrap();
     let renewals = listener.renewals();
-    let old = listener.address().to_owned();
-    let mut native = QuicConnector::new().connect_quic(&old).unwrap();
-    let mut web = WebTransportClient::new().connect_web(&old).unwrap();
-    let mut first = [accept(&mut listener), accept(&mut listener)];
+    let native = |address: &str| QuicConnector::new().connect_quic(address).unwrap();
+    let web = |address: &str| WebTransportClient::new().connect_web(address).unwrap();
+    let mut first = [
+        connected(&mut listener, native),
+        connected(&mut listener, web),
+    ];
 
-    let renewed = renewals.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(listener.certificate_hash(), renewed);
+    // The first renewal after both are open.
+    while renewals.try_recv().is_ok() {}
+    let before = listener.certificate_hash();
+    let renewed = renewals.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_ne!(identity.hash(), renewed);
+    assert_ne!(before, renewed);
     assert!(listener.accept().is_none());
-    assert!(listener.address().contains(&renewed.to_string()));
+    assert!(!listener.address().contains(&before.to_string()));
     // Past the old certificate's end.
     std::thread::sleep(Duration::from_millis(500));
 
-    for client in [&mut native, &mut web] {
+    for (client, server, _) in &mut first {
         client.send(Channel::Reliable, b"still").unwrap();
-    }
-    for server in &mut first {
         assert_eq!(recv_wait(server, Channel::Reliable), b"still");
         assert!(!server.is_closed());
     }
 
-    let stale = QuicConnector::new().connect_quic(&old).unwrap();
-    assert_eq!(closed_wait(&stale).code, HANDSHAKE_FAILED);
-    let stale = WebTransportClient::new().connect_web(&old).unwrap();
-    assert_eq!(closed_wait(&stale).code, HANDSHAKE_FAILED);
+    let [(_, _, old), (_, _, old_web)] = &first;
+    assert_eq!(closed_wait(&native(old)).code, HANDSHAKE_FAILED);
+    assert_eq!(closed_wait(&web(old_web)).code, HANDSHAKE_FAILED);
 
-    let new = listener.address().to_owned();
-    let fresh = QuicConnector::new().connect_quic(&new).unwrap();
-    let fresh_web = WebTransportClient::new().connect_web(&new).unwrap();
-    // Held, since a server end that is dropped closes its connection.
-    let _second = [accept(&mut listener), accept(&mut listener)];
-    open(&fresh);
-    open(&fresh_web);
+    // Held, since an end that is dropped closes its connection.
+    let _second = [
+        connected(&mut listener, native),
+        connected(&mut listener, web),
+    ];
 }

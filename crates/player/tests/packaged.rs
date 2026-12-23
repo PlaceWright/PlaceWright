@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use placewright_packager::outputs;
-use placewright_testkit::places;
+use placewright_testkit::{places, process};
 
 /// Says what the game server holds once its scripts have started.
 const SERVER: &str = r#"
@@ -30,18 +30,28 @@ print("client", workspace.Baseplate.Size, workspace.SpawnLocation.Position,
 "#;
 
 fn folder(name: &str) -> PathBuf {
-    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "packaged", name)
+    process::folder(env!("CARGO_TARGET_TMPDIR"), "packaged", name)
 }
 
 /// Plays for a while with the scripts above, and gives what the scripts printed.
 fn play(dir: &Path, program: &Path, game: &[&str]) -> Vec<String> {
+    // The packager marks no Windows program as one to run, which Linux asks for.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let server = dir.join("server.luau");
     let client = dir.join("client.luau");
     std::fs::write(&server, SERVER).unwrap();
     std::fs::write(&client, CLIENT).unwrap();
     let output = Command::new(program)
         .args(game)
-        .args(["--hidden", "--frames", "150", "--save"])
+        .args(process::gpu(std::env::var_os(process::SOFTWARE_VARIABLE)))
+        // No picture is looked at, so little is drawn: on a machine that draws in
+        // software a frame at full size and detail takes most of a second.
+        .args(["--hidden", "--quality", "1", "--size", "320x180"])
+        .args(["--frames", "150", "--save"])
         .arg(dir.join("save"))
         .arg("--server-script")
         .arg(&server)

@@ -13,15 +13,17 @@ pub(crate) fn shader(
     source: &str,
     faults: &Faults,
 ) -> wgpu::ShaderModule {
+    // Natively the device's own error is held back until the words are had: told first,
+    // a host that looked in between would be given it instead of them.
+    #[cfg(not(target_arch = "wasm32"))]
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });
-    let info = std::future::Future::poll(
-        std::pin::pin!(module.get_compilation_info()),
-        &mut std::task::Context::from_waker(std::task::Waker::noop()),
-    );
-    if let std::task::Poll::Ready(info) = info {
+    #[cfg(not(target_arch = "wasm32"))]
+    let refused = at_once(scope.pop()).flatten();
+    if let Some(info) = at_once(module.get_compilation_info()) {
         let errors: Vec<String> = info
             .messages
             .iter()
@@ -43,7 +45,20 @@ pub(crate) fn shader(
             }
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let (Some(error), Ok(mut kept)) = (refused, faults.lock()) {
+        kept.get_or_insert_with(|| error.to_string());
+    }
     module
+}
+
+/// What `future` gives, if it gives it at once.
+fn at_once<T>(future: impl std::future::Future<Output = T>) -> Option<T> {
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    match std::future::Future::poll(std::pin::pin!(future), &mut context) {
+        std::task::Poll::Ready(given) => Some(given),
+        std::task::Poll::Pending => None,
+    }
 }
 
 /// The first error `faults` kept, else why the first of the `named` pipelines whose
@@ -83,6 +98,10 @@ mod tests {
     #[allow(clippy::disallowed_methods, clippy::disallowed_types)]
     fn a_pipeline_that_cannot_be_made_is_a_fault_not_a_wait() {
         let Ok(graphics) = pollster::block_on(Graphics::request(&Instance::new(), Gpu::Low)) else {
+            assert!(
+                std::env::var_os("PLACEWRIGHT_REQUIRE_GRAPHICS").is_none(),
+                "no graphics adapter"
+            );
             println!("SKIPPED: no graphics adapter");
             return;
         };
@@ -100,21 +119,21 @@ mod tests {
                 &told,
             )
         }));
-        let runner: Runner = Box::new(|job| {
-            std::thread::spawn(job);
-        });
+        let thread = std::rc::Rc::new(std::cell::Cell::new(None));
+        let started = std::rc::Rc::clone(&thread);
+        let runner: Runner = Box::new(move |job| started.set(Some(std::thread::spawn(job))));
         later.start(&runner);
-        let started = std::time::Instant::now();
+        let thread = thread.take().unwrap();
+        // However long the thread takes: once it has ended there must be a fault, and one
+        // seen before then must have the words too.
         let fault = loop {
+            let ended = thread.is_finished();
             later.poll();
             if let Some(fault) = fault_of(&faults, &[("broken", later.failed())]) {
                 break fault;
             }
-            assert!(
-                started.elapsed() < std::time::Duration::from_secs(20),
-                "the pipeline's thread was waited on for ever"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            assert!(!ended, "the thread ended and would be waited on for ever");
+            std::thread::yield_now();
         };
         assert!(
             fault.contains("the broken shader does not compile: line 1"),
