@@ -11,9 +11,9 @@ use placewright_core::value::{ColorSequenceKeypoint, Font, FontStyle, NumberRang
 use placewright_core::value::{NumberSequenceKeypoint, Rect, UDim, UDim2};
 use placewright_core::{EnumKey, Value};
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
-use crate::value_methods::{mix, Call, Out};
+use crate::values::value_methods::{mix, Call, Out};
 use crate::values::{float, from_lua, library, script_type_name, to_lua};
 
 /// The fewest and the most keypoints a sequence holds.

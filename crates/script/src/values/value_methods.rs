@@ -6,7 +6,7 @@ use mlua::{Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::value::CFrame;
 use placewright_core::Value;
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
 use crate::values::{float, from_lua, library, operand, script_type_name, Operand};
 
@@ -37,8 +37,8 @@ pub(crate) fn is_method(value: &Value, name: &str) -> bool {
     match value {
         Value::Vector3(_) | Value::Vector2(_) => VECTOR_METHODS.contains(&name),
         Value::CFrame(_) => FRAME_METHODS.contains(&name),
-        Value::Other(_) => crate::region::has_method(value, name),
-        _ => crate::value_types::has_method(value, name),
+        Value::Other(_) => crate::values::region::has_method(value, name),
+        _ => crate::values::value_types::has_method(value, name),
     }
 }
 
@@ -468,10 +468,10 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 Operand::Vector3(v) => vector3_method(&call, v)?,
                 Operand::Vector2(v) => vector2_method(&call, v)?,
                 Operand::CFrame(frame) => frame_method(&call, frame)?,
-                _ if crate::region::is_method(args.get(1), &name) => {
-                    Out::Value(crate::region::call(&name, args.get(1), args.get(2))?)
-                }
-                _ => match crate::value_types::call_method(&call, &this)? {
+                _ if crate::values::region::is_method(args.get(1), &name) => Out::Value(
+                    crate::values::region::call(&name, args.get(1), args.get(2))?,
+                ),
+                _ => match crate::values::value_types::call_method(&call, &this)? {
                     Some(out) => out,
                     None => {
                         return fail(format!(

@@ -6,8 +6,8 @@ use mlua::thread::ThreadStatus;
 use mlua::{Lua, MultiValue, Table, Value as LuaValue, Variadic};
 use placewright_core::InstanceId;
 
-use crate::call::{fail, guard, instance_of};
 use crate::instance::source_of;
+use crate::runtime::call::{fail, guard, instance_of};
 use crate::runtime::{OutputLevel, Shared};
 
 const INVALID_ARGUMENT: &str = "Attempted to call require with invalid argument(s).";

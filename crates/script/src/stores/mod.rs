@@ -11,6 +11,8 @@
 //! A runtime given no stores, as a client's is, has the services but refuses their
 //! calls. The design is in `.claude/docs/design/store-services.md`.
 
+pub(crate) mod json;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,11 +27,10 @@ use placewright_roles::{
     RequestId, Topic, Version,
 };
 
-use crate::call::{error_message, fail, guard, Args};
-use crate::json;
+use crate::runtime::call::{error_message, fail, guard, Args};
+use crate::runtime::signal::ConnectionRef;
+use crate::runtime::task::{ResumeWith, Task};
 use crate::runtime::Shared;
-use crate::signal::ConnectionRef;
-use crate::task::{ResumeWith, Task};
 
 /// The most characters a data store's name, its scope or a key may have.
 const MAX_NAME_LEN: usize = 50;

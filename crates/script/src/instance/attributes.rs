@@ -16,10 +16,10 @@ use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use rbx_types::{Attributes, BinaryString, ColorSequence, ColorSequenceKeypoint, EnumItem};
 use rbx_types::{NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
 
-use crate::call::{fail, guard};
-use crate::region::{other, variant};
+use crate::runtime::call::{fail, guard};
+use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
-use crate::signal::{flush_if_immediate, SignalRef};
+use crate::values::region::{other, variant};
 use crate::values::{from_lua, script_type_name};
 
 /// The property the attributes are kept in.

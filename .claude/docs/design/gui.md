@@ -10,7 +10,7 @@ Part of the [headless core design](../core-design.md): GUI objects from the tree
 |---|---|
 | `crates/starter/src/interface.rs` | Copies `StarterGui` into `PlayerGui` |
 | `crates/gui`, `Gui` | Keeps what the tree says of its interfaces, lays it out, finds what is under the pointer, and types in text boxes. It draws nothing and knows no Luau |
-| `crates/script/src/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
+| `crates/script/src/interface/gui.rs` | The signals and methods, layout on demand for what a script reads, and input offered to the interface before the game |
 | `crates/scene/src/gui.rs`, `GuiPainter` | Turns each layer into the renderer's quads and keeps the atlas of letters |
 | `crates/client/src/fonts.rs`, `FontFeed` | Fetches the fonts text asks for from the pack |
 

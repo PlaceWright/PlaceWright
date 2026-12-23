@@ -11,9 +11,9 @@ use placewright_core::humanoid::{HumanoidState, CLASS as HUMANOID, ROOT_PART_NAM
 use placewright_core::streaming::StreamRequests;
 use placewright_core::{InstanceId, Value};
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
 
 const PLAYERS: &str = "Players";
 const PLAYER: &str = "Player";

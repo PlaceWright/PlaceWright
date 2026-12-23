@@ -4,8 +4,8 @@
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
+use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
 
 /// What the host needs of the current camera to draw a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -9,48 +9,27 @@
 //!
 //! The design is in `.claude/docs/design/scheduler-and-luau.md`, "The Luau binding".
 
-mod animation;
-mod attributes;
-mod brick_color;
-mod call;
-mod camera;
-mod client;
-mod effects;
-mod gui;
-mod humanoid;
-mod input;
+mod characters;
 mod instance;
-mod instance_methods;
-mod json;
-mod materials;
-mod players;
-mod raycast;
-mod region;
-mod require;
+mod interface;
+mod playback;
 mod runtime;
-mod sandbox;
-mod signal;
-mod sound;
 mod stores;
-mod task;
-mod terrain;
-mod tween;
-mod value_methods;
-mod value_types;
 mod values;
+mod world;
 
-pub use animation::TrackMirror;
-pub use camera::CameraView;
 pub use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
 pub use placewright_core::scheduler::StepReport;
 pub use placewright_gui::Gui;
 pub use placewright_players::{Error as PlayerError, User};
 pub use placewright_rig::Priority;
-pub use raycast::{RaycastHit, RaycastQuery};
+pub use playback::animation::TrackMirror;
 pub use runtime::{
     compile, Error, Outcome, OutputLevel, OutputSink, Runtime, DEFAULT_SCRIPT_TIMEOUT,
 };
 pub use stores::Stores;
+pub use world::camera::CameraView;
+pub use world::raycast::{RaycastHit, RaycastQuery};
 
 /// The registry name under which the glue's metamethods are kept.
 const META_KEY: &str = "placewright.meta";

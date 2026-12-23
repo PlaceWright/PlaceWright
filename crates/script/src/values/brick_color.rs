@@ -8,7 +8,7 @@ use placewright_classdata::{brick_color_rgb, nearest_brick_color};
 use placewright_core::Value;
 use rbx_types::{BrickColor, Variant};
 
-use crate::call::{guard, Args};
+use crate::runtime::call::{guard, Args};
 use crate::runtime::Shared;
 use crate::values::{float, from_lua, library};
 
@@ -56,7 +56,10 @@ fn new(args: &Args) -> mlua::Result<BrickColor> {
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlua::Result<()> {
     let table = library(lua, Vec::new())?;
     let made = |shared: &Shared, lua: &Lua, color| -> mlua::Result<LuaValue> {
-        shared.to_lua(lua, &crate::region::other(Variant::BrickColor(color)))
+        shared.to_lua(
+            lua,
+            &crate::values::region::other(Variant::BrickColor(color)),
+        )
     };
     let s = shared.clone();
     table.raw_set(

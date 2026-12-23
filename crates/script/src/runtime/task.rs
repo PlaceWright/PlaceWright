@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mlua::thread::ThreadStatus;
 use mlua::{Lua, Table, Thread, Value as LuaValue, Variadic};
 
-use crate::call::{fail, guard};
+use crate::runtime::call::{fail, guard};
 use crate::runtime::Shared;
 
 /// The shortest time the legacy `wait` waits, in seconds.

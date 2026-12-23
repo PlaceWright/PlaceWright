@@ -1,5 +1,8 @@
 //! Instances as script values: indexing, methods and `Instance.new`.
 
+pub(crate) mod attributes;
+pub(crate) mod instance_methods;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -9,10 +12,10 @@ use placewright_core::constraint;
 use placewright_core::{ClassDb, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
-use crate::call::{fail, guard, instance_of, Args};
+use crate::runtime::call::{fail, guard, instance_of, Args};
+use crate::runtime::signal::{flush_if_immediate, SignalRef};
+use crate::runtime::task::{HostAction, Task};
 use crate::runtime::{OutputLevel, Shared};
-use crate::signal::{flush_if_immediate, SignalRef};
-use crate::task::{HostAction, Task};
 use crate::values::{from_lua, glue_meta, script_type_name};
 
 /// Seconds a `WaitForChild` without a timeout waits before it warns.
@@ -46,17 +49,23 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
             "WindowFocusReleased",
         ],
     ),
-    (placewright_core::humanoid::CLASS, crate::humanoid::SIGNALS),
     (
-        crate::animation::TRACK_CLASS,
-        crate::animation::TRACK_SIGNALS,
+        placewright_core::humanoid::CLASS,
+        crate::characters::humanoid::SIGNALS,
     ),
-    ("Players", crate::players::PLAYERS_SIGNALS),
-    (crate::sound::CLASS, crate::sound::SIGNALS),
-    ("Player", crate::players::PLAYER_SIGNALS),
-    crate::tween::SIGNALS,
-    crate::effects::SIGNALS,
-    ("Instance", &[crate::attributes::CHANGED]),
+    (
+        crate::playback::animation::TRACK_CLASS,
+        crate::playback::animation::TRACK_SIGNALS,
+    ),
+    ("Players", crate::characters::players::PLAYERS_SIGNALS),
+    (
+        crate::playback::sound::CLASS,
+        crate::playback::sound::SIGNALS,
+    ),
+    ("Player", crate::characters::players::PLAYER_SIGNALS),
+    crate::playback::tween::SIGNALS,
+    crate::playback::effects::SIGNALS,
+    ("Instance", &[crate::instance::attributes::CHANGED]),
 ];
 
 /// A reference to one instance. The runtime hands out one userdata per instance.
@@ -129,7 +138,7 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
         "AncestryChanged" => Signal::AncestryChanged,
         "Destroying" => Signal::Destroying,
         _ => {
-            let all = SERVICE_SIGNALS.iter().chain(crate::gui::SIGNALS);
+            let all = SERVICE_SIGNALS.iter().chain(crate::interface::gui::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
@@ -288,8 +297,8 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = key_text(args.get(1));
-            if crate::gui::is_worked_out(&key) {
-                crate::gui::refresh(&s);
+            if crate::interface::gui::is_worked_out(&key) {
+                crate::interface::gui::refresh(&s);
             }
             let model = s.model.borrow();
             if !model.contains(id) {
@@ -298,7 +307,7 @@ pub(crate) fn register(
             // How far a terrain reaches is fixed, not a value the tree keeps.
             if key == "MaxExtents" && model.is_a(id, "Terrain").unwrap_or(false) {
                 drop(model);
-                return s.to_lua(lua, &crate::terrain::max_extents());
+                return s.to_lua(lua, &crate::world::terrain::max_extents());
             }
             if scriptable(&model, id, &key).is_some() {
                 let mut value = match constraint::worked_out(&model, id, &key) {
@@ -318,7 +327,7 @@ pub(crate) fn register(
             }
             let has_method = match (
                 crate::stores::method_classes(&key),
-                crate::input::has_class_method(&model, id, &key),
+                crate::interface::input::has_class_method(&model, id, &key),
             ) {
                 (Some(classes), _) => classes
                     .iter()
@@ -335,9 +344,9 @@ pub(crate) fn register(
                 }
             }
             if let Some(signal) = signal_named(&model, id, &key) {
-                if key == crate::attributes::CHANGED {
+                if key == crate::instance::attributes::CHANGED {
                     drop(model);
-                    crate::attributes::watch(&s, id);
+                    crate::instance::attributes::watch(&s, id);
                 }
                 let signal = lua.create_userdata(SignalRef { id, signal })?;
                 return Ok(LuaValue::UserData(signal));

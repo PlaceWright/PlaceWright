@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, LuaOptions, StdLib, Table, Value as LuaValue, Variadic};
 
-use crate::call::guard;
+use crate::runtime::call::guard;
 use crate::runtime::Shared;
 
 /// Globals that must not exist. Most are absent already; this makes sure.

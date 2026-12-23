@@ -16,9 +16,9 @@ use placewright_rig::{
     bundled, Animator, Clip, Marker, Priority, TrackEvent, TrackId, DEFAULT_FADE,
 };
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::{OutputLevel, Shared};
-use crate::signal::flush_if_immediate;
 
 const ANIMATOR: &str = "Animator";
 const TRACK: &str = "AnimationTrack";

@@ -11,11 +11,11 @@ use placewright_core::{InstanceId, Signal, Value};
 use placewright_gui::{Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
 use placewright_text::{Face, Request};
 
-use crate::call::{fail, Args};
-use crate::raycast::RaycastQuery;
+use crate::runtime::call::{fail, Args};
+use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
 use crate::values::from_lua;
+use crate::world::raycast::RaycastQuery;
 
 /// The signals of GUI objects, by class.
 pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
@@ -106,7 +106,7 @@ pub(crate) fn is_worked_out(property: &str) -> bool {
 }
 
 fn view(shared: &Shared) -> View {
-    let camera = crate::camera::view(shared);
+    let camera = crate::world::camera::view(shared);
     let size = camera.and_then(|camera| {
         match shared
             .model
@@ -161,7 +161,7 @@ fn blocked(shared: &Shared, from: [f32; 3], direction: [f32; 3]) -> Option<f32> 
 }
 
 /// Fires what the interface said to, with the `InputObject` of what is being delivered.
-/// The objects for the pointer coming and going are made by `crate::input`.
+/// The objects for the pointer coming and going are made by `crate::interface::input`.
 fn fire_all(shared: &Shared, fires: Vec<Fire>, input: Option<InstanceId>) {
     for Fire {
         target,
@@ -173,7 +173,9 @@ fn fire_all(shared: &Shared, fires: Vec<Fire>, input: Option<InstanceId>) {
             Carries::Nothing => Vec::new(),
             Carries::Input => vec![Value::Instance(input)],
             Carries::Pointer(phase) => {
-                vec![Value::Instance(crate::input::pointer_object(shared, phase))]
+                vec![Value::Instance(crate::interface::input::pointer_object(
+                    shared, phase,
+                ))]
             }
             Carries::Point([x, y]) => {
                 vec![Value::Number(f64::from(x)), Value::Number(f64::from(y))]
@@ -294,7 +296,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     let methods: Table = raw.raw_get("methods")?;
     let method = |name: &'static str, f: fn(&Lua, &Rc<Shared>, &Args) -> mlua::Result<LuaValue>| {
         let s = shared.clone();
-        let function = crate::call::guard(lua, name, move |lua, args| {
+        let function = crate::runtime::call::guard(lua, name, move |lua, args| {
             let id = args.this()?;
             let fits = {
                 let model = s.model.borrow();
@@ -417,7 +419,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     })?;
 
     let s = shared.clone();
-    let inset = crate::call::guard(lua, "GetGuiInset", move |lua, args| {
+    let inset = crate::runtime::call::guard(lua, "GetGuiInset", move |lua, args| {
         args.this()?;
         let from = s.to_lua(lua, &Value::Vector2([0.0, INSET]))?;
         let to = s.to_lua(lua, &Value::Vector2([0.0; 2]))?;

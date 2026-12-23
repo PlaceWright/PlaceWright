@@ -1,5 +1,10 @@
 //! Tree values as script values: conversion, constructors, fields, arithmetic, enums.
 
+pub(crate) mod brick_color;
+pub(crate) mod region;
+pub(crate) mod value_methods;
+pub(crate) mod value_types;
+
 use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
@@ -7,10 +12,10 @@ use mlua::{Value as LuaValue, Variadic};
 use placewright_core::value::{CFrame, EnumValue};
 use placewright_core::{EnumKey, Value};
 
-use crate::call::{fail, guard, Args};
 use crate::instance::InstanceRef;
+use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::signal::{ConnectionRef, SignalRef};
 use crate::runtime::Shared;
-use crate::signal::{ConnectionRef, SignalRef};
 
 /// A value that has no Luau type of its own, such as a `Vector3` or an enum item.
 pub(crate) struct ValueData(pub(crate) Value);
@@ -59,7 +64,7 @@ impl UserData for ValueData {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_meta_function("__eq", |_, (a, b): (AnyUserData, AnyUserData)| {
             Ok(match (a.borrow::<ValueData>(), b.borrow::<ValueData>()) {
-                (Ok(a), Ok(b)) => crate::region::equal(&a.0, &b.0),
+                (Ok(a), Ok(b)) => crate::values::region::equal(&a.0, &b.0),
                 _ => false,
             })
         });
@@ -205,8 +210,8 @@ fn value_text(shared: Option<&Shared>, value: &Value) -> String {
                 None => format!("Enum.{}.{}", item.enum_name, item.value),
             }
         }
-        other => crate::value_types::text(shared, other)
-            .or_else(|| crate::region::text(other))
+        other => crate::values::value_types::text(shared, other)
+            .or_else(|| crate::values::region::text(other))
             .unwrap_or_else(|| other.type_name().to_owned()),
     }
 }
@@ -322,11 +327,11 @@ pub(crate) fn field(
         (Value::Enum(item), "EnumType") => Some(LuaValue::UserData(
             lua.create_userdata(EnumRef(Some(item.enum_name.clone())))?,
         )),
-        (Value::Other(_), _) => match crate::region::field(value, key) {
+        (Value::Other(_), _) => match crate::values::region::field(value, key) {
             Some(found) => return wrap(found),
             None => None,
         },
-        _ => return crate::value_types::field(shared, lua, value, key),
+        _ => return crate::values::value_types::field(shared, lua, value, key),
     })
 }
 
@@ -403,7 +408,7 @@ fn arithmetic(args: &Args) -> mlua::Result<Value> {
         "idiv" => |a, b| (a / b).floor(),
         _ => |a, b| a / b,
     };
-    if let Some(sum) = crate::value_types::arithmetic(&name, args.get(1), args.get(2)) {
+    if let Some(sum) = crate::values::value_types::arithmetic(&name, args.get(1), args.get(2)) {
         return Ok(sum);
     }
     let scales = matches!(name.as_str(), "mul" | "div" | "idiv");
@@ -473,7 +478,9 @@ pub(crate) fn register(
             match field(&s, lua, &value, &key)? {
                 Some(found) => Ok((found, false)),
                 // The glue makes the function for a method.
-                None if crate::value_methods::is_method(&value, &key) => Ok((LuaValue::Nil, true)),
+                None if crate::values::value_methods::is_method(&value, &key) => {
+                    Ok((LuaValue::Nil, true))
+                }
                 None => fail(format!(
                     "{key} is not a valid member of {}",
                     value.type_name()
@@ -491,7 +498,8 @@ pub(crate) fn register(
             };
             let value = data.borrow::<ValueData>()?.0.clone();
             let key = key_text(args.get(1));
-            let changed = crate::value_types::set_field(&s, lua, &value, &key, args.get(2))?;
+            let changed =
+                crate::values::value_types::set_field(&s, lua, &value, &key, args.get(2))?;
             data.borrow_mut::<ValueData>()?.0 = changed;
             Ok(())
         })?,
@@ -577,13 +585,13 @@ pub(crate) fn register(
             (
                 "max",
                 value(shared, "max", |args| {
-                    crate::value_methods::vector2_extreme(args, f32::max)
+                    crate::values::value_methods::vector2_extreme(args, f32::max)
                 })?,
             ),
             (
                 "min",
                 value(shared, "min", |args| {
-                    crate::value_methods::vector2_extreme(args, f32::min)
+                    crate::values::value_methods::vector2_extreme(args, f32::min)
                 })?,
             ),
         ],
@@ -610,7 +618,7 @@ pub(crate) fn register(
             ),
         ],
     )?;
-    let cframe = crate::value_methods::frame_library(lua, shared)?;
+    let cframe = crate::values::value_methods::frame_library(lua, shared)?;
     libraries.raw_set("Vector3", vector3)?;
     libraries.raw_set("Vector2", vector2)?;
     libraries.raw_set("Color3", color3)?;

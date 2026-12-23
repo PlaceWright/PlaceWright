@@ -19,9 +19,9 @@ use placewright_core::{EnumKey, InstanceId, Value};
 use placewright_terrain::{Grid, Live, Material, SlotLook, Slots, Voxel, NEW_PLACE_COLORS, SLOTS};
 use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
 
-use crate::call::{fail, guard, Args};
-use crate::region::{other, region3_of, region3int16, variant};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
+use crate::values::region::{other, region3_of, region3int16, variant};
 use crate::values::{from_lua, script_type_name};
 
 const CLASS: &str = "Terrain";
@@ -855,7 +855,7 @@ fn set_material_slot(
         None => return fail("baseMaterial is not a terrain material"),
     };
     if !variant.is_empty()
-        && crate::materials::find_variant(&s.model.borrow(), number, &variant).is_none()
+        && crate::world::materials::find_variant(&s.model.borrow(), number, &variant).is_none()
     {
         return fail(format!(
             "MaterialVariant '{variant}' not found for the specified base material"

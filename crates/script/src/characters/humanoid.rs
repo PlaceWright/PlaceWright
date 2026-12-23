@@ -11,7 +11,7 @@ use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::humanoid::{self, HumanoidState, CLASS, STATE_ENUM};
 use placewright_core::{EnumKey, InstanceId, Value};
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 

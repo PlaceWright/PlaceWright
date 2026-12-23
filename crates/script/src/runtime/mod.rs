@@ -1,5 +1,12 @@
 //! The runtime a host drives: one Luau state over one `DataModel`.
 
+pub(crate) mod call;
+pub(crate) mod client;
+pub(crate) mod require;
+pub(crate) mod sandbox;
+pub(crate) mod signal;
+pub(crate) mod task;
+
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
@@ -14,14 +21,13 @@ use placewright_core::scheduler::{run_resumption_point, run_step, Deferred, Due,
 use placewright_core::scheduler::{Scheduler, StepHost, StepReport, TaskHandle};
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 
-use crate::call::{error_message, fail, guard};
-use crate::camera::{self, CameraView};
-use crate::input::{self, InputState};
 use crate::instance::{self, InstanceRef};
-use crate::require::Module;
-use crate::task::{ResumeWith, Task};
+use crate::interface::input::{self, InputState};
+use crate::runtime::call::{error_message, fail, guard};
+use crate::runtime::require::Module;
+use crate::runtime::task::{ResumeWith, Task};
 use crate::values::{self, EnumRef};
-use crate::{sandbox, signal, task};
+use crate::world::camera::{self, CameraView};
 
 /// What a script runs: source text, or Luau bytecode made by [`compile`].
 #[derive(Clone, Debug)]
@@ -214,30 +220,30 @@ pub(crate) struct Shared {
     /// The keyboard and the mouse, and the functions bound to the render step.
     pub(crate) input: InputState,
     /// The clips scripts can load and the tracks that play them.
-    pub(crate) animation: crate::animation::AnimationState,
+    pub(crate) animation: crate::playback::animation::AnimationState,
     /// The host's simulation, run in each step between `Stepped` and
     /// `PostSimulation`.
     simulation: RefCell<Option<Simulation>>,
     /// The server's side of the players: joining, spawning, health and respawning.
     pub(crate) players: RefCell<placewright_players::Server>,
     /// The host's ray cast, behind `Workspace:Raycast`.
-    pub(crate) raycast: crate::raycast::RaycastState,
+    pub(crate) raycast: crate::world::raycast::RaycastState,
     /// The local player, if the host named one, and its client scripts.
-    pub(crate) client: crate::client::ClientState,
+    pub(crate) client: crate::runtime::client::ClientState,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
     /// Every `Sound` in the game and what the host's output was told of it.
-    pub(crate) sound: crate::sound::SoundState,
+    pub(crate) sound: crate::playback::sound::SoundState,
     /// What was asked of effects, and the explosions to set off.
-    pub(crate) effects: crate::effects::EffectState,
+    pub(crate) effects: crate::playback::effects::EffectState,
     /// Every tween and which of them move.
-    pub(crate) tweens: crate::tween::TweenState,
+    pub(crate) tweens: crate::playback::tween::TweenState,
     /// The attributes, as last told, of the instances scripts listen to.
-    pub(crate) attributes: crate::attributes::AttributeState,
+    pub(crate) attributes: crate::instance::attributes::AttributeState,
     /// The local player's interface.
-    pub(crate) gui: crate::gui::GuiState,
+    pub(crate) gui: crate::interface::gui::GuiState,
     /// What `Debris` is to destroy.
-    pub(crate) debris: crate::instance_methods::DebrisState,
+    pub(crate) debris: crate::instance::instance_methods::DebrisState,
 }
 
 /// What the host runs to simulate one step: the tree and the step's length.
@@ -534,18 +540,18 @@ impl Runtime {
             refusing: Cell::new(false),
             watchdog: Watchdog::new(),
             input: InputState::default(),
-            animation: crate::animation::AnimationState::new()?,
+            animation: crate::playback::animation::AnimationState::new()?,
             simulation: RefCell::new(None),
             players: RefCell::new(placewright_players::Server::new()),
-            raycast: crate::raycast::RaycastState::default(),
-            client: crate::client::ClientState::default(),
+            raycast: crate::world::raycast::RaycastState::default(),
+            client: crate::runtime::client::ClientState::default(),
             stores: crate::stores::StoreState::default(),
-            sound: crate::sound::SoundState::default(),
-            effects: crate::effects::EffectState::default(),
-            tweens: crate::tween::TweenState::default(),
-            attributes: crate::attributes::AttributeState::default(),
-            debris: crate::instance_methods::DebrisState::default(),
-            gui: crate::gui::GuiState::default(),
+            sound: crate::playback::sound::SoundState::default(),
+            effects: crate::playback::effects::EffectState::default(),
+            tweens: crate::playback::tween::TweenState::default(),
+            attributes: crate::instance::attributes::AttributeState::default(),
+            debris: crate::instance::instance_methods::DebrisState::default(),
+            gui: crate::interface::gui::GuiState::default(),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -565,27 +571,27 @@ impl Runtime {
         let libraries = lua.create_table()?;
         instance::register(&lua, &shared, &raw, &libraries)?;
         input::register(&lua, &shared, &raw)?;
-        crate::humanoid::register(&lua, &shared, &raw)?;
-        crate::players::register(&lua, &shared, &raw)?;
-        crate::animation::register(&lua, &shared, &raw, &libraries)?;
-        crate::sound::register(&lua, &shared, &raw)?;
-        crate::tween::register(&lua, &shared, &raw)?;
-        crate::gui::register(&lua, &shared, &raw)?;
-        crate::instance_methods::register(&lua, &shared, &raw)?;
-        crate::attributes::register(&lua, &shared, &raw)?;
-        crate::raycast::register(&lua, &shared, &raw, &libraries)?;
-        crate::terrain::register(&lua, &shared, &raw)?;
-        crate::effects::register(&lua, &shared, &raw)?;
-        crate::materials::register(&lua, &shared, &raw)?;
-        crate::region::register(&lua, &shared, &libraries)?;
-        crate::value_methods::register(&lua, &shared, &raw)?;
+        crate::characters::humanoid::register(&lua, &shared, &raw)?;
+        crate::characters::players::register(&lua, &shared, &raw)?;
+        crate::playback::animation::register(&lua, &shared, &raw, &libraries)?;
+        crate::playback::sound::register(&lua, &shared, &raw)?;
+        crate::playback::tween::register(&lua, &shared, &raw)?;
+        crate::interface::gui::register(&lua, &shared, &raw)?;
+        crate::instance::instance_methods::register(&lua, &shared, &raw)?;
+        crate::instance::attributes::register(&lua, &shared, &raw)?;
+        crate::world::raycast::register(&lua, &shared, &raw, &libraries)?;
+        crate::world::terrain::register(&lua, &shared, &raw)?;
+        crate::playback::effects::register(&lua, &shared, &raw)?;
+        crate::world::materials::register(&lua, &shared, &raw)?;
+        crate::values::region::register(&lua, &shared, &libraries)?;
+        crate::values::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
         values::register(&lua, &shared, &raw, &libraries)?;
-        crate::value_types::register(&lua, &shared, &libraries)?;
-        crate::brick_color::register(&lua, &shared, &libraries)?;
+        crate::values::value_types::register(&lua, &shared, &libraries)?;
+        crate::values::brick_color::register(&lua, &shared, &libraries)?;
         sandbox::register_os(&lua, &shared, &libraries)?;
-        crate::require::register(&lua, &shared, &raw)?;
+        crate::runtime::require::register(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
@@ -622,8 +628,8 @@ impl Runtime {
             globals.raw_set("workspace", shared.instance(&lua, workspace)?)?;
         }
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
-        crate::sound::watch(&shared);
-        crate::effects::watch(&shared);
+        crate::playback::sound::watch(&shared);
+        crate::playback::effects::watch(&shared);
 
         sandbox::seal(&lua)?;
         Ok(Runtime { lua, shared })
@@ -707,8 +713,8 @@ impl Runtime {
     /// Whether a runtime has a local player is the host's decision at startup; a
     /// runtime that is never given one never runs a client script.
     pub fn start_client_scripts(&self, player: InstanceId) -> usize {
-        crate::gui::attach(&self.shared, player);
-        let started = crate::client::start(&self.shared, &self.lua, player);
+        crate::interface::gui::attach(&self.shared, player);
+        let started = crate::runtime::client::start(&self.shared, &self.lua, player);
         self.resumption_point();
         started
     }
@@ -728,7 +734,8 @@ impl Runtime {
     /// reading, so it must not change the tree.
     pub fn set_raycast(
         &self,
-        cast: impl Fn(&crate::raycast::RaycastQuery) -> Option<crate::raycast::RaycastHit> + 'static,
+        cast: impl Fn(&crate::world::raycast::RaycastQuery) -> Option<crate::world::raycast::RaycastHit>
+            + 'static,
     ) {
         self.shared.raycast.set(Box::new(cast));
     }
@@ -868,27 +875,27 @@ impl Runtime {
     /// What each track of an `Animator` that plays or still fades out is doing: what
     /// a client tells its server of the `Animator` of its own character.
     pub fn animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
-        crate::animation::tracks_of(&self.shared, animator)
+        crate::playback::animation::tracks_of(&self.shared, animator)
     }
 
     /// Makes an `Animator` play what the other side's copy of it plays, as told by
     /// [`animator_tracks`](Self::animator_tracks) there: a server's copy of a
     /// character follows the client that owns it. See `TrackMirror`.
     pub fn mirror_tracks(&self, animator: InstanceId, tracks: &[crate::TrackMirror]) {
-        crate::animation::mirror(&self.shared, animator, tracks);
+        crate::playback::animation::mirror(&self.shared, animator, tracks);
     }
 
     /// What scripts asked of effects since the last time, for whatever shows them. A
     /// runtime whose host never asks keeps none.
     pub fn take_effect_commands(&self) -> Vec<placewright_core::effects::EffectCommand> {
-        crate::effects::take(&self.shared)
+        crate::playback::effects::take(&self.shared)
     }
 
     /// Sets off each `Explosion` that has entered `Workspace` since the last time and
     /// that `own` says is this side's to set off: one replicated from the other side
     /// has gone off there. A host calls it after each step.
     pub fn set_off_explosions(&self, own: &dyn Fn(placewright_core::InstanceId) -> bool) {
-        crate::effects::explode(&self.shared, own);
+        crate::playback::effects::explode(&self.shared, own);
     }
 
     /// Says the host plays this runtime's sounds: from now on
@@ -897,21 +904,21 @@ impl Runtime {
     /// their state: `Playing`, `IsPlaying` and, once a clip's length is known, their
     /// time and `Ended`. The host says so at startup.
     pub fn hear_sounds(&self) {
-        crate::sound::hear(&self.shared);
+        crate::playback::sound::hear(&self.shared);
     }
 
     /// What the host's output is to do since this was last called: load, play, change
     /// and stop sounds, in order. Every `Sound` is looked at first, so a change a
     /// script made in the render step is in it. The host calls it once a frame.
     pub fn take_sound_commands(&self) -> Vec<placewright_sound::Command> {
-        crate::sound::take_commands(&self.shared)
+        crate::playback::sound::take_commands(&self.shared)
     }
 
     /// Says the clip `content` names has loaded and is `seconds` long. From then on a
     /// `Sound` that plays it keeps time and ends, and each that names it has its
     /// `TimeLength` and `IsLoaded` set and fires `Loaded`.
     pub fn sound_loaded(&self, content: &str, seconds: f64) {
-        crate::sound::loaded(&self.shared, content, seconds);
+        crate::playback::sound::loaded(&self.shared, content, seconds);
         self.resumption_point();
     }
 
@@ -958,10 +965,10 @@ impl Runtime {
             }
         }
         self.resumption_point();
-        crate::gui::frame(&self.shared, dt);
+        crate::interface::gui::frame(&self.shared, dt);
         self.resumption_point();
         // What scripts did on hearing of it shows in this frame too.
-        crate::gui::refresh(&self.shared);
+        crate::interface::gui::refresh(&self.shared);
     }
 
     /// The local player's interface, for the host to draw as the last
@@ -1033,7 +1040,7 @@ struct StepDriver<'a> {
 
 impl StepHost<Task> for StepDriver<'_> {
     fn time_advanced(&mut self) {
-        crate::tween::advance(self.shared);
+        crate::playback::tween::advance(self.shared);
     }
 
     fn resume_due(&mut self, due: Due<Task>) {
@@ -1059,8 +1066,8 @@ impl StepHost<Task> for StepDriver<'_> {
         let seconds = dt;
         // Animation comes before the simulation: the joints get their poses here and
         // the parts are placed once the simulation has moved their roots.
-        crate::animation::step(self.shared, seconds);
-        crate::sound::step(self.shared, seconds);
+        crate::playback::animation::step(self.shared, seconds);
+        crate::playback::sound::step(self.shared, seconds);
         let dt = Value::Number(dt);
         let moments: [(&str, &[Value]); 4] = [
             ("PreSimulation", std::slice::from_ref(&dt)),
@@ -1094,7 +1101,7 @@ impl StepHost<Task> for StepDriver<'_> {
                 // Every part a joint holds follows the part it is held to.
                 placewright_rig::assemble(&mut self.shared.model.borrow_mut());
                 // The server's turn: health, death and respawning.
-                crate::players::step(self.shared, seconds);
+                crate::characters::players::step(self.shared, seconds);
                 signal::flush_if_immediate(self.shared);
             }
         }

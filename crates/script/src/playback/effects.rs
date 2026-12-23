@@ -9,10 +9,10 @@ use mlua::{Function, Lua, Table, Value as LuaValue};
 use placewright_core::effects::EffectCommand;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 
-use crate::call::{fail, guard};
+use crate::runtime::call::{fail, guard};
+use crate::runtime::signal::flush_if_immediate;
+use crate::runtime::task::Task;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
-use crate::task::Task;
 
 const EMITTER: &str = "ParticleEmitter";
 const TRAIL: &str = "Trail";
@@ -317,7 +317,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         None => mine.clone(),
     };
     for class in [EMITTER, TRAIL] {
-        clear = crate::sound::by_class(lua, shared, class, mine.clone(), clear)?;
+        clear = crate::playback::sound::by_class(lua, shared, class, mine.clone(), clear)?;
     }
     methods.raw_set("Clear", clear)
 }

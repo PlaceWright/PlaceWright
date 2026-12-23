@@ -10,7 +10,7 @@ use std::rc::Rc;
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::{EnumKey, InstanceId, Value};
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 

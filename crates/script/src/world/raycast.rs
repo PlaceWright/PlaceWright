@@ -9,7 +9,7 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::call::{fail, guard, instance_of};
+use crate::runtime::call::{fail, guard, instance_of};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 

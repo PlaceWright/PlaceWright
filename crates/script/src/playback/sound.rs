@@ -16,10 +16,10 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use placewright_sound::{Command, Settings, VoiceId};
 
-use crate::animation::content_key;
-use crate::call::{fail, guard, instance_of, Args};
+use crate::playback::animation::content_key;
+use crate::runtime::call::{fail, guard, instance_of, Args};
+use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
 
 /// The class.
 pub(crate) const CLASS: &str = "Sound";

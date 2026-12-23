@@ -15,12 +15,12 @@ use placewright_core::easing::ease;
 use placewright_core::tween::{can_tween, interpolate, TweenInfo};
 use placewright_core::{InstanceId, Signal, Value};
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
+use crate::runtime::signal::flush_if_immediate;
+use crate::runtime::task::Task;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
-use crate::task::Task;
-use crate::value_types::{direction_arg, style_arg};
 use crate::values::from_lua;
+use crate::values::value_types::{direction_arg, style_arg};
 
 const SERVICE: &str = "TweenService";
 const TWEEN: &str = "TweenBase";
@@ -596,7 +596,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             Ok(())
         })?;
         let function = match methods.raw_get::<Option<Function>>(name)? {
-            Some(other) => crate::sound::by_class(lua, shared, TWEEN, mine, other)?,
+            Some(other) => crate::playback::sound::by_class(lua, shared, TWEEN, mine, other)?,
             None => mine,
         };
         methods.raw_set(name, function)?;

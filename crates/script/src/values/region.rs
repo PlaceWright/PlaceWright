@@ -10,7 +10,7 @@ use placewright_core::value::{CFrame, OtherValue};
 use placewright_core::Value;
 use rbx_types::{Region3, Region3int16, Variant, Vector3, Vector3int16};
 
-use crate::call::{fail, guard, Args};
+use crate::runtime::call::{fail, guard, Args};
 use crate::runtime::Shared;
 use crate::values::{float, from_lua, library};
 
@@ -93,7 +93,7 @@ pub(crate) fn field(value: &Value, key: &str) -> Option<Value> {
             r.max.y - r.min.y,
             r.max.z - r.min.z,
         ])),
-        (Variant::BrickColor(color), _) => crate::brick_color::field(*color, key),
+        (Variant::BrickColor(color), _) => crate::values::brick_color::field(*color, key),
         _ => None,
     }
 }

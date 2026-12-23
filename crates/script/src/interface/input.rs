@@ -13,9 +13,9 @@ use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
 use placewright_core::{DataModel, EnumKey, InstanceId, Signal, Value};
 use placewright_gui::{InputPhase, Response, INSET};
 
-use crate::call::{fail, Args};
+use crate::runtime::call::{fail, Args};
+use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
-use crate::signal::flush_if_immediate;
 use crate::values::{from_lua, script_type_name};
 
 const SERVICE: &str = "UserInputService";
@@ -38,17 +38,17 @@ const CLASS_METHODS: [(&str, &str); 8] = [
 pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) -> Option<bool> {
     let mut classes = CLASS_METHODS
         .iter()
-        .chain(crate::humanoid::METHODS.iter())
-        .chain(crate::animation::METHODS.iter())
-        .chain(crate::players::METHODS.iter())
-        .chain(crate::raycast::METHODS.iter())
-        .chain(crate::sound::METHODS.iter())
-        .chain(crate::effects::METHODS.iter())
-        .chain(crate::tween::METHODS.iter())
-        .chain(crate::gui::METHODS.iter())
-        .chain(crate::instance_methods::METHODS.iter())
-        .chain(crate::terrain::METHODS.iter())
-        .chain(crate::materials::METHODS.iter())
+        .chain(crate::characters::humanoid::METHODS.iter())
+        .chain(crate::playback::animation::METHODS.iter())
+        .chain(crate::characters::players::METHODS.iter())
+        .chain(crate::world::raycast::METHODS.iter())
+        .chain(crate::playback::sound::METHODS.iter())
+        .chain(crate::playback::effects::METHODS.iter())
+        .chain(crate::playback::tween::METHODS.iter())
+        .chain(crate::interface::gui::METHODS.iter())
+        .chain(crate::instance::instance_methods::METHODS.iter())
+        .chain(crate::world::terrain::METHODS.iter())
+        .chain(crate::world::materials::METHODS.iter())
         .filter(|(name, _)| *name == method)
         .map(|(_, class)| *class)
         .peekable();
@@ -121,7 +121,7 @@ fn enum_number(model: &DataModel, enum_name: &str, item: &str) -> Option<u32> {
 
 /// The mouse behaviour scripts asked for.
 pub(crate) fn mouse_behavior(shared: &Shared) -> MouseBehavior {
-    if crate::gui::frees_mouse(shared) {
+    if crate::interface::gui::frees_mouse(shared) {
         return MouseBehavior::Default;
     }
     let model = shared.model.borrow();
@@ -220,7 +220,7 @@ fn shown(shared: &Shared, report: &Report) -> Option<(InstanceId, Option<Instanc
 fn report(shared: &Shared, report: Report, response: Response) {
     let found = shown(shared, &report);
     let sunk = response.sunk;
-    crate::gui::tell(shared, response, found.map(|(object, _)| object));
+    crate::interface::gui::tell(shared, response, found.map(|(object, _)| object));
     if let Some((object, Some(service))) = found {
         let args = [Value::Instance(Some(object)), Value::Bool(sunk)];
         fire(shared, service, report.signal, &args);
@@ -298,13 +298,13 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
     if let InputEvent::MouseMove { position, .. } = event {
         input.position.set(position);
     }
-    let response = crate::gui::take(shared, event);
+    let response = crate::interface::gui::take(shared, event);
     let sunk = response.sunk;
     match event {
         InputEvent::KeyDown(key) => {
             if input.is_held(key) {
                 // It repeats, which only typing heeds.
-                crate::gui::tell(shared, response, None);
+                crate::interface::gui::tell(shared, response, None);
                 return;
             }
             let number = enum_number(&shared.model.borrow(), "KeyCode", key.name()).unwrap_or(0);
@@ -321,7 +321,7 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
                 report(shared, key_report(key, number, false), response);
             }
         }
-        InputEvent::Text(_) => crate::gui::tell(shared, response, None),
+        InputEvent::Text(_) => crate::interface::gui::tell(shared, response, None),
         InputEvent::MouseButtonDown(button) => {
             if input.buttons.borrow().contains(&button) {
                 return;
@@ -370,7 +370,7 @@ pub(crate) fn deliver(shared: &Shared, event: InputEvent) {
             );
         }
         InputEvent::FocusLost => {
-            crate::gui::tell(shared, response, None);
+            crate::interface::gui::tell(shared, response, None);
             let keys = std::mem::take(&mut *input.keys.borrow_mut());
             for (key, number) in keys {
                 report(shared, key_report(key, number, false), Response::default());
@@ -446,7 +446,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                   class: &'static str,
                   f: fn(&Lua, &Rc<Shared>, &Args) -> mlua::Result<LuaValue>| {
         let s = shared.clone();
-        let function = crate::call::guard(lua, name, move |lua, args| {
+        let function = crate::runtime::call::guard(lua, name, move |lua, args| {
             this(&s, &args, class, name)?;
             f(lua, &s, &args)
         })?;
