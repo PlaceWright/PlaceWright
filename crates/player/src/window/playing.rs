@@ -30,6 +30,13 @@ impl App {
         let Some(view) = self.view.as_mut() else {
             return Phase::Playing(game);
         };
+        if let Some(gamepads) = &mut self.gamepads {
+            let runtime = &game.client.runtime;
+            gamepads.poll(&mut |event| runtime.push_input(event));
+            for asked in runtime.take_rumble() {
+                gamepads.rumble(asked);
+            }
+        }
         let (mut shots, mut close) = if game.shown {
             game.replay_due()
         } else {

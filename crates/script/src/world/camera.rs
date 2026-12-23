@@ -19,6 +19,8 @@ pub struct CameraView {
     pub cframe: CFrame,
     /// The vertical field of view, in degrees.
     pub field_of_view: f32,
+    /// How far behind the camera `cframe` is, in studs: nought unless it is orthographic.
+    pub back: f32,
 }
 
 /// `Workspace.CurrentCamera`, if it is a camera that still exists.
@@ -32,11 +34,13 @@ pub(crate) fn view(shared: &Shared) -> Option<CameraView> {
     let instance = current(&model)?;
     let of = model.read(instance);
     of.cframe("CFrame")?;
-    let (cframe, field_of_view) = crate::camera::lens(shared, &model, instance).drawn();
+    let lens = crate::camera::lens(shared, &model, instance);
+    let (cframe, field_of_view) = lens.drawn();
     Some(CameraView {
         instance,
         cframe,
         field_of_view,
+        back: lens.back(),
     })
 }
 

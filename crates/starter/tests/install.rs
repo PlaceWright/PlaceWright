@@ -5,7 +5,7 @@ mod support;
 
 use placewright_core::{DataModel, InstanceId, Signal, Value};
 use placewright_starter::defaults::{
-    self, Wanted, ANIMATE, CAMERA, CONTROL, NAMES, SELECTION, SOUNDS, TOOLS,
+    self, Wanted, ANIMATE, CAMERA, CONTROL, NAMES, PLAYER_MODULE, SELECTION, SOUNDS, TOOLS,
 };
 use placewright_starter::starter;
 use support::{add_script, place, starter_container, World};
@@ -25,6 +25,7 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
     assert_eq!(
         installed.scripts,
         [
+            "PlayerModule",
             "DefaultControl",
             "DefaultCamera",
             "DefaultAnimate",
@@ -39,6 +40,7 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
     assert_eq!(
         names(&model, player_scripts),
         [
+            "PlayerModule",
             "DefaultControl",
             "DefaultCamera",
             "DefaultSounds",
@@ -49,20 +51,26 @@ fn a_place_with_no_scripts_of_its_own_gets_them_all() {
     );
     assert_eq!(names(&model, character_scripts), ["DefaultAnimate"]);
     for child in model.children(player_scripts).unwrap() {
-        assert_eq!(&*model.class_name(child).unwrap(), "LocalScript");
+        let is_module = &*model.name(child).unwrap() == "PlayerModule";
+        let class = if is_module {
+            "ModuleScript"
+        } else {
+            "LocalScript"
+        };
+        assert_eq!(&*model.class_name(child).unwrap(), class);
     }
 
     // A second time adds nothing.
     let again = defaults::install(&mut model, Wanted::ALL).unwrap();
     assert_eq!(again.scripts, Vec::<&str>::new());
-    assert_eq!(names(&model, player_scripts).len(), 6);
+    assert_eq!(names(&model, player_scripts).len(), 7);
 }
 
 #[test]
 fn a_place_with_no_starter_player_gets_the_containers_too() {
     let mut model = DataModel::new(std::rc::Rc::new(placewright_classdata::class_db()));
     let installed = defaults::install(&mut model, Wanted::ALL).unwrap();
-    assert_eq!(installed.scripts.len(), 7);
+    assert_eq!(installed.scripts.len(), 8);
     let character_scripts = starter_container(&model, "StarterCharacterScripts");
     assert_eq!(names(&model, character_scripts), ["DefaultAnimate"]);
 }
@@ -99,6 +107,7 @@ fn a_places_own_scripts_replace_the_defaults() {
     assert_eq!(
         installed.scripts,
         [
+            "PlayerModule",
             "DefaultControl",
             "DefaultCamera",
             "DefaultSounds",
@@ -118,6 +127,7 @@ fn a_places_own_scripts_replace_the_defaults() {
     assert_eq!(
         installed.scripts,
         [
+            PLAYER_MODULE.name,
             CONTROL.name,
             CAMERA.name,
             ANIMATE.name,
@@ -135,6 +145,7 @@ fn a_places_own_scripts_replace_the_defaults() {
     assert_eq!(
         installed.scripts,
         [
+            PLAYER_MODULE.name,
             CONTROL.name,
             ANIMATE.name,
             SOUNDS.name,
@@ -287,6 +298,7 @@ fn a_joined_player_runs_the_defaults_and_a_respawned_character_animates() {
     assert_eq!(
         names(&world.model.borrow(), scripts),
         [
+            "PlayerModule",
             "DefaultControl",
             "DefaultCamera",
             "DefaultSounds",

@@ -2,6 +2,53 @@
 
 use crate::value::CFrame;
 
+/// The gamepad's and the mouse's buttons there are pictures of, by what they are called:
+/// `placewright://keys/` and the name in small letters is the picture's.
+pub const GLYPHS: [&str; 42] = [
+    "ButtonA",
+    "ButtonB",
+    "ButtonX",
+    "ButtonY",
+    "ButtonL1",
+    "ButtonR1",
+    "ButtonL2",
+    "ButtonR2",
+    "ButtonL3",
+    "ButtonR3",
+    "ButtonStart",
+    "ButtonSelect",
+    "ButtonLB",
+    "ButtonRB",
+    "ButtonLT",
+    "ButtonRT",
+    "ButtonLS",
+    "ButtonRS",
+    "ButtonView",
+    "ButtonCross",
+    "ButtonCircle",
+    "ButtonSquare",
+    "ButtonTriangle",
+    "ButtonOptions",
+    "ButtonShare",
+    "DPadUp",
+    "DPadDown",
+    "DPadLeft",
+    "DPadRight",
+    "Thumbstick1",
+    "Thumbstick1Up",
+    "Thumbstick1Down",
+    "Thumbstick1Left",
+    "Thumbstick1Right",
+    "Thumbstick2",
+    "Thumbstick2Up",
+    "Thumbstick2Down",
+    "Thumbstick2Left",
+    "Thumbstick2Right",
+    "MouseLeftButton",
+    "MouseRightButton",
+    "MouseMiddleButton",
+];
+
 /// How many gamepads there can be at once.
 pub const PADS: usize = 8;
 

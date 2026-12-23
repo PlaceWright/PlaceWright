@@ -258,6 +258,22 @@ pub(crate) fn take(shared: &Shared, event: InputEvent) -> Response {
     }
 }
 
+/// Whether a finger that taps there, in pixels, begins to type in a text box.
+pub(crate) fn text_box_at(shared: &Shared, pixel: [f32; 2]) -> bool {
+    refresh(shared);
+    with(shared, |gui, model, blocked| {
+        let (reached, _) = gui.pressed_at(pixel, blocked);
+        reached.last().is_some_and(|id| {
+            model.is_a(*id, "TextBox") == Ok(true) && model.read(*id).flag("TextEditable", true)
+        })
+    })
+}
+
+/// Whether the player is typing in a text box.
+pub(crate) fn is_typing(shared: &Shared) -> bool {
+    shared.gui.gui.borrow().focused().is_some()
+}
+
 /// Tells scripts what the interface made of an event.
 pub(crate) fn tell(shared: &Shared, response: Response, input: Option<InstanceId>) {
     fire_all(shared, response.fires, input);

@@ -43,7 +43,7 @@ fn the_action_bound_last_hears_an_input_first_and_may_pass_it_on() {
     // One that is unbound while its key is held is cancelled.
     world.clear();
     world.run(
-        r#"_G.CAS:UnbindAction("low") print(CAS:GetBoundActionInfo("high").inputTypes[2].Name)"#,
+        r#"_G.CAS:UnbindAction("low") print(_G.CAS:GetBoundActionInfo("high").inputTypes[2].Name)"#,
     );
     assert_eq!(world.lines()[0], "low Cancel None");
     assert_eq!(world.lines()[1], "Q");

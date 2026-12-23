@@ -75,8 +75,8 @@ fn an_orthographic_camera_looks_the_same_way_through_every_pixel() {
     assert_eq!(lines, ["-40, 30, 0 0, 0, -1", "400, 150, 500 true"]);
     // It is drawn through a long lens from behind.
     let view = world.runtime.camera().unwrap();
-    assert_eq!(view.field_of_view, 2.0);
-    assert!(view.cframe.position[2] > 1000.0);
+    assert!((view.field_of_view - 8.578).abs() < 0.001);
+    assert_eq!(view.cframe.position, [0.0, 0.0, 400.0]);
 }
 
 #[test]

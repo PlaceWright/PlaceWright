@@ -298,8 +298,10 @@ fn the_built_in_pack_holds_the_textures_the_sky_and_the_rig_for_a_client() {
     for id in &index_ids {
         loader.request(id);
     }
-    // In memory, everything comes in the poll that asks for it.
-    let loaded = loader.poll(0.0);
+    let mut loaded = Vec::new();
+    while loader.pending() > 0 {
+        loaded.extend(loader.poll(0.0));
+    }
     assert_eq!(loaded.len(), index_ids.len());
     for item in loaded {
         assert!(item.result.is_ok(), "{item:?}");

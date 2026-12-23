@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local module = require(script.Parent:WaitForChild("PlayerModule")):GetControls()
 local settings = UserSettings():GetService("UserGameSettings")
 
 -- Where in a frame the controls are read: before the camera moves.
@@ -320,6 +321,7 @@ end
 
 local function showTouchControls(now)
 	local shown = usesTouch()
+		and module:IsEnabled()
 		and GuiService.TouchControlsEnabled
 		and not UserInputService.ModalEnabled
 		and humanoid ~= nil
@@ -411,9 +413,11 @@ local function update(dt)
 	if not humanoid or humanoid.Parent == nil then
 		return
 	end
-	-- A place that sets the movement mode to Scriptable moves the character itself.
-	if now == "Scriptable" or humanoid.Health <= 0 then
+	-- A place that sets the movement mode to Scriptable moves the character itself, and
+	-- so does one that turned the controls off.
+	if now == "Scriptable" or not module:IsEnabled() or humanoid.Health <= 0 then
 		forgetTarget()
+		module:Tell(Vector3.zero)
 		if steering then
 			steering = false
 			humanoid:Move(Vector3.zero, false)
@@ -426,11 +430,13 @@ local function update(dt)
 		way = Vector3.new(keys.right - keys.left, 0, keys.back - keys.forward)
 	end
 	way += stick + thumb
+	module:Tell(way)
 	local root = humanoid.RootPart
 	local seat = humanoid.SeatPart
 	if seat and seat:IsA("VehicleSeat") then
 		-- The throttle and the steering are the vehicle's own, wherever the camera looks.
 		way += Vector3.new(0, 0, brake - gas)
+		module:Tell(way)
 		humanoid:Move(seat.CFrame:VectorToWorldSpace(way), false)
 	elseif way.Magnitude > 0 or not target or not root then
 		if way.Magnitude > 0 then

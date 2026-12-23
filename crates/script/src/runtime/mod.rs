@@ -1267,6 +1267,18 @@ impl Runtime {
         self.shared.gui.gui.borrow_mut()
     }
 
+    /// Whether a finger that taps there, in the viewport's pixels, begins to type in a
+    /// text box, for a host that must bring up its keyboard while it hears the tap.
+    pub fn text_box_at(&self, pixel: [f32; 2]) -> bool {
+        crate::interface::gui::text_box_at(&self.shared, pixel)
+    }
+
+    /// Whether the player is typing in a text box, so that the host keeps its on-screen
+    /// keyboard up.
+    pub fn is_typing(&self) -> bool {
+        crate::interface::gui::is_typing(&self.shared)
+    }
+
     /// What scripts asked the mouse to do: `UserInputService.MouseBehavior`. The host
     /// locks or frees the pointer to match.
     pub fn mouse_behavior(&self) -> MouseBehavior {

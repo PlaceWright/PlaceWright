@@ -7,7 +7,8 @@
 mod devices;
 
 pub use devices::{
-    Devices, Motion, PadButton, PadKind, Rumble, Stick, TouchPhase, MOTORS, PADS, PAD_BUTTONS,
+    Devices, Motion, PadButton, PadKind, Rumble, Stick, TouchPhase, GLYPHS, MOTORS, PADS,
+    PAD_BUTTONS,
 };
 
 macro_rules! keys {

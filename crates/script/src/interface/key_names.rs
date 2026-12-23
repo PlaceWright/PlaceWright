@@ -1,6 +1,6 @@
 //! What is printed on keys and buttons.
 
-use placewright_core::input::PadKind;
+use placewright_core::input::{PadKind, GLYPHS};
 
 /// Keys whose print is not their item's name: the item, the print and the short print. A
 /// sign typed with Shift is on the key that types it.
@@ -111,20 +111,11 @@ pub(super) fn string(item: &str, pad: PadKind, short: bool) -> String {
 /// The name of our own picture of a gamepad's button, a mouse's or a key that has one;
 /// empty for the rest.
 pub(super) fn image(item: &str, pad: PadKind) -> String {
-    let drawn = item.starts_with("Button")
-        || item.starts_with("DPad")
-        || item.starts_with("Thumbstick")
-        || matches!(
-            item,
-            "MouseLeftButton" | "MouseRightButton" | "MouseMiddleButton"
-        );
-    if !drawn {
+    let name = string(item, pad, false);
+    if !GLYPHS.contains(&name.as_str()) {
         return String::new();
     }
-    format!(
-        "placewright://keys/{}",
-        string(item, pad, false).to_lowercase()
-    )
+    format!("placewright://keys/{}", name.to_lowercase())
 }
 
 #[cfg(test)]

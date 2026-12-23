@@ -446,3 +446,20 @@ fn what_is_selected_has_an_outline() {
     assert_eq!(world.eval("print(game.GuiService.SelectedObject)"), ["nil"]);
     assert!(world.eval(outline)[0].starts_with("false"));
 }
+
+#[test]
+fn a_place_turns_the_controls_off_and_on_through_the_player_module() {
+    let world = with_pad();
+    let ask = |what: &str| {
+        let get = "local controls = require(game.Players.LocalPlayer.PlayerScripts.PlayerModule):GetControls()";
+        world.eval(&format!("{get} {what}"))
+    };
+    ask("controls:Disable()");
+    world.push(stick(Stick::Left, 0.0, 1.0));
+    world.frames(10);
+    assert!(length(moved(&world, 30)) < 0.01);
+    ask("controls:Enable()");
+    world.frames(30);
+    assert!(length(moved(&world, 30)) > 7.0);
+    assert_eq!(ask("print(controls:GetMoveVector())"), ["0, 0, -1"]);
+}

@@ -4,10 +4,11 @@ use placewright_core::value::vector::{add, length, scale};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId};
 
-/// The angle of the lens that draws an orthographic camera, in degrees. The renderer has
-/// one kind of lens, so such a camera is drawn from far away through a long one, which is
-/// nearly the same.
-const LONG: f32 = 2.0;
+/// How far behind an orthographic camera the lens that draws it is, in studs. The
+/// renderer has one kind of lens, so such a camera is drawn from far away through a long
+/// one, which is nearly the same. Further would be nearer to the same, but nothing past
+/// 520 studs has a shadow.
+const FAR_BACK: f32 = 400.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Projection {
@@ -138,15 +139,22 @@ impl Lens {
         add(middle.position, scale(self.cframe.back_vector(), away))
     }
 
+    /// How far behind the camera the lens that draws it is.
+    pub fn back(&self) -> f32 {
+        match self.projection {
+            Projection::Perspective(_) => 0.0,
+            Projection::Orthographic(_) => FAR_BACK,
+        }
+    }
+
     /// The place and the angle up and down, in degrees, of the lens that draws it.
     pub fn drawn(&self) -> (CFrame, f32) {
         match self.projection {
             Projection::Perspective(half) => (self.cframe, 2.0 * half.atan().to_degrees()),
             Projection::Orthographic(half) => {
-                let back = half / (LONG / 2.0).to_radians().tan();
                 let mut at = self.cframe;
-                at.position = add(at.position, scale(at.back_vector(), back));
-                (at, LONG)
+                at.position = add(at.position, scale(at.back_vector(), FAR_BACK));
+                (at, 2.0 * (half / FAR_BACK).atan().to_degrees())
             }
         }
     }
