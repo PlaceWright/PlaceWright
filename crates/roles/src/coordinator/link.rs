@@ -97,8 +97,8 @@ impl CoordinatorLink for InProcessLink {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launcher::fake;
-    use crate::ticket::fake::Issuer;
+    use crate::coordinator::launcher::fake;
+    use crate::coordinator::ticket::fake::Issuer;
     use crate::{InProcessCoordinator, LocalIdentity};
 
     #[test]

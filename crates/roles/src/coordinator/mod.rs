@@ -1,5 +1,10 @@
 //! The coordinator: the registry of running servers and the answer to a join.
 
+pub(crate) mod client_join;
+pub(crate) mod launcher;
+pub(crate) mod link;
+pub(crate) mod ticket;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -452,8 +457,8 @@ impl<C: Coordinator + ?Sized> Coordinator for Box<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launcher::fake::{self, Started};
-    use crate::ticket::fake::Issuer;
+    use crate::coordinator::launcher::fake::{self, Started};
+    use crate::coordinator::ticket::fake::Issuer;
 
     fn user(id: i64) -> UserRecord {
         UserRecord {

@@ -1097,7 +1097,7 @@ fn concrete_roles_are_found_outside_their_crates_and_startup() {
             ("concrete-role", 3)
         ]
     );
-    assert!(found("crates/roles/src/coordinator.rs", source).is_empty());
+    assert!(found("crates/roles/src/coordinator/mod.rs", source).is_empty());
     assert!(found("crates/player/src/session/roles.rs", source).is_empty());
     // Traits and names that merely start alike are fine.
     assert!(found(

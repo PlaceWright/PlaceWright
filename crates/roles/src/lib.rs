@@ -32,45 +32,39 @@
 //! The design is in `.claude/docs/design/roles.md`.
 
 pub mod build;
-mod client_join;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 mod coordinator;
-mod data;
 mod identity;
 mod ids;
-mod launcher;
-mod link;
-mod memory;
-mod messaging;
-mod ticket;
+mod stores;
 
 pub use build::BUILD_ID;
-pub use client_join::{admit, AdmitError, ClientJoin};
+pub use coordinator::client_join::{admit, AdmitError, ClientJoin};
+pub use coordinator::launcher::{
+    Exit, InProcessLauncher, LaunchError, Launcher, ReportSink, RunningServer, ServerReport,
+    ServerSpec, ServerState, ServerStatus, Unreachable,
+};
+pub use coordinator::link::{CoordinatorLink, InProcessLink, Joined};
+pub use coordinator::ticket::{Seat, Ticket, TicketIssuer, TicketKey};
 pub use coordinator::{
     Coordinator, InProcessCoordinator, JoinAnswer, JoinError, JoinRequest, NoticeSink,
     ServerNotice, ServerRecord, WhenEmpty,
-};
-pub use data::{
-    Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
-    MemoryDataStore, RequestId, Update, Version,
 };
 pub use identity::{
     Challenge, Credential, GuestProof, GuestPublicKey, Identity, LocalIdentity, Login, LoginError,
     LoginRefusal, MemoryUserRecords, UserRecord, UserRecords, CHALLENGE_LEN,
 };
 pub use ids::{GameId, PlaceId, ServerAddress, ServerId, UserId};
-pub use launcher::{
-    Exit, InProcessLauncher, LaunchError, Launcher, ReportSink, RunningServer, ServerReport,
-    ServerSpec, ServerState, ServerStatus, Unreachable,
+pub use stores::data::{
+    Change, DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry,
+    MemoryDataStore, RequestId, Update, Version,
 };
-pub use link::{CoordinatorLink, InProcessLink, Joined};
-pub use memory::{
+pub use stores::memory::{
     check_expiry, InProcessMemoryHub, InProcessMemoryStore, MemoryClock, MemoryKey, MemoryRequest,
     MemoryStore, MAX_EXPIRY,
 };
-pub use messaging::{
+pub use stores::messaging::{
     check_request, InProcessMessageHub, InProcessMessaging, Message, Messaging, MessagingError,
     MessagingEvent, MessagingRequest, Topic, MAX_MESSAGE_LEN, MAX_TOPIC_LEN,
 };
-pub use ticket::{Seat, Ticket, TicketIssuer, TicketKey};
