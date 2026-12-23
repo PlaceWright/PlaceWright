@@ -102,7 +102,10 @@ pub(crate) fn to_lua(shared: &Shared, lua: &Lua, value: &Value) -> mlua::Result<
             let carried = other.payload::<Carried>();
             carried.map_or(LuaValue::Nil, |Carried(value)| value.clone())
         }
-        other => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
+        other => match crate::characters::describe::emote_table(lua, other)? {
+            Some(table) => LuaValue::Table(table),
+            None => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
+        },
     })
 }
 

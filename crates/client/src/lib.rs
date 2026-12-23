@@ -690,7 +690,9 @@ impl Client {
             if humanoid.is_some_and(|h| humanoid::state(&model, h) == HumanoidState::Dead) {
                 return false;
             }
-            if let Some((cframe, velocity)) = remote.at(now) {
+            // One in a seat is where this side has the seat.
+            let seated = humanoid.and_then(|h| humanoid::seated_frame(&model, h, root));
+            if let Some((cframe, velocity)) = remote.at(now).filter(|_| seated.is_none()) {
                 // As the simulation moves a part: no event.
                 let _ = model.set_quietly(root, "CFrame", Value::CFrame(cframe));
                 let velocity_value = Value::Vector3(velocity);
@@ -766,11 +768,29 @@ impl Client {
     /// - the states the `Humanoid` entered, its `FloorMaterial` and whether it
     ///   jumped, reliably, when there is something to say;
     /// - the tracks playing on its `Animator`, reliably, when one starts, stops or
-    ///   changes.
+    ///   changes;
+    /// - what the player asks for its character, such as a tool in its hand, reliably.
     pub fn send(&mut self) -> Result<(), String> {
         let entered = std::mem::take(&mut *self.entered.borrow_mut());
         let said = self.read_own_character();
         let failed = |error| format!("cannot reach the game server: {error}");
+
+        for request in self.runtime.take_requests() {
+            let (what, about, numbers) = request.parts();
+            let named = about.map(|about| self.mirror.name(about));
+            // What the server has not made it knows nothing of.
+            if named == Some(None) {
+                continue;
+            }
+            let message = ToServer::Ask {
+                what,
+                about: named.flatten(),
+                numbers,
+            };
+            self.connection
+                .send_message(Channel::Reliable, &message)
+                .map_err(failed)?;
+        }
 
         if let Some(now) = said.movement {
             let unchanged = self.told_movement.is_some_and(|(told, _)| {

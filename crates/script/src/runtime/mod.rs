@@ -743,8 +743,6 @@ impl Runtime {
         let libraries = lua.create_table()?;
         instance::register(&lua, &shared, &raw, &libraries)?;
         input::register(&lua, &shared, &raw)?;
-        crate::characters::humanoid::register(&lua, &shared, &raw)?;
-        crate::characters::players::register(&lua, &shared, &raw)?;
         crate::playback::animation::register(&lua, &shared, &raw, &libraries)?;
         crate::playback::sound::register(&lua, &shared, &raw)?;
         crate::playback::tween::register(&lua, &shared, &raw)?;
@@ -783,6 +781,8 @@ impl Runtime {
             .set_mode(ChunkMode::Text)
             .into_function()?;
         raw.raw_set("collections", collections)?;
+        // After the rest: a method of theirs stays for their classes.
+        crate::characters::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,
@@ -997,8 +997,27 @@ impl Runtime {
             let mut server = self.shared.players.borrow_mut();
             server.load_first_character(&mut self.shared.model.borrow_mut(), player)
         };
+        crate::characters::looks::warn(&self.shared);
         self.resumption_point();
         loaded.map(|_| player)
+    }
+
+    /// Says how a user chose to look, before the user joins or while its player is here:
+    /// each property of a `HumanoidDescription` that is not as usual, by name. Every
+    /// character the user is given from then on looks so, until the user leaves.
+    pub fn set_appearance(
+        &self,
+        user: i64,
+        look: &[(String, Value)],
+    ) -> Result<(), placewright_players::Error> {
+        let mut server = self.shared.players.borrow_mut();
+        server.set_look(&mut self.shared.model.borrow_mut(), user, look)
+    }
+
+    /// Gives the model that one of the game's own asset ids stands for: an instance out
+    /// of the tree. A `HumanoidDescription` that names the id is dressed from it.
+    pub fn add_model(&self, id: i64, template: InstanceId) {
+        self.shared.players.borrow_mut().add_asset(id, template);
     }
 
     /// A player leaves: `PlayerRemoving` fires, its character and its `Player` are
@@ -1040,6 +1059,18 @@ impl Runtime {
         let root = model.root();
         // Fails only for an instance that is gone, and the root never is.
         let _ = model.set_unchecked(root, "JobId", Value::string(id));
+    }
+
+    /// Does what a player's client asks for its character, if it may.
+    pub fn answer(&self, player: InstanceId, request: placewright_players::Request) {
+        let mut server = self.shared.players.borrow_mut();
+        server.answer(&mut self.shared.model.borrow_mut(), player, request);
+    }
+
+    /// On a side that follows a server: what the local player asked of that server since
+    /// this was last called.
+    pub fn take_requests(&self) -> Vec<placewright_players::Request> {
+        self.shared.players.borrow_mut().take_requests()
     }
 
     /// Runs a resumption point: the deferred threads and the signals queued so far.

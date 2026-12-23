@@ -56,6 +56,11 @@ fn cframe(model: &DataModel, id: InstanceId, name: &str) -> CFrame {
 }
 
 impl Welds {
+    /// Whether where the weld took hold has been written to the tree.
+    fn told(&self, id: InstanceId) -> bool {
+        self.took.iter().all(|(weld, _)| *weld != id)
+    }
+
     /// The enabled welds among those instances, in their order. One that `follows`
     /// another side's simulation holds a `WeldConstraint`'s parts where that side said.
     pub(crate) fn read(
@@ -84,6 +89,11 @@ impl Welds {
             if !model.read(*id).flag("Enabled", true) {
                 continue;
             }
+            // What holds a character in a seat holds the character, not the seat.
+            let named = |name: &str| model.name(*id).is_ok_and(|own| *own == *name);
+            if kind == "Weld" && named(placewright_core::humanoid::SEAT_WELD) {
+                continue;
+            }
             let weld = match kind {
                 "WeldConstraint" => {
                     let Some(parts) = two_parts(model, *id) else {
@@ -92,7 +102,7 @@ impl Welds {
                     // What the tree says is followed on the simulating side too once it
                     // holds the weld: scaling a model scales where its welds hold.
                     let last = self.held.get(id).filter(|weld| weld.parts == parts);
-                    let told = (follows || last.is_some())
+                    let told = (follows || last.is_some() && self.told(*id))
                         .then(|| model.read(*id).cframe(HELD_AT))
                         .flatten();
                     let told = told.map(|offset| Weld { parts, offset });

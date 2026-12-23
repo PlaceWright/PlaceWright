@@ -15,6 +15,7 @@ mod extras;
 mod fonts;
 mod links;
 pub mod names;
+mod people;
 mod records;
 pub mod wire;
 

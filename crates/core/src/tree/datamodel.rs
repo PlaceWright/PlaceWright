@@ -25,10 +25,23 @@ pub const FLUSH_DEPTH_LIMIT: usize = 80;
 /// for the host: no event of a script's has a space in its name.
 pub const CHILD_RENAMED: &str = "Child renamed";
 
+/// The signal the root fires when an instance goes from one parent in the tree to another,
+/// for which the root sees nothing added or removed. Argument: the instance, with all that
+/// is under it. It is for the host too.
+pub const MOVED_WITHIN: &str = "Moved within";
+
 /// The signals of the root for a service that comes and one that is about to go.
 /// Argument: the service.
 const SERVICE_ADDED: &str = "ServiceAdded";
 const SERVICE_REMOVING: &str = "ServiceRemoving";
+
+/// One change [`DataModel::take_touched`] tells of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touch {
+    pub id: InstanceId,
+    /// The parent it had before, if it moved; `None` if a property of it was set.
+    pub left: Option<Option<InstanceId>>,
+}
 
 /// Marks a connection that is still connected; see `Connection::cutoff`.
 const CONNECTED: u64 = u64::MAX;
@@ -330,8 +343,8 @@ pub struct DataModel {
     next_seq: u64,
     /// How many times an instance has been moved in the tree.
     moves: u64,
-    /// How many times a property was set, other than where a part is and how it moves.
-    settings: u64,
+    /// What changed since it was last asked, if anybody asks.
+    touched: Option<Vec<Touch>>,
     /// The tagged instances in the tree.
     pub(crate) tag_index: TagIndex,
     /// The changes made since the journal was last taken, if it is kept.
@@ -368,7 +381,7 @@ impl DataModel {
             pending: Vec::new(),
             next_seq: 0,
             moves: 0,
-            settings: 0,
+            touched: None,
             tag_index: TagIndex::default(),
             journal: None,
             attached: RefCell::new(HashMap::new()),
@@ -712,11 +725,30 @@ impl DataModel {
         self.moves
     }
 
-    /// A number that changes whenever an instance moves in the tree or a property of one
-    /// is set, other than where a part is and how it moves: for a choice among the
-    /// instances of the tree that is kept.
-    pub fn revision(&self) -> u64 {
-        self.moves + self.settings
+    /// Starts or stops keeping what changes for [`take_touched`](Self::take_touched): for
+    /// a choice among the instances of the tree that is kept.
+    pub fn keep_touched(&mut self, keep: bool) {
+        if keep != self.touched.is_some() {
+            self.touched = keep.then(Vec::new);
+        }
+    }
+
+    /// Each instance that moved in the tree or took another value of a property since
+    /// this was last called, in order. Where a part is and how it moves does not count.
+    pub fn take_touched(&mut self) -> Vec<Touch> {
+        self.touched
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    fn touch(&mut self, id: InstanceId, left: Option<Option<InstanceId>>) {
+        if let Some(touched) = &mut self.touched {
+            let touch = Touch { id, left };
+            if touched.last() != Some(&touch) {
+                touched.push(touch);
+            }
+        }
     }
 
     /// How many instances were made before this one.
@@ -762,7 +794,7 @@ impl DataModel {
                 if instance.name != name {
                     let parent = instance.parent;
                     self.inst_mut(id)?.name = name;
-                    self.settings += 1;
+                    self.touch(id, None);
                     self.note(|| TreeChange::Property {
                         id,
                         property: "Name".into(),
@@ -912,7 +944,9 @@ impl DataModel {
                 property: property.clone(),
             });
             let is_setting = !MOTION.contains(&&*property);
-            self.settings += u64::from(is_setting);
+            if is_setting {
+                self.touch(id, None);
+            }
             let instance = self.inst_mut(id)?;
             instance.settings += u64::from(is_setting);
             instance.edits = instance.edits.wrapping_add(1);
@@ -1122,6 +1156,7 @@ impl DataModel {
         }
         self.moves += 1;
         self.note(|| TreeChange::Parent { id });
+        self.touch(id, Some(old_parent));
         if let Some(new) = new_parent {
             if let Ok(parent) = self.inst_mut(new) {
                 parent.children.push(id);
@@ -1147,6 +1182,9 @@ impl DataModel {
         self.queue_changed(id, "Parent");
         if new_parent == Some(root) {
             self.fire_named(root, SERVICE_ADDED, &me);
+        }
+        if was_in && is_in {
+            self.fire_named(root, MOVED_WITHIN, &me);
         }
         if self.tag_index.used && was_in != is_in {
             self.tagged_moved(&moved, is_in);

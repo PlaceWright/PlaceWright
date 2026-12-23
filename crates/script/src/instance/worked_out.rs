@@ -49,6 +49,7 @@ pub(crate) fn read(shared: &Shared, model: &DataModel, id: InstanceId, key: &str
                 }
             }
         }
-        _ => constraint::worked_out(model, id, key),
+        _ => constraint::worked_out(model, id, key)
+            .or_else(|| crate::characters::worked_out(model, id, key)),
     }
 }

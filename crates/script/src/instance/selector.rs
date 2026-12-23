@@ -11,10 +11,28 @@
 //! op        = "=" | ">" | "<" | ">=" | "<="
 //! ```
 
+use std::collections::BTreeSet;
+
 use placewright_core::value::vector::{length, sub};
 use placewright_core::{model, DataModel, EnumKey, InstanceId, Value};
 
 use crate::instance::attributes;
+
+/// How far from an instance that changed what a selector matches may change, each further
+/// than the one before.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Reach {
+    /// The instance alone.
+    Itself,
+    /// What is under it too.
+    Below,
+    /// What is above it too.
+    Around,
+    /// Anything.
+    Everything,
+    /// Anything, and by no more than a part moving.
+    Anywhere,
+}
 
 /// How an instance in a chain stands to the one before it.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -315,21 +333,59 @@ impl Selector {
         found
     }
 
-    /// Whether what it matches may change with no more than a part moving.
-    pub(crate) fn follows_motion(&self) -> bool {
-        self.0.iter().flatten().any(|(_, filters)| {
-            filters.iter().any(|filter| match filter {
-                Filter::InRadius(..) => true,
-                Filter::Not(inner) | Filter::Has(inner) => inner.follows_motion(),
-                Filter::Property(name, _) => {
-                    name.starts_with("Assembly") || matches!(&**name, "CFrame" | "Position")
-                }
-                _ => false,
+    /// As [`find`](Self::find), in any order: looks only at the tagged instances if every
+    /// one it matches must have a tag.
+    pub(crate) fn find_any(&self, model: &DataModel, scope: InstanceId) -> Vec<InstanceId> {
+        let tag_of = |chain: &Chain| {
+            let (_, last) = chain.last()?;
+            last.iter().find_map(|filter| match filter {
+                Filter::Tag(tag) => Some(tag.clone()),
+                _ => None,
             })
-        })
+        };
+        let tags: Option<BTreeSet<String>> = self.0.iter().map(tag_of).collect();
+        // The index holds what is in the tree.
+        let root = model.root();
+        let in_tree = scope == root || model.is_descendant_of(scope, root) == Ok(true);
+        let Some(tags) = tags.filter(|_| in_tree) else {
+            return self.find(model, scope);
+        };
+        let mut found: Vec<InstanceId> = tags.iter().flat_map(|tag| model.tagged(tag)).collect();
+        if tags.len() > 1 {
+            let mut seen = BTreeSet::new();
+            found.retain(|id| seen.insert(*id));
+        }
+        found.retain(|id| self.matches(model, scope, *id));
+        found
     }
 
-    fn matches(&self, model: &DataModel, scope: InstanceId, id: InstanceId) -> bool {
+    /// Which instances a change of one may make it match or no longer match.
+    pub(crate) fn reach(&self) -> Reach {
+        let of_chain = |chain: &Chain| {
+            // A change of one that others are found by reaches what is under it.
+            let own = if chain.len() > 1 {
+                Reach::Below
+            } else {
+                Reach::Itself
+            };
+            let filters = chain.iter().flat_map(|(_, filters)| filters);
+            let reaches = filters.map(|filter| match filter {
+                Filter::InRadius(..) => Reach::Anywhere,
+                Filter::Has(inner) => inner.reach().max(Reach::Around),
+                Filter::Not(inner) => inner.reach(),
+                _ => Reach::Itself,
+            });
+            let furthest = reaches.fold(own, Reach::max);
+            match furthest {
+                // What is under one that is above it may be found by that one.
+                Reach::Around if chain.len() > 1 => Reach::Everything,
+                _ => furthest,
+            }
+        };
+        self.0.iter().map(of_chain).fold(Reach::Itself, Reach::max)
+    }
+
+    pub(crate) fn matches(&self, model: &DataModel, scope: InstanceId, id: InstanceId) -> bool {
         self.0
             .iter()
             .any(|chain| chain_matches(chain, model, scope, id))
@@ -400,7 +456,7 @@ impl Filter {
                 }
                 let place = |id| model::pivot(model, id).position;
                 let here = of.cframe("CFrame").map(|frame| frame.position);
-                inner.find(model, scope).into_iter().any(|other| {
+                inner.find_any(model, scope).into_iter().any(|other| {
                     model.is_a(other, "PVInstance") == Ok(true)
                         && here.is_some_and(|here| length(sub(here, place(other))) <= *studs)
                 })

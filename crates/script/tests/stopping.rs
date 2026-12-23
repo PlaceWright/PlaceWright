@@ -180,3 +180,22 @@ fn what_a_module_started_outlives_the_script_that_required_it() {
     w.assert_no_errors();
     assert_eq!(w.lines(), ["module heard Folder"]);
 }
+
+#[test]
+fn a_script_moved_to_where_it_does_not_run_is_stopped() {
+    let away = "game.ServerScriptService.Busy.Parent = game:GetService('ServerStorage')";
+    for behavior in ["Deferred", "Immediate"] {
+        assert_eq!(after(behavior, away), ["start"], "{behavior}");
+    }
+    // It starts again where it runs, also with what it is in.
+    let w = World::real();
+    let storage = w.service("ServerStorage");
+    w.add_script("Script", "Kept", storage, "print('ran')");
+    w.runtime.start_scripts();
+    w.run(
+        "local f = Instance.new('Folder', game.ServerStorage) game.ServerStorage.Kept.Parent = f",
+    );
+    assert!(w.lines().is_empty());
+    w.run("game.ServerStorage.Folder.Parent = workspace");
+    assert_eq!(w.lines(), ["ran"]);
+}

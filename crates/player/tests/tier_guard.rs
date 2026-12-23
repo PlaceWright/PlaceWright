@@ -222,6 +222,11 @@ const RULES: &[Rule] = &[
                 why: "reads the value of any type kept in an `OtherValue`, not a role",
             },
             Allow {
+                path: "crates/script/src/characters/describe.rs",
+                item: Some("fn emote_table"),
+                why: "reads the list of emotes a signal carries in a `Value::Other`, not a role",
+            },
+            Allow {
                 path: "crates/place/src/lib.rs",
                 item: None,
                 why: "reads the message of a caught panic, not a role",

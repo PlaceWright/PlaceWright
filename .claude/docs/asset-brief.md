@@ -216,7 +216,7 @@ The left side is -X. A leg is 0.92 from hip to knee, 1.009 from knee to ankle an
 
 ## Animations
 
-All six are in `assets/animations/`, authored on the default rig. They move only the 15 joints. None moves `HumanoidRootPart`: the character controller moves the character, the animation only poses it. A clip is keyframes at times in seconds, not frames, so it has no frame rate.
+All are in `assets/animations/`, authored on the default rig. They move only the 15 joints. None moves `HumanoidRootPart`: the character controller moves the character, the animation only poses it. A clip is keyframes at times in seconds, not frames, so it has no frame rate.
 
 | Animation | File | Loops | Length | Priority | What it does |
 |---|---|---|---|---|---|
@@ -226,6 +226,11 @@ All six are in `assets/animations/`, authored on the default rig. They move only
 | Fall | `fall.anim` | Yes | 0.6 seconds | Action | Arms out and a little up, clear of the head, legs loose, the two sides trading places |
 | Swim | `swim.anim` | Yes | 1 second for one stroke | Movement | A breaststroke for a body the controller has laid flat: the arms stretch ahead, sweep out and back and fold under the chest while the knees draw up and kick. Authored at 11.5 studs per second. Made by `assets/source/make_swim.rs` |
 | Swim idle | `swimidle.anim` | Yes | 3 seconds | Movement | Treading water, upright: the arms scull out to the sides and the legs pedal in turn. Made by `assets/source/make_swim.rs` |
+| Sit | `sit.anim` | Yes | 3.2 seconds | Movement | The thighs level and the hands on them, breathing slowly |
+| Climb | `climb.anim` | Yes | 0.6 seconds for two reaches | Movement | Each hand goes up with the other side's foot, at 11.2 studs a second |
+| Tool held | `toolnone.anim` | Yes | 0.5 seconds | Idle | The right arm straight ahead, and nothing else |
+| Tool swung | `toolslash.anim` | No | 0.45 seconds | Action | From over the shoulder down across the front |
+| Tool thrust | `toollunge.anim` | No | 0.5 seconds | Action | Straight ahead |
 
 - **Looping.** The last keyframe equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player does not blend there either.
 - **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of 0.5 seconds covers 8 studs, 4 per step. That is longer than this character's legs can reach, so at this scale the "walk" is a run: each foot is down for 0.15 of the cycle, 0.075 seconds and 1.2 studs, the left from 0 and the right from 0.25 seconds, and both are in the air in between. The generator places each ankle on such a path and solves the hip and knee for it. A test holds a planted foot's speed to within 5% of 16 over any 1/160 second and 1% over the stance, and its sole to within 0.02 studs of the ground.

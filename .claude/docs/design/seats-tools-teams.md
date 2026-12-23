@@ -1,0 +1,50 @@
+# Seats, tools and teams
+
+Part of the [headless core design](../core-design.md): what the server of the players decides beside life and death, in `placewright-players`, and how a client asks for it. What is built of each member is in the feature lists of [characters](../features/characters.md#seats) and [players](../features/players.md#tools).
+
+## Who touches what
+
+Seats, team spawns and dropped tools work by touch. `touch` takes each living character as one box from its feet to its head, and a part as its own box, turned as it is; within 0.15 studs they touch. It does not wait for `Touched`, and fires none. `CanTouch` is read.
+
+## Seats
+
+A character that touches a `Seat` or `VehicleSeat` that is free and not `Disabled` sits in it, as `Seat:Sit(humanoid)` makes it. The server:
+
+1. Puts a `Weld` named `SeatWeld` in the seat, to the root part.
+2. Sets the seat's `Occupant`, and the `Humanoid`'s `SeatPart` and `Sit`.
+3. The [controller](character.md#sitting) then puts the character on the seat and enters `Seated`.
+
+It gets up when it jumps, when `Sit` is set false, when the weld or the seat goes, or when it dies. The weld is destroyed, both properties are cleared and a `VehicleSeat`'s pedals go back to zero. It takes no seat for `STAND_SECONDS` (3) after. **Proposed:** those seconds, and that a seated root part is held half a stud above where its legs would let it rest.
+
+**A rider is carried, not joined.** The physics world passes over a `SeatWeld`: the seat's assembly has neither the rider's weight nor its shape, and each side places the rider from the seat.
+
+**Pedals.** The driver of a `VehicleSeat` sets `ThrottleFloat` and `SteerFloat` by the way it asks to walk; `Throttle` and `Steer` are the same as whole numbers. The seat turns no wheels.
+
+## Tools
+
+At each spawn a copy of everything in `StarterPack`, and of everything in the player's `StarterGear`, goes into its `Backpack`.
+
+A tool is held when it is a child of a character. When one comes or goes, whoever moved it, the server welds its `Handle` to the right hand, `RightGrip`, by `RightGripAttachment` and the tool's `Grip`, or takes the weld away, and fires `Equipped` or `Unequipped`. A second tool puts the first away. A tool with no `Handle` is held only if `RequiresHandle` is off. The dead put theirs away.
+
+A tool that is let go into `Workspace` lies 5 studs before the character and is not picked up again for a second. A player's character that touches a handle lying in `Workspace` takes the tool: into the hand if that is empty, or else into the backpack. **Proposed:** those numbers, and the hand before the backpack.
+
+`Activate` fires `Activated` if the tool is held and `Enabled`.
+
+## Teams
+
+`Player.Team`, `TeamColor` and `Neutral` say one thing in three ways. When a script sets one, the others follow at once, and `Team.PlayerRemoved` and `PlayerAdded` fire. A player who joins goes to the team with the fewest players among those that are `AutoAssignable`, or to none. `RebalanceTeams` evens those out. A `SpawnLocation` with `AllowTeamChangeOnTouch` puts a player who touches it on the team of its colour, or on none if it is `Neutral`.
+
+## What a client asks
+
+A client's own scripts call `EquipTool`, `Activate` and the rest on its copy of the tree, which nothing sends to the server. So the client does it at once on its own copy and asks the server for the same, with `ToServer::Ask`:
+
+| Request | Asked when |
+|---|---|
+| `Equip`, `Unequip`, `Drop` | The local player's script did so, by a method or by moving the tool |
+| `Activate`, `Deactivate` | The tool in its hand was used |
+| `Drive` | The pedals changed |
+| `Die` | Its `Humanoid` died here, as when a script sets `Health` to 0 |
+
+The server does it for that player's own character alone, and only if it may: the tool must be in its backpack or its hand, and pedals are those of the seat it sits in. While a character is seated the server takes no movement for it: it moves with the seat.
+
+A client's own weld for a tool gives way to the server's when that comes.

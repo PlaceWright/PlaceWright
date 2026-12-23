@@ -328,3 +328,37 @@ fn an_error_no_script_caught_is_told_with_its_script() {
         ]
     );
 }
+
+#[test]
+fn a_wrapped_coroutine_tells_too_and_behaves_as_luaus_own() {
+    check(
+        r#"
+        local function wrapped(body)
+            return coroutine.wrap(function(...)
+                coroutine.finally(coroutine.running(), print)
+                return body(...)
+            end)
+        end
+        local count = wrapped(function(first)
+            for n = first, first + 1 do coroutine.yield(n, "more") end
+            return "end"
+        end)
+        print(count(3))
+        print(count())
+        print(count())
+        print(pcall(count))
+        print(pcall(wrapped(function() error("no", 0) end)))
+        print(pcall(coroutine.wrap, 5))
+        "#,
+        &[
+            "3 more",
+            "4 more",
+            "finished end",
+            "end",
+            "false cannot resume dead coroutine",
+            "error no",
+            "false no",
+            "false invalid argument #1 to 'wrap' (function expected, got number)",
+        ],
+    );
+}

@@ -1,29 +1,33 @@
 //! The script API of a `Humanoid` that is not plain properties: `Move`, `GetState`,
-//! `ChangeState` and its signals.
+//! `ChangeState`, `TakeDamage` and its signals.
 //!
 //! Nothing here moves a character. The methods read and write the properties
 //! `placewright_core::humanoid` names, and whoever simulates the character reads those
 //! and fires the signals.
 
-use std::rc::Rc;
-
-use mlua::{Lua, Table, Value as LuaValue};
+use mlua::{IntoLuaMulti, Lua, MultiValue, Value as LuaValue};
 use placewright_core::humanoid::{self, HumanoidState, CLASS, STATE_ENUM};
 use placewright_core::workspace::current_camera;
-use placewright_core::{EnumKey, Value};
+use placewright_core::{EnumKey, InstanceId, Value};
 
-use crate::runtime::call::{fail, guard, missing};
+use super::Methods;
+use crate::runtime::call::{fail, missing, or_fail, Args};
 use crate::runtime::Shared;
 use crate::values::{from_lua, script_type_name};
 
-/// The methods only a `Humanoid` has.
-pub(crate) const METHODS: [(&str, &str); 5] = [
-    ("Move", CLASS),
-    ("GetState", CLASS),
-    ("ChangeState", CLASS),
-    ("SetStateEnabled", CLASS),
-    ("GetStateEnabled", CLASS),
-];
+pub(super) const METHODS: Methods = (
+    CLASS,
+    &[
+        ("Move", walk),
+        ("GetState", get_state),
+        ("ChangeState", change_state),
+        ("SetStateEnabled", set_state_enabled),
+        ("GetStateEnabled", get_state_enabled),
+        ("TakeDamage", take_damage),
+        ("takeDamage", take_damage),
+        ("GetCanCollideOnDeath", collides_dead),
+    ],
+);
 
 /// The signals a `Humanoid` has. Whoever simulates it fires them; the ones nothing
 /// fires yet are listed so that a script can connect to them.
@@ -43,6 +47,10 @@ pub(crate) const SIGNALS: &[&str] = &[
     "PlatformStanding",
     "Ragdoll",
     "Strafing",
+    "StateEnabledChanged",
+    "ApplyDescriptionFinished",
+    "AnimationPlayed",
+    "Touched",
 ];
 
 /// A value's type as the error for a wrong argument names it.
@@ -109,88 +117,138 @@ fn state_argument(shared: &Shared, value: &LuaValue) -> mlua::Result<Option<Huma
     Ok(number.and_then(HumanoidState::from_number))
 }
 
-/// Adds the methods of `Humanoid` to the method table the glue wraps.
-pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
-    let methods: Table = raw.raw_get("methods")?;
+/// `Humanoid:Move`. The driver of a vehicle seat steers it as it would walk, whichever
+/// way the camera looks.
+pub(super) fn walk(
+    _: &Lua,
+    shared: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let given = args.get(1);
+    if given.is_nil() {
+        return missing(1);
+    }
+    let Ok(Value::Vector3(direction)) = from_lua(given) else {
+        return fail(format!("Unable to cast {} to Vector3", cast_name(given)));
+    };
+    let relative = match args.get(2) {
+        LuaValue::Nil => false,
+        LuaValue::Boolean(relative) => *relative,
+        other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
+    };
+    let (state, seat) = {
+        let model = shared.model.borrow();
+        let seat = humanoid::seat_of(&model, id)
+            .filter(|seat| model.is_a(*seat, "VehicleSeat") == Ok(true))
+            .and_then(|seat| model.read(seat).cframe("CFrame"));
+        (humanoid::state(&model, id), seat)
+    };
+    let direction = match (relative, seat) {
+        (true, Some(seat)) => seat.vector_to_world(direction),
+        (true, None) => from_camera(shared, direction, state == HumanoidState::Swimming),
+        (false, _) => direction,
+    };
+    humanoid::set_walk_direction(&mut shared.model.borrow_mut(), id, direction);
+    Ok(MultiValue::new())
+}
 
-    let s = shared.clone();
-    methods.raw_set(
-        "Move",
-        guard(lua, "Move", move |_, args| {
-            let id = args.this_of(&s, CLASS)?;
-            let given = args.get(1);
-            if given.is_nil() {
-                return missing(1);
+/// No rules of ours say how the dead collide, so the script's own answer stands.
+fn collides_dead(lua: &Lua, _: &Shared, _: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    matches!(args.get(2), LuaValue::Boolean(true)).into_lua_multi(lua)
+}
+
+fn get_state(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
+    let state = humanoid::state(&shared.model.borrow(), id);
+    shared.to_lua(lua, &state.value())?.into_lua_multi(lua)
+}
+
+fn change_state(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    // Nil, a name that is no state and `None` ask for nothing, as does a state that
+    // is off.
+    match state_argument(shared, args.get(1))? {
+        Some(HumanoidState::None) | None => {}
+        Some(state) => {
+            let mut model = shared.model.borrow_mut();
+            if humanoid::state_enabled(&model, id, state) {
+                humanoid::set_state(&mut model, id, state);
             }
-            let Ok(Value::Vector3(direction)) = from_lua(given) else {
-                return fail(format!("Unable to cast {} to Vector3", cast_name(given)));
-            };
-            let relative = match args.get(2) {
-                LuaValue::Nil => false,
-                LuaValue::Boolean(relative) => *relative,
-                other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
-            };
-            let direction = if relative {
-                let state = humanoid::state(&s.model.borrow(), id);
-                from_camera(&s, direction, state == HumanoidState::Swimming)
-            } else {
-                direction
-            };
-            humanoid::set_walk_direction(&mut s.model.borrow_mut(), id, direction);
-            Ok(())
-        })?,
-    )?;
+        }
+    }
+    Ok(MultiValue::new())
+}
 
-    let s = shared.clone();
-    methods.raw_set(
-        "GetState",
-        guard(lua, "GetState", move |lua, args| {
-            let id = args.this_of(&s, CLASS)?;
-            let state = humanoid::state(&s.model.borrow(), id);
-            s.to_lua(lua, &state.value())
-        })?,
-    )?;
+fn set_state_enabled(
+    _: &Lua,
+    shared: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let enabled = match args.get(2) {
+        LuaValue::Boolean(enabled) => *enabled,
+        LuaValue::Nil => return missing(2),
+        other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
+    };
+    if let Some(state) = state_argument(shared, args.get(1))? {
+        let mut model = shared.model.borrow_mut();
+        let was = humanoid::state_enabled(&model, id, state);
+        humanoid::set_state_enabled(&model, id, state, enabled);
+        if was != enabled {
+            let told = [state.value(), Value::Bool(enabled)];
+            model.fire_named(id, "StateEnabledChanged", &told);
+        }
+    }
+    Ok(MultiValue::new())
+}
 
-    let s = shared.clone();
-    methods.raw_set(
-        "ChangeState",
-        guard(lua, "ChangeState", move |_, args| {
-            let id = args.this_of(&s, CLASS)?;
-            // Nil, a name that is no state and `None` ask for nothing.
-            match state_argument(&s, args.get(1))? {
-                Some(HumanoidState::None) | None => {}
-                Some(state) => humanoid::set_state(&mut s.model.borrow_mut(), id, state),
-            }
-            Ok(())
-        })?,
-    )?;
+fn get_state_enabled(
+    lua: &Lua,
+    shared: &Shared,
+    id: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let state = state_argument(shared, args.get(1))?;
+    let model = shared.model.borrow();
+    let enabled = state.is_some_and(|state| humanoid::state_enabled(&model, id, state));
+    enabled.into_lua_multi(lua)
+}
 
-    let s = shared.clone();
-    methods.raw_set(
-        "SetStateEnabled",
-        guard(lua, "SetStateEnabled", move |_, args| {
-            let id = args.this_of(&s, CLASS)?;
-            let enabled = match args.get(2) {
-                LuaValue::Boolean(enabled) => *enabled,
-                LuaValue::Nil => return missing(2),
-                other => return fail(format!("Unable to cast {} to bool", cast_name(other))),
-            };
-            if let Some(state) = state_argument(&s, args.get(1))? {
-                humanoid::set_state_enabled(&s.model.borrow(), id, state, enabled);
-            }
-            Ok(())
-        })?,
-    )?;
+/// Whether a `ForceField` protects the `Humanoid`: one in its character, in its root
+/// part, or in a model the character is in.
+fn is_protected(shared: &Shared, id: InstanceId) -> bool {
+    let model = shared.model.borrow();
+    let has_field = |id| {
+        let field = model.find_first_child_of_class(id, "ForceField");
+        matches!(field, Ok(Some(_)))
+    };
+    if humanoid::root_part(&model, id).is_some_and(|(_, root)| has_field(root)) {
+        return true;
+    }
+    let mut above = model.parent(id).ok().flatten();
+    while let Some(holder) = above.filter(|holder| model.is_a(*holder, "Workspace") != Ok(true)) {
+        if has_field(holder) {
+            return true;
+        }
+        above = model.parent(holder).ok().flatten();
+    }
+    false
+}
 
-    let s = shared.clone();
-    methods.raw_set(
-        "GetStateEnabled",
-        guard(lua, "GetStateEnabled", move |_, args| {
-            let id = args.this_of(&s, CLASS)?;
-            Ok(match state_argument(&s, args.get(1))? {
-                Some(state) => humanoid::state_enabled(&s.model.borrow(), id, state),
-                None => false,
-            })
-        })?,
-    )
+fn take_damage(_: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> mlua::Result<MultiValue> {
+    let amount = args.number(1)?;
+    if is_protected(shared, id) {
+        return Ok(MultiValue::new());
+    }
+    let health = {
+        let model = shared.model.borrow();
+        let read = |name: &str| model.read(id).any_number(name).unwrap_or(0.0);
+        // The dead take no damage and are not healed.
+        if humanoid::state(&model, id) == HumanoidState::Dead {
+            return Ok(MultiValue::new());
+        }
+        (read("Health") - amount).clamp(0.0, read("MaxHealth").max(0.0))
+    };
+    let health = Value::Number(health);
+    or_fail(shared.model.borrow_mut().set(id, "Health", health))?;
+    Ok(MultiValue::new())
 }

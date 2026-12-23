@@ -298,3 +298,65 @@ fn a_collection_refuses_what_it_does_not_know() {
         ),
     ]);
 }
+
+/// A collection finds by what changed what a search of the whole tree finds.
+#[test]
+fn a_collection_follows_every_kind_of_selector() {
+    let world = World::real();
+    world.run(
+        r##"
+        local service = game:GetService("CollectionService")
+        local random = Random.new(4)
+        local selectors = {
+            "Part", ".Hot", "Part.Hot, Model.Cold", "Model > Part", "Model.Hot >> Part",
+            "Model:has(Part.Hot)", "Model:has(.Hot) > Part", "Part:not(.Hot)", "> Part",
+            "Part:not(Model.Cold > Part)", "[$Heat > 2]", "#Named", "[Name = Named].Hot",
+            "Part:in-radius(9, Part.Hot)", "Model:not(:has(Part))",
+        }
+        local all = {}
+        for _, selector in selectors do
+            all[selector] = service:CreateCollection(selector)
+        end
+        local made = { workspace }
+        local function pick() return made[random:NextInteger(1, #made)] end
+        for round = 1, 400 do
+            for _ = 1, random:NextInteger(1, 3) do
+                local one = if #made > 1 then made[random:NextInteger(2, #made)] else nil
+                local act = random:NextInteger(1, 9)
+                if act <= 2 or not one then
+                    local new = Instance.new(if random:NextInteger(1, 2) == 1 then "Part" else "Model")
+                    if new:IsA("Part") then new.Position = random:NextUnitVector() * 12 end
+                    new.Parent = pick()
+                    made[#made + 1] = new
+                elseif act == 3 then one:AddTag("Hot")
+                elseif act == 4 then one:RemoveTag("Hot")
+                elseif act == 5 then one:AddTag("Cold")
+                elseif act == 6 then pcall(function() one.Parent = pick() end)
+                elseif act == 7 then one:SetAttribute("Heat", random:NextInteger(1, 4))
+                elseif act == 8 then one.Name = if one.Name == "Named" then "Other" else "Named"
+                elseif random:NextInteger(1, 4) == 1 then
+                    one:Destroy()
+                    for index = #made, 2, -1 do
+                        if not made[index]:IsDescendantOf(game) then table.remove(made, index) end
+                    end
+                end
+            end
+            if round % 3 == 0 then task.wait() end
+            for selector, collection in all do
+                local want = workspace:QueryDescendants(selector)
+                local has = {}
+                collection:ForEach(function(member) has[member] = true end)
+                local same = collection:GetCount() == #want
+                for _, member in want do same = same and has[member] == true end
+                if not same then
+                    error(`{selector} in round {round}: {collection:GetCount()} for {#want}`)
+                end
+            end
+        end
+        print("same", #made > 20)
+        "##,
+    );
+    world.steps(200);
+    world.assert_no_errors();
+    assert_eq!(world.lines(), ["same true"]);
+}

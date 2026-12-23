@@ -76,7 +76,7 @@ at <seconds> [<easing>]
 
 ## Bundled content
 
-The default rig and six clips are compiled into the rig crate from `assets/`, and `placewright_rig::bundled` gives them parsed. Each has a content name of our own:
+The default rig and eleven clips are compiled into the rig crate from `assets/`, and `placewright_rig::bundled` gives them parsed. Each has a content name of our own:
 
 | Content name | File | Length | Loops | Priority |
 |---|---|---|---|---|
@@ -87,8 +87,15 @@ The default rig and six clips are compiled into the rig crate from `assets/`, an
 | `placewright://animations/fall` | `assets/animations/fall.anim` | 0.6 | Yes | Action |
 | `placewright://animations/swim` | `assets/animations/swim.anim` | 1 | Yes | Movement |
 | `placewright://animations/swimidle` | `assets/animations/swimidle.anim` | 3 | Yes | Movement |
+| `placewright://animations/sit` | `assets/animations/sit.anim` | 3.2 | Yes | Movement |
+| `placewright://animations/climb` | `assets/animations/climb.anim` | 0.6 | Yes | Movement |
+| `placewright://animations/toolnone` | `assets/animations/toolnone.anim` | 0.5 | Yes | Idle |
+| `placewright://animations/toolslash` | `assets/animations/toolslash.anim` | 0.45 | No | Action |
+| `placewright://animations/toollunge` | `assets/animations/toollunge.anim` | 0.5 | No | Action |
 
-An `Animation` whose `AnimationId` is one of these six names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and an `asset` address with `id=123` on any `roblox.com` host, in any case and with `http` or `https`, are one name. `placewright_core::value::asset` holds the rule, and sounds use it too. The [pack](../packs.md) holds the rig and the six clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
+`assets/rigs/classic.rig` is a plain R6 body of our own, for `Players:CreateHumanoidModelFromDescription` asked for one.
+
+An `Animation` whose `AnimationId` is one of these names loads that clip. `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and an `asset` address with `id=123` on any `roblox.com` host, in any case and with `http` or `https`, are one name. `placewright_core::value::asset` holds the rule, and sounds use it too. The [pack](../packs.md) holds the rig and the clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.
 
 ## Animations from Studio
 

@@ -134,7 +134,8 @@ add(debug, {
 
 -- `coroutine.finally`: each thread's callbacks, last registered first called.
 local finalizers = setmetatable({}, { __mode = "k" })
-local resume, close, status = coroutine.resume, coroutine.close, coroutine.status
+local create, resume, close, status =
+	coroutine.create, coroutine.resume, coroutine.close, coroutine.status
 local function finish(thread, ...)
 	local callbacks = finalizers[thread]
 	if not callbacks then
@@ -158,6 +159,24 @@ end
 
 coroutine.resume = function(thread, ...)
 	return resumed(thread, resume(thread, ...))
+end
+
+-- As Luau's own, but through the `resume` above, so that a wrapped thread's callbacks run.
+coroutine.wrap = function(callback)
+	if type(callback) ~= "function" then
+		error(`invalid argument #1 to 'wrap' (function expected, got {type(callback)})`, 2)
+	end
+	local thread = create(callback)
+	local function given(ok, ...)
+		if not ok then
+			-- Text gets the caller's line put before it, as Luau's own does.
+			error((...), 3)
+		end
+		return ...
+	end
+	return function(...)
+		return given(coroutine.resume(thread, ...))
+	end
 end
 
 coroutine.close = function(thread)

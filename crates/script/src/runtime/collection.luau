@@ -6,7 +6,8 @@
 
 local raw, glue = ...
 local check, methods = glue.check, glue.methods
-local query, count, new, is_event = raw.query, raw.collection, raw.new_collection, raw.is_event
+local query, new, is_event = raw.query, raw.new_collection, raw.is_event
+local follow, unfollow, look = raw.follow, raw.unfollow, raw.look
 local is_property, event_of = raw.is_property, raw.event_of
 local spawn, cancel, connect, disconnect = raw.spawn, raw.cancel, raw.connect, raw.disconnect
 local status, create, resume = coroutine.status, coroutine.create, coroutine.resume
@@ -127,15 +128,30 @@ local function update(state)
 		finish(state)
 		return
 	end
-	local found = if state.enabled and not state.destroyed then check(query(state.query, state.root)) else {}
-	local matches = {}
-	for _, member in found do
-		matches[member] = true
+	local found, lost, whole
+	if not state.enabled or state.destroyed then
+		found, lost, whole = {}, {}, true
+	elseif state.fresh then
+		look(state.number)
+		found, lost, whole = check(query(state.query, state.root)), {}, true
+	else
+		found, lost, whole = check(look(state.number))
 	end
-	for _, member in clone(state.order) do
-		if not matches[member] then
-			drop(state, member)
+	state.fresh = not state.enabled
+	if whole and state.order[1] then
+		local matches = {}
+		for _, member in found do
+			matches[member] = true
 		end
+		lost = {}
+		for _, member in state.order do
+			if not matches[member] then
+				lost[#lost + 1] = member
+			end
+		end
+	end
+	for _, member in lost do
+		drop(state, member)
 	end
 	for _, member in found do
 		if not state.members[member] and not state.joining[member] then
@@ -165,7 +181,7 @@ finish = function(state)
 	if at then
 		remove(all, at)
 	end
-	count(state.query, -1)
+	unfollow(state.number)
 end
 
 local function link_to(state, kind, name, callback)
@@ -316,9 +332,10 @@ methods.CreateCollection = function(_, selector, root)
 		error(`invalid argument #1 to 'CreateCollection' (string expected, got {type(selector)})`, 2)
 	end
 	root = root or methods.GetService(glue.game(), "Workspace")
-	check(query(selector, root))
-	check(count(selector, 1))
 	local state = {
+		number = check(follow(selector, root)),
+		-- Whether it has yet to look at everything under its root.
+		fresh = true,
 		query = selector,
 		root = root,
 		enabled = true,

@@ -12,6 +12,7 @@
 
 use std::rc::Rc;
 
+use placewright_core::humanoid;
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, ClassTags, PropertyInfo, PropertyTags, Value, ValueType};
 use placewright_terrain::{Material, NEW_PLACE_COLORS};
@@ -112,6 +113,7 @@ fn add_game(builder: &mut ClassDbBuilder) {
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_user_settings(builder);
     add_game(builder);
+    crate::people::add_defaults(builder);
     let service = "UserInputService";
     builder
         .add_default(
@@ -135,17 +137,16 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default(service, "KeyboardEnabled", Value::Bool(true))
         .add_default(service, "MouseDeltaSensitivity", Value::Number(1.0))
         .add_default("Camera", "ViewportSize", Value::Vector2([1.0, 1.0]));
-    let humanoid = "Humanoid";
     builder
-        .add_default(humanoid, "Health", Value::Number(100.0))
-        .add_default(humanoid, "Jump", Value::Bool(false))
-        .add_default(humanoid, "Sit", Value::Bool(false))
-        .add_default(humanoid, "PlatformStand", Value::Bool(false))
-        .add_default(humanoid, "MoveDirection", Value::Vector3([0.0; 3]))
-        .add_default(humanoid, "WalkToPoint", Value::Vector3([0.0; 3]))
+        .add_default(humanoid::CLASS, "Health", Value::Number(100.0))
+        .add_default(humanoid::CLASS, "Jump", Value::Bool(false))
+        .add_default(humanoid::CLASS, "Sit", Value::Bool(false))
+        .add_default(humanoid::CLASS, "PlatformStand", Value::Bool(false))
+        .add_default(humanoid::CLASS, "MoveDirection", Value::Vector3([0.0; 3]))
+        .add_default(humanoid::CLASS, "WalkToPoint", Value::Vector3([0.0; 3]))
         // Air.
         .add_default(
-            humanoid,
+            humanoid::CLASS,
             "FloorMaterial",
             Value::enum_item("Material", 1792),
         );

@@ -2,13 +2,15 @@
 //! collection does is in `collection.luau`; here is what it asks of the tree, and when it
 //! is told to look again.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
-use placewright_core::DataModel;
+use placewright_core::datamodel::Touch;
+use placewright_core::{DataModel, InstanceId};
 
-use crate::instance::selector::{is_property_somewhere, Selector};
+use crate::instance::selector::{is_property_somewhere, Reach, Selector};
 use crate::instance::{instances, signal_named, SERVICE_SIGNALS};
 use crate::runtime::call::{fail, guard};
 use crate::runtime::signal::SignalRef;
@@ -37,38 +39,107 @@ pub(crate) fn is_collection(data: &AnyUserData) -> bool {
     data.is::<CollectionRef>()
 }
 
-/// When the collections last looked at the tree.
+/// What a collection has yet to look at again.
+enum Due {
+    /// These instances, in the order they changed. Some may be here twice.
+    Some(Vec<InstanceId>),
+    /// Everything under its root.
+    All,
+}
+
+/// What one collection follows.
+struct Followed {
+    selector: Selector,
+    reach: Reach,
+    root: InstanceId,
+    due: Due,
+}
+
+/// More instances than this to look at again are as well looked for afresh.
+const MANY: usize = 4096;
+
+impl Followed {
+    /// Adds what a change makes it look at again.
+    fn touched(&mut self, model: &DataModel, touch: Touch) {
+        let Due::Some(due) = &mut self.due else {
+            return;
+        };
+        if self.reach >= Reach::Everything || due.len() > MANY {
+            self.due = Due::All;
+            return;
+        }
+        due.push(touch.id);
+        if touch.left.is_some() || self.reach >= Reach::Below {
+            due.extend(model.descendants(touch.id).unwrap_or_default());
+        }
+        if self.reach >= Reach::Around {
+            let above = |id: &InstanceId| model.parent(*id).ok().flatten();
+            let now = std::iter::successors(above(&touch.id), above);
+            let before = std::iter::successors(touch.left.flatten(), above);
+            due.extend(now.chain(before));
+        }
+    }
+
+    /// The instances to look at again that it matches now, and those it does not. With
+    /// `true` it was all of them: whatever is in neither list is not matched.
+    fn look(&mut self, model: &DataModel) -> (Vec<InstanceId>, Vec<InstanceId>, bool) {
+        match std::mem::replace(&mut self.due, Due::Some(Vec::new())) {
+            Due::All => (self.selector.find_any(model, self.root), Vec::new(), true),
+            Due::Some(due) => {
+                let matches = |id: &InstanceId| self.selector.matches(model, self.root, *id);
+                let mut seen = BTreeSet::new();
+                let each = due.into_iter().filter(|id| seen.insert(*id));
+                let (found, lost) = each.partition(matches);
+                (found, lost, false)
+            }
+        }
+    }
+}
+
+/// The collections there are, and what each has yet to look at.
 #[derive(Default)]
 pub(crate) struct CollectionState {
     /// The glue's function that brings every collection up to date.
     update: OnceCell<Function>,
-    /// How many collections there are, and how many follow where parts are.
-    alive: Cell<usize>,
-    follow_motion: Cell<usize>,
-    /// The revision of the tree and the step they saw.
-    seen: Cell<(u64, u64)>,
+    followed: RefCell<BTreeMap<i64, Followed>>,
+    made: Cell<i64>,
+    /// The step the ones that follow where parts are last looked in.
+    seen: Cell<u64>,
     updating: Cell<bool>,
 }
 
-fn now(shared: &Shared) -> (u64, u64) {
-    let step = match shared.collections.follow_motion.get() {
-        0 => 0,
-        _ => shared.scheduler.borrow().step_count(),
-    };
-    (shared.model.borrow().revision(), step)
+/// Takes what changed in the tree since this was last called to each collection. Returns
+/// whether any has something to look at.
+fn take_changes(shared: &Shared) -> bool {
+    let state = &shared.collections;
+    let mut all = state.followed.borrow_mut();
+    let mut model = shared.model.borrow_mut();
+    for touch in model.take_touched() {
+        for one in all.values_mut() {
+            one.touched(&model, touch);
+        }
+    }
+    let step = shared.scheduler.borrow().step_count();
+    if state.seen.replace(step) != step {
+        let moving = all.values_mut().filter(|one| one.reach == Reach::Anywhere);
+        moving.for_each(|one| one.due = Due::All);
+    }
+    all.values().any(|one| match &one.due {
+        Due::Some(due) => !due.is_empty(),
+        Due::All => true,
+    })
 }
 
 /// Brings the collections up to date with the tree, if it changed since they last looked.
 pub(crate) fn update(shared: &Shared) {
     let state = &shared.collections;
-    if state.alive.get() == 0 || state.updating.get() || state.seen.get() == now(shared) {
+    if state.updating.get() || state.followed.borrow().is_empty() || !take_changes(shared) {
         return;
     }
     let (Some(update), Some(lua)) = (state.update.get(), shared.lua.try_upgrade()) else {
         return;
     };
     state.updating.set(true);
-    state.seen.set(now(shared));
     shared.call_in_thread(&lua, update, &[]);
     state.updating.set(false);
 }
@@ -112,24 +183,57 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             instances(lua, &s, &found.unwrap_or_default())
         })?,
     )?;
-    // `collection(selector, by)`: a new one, or the end of one, for `by` of 1 or -1.
+    // `follow(selector, root)`: a number for a new collection.
     let s = shared.clone();
     raw.raw_set(
-        "collection",
+        "follow",
         guard(lua, "CreateCollection", move |_, args| {
-            let follows = Selector::parse(&args.string(0)?)
-                .or_else(fail)?
-                .follows_motion();
-            let state = &s.collections;
-            let count = |cell: &Cell<usize>| match args.number(1) {
-                Ok(by) if by < 0.0 => cell.set(cell.get().saturating_sub(1)),
-                _ => cell.set(cell.get() + 1),
+            let selector = Selector::parse(&args.string(0)?).or_else(fail)?;
+            let Some(root) = args.optional_instance(1)? else {
+                return args.bad(1, "Instance");
             };
-            count(&state.alive);
-            if follows {
-                count(&state.follow_motion);
+            let state = &s.collections;
+            let number = state.made.get() + 1;
+            state.made.set(number);
+            s.model.borrow_mut().keep_touched(true);
+            let followed = Followed {
+                reach: selector.reach(),
+                selector,
+                root,
+                due: Due::Some(Vec::new()),
+            };
+            state.followed.borrow_mut().insert(number, followed);
+            Ok(number)
+        })?,
+    )?;
+    // `unfollow(number)`: the end of one.
+    let s = shared.clone();
+    raw.raw_set(
+        "unfollow",
+        lua.create_function(move |_, number: i64| {
+            let mut all = s.collections.followed.borrow_mut();
+            all.remove(&number);
+            if all.is_empty() {
+                s.model.borrow_mut().keep_touched(false);
             }
             Ok(())
+        })?,
+    )?;
+    // `look(number)`: what changed of what it matches, or nil if nothing did: those it
+    // matches of the instances that changed, those it does not, and whether the first
+    // are all there are.
+    let s = shared.clone();
+    raw.raw_set(
+        "look",
+        guard(lua, "CreateCollection", move |lua, args| {
+            take_changes(&s);
+            let looked = {
+                let mut all = s.collections.followed.borrow_mut();
+                let one = all.get_mut(&(args.number(0)? as i64));
+                one.map(|one| one.look(&s.model.borrow()))
+            };
+            let (found, lost, all) = looked.unwrap_or_default();
+            Ok((instances(lua, &s, &found)?, instances(lua, &s, &lost)?, all))
         })?,
     )?;
     // Whether the script a function is of still runs.

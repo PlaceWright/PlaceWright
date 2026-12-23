@@ -7,14 +7,16 @@
 //! asks which side it is on otherwise.
 //!
 //! A script starts when it is enabled and somewhere its kind runs, at startup or whenever
-//! that comes to be so. It stops when it is disabled or destroyed, or when its
-//! `RunContext` changes; one that is only moved away goes on.
+//! that comes to be so. It stops when it is disabled or destroyed, when its `RunContext`
+//! changes, or when it goes to a place in the tree that its kind does not run in; one that
+//! is taken out of the tree goes on.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mlua::Lua;
+use placewright_core::datamodel::MOVED_WITHIN;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 
 use crate::instance::{source_of, stored};
@@ -216,6 +218,14 @@ fn consider(shared: &Rc<Shared>, lua: &Lua, id: InstanceId) -> bool {
     // The host or the other side may have changed them, with no script's write.
     settings_written(shared, id);
     if shared.running.is_running(id) {
+        let stays = {
+            let model = shared.model.borrow();
+            runs_here(&shared.scripts, &model, id)
+                || model.is_descendant_of(id, model.root()) != Ok(true)
+        };
+        if !stays {
+            shared.stop_script(id);
+        }
         return false;
     }
     let (name, source, kind) = {
@@ -256,6 +266,15 @@ fn watch_arrivals(shared: &Rc<Shared>) {
         }
     });
     let _ = model.connect(root, Signal::DescendantAdded, arrived);
+    // The root sees nothing arrive when an instance goes from one of its services to
+    // another.
+    let moved = listener(shared, |shared, lua, args| {
+        if let Some(Value::Instance(Some(id))) = args.first() {
+            consider(shared, lua, *id);
+            scan(shared, lua, *id);
+        }
+    });
+    let _ = model.connect(root, Signal::named(MOVED_WITHIN), moved);
 }
 
 /// Runs server scripts here: starts those that are due now, and from then on each when it
