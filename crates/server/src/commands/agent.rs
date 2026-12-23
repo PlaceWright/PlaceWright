@@ -17,9 +17,10 @@ use placewright_http::agent::{
     self, AgentClient, AgentError, AgentSecret, AgentServer, Do, Event, News, Order,
 };
 use placewright_roles::{
-    Exit, GameId, LaunchError, Launcher, PlaceId, ServerId, ServerNotice, ServerReport, ServerSpec,
-    ServerState, TicketKey,
+    hex, Exit, GameId, LaunchError, Launcher, PlaceId, ServerId, ServerNotice, ServerReport,
+    ServerSpec, ServerState, TicketKey,
 };
+use placewright_server::lock;
 
 use crate::commands::stop::Stop;
 
@@ -48,12 +49,6 @@ enum Heard {
 
 /// The token of the agent's stay with the coordinator, while it has one.
 type Session = Arc<Mutex<Option<String>>>;
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 /// Joins the coordinator and serves it until asked to stop, or refused.
 pub fn serve(
@@ -192,8 +187,7 @@ fn carry_out(launcher: &mut dyn Launcher, order: Do) -> Option<Event> {
             server,
             ticket_key,
         } => {
-            let key = agent::from_hex(&ticket_key).and_then(|bytes| bytes.try_into().ok());
-            let Some(key) = key else {
+            let Some(key) = hex::decode_array(&ticket_key) else {
                 return Some(Event::NotStarted {
                     server,
                     full: false,

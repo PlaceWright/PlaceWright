@@ -19,6 +19,7 @@ placewright-physics.workspace = true
 placewright-character.workspace = true
 placewright-simulation.workspace = true
 placewright-roles.workspace = true
+placewright-native.workspace = true
 placewright-replication.workspace = true
 placewright-transport.workspace = true
 placewright-store.workspace = true

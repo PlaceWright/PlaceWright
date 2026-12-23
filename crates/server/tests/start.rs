@@ -2,29 +2,19 @@
 //! a folder with `server.toml` it does what the file's `command` says; without one it
 //! prints its usage. Standard input is piped here, so a failed start never waits.
 
+mod support;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-const PLACE: &str = r#"<roblox version="4">
-  <Item class="Workspace" referent="RBX0">
-    <Properties><string name="Name">Workspace</string></Properties>
-  </Item>
-</roblox>
-"#;
 
 /// A folder under the target folder holding a copy of the server executable, as the
 /// packager's server output does, and the place, with `config` as its server.toml.
 fn packaged(name: &str, config: Option<&str>) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("start")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = support::folder("start", name);
     std::fs::copy(env!("CARGO_BIN_EXE_placewright-server"), program(&dir)).unwrap();
-    std::fs::write(dir.join("place.rbxlx"), PLACE).unwrap();
+    support::place(&dir);
     if let Some(config) = config {
         std::fs::write(dir.join("server.toml"), config).unwrap();
     }
@@ -56,16 +46,7 @@ fn started_with_no_arguments_beside_its_config_it_serves_and_says_how() {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let said = Arc::new(Mutex::new(Vec::new()));
-        {
-            let said = Arc::clone(&said);
-            let errors = child.stderr.take().unwrap();
-            std::thread::spawn(move || {
-                for line in BufReader::new(errors).lines().map_while(Result::ok) {
-                    said.lock().unwrap().push(line);
-                }
-            });
-        }
+        let said = support::keep_lines(child.stderr.take().unwrap());
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)

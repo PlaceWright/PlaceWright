@@ -7,7 +7,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use placewright_roles::{RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
+use placewright_roles::{hex, RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
+use placewright_server::lock;
 
 use crate::launcher::control::{self, Said};
 use crate::launcher::ports::Attempt;
@@ -49,10 +50,6 @@ pub struct ChildServer {
     ended: Option<Result<(), String>>,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// Starts a game server for `spec` on `port` of the setup's address, 0 for one the
 /// system chooses, and waits until it says where it listens. Its word for the
 /// coordinator is put on `notices`. A server that finds the port held by another
@@ -70,7 +67,7 @@ pub fn start(
         .arg(&setup.place)
         .arg("--launched")
         .args(["--listen", &listen])
-        .args(["--ticket-key", &hex(&spec.ticket_key.0)])
+        .args(["--ticket-key", &hex::encode(&spec.ticket_key.0)])
         .args(["--game-id", &spec.game.to_string()])
         .args(["--place-id", &spec.place.to_string()])
         .args(["--server-id", &spec.server.to_string()])
@@ -173,13 +170,6 @@ pub fn start(
         running.address()
     );
     Ok(running)
-}
-
-/// Locks a mutex, ignoring poisoning: each critical section is one assignment.
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Where what a server says goes.

@@ -3848,15 +3848,14 @@ name = "placewright-cli"
 version = "0.0.0"
 dependencies = [
  "placewright-assets",
- "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-pack",
  "placewright-packager",
- "placewright-physics",
  "placewright-place",
  "placewright-roles",
  "placewright-script",
+ "placewright-simulation",
 ]
 
 [[package]]
@@ -4185,6 +4184,7 @@ dependencies = [
  "placewright-http",
  "placewright-identity",
  "placewright-login",
+ "placewright-native",
  "placewright-netstore",
  "placewright-pack",
  "placewright-physics",
@@ -4215,6 +4215,7 @@ dependencies = [
  "placewright-core",
  "placewright-physics",
  "placewright-place",
+ "placewright-replication",
  "placewright-rig",
  "placewright-script",
 ]

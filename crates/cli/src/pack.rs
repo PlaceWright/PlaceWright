@@ -11,7 +11,7 @@ use placewright_assets::{content, serve::StaticServer, write_bundle, write_folde
 use placewright_pack::{Pack, Sides};
 use placewright_roles::BUILD_ID;
 
-use crate::CliError;
+use crate::{flags, CliError};
 
 /// The id the place is packed under: the game's one place, as the player and the
 /// server number it until a project file names places.
@@ -27,10 +27,10 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--place" => {
-                place = Some(
-                    rest.next()
-                        .ok_or_else(|| CliError::usage("pack: `--place` needs a place file"))?,
-                );
+                place = Some(flags::value(
+                    &mut rest,
+                    "pack: `--place` needs a place file",
+                )?);
             }
             "--side" => {
                 sides = match rest.next().map(String::as_str) {
@@ -40,15 +40,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
                 }
             }
             "--bundle" => bundle = true,
-            flag if flag.starts_with('-') => {
-                return Err(CliError::usage(format!("pack: unknown option `{flag}`")));
-            }
-            path if out.is_none() => out = Some(path),
-            extra => {
-                return Err(CliError::usage(format!(
-                    "pack: unexpected argument `{extra}`"
-                )));
-            }
+            other => flags::path("pack: ", &mut out, other)?,
         }
     }
     let Some(out) = out else {
@@ -126,15 +118,7 @@ pub(crate) fn serve(args: &[String]) -> Result<(), CliError> {
                     .and_then(|port| port.parse().ok())
                     .ok_or_else(|| CliError::usage("serve: `--port` needs a number"))?;
             }
-            flag if flag.starts_with('-') => {
-                return Err(CliError::usage(format!("serve: unknown option `{flag}`")));
-            }
-            path if folder.is_none() => folder = Some(path),
-            extra => {
-                return Err(CliError::usage(format!(
-                    "serve: unexpected argument `{extra}`"
-                )));
-            }
+            other => flags::path("serve: ", &mut folder, other)?,
         }
     }
     let Some(folder) = folder else {

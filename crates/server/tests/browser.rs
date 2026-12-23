@@ -34,6 +34,8 @@
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
 
+mod support;
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -41,24 +43,10 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const PLACE: &str = r#"<roblox version="4">
-  <Item class="Workspace" referent="RBX0">
-    <Properties><string name="Name">Workspace</string></Properties>
-  </Item>
-</roblox>
-"#;
+use support::folder;
 
 /// How long the page has to finish.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
-
-fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("browser")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
-}
 
 fn chrome() -> PathBuf {
     if let Some(path) = std::env::var_os("PLACEWRIGHT_CHROME") {
@@ -133,11 +121,7 @@ struct Running {
 fn run(dir: &Path, web: &Path, place: Option<&Path>, extra: &[&str]) -> Running {
     let place = match place {
         Some(place) => place.to_owned(),
-        None => {
-            let place = dir.join("place.rbxlx");
-            std::fs::write(&place, PLACE).unwrap();
-            place
-        }
+        None => support::place(dir).into(),
     };
     // Plain HTTP on this machine: a browser counts http://127.0.0.1 as a secure origin.
     let mut server = Command::new(env!("CARGO_BIN_EXE_placewright-server"))
@@ -301,7 +285,7 @@ fn assert_joined_and_left(log: &[String], users: &[u64]) {
 #[test]
 #[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
 fn a_browser_joins_with_a_ticket_and_plays_over_webtransport() {
-    let dir = folder("join");
+    let dir = folder("browser", "join");
     let web = dir.join("web");
     std::fs::create_dir_all(&web).unwrap();
     std::fs::write(web.join("index.html"), include_str!("browser/index.html")).unwrap();
@@ -333,7 +317,7 @@ fn the_browser_client_completes_a_ticketed_join() {
             .map(PathBuf::from)
             .unwrap_or_else(|| panic!("{name} names no folder: run scripts/browser-check.sh"))
     };
-    let dir = folder("client");
+    let dir = folder("browser", "client");
     let web = dir.join("web");
     copy_folder(&given("PLACEWRIGHT_WEB"), &web);
     // The client pack, beside the page where the page looks by default.
@@ -448,7 +432,7 @@ fn client_web(dir: &Path) -> PathBuf {
 #[test]
 #[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
 fn a_page_from_another_origin_joins_a_ready_server() {
-    let dir = folder("cross-origin");
+    let dir = folder("browser", "cross-origin");
     let web = client_web(&dir);
     let origin = serve_files(&web);
     let baseplate = std::env::var_os("PLACEWRIGHT_BASEPLATE").map(PathBuf::from);
@@ -478,7 +462,7 @@ fn a_page_from_another_origin_joins_a_ready_server() {
 #[test]
 #[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
 fn a_join_that_cannot_reach_its_coordinator_is_a_fault_in_words() {
-    let dir = folder("fault");
+    let dir = folder("browser", "fault");
     let web = client_web(&dir);
     let origin = serve_files(&web);
     // A coordinator that does not allow the page's origin, and an address where nothing
@@ -571,7 +555,7 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
         eprintln!("the mixed session needs the Baseplate, which PLACEWRIGHT_BASEPLATE names");
         return;
     };
-    let dir = folder("mixed");
+    let dir = folder("browser", "mixed");
     let web = dir.join("web");
     copy_folder(&given("PLACEWRIGHT_WEB"), &web);
     copy_folder(&given("PLACEWRIGHT_PACK"), &web.join("pack"));
@@ -698,7 +682,7 @@ fn a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds() {
         );
         return;
     };
-    let dir = folder("packaged");
+    let dir = folder("browser", "packaged");
     let server = dir.join("server");
     copy_folder(&outputs.join("first").join("server"), &server);
     std::fs::write(

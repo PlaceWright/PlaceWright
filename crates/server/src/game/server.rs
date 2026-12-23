@@ -8,11 +8,11 @@
 use placewright_character::Follower;
 use placewright_core::{DataModel, InstanceId};
 use placewright_replication::{
-    close, ClientView, MovementLimits, Replicator, ToClient, ToServer, TrackReport, Verdict,
+    close, ClientView, MovementLimits, Replicator, ToClient, ToServer, Verdict,
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
-    Outcome, OutputSink, Priority, Runtime, Stores, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+    Outcome, OutputSink, Runtime, Stores, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::pace::Pace;
-use crate::simulation;
+use crate::simulation::{self, tracks};
 
 /// One connected client.
 struct Remote {
@@ -83,45 +83,6 @@ impl Drop for GameServer {
                 client.connection.close(close::SHUT_DOWN, SHUT_DOWN_REASON);
             }
         }
-    }
-}
-
-/// A track a client said plays on its character, as this side's `Animator` plays it.
-fn mirror(track: &TrackReport) -> TrackMirror {
-    TrackMirror {
-        key: track.key,
-        animation: track.animation.clone(),
-        playing: track.playing,
-        looped: track.looped,
-        priority: Priority::ALL
-            .get(usize::from(track.priority))
-            .copied()
-            .unwrap_or_default(),
-        time: f64::from(track.time),
-        speed: f64::from(track.speed),
-        weight: f64::from(track.weight),
-        target: f64::from(track.target),
-        fade_rate: f64::from(track.fade_rate),
-    }
-}
-
-/// What a track plays on this side's copy of a player's character, as the other
-/// clients are told it.
-fn report(track: &TrackMirror) -> TrackReport {
-    TrackReport {
-        key: track.key,
-        animation: track.animation.clone(),
-        playing: track.playing,
-        looped: track.looped,
-        priority: Priority::ALL
-            .iter()
-            .position(|p| *p == track.priority)
-            .unwrap_or_default() as u8,
-        time: track.time as f32,
-        speed: track.speed as f32,
-        weight: track.weight as f32,
-        target: track.target as f32,
-        fade_rate: track.fade_rate as f32,
     }
 }
 
@@ -382,7 +343,7 @@ impl GameServer {
                     self.clients[index].view.owns_animator(&model, animator)
                 };
                 if owned {
-                    let tracks: Vec<TrackMirror> = tracks.iter().map(mirror).collect();
+                    let tracks: Vec<TrackMirror> = tracks.iter().map(tracks::mirror).collect();
                     self.runtime.mirror_tracks(animator, &tracks);
                 }
             }
@@ -417,9 +378,9 @@ impl GameServer {
         // What plays on each player's character, as this side plays it, for the
         // other clients.
         for animator in self.replicator.streamed_animators() {
-            let tracks = self.runtime.animator_tracks(animator);
+            let playing = self.runtime.animator_tracks(animator);
             self.replicator
-                .set_tracks(animator, tracks.iter().map(report).collect());
+                .set_tracks(animator, playing.iter().map(tracks::report).collect());
         }
         // The terrain's chunks changed since the last turn, sent to each client
         // after its changes, so after any new grid.
