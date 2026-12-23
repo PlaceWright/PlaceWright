@@ -17,6 +17,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
 | [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, or ray casts |
+| [constraints.md](design/constraints.md) | Working on attachments, welds, constraints and movers: how they move parts, how chains hold, what is drawn, what they cost |
 | [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, or the mesh of its surface |
 | [character.md](design/character.md) | Working on the `Humanoid`, the character controller, its body, movement or states |
 | [rig-and-animation.md](design/rig-and-animation.md) | Working on the rig or clip format, joints, bundled clips, animations from Studio or playback |
@@ -78,7 +79,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
 | `placewright-http` | roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
-| `placewright-simulation` | core, script, physics, character | Yes |
+| `placewright-simulation` | core, script, physics, character, rig | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |

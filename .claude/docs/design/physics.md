@@ -12,6 +12,11 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `set_box(id, BoxDesc)` | Adds a part or replaces the body of that id: `CFrame`, size, [shape](#shapes), fixed or dynamic, whether it collides, and its surface (density, friction, elasticity and their weights). A body that stays dynamic keeps its velocity; bodies resting on it are woken |
 | `set_capsule(id, CapsuleDesc)` | Adds an upright dynamic capsule that cannot rotate: position, radius, full height, surface. It replaces the body of that id, at rest |
 | `set_meshes(id, Vec<MeshDesc>)` | Adds a fixed body made of surfaces of triangles in world space, each with its own surface, or replaces the body of that id with it. It is solid from both sides. A mesh with no triangle, a corner that is not a number or an index out of range is left out |
+| `set_assembly(members)` | Makes one body of several parts, as [welds](constraints.md#welded-parts) do. Each part's id then names the whole body for motion, and itself for where it is |
+| `set_joint(id, JointDesc, wake)`, `remove_joint(id)` | A joint between two bodies: two frames and what each of the six axes may do |
+| `set_passing(pairs)` | The pairs of parts that pass through each other |
+| `add_force(id, force, point, torque)` | Pushes a body in the next step only |
+| `center_of_mass`, `turned_by(id, axis)` | A body's centre of mass, and how readily it turns |
 | `remove`, `contains`, `len` | As named |
 | `step(dt)` | Advances the simulation |
 | `transform`, `set_transform` | A body's `CFrame`. Setting it keeps the velocity |
@@ -50,19 +55,20 @@ Queries see bodies where they were after the last step, and only bodies that col
 | `CFrame`, `Size` | Where the body is, and the box its [shape](#shapes) fills |
 | `Shape`, and the class | The [shape](#shapes) |
 | `Anchored` | Fixed if true, dynamic if false |
+| `Massless`, `RootPriority` | What a part weighs in an assembly, and which part is its root |
 | `CanCollide` | Whether it collides |
 | `CustomPhysicalProperties` | Density, friction, elasticity and the two weights |
 | `Material` | The same five numbers where there are no custom ones: what `PhysicalProperties.new(material)` gives in Studio, by the material's name. A material not in the table is Plastic: 0.7, 0.3, 0.5, 1 and 1 |
 | `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | The velocities a part starts with. A file stores them as `Velocity` and `RotVelocity`, which are [views](values-and-class-data.md#linked-properties) of these |
 
-A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](rig-and-animation.md#joints) puts it. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
+A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](rig-and-animation.md#joints) puts it. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. Welds and constraints are read in the same walk; see [constraints](constraints.md). The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
 
 `Physics::set_claimed(parts)` names the parts something else simulates. They are no boxes and their `CFrame` is not written; the box of a part claimed now is removed at once, so the claimer may use the part's `BodyId` for a body of its own. The [character controller](character.md) claims every part of a character.
 
 `Physics::step(&mut DataModel, dt)` is one scheduler step of physics:
 
 1. `sync`, then [water's push](#water) on each part in it.
-2. Step the world 4 times, each by a quarter of `dt`. At 60 scheduler steps a second that is 240 Hz.
+2. Step the world 4 times, each by a quarter of `dt`, with the [constraints](constraints.md#a-step-of-a-constraint) worked out before each. At 60 scheduler steps a second that is 240 Hz.
 3. Write the transform of each unanchored part that moved to its `CFrame`, and its velocities to `AssemblyLinearVelocity` and `AssemblyAngularVelocity` when they changed. A part at rest is asleep and is not written, but for its velocities once, as zero.
 4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`. A body that is not a part is not looked at; a character's is the business of [health and death](players.md#health-and-death).
 

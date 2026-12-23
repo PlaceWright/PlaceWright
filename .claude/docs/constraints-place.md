@@ -12,7 +12,7 @@ A station is a folder named `<number> <title>`, on a dark pad 42 studs square, w
 |---|---|---|
 | 01 Attachment | `Bar` on a hinge motor, `Tip` on it and `Nested` in `Tip`; `Follower` | The bar turns at 1 rad/s. The script puts `Follower` at `Nested.WorldPosition` each frame, 6.6 studs from the post's axis |
 | 02 BallSocketConstraint | `ConeArm`, `TwistBar`, `StiffArm`, `LooseArm` | The arm falls to 30 degrees from upright and no further. The bar, spun at 3 rad/s, stays within 60 degrees of twist. The stiff arm's friction torque, 3000, is above its weight's 2.8 g × 2.75 = 1511, so it stays level; the loose arm falls and swings |
-| 03 Ball socket chain | `Link1` to `Link10` and `Weight`; `Bead1` to `Bead10` | The chain swings from 30 degrees with no joint coming apart by more than a tenth of a stud. The beads hang still between two posts |
+| 03 Ball socket chain | `Link1` to `Link10` and `Weight`; `Bead1` to `Bead10` | The chain swings from 30 degrees with no joint coming apart by more than a tenth of a stud. The beads hang between two posts and are still after 20 s |
 | 04 HingeConstraint: pendulum | `Bar`, 10 long, hung by its end from 10 degrees | Period 1.16 s: 2π √(33.4 / (5 g)) |
 | 05 HingeConstraint: limits | `Door`, turning at 4 rad/s, limits ±80, `Restitution` 0.5 | Reaches the first limit after 0.35 s, comes back at 2 rad/s, then at 1 |
 | 06 HingeConstraint: motor | `SteadyWheel`, `SlowWheel` | 3 rad/s at once; 6 rad/s after 3 s, by `MotorMaxAcceleration` 2 |
@@ -21,7 +21,7 @@ A station is a folder named `<number> <title>`, on a dark pad 42 studs square, w
 | 09 CylindricalConstraint | `Rotor`, `Wheel` | Climbs between 4 and 11 studs at 3 studs/s while it turns at 4 rad/s. Slides at 2 studs/s while it turns at 3 rad/s about an axis 90 degrees from its slide |
 | 10 SpringConstraint | Three weights of 44.8 on springs of 2000 | Rest 10.4 studs long: 6 + 44.8 g / 2000. `FreeWeight` bobs every 0.94 s and keeps on, `DampedWeight` settles, `LimitedWeight` hangs at its `MaxLength`, 9 |
 | 11 RopeConstraint | `SwingBall`, `DropBall` | Period 1.56 s: 2π √(12 / g). The other falls until its rope of 12 is taut |
-| 12 Rope bridge | Ten planks, 22 ropes of 0.6 studs | Hangs level with no rope longer than its length, and carries a character |
+| 12 Rope bridge | Ten planks, 22 ropes of 0.6 studs | Hangs 4.8 studs down in its middle, with no rope longer than its length. A character can stand on it and does not weigh it down |
 | 13 RopeConstraint: winch | `Load` | Goes between 14 and 4 studs under the crane at 4 studs/s, in 2.5 s |
 | 14 RodConstraint | `SwingBall`, `LeanBall` | Period 1.42 s: 2π √(10 / g). The rod under the other leans 25 degrees at most, `LimitAngle0` |
 | 15 WeldConstraint | `Rod`, `Bob`, `EarLeft`, `EarRight`; `Held` | The four swing as one body with a period of 1.35 s. The script lets `Held` go at 4 s and takes it back at 7 s |
@@ -33,40 +33,40 @@ A station is a folder named `<number> <title>`, on a dark pad 42 studs square, w
 | 21 LineForce | `One` and `Two`; `Lifted` | Two balls 12 studs apart pull each other by the inverse square of their distance and circle every 4 s. A force of twice its weight lifts the block to the magnet for 2 s, then lets it fall for 2 |
 | 22 VectorForce | `Hover`, `LeanBall`, `Pinwheel` | A force equal to its weight, in the world's frame, holds the block still. One of tan 20° of its weight, in the turning pointer's frame, leans the ball 20 degrees that way. One in the pinwheel's own frame, 4 studs out, speeds it up at 2 rad/s² |
 | 23 Torque | `Wheel` | Speeds up at 2 rad/s², to 4 rad/s in 2 s, then as the script turns the torque round, back through 0 to -4 |
-| 24 AlignPosition | `Mover`, `Chaser`, `Weak`, `PerAxis`, `Rigid` | The mover goes between two places 16 studs apart, closing by e each tenth of a second; the chaser keeps 6 studs over it. The weak one, given half its weight, stays on the ground. The per-axis one slides across and does not rise. The rigid one stays where its two attachments meet |
+| 24 AlignPosition | `Mover`, `Chaser`, `Weak`, `PerAxis`, `Rigid` | The mover goes between two places 16 studs apart, with (1 + 5t) e^(-5t) of the way left after t seconds, by `Responsiveness` 10; the chaser keeps 6 studs over it. The weak one, given half its weight, stays on the ground. The per-axis one slides across and does not rise. The rigid one stays where its two attachments meet |
 | 25 AlignOrientation | `Turner`, `Copy`, `Arrow` | Turns to three poses, one every 2 s. The copy takes the turner's pose. The arrow's X axis points at the moon |
 | 26 LinearVelocity | `Vector`, `Line`, `Plane` | 6 studs/s to and fro. 5 studs/s to and fro along the line, and otherwise free. 4 studs/s round a square in an upright plane, held against its weight |
 | 27 AngularVelocity | `Top`; `Lower` and `Upper` | Turns at 4 rad/s. The two turn at 2 and -2 rad/s, 4 apart, by the reaction |
 | 28 AnimationConstraint | `KinematicArm`, `ForcedArm` | Both swing 50 degrees each way every 3.14 s as the script sets `Transform` |
-| 29 Suspended car | `Chassis`, `Cab`, four wheels on cylindrical motors and springs | Runs at 6 studs/s, 4 rad/s on wheels of 1.5, and turns back every 3 s |
+| 29 Suspended car | `Chassis`, `Cab`, four wheels on cylindrical motors and springs | Runs at 6 studs/s, 4 rad/s on wheels of 1.5, and turns back every 3 s. It leans 5 degrees, as the cab sits behind its middle |
 | 30 To push | A turnstile, a punch bag, a seesaw, sprung doors, a cart on a rail | At rest until a character walks into them |
 
 ## Every class
 
 | Class | State | Station |
 |---|---|---|
-| `Attachment` | Not built | 01, and every other |
-| `Bone` | Not built | None |
-| `AlignOrientation` | Not built | 25 |
-| `AlignPosition` | Not built | 24 |
-| `AngularVelocity` | Not built | 27 |
-| `AnimationConstraint` | Not built | 28 |
-| `BallSocketConstraint` | Not built | 02, 03 |
-| `CylindricalConstraint` | Not built | 09, 29 |
-| `HingeConstraint` | Not built | 04 to 07 |
-| `LineForce` | Not built | 21 |
-| `LinearVelocity` | Not built | 26 |
-| `NoCollisionConstraint` | Not built | 17 |
-| `PlaneConstraint` | Not built | 19 |
-| `PrismaticConstraint` | Not built | 08 |
-| `RigidConstraint` | Not built | 16 |
-| `RodConstraint` | Not built | 14 |
-| `RopeConstraint` | Not built | 11, 12, 13 |
-| `SpringConstraint` | Not built | 10 |
-| `Torque` | Not built | 23 |
-| `TorsionSpringConstraint` | Not built | 20 |
-| `UniversalConstraint` | Not built | 18 |
-| `VectorForce` | Not built | 22 |
-| `WeldConstraint` | Not built | 15 |
+| `Attachment` | Built | 01, and every other |
+| `Bone` | Partial: an attachment; its `Transform` moves no mesh | None |
+| `AlignOrientation` | Built | 25 |
+| `AlignPosition` | Built | 24 |
+| `AngularVelocity` | Built | 27 |
+| `AnimationConstraint` | Built | 28 |
+| `BallSocketConstraint` | Built | 02, 03 |
+| `CylindricalConstraint` | Built | 09, 29 |
+| `HingeConstraint` | Built | 04 to 07 |
+| `LineForce` | Built | 21 |
+| `LinearVelocity` | Built | 26 |
+| `NoCollisionConstraint` | Built | 17 |
+| `PlaneConstraint` | Built | 19 |
+| `PrismaticConstraint` | Built | 08 |
+| `RigidConstraint` | Built | 16 |
+| `RodConstraint` | Built | 14 |
+| `RopeConstraint` | Built | 11, 12, 13 |
+| `SpringConstraint` | Built | 10 |
+| `Torque` | Built | 23 |
+| `TorsionSpringConstraint` | Built | 20 |
+| `UniversalConstraint` | Built | 18 |
+| `VectorForce` | Built | 22 |
+| `WeldConstraint` | Built | 15 |
 
-The older body movers are not built: `BodyAngularVelocity`, `BodyForce`, `BodyGyro`, `BodyPosition`, `BodyThrust`, `BodyVelocity` and `RocketPropulsion`.
+[Constraints](design/constraints.md) says how they work, and [the physics list](features/physics.md#joints-and-constraints) what is missing of each. The older body movers are not built: `BodyAngularVelocity`, `BodyForce`, `BodyGyro`, `BodyPosition`, `BodyThrust`, `BodyVelocity` and `RocketPropulsion`.

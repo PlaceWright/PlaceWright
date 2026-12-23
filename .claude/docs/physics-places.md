@@ -61,7 +61,8 @@ The record was made with no character in the place, each station cloned alone in
 | 11, 12, 25, 31 | 59 to 73% | Studio's round parts slow as they roll and stop; ours roll on. A round part comes back off a wall at another speed. Dominoes fall at another pace. Collision groups are not built |
 | 22 | 33% | Blocks that strike on a floor with no friction slide for the rest of the run, so a small difference in the blow becomes a large one. The balls are left out, see below |
 | 24 | 16% | An anchored part with a velocity carries nothing with us |
-| 30, 32 | 4 to 22% | Welds and constraints are not built |
+| 32 | 94% | A block turned by an `AngularVelocity`, a link of a chain and the longest pendulum drift from Studio's |
+| 30 | 72% | Welded balls and wheels that are dropped or roll differ as loose round parts do, and one dumbbell takes another way down its ramp |
 | 23 | none | Left out, see below |
 
 ## Broken in Studio

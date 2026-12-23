@@ -24,7 +24,7 @@ Every game needs these.
 | Task scheduler | Built | `task`, `wait`, deferred and immediate signals, and `RunService`'s step and render signals in Roblox's order; `IsServer`, `IsClient`, `IsStudio` and `IsRunning` | [scheduler-and-luau](../design/scheduler-and-luau.md) |
 | Data types | Partial | `Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim`, `UDim2`, `Enum`, `Region3`, `NumberSequence`, `ColorSequence`, `NumberRange`, `Rect`, `Font`, `TweenInfo` and `BrickColor`. Part of `CFrame`'s methods and of `Color3`'s are missing. No `Random`, `DateTime` or `PhysicalProperties` | [values-and-class-data](../design/values-and-class-data.md), [input-and-camera](../design/input-and-camera.md#value-arithmetic) |
 | Parts | Partial | Blocks, balls, cylinders, wedges and corner wedges with colour, transparency, materials of our own and surfaces. A union and a truss are drawn as their boxes; these and a mesh collide as them | [rendering](../design/rendering.md) |
-| Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio. No welds, constraints, collision groups or touch events | [physics](physics.md) |
+| Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio, and move as welds and constraints join them. No collision groups or touch events | [physics](physics.md) |
 | Characters | Partial | A `Humanoid` walks, jumps, falls and dies, on our default rig or a `StarterCharacter`. It swims in terrain water. No climbing, sitting, `MoveTo`, avatars or accessories | [character](../design/character.md) |
 | Animation | Partial | `Animator:LoadAnimation`, tracks with weight, speed, priority and fades, keyframe animations. No markers or keyframe signals, no curve animations, no animation by asset id | [rig-and-animation](../design/rig-and-animation.md) |
 | Players | Partial | Joining, spawn locations, `CharacterAdded` and its kin, health, death, respawning, the starter scripts and `StarterGui`. No `Kick`, teams, `StarterPack` or loading of an appearance | [players](../design/players.md) |
@@ -42,7 +42,7 @@ Most games use several of these.
 |---|---|---|---|
 | GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse and keyboard. No touch or gamepad, `ViewportFrame`, or core interface such as the player list and chat | [gui](gui.md) |
 | Touch events and spatial queries | Partial | `Workspace:Raycast` with an include or exclude list. No `Touched`, `TouchEnded`, `GetPartsInPart`, `GetPartBoundsInBox`, `Blockcast`, `Spherecast` or `Shapecast` | [physics](physics.md#queries-and-events) |
-| Welds and constraints | Not built | Only `Motor6D` joins parts. `Weld`, `WeldConstraint`, hinges, springs, ropes, the mover constraints and the older body movers are ignored | [physics](physics.md#joints-and-constraints) |
+| Welds and constraints | Built | Welds of every kind, attachments, and every constraint: joints with their motors, servos and limits, springs, ropes with winches, rods, and the mover constraints, read and set from scripts, and drawn when `Visible`. Not the older body movers | [physics](physics.md#joints-and-constraints), [constraints](../design/constraints.md) |
 | Tweens | Built | `TweenService`, `TweenInfo`, `Tween`, every easing style and type but `Vector2int16`, and `GuiObject:TweenPosition` and its like. No `SmoothDamp` | [tweens](../design/tweens.md) |
 | Sound | Partial | A `Sound` plays, loops and stops at its volume, from a WAV file. Not positioned; no `SoundGroup`, effects, MP3 or Ogg, and none of the newer audio API | [sound](../design/sound.md) |
 | Data stores | Partial | `DataStoreService` with `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. No ordered data stores, key listing, versions, metadata or budgets | [store-services](../design/store-services.md) |
@@ -85,5 +85,5 @@ Few games need these, and some stand on Roblox's own platform.
 | Platform services | Not built | Badges, groups, friends, `SocialService`, `PolicyService`, `AnalyticsService`, `InsertService`, `AssetService` | |
 | Parallel Luau | Not built | `Actor`, `task.desynchronize`, `SharedTable` | |
 | Viewports and video | Not built | `ViewportFrame`, `VideoFrame`, `EditableImage`, `EditableMesh` | |
-| Faces and inverse kinematics | Not built | Face animation, `IKControl`, `AnimationConstraint` | |
+| Faces and inverse kinematics | Not built | Face animation, `IKControl` | |
 | Voice, VR and haptics | Not built | Voice chat, `VRService`, `HapticService` | |

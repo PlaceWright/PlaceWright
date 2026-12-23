@@ -47,6 +47,7 @@ The core only runs links; it names no class. The classdata crate registers them:
 | Class | Stored | Views | Fires, in order |
 |---|---|---|---|
 | `BasePart` | `CFrame` | `Position`, `Orientation`, `Rotation` | `CFrame`, `Position`, `Orientation`, `Rotation` |
+| `Attachment` | `CFrame` | `Position`, `Orientation`, `Rotation`, `Axis`, `SecondaryAxis` | `CFrame`, then the views |
 | `BasePart` | `AssemblyLinearVelocity` | `Velocity`, the name files store | `AssemblyLinearVelocity`, `Velocity` |
 | `BasePart` | `AssemblyAngularVelocity` | `RotVelocity`, the name files store | `AssemblyAngularVelocity`, `RotVelocity` |
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |

@@ -150,3 +150,21 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 180. What two `Highlight`s that overlap on the screen look like in each pair of `DepthMode`s. The design puts the nearer over the farther, and any `AlwaysOnTop` over any `Occluded`.
 181. Whether glass, water and other things that can be seen through hide an `Occluded` one. The design says no.
 182. Whether highlights lie over or under a `BillboardGui`, a `SurfaceGui`, water and see-through parts. The design puts them under the first two and over the rest.
+183. What a `Servo` without limits does past half a turn. The design goes the short way.
+184. Whether a `TorsionSpringConstraint`'s torque is `Stiffness` times the angle in radians or in degrees, and what `MaxTorque` starts as. The design says radians.
+185. What a rod's `LimitAngle0` and `LimitAngle1` are measured between. The design measures both from the attachment's X axis to the way from the first attachment to the second.
+186. Whether a ball socket's `MaxFrictionTorque` holds each axis or the turn as a whole, and whether its twist limits count with `LimitsEnabled` off. The design says each axis, and no.
+187. Where a `LinearVelocity` pushes, and whether one relative to `Attachment1` counts that part's own motion. The design says the centre of mass, and yes.
+188. Where the reaction of a `LineForce` acts. The design puts it at `Attachment1`.
+189. Whether a winch can push, and how `WinchResponsiveness` scales. The design only pulls, and halves it as for the servos measured.
+190. How fast a mover with `RigidityEnabled` closes. The design goes half the way left in each 240th of a second.
+191. What `AnimationConstraint.IsKinematic` is in a new one. The reflection database says false, which the design follows; the public documentation says true.
+192. What setting the `CFrame` or the `Position` of a welded part that is not the root moves. The design moves the assembly for both.
+193. What joins two anchored parts' assemblies. The design keeps them apart, and gives what is welded to both to the nearer.
+194. What `WeldConstraint.State` holds and whether the parts of a saved one go where it says. The design keeps them as they stand.
+195. What `AlignOrientation` lines up for each `AlignType`, the two older items among them, and with `PrimaryAxisOnly`. The design turns the primary axis alone for `PrimaryAxisParallel`, by the nearer way; across the other for `PrimaryAxisPerpendicular`; and points it at `LookAtPosition`, or at `Attachment1`, for `PrimaryAxisLookAt`.
+196. The slowest speed at which a limit's `Restitution` throws back. The design says 0.1.
+197. Whether `MotorMaxAcceleration` counts from the speed the axis has or from the one last asked for. The design counts from the speed it has.
+198. How stiff a spring may be against a light part before Studio softens it. The design stops at a quarter of what one part of a step could take back.
+199. Whether a chain of ropes or rods loses energy as it swings. The design loses none.
+200. What each constraint with `Visible` on looks like, whether a disabled one is drawn, and how a slack rope hangs. The design draws none that is disabled.

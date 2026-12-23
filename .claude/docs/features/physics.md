@@ -28,10 +28,10 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `CustomPhysicalProperties` | Built | Density, friction, elasticity and both weights |
 | `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | Built | Read and set; `Velocity` and `RotVelocity` are views of them |
 | A velocity on an anchored part | Not built | A conveyor or turntable carries nothing |
-| `Massless` | Not built | |
+| `Massless` | Built | In an assembly whose root has mass |
 | `CanTouch`, `CanQuery` | Not built | |
 | `CollisionGroup` | Not built | |
-| `RootPriority` | Not built | |
+| `RootPriority` | Built | |
 | `AssemblyMass`, `AssemblyCenterOfMass`, `AssemblyRootPart`, `Mass`, `CenterOfMass` | Not built | The world knows a body's mass; scripts cannot read it |
 | `MaterialVariant`'s physical properties | Not built | |
 
@@ -77,14 +77,30 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | Feature | Status | Note |
 |---|---|---|
 | `Motor6D` | Partial | Places its `Part1` for [animation](../design/rig-and-animation.md#joints); the joined part has no mass and no collision |
-| Assemblies | Not built | Joined loose parts fall apart |
-| `Weld`, `WeldConstraint`, `Snap`, `ManualWeld` | Not built | |
-| `Attachment` | Not built | Loads as data |
-| `HingeConstraint`, `BallSocketConstraint`, `PrismaticConstraint`, `CylindricalConstraint`, `UniversalConstraint` | Not built | |
-| `RopeConstraint`, `RodConstraint`, `SpringConstraint`, `TorsionSpringConstraint` | Not built | |
-| `AlignPosition`, `AlignOrientation`, `LinearVelocity`, `AngularVelocity`, `VectorForce`, `Torque`, `LineForce` | Not built | |
+| Assemblies | Partial | Welded parts are one body. The properties and methods that name an assembly are not built |
+| `Weld`, `ManualWeld`, `Snap`, `Glue`, `ManualGlue` | Built | `C0`, `C1`, `Enabled`, `Active` |
+| `WeldConstraint` | Built | `Part0`, `Part1`, `Enabled`, `Active` |
+| `RigidConstraint` | Built | |
+| `Attachment` | Built | Its frame, axes and world properties, read and set; nested ones too |
+| `Bone` | Partial | An attachment. `Transform` is held and read and moves no mesh |
+| `HingeConstraint` | Built | Free, motor and servo, limits, `Restitution`, `CurrentAngle` |
+| `BallSocketConstraint` | Built | Cone and twist limits, `Restitution`, `MaxFrictionTorque` |
+| `PrismaticConstraint` | Built | Free, motor and servo, limits, `CurrentPosition` |
+| `CylindricalConstraint` | Built | Both axes, `InclinationAngle`, `CurrentAngle`, `CurrentPosition` |
+| `UniversalConstraint` | Built | The limit cone |
+| `PlaneConstraint` | Built | |
+| `RopeConstraint` | Built | `Restitution`, the winch, `CurrentDistance` |
+| `RodConstraint` | Built | Both limit angles, `CurrentDistance` |
+| `SpringConstraint` | Built | `MaxForce`, length limits, `CurrentLength` |
+| `TorsionSpringConstraint` | Built | `MaxTorque`, the limit cone, `Restitution` |
+| `AlignPosition`, `AlignOrientation` | Built | One and two attachments, each `ForceLimitMode`, `RigidityEnabled`, `ReactionForceEnabled` |
+| `LinearVelocity`, `AngularVelocity` | Built | Vector, line and plane; each `RelativeTo` |
+| `VectorForce`, `Torque`, `LineForce` | Built | |
+| `AnimationConstraint` | Built | Kinematic, and by force |
+| `NoCollisionConstraint` | Built | |
+| `Visible` on a constraint or attachment | Partial | Drawn in [a look of our own](../design/constraints.md#what-is-drawn); movers, `PlaneConstraint` and `RigidConstraint` are not |
 | `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyForce` and the other older movers | Not built | |
-| `NoCollisionConstraint` | Not built | |
+| `Motor`, `Rotate`, `RotateP`, `RotateV` | Not built | |
 | `Explosion` | Not built | |
 
 ## Queries and events
