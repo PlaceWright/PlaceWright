@@ -84,6 +84,7 @@ impl FlyCamera {
                 ],
             },
             field_of_view: self.field_of_view,
+            ..Camera::default()
         }
     }
 

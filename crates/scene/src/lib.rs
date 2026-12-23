@@ -151,6 +151,7 @@ pub fn camera(model: &DataModel) -> Option<Camera> {
         field_of_view: model
             .read(id)
             .number("FieldOfView", Camera::default().field_of_view),
+        ..Camera::default()
     })
 }
 

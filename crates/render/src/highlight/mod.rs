@@ -180,7 +180,7 @@ impl HighlightPainter {
         if !any {
             return &self.marks;
         }
-        let eye = frame.camera.transform.position;
+        let eye = frame.camera.seen_from();
         let numbers = numbers(highlights, &frame.blocks, eye);
         self.marks.resize(frame.blocks.len(), 0);
         let mut looks = vec![0.0; LOOKS_FLOATS];

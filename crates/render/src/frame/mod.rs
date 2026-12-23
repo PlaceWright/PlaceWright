@@ -9,6 +9,7 @@ pub(crate) mod stamps;
 use std::rc::Rc;
 
 use crate::frame::plan::srgb_to_linear;
+use crate::math;
 use crate::{Adorn, Effects, GuiLayer, MapKind, Post, Terrain};
 
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
@@ -111,6 +112,39 @@ pub struct Camera {
     pub transform: Transform,
     /// The vertical field of view, in degrees.
     pub field_of_view: f32,
+    /// Half of how many studs up and down the picture takes in where every line of sight
+    /// runs beside the others, so that nothing is smaller for being far, whatever the
+    /// field of view. `None` for an eye that sees as one does.
+    pub parallel: Option<f32>,
+    /// How many times as much the picture takes in across and down as it would were its
+    /// pixels square.
+    pub takes_in: [f32; 2],
+}
+
+impl Camera {
+    /// Half of what a picture `aspect` times as wide as it is tall takes in across and
+    /// up, in studs: one stud ahead of the eye, or everywhere for one that is parallel.
+    pub fn half_size(&self, aspect: f32) -> [f32; 2] {
+        let half = match self.parallel {
+            Some(half) if half.is_finite() => half.max(0.001),
+            _ => math::half_height(self.field_of_view),
+        };
+        let [across, up] = self.takes_in.map(math::shape);
+        [half * math::shape(aspect) * across, half * up]
+    }
+
+    /// A place that things are as far from, one against another, as they are from the eye.
+    /// It is the eye, or far behind it for one that is parallel, to which what stands
+    /// further to the side is no further off.
+    pub fn seen_from(&self) -> [f32; 3] {
+        const FAR_BEHIND: f32 = 20_000.0;
+        let eye = self.transform.position;
+        if self.parallel.is_none() {
+            return eye;
+        }
+        let look = self.transform.look();
+        [0, 1, 2].map(|i| eye[i] - look[i] * FAR_BEHIND)
+    }
 }
 
 impl Default for Camera {
@@ -118,6 +152,8 @@ impl Default for Camera {
         Camera {
             transform: Transform::IDENTITY,
             field_of_view: 70.0,
+            parallel: None,
+            takes_in: [1.0; 2],
         }
     }
 }

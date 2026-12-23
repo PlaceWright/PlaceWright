@@ -13,8 +13,8 @@ Each line is Built, Partial or Not built, as in the feature list. None of it has
 | `CameraType` | Built | Every item, by [the camera script](../design/client-scripts.md#the-camera-script) |
 | `CameraSubject` | Built | A `Humanoid`, a part or a seat. It cannot be nil |
 | `HeadLocked`, `HeadScale`, `VRTiltAndRollEnabled` | Partial | Held: there is no headset |
-| `ProjectionType`, `OrthographicMode`, `OrthographicSize` | Partial | Rays and points are exact. The picture is drawn through a long lens 400 studs behind, so what is far looks a little smaller |
-| `ViewStretch` | Not built | Held; the picture is not stretched |
+| `ProjectionType`, `OrthographicMode`, `OrthographicSize` | Built | Everything is drawn along lines side by side, with the interface in the world, shadows and highlights. What is behind the camera does not show, nor what is over 10,000 studs before it; the sky is one colour, that of the way it looks |
+| `ViewStretch` | Built | 0.5 to 2: things look that many times as wide, or as tall where the size of an orthographic picture is its width. **Proposed:** that 2 makes them wider and not narrower |
 | `WorldToViewportPoint`, `WorldToScreenPoint`, `ViewportPointToRay`, `ScreenPointToRay` | Built | |
 | `GetPartsObscuringTarget`, `GetLargestCutoffDistance` | Built | |
 | `GetRenderCFrame`, `GetRoll`, `SetRoll` | Built | |

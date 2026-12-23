@@ -4,12 +4,6 @@ use placewright_core::value::vector::{add, length, scale};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId};
 
-/// How far behind an orthographic camera the lens that draws it is, in studs. The
-/// renderer has one kind of lens, so such a camera is drawn from far away through a long
-/// one, which is nearly the same. Further would be nearer to the same, but nothing past
-/// 520 studs has a shadow.
-const FAR_BACK: f32 = 400.0;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Projection {
     /// How far up it sees at one stud away.
@@ -25,6 +19,8 @@ pub(crate) struct Lens {
     /// In pixels.
     pub size: [f32; 2],
     projection: Projection,
+    /// How many times as much it takes in across and up as it would were its pixels square.
+    takes_in: [f32; 2],
 }
 
 /// The half of an orthographic picture's height, in studs, from the length of the axis
@@ -40,6 +36,23 @@ fn half_height(mode: u32, long: f32, [wide, high]: [f32; 2]) -> f32 {
     long * high / axis / 2.0
 }
 
+/// What `ViewStretch` makes a camera take in: things look that many times as long along the
+/// axis that nothing else sets, so it takes in as much less of it. The axis is across,
+/// but for the two orthographic modes whose size is that across.
+fn stretched(stretch: f32, orthographic: Option<u32>, [wide, high]: [f32; 2]) -> [f32; 2] {
+    let takes_in = 1.0 / stretch.clamp(0.5, 2.0);
+    let upright = match orthographic {
+        Some(1) => true,
+        Some(3) => wide > high,
+        _ => false,
+    };
+    if upright {
+        [1.0, takes_in]
+    } else {
+        [takes_in, 1.0]
+    }
+}
+
 impl Lens {
     /// A camera's lens. `roll` is what `SetRoll` turned it by.
     pub fn of(model: &DataModel, camera: InstanceId, roll: f32) -> Lens {
@@ -47,9 +60,11 @@ impl Lens {
         let cframe = of.cframe("CFrame").unwrap_or(CFrame::IDENTITY);
         let size = of.pair("ViewportSize").unwrap_or([1.0; 2]);
         let turned = CFrame::from_axis_angle([0.0, 0.0, 1.0], f64::from(roll));
-        let projection = if of.item("ProjectionType", 0) == 1 {
+        let mode = (of.item("ProjectionType", 0) == 1).then(|| of.item("OrthographicMode", 0));
+        let takes_in = stretched(of.number("ViewStretch", 1.0), mode, size);
+        let projection = if let Some(mode) = mode {
             let long = of.number("OrthographicSize", 35.0).max(0.01);
-            Projection::Orthographic(half_height(of.item("OrthographicMode", 0), long, size))
+            Projection::Orthographic(half_height(mode, long, size))
         } else {
             let angle = of.number("FieldOfView", 70.0).clamp(1.0, 120.0);
             Projection::Perspective((angle / 2.0).to_radians().tan())
@@ -62,11 +77,14 @@ impl Lens {
             },
             size,
             projection,
+            takes_in,
         }
     }
 
-    fn aspect(&self) -> f32 {
-        self.size[0].max(1e-3) / self.size[1].max(1e-3)
+    /// Half of what it takes in across and up, from half of what it would up.
+    fn half_size(&self, half: f32) -> [f32; 2] {
+        let aspect = self.size[0].max(1e-3) / self.size[1].max(1e-3);
+        [half * aspect * self.takes_in[0], half * self.takes_in[1]]
     }
 
     /// Where a line through a pixel starts, `depth` studs from the camera, and its
@@ -77,7 +95,8 @@ impl Lens {
         let up = 1.0 - 2.0 * pixel[1] / self.size[1].max(1e-3);
         match self.projection {
             Projection::Perspective(half) => {
-                let own = [across * half * self.aspect(), up * half, -1.0];
+                let [wide, high] = self.half_size(half);
+                let own = [across * wide, up * high, -1.0];
                 let long = length(own);
                 let direction = self.cframe.vector_to_world(own.map(|n| n / long));
                 (
@@ -86,7 +105,8 @@ impl Lens {
                 )
             }
             Projection::Orthographic(half) => {
-                let own = [across * half * self.aspect(), up * half, -depth];
+                let [wide, high] = self.half_size(half);
+                let own = [across * wide, up * high, -depth];
                 (self.cframe.point_to_world(own), self.cframe.look_vector())
             }
         }
@@ -103,8 +123,9 @@ impl Lens {
             Projection::Perspective(half) => half * depth,
             Projection::Orthographic(half) => half,
         };
-        let across = x / (half * self.aspect());
-        let up = y / half;
+        let [wide, high] = self.half_size(half);
+        let across = x / wide;
+        let up = y / high;
         let pixel = [
             (across + 1.0) / 2.0 * self.size[0],
             (1.0 - up) / 2.0 * self.size[1],
@@ -123,14 +144,15 @@ impl Lens {
             Projection::Perspective(half) => half,
             Projection::Orthographic(_) => f32::INFINITY,
         };
+        let [wide, high] = self.half_size(half);
         let mut away = 0.0_f32;
         for corner in 0..8 {
             let sign = |axis: usize| if corner >> axis & 1 == 0 { -0.5 } else { 0.5 };
             let own = [0, 1, 2].map(|axis| size[axis] * sign(axis));
             let seen = self.cframe.vector_to_object(middle.vector_to_world(own));
             away = away
-                .max(seen[2] + seen[0].abs() / (half * self.aspect()))
-                .max(seen[2] + seen[1].abs() / half);
+                .max(seen[2] + seen[0].abs() / wide)
+                .max(seen[2] + seen[1].abs() / high);
         }
         if half.is_infinite() {
             // Its size does not follow from where it stands: only the box is before it.
@@ -139,24 +161,15 @@ impl Lens {
         add(middle.position, scale(self.cframe.back_vector(), away))
     }
 
-    /// How far behind the camera the lens that draws it is.
-    pub fn back(&self) -> f32 {
-        match self.projection {
-            Projection::Perspective(_) => 0.0,
-            Projection::Orthographic(_) => FAR_BACK,
-        }
-    }
-
-    /// The place and the angle up and down, in degrees, of the lens that draws it.
-    pub fn drawn(&self) -> (CFrame, f32) {
-        match self.projection {
-            Projection::Perspective(half) => (self.cframe, 2.0 * half.atan().to_degrees()),
-            Projection::Orthographic(half) => {
-                let mut at = self.cframe;
-                at.position = add(at.position, scale(at.back_vector(), FAR_BACK));
-                (at, 2.0 * (half / FAR_BACK).atan().to_degrees())
-            }
-        }
+    /// Its angle up and down, in degrees, or half its height in studs if it is
+    /// orthographic; and how many times as much it takes in across and up for being
+    /// stretched.
+    pub fn drawn(&self) -> (Option<f32>, Option<f32>, [f32; 2]) {
+        let (angle, half) = match self.projection {
+            Projection::Perspective(half) => (Some(2.0 * half.atan().to_degrees()), None),
+            Projection::Orthographic(half) => (None, Some(half)),
+        };
+        (angle, half, self.takes_in)
     }
 }
 
@@ -169,6 +182,7 @@ mod tests {
             cframe: CFrame::look_at([3.0, 4.0, 5.0], [0.0, 1.0, -9.0], [0.0, 1.0, 0.0]),
             size: [800.0, 600.0],
             projection,
+            takes_in: [0.5, 1.0],
         }
     }
 
@@ -201,6 +215,17 @@ mod tests {
             touches |= !(1.0..=799.0).contains(&x) || !(1.0..=599.0).contains(&y);
         }
         assert!(touches);
+    }
+
+    #[test]
+    fn a_stretch_is_along_the_axis_nothing_else_sets() {
+        let (wide, tall) = ([800.0, 600.0], [600.0, 800.0]);
+        assert_eq!(stretched(2.0, None, wide), [0.5, 1.0]);
+        assert_eq!(stretched(9.0, Some(0), wide), [0.5, 1.0]);
+        assert_eq!(stretched(0.5, Some(1), wide), [1.0, 2.0]);
+        assert_eq!(stretched(0.5, Some(2), wide), [2.0, 1.0]);
+        assert_eq!(stretched(0.5, Some(3), wide), [1.0, 2.0]);
+        assert_eq!(stretched(0.5, Some(3), tall), [2.0, 1.0]);
     }
 
     #[test]

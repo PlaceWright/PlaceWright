@@ -81,8 +81,8 @@ pub struct Adornments {
 struct Reading<'a> {
     wires: &'a Wires,
     camera: &'a Camera,
-    /// The half of the picture's height a stud takes a stud away from the eye.
-    reach: f32,
+    /// Half of the picture's height in studs, one stud from the eye or everywhere.
+    half: f32,
     /// The picture's height, in pixels.
     height: f32,
     letters: &'a mut Letters,
@@ -106,7 +106,7 @@ impl Adornments {
         let mut reading = Reading {
             wires,
             camera,
-            reach: 1.0 / (camera.field_of_view.to_radians() / 2.0).tan().max(1e-3),
+            half: camera.half_size(1.0)[1],
             height,
             letters: &mut self.letters,
             fonts,
@@ -220,12 +220,15 @@ impl Reading<'_> {
     }
 
     fn away(&self, at: [f32; 3]) -> f32 {
-        length(sub(at, self.camera.transform.position))
+        length(sub(at, self.camera.seen_from()))
     }
 
     /// The studs, at a place, that take this share of half the picture's height.
     fn studs(&self, at: [f32; 3], share: f32) -> f32 {
-        self.away(at) * share / self.reach
+        match self.camera.parallel {
+            Some(_) => self.half * share,
+            None => self.away(at) * share * self.half,
+        }
     }
 
     /// The way the camera is turned, at a place.
@@ -309,7 +312,7 @@ fn selection_sphere(reading: &mut Reading<'_>, of: Reader<'_>, _: &str, on: &On)
     let mut ring = Solid::default();
     ring.tube([0.0, 0.0], seen, seen + RING, 360.0);
     let facing = reading.facing(on.at.position);
-    let towards = sub(reading.camera.transform.position, on.at.position);
+    let towards = sub(reading.camera.seen_from(), on.at.position);
     let facing = CFrame::look_along(on.at.position, scale(towards, -1.0), facing.up_vector());
     reading.add(ring, &facing, outline(of));
 }

@@ -54,6 +54,7 @@ fn frame(blocks: Vec<Block>, adorns: Vec<Adorn>) -> Frame {
         camera: Camera {
             transform: Transform::IDENTITY,
             field_of_view: 90.0,
+            ..Camera::default()
         },
         lighting: Lighting::default(),
         blocks,
@@ -268,6 +269,57 @@ fn adornments_are_hidden_or_not_as_they_ask() {
     let image = draw(&mut renderer, &frame(Vec::new(), vec![line]));
     let wide = (0..SIZE).filter(|x| rgb(&image, *x, 200) == [255, 0, 0]);
     assert!((8..=10).contains(&wide.count()));
+}
+
+/// The rows and the columns a colour is found in, each as its first and its last.
+fn found(image: &Image, is: impl Fn([u8; 3]) -> bool) -> Option<[u32; 4]> {
+    let all = (0..SIZE).flat_map(|y| (0..SIZE).map(move |x| (x, y)));
+    all.filter(|(x, y)| is(rgb(image, *x, *y)))
+        .fold(None, |edges, (x, y)| {
+            let [left, right, top, bottom] = edges.unwrap_or([x, x, y, y]);
+            Some([left.min(x), right.max(x), top.min(y), bottom.max(y)])
+        })
+}
+
+#[test]
+fn a_parallel_camera_draws_what_is_far_as_large_as_what_is_near() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    let part = |x: f32, away: f32, color| {
+        let mut block = block("", [2.0, 2.0, 2.0]);
+        block.model = None;
+        block.transform.position = [x, 0.0, -away];
+        block.color = color;
+        block
+    };
+    // A stud is 20 pixels.
+    let camera = Camera {
+        transform: Transform::IDENTITY,
+        parallel: Some(10.0),
+        ..Camera::default()
+    };
+    let blocks = vec![part(-5.0, 5.0, RED), part(5.0, 900.0, GREEN)];
+    let mut shown = frame(blocks, Vec::new());
+    shown.camera = camera;
+    let image = draw(&mut renderer, &shown);
+    let red = found(&image, |[r, g, b]| r > 50 && g < r / 3 && b < r / 3).unwrap();
+    let green = found(&image, |[r, g, b]| g > 50 && r < g / 3 && b < g / 3).unwrap();
+    let by_eye = |got: [u32; 4], wanted: [u32; 4]| {
+        assert!(
+            got.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) <= 1),
+            "{got:?}, not {wanted:?}"
+        );
+    };
+    by_eye(red, [80, 119, 180, 219]);
+    by_eye(green, [280, 319, 180, 219]);
+    // What is nearer hides what is farther, and what is stretched is twice as wide.
+    shown.blocks = vec![part(0.0, 900.0, RED), part(0.0, 899.0, GREEN)];
+    shown.camera.takes_in = [0.5, 1.0];
+    let image = draw(&mut renderer, &shown);
+    assert_eq!(found(&image, |[r, g, _]| r > 50 && g < r / 3), None);
+    let green = found(&image, |[r, g, b]| g > 50 && r < g / 3 && b < g / 3).unwrap();
+    by_eye(green, [160, 239, 180, 219]);
 }
 
 #[test]

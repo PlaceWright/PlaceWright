@@ -57,6 +57,7 @@ fn draw(renderer: &mut WgpuRenderer, blocks: &[Block], highlights: &[Highlight])
         camera: Camera {
             transform: Transform::IDENTITY,
             field_of_view: 90.0,
+            ..Camera::default()
         },
         lighting: Lighting::default(),
         blocks: blocks.to_vec(),

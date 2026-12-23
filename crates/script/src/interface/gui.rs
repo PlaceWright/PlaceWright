@@ -124,6 +124,8 @@ fn view(shared: &Shared) -> View {
         camera: camera.map(|camera| Camera {
             cframe: camera.cframe,
             field_of_view: camera.field_of_view,
+            parallel: camera.parallel,
+            takes_in: camera.takes_in,
         }),
     }
 }

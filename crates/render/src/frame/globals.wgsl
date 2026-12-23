@@ -7,14 +7,16 @@ struct Globals {
     // xyz: where the eye is. w: what the picture is multiplied by.
     eye: vec4<f32>,
     // The eye's right, up and look, the first two as long as the picture's half width
-    // and half height one stud ahead.
+    // and half height one stud ahead. w: how near and how far the eye sees, and 1 if its
+    // lines of sight run side by side, whose picture is as large everywhere.
     eye_right: vec4<f32>,
     eye_up: vec4<f32>,
     eye_look: vec4<f32>,
     // xyz: towards the sun or moon, whichever lights the scene. w: the share of its
     // light a shadow takes away, or 0 if it casts none.
     towards_light: vec4<f32>,
-    // rgb: its light on a face square to it.
+    // rgb: its light on a face square to it. w: how many times as wide as it is tall the
+    // picture is.
     light: vec4<f32>,
     // rgb: the light every face gets. w: 1 if the target does not encode sRGB itself.
     ambient: vec4<f32>,
@@ -91,4 +93,36 @@ fn to_target(linear: vec3<f32>) -> vec3<f32> {
         return encode_srgb(held);
     }
     return held;
+}
+
+// The way from a point to the eye, as long as it is far.
+fn way_to_eye(world: vec3<f32>) -> vec3<f32> {
+    let way = globals.eye.xyz - world;
+    if globals.eye_look.w > 0.5 {
+        return globals.eye_look.xyz * min(dot(way, globals.eye_look.xyz), -0.0001);
+    }
+    return way;
+}
+
+// How far along the look a point is.
+fn ahead_of_eye(world: vec3<f32>) -> f32 {
+    return dot(world - globals.eye.xyz, globals.eye_look.xyz);
+}
+
+// How far along the look what the depth holds is.
+fn ahead_by_depth(stored: f32) -> f32 {
+    let near = globals.eye_right.w;
+    let far = globals.eye_up.w;
+    if globals.eye_look.w > 0.5 {
+        return far - (far - near) * stored;
+    }
+    return near * far / ((far - near) * stored + near);
+}
+
+// The way the eye looks through a place in the picture, from -1 to 1 right and up.
+fn looking(at: vec2<f32>) -> vec3<f32> {
+    if globals.eye_look.w > 0.5 {
+        return globals.eye_look.xyz;
+    }
+    return normalize(globals.eye_look.xyz + at.x * globals.eye_right.xyz + at.y * globals.eye_up.xyz);
 }

@@ -53,7 +53,7 @@ fn light_through(world: vec3<f32>, ahead: f32) -> vec3<f32> {
 fn placed(world: vec3<f32>, nearer: f32) -> vec4<f32> {
     var clip = globals.view_projection * vec4<f32>(world, 1.0);
     if nearer != 0.0 && clip.w > 0.0 {
-        let to_eye = globals.eye.xyz - world;
+        let to_eye = way_to_eye(world);
         let distance = length(to_eye);
         let moved = world + to_eye * (min(nearer, distance - 0.6) / max(distance, 0.001));
         let there = globals.view_projection * vec4<f32>(moved, 1.0);
@@ -68,14 +68,14 @@ fn tinted(color: vec3<f32>, brightness: f32, influence: f32, middle: vec3<f32>) 
     let own = decode_srgb(color);
     var out = own * brightness;
     if influence > 0.0 {
-        let ahead = dot(middle - globals.eye.xyz, globals.eye_look.xyz);
+        let ahead = ahead_of_eye(middle);
         out = mix(out, tonemap(own * light_through(middle, ahead) * globals.eye.w), influence);
     }
     return out;
 }
 
 fn haze_before(world: vec3<f32>) -> vec4<f32> {
-    let to_eye = globals.eye.xyz - world;
+    let to_eye = way_to_eye(world);
     let clear = through_haze(length(to_eye));
     return vec4<f32>(tonemap(haze_light(-to_eye) * globals.eye.w), clear);
 }

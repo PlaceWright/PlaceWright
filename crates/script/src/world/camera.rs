@@ -14,13 +14,14 @@ pub struct CameraView {
     /// The camera instance: `Workspace.CurrentCamera`.
     pub instance: InstanceId,
     /// Where the camera is and how it is turned. It looks along the frame's look
-    /// direction, the opposite of the rotation's third column. One that is orthographic
-    /// is given as a long lens far behind it.
+    /// direction, the opposite of the rotation's third column.
     pub cframe: CFrame,
     /// The vertical field of view, in degrees.
     pub field_of_view: f32,
-    /// How far behind the camera `cframe` is, in studs: nought unless it is orthographic.
-    pub back: f32,
+    /// Half of how many studs up and down it takes in, if it is orthographic.
+    pub parallel: Option<f32>,
+    /// How many times as much it takes in across and up for being stretched.
+    pub takes_in: [f32; 2],
 }
 
 /// `Workspace.CurrentCamera`, if it is a camera that still exists.
@@ -35,12 +36,13 @@ pub(crate) fn view(shared: &Shared) -> Option<CameraView> {
     let of = model.read(instance);
     of.cframe("CFrame")?;
     let lens = crate::camera::lens(shared, &model, instance);
-    let (cframe, field_of_view) = lens.drawn();
+    let (field_of_view, parallel, takes_in) = lens.drawn();
     Some(CameraView {
         instance,
-        cframe,
-        field_of_view,
-        back: lens.back(),
+        cframe: lens.cframe,
+        field_of_view: field_of_view.unwrap_or(70.0),
+        parallel,
+        takes_in,
     })
 }
 

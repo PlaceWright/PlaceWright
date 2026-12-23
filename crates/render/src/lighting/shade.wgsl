@@ -191,7 +191,7 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     let normal = stuff.normal;
     let albedo = stuff.albedo;
     var alpha = stuff.alpha;
-    let to_eye = globals.eye.xyz - in.world;
+    let to_eye = way_to_eye(in.world);
     let distance = length(to_eye);
     let to_eye_unit = to_eye / distance;
     let seen = stuff.seen;

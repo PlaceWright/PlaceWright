@@ -23,26 +23,36 @@ pub struct Camera {
     pub cframe: CFrame,
     /// Up and down, in degrees.
     pub field_of_view: f32,
+    /// Half of how many studs up and down it takes in, if it is orthographic.
+    pub parallel: Option<f32>,
+    /// How many times as much it takes in across and up for being stretched.
+    pub takes_in: [f32; 2],
 }
 
 impl View {
-    /// How many studs a pixel is at one stud from the camera.
-    fn studs_per_pixel(&self, camera: &Camera) -> f32 {
-        let half = (camera.field_of_view.clamp(1.0, 179.0) / 2.0).to_radians();
-        2.0 * half.tan() / self.size[1].max(1.0)
+    /// How many studs a pixel is across and down, `depth` studs in front of the camera.
+    fn studs_per_pixel(&self, camera: &Camera, depth: f32) -> [f32; 2] {
+        let half = match camera.parallel {
+            Some(half) => half,
+            None => depth * (camera.field_of_view.clamp(1.0, 179.0).to_radians() / 2.0).tan(),
+        };
+        camera
+            .takes_in
+            .map(|n| 2.0 * half * n / self.size[1].max(1.0))
     }
 
     /// The way the player looks through a pixel of the window: from the camera, as far
     /// as the plane one stud in front of it.
     pub fn ray(&self, pixel: [f32; 2]) -> Option<([f32; 3], [f32; 3])> {
         let camera = self.camera?;
-        let unit = self.studs_per_pixel(&camera);
-        let at = [
-            (pixel[0] - self.size[0] / 2.0) * unit,
-            -(pixel[1] - self.size[1] / 2.0) * unit,
-            -1.0,
-        ];
-        Some((camera.cframe.position, camera.cframe.vector_to_world(at)))
+        let unit = self.studs_per_pixel(&camera, 1.0);
+        let across = (pixel[0] - self.size[0] / 2.0) * unit[0];
+        let up = -(pixel[1] - self.size[1] / 2.0) * unit[1];
+        let at = camera.cframe;
+        Some(match camera.parallel {
+            Some(_) => (at.point_to_world([across, up, 0.0]), at.look_vector()),
+            None => (at.position, at.vector_to_world([across, up, -1.0])),
+        })
     }
 }
 
@@ -194,6 +204,10 @@ fn surface(model: &DataModel, id: InstanceId, layer: &Layer, view: &View) -> Opt
     if let Some(camera) = view.camera {
         let to = sub(camera.cframe.position, at.point_to_world(middle));
         distance = length(to);
+        let to = match camera.parallel {
+            Some(_) => camera.cframe.back_vector(),
+            None => to,
+        };
         // Seen from behind, a face does not show.
         if dot(to, at.vector_to_world(out)) <= 0.0 {
             return None;
@@ -257,20 +271,23 @@ fn billboard(
     if depth <= 0.1 || (layer.max_distance > 0.0 && distance > layer.max_distance) {
         return None;
     }
-    let unit = view.studs_per_pixel(&camera);
     // The distance its size in studs is worked out for may be held in bounds.
     let mut seen_from = depth.max(*nearest);
     if *farthest > 0.0 {
         seen_from = seen_from.min(*farthest);
     }
-    let pixels = billboard_pixels(*size, 1.0 / (unit * seen_from));
+    let pixels = billboard_pixels(
+        *size,
+        view.studs_per_pixel(&camera, seen_from).map(|n| 1.0 / n),
+    );
     if pixels[0] < 1.0 || pixels[1] < 1.0 {
         return None;
     }
+    let step = view.studs_per_pixel(&camera, depth);
     // On whole pixels of the window, so that its words are sharp.
     let middle = [
-        view.size[0] / 2.0 + to[0] / (depth * unit),
-        view.size[1] / 2.0 - to[1] / (depth * unit),
+        view.size[0] / 2.0 + to[0] / step[0],
+        view.size[1] / 2.0 - to[1] / step[1],
     ];
     let corner = [
         (middle[0] + (size_offset[0] - 0.5) * pixels[0]).round(),
@@ -279,22 +296,21 @@ fn billboard(
     if layer.on_top {
         return Some((pixels, Where::Screen { offset: corner }, distance));
     }
-    let step = unit * depth;
     let from_middle = [
-        (corner[0] - view.size[0] / 2.0) * step,
-        -(corner[1] - view.size[1] / 2.0) * step,
+        (corner[0] - view.size[0] / 2.0) * step[0],
+        -(corner[1] - view.size[1] / 2.0) * step[1],
         -depth,
     ];
     let place = Where::World {
         origin: camera.cframe.point_to_world(from_middle),
-        right: scale(axes[0], step),
-        down: scale(axes[1], -step),
+        right: scale(axes[0], step[0]),
+        down: scale(axes[1], -step[1]),
         on_top: false,
     };
     Some((pixels, place, distance))
 }
 
 /// A `BillboardGui`'s size in pixels: its scale is in studs.
-fn billboard_pixels(size: UDim2, pixels_per_stud: f32) -> [f32; 2] {
-    lengths(size, [pixels_per_stud; 2], 1.0).map(|n| n.max(0.0).round())
+fn billboard_pixels(size: UDim2, pixels_per_stud: [f32; 2]) -> [f32; 2] {
+    lengths(size, pixels_per_stud, 1.0).map(|n| n.max(0.0).round())
 }

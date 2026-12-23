@@ -235,7 +235,7 @@ fn has(look: u32, flag: u32) -> bool {
 // What is drawn at a point of a mesh; `alpha` is its colour image's, or with `cut`
 // what is left of it once it is cut out.
 fn drawn(in: ModelOut, front: bool, at: Laid, texel: vec4<f32>, cut: bool, cut_alpha: f32) -> vec4<f32> {
-    let to_eye = normalize(globals.eye.xyz - in.world);
+    let to_eye = normalize(way_to_eye(in.world));
     var normal = normalize(in.normal);
     if !front {
         // The back of a face looks the other way, so what of its normal points out of

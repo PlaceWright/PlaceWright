@@ -3,7 +3,6 @@
 
 use crate::highlight::ON_TOP;
 use crate::lighting::{local_lights, shadow};
-use crate::math;
 use crate::models::model_plan;
 
 /// How many studs towards the light a caster must stand before it shades a point
@@ -88,13 +87,9 @@ fn bend_source(bends: bool, at: u32) -> String {
 
 /// The shader that draws terrain's ground and water, with what it shares put first.
 pub(super) fn terrain_source() -> String {
-    // The water turns the picture's depth back into distance with the nearest and
-    // farthest distances drawn.
     let told = format!(
-        "{}\nconst NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst GRASS_THINS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
+        "{}\nconst GRASS_THINS: f32 = {:?};\nconst BLADE_STUDS: f32 = {:?};",
         shadow_constants(),
-        math::NEAR,
-        math::FAR,
         crate::terrain::grass::GRASS_THINS,
         crate::terrain::grass::BLADE_STUDS
     );
@@ -223,11 +218,7 @@ pub(crate) const GUI_SOURCE: &str = concat!(
 
 /// The shader that numbers what highlights mark.
 pub(crate) fn mark_source(bends: bool) -> String {
-    let told = format!(
-        "const NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst ON_TOP: u32 = {ON_TOP}u;",
-        math::NEAR,
-        math::FAR
-    );
+    let told = format!("const ON_TOP: u32 = {ON_TOP}u;");
     [
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],

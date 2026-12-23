@@ -142,7 +142,10 @@ fn sun_rays(in: Corner) -> @location(0) vec4<f32> {
 // How blurred a point is by how far off it is.
 fn unfocused(uv: vec2<f32>) -> f32 {
     let at = (uv * 2.0 - 1.0) * post.eye.xy;
-    let away = post.sun.w / max(depth_at(uv), 0.000005) * length(vec3<f32>(at, 1.0));
+    var away = post.sun.w / max(depth_at(uv), 0.000005) * length(vec3<f32>(at, 1.0));
+    if post.eye.w > 0.0 {
+        away = post.eye.w * (1.0 - depth_at(uv));
+    }
     let near = post.focus.x - post.focus.y - away;
     let far = away - post.focus.x - post.focus.y;
     if near > 0.0 {

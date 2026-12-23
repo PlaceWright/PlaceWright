@@ -35,10 +35,14 @@ pub struct Cascade {
 /// The sphere round the part of the view between two distances: how far along the look
 /// its centre is, and its radius. A sphere, so that turning the camera does not change
 /// the map's size.
-fn slice_sphere(field_of_view: f32, aspect: f32, near: f32, far: f32) -> (f32, f32) {
-    let tan = math::half_height(field_of_view);
-    // The square of how far a corner is from the look, for each stud ahead.
-    let k = tan * tan * (1.0 + aspect * aspect);
+fn slice_sphere(camera: &Camera, aspect: f32, near: f32, far: f32) -> (f32, f32) {
+    let [wide, high] = camera.half_size(aspect);
+    // The square of how far a corner is from the look, for each stud ahead, or anywhere
+    // for a camera that is parallel.
+    let k = wide * wide + high * high;
+    if camera.parallel.is_some() {
+        return (0.5 * (near + far), (0.25 * (far - near).powi(2) + k).sqrt());
+    }
     if k >= (far - near) / (far + near) {
         (far, far * k.sqrt())
     } else {
@@ -80,7 +84,7 @@ pub fn cascades(
     let look = camera.transform.look();
     let mut near = math::NEAR;
     reach.map(|far| {
-        let (ahead, radius) = slice_sphere(camera.field_of_view, aspect, near, far);
+        let (ahead, radius) = slice_sphere(camera, aspect, near, far);
         near = far;
         let centre = [
             eye[0] + look[0] * ahead,
@@ -353,6 +357,7 @@ mod tests {
                 rotation: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
             },
             field_of_view: 70.0,
+            ..Camera::default()
         }
     }
 
@@ -390,6 +395,29 @@ mod tests {
             near = map.far;
         }
         assert_eq!(maps.map(|map| map.far), REACH);
+    }
+
+    #[test]
+    fn a_parallel_view_is_held_by_its_maps_too() {
+        let camera = Camera {
+            parallel: Some(30.0),
+            ..camera()
+        };
+        let mut near = math::NEAR;
+        for map in cascades(&camera, 1.5, SUN, 2048, REACH) {
+            for (distance, across, up) in [
+                (near, 45.0, 30.0),
+                (near, -45.0, 30.0),
+                (map.far, 45.0, -30.0),
+                (map.far, -45.0, -30.0),
+            ] {
+                let own = [across, up, -distance];
+                let corner = camera.transform.point_to_world(own);
+                let at = transform_point(&map.matrix, corner);
+                assert!(at[0].abs() <= 1.002 && at[1].abs() <= 1.002, "{at:?}");
+            }
+            near = map.far;
+        }
     }
 
     #[test]

@@ -88,7 +88,7 @@ fn corner(in: CornerIn) -> CornerOut {
     // the same place on the screen, so where theirs is drawn too, theirs shows.
     var shown = in.position;
     if out.outside > 0.0 {
-        shown += normalize(in.position - globals.eye.xyz) * f32(2u << level);
+        shown += normalize(-way_to_eye(in.position)) * f32(2u << level);
     }
     out.clip = globals.view_projection * vec4<f32>(shown, 1.0);
     out.world = in.position;
@@ -354,7 +354,7 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     let dy = array<vec2<f32>, 3>(vec2<f32>(wdy.z, -wdy.y), vec2<f32>(wdy.x, wdy.z), vec2<f32>(wdy.x, -wdy.y));
     var planes = pow(abs(normal), vec3<f32>(4.0));
     planes /= planes.x + planes.y + planes.z;
-    let distance = length(globals.eye.xyz - in.world);
+    let distance = length(way_to_eye(in.world));
     let far = mix(FAR_NEAR_SHARE, FAR_FAR_SHARE, smoothstep(FAR_FROM, FAR_TO, distance));
     // How much of the relief and the roughness map show.
     // They fade out between two distances, past which neither is read: a pixel there
@@ -392,7 +392,7 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     // The relief tips the normal against the way its height rises, along the ground.
     let bumped = normalize(normal - (slope - dot(slope, normal) * normal));
 
-    let to_eye = globals.eye.xyz - in.world;
+    let to_eye = way_to_eye(in.world);
     let to_eye_unit = normalize(to_eye);
     let lit = lighting(in.world, normal, to_eye, shadow_edges());
     // The light on the relief: the sun's by how the bumped normal faces it, though
@@ -465,7 +465,7 @@ fn solid_ahead(pixel: vec2<f32>) -> f32 {
     let size = vec2<i32>(textureDimensions(scene_depth));
     let at = clamp(vec2<i32>(pixel), vec2<i32>(0), size - 1);
     let stored = textureLoad(scene_depth, at, 0);
-    return NEAR * FAR / ((FAR - NEAR) * stored + NEAR);
+    return ahead_by_depth(stored);
 }
 
 // Where a point falls on the screen, in pixels, and how far along the look it is; w
@@ -475,7 +475,7 @@ fn on_screen(world: vec3<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(solid));
     let ndc = clip.xy / max(clip.w, 0.0001);
     let pixel = vec2<f32>((ndc.x * 0.5 + 0.5) * size.x, (0.5 - ndc.y * 0.5) * size.y);
-    return vec4<f32>(pixel, dot(world - globals.eye.xyz, globals.eye_look.xyz), clip.w);
+    return vec4<f32>(pixel, ahead_of_eye(world), clip.w);
 }
 
 // How long a mirrored ray's first step through the picture is in studs, and how much
@@ -614,7 +614,7 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     if in.outside > 0.0 {
         discard;
     }
-    let to_eye = globals.eye.xyz - in.world;
+    let to_eye = way_to_eye(in.world);
     let to_eye_unit = normalize(to_eye);
     // The side the eye is on. The water's top is seen from above by an eye that is above
     // it, though the far slope of a wave is turned away from it.
@@ -668,7 +668,7 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         }
     }
     var behind = untonemap(solid_at(bent));
-    if !outside && solid_ahead(bent) > 0.5 * FAR {
+    if !outside && solid_ahead(bent) > 0.5 * globals.eye_up.w {
         behind = vec3<f32>(0.0);
     }
 

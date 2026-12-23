@@ -19,10 +19,6 @@ use crate::work::{Budget, Work};
 /// What is shown until there is a sky to draw, and behind a loading screen.
 const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
-/// How far from an orthographic camera what it looks at is taken to be, in studs, for how
-/// much air is before it.
-const NEAR: f32 = 100.0;
-
 /// The longest a frame is taken to have lasted, in seconds, however long it did.
 const LONGEST_FRAME: f64 = 0.25;
 
@@ -266,17 +262,10 @@ impl WorldView {
         let adorns = self
             .adornments
             .read(&model, &client.runtime.wires(), fonts, &shot.camera);
-        let mut lighting = placewright_scene::lighting(&model);
-        // An orthographic camera is drawn from far behind it, and the air in between is
-        // not in the picture.
-        let back = client.runtime.camera().map_or(0.0, |camera| camera.back);
-        if let Some(air) = &mut lighting.atmosphere {
-            air.density *= NEAR / (NEAR + back);
-        }
         Frame {
             clear: BACKGROUND,
             camera: shot.camera,
-            lighting,
+            lighting: placewright_scene::lighting(&model),
             blocks,
             highlights,
             terrain: self.terrain.read_within(&model, more),
@@ -377,6 +366,8 @@ pub fn camera(client: &Client) -> Option<Camera> {
             rotation: view.cframe.rotation,
         },
         field_of_view: view.field_of_view,
+        parallel: view.parallel,
+        takes_in: view.takes_in,
     })
 }
 

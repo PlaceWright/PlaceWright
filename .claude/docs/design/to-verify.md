@@ -287,3 +287,5 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 317. The sizes and shades of the [adornments](rendering.md#adornments): where `LineThickness` lies, how large a `SelectionSphere` and `Handles` are, which way a cone, a pyramid, a line and an image point, and how strong `XRay` is.
 318. A real union: that `ChildData2` or `ChildData` holds its parts as the study says, for a union, a negative, an intersection and a union of unions, in places saved by old and new Studios; that they stand about the union's own middle; that the box they make is `InitialSize`; and which colour a cut face has. The design leaves one that does not come out at the stated size as its box.
 319. What `UsePartColor` does to the parts inside a union of unions, and how `SmoothingAngle` treats an edge at just that angle.
+320. Whether a `Camera.ViewStretch` of 2 makes things look wider or narrower, and which axis it stretches in each `OrthographicMode`.
+321. What sky an orthographic camera shows, how near and how far it draws, and whether haze is measured from the camera's plane.

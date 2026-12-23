@@ -249,6 +249,8 @@ fn a_gui_in_the_world_is_pressed_unless_something_hides_it() {
     w.view.camera = Some(Camera {
         cframe: back,
         field_of_view: 70.0,
+        parallel: None,
+        takes_in: [1.0; 2],
     });
     w.refresh();
     let middle = [w.view.size[0] / 2.0, w.view.size[1] / 2.0];
@@ -257,4 +259,50 @@ fn a_gui_in_the_world_is_pressed_unless_something_hides_it() {
     let wall = |_: [f32; 3], _: [f32; 3]| Some(3.0);
     let gone = w.gui.pointer_moved(&mut w.model, middle, &wall);
     assert_eq!(w.told(&gone.fires)[0], "B.MouseLeave");
+}
+
+#[test]
+fn a_gui_in_the_world_is_where_an_orthographic_or_a_stretched_camera_shows_it() {
+    let mut w = World::new();
+    let workspace = w.model.service("Workspace").unwrap();
+    let part = w.put(
+        workspace,
+        "Part",
+        &[("Size", Value::Vector3([8.0, 4.0, 1.0]))],
+    );
+    let face = w.item("NormalId", 2);
+    let canvas = Value::Vector2([800.0, 400.0]);
+    let on = [
+        ("Face", face),
+        ("Active", Value::Bool(true)),
+        ("CanvasSize", canvas),
+    ];
+    let surface = w.put(part, "SurfaceGui", &on);
+    button(&mut w, "B", surface, 350, 180);
+    // Three studs to the left of the middle, a tenth of the picture's half to a stud.
+    let [wide, high] = w.view.size;
+    let mut found = |away: f32, parallel: Option<f32>, takes_in: [f32; 2], across: f32| {
+        let mut cframe = placewright_core::value::CFrame::IDENTITY;
+        cframe.position = [3.0, 0.0, away];
+        w.view.camera = Some(Camera {
+            cframe,
+            field_of_view: 90.0,
+            parallel,
+            takes_in,
+        });
+        w.refresh();
+        w.gui.pointer_moved(&mut w.model, [0.0; 2], &open);
+        let pixel = [wide / 2.0 + across * high / 2.0, high / 2.0];
+        let hit = w.gui.pointer_moved(&mut w.model, pixel, &open);
+        w.told(&hit.fires)
+            .first()
+            .is_some_and(|s| s == "B.MouseEnter")
+    };
+    for away in [5.0, 900.0] {
+        assert!(found(away, Some(10.0), [1.0; 2], -0.3));
+        assert!(found(away, Some(10.0), [0.5, 1.0], -0.6));
+    }
+    assert!(!found(5.0, Some(10.0), [0.5, 1.0], -0.3));
+    assert!(found(10.5, None, [1.0; 2], -0.3));
+    assert!(found(10.5, None, [0.5, 1.0], -0.6));
 }

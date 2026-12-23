@@ -218,6 +218,7 @@ mod tests {
         let camera = Camera {
             transform: Transform::IDENTITY,
             field_of_view: 90.0,
+            ..Camera::default()
         };
         let view = math::view_projection(&camera, 2.0);
         let size = [200, 100];

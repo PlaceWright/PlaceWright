@@ -139,7 +139,7 @@ impl WgpuRenderer {
         self.queue.write_buffer(&self.globals, 0, &bytes(&globals));
 
         let effects = frame.effects.as_ref();
-        let eye = frame.camera.transform.position;
+        let eye = frame.camera.seen_from();
         whole &= self
             .effects
             .prepare(&self.device, &self.queue, effects, eye);

@@ -33,7 +33,7 @@ On the script crate's `Runtime`:
 | `mouse_icon_enabled()`, `mouse_icon()` | `UserInputService.MouseIconEnabled` and the pointer's image, `Mouse.Icon` or `MouseIcon` |
 | `take_rumble()` | The gamepads whose motors are to run differently from now on |
 | `text_box_at(pixel)`, `is_typing()` | Whether a tap there begins to type, and whether the player types, for a host with an on-screen keyboard |
-| `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, and the `CFrame` and vertical field of view to draw it with, which for an [orthographic camera](#the-camera) are not its own. None if there is no current camera |
+| `camera()` | `Workspace.CurrentCamera` as a `CameraView`: the instance, and the `CFrame` and vertical field of view to draw it with, half its height in studs if it is [orthographic](#the-camera), and how much more it takes in across and up for its `ViewStretch`. None if there is no current camera |
 
 While the mouse is locked the host reports the movement the user tried to make as `delta` and leaves `position` where the pointer is held.
 
@@ -99,7 +99,8 @@ The code is in the script crate's `interface` folder: `input` the order of a fra
 `crates/script/src/camera` holds the methods. A `Lens` is the camera's place, its picture's size and what it takes in; the methods, `Mouse`, the interface and the host's picture all ask it, so they agree on what is under a pixel.
 
 - The three fields of view are views of one: `FieldOfViewMode` says which stays when the picture changes shape.
-- An orthographic camera's rays run side by side, and its points are exact. The renderer has one kind of projection, so the picture is drawn through a long lens 400 studs behind the camera, and the air's density is cut to what would be before the camera. **Proposed.**
+- An orthographic camera's rays run side by side from the plane it stands on, and [the renderer draws it so](rendering.md#an-orthographic-camera).
+- `ViewStretch` changes what the picture takes in along the axis no other property sets: across, but up where `OrthographicMode` makes the size the width. At 2 it takes in half as much, so things look twice as long. **Proposed:** that way round.
 - `Workspace.CurrentCamera` is never nil on a client for longer than a frame: a camera that is destroyed is replaced, and setting another removes the other cameras in `Workspace`.
 - `Interpolate` runs in the render step, before the functions bound to it.
 - Nothing else in the runtime moves the camera: [the camera script](client-scripts.md#the-camera-script) does.

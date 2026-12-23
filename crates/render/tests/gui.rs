@@ -26,6 +26,7 @@ fn frame(gui: Vec<GuiLayer>) -> Frame {
         camera: Camera {
             transform: Transform::IDENTITY,
             field_of_view: 90.0,
+            ..Camera::default()
         },
         lighting: Lighting::default(),
         blocks: Vec::new(),

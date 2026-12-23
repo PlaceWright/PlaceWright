@@ -493,18 +493,23 @@ fn told(
         intensity: 0.0,
         spread: 0.0,
     });
-    let high = math::half_height(camera.field_of_view);
+    let [wide, high] = camera.half_size(aspect);
+    let far = match camera.parallel {
+        // The sun is ahead of all of the picture or of none.
+        Some(_) => math::farthest(camera),
+        None => 0.0,
+    };
     // Where the sun is in the picture, and how squarely the eye looks at it.
     let place = sun.map_or([0.0; 3], |sun| {
         let mut turned = camera.transform;
         turned.position = [0.0; 3];
         let [x, y, z, _] = math::transform_point(&math::view(&turned), sun);
-        if z >= -0.01 {
+        if z >= -0.01 || far > 0.0 {
             return [0.0; 3];
         }
         let up = ((sun[1] + 0.05) / 0.1).clamp(0.0, 1.0);
         [
-            0.5 + 0.5 * x / (-z * high * aspect),
+            0.5 + 0.5 * x / (-z * wide),
             0.5 - 0.5 * y / (-z * high),
             (-z * 1.4).clamp(0.0, 1.0) * up,
         ]
@@ -526,7 +531,7 @@ fn told(
             0.25 + 0.75 * rays.spread.clamp(0.0, 1.0),
         ],
         [place[0], place[1], place[2], math::NEAR],
-        [high * aspect, high, on(post.focus.is_some()), 0.0],
+        [wide, high, on(post.focus.is_some()), far],
         post.grade[0],
         post.grade[1],
         post.grade[2],

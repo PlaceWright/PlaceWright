@@ -48,7 +48,8 @@ pub(crate) fn globals(
     let mut four = |xyz: [f32; 3], w: f32| out.extend([xyz[0], xyz[1], xyz[2], w]);
 
     let eye = &frame.camera.transform;
-    let half = math::half_height(frame.camera.field_of_view);
+    let [wide, high] = frame.camera.half_size(aspect);
+    let parallel = frame.camera.parallel.is_some();
     let clear = frame.clear.linear();
     let sky = frame.lighting.sky.as_ref();
     // How many image widths one unit off the middle of the sun or moon is, if the
@@ -64,11 +65,11 @@ pub(crate) fn globals(
     };
 
     four(eye.position, lit.exposure);
-    four(eye.axis(0).map(|c| c * half * aspect), 0.0);
-    four(eye.axis(1).map(|c| c * half), 0.0);
-    four(eye.look(), 0.0);
+    four(eye.axis(0).map(|c| c * wide), math::NEAR);
+    four(eye.axis(1).map(|c| c * high), math::farthest(&frame.camera));
+    four(eye.look(), flag(parallel));
     four(lit.towards_light, if shadows { lit.shadow } else { 0.0 });
-    four(lit.light, 0.0);
+    four(lit.light, math::shape(aspect));
     four(lit.ambient, flag(!encodes));
     for (face, by_day) in sky_light.iter().enumerate() {
         // A side with no image is lit by what shows there; one with an image by the

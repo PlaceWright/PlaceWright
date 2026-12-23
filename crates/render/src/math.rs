@@ -15,6 +15,10 @@ pub const NEAR: f32 = 0.5;
 /// The farthest distance drawn, in studs.
 pub const FAR: f32 = 100_000.0;
 
+/// The farthest a camera whose lines of sight run side by side draws, in studs. Its depth is
+/// as fine far off as near, so the less there is of it the finer it is.
+pub const PARALLEL_FAR: f32 = 10_000.0;
+
 /// The narrowest and widest field of view, in degrees, as `Camera.FieldOfView` allows.
 pub const FIELD_OF_VIEW_RANGE: (f32, f32) = (1.0, 120.0);
 
@@ -120,14 +124,29 @@ pub(crate) fn shape(aspect: f32) -> f32 {
     }
 }
 
-/// The camera's space to clip space, for a vertical field of view in degrees and a
-/// picture `aspect` times as wide as it is tall.
-pub fn projection(field_of_view: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
-    let f = 1.0 / half_height(field_of_view);
-    let aspect = shape(aspect);
+/// The farthest a camera draws, in studs.
+pub fn farthest(camera: &Camera) -> f32 {
+    match camera.parallel {
+        Some(_) => PARALLEL_FAR,
+        None => FAR,
+    }
+}
+
+/// The camera's space to clip space, for a picture `aspect` times as wide as it is tall.
+pub fn projection(camera: &Camera, aspect: f32) -> Mat4 {
+    let [wide, high] = camera.half_size(aspect);
+    let (near, far) = (NEAR, farthest(camera));
+    if camera.parallel.is_some() {
+        return [
+            [1.0 / wide, 0.0, 0.0, 0.0],
+            [0.0, 1.0 / high, 0.0, 0.0],
+            [0.0, 0.0, 1.0 / (far - near), 0.0],
+            [0.0, 0.0, far / (far - near), 1.0],
+        ];
+    }
     [
-        [f / aspect, 0.0, 0.0, 0.0],
-        [0.0, f, 0.0, 0.0],
+        [1.0 / wide, 0.0, 0.0, 0.0],
+        [0.0, 1.0 / high, 0.0, 0.0],
         [0.0, 0.0, near / (far - near), -1.0],
         [0.0, 0.0, near * far / (far - near), 0.0],
     ]
@@ -135,10 +154,7 @@ pub fn projection(field_of_view: f32, aspect: f32, near: f32, far: f32) -> Mat4 
 
 /// World space to clip space for a camera and a picture shape.
 pub fn view_projection(camera: &Camera, aspect: f32) -> Mat4 {
-    multiply(
-        &projection(camera.field_of_view, aspect, NEAR, FAR),
-        &view(&camera.transform),
-    )
+    multiply(&projection(camera, aspect), &view(&camera.transform))
 }
 
 /// The six sides of what a matrix maps into its clip space, x and y from -w to w and
@@ -191,6 +207,7 @@ mod tests {
         let camera = Camera {
             transform: Transform::at([3.0, 4.0, 5.0]),
             field_of_view: 70.0,
+            ..Camera::default()
         };
         let seen = project(&camera, 16.0 / 9.0, [3.0, 4.0, -5.0]);
         assert!(close(seen[0], 0.0) && close(seen[1], 0.0));
@@ -211,6 +228,7 @@ mod tests {
         let camera = Camera {
             transform: Transform::IDENTITY,
             field_of_view: 90.0,
+            ..Camera::default()
         };
         for aspect in [1.0, 2.0] {
             let seen = project(&camera, aspect, [10.0, 10.0, -10.0]);
@@ -238,6 +256,7 @@ mod tests {
                 rotation: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]],
             },
             field_of_view: 70.0,
+            ..Camera::default()
         };
         let seen = project(&camera, 1.0, [-10.0, 0.0, 0.0]);
         assert!(close(seen[0], 0.0) && close(seen[1], 0.0));
@@ -258,14 +277,44 @@ mod tests {
 
     #[test]
     fn a_field_of_view_out_of_range_is_held_to_the_range() {
-        assert_eq!(
-            projection(500.0, 1.0, NEAR, FAR),
-            projection(120.0, 1.0, NEAR, FAR)
-        );
-        assert_eq!(
-            projection(f32::NAN, 1.0, NEAR, FAR),
-            projection(70.0, 1.0, NEAR, FAR)
-        );
+        let of = |field_of_view| {
+            let camera = Camera {
+                field_of_view,
+                ..Camera::default()
+            };
+            projection(&camera, 1.0)
+        };
+        assert_eq!(of(500.0), of(120.0));
+        assert_eq!(of(f32::NAN), of(70.0));
+    }
+
+    #[test]
+    fn a_parallel_camera_sees_what_is_far_as_large_as_what_is_near() {
+        let camera = Camera {
+            parallel: Some(20.0),
+            ..Camera::default()
+        };
+        for ahead in [NEAR, 50.0, 5000.0] {
+            let seen = project(&camera, 2.0, [10.0, 10.0, -ahead]);
+            assert!(close(seen[0], 0.25) && close(seen[1], 0.5));
+            let depth = (PARALLEL_FAR - ahead) / (PARALLEL_FAR - NEAR);
+            assert!(close(seen[2], depth), "{}", seen[2]);
+        }
+        let matrix = view_projection(&camera, 1.0);
+        assert!(seen(&matrix, [15.0, -1.0, -11.0], [17.0, 1.0, -9.0]));
+        assert!(!seen(&matrix, [21.0, -1.0, -999.0], [23.0, 1.0, -900.0]));
+        assert!(!seen(&matrix, [-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]));
+    }
+
+    #[test]
+    fn a_stretched_picture_takes_in_less_that_way() {
+        let camera = Camera {
+            takes_in: [0.5, 1.0],
+            ..Camera::default()
+        };
+        let plain = project(&Camera::default(), 1.5, [1.0, 1.0, -10.0]);
+        let seen = project(&camera, 1.5, [1.0, 1.0, -10.0]);
+        assert!(close(seen[0], 2.0 * plain[0]) && close(seen[1], plain[1]));
     }
 
     #[test]
@@ -274,6 +323,7 @@ mod tests {
         let camera = Camera {
             transform: Transform::IDENTITY,
             field_of_view: 70.0,
+            ..Camera::default()
         };
         let matrix = view_projection(&camera, 1.0);
         assert!(seen(&matrix, [-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]));

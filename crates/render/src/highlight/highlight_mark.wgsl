@@ -2,7 +2,7 @@
 // custom mesh is drawn again, as its highlight's number.
 //
 // `globals.wgsl`, `bend.wgsl`, `block_place.wgsl` and `model_place.wgsl` are put before this file, with
-// `NEAR`, `FAR`, `ON_TOP` and `model_plan::shader_constants`.
+// `ON_TOP` and `model_plan::shader_constants`.
 
 @group(1) @binding(0) var color_map: texture_2d<f32>;
 @group(1) @binding(4) var map_sampler: sampler;
@@ -22,7 +22,7 @@ struct Marked {
 fn marked(world: vec3<f32>, mark: u32) -> Marked {
     var out: Marked;
     out.clip = globals.view_projection * vec4<f32>(world, 1.0);
-    out.away = out.clip.w;
+    out.away = ahead_of_eye(world);
     // What shows through everything has the nearer half of the depths to itself, so it
     // shows through the other highlighted things too.
     out.clip.z *= 0.5;
@@ -75,7 +75,7 @@ fn hidden(in: Marked, sample: u32) -> bool {
         return false;
     }
     let stored = textureLoad(scene_depth, vec2<i32>(in.clip.xy), i32(sample));
-    let solid = NEAR * FAR / ((FAR - NEAR) * stored + NEAR);
+    let solid = ahead_by_depth(stored);
     return solid < in.away - (0.02 + 0.001 * in.away + min(slant, 0.5));
 }
 

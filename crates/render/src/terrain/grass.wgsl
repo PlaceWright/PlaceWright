@@ -165,7 +165,7 @@ fn grass_vertex(in: BladeIn) -> BladeOut {
     // Darker near the root, where the blades shade each other, lighter at the tip.
     let albedo = terrain.colors[0].rgb * hue * grass_patches(in.root)
         * (0.5 + 0.55 * in.own.w) * mix(0.32, 1.22, sqrt(h));
-    let to_eye = globals.eye.xyz - world;
+    let to_eye = way_to_eye(world);
     // Always with every tap: the choice alone makes blades take some devices half as
     // long again.
     let lit = lighting(world, normal, to_eye, true);

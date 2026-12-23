@@ -174,6 +174,8 @@ fn source(model: &DataModel, id: InstanceId) -> Option<(Source, InstanceId)> {
 /// What of the world an eye can see, roughly: a cone round its look.
 struct View {
     eye: Vector,
+    /// How far to the side of the look the picture reaches, if that is as far everywhere.
+    aside: Option<f32>,
     look: Vector,
     sin: f32,
     cos: f32,
@@ -184,10 +186,12 @@ impl View {
     fn new(camera: &Camera, reach: f32) -> View {
         // Wide enough for the corners of a picture two and a half times as wide as it
         // is high.
-        let up = (camera.field_of_view.clamp(1.0, 120.0).to_radians() / 2.0).tan();
-        let corner = (up * up * (1.0 + 2.5 * 2.5)).sqrt().atan();
+        let [wide, high] = camera.half_size(2.5);
+        let reaches = wide.hypot(high);
+        let corner = reaches.atan();
         View {
             eye: camera.transform.position,
+            aside: camera.parallel.map(|_| reaches),
             look: camera.transform.look(),
             sin: corner.sin(),
             cos: corner.cos(),
@@ -207,6 +211,10 @@ impl View {
         }
         let ahead = dot(to, self.look);
         let aside = (far * far - ahead * ahead).max(0.0).sqrt();
+        if let Some(reaches) = self.aside {
+            let seen = ahead > -radius && aside - radius <= reaches;
+            return seen.then_some(far - radius);
+        }
         // How far outside the cone's side the middle is.
         (aside * self.cos - ahead * self.sin <= radius).then_some(far - radius)
     }
@@ -285,7 +293,10 @@ impl EffectsCache {
             model,
             view: View::new(camera, self.detail.effects_reach),
             eye: Eye {
-                transform: camera.transform,
+                transform: Transform {
+                    position: camera.seen_from(),
+                    ..camera.transform
+                },
             },
             passed: passed.clamp(0.0, LONGEST_FRAME) as f32,
             world: World {
@@ -586,7 +597,7 @@ impl Frame<'_> {
                     return;
                 }
                 let start = self.out.ribbons.len();
-                let eye = self.view.eye;
+                let eye = self.eye.transform.position;
                 ribbon::beam(settings, &from, &to, *offset, eye, &mut self.out.ribbons);
                 self.batch(
                     EffectKind::Ribbons,
@@ -609,7 +620,7 @@ impl Frame<'_> {
                     return;
                 }
                 let start = self.out.ribbons.len();
-                let eye = self.view.eye;
+                let eye = self.eye.transform.position;
                 if let Some(middle) = trail.show(settings, eye, &mut self.out.ribbons) {
                     self.batch(
                         EffectKind::Ribbons,

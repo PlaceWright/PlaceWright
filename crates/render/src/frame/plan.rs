@@ -374,7 +374,7 @@ pub(crate) fn plan(
     }
 
     plan.clear_from = plan.draws.len();
-    let eye = frame.camera.transform.position;
+    let eye = frame.camera.seen_from();
     let distance = |block: &Block| {
         let p = block.transform.position;
         (p[0] - eye[0]).powi(2) + (p[1] - eye[1]).powi(2) + (p[2] - eye[2]).powi(2)

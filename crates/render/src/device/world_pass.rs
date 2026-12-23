@@ -299,7 +299,7 @@ impl WgpuRenderer {
         let Some(effects) = &frame.effects else {
             return self.draw_blocks(pass, draws);
         };
-        let eye = frame.camera.transform.position;
+        let eye = frame.camera.seen_from();
         let away = |draw: &plan::Draw| {
             let middle = match draw.model {
                 Some(block) => frame.blocks.get(block)?.transform.position,

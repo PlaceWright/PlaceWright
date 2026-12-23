@@ -49,7 +49,7 @@ fn vertex(in: AdornIn) -> AdornOut {
             other = mix(other, here, (LINE_NEAR - other.w) / (here.w - other.w));
         }
         // Across the line, in halves of the picture's height.
-        let aspect = length(globals.eye_right.xyz) / length(globals.eye_up.xyz);
+        let aspect = globals.light.w;
         let way = (other.xy / other.w - out.clip.xy / out.clip.w) * vec2<f32>(aspect, 1.0);
         let long = length(way);
         if long > 0.000001 {

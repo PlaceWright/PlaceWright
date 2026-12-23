@@ -73,10 +73,26 @@ fn an_orthographic_camera_looks_the_same_way_through_every_pixel() {
         "#,
     );
     assert_eq!(lines, ["-40, 30, 0 0, 0, -1", "400, 150, 500 true"]);
-    // It is drawn through a long lens from behind.
     let view = world.runtime.camera().unwrap();
-    assert!((view.field_of_view - 8.578).abs() < 0.001);
-    assert_eq!(view.cframe.position, [0.0, 0.0, 400.0]);
+    assert_eq!((view.parallel, view.takes_in), (Some(30.0), [1.0; 2]));
+    assert_eq!(view.cframe.position, [0.0; 3]);
+}
+
+#[test]
+fn a_stretched_view_takes_in_less_across() {
+    let world = World::played();
+    let lines = world.printed(
+        r#"
+        local c = workspace.CurrentCamera
+        c.CFrame = CFrame.new(0, 0, 0)
+        c.FieldOfView = 90
+        c.ViewStretch = 2
+        print(c:WorldToViewportPoint(Vector3.new(5, 5, -20)))
+        "#,
+    );
+    // Twice as far from the middle as up, on a picture of 800 by 600.
+    assert_eq!(lines, ["550, 225, 20 true"]);
+    assert_eq!(world.runtime.camera().unwrap().takes_in, [0.5, 1.0]);
 }
 
 #[test]

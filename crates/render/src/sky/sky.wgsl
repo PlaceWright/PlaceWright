@@ -40,9 +40,7 @@ fn stars(face: f32, uv: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
-    let direction = normalize(globals.eye_look.xyz
-        + in.at.x * globals.eye_right.xyz
-        + in.at.y * globals.eye_up.xyz);
+    let direction = looking(in.at);
 
     // The images turn as the place asks; the sun, the moon and the stars do not.
     let turned = sky_turned(direction);

@@ -56,9 +56,7 @@ fn cloud(at: vec3<f32>, up: f32) -> f32 {
 
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
-    let direction = normalize(globals.eye_look.xyz
-        + in.at.x * globals.eye_right.xyz
-        + in.at.y * globals.eye_up.xyz);
+    let direction = looking(in.at);
     // They thin out towards the horizon, where the layer would be endlessly far.
     let shown = smoothstep(0.02, 0.16, direction.y);
     let begins = (BASE - globals.eye.y) / max(direction.y, 0.02);

@@ -194,19 +194,26 @@ fn tiles(
     if ahead - range <= math::NEAR {
         return Some([0..ACROSS, 0..DOWN]);
     }
-    let half = math::half_height(camera.field_of_view);
+    let [wide, high] = camera.half_size(aspect);
+    let parallel = camera.parallel.is_some();
     let span = |middle: f32, half: f32, count: usize| {
         let (near, far) = (ahead - range, ahead + range);
         let low = middle - range;
         let high = middle + range;
-        let low = (low / near).min(low / far) / half;
-        let high = (high / near).max(high / far) / half;
+        let (low, high) = if parallel {
+            (low / half, high / half)
+        } else {
+            (
+                (low / near).min(low / far) / half,
+                (high / near).max(high / far) / half,
+            )
+        };
         let tile = |at: f32| ((at * 0.5 + 0.5) * count as f32).clamp(0.0, count as f32);
         tile(low).floor() as usize..tile(high).ceil() as usize
     };
-    let across = span(seen[0], half * aspect, ACROSS);
+    let across = span(seen[0], wide, ACROSS);
     // Down the picture is down in the world.
-    let down = span(-seen[1], half, DOWN);
+    let down = span(-seen[1], high, DOWN);
     Some([across, down])
 }
 
@@ -408,6 +415,26 @@ mod tests {
         assert!(lit(&told, 3).iter().all(|(x, _)| *x < 8));
         // Four points of six maps each are all the maps there are.
         assert_eq!(maps.len(), 24);
+    }
+
+    #[test]
+    fn a_parallel_camera_has_a_light_in_the_same_tiles_however_far() {
+        let camera = Camera {
+            transform: Transform::IDENTITY,
+            parallel: Some(50.0),
+            ..Camera::default()
+        };
+        let lights = [10.0, 900.0].map(|away| light([50.0, 0.0, -away], LightShape::Point));
+        let (told, _) = told(&lights, &camera, 1.6, [1600.0, 1000.0], LAYERS);
+        let near = lit(&told, 0);
+        assert_eq!(near, lit(&told, 1));
+        // Five studs each way about five eighths of the way from the middle to the right.
+        let middle = 13 * ACROSS / 16;
+        assert!(
+            near.iter().all(|(x, _)| x.abs_diff(middle) <= 2),
+            "{near:?}"
+        );
+        assert!(near.len() >= 4);
     }
 
     #[test]

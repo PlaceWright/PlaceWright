@@ -98,6 +98,6 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     stuff.metal = shine.metal;
     stuff.blur = 0.0;
     stuff.field = 0.0;
-    stuff.seen = max(dot(normal, normalize(globals.eye.xyz - in.world)), 0.0001);
+    stuff.seen = max(dot(normal, normalize(way_to_eye(in.world))), 0.0001);
     return lit(in, stuff);
 }

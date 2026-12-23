@@ -290,7 +290,7 @@ impl GuiPainter {
         let aspect = picture[0] as f32 / picture[1].max(1) as f32;
         let world = math::view_projection(camera, aspect);
         // The world's units a pixel of the picture covers, one unit ahead of the eye.
-        let pixel = 2.0 * math::half_height(camera.field_of_view) / rows.max(1) as f32;
+        let pixel = 2.0 * camera.half_size(aspect)[1] / rows.max(1) as f32;
         let mut views = Vec::with_capacity(layers.len() * VIEW_STRIDE);
         for layer in layers {
             let view = match layer.place {
