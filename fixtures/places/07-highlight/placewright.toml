@@ -1,0 +1,6 @@
+[game]
+name = "Highlight"
+
+[[places]]
+id = 1
+file = "Highlight.rbxlx"
