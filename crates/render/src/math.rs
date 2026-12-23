@@ -1,4 +1,4 @@
-//! The camera's matrices.
+//! The camera's matrices, what they can see, and sums on directions and places.
 //!
 //! A matrix is four columns and multiplies a column vector. Space is right-handed with
 //! Y up; the camera looks along its own -Z. Depth runs from 1 at the near plane to 0
@@ -17,6 +17,50 @@ pub const FAR: f32 = 100_000.0;
 
 /// The narrowest and widest field of view, in degrees, as `Camera.FieldOfView` allows.
 pub const FIELD_OF_VIEW_RANGE: (f32, f32) = (1.0, 120.0);
+
+pub(crate) fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// The way square to both, by the right hand.
+pub(crate) fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// `a` less `b`: the way from `b` to `a`.
+pub(crate) fn minus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+pub(crate) fn length(v: [f32; 3]) -> f32 {
+    dot(v, v).sqrt()
+}
+
+/// How far apart two places are.
+pub(crate) fn away(a: [f32; 3], b: [f32; 3]) -> f32 {
+    length(minus(a, b))
+}
+
+/// A direction at unit length. One with no length has no direction, and gives no
+/// numbers.
+pub(crate) fn unit(v: [f32; 3]) -> [f32; 3] {
+    let length = length(v);
+    v.map(|n| n / length)
+}
+
+/// A direction at unit length, or straight up if it has none.
+pub(crate) fn unit_or_up(v: [f32; 3]) -> [f32; 3] {
+    let length = length(v);
+    if length.is_finite() && length > 0.0 {
+        v.map(|n| n / length)
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
 
 /// `a` after `b`: the matrix that applies `b`, then `a`.
 pub fn multiply(a: &Mat4, b: &Mat4) -> Mat4 {
@@ -67,15 +111,20 @@ pub fn half_height(field_of_view: f32) -> f32 {
     (degrees.to_radians() / 2.0).tan()
 }
 
+/// How many times as wide as it is tall a picture is, or 1 for what no picture can be.
+pub(crate) fn shape(aspect: f32) -> f32 {
+    if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        1.0
+    }
+}
+
 /// The camera's space to clip space, for a vertical field of view in degrees and a
 /// picture `aspect` times as wide as it is tall.
 pub fn projection(field_of_view: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     let f = 1.0 / half_height(field_of_view);
-    let aspect = if aspect.is_finite() && aspect > 0.0 {
-        aspect
-    } else {
-        1.0
-    };
+    let aspect = shape(aspect);
     [
         [f / aspect, 0.0, 0.0, 0.0],
         [0.0, f, 0.0, 0.0],
@@ -90,6 +139,37 @@ pub fn view_projection(camera: &Camera, aspect: f32) -> Mat4 {
         &projection(camera.field_of_view, aspect, NEAR, FAR),
         &view(&camera.transform),
     )
+}
+
+/// The six sides of what a matrix maps into its clip space, x and y from -w to w and
+/// depth from 0 to w, each as a plane that is not below zero inside.
+pub(crate) struct Sides([[f32; 4]; 6]);
+
+impl Sides {
+    pub fn new(matrix: &Mat4) -> Sides {
+        let row = |r: usize| [matrix[0][r], matrix[1][r], matrix[2][r], matrix[3][r]];
+        let (x, y, z, w) = (row(0), row(1), row(2), row(3));
+        let less = |a: [f32; 4]| std::array::from_fn(|i| w[i] - a[i]);
+        let more = |a: [f32; 4]| std::array::from_fn(|i| w[i] + a[i]);
+        Sides([less(x), more(x), less(y), more(y), less(z), z])
+    }
+
+    /// Whether any of a box can be inside. A box wholly beyond one side is not.
+    pub fn hold(&self, low: [f32; 3], high: [f32; 3]) -> bool {
+        self.0.iter().all(|plane| {
+            // The corner of the box farthest inside this side.
+            let farthest = (0..3).fold(plane[3], |sum, a| {
+                sum + plane[a] * if plane[a] > 0.0 { high[a] } else { low[a] }
+            });
+            farthest >= 0.0
+        })
+    }
+}
+
+/// Whether any of a box can be inside what `matrix` maps into its clip space.
+#[cfg(test)]
+pub(crate) fn seen(matrix: &Mat4, low: [f32; 3], high: [f32; 3]) -> bool {
+    Sides::new(matrix).hold(low, high)
 }
 
 #[cfg(test)]
@@ -186,5 +266,22 @@ mod tests {
             projection(f32::NAN, 1.0, NEAR, FAR),
             projection(70.0, 1.0, NEAR, FAR)
         );
+    }
+
+    #[test]
+    fn only_boxes_in_view_are_seen() {
+        // At the origin looking along -Z.
+        let camera = Camera {
+            transform: Transform::IDENTITY,
+            field_of_view: 70.0,
+        };
+        let matrix = view_projection(&camera, 1.0);
+        assert!(seen(&matrix, [-1.0, -1.0, -11.0], [1.0, 1.0, -9.0]));
+        // Behind the eye.
+        assert!(!seen(&matrix, [-1.0, -1.0, 9.0], [1.0, 1.0, 11.0]));
+        // Far off to the side.
+        assert!(!seen(&matrix, [100.0, -1.0, -11.0], [102.0, 1.0, -9.0]));
+        // Round the eye.
+        assert!(seen(&matrix, [-5.0, -5.0, -5.0], [5.0, 5.0, 5.0]));
     }
 }

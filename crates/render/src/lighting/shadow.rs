@@ -4,7 +4,8 @@
 //! covering a slice of what the camera sees: a small sharp one near the eye and wider,
 //! coarser ones beyond. Nothing here touches the device.
 
-use crate::math::{self, Mat4};
+use crate::lighting::keys::{stir, KEY};
+use crate::math::{self, cross, dot, unit, Mat4};
 use crate::Camera;
 
 /// How many shadow maps the sun has.
@@ -23,23 +24,6 @@ pub struct Cascade {
     pub far: f32,
     /// How many studs one texel of the map covers.
     pub texel: f32,
-}
-
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn unit(v: [f32; 3]) -> [f32; 3] {
-    let length = dot(v, v).sqrt();
-    [v[0] / length, v[1] / length, v[2] / length]
 }
 
 /// The sphere round the part of the view between two distances: how far along the look
@@ -75,11 +59,7 @@ pub fn cascades(
     resolution: u32,
     reach: [f32; CASCADES],
 ) -> [Cascade; CASCADES] {
-    let aspect = if aspect.is_finite() && aspect > 0.0 {
-        aspect
-    } else {
-        1.0
-    };
+    let aspect = math::shape(aspect);
     // The light's own axes: it looks along its -Z, as a camera does.
     let back = unit(towards_light);
     let hint = if back[1].abs() > 0.99 {
@@ -284,16 +264,16 @@ pub(crate) fn casts(
             else {
                 continue;
             };
-            let mut key = mix(0xcbf2_9ce4_8422_2325, u64::from(vertices.start));
-            key = mix(key, u64::from(vertices.end));
+            let mut key = stir(KEY, u64::from(vertices.start));
+            key = stir(key, u64::from(vertices.end));
             for range in PLACING {
                 for value in &floats[range] {
-                    key = mix(key, u64::from(value.to_bits()));
+                    key = stir(key, u64::from(value.to_bits()));
                 }
             }
             let centre = [floats[12], floats[13], floats[14]];
             let size = [floats[3], floats[7], floats[11]];
-            let radius = 0.5 * dot(size, size).sqrt();
+            let radius = 0.5 * math::length(size);
             cast_into(maps, side, key, centre, radius, &mut out);
         }
     }
@@ -314,7 +294,7 @@ pub(crate) fn cast_into(
     for (casts, map) in casts.iter_mut().zip(maps) {
         let m = map.matrix;
         // How many of a map's units there are to a stud.
-        let scale = (m[0][0] * m[0][0] + m[1][0] * m[1][0] + m[2][0] * m[2][0]).sqrt();
+        let scale = math::length([m[0][0], m[1][0], m[2][0]]);
         let at = math::transform_point(&map.matrix, centre);
         // In texels, across and down, as the map is drawn.
         let middle = [(at[0] * 0.5 + 0.5) * side, (0.5 - at[1] * 0.5) * side];
@@ -325,13 +305,6 @@ pub(crate) fn cast_into(
             casts.push(Cast { key, low, high });
         }
     }
-}
-
-/// One number stirred into another, for keys.
-fn mix(key: u64, value: u64) -> u64 {
-    (key ^ value)
-        .wrapping_mul(0x0000_0100_0000_01b3)
-        .rotate_left(29)
 }
 
 #[cfg(test)]

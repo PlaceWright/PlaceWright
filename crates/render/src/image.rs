@@ -131,6 +131,15 @@ impl Image {
         Image::new(self.width, self.height, out)
     }
 
+    /// The picture and each smaller copy of it, down to a single pixel.
+    pub(crate) fn levels(&self) -> Vec<Image> {
+        let mut levels = vec![self.clone()];
+        while let Some(next) = levels.last().and_then(Image::halved) {
+            levels.push(next);
+        }
+        levels
+    }
+
     /// The picture at half the size each way, each pixel the mean of the four it
     /// covers. Colour is weighted by alpha, so a clear pixel lends none of its colour.
     /// `None` once the picture is a single pixel.

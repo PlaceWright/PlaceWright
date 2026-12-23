@@ -8,6 +8,7 @@ pub(crate) mod images;
 pub(crate) mod later;
 pub(crate) mod make;
 mod over;
+pub(crate) mod pipeline;
 mod ready;
 mod setup;
 pub(crate) mod shaders;

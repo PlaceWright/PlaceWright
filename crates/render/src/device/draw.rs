@@ -9,7 +9,7 @@ use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::device::world_pass::World;
 use crate::frame::globals::{globals, GLOBALS_FLOATS};
 use crate::frame::plan::{self, Plan, INSTANCE_FLOATS};
-use crate::gui;
+use crate::gui::gui_painter;
 use crate::lighting::light::Lit;
 use crate::lighting::shadow;
 use crate::lighting::shadow_maps::SHADOW_SIZE;
@@ -152,7 +152,7 @@ impl WgpuRenderer {
         let rows = drawn_side(self.config.height, self.targets.resolution);
         let images = &self.images;
         whole &= self.gui.prepare(
-            gui::Job {
+            gui_painter::Job {
                 device: &self.device,
                 queue: &self.queue,
                 encoder: &mut encoder,

@@ -3,9 +3,8 @@
 
 use crate::device::draw::{Mark, Timed};
 use crate::device::wgpu_renderer::WgpuRenderer;
-use crate::effects;
 use crate::frame::plan::{self, INSTANCE_FLOATS};
-use crate::math::Mat4;
+use crate::math::{self, Mat4};
 use crate::Frame;
 
 /// What the world of a frame is drawn from, and into.
@@ -304,7 +303,7 @@ impl WgpuRenderer {
                     [at[0], at[1], at[2]]
                 }
             };
-            Some(effects::away(middle, eye))
+            Some(math::away(middle, eye))
         };
         let image = |name: Option<&str>| match name {
             Some(name) => self.images.get(name).map(|held| &held.group),

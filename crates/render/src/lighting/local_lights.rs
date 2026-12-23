@@ -8,10 +8,10 @@
 use std::rc::Rc;
 
 use crate::device::make::{shadow_maps_entry, uniform_buffer, uniform_entry};
-use crate::effects::{away, Effects, LightShape, LocalLight};
-use crate::frame::plan::srgb_to_linear;
+use crate::effects::{Effects, LightShape, LocalLight};
+use crate::lighting::keys::{stir, KEY};
 use crate::lighting::shadow_maps::{shadow_maps, ShadowMap};
-use crate::math::{self, Mat4};
+use crate::math::{self, away, cross, Mat4};
 use crate::{Camera, Detail, Transform};
 
 /// The most lights a frame is lit by, and the most shadow maps they have.
@@ -84,17 +84,11 @@ impl LocalLights {
         }
     }
 
-    /// The lights' two entries of the globals' bind group.
-    pub fn bound(&self) -> [wgpu::BindGroupEntry<'_>; 2] {
+    /// What is bound to the lights' two [`entries`].
+    pub fn bound(&self) -> [wgpu::BindingResource<'_>; 2] {
         [
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: self.buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::TextureView(&self.all),
-            },
+            self.buffer.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&self.all),
         ]
     }
 
@@ -157,14 +151,6 @@ const SIX: [([f32; 3], [f32; 3]); 6] = [
     ([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
     ([0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
 ];
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
 
 /// A transform at `position` looking along `look`.
 fn looking(position: [f32; 3], look: [f32; 3], up: [f32; 3]) -> Transform {
@@ -281,7 +267,7 @@ fn told(
             }
         };
         let bright = light.brightness.max(0.0) * LIGHT_PER_BRIGHTNESS;
-        let color = [light.color.r, light.color.g, light.color.b].map(srgb_to_linear);
+        let color = light.color.linear();
         let axis = |index: usize| {
             let half = half_size[index].max(0.0);
             light.transform.axis(index).map(|n| n * half)
@@ -324,15 +310,6 @@ fn told(
     (out, maps)
 }
 
-/// One key of several.
-pub(crate) fn key(of: [u64; 3]) -> u64 {
-    of.iter().fold(0xcbf2_9ce4_8422_2325, |key, one| {
-        (key ^ one)
-            .wrapping_mul(0x0000_0100_0000_01b3)
-            .rotate_left(29)
-    })
-}
-
 /// Draws, each the vertices and the instances it is of.
 pub(crate) type Runs = Vec<(std::ops::Range<u32>, std::ops::Range<u32>)>;
 
@@ -346,12 +323,8 @@ pub(crate) fn casters(
     map: &Map,
 ) -> (Runs, u64) {
     let mut out: Runs = Vec::new();
-    let mut key = 0xcbf2_9ce4_8422_2325_u64;
-    let mut stir = |value: u32| {
-        key = (key ^ u64::from(value))
-            .wrapping_mul(0x0000_0100_0000_01b3)
-            .rotate_left(29);
-    };
+    let mut key = KEY;
+    let mut stir = |value: u32| key = stir(key, u64::from(value));
     for value in map.matrix.iter().flatten() {
         stir(value.to_bits());
     }
@@ -365,7 +338,7 @@ pub(crate) fn casters(
             };
             let middle = [floats[12], floats[13], floats[14]];
             let size = [floats[3], floats[7], floats[11]];
-            let radius = 0.5 * size.iter().map(|n| n * n).sum::<f32>().sqrt();
+            let radius = 0.5 * math::length(size);
             if away(middle, map.middle) > map.range + radius {
                 continue;
             }

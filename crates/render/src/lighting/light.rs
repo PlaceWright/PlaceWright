@@ -5,8 +5,8 @@
 //! several times of day; public documentation gives no formulas. Nothing here touches
 //! the device.
 
-use crate::frame::plan::srgb_to_linear;
-use crate::{Color, Lighting};
+use crate::math::unit_or_up;
+use crate::Lighting;
 
 /// The sun's light on a face square to it, for each unit of `Brightness`.
 const SUN_PER_BRIGHTNESS: f32 = 0.859;
@@ -72,27 +72,9 @@ pub(crate) struct Lit {
     pub haze_per_stud: f32,
 }
 
-fn linear(color: Color) -> [f32; 3] {
-    [
-        srgb_to_linear(color.r),
-        srgb_to_linear(color.g),
-        srgb_to_linear(color.b),
-    ]
-}
-
 fn smoothstep(from: f32, to: f32, at: f32) -> f32 {
     let t = ((at - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-/// A direction at unit length, or straight up if it has none.
-pub(crate) fn unit(v: [f32; 3]) -> [f32; 3] {
-    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if length.is_finite() && length > 0.0 {
-        [v[0] / length, v[1] / length, v[2] / length]
-    } else {
-        [0.0, 1.0, 0.0]
-    }
 }
 
 /// How much of the day is in the sky for a sun this high, as the sine of its height:
@@ -103,8 +85,8 @@ pub(crate) fn daylight(sun_height: f32) -> f32 {
 
 impl Lit {
     pub fn new(lighting: &Lighting) -> Lit {
-        let sun = unit(lighting.sun_direction);
-        let moon = unit(lighting.moon_direction);
+        let sun = unit_or_up(lighting.sun_direction);
+        let moon = unit_or_up(lighting.moon_direction);
         let day = daylight(sun[1]);
         let brightness = lighting.brightness.max(0.0);
 
@@ -116,16 +98,16 @@ impl Lit {
             (moon, MOON_SHARE, MOON_SHADOW)
         };
         let risen = smoothstep(0.0, FULL_LIGHT_HEIGHT, towards_light[1]);
-        let shift = linear(lighting.color_shift_top);
+        let shift = lighting.color_shift_top.linear();
         let power = brightness * SUN_PER_BRIGHTNESS * strength * risen;
         let light = shift.map(|shift| power * (1.0 + shift));
 
-        let (indoor, outdoor) = (linear(lighting.ambient), linear(lighting.outdoor_ambient));
+        let (indoor, outdoor) = (lighting.ambient.linear(), lighting.outdoor_ambient.linear());
         let ambient = [0, 1, 2].map(|i| AMBIENT_SHARE * indoor[i].max(outdoor[i]));
 
         let (haze, haze_per_stud) = match &lighting.atmosphere {
             Some(air) => (
-                linear(air.color).map(|channel| channel * HAZE_GAIN),
+                air.color.linear().map(|channel| channel * HAZE_GAIN),
                 air.density.clamp(0.0, 1.0) * HAZE_PER_STUD,
             ),
             None => ([0.0; 3], 0.0),
@@ -155,7 +137,7 @@ impl Lit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Atmosphere;
+    use crate::{Atmosphere, Color};
 
     fn at(sun: [f32; 3]) -> Lighting {
         Lighting {
@@ -254,7 +236,7 @@ mod tests {
 
     #[test]
     fn a_direction_with_no_length_is_straight_up() {
-        assert_eq!(unit([0.0; 3]), [0.0, 1.0, 0.0]);
-        assert_eq!(unit([f32::NAN, 0.0, 0.0]), [0.0, 1.0, 0.0]);
+        assert_eq!(unit_or_up([0.0; 3]), [0.0, 1.0, 0.0]);
+        assert_eq!(unit_or_up([f32::NAN, 0.0, 0.0]), [0.0, 1.0, 0.0]);
     }
 }

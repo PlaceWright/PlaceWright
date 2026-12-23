@@ -1,4 +1,6 @@
 // What every shader of a frame is told. `globals.rs` fills it in this order.
+//
+// `srgb.wgsl` is put before this file.
 
 struct Globals {
     view_projection: mat4x4<f32>,
@@ -63,18 +65,6 @@ struct Globals {
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(2) var shadow_sampler: sampler_comparison;
-
-fn encode_srgb(linear: vec3<f32>) -> vec3<f32> {
-    let low = linear * 12.92;
-    let high = 1.055 * pow(linear, vec3<f32>(1.0 / 2.4)) - 0.055;
-    return select(high, low, linear <= vec3<f32>(0.0031308));
-}
-
-fn decode_srgb(encoded: vec3<f32>) -> vec3<f32> {
-    let low = encoded / 12.92;
-    let high = pow((encoded + 0.055) / 1.055, vec3<f32>(2.4));
-    return select(high, low, encoded <= vec3<f32>(0.04045));
-}
 
 // A linear colour as the target wants it.
 fn to_target(linear: vec3<f32>) -> vec3<f32> {

@@ -1,8 +1,8 @@
 // Which highlight each sample of the picture shows, if any: every highlighted block and
 // custom mesh is drawn again, as its highlight's number.
 //
-// `globals.wgsl` is put before this file, with `NEAR`, `FAR`, `ON_TOP` and
-// `model_painter::shader_constants`.
+// `globals.wgsl`, `block_place.wgsl` and `model_place.wgsl` are put before this file, with
+// `NEAR`, `FAR`, `ON_TOP` and `model_plan::shader_constants`.
 
 @group(1) @binding(0) var color_map: texture_2d<f32>;
 @group(1) @binding(4) var map_sampler: sampler;
@@ -33,27 +33,10 @@ fn marked(world: vec3<f32>, mark: u32) -> Marked {
     return out;
 }
 
-struct BlockIn {
-    @location(0) corner: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    // As `block.wgsl` has them.
-    @location(2) axis_x: vec4<f32>,
-    @location(3) axis_y: vec4<f32>,
-    @location(4) axis_z: vec4<f32>,
-    @location(5) position: vec4<f32>,
-    // x: the radius the block's edges are rounded with, in studs. y: the mark.
-    @location(10) round: vec4<f32>,
-}
-
 @vertex
-fn block(in: BlockIn) -> Marked {
-    let local = in.corner * vec3<f32>(in.axis_x.w, in.axis_y.w, in.axis_z.w)
-        + in.round.x * (in.normal - 2.0 * in.corner);
-    let world = in.position.xyz
-        + in.axis_x.xyz * local.x
-        + in.axis_y.xyz * local.y
-        + in.axis_z.xyz * local.z;
-    return marked(world, u32(in.round.y + 0.5));
+fn block(in: VertexIn, instance: InstanceIn) -> Marked {
+    let world = block_world(block_local(in, instance), instance);
+    return marked(world, u32(instance.round.y + 0.5));
 }
 
 struct ModelIn {
@@ -70,10 +53,7 @@ struct ModelIn {
 
 @vertex
 fn model(in: ModelIn) -> Marked {
-    let world = in.place.xyz
-        + in.axis_x.xyz * (in.position.x * in.axis_x.w)
-        + in.axis_y.xyz * (in.position.y * in.axis_y.w)
-        + in.axis_z.xyz * (in.position.z * in.axis_z.w);
+    let world = model_world(in.position, in.axis_x, in.axis_y, in.axis_z, in.place);
     var out = marked(world, u32(in.tint.w + 0.5));
     out.uv = in.uv;
     let look = u32(in.place.w + 0.5);

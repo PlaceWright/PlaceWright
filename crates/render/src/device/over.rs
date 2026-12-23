@@ -3,10 +3,9 @@
 
 use crate::device::faults::{shader, Faults};
 use crate::device::later::Later;
-use crate::device::make::bytes;
-use crate::device::targets::{DEPTH_FORMAT, SAMPLES};
+use crate::device::make::{bytes, pipeline_layout};
+use crate::device::pipeline::{depth, picture_samples, strip, target, Recipe};
 use crate::device::wgpu_renderer::WgpuRenderer;
-use crate::frame::plan::srgb_to_linear;
 use crate::{Frame, Pointer, Vignette};
 
 /// A pipeline that draws a strip of four corners over the picture, whatever its
@@ -14,59 +13,27 @@ use crate::{Frame, Pointer, Vignette};
 /// has no depth and one sample a pixel.
 pub(super) fn over_pipeline(
     device: &wgpu::Device,
-    label: &'static str,
-    source: &'static str,
-    groups: &[wgpu::BindGroupLayout],
+    label: &str,
+    source: &str,
+    groups: &[&wgpu::BindGroupLayout],
     format: wgpu::TextureFormat,
     last: bool,
     faults: &Faults,
 ) -> wgpu::RenderPipeline {
     let shader = shader(device, label, source, faults);
-    let groups: Vec<_> = groups.iter().map(Some).collect();
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(
-            &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &groups,
-                immediate_size: 0,
-            }),
-        ),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vertex"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleStrip,
-            ..Default::default()
-        },
+    let layout = pipeline_layout(device, label, groups);
+    let mut recipe = Recipe {
+        fragment: Some("fragment"),
+        primitive: strip(),
+        target: target(format, Some(wgpu::BlendState::ALPHA_BLENDING)),
+        ..Recipe::new(label, &layout, &shader)
+    };
+    if !last {
         // Over everything, whatever its depth.
-        depth_stencil: (!last).then_some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: if last { 1 } else { SAMPLES },
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fragment"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
+        recipe.depth = Some(depth(false, wgpu::CompareFunction::Always));
+        recipe.multisample = picture_samples();
+    }
+    recipe.make(device)
 }
 
 impl WgpuRenderer {
@@ -134,21 +101,8 @@ impl WgpuRenderer {
 /// What the vignette's shader is told: its colour as the target takes it, which is
 /// linear light where the target encodes sRGB itself and sRGB where it does not, and its strength.
 fn vignette_colour(vignette: &Vignette, encodes: bool) -> [f32; 4] {
-    let linear = |c: f32| {
-        let c = c.clamp(0.0, 1.0);
-        if !encodes {
-            c
-        } else {
-            srgb_to_linear(c)
-        }
-    };
-    let color = vignette.color;
-    [
-        linear(color.r),
-        linear(color.g),
-        linear(color.b),
-        vignette.strength.clamp(0.0, 1.0),
-    ]
+    let [r, g, b] = vignette.color.channels(encodes);
+    [r, g, b, vignette.strength.clamp(0.0, 1.0)]
 }
 
 /// How many floats the pointer's shader is told.
