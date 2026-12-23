@@ -215,6 +215,7 @@ fn an_animation_track_still_plays_and_a_part_has_no_play() {
     world.run(
         r#"
         local animator = Instance.new("Animator")
+        animator.Parent = workspace
         local animation = Instance.new("Animation")
         animation.AnimationId = "placewright://animations/idle"
         local track = animator:LoadAnimation(animation)

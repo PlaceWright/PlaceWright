@@ -23,7 +23,7 @@ pub use placewright_core::scheduler::StepReport;
 pub use placewright_gui::Gui;
 pub use placewright_players::{Error as PlayerError, User};
 pub use placewright_rig::Priority;
-pub use playback::animation::TrackMirror;
+pub use playback::animation::{AnimationAsset, ClipTree, TrackMirror};
 pub use runtime::{
     compile, terminal_output, Error, Outcome, OutputLevel, OutputSink, Runtime,
     DEFAULT_SCRIPT_TIMEOUT,

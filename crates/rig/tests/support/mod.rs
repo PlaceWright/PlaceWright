@@ -12,6 +12,7 @@ pub struct Stage {
     pub model: DataModel,
     pub rig: Rig,
     pub character: InstanceId,
+    pub posed: joints::Posed,
 }
 
 impl Stage {
@@ -27,6 +28,7 @@ impl Stage {
             model,
             rig,
             character,
+            posed: joints::Posed::default(),
         }
     }
 
@@ -53,7 +55,13 @@ impl Stage {
     pub fn pose(&mut self, clip: &Clip, time: f64) {
         let pose: BTreeMap<Rc<str>, JointPose> =
             clip.pose_at(time).map(|(k, v)| (k.clone(), v)).collect();
-        joints::apply_pose(&mut self.model, self.character, &pose);
+        joints::apply_pose(
+            &mut self.model,
+            self.character,
+            &pose,
+            &BTreeMap::new(),
+            &mut self.posed,
+        );
         joints::assemble(&mut self.model);
     }
 }

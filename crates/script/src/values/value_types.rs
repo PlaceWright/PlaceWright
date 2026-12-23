@@ -196,6 +196,9 @@ pub(crate) fn set_field(
     if let Some(changed) = with_field(shared, value, key, given)? {
         return Ok(changed);
     }
+    if let Some(changed) = crate::playback::animation::set_key_field(shared, value, key, given)? {
+        return Ok(changed);
+    }
     if crate::values::field(shared, lua, value, key)?.is_some() {
         return fail(format!("{key} cannot be assigned to"));
     }

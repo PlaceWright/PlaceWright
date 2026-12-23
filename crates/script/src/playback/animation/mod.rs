@@ -1,0 +1,213 @@
+//! Animation as scripts see it: `Animator` and the `AnimationTrack`s it gives, the
+//! animations a script builds or fetches as instances, and the part of a step that
+//! advances every track and poses the joints.
+//!
+//! - [`library`]: the clips there are, by the id an `Animation` names, and those that
+//!   are still on their way.
+//! - [`tracks`]: the tracks of each `Animator`, and the step.
+//! - [`methods`]: what scripts call on an `Animator` and a track.
+//! - [`providers`]: `KeyframeSequenceProvider` and `AnimationClipProvider`.
+//! - [`keyframes`]: `KeyframeSequence`, `Keyframe` and `Pose`.
+//! - [`curves`]: the curve classes and the values they are made of.
+
+mod curves;
+mod keyframes;
+mod library;
+mod methods;
+mod providers;
+mod tracks;
+
+use std::rc::Rc;
+
+use mlua::{Lua, Table, Value as LuaValue};
+use placewright_core::value::CFrame;
+use placewright_core::{DataModel, InstanceId, Value};
+
+use crate::runtime::call::{guard, Args};
+use crate::runtime::signal::flush_if_immediate;
+use crate::runtime::Shared;
+
+pub(crate) use curves::{key_field, set_key_field};
+pub(crate) use library::{feed, loaded, take_wanted};
+pub use library::{AnimationAsset, ClipTree};
+pub(crate) use providers::register_yielding;
+pub use tracks::TrackMirror;
+pub(crate) use tracks::{mirror, step, tracks_of, AnimationState, Whose};
+
+const ANIMATOR: &str = "Animator";
+const CONTROLLER: &str = "AnimationController";
+const HUMANOID: &str = "Humanoid";
+const TRACK: &str = "AnimationTrack";
+const PRIORITY_ENUM: &str = "AnimationPriority";
+const KEYFRAMES: &str = "KeyframeSequenceProvider";
+const CLIPS: &str = "AnimationClipProvider";
+
+/// The methods only some classes have, with a class that has each.
+pub(crate) const METHODS: [(&str, &str); 68] = [
+    ("LoadAnimation", ANIMATOR),
+    ("LoadAnimation", CONTROLLER),
+    ("LoadAnimation", HUMANOID),
+    ("loadAnimation", HUMANOID),
+    ("GetPlayingAnimationTracks", ANIMATOR),
+    ("GetPlayingAnimationTracks", CONTROLLER),
+    ("GetPlayingAnimationTracks", HUMANOID),
+    ("GetTrackByAnimationId", ANIMATOR),
+    ("ApplyJointVelocities", ANIMATOR),
+    ("StepAnimations", ANIMATOR),
+    ("Play", TRACK),
+    ("Stop", TRACK),
+    ("AdjustSpeed", TRACK),
+    ("AdjustWeight", TRACK),
+    ("GetMarkerReachedSignal", TRACK),
+    ("GetTimeOfKeyframe", TRACK),
+    ("GetParameter", TRACK),
+    ("SetParameter", TRACK),
+    ("GetParameterDefaults", TRACK),
+    ("RegisterKeyframeSequence", KEYFRAMES),
+    ("RegisterActiveKeyframeSequence", KEYFRAMES),
+    ("GetKeyframeSequenceAsync", KEYFRAMES),
+    ("GetAnimations", KEYFRAMES),
+    ("GetAnimationsAsync", KEYFRAMES),
+    ("RegisterAnimationClip", CLIPS),
+    ("RegisterActiveAnimationClip", CLIPS),
+    ("GetAnimationClipAsync", CLIPS),
+    ("GetAnimations", CLIPS),
+    ("GetAnimationsAsync", CLIPS),
+    ("AddKeyframe", "KeyframeSequence"),
+    ("GetKeyframes", "KeyframeSequence"),
+    ("RemoveKeyframe", "KeyframeSequence"),
+    ("AddMarker", "Keyframe"),
+    ("GetMarkers", "Keyframe"),
+    ("RemoveMarker", "Keyframe"),
+    ("AddPose", "Keyframe"),
+    ("GetPoses", "Keyframe"),
+    ("RemovePose", "Keyframe"),
+    ("AddSubPose", "Pose"),
+    ("GetSubPoses", "Pose"),
+    ("RemoveSubPose", "Pose"),
+    ("GetKeyAtIndex", "FloatCurve"),
+    ("GetKeyAtIndex", "RotationCurve"),
+    ("GetKeyIndicesAtTime", "FloatCurve"),
+    ("GetKeyIndicesAtTime", "RotationCurve"),
+    ("GetKeys", "FloatCurve"),
+    ("GetKeys", "RotationCurve"),
+    ("GetValueAtTime", "FloatCurve"),
+    ("GetValueAtTime", "RotationCurve"),
+    ("GetValueAtTime", "Vector3Curve"),
+    ("InsertKey", "FloatCurve"),
+    ("InsertKey", "RotationCurve"),
+    ("RemoveKeyAtIndex", "FloatCurve"),
+    ("RemoveKeyAtIndex", "RotationCurve"),
+    ("SetKeys", "FloatCurve"),
+    ("SetKeys", "RotationCurve"),
+    ("X", "Vector3Curve"),
+    ("X", "EulerRotationCurve"),
+    ("Y", "Vector3Curve"),
+    ("Y", "EulerRotationCurve"),
+    ("Z", "Vector3Curve"),
+    ("Z", "EulerRotationCurve"),
+    ("GetAnglesAtTime", "EulerRotationCurve"),
+    ("GetRotationAtTime", "EulerRotationCurve"),
+    ("GetMarkerAtIndex", "MarkerCurve"),
+    ("GetMarkers", "MarkerCurve"),
+    ("InsertMarkerAtTime", "MarkerCurve"),
+    ("RemoveMarkerAtIndex", "MarkerCurve"),
+];
+
+/// The signals this module fires, by the class of the instance that has them.
+pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
+    (TRACK, &["Stopped", "Ended", "DidLoop", "KeyframeReached"]),
+    (ANIMATOR, &[PLAYED]),
+    (CONTROLLER, &[PLAYED]),
+    (HUMANOID, &[PLAYED]),
+    ("RunService", &[PRE_ANIMATION]),
+];
+
+const PLAYED: &str = "AnimationPlayed";
+const PRE_ANIMATION: &str = "PreAnimation";
+
+/// A property of one of the animation classes that is worked out when it is read, or
+/// that has a value before anything gave it one. `None` for any other.
+pub(crate) fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> Option<Value> {
+    // By name first: every read a script makes comes this way.
+    let of = model.read(id);
+    match property {
+        "Length" => {
+            if of.is("AnimationClip") {
+                return Some(Value::Number(
+                    placewright_rig::read_clip(model, id).0.length,
+                ));
+            }
+            curves::length(model, id).map(|keys| Value::Int(keys as i64))
+        }
+        "Looped" if of.is(TRACK) && of.stored(property).is_none() => Some(Value::Bool(false)),
+        "Priority" if of.is(TRACK) && of.stored(property).is_none() => {
+            tracks::priority_value(model, placewright_rig::Priority::Action)
+        }
+        "EvaluationThrottled" if of.is(ANIMATOR) => Some(Value::Bool(false)),
+        "RootMotion" if of.is(ANIMATOR) => Some(Value::CFrame(CFrame::IDENTITY)),
+        "RootMotionWeight" if of.is(ANIMATOR) => Some(Value::Number(0.0)),
+        _ => None,
+    }
+}
+
+/// What a method does, given the instance it was called on.
+type Call = fn(&Lua, &Rc<Shared>, InstanceId, &Args) -> mlua::Result<LuaValue>;
+
+/// Adds methods to the table the glue wraps. Each is of the classes [`METHODS`] gives
+/// its name. What one changed in the tree is delivered when it returns.
+fn add(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    raw: &Table,
+    list: &[(&'static str, Call)],
+) -> mlua::Result<()> {
+    let methods: Table = raw.raw_get("methods")?;
+    for &(name, call) in list {
+        let named = METHODS.iter().filter(|(method, _)| *method == name);
+        let classes: Vec<&str> = named.map(|(_, class)| *class).collect();
+        let s = shared.clone();
+        let function = guard(lua, name, move |lua, args| {
+            let id = args.this_of_any(&s, &classes)?;
+            let result = call(lua, &s, id, &args)?;
+            flush_if_immediate(&s);
+            Ok(result)
+        })?;
+        methods.raw_set(name, function)?;
+    }
+    Ok(())
+}
+
+/// A list of values as a table scripts index from 1.
+fn array(lua: &Lua, items: impl IntoIterator<Item = LuaValue>) -> mlua::Result<LuaValue> {
+    let table = lua.create_table()?;
+    for item in items {
+        table.raw_push(item)?;
+    }
+    Ok(LuaValue::Table(table))
+}
+
+/// Instances as a table scripts index from 1.
+fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<LuaValue> {
+    let ids = ids.iter().map(|id| shared.instance(lua, *id));
+    array(lua, ids.collect::<mlua::Result<Vec<_>>>()?)
+}
+
+/// Adds every method of the animation classes to the table the glue wraps, the values
+/// curves are made of, and the development library.
+pub(crate) fn register(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    raw: &Table,
+    libraries: &Table,
+) -> mlua::Result<()> {
+    methods::register(lua, shared, raw, libraries)?;
+    providers::register(lua, shared, raw)?;
+    keyframes::register(lua, shared, raw)?;
+    curves::register(lua, shared, raw, libraries)
+}
+
+/// No results.
+fn nothing() -> mlua::Result<LuaValue> {
+    Ok(LuaValue::Nil)
+}

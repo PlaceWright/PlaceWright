@@ -4,7 +4,9 @@
 //!   read from text and built into a tree as a `Model`.
 //! - [`joints`]: the `Motor6D` joints in a tree: placing the parts they hold from
 //!   their root part, and posing them.
-//! - [`Clip`]: an animation as data, keyframes of joint poses read from text.
+//! - [`Clip`]: an animation as data, keyframes of joint poses or curves, read from text
+//!   or from the instances a file or a script holds one as.
+//! - [`curve`]: values keyed at times, and the bytes a file keeps them in.
 //! - [`Animator`]: playback for one rig, tracks that fade and mix into one pose.
 //! - [`bundled`]: the default rig and its idle, walk, jump and fall clips.
 //!
@@ -16,15 +18,23 @@
 
 mod animator;
 pub mod bundled;
+mod channel;
 mod clip;
+mod clip_tree;
+pub mod curve;
 pub mod joints;
 mod pose;
 mod rig;
 mod text;
 
 pub use animator::{Animator, Track, TrackEvent, TrackId, DEFAULT_FADE};
+pub use channel::{turn_of, Channel, JointCurves, NumberChannel, NumberKey, Turn};
 pub use clip::{Clip, Easing, Key, Marker, Priority};
-pub use joints::{apply_pose, assemble, assemble_under};
+pub use clip_tree::{
+    axis_curves, build_sequence, find_animation, float_keys, marker_keys, read_clip, rotation_keys,
+    rotation_order, ClipReport, KEYS_PROPERTY,
+};
+pub use joints::{apply_pose, assemble, assemble_under, Posed};
 pub use pose::JointPose;
 pub use rig::{Rig, RigImage, RigJoint, RigPart, RigShape};
 pub use text::ParseError;

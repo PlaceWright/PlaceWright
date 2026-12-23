@@ -8,7 +8,7 @@
 mod animation;
 
 pub use animation::{
-    animation_flag, read_animation, read_animation_with_report, AnimationError, AnimationReport,
+    animation_flag, read_animation, read_animation_file, AnimationError, AnimationFile,
 };
 
 use std::collections::HashMap;
@@ -152,24 +152,50 @@ pub fn load(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, Error> {
 /// there is, which ends the process. Do not load binary places from strangers until
 /// that is closed.
 pub fn load_with_report(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<(DataModel, Report), Error> {
+    let mut model = DataModel::new(classes.clone());
+    let report = load_into(bytes, classes, &mut model, None)?;
+    Ok((model, report))
+}
+
+/// Loads a model file, binary or XML, into a new tree, and says what was left out.
+///
+/// It is read as [`load_with_report`] reads a place, but that its top-level instances
+/// need not be services: they are in the `Folder` this gives, which has no parent.
+pub fn load_model(
+    bytes: &[u8],
+    classes: &Rc<ClassDb>,
+) -> Result<(DataModel, InstanceId, Report), Error> {
+    let mut model = DataModel::new(classes.clone());
+    let holder = model.create("Folder")?;
+    let report = load_into(bytes, classes, &mut model, Some(holder))?;
+    Ok((model, holder, report))
+}
+
+/// Loads a file's instances into a tree: under `holder`, or as services where there is
+/// none.
+fn load_into(
+    bytes: &[u8],
+    classes: &Rc<ClassDb>,
+    model: &mut DataModel,
+    holder: Option<InstanceId>,
+) -> Result<Report, Error> {
     let format = detect(bytes).ok_or(Error::UnknownFormat)?;
     let dom = read(bytes, format).map_err(|message| Error::Malformed { format, message })?;
 
-    let mut model = DataModel::new(classes.clone());
     let mut report = Report {
         format,
         skipped: Vec::new(),
     };
-    let created = create_instances(&dom, classes, &mut model, &mut report)?;
+    let created = create_instances(&dom, classes, model, holder, &mut report)?;
     let ids: HashMap<Ref, InstanceId> = created.iter().copied().collect();
     for (referent, id) in &created {
         if let Some(instance) = dom.get_by_ref(*referent) {
-            set_properties(instance, *id, classes, &ids, &mut model)?;
+            set_properties(instance, *id, classes, &ids, model)?;
         }
     }
     // Nothing is connected yet, but leave no events behind for the first listener.
     model.take_pending();
-    Ok((model, report))
+    Ok(report)
 }
 
 /// Reads the file into the reader's own tree, or says why not.
@@ -285,6 +311,7 @@ fn create_instances(
     dom: &WeakDom,
     classes: &ClassDb,
     model: &mut DataModel,
+    holder: Option<InstanceId>,
     report: &mut Report,
 ) -> Result<Vec<(Ref, InstanceId)>, Error> {
     let mut skip = |instance: &Instance, reason| {
@@ -295,14 +322,14 @@ fn create_instances(
         });
     };
     let mut created = Vec::new();
-    // Instances still to make, each with its parent; `None` marks the top level. A
+    // Instances still to make, each with its parent; `None` marks a service. A
     // stack, not recursion, so that a deep file cannot overflow ours.
     let mut pending: Vec<(Ref, Option<InstanceId>)> = dom
         .root()
         .children()
         .iter()
         .rev()
-        .map(|child| (*child, None))
+        .map(|child| (*child, holder))
         .collect();
     while let Some((referent, parent)) = pending.pop() {
         let Some(instance) = dom.get_by_ref(referent) else {

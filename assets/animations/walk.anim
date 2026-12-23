@@ -12,6 +12,7 @@ length 0.5
 looped true
 priority Movement
 authored-speed 16
+authored-hip-height 2.191
 
 at 0.0000
   LowerTorso     rot 0.00 0.00 0.00  pos 0 -0.149 0

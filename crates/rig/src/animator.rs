@@ -60,7 +60,18 @@ pub struct Track {
     pub priority: Priority,
     /// How fast the weight moves towards the target, in weight per second.
     fade_rate: f64,
+    /// How far into the clip the markers have been reported. It is `time` but for a
+    /// track that follows another, whose time is put right now and then.
+    heard: f64,
+    /// Whether the marker at `heard` itself is still to be reported.
+    fresh: bool,
+    /// Whether its clip is still on its way. Until it is there the track stands still.
+    loading: bool,
 }
+
+/// How far a track that follows another may be put forward or back, in seconds, and
+/// still report each marker once: more is a jump, which reports none.
+const FOLLOWS: f64 = 0.25;
 
 impl Track {
     /// The clip it plays.
@@ -93,6 +104,66 @@ impl Track {
         self.fade_rate = clean(rate, self.fade_rate).max(0.0);
     }
 
+    /// Whether its clip is still on its way.
+    pub fn is_loading(&self) -> bool {
+        self.loading
+    }
+
+    /// Says that the clip is on its way: until [`set_clip`](Self::set_clip) gives it,
+    /// the track plays and fades, but its time stands still.
+    pub fn wait_for_clip(&mut self) {
+        self.loading = true;
+    }
+
+    /// Gives the track its clip. What was set on the track stays as it is.
+    pub fn set_clip(&mut self, clip: Rc<Clip>) {
+        self.loading = false;
+        self.clip = clip;
+        if self.speed < 0.0 && self.playing && self.time <= 0.0 {
+            self.seek(self.length());
+        } else {
+            self.time = self.within(self.time);
+            self.heard = self.within(self.heard);
+        }
+    }
+
+    /// `time` held to the clip, or as it is while the clip is on its way.
+    fn within(&self, time: f64) -> f64 {
+        if self.loading {
+            time.max(0.0)
+        } else {
+            time.clamp(0.0, self.length().max(0.0))
+        }
+    }
+
+    /// Puts the track at a time of its clip. The markers on the way there are not
+    /// passed.
+    pub fn seek(&mut self, time: f64) {
+        self.time = self.within(time);
+        self.heard = self.time;
+        self.fresh = false;
+    }
+
+    /// Does what another side's track does: plays or not, at the time it is at. A
+    /// marker between where this track was and where that one is, is passed at the
+    /// next step, unless they are far apart. Returns whether this stopped the track.
+    pub fn follow(&mut self, playing: bool, time: f64) -> bool {
+        let stopped = self.playing && !playing;
+        let started = playing && !self.playing;
+        self.playing = playing;
+        if time.is_finite() {
+            let time = self.within(time);
+            if started && self.speed >= 0.0 && time < FOLLOWS {
+                (self.time, self.heard, self.fresh) = (time, 0.0, true);
+            } else if started || (time - self.time).abs() > FOLLOWS {
+                self.seek(time);
+            } else {
+                self.time = time;
+            }
+        }
+        stopped
+    }
+
     fn fade_to(&mut self, target: f64, fade: f64) {
         self.target = target;
         if fade > 0.0 {
@@ -101,6 +172,57 @@ impl Track {
             self.weight = target;
             self.fade_rate = 0.0;
         }
+    }
+
+    /// Moves on by `dt` seconds, and says what it passed. `Stopped` comes last.
+    fn pass(&mut self, dt: f64) -> Vec<TrackEvent> {
+        let mut events = Vec::new();
+        if self.loading {
+            return events;
+        }
+        let length = self.length();
+        if length <= 0.0 {
+            // One pose. A looped track holds it; any other is at its end already.
+            (self.time, self.heard) = (0.0, 0.0);
+            if self.playing && self.fresh {
+                self.fresh = false;
+                events.extend((0..self.clip.markers.len()).map(TrackEvent::Reached));
+            }
+            if !self.looped && self.stop(DEFAULT_FADE) {
+                events.push(TrackEvent::Stopped);
+            }
+            return events;
+        }
+        let time = self.time + self.speed * dt;
+        let past_end = (self.speed > 0.0 && time >= length) || (self.speed < 0.0 && time < 0.0);
+        let wrapped = past_end && self.looped;
+        if wrapped {
+            self.time = time.rem_euclid(length);
+            if self.playing {
+                events.push(TrackEvent::DidLoop);
+            }
+        } else {
+            self.time = time.clamp(0.0, length);
+        }
+        if self.playing && self.speed != 0.0 {
+            // A track put back a little has reported what is on the way already.
+            let again = !wrapped && (self.time - self.heard) * self.speed < 0.0;
+            if !again {
+                let mut from = self.heard;
+                if self.fresh {
+                    from -= self.speed.signum() * f64::EPSILON * from.max(1.0);
+                }
+                let passed = passed(&self.clip, from, self.time, self.speed, wrapped);
+                events.extend(passed.map(TrackEvent::Reached));
+                (self.heard, self.fresh) = (self.time, false);
+            }
+        } else if !self.playing {
+            self.heard = self.time;
+        }
+        if past_end && !self.looped && self.stop(DEFAULT_FADE) {
+            events.push(TrackEvent::Stopped);
+        }
+        events
     }
 
     fn stop(&mut self, fade: f64) -> bool {
@@ -114,8 +236,8 @@ impl Track {
 }
 
 /// The markers a track passed going from `from` to `to`, in the order it passed them.
-/// A marker at the time a move starts from is not passed again; one at the time it
-/// ends at is.
+/// A marker at the time a move starts from is not passed again, unless the move is the
+/// first; one at the time it ends at is.
 fn passed(
     clip: &Clip,
     from: f64,
@@ -151,14 +273,51 @@ fn passed(
     first.into_iter().chain(second)
 }
 
-/// What the tracks give one joint: weights and poses, by priority.
-type Levels = BTreeMap<Priority, Vec<(f64, JointPose)>>;
+/// What the tracks give one joint or number: weights and poses, by priority.
+type Levels<P> = BTreeMap<Priority, Vec<(f64, P)>>;
+
+/// Shares one joint or number out among the tracks that move it.
+///
+/// The tracks of the highest priority are mixed by their weights. If those weights add
+/// up to less than one, the rest is given to the next priority down in the same way,
+/// and what is still left at the bottom to `rest`.
+fn mix<P: Copy>(levels: &Levels<P>, rest: P, blend: impl Fn(&[(f64, P)]) -> P) -> P {
+    let mut left = 1.0;
+    let mut shares = Vec::new();
+    for poses in levels.values().rev() {
+        if left <= 0.0 {
+            break;
+        }
+        let total: f64 = poses.iter().map(|(weight, _)| weight).sum();
+        let share = left * total.min(1.0);
+        shares.push((share, blend(poses)));
+        left -= share;
+    }
+    if left > 0.0 {
+        shares.push((left, rest));
+    }
+    blend(&shares)
+}
+
+/// The weighted mean of numbers.
+fn mean(numbers: &[(f64, f64)]) -> f64 {
+    let total: f64 = numbers.iter().map(|(weight, _)| weight).sum();
+    let sum: f64 = numbers.iter().map(|(weight, number)| weight * number).sum();
+    if total > 0.0 {
+        sum / total
+    } else {
+        0.0
+    }
+}
 
 /// The tracks of one rig.
 #[derive(Clone, Debug, Default)]
 pub struct Animator {
     tracks: BTreeMap<TrackId, Track>,
     next: u32,
+    /// How high the rig's `Humanoid` stands, for a rig whose joints move as far as its
+    /// size asks: a clip made on a rig of another height is scaled to this one.
+    pub hip_height: Option<f64>,
 }
 
 fn clean(number: f64, fallback: f64) -> f64 {
@@ -188,6 +347,9 @@ impl Animator {
             looped: clip.looped,
             priority: clip.priority,
             fade_rate: 0.0,
+            heard: 0.0,
+            fresh: false,
+            loading: false,
             clip,
         };
         self.tracks.insert(id, track);
@@ -215,20 +377,19 @@ impl Animator {
     }
 
     /// Starts a track: its weight goes to `weight` over `fade` seconds, and time
-    /// passes at `speed`. A track that was not playing starts from the beginning of
-    /// its clip, or from the end if the speed is negative.
+    /// passes at `speed`. It starts from the beginning of its clip, even if it was
+    /// playing already, or from the end if the speed is negative.
     pub fn play(&mut self, id: TrackId, fade: f64, weight: f64, speed: f64) {
         let Some(track) = self.tracks.get_mut(&id) else {
             return;
         };
         track.speed = clean(speed, 1.0);
-        if !track.playing {
-            track.time = if track.speed < 0.0 {
-                track.length()
-            } else {
-                0.0
-            };
-        }
+        track.seek(if track.speed < 0.0 {
+            track.length()
+        } else {
+            0.0
+        });
+        track.fresh = true;
         track.playing = true;
         track.fade_to(clean(weight, 1.0).max(0.0), clean(fade, DEFAULT_FADE));
     }
@@ -258,8 +419,9 @@ impl Animator {
     /// order.
     ///
     /// Time moves on for a track that plays or still fades out. A looped track wraps
-    /// round and reports `DidLoop`; a track that does not loop holds its last pose,
-    /// stops with the default fade and reports `Stopped`. A stopped track whose weight
+    /// round and reports `DidLoop`, or holds its pose if its clip is a single one; a
+    /// track that does not loop holds its last pose, stops with the default fade and
+    /// reports `Stopped`. A stopped track whose weight
     /// has reached zero reports `Ended`. A playing track reports `Reached` for each
     /// marker it passes.
     pub fn advance(&mut self, dt: f64) -> Vec<(TrackId, TrackEvent)> {
@@ -271,34 +433,9 @@ impl Animator {
             if !track.is_active() {
                 continue;
             }
-            let length = track.length();
-            let before = track.time;
-            let time = track.time + track.speed * dt;
-            let past_end =
-                (track.speed > 0.0 && time >= length) || (track.speed < 0.0 && time < 0.0);
-            // A track that stops by itself starts its fade at the next call.
-            let mut stopped = false;
-            if !past_end || length <= 0.0 {
-                track.time = time.clamp(0.0, length.max(0.0));
-                stopped = length <= 0.0 && track.stop(DEFAULT_FADE);
-            } else if track.looped {
-                track.time = time.rem_euclid(length);
-                if track.playing {
-                    events.push((*id, TrackEvent::DidLoop));
-                }
-            } else {
-                track.time = if track.speed > 0.0 { length } else { 0.0 };
-            }
-            if track.playing {
-                let wrapped = past_end && track.looped && length > 0.0;
-                let passed = passed(&track.clip, before, track.time, track.speed, wrapped);
-                events.extend(passed.map(|index| (*id, TrackEvent::Reached(index))));
-            }
-            if past_end && !track.looped && length > 0.0 {
-                stopped = track.stop(DEFAULT_FADE);
-            }
-            if stopped {
-                events.push((*id, TrackEvent::Stopped));
+            events.extend(track.pass(dt).into_iter().map(|event| (*id, event)));
+            if events.last() == Some(&(*id, TrackEvent::Stopped)) {
+                // A track that stops by itself starts its fade at the next call.
                 continue;
             }
 
@@ -327,32 +464,51 @@ impl Animator {
     /// to the rest pose.
     pub fn pose(&self) -> BTreeMap<Rc<str>, JointPose> {
         // For each joint: the weight and pose given by each track, by priority.
-        let mut given: BTreeMap<Rc<str>, Levels> = BTreeMap::new();
-        for track in self.tracks.values().filter(|track| track.weight > 0.0) {
-            for (part, pose) in track.clip.pose_at(track.time) {
+        let mut given: BTreeMap<Rc<str>, Levels<JointPose>> = BTreeMap::new();
+        for track in self.moving() {
+            let scale = self.scale_of(&track.clip);
+            for (part, mut pose) in track.clip.pose_at(track.time) {
+                pose.translation = pose.translation.map(|n| n * scale);
                 let levels = given.entry(part.clone()).or_default();
                 let level = levels.entry(track.priority).or_default();
                 level.push((track.weight, pose));
             }
         }
-        let mut out = BTreeMap::new();
-        for (part, levels) in given {
-            let mut left = 1.0;
-            let mut shares = Vec::new();
-            for poses in levels.values().rev() {
-                if left <= 0.0 {
-                    break;
-                }
-                let total: f64 = poses.iter().map(|(weight, _)| weight).sum();
-                let share = left * total.min(1.0);
-                shares.push((share, JointPose::blend(poses)));
-                left -= share;
+        let mixed = |levels: &Levels<_>| mix(levels, JointPose::REST, JointPose::blend);
+        let joints = given.iter();
+        joints
+            .map(|(part, levels)| (part.clone(), mixed(levels)))
+            .collect()
+    }
+
+    /// Every number of a face's controls some track moves, mixed as the joints are,
+    /// each held to 0 to 1.
+    pub fn numbers(&self) -> BTreeMap<Rc<str>, f64> {
+        let mut given: BTreeMap<Rc<str>, Levels<f64>> = BTreeMap::new();
+        for track in self.moving() {
+            for (control, number) in track.clip.numbers_at(track.time) {
+                let levels = given.entry(control.clone()).or_default();
+                let level = levels.entry(track.priority).or_default();
+                level.push((track.weight, number));
             }
-            if left > 0.0 {
-                shares.push((left, JointPose::REST));
-            }
-            out.insert(part, JointPose::blend(&shares));
         }
-        out
+        let mixed = |levels: &Levels<_>| mix(levels, 0.0, mean).clamp(0.0, 1.0);
+        let numbers = given.iter();
+        numbers
+            .map(|(control, levels)| (control.clone(), mixed(levels)))
+            .collect()
+    }
+
+    /// The tracks that have any weight.
+    fn moving(&self) -> impl Iterator<Item = &Track> {
+        self.tracks.values().filter(|track| track.weight > 0.0)
+    }
+
+    /// How much further than written a clip moves this rig's joints.
+    fn scale_of(&self, clip: &Clip) -> f64 {
+        match (self.hip_height, clip.authored_hip_height) {
+            (Some(ours), Some(theirs)) if ours > 0.0 && theirs > 0.0 => ours / theirs,
+            _ => 1.0,
+        }
     }
 }

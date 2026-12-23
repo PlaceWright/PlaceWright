@@ -1,6 +1,8 @@
 //! The rig and the clips that ship with the engine, from `assets/` in the repo. All
 //! are original work; their sources are in `assets/source/`.
 
+use placewright_core::value::asset::asset_id;
+
 use crate::clip::Clip;
 use crate::rig::Rig;
 use crate::text::ParseError;
@@ -49,4 +51,25 @@ pub fn clips() -> Result<Vec<(&'static str, Clip)>, ParseError> {
         .iter()
         .map(|(name, text)| Ok((*name, Clip::parse(text)?)))
         .collect()
+}
+
+/// The ids of the platform's default animations for an R15 character, as games and its
+/// own documentation name them, each with ours that does the same.
+const REPLACEMENTS: [(u64, &str); 8] = [
+    (507766388, IDLE),
+    (507766666, IDLE),
+    (507777826, WALK),
+    (507767714, WALK),
+    (507765000, JUMP),
+    (507767968, FALL),
+    (507784897, SWIM),
+    (507785072, SWIM_IDLE),
+];
+
+/// The content name of our animation that stands for one of the platform's default
+/// animations. `None` for any other id.
+pub fn replacement(id: &str) -> Option<&'static str> {
+    let id = asset_id(id)?;
+    let found = REPLACEMENTS.iter().find(|(theirs, _)| *theirs == id);
+    found.map(|(_, ours)| *ours)
 }

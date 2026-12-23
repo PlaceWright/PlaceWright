@@ -8,6 +8,7 @@ name jump
 length 0.3
 looped false
 priority Action
+authored-hip-height 2.191
 
 at 0 cubic-out
   UpperTorso     rot -6 0 0

@@ -53,10 +53,6 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
         placewright_core::humanoid::CLASS,
         crate::characters::humanoid::SIGNALS,
     ),
-    (
-        crate::playback::animation::TRACK_CLASS,
-        crate::playback::animation::TRACK_SIGNALS,
-    ),
     ("Players", crate::characters::players::PLAYERS_SIGNALS),
     (
         crate::playback::sound::CLASS,
@@ -147,6 +143,7 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
         "Destroying" => Signal::Destroying,
         _ => {
             let all = SERVICE_SIGNALS.iter().chain(crate::interface::gui::SIGNALS);
+            let all = all.chain(crate::playback::animation::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
@@ -318,7 +315,9 @@ pub(crate) fn register(
                 return s.to_lua(lua, &crate::world::terrain::max_extents());
             }
             if scriptable(&model, id, &key).is_some() {
-                let mut value = match constraint::worked_out(&model, id, &key) {
+                let mut value = match constraint::worked_out(&model, id, &key)
+                    .or_else(|| crate::playback::animation::worked_out(&model, id, &key))
+                {
                     Some(value) => value,
                     None => or_fail(model.get(id, &key))?,
                 };

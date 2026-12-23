@@ -324,7 +324,9 @@ pub(crate) fn field(
         (Value::Enum(item), "EnumType") => Some(LuaValue::UserData(
             lua.create_userdata(EnumRef(Some(item.enum_name.clone())))?,
         )),
-        (Value::Other(_), _) => match crate::values::region::field(value, key) {
+        (Value::Other(_), _) => match crate::values::region::field(value, key)
+            .or_else(|| crate::playback::animation::key_field(value, key))
+        {
             Some(found) => return wrap(found),
             None => None,
         },

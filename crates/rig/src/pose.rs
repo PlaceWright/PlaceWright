@@ -42,6 +42,14 @@ impl JointPose {
         translation: [0.0; 3],
     };
 
+    /// A pose from a turn, which is made unit, and a translation.
+    pub fn new(rotation: [f64; 4], translation: [f64; 3]) -> JointPose {
+        JointPose {
+            rotation: unit(rotation),
+            translation,
+        }
+    }
+
     /// A pose from angles in degrees and a translation. The angles turn about X, then
     /// Y, then Z, each about the axis as the turns before left it, as `CFrame.Angles`
     /// does.
