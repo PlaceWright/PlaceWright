@@ -108,7 +108,11 @@ pub(crate) struct Small {
 /// order of [`SkyFace::ALL`]: the sky's colour from every direction the face can see,
 /// each weighed by how squarely it falls on the face. A sky of one colour gives that
 /// colour. A side with no image counts as `missing`.
-pub(crate) fn sky_light(faces: &[Option<&Small>; 6], missing: [f32; 3]) -> [[f32; 3]; 6] {
+pub(crate) fn sky_light(
+    faces: &[Option<&Small>; 6],
+    missing: [f32; 3],
+    turn: &[[f32; 3]; 3],
+) -> [[f32; 3]; 6] {
     let one = Small {
         width: 1,
         height: 1,
@@ -131,8 +135,14 @@ pub(crate) fn sky_light(faces: &[Option<&Small>; 6], missing: [f32; 3]) -> [[f32
                 let covers = 4.0 / (across * down) as f32 / (length * length * length);
                 let pixel = small.pixels
                     [((y * small.height / down) * small.width + x * small.width / across) as usize];
+                // Turned back from the images to the world.
+                let world = [0, 1, 2].map(|axis| {
+                    (0..3)
+                        .map(|row| direction[row] * turn[row][axis])
+                        .sum::<f32>()
+                });
                 for (towards, sum) in SkyFace::ALL.into_iter().zip(&mut light) {
-                    let square = (dot(direction, towards.normal()) / length).max(0.0);
+                    let square = (dot(world, towards.normal()) / length).max(0.0);
                     let weight = covers * square / std::f32::consts::PI;
                     for channel in 0..3 {
                         sum[channel] += pixel[channel] * weight;
@@ -149,6 +159,8 @@ mod tests {
     use super::*;
     use crate::math::cross;
 
+    const STILL: [[f32; 3]; 3] = crate::Transform::IDENTITY.rotation;
+
     fn plain(color: [f32; 3]) -> Small {
         Small {
             width: 8,
@@ -160,13 +172,13 @@ mod tests {
     #[test]
     fn a_sky_of_one_colour_lights_every_face_alike() {
         let sky = plain([0.2, 0.4, 0.8]);
-        for light in sky_light(&[Some(&sky); 6], [0.0; 3]) {
+        for light in sky_light(&[Some(&sky); 6], [0.0; 3], &STILL) {
             for (channel, expected) in light.iter().zip([0.2, 0.4, 0.8]) {
                 assert!((channel - expected).abs() < 0.01 * expected, "{light:?}");
             }
         }
         // A sky with no images is the colour that stands in for them.
-        for light in sky_light(&[None; 6], [0.5; 3]) {
+        for light in sky_light(&[None; 6], [0.5; 3], &STILL) {
             assert!((light[0] - 0.5).abs() < 0.01, "{light:?}");
         }
     }
@@ -183,13 +195,17 @@ mod tests {
             Some(&dark),
             Some(&dark),
         ];
-        let light = sky_light(&faces, [0.0; 3]);
+        let light = sky_light(&faces, [0.0; 3], &STILL);
         let (up, side, down) = (light[1][0], light[0][0], light[4][0]);
         assert!(up > 0.5 && up < 1.0);
         assert!(side > 0.02 && side < 0.25 * up);
         assert_eq!(down, 0.0);
         assert_eq!(light[0], light[2]);
         assert_eq!(light[0], light[3]);
+        // Turned a quarter about Z, what was overhead lights one side.
+        let turn = [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
+        let turned = sky_light(&faces, [0.0; 3], &turn);
+        assert!((turned[3][0] - up).abs() < 1e-5, "{turned:?}");
     }
 
     #[test]

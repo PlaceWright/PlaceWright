@@ -20,7 +20,7 @@ use crate::gui::gui_painter::GuiPainter;
 use crate::gui::overlay::OverlayPainter;
 use crate::highlight::HighlightPainter;
 use crate::lighting::local_lights::LocalLights;
-use crate::lighting::shadow::{Drawn, CASCADES};
+use crate::lighting::shadow::{Drawn, MAPS};
 use crate::lighting::shadow_maps::ShadowMap;
 use crate::models::model_painter::ModelPainter;
 use crate::parts::block_pipelines::Blocks;
@@ -113,7 +113,7 @@ pub struct WgpuRenderer {
     /// How much detail is drawn.
     pub(super) detail: Detail,
     /// What each shadow map was last drawn from, if it holds a drawing.
-    pub(super) drawn_maps: [Option<Drawn>; CASCADES],
+    pub(super) drawn_maps: [Option<Drawn>; MAPS],
 }
 
 impl WgpuRenderer {

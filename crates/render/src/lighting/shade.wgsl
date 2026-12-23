@@ -66,6 +66,9 @@ const METAL_MIRROR: f32 = 1.6;
 const METAL_DEPTH: f32 = 1.2;
 const METAL_GROUND: f32 = 1.0;
 
+// The share of the sky's mirrored light a face under a roof keeps.
+const ROOF_MIRRORS: f32 = 0.35;
+
 // What a face is like at one point, once its material and its finish are worked out.
 struct Made {
     // The way the face points, tipped by its relief.
@@ -188,11 +191,9 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     let distance = length(to_eye);
     let to_eye_unit = to_eye / distance;
     let seen = stuff.seen;
-    // Haze takes a share of the light for every stud and gives back its own: the
-    // sky's light from the way one looks, tinted.
-    let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
+    // Haze takes a share of the light for every stud and gives back its own.
     let clear = through_haze(distance);
-    let haze = sky_light(level) * globals.haze.rgb;
+    let haze = haze_light(-to_eye);
 
     if kind == M_NEON || kind == M_FORCEFIELD {
         // Both shine by themselves and take no light. A force field shows mostly at
@@ -257,14 +258,16 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     let sharp = mix(vec3<f32>(bright * METAL_GROUND), deep, above)
         * mix(albedo, vec3<f32>(1.0), glance) * METAL_MIRROR;
     // Rough metal mirrors so wide a view that it is lit as any other face is.
-    let round = albedo * (globals.ambient.rgb + in.sky * globals.surface.x);
+    let around = all_round(in.world, flat_normal);
+    let everywhere = around.rgb + in.sky * (globals.surface.x * around.a);
+    let round = albedo * everywhere;
     let metal = mix(sharp, round, stuff.blur);
     let mirrored = mix(plain, metal, stuff.metal);
 
     var color = albedo * (1.0 - stuff.metal)
-        * (direct + (globals.ambient.rgb + in.sky * globals.surface.x) * open)
+        * (direct + everywhere * open)
         + glint
-        + mirrored * mix(SHADE_MIRRORS, 1.0, shade_share)
+        + mirrored * (mix(SHADE_MIRRORS, 1.0, shade_share) * mix(ROOF_MIRRORS, 1.0, around.a))
         + stuff.glow;
     let local_lit = local_light(in.world, normal, to_eye_unit, stuff.rough, in.clip.xy);
     color += albedo * (1.0 - stuff.metal) * local_lit.light

@@ -116,10 +116,94 @@ const SHADE_MIRRORS: f32 = 0.5;
 const SHADOW_TAPS: i32 = 48;
 const RIM_FROM: i32 = 40;
 
+// How far round a point the roofs over it are looked for, in studs, and how far off a
+// floor and off a wall: a wall's outer side is in the open and its inner one is not.
+const ROOF_ROUND: f32 = 5.0;
+const ROOF_OFF: f32 = 1.0;
+const ROOF_TAPS: i32 = 40;
+// The first of the outer ring's taps, taken first as `lit_share` does.
+const ROOF_RIM: i32 = 32;
+
+fn roof_tap(tap: i32, uv: vec2<f32>, depth: f32) -> f32 {
+    // The map's half width in studs is one over the matrix's first number.
+    let off = disc_tap(tap, ROOF_TAPS) * (ROOF_ROUND * 0.5 * globals.roof_map[0].x);
+    return textureSampleCompareLevel(shadow_map, shadow_sampler, uv + off, 3, depth);
+}
+
+// How much of the sky is open over a point: 1 in the open, 0 well under a roof.
+fn open_above(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    if globals.from_behind.w < 0.5 {
+        return 1.0;
+    }
+    let off = normal * mix(ROOF_ROUND, ROOF_OFF, abs(normal.y));
+    let at = globals.roof_map * vec4<f32>(world + off + vec3<f32>(0.0, 0.2, 0.0), 1.0);
+    let far = max(abs(at.x), abs(at.y));
+    if far >= 1.0 || at.z >= 1.0 {
+        return 1.0;
+    }
+    let uv = vec2<f32>(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
+    var open = roof_tap(0, uv, at.z);
+    for (var tap = ROOF_RIM; tap < ROOF_TAPS; tap++) {
+        open += roof_tap(tap, uv, at.z);
+    }
+    let probes = f32(1 + ROOF_TAPS - ROOF_RIM);
+    var share = open / probes;
+    if open > 0.0 && open < probes {
+        for (var tap = 1; tap < ROOF_RIM; tap++) {
+            open += roof_tap(tap, uv, at.z);
+        }
+        share = open / f32(ROOF_TAPS);
+    }
+    // In the corner of a room some of the taps fall outside its walls: up to half of
+    // them, which count for next to nothing.
+    return mix(smoothstep(0.4, 1.0, share), 1.0, smoothstep(0.85, 1.0, far));
+}
+
+// The light that comes from all round on a face: rgb what every face gets where it
+// stands, a how much of the sky's own light reaches it.
+fn all_round(world: vec3<f32>, normal: vec3<f32>) -> vec4<f32> {
+    let open = open_above(world, normal);
+    let behind = globals.from_behind.rgb * max(-dot(normal, globals.towards_light.xyz), 0.0);
+    return vec4<f32>(mix(globals.indoors.rgb, globals.ambient.rgb, open) + behind, open);
+}
+
 // How much of what is this many studs away shows through the haze. It thickens slowly at
-// first and faster further off, as Studio's does.
+// first and faster further off, as Studio's does. The older fog takes an even share of
+// it for each stud.
 fn through_haze(distance: f32) -> f32 {
-    return exp(-pow(distance * globals.haze.w, 1.55));
+    let through = max(distance - globals.air.x, 0.0);
+    if globals.air.y > 0.0 {
+        return 1.0 - min(through * globals.air.y, 1.0);
+    }
+    return exp(-pow(through * globals.haze.w, 1.55));
+}
+
+// The light the haze gives back on the way from the eye along `way`, of any length: the
+// sky's light there, tinted, and round the sun the haze's own glow.
+fn haze_light(way: vec3<f32>) -> vec3<f32> {
+    if globals.air.y > 0.0 {
+        return globals.haze.rgb;
+    }
+    let level = normalize(vec3<f32>(way.x, way.y * (1.0 - globals.air.w), way.z)
+        + vec3<f32>(0.0, 0.0, 0.00001));
+    let light = sky_light(level);
+    if globals.air.z <= 0.0 {
+        return light * globals.haze.rgb;
+    }
+    let sunward = dot(normalize(way), globals.sun.xyz);
+    let hue = mix(globals.haze.rgb, globals.decay.rgb, globals.decay.w * smoothstep(-0.2, 0.9, 1.0 - sunward));
+    let near_sun = max(sunward, 0.0);
+    return light * hue + globals.glare.rgb * (0.25 * pow(near_sun, 6.0) + pow(near_sun, 60.0));
+}
+
+// The sky as the haze before it leaves it, `shown` being what it shows once exposed:
+// thick at the horizon and under it, thin overhead.
+fn sky_through_haze(shown: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
+    if globals.air.z <= 0.0 {
+        return shown;
+    }
+    let through = globals.air.z * 0.25 / (max(direction.y, 0.0) * 2.6 + 0.25);
+    return mix(tonemap(haze_light(direction) * globals.eye.w), shown, exp(-through));
 }
 
 // Light of any strength brought into what a screen can show: the dim made a little

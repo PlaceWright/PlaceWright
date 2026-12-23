@@ -60,6 +60,24 @@ struct Globals {
     // mirror and glints, 0 if it is a flat colour. w: how much of what is mirrored a
     // mesh's metal shows, the place's `EnvironmentSpecularScale`.
     detail_more: vec4<f32>,
+    // x: how far from the eye the haze begins, in studs. y: the share of what is seen
+    // that the older fog takes in one stud, or 0 where the haze is an `Atmosphere`'s.
+    // z: how hazy the sky is. w: how much of the height one looks at the haze leaves
+    // out of account: 1 takes the sky's light at the horizon, 0 where one looks.
+    air: vec4<f32>,
+    // rgb: as the haze's, for the haze away from the sun. w: how much of it there is.
+    decay: vec4<f32>,
+    // rgb: the glow of the haze round the sun.
+    glare: vec4<f32>,
+    // rgb: the light on a face turned square away from the sun. w: 1 if what stands
+    // under a roof is lit by `indoors`.
+    from_behind: vec4<f32>,
+    // rgb: the light every face under a roof gets, in place of `ambient`.
+    indoors: vec4<f32>,
+    // The rows of the turn from the world to the sky's images.
+    sky_turn: array<vec4<f32>, 3>,
+    // World space to the map of what stands under a roof, the last of `shadow_map`.
+    roof_map: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> globals: Globals;

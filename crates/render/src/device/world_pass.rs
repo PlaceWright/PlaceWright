@@ -66,7 +66,7 @@ impl WgpuRenderer {
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
-            if let Some((_, sky, _)) = &self.sky_group {
+            if let Some((_, sky, ..)) = &self.sky_group {
                 pass.set_bind_group(2, sky, &[]);
             }
             self.terrain.draw_land(&mut pass, view);
@@ -125,7 +125,7 @@ impl WgpuRenderer {
                 });
                 mark(&mut pass, "solid: store and resolve");
                 pass.set_bind_group(0, &self.globals_group, &[]);
-                if let Some((_, sky, _)) = &self.sky_group {
+                if let Some((_, sky, ..)) = &self.sky_group {
                     pass.set_bind_group(2, sky, &[]);
                 }
                 self.terrain.draw_water(&mut pass, view);
@@ -141,7 +141,7 @@ impl WgpuRenderer {
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
             pass.set_bind_group(1, &self.white.group, &[]);
-            if let Some((_, sky, _)) = &self.sky_group {
+            if let Some((_, sky, ..)) = &self.sky_group {
                 pass.set_bind_group(2, sky, &[]);
             }
             whole &= self.draw_clear(&mut pass, clear, frame, instances);

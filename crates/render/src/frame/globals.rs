@@ -9,21 +9,29 @@ use crate::{Detail, Frame};
 /// How many studs wide a shadow's edge is at a `ShadowSoftness` of 1.
 const SHADOW_EDGE_PER_SOFTNESS: f32 = 3.75;
 
+/// The same, for shadows as soft as voxels.
+const VOXEL_EDGE: f32 = 6.0;
+
+/// The widest the sun and the moon are drawn, in degrees.
+const WIDEST_BODY: f32 = 60.0;
+
 /// How many cells each sky image is cut into each way to place the stars.
 const STAR_CELLS: f32 = 64.0;
 
-/// Floats in the shaders' globals: four matrices and twenty-six groups of four.
-pub(crate) const GLOBALS_FLOATS: usize = 4 * 16 + 26 * 4;
+/// Floats in the shaders' globals: five matrices and thirty-four groups of four.
+pub(crate) const GLOBALS_FLOATS: usize = 5 * 16 + 34 * 4;
 
 /// The shaders' globals for a frame, in the order `globals.wgsl` declares them.
 /// `has` says which of the sky's images the renderer holds, in the order of
-/// `sky_names`; `sky_light` is the light those images give by day.
+/// `sky_names`; `roofs` is the map of what stands under a roof, if the frame looks in
+/// it; `sky_light` is the light those images give by day.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn globals(
     frame: &Frame,
     detail: &Detail,
     lit: &Lit,
     maps: &[shadow::Cascade; CASCADES],
+    roofs: Option<&shadow::Cascade>,
     has: &[bool],
     sky_light: &[[f32; 3]; 6],
     aspect: f32,
@@ -47,7 +55,7 @@ pub(crate) fn globals(
     // image is there to draw.
     let body = |size: f32, image: usize| {
         let shown = sky.is_some_and(|sky| sky.celestial_bodies_shown);
-        let half_width = (size.clamp(0.0, 170.0).to_radians() / 2.0).tan();
+        let half_width = (size.clamp(0.0, WIDEST_BODY).to_radians() / 2.0).tan();
         if shown && has[image] && half_width > 0.0 {
             0.5 / half_width
         } else {
@@ -106,7 +114,11 @@ pub(crate) fn globals(
     let softness = frame.lighting.shadow_softness.clamp(0.0, 1.0);
     out.extend(maps.map(|map| map.far));
     // How many studs wide a shadow's edge is.
-    out.push(SHADOW_EDGE_PER_SOFTNESS * softness);
+    out.push(if frame.lighting.voxel_shadows {
+        VOXEL_EDGE
+    } else {
+        SHADOW_EDGE_PER_SOFTNESS * softness
+    });
     out.extend(maps.map(|map| map.texel));
     out.push(SHADOW_SIZE as f32);
     out.extend([
@@ -119,5 +131,17 @@ pub(crate) fn globals(
         flag(detail.waves),
         frame.lighting.environment_specular_scale.clamp(0.0, 1.0),
     ]);
+    let mut four = |xyz: [f32; 3], w: f32| out.extend([xyz[0], xyz[1], xyz[2], w]);
+    let air = &lit.air;
+    four([air.starts, air.fog_per_stud, air.haze], air.levelled);
+    four(air.decay, air.decays);
+    four(air.glare, 0.0);
+    four(lit.from_behind, flag(roofs.is_some()));
+    four(lit.indoors.unwrap_or(lit.ambient), 0.0);
+    for row in lit.sky_turn {
+        four(row, 0.0);
+    }
+    let nowhere = [[0.0; 4]; 4];
+    out.extend(roofs.map_or(nowhere, |map| map.matrix).iter().flatten());
     out
 }

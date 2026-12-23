@@ -280,8 +280,7 @@ const BLEND_EDGE: f32 = 0.3;
 // The haze between the eye and a point, and how much of the point shows through it.
 fn hazed(color: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
     let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
-    let clear = through_haze(length(to_eye));
-    return mix(sky_light(level) * globals.haze.rgb, color, clear);
+    return mix(haze_light(-to_eye), color, through_haze(length(to_eye)));
 }
 
 // The light of the sun or moon that reaches a point facing `normal`, and how much of
@@ -401,7 +400,8 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
     let facing = dot(normal, globals.towards_light.xyz);
     let bump_facing = max(dot(bumped, globals.towards_light.xyz), 0.0);
     let direct = globals.light.rgb * (lit.share * bump_facing * step(0.0, facing));
-    var color = albedo * (direct + (globals.ambient.rgb + sky_light(bumped) * globals.surface.x) * lit.open);
+    let around = all_round(in.world, normal);
+    var color = albedo * (direct + (around.rgb + sky_light(bumped) * (globals.surface.x * around.a)) * lit.open);
 
     // Every material glints in the light by how rough it is, on its relief: a smooth one
     // sharply, a rough one faintly and broadly. A smooth one mirrors a little of the sky.
@@ -531,7 +531,8 @@ fn mirrored(start: vec3<f32>, way: vec3<f32>, level: f32, side: f32) -> vec4<f32
 
 // The sky's images as seen along a direction, a little blurred, as the time of day
 // leaves them: what still water mirrors.
-fn sky_seen(direction: vec3<f32>) -> vec3<f32> {
+fn sky_seen(way: vec3<f32>) -> vec3<f32> {
+    let direction = sky_turned(way);
     let x = vec3<f32>(1.0, 0.0, 0.0);
     let y = vec3<f32>(0.0, 1.0, 0.0);
     let z = vec3<f32>(0.0, 0.0, 1.0);
@@ -564,7 +565,7 @@ fn sky_seen(direction: vec3<f32>) -> vec3<f32> {
             has = globals.sky_faces_minus.z;
         }
     }
-    return sky_shown(color, has);
+    return sky_through_haze(sky_shown(color, has) * globals.eye.w, way) / globals.eye.w;
 }
 
 // The ripples: for each of their images, how many studs one tile of it spans, which way
@@ -670,8 +671,9 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let pixel = in.clip.xy;
     let ahead = dot(-to_eye, globals.eye_look.xyz);
     let lit = lighting(in.world, vec3<f32>(0.0, 1.0, 0.0), to_eye, shadow_edges());
+    let around = all_round(in.world, vec3<f32>(0.0, 1.0, 0.0));
     let body = hazed(terrain.water.rgb * WATER_GAIN
-        * (lit.direct + (globals.ambient.rgb + sky_light(vec3<f32>(0.0, 1.0, 0.0)) * globals.surface.x) * lit.open), to_eye);
+        * (lit.direct + (around.rgb + sky_light(vec3<f32>(0.0, 1.0, 0.0)) * (globals.surface.x * around.a)) * lit.open), to_eye);
     let opaque = terrain.water.w;
 
     // With the least detail, the water is a flat colour over what is behind it.

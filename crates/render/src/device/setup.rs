@@ -29,7 +29,7 @@ use crate::gui::gui_painter::{self, GuiPainter};
 use crate::gui::overlay::OverlayPainter;
 use crate::highlight::{self, HighlightPainter};
 use crate::lighting::local_lights::{self, LocalLights};
-use crate::lighting::shadow::CASCADES;
+use crate::lighting::shadow::MAPS;
 use crate::lighting::shadow_maps::{shadow_maps, shadow_pipeline, SHADOW_SIZE};
 use crate::models::model_painter::{self, ModelPainter};
 use crate::parts::block_pipelines::{instance_buffer, BlockMaker, Blocks};
@@ -81,7 +81,7 @@ impl WgpuRenderer {
         let (all_shadow_maps, shadow_maps) = shadow_maps(
             &device,
             "shadow maps",
-            [SHADOW_SIZE, CASCADES as u32],
+            [SHADOW_SIZE, MAPS as u32],
             &shadow_layout,
         );
         let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {

@@ -151,13 +151,18 @@ fn attend(shared: &Rc<Shared>, service: InstanceId) {
             }
         }
     });
-    listen(shared, service, Signal::ChildRemoved, move |shared, args| {
-        if let Some(Value::Instance(Some(child))) = args.first() {
-            if is(shared, *child, "Sky") {
-                tell(shared, service, true);
+    listen(
+        shared,
+        service,
+        Signal::ChildRemoved,
+        move |shared, args| {
+            if let Some(Value::Instance(Some(child))) = args.first() {
+                if is(shared, *child, "Sky") {
+                    tell(shared, service, true);
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 fn is(shared: &Shared, id: InstanceId, class: &str) -> bool {

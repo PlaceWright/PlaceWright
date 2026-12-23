@@ -11,7 +11,7 @@ use crate::frame::globals::{globals, GLOBALS_FLOATS};
 use crate::frame::plan::{self, Plan, INSTANCE_FLOATS};
 use crate::gui::gui_painter;
 use crate::lighting::light::Lit;
-use crate::lighting::shadow;
+use crate::lighting::shadow::{self, CASCADES};
 use crate::lighting::shadow_maps::SHADOW_SIZE;
 use crate::math;
 use crate::parts::block_pipelines::instance_buffer;
@@ -98,7 +98,7 @@ impl WgpuRenderer {
 
         let lit = Lit::new(&frame.lighting);
         let names = sky_names(frame.lighting.sky.as_ref());
-        self.bind_sky(&names);
+        self.bind_sky(&names, &lit.sky_turn);
         let has: Vec<bool> = names
             .iter()
             .map(|name| matches!(name, Some(name) if self.images.contains_key(&**name)))
@@ -115,14 +115,20 @@ impl WgpuRenderer {
         let shadows = lit.shadow > 0.0
             && (!casters.is_empty() || self.models.casts_any() || self.terrain.has_ground())
             && lit.light.iter().any(|c| *c > 0.0);
-        whole &= !shadows || self.shadow.get().is_some();
+        // What stands under a roof is told apart only where it is lit otherwise.
+        let roofs = lit
+            .indoors
+            .map(|_| shadow::roofs(&frame.camera, SHADOW_SIZE));
+        whole &= !(shadows || roofs.is_some()) || self.shadow.get().is_some();
         let shadows = shadows && self.shadow.get().is_some();
+        let roofs = roofs.filter(|_| self.shadow.get().is_some());
         let encodes = is_srgb(self.config.format);
         let globals = globals(
             frame,
             &self.detail,
             &lit,
             &maps,
+            roofs.as_ref(),
             &has,
             &sky_light,
             aspect,
@@ -194,10 +200,12 @@ impl WgpuRenderer {
         self.queue
             .write_buffer(&self.instances, 0, &bytes(&instances));
 
-        if shadows {
+        let first = if shadows { 0 } else { CASCADES };
+        let looked_in: Vec<_> = maps.into_iter().filter(|_| shadows).chain(roofs).collect();
+        if !looked_in.is_empty() {
             self.draw_sun_shadows(
                 &mut encoder,
-                &maps,
+                (first, &looked_in),
                 &instances,
                 &shadow_draws,
                 &mut timed,

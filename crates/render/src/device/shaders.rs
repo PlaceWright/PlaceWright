@@ -149,6 +149,8 @@ pub(super) fn sky_source() -> String {
     [
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
+        &shadow_constants(),
+        include_str!("../lighting/lit.wgsl"),
         SHARED_SOURCE[1],
         include_str!("../sky/cover.wgsl"),
         include_str!("../sky/sky.wgsl"),

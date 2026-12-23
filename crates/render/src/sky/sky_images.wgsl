@@ -20,6 +20,15 @@ fn face_uv(direction: vec3<f32>, normal: vec3<f32>, across: vec3<f32>, down: vec
     return 0.5 + 0.5 * vec2<f32>(dot(direction, across), dot(direction, down)) / along;
 }
 
+// A direction in the world as the sky's images, turned as the place asks, have it.
+fn sky_turned(direction: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        dot(direction, globals.sky_turn[0].xyz),
+        dot(direction, globals.sky_turn[1].xyz),
+        dot(direction, globals.sky_turn[2].xyz),
+    );
+}
+
 // What an image of the sky shows, as the time of day leaves it. `has` is 1 if the
 // image is there.
 fn sky_shown(image: vec3<f32>, has: f32) -> vec3<f32> {

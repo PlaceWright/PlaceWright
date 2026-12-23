@@ -35,8 +35,8 @@ pub use effects::{
 pub use frame::plan::uv_rows;
 pub use frame::quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use frame::{
-    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Frame, Highlight, Lighting,
-    Material, Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
+    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Fog, Frame, Highlight,
+    Lighting, Material, Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
 };
 pub use gui::overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use gui::{

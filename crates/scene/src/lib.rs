@@ -17,8 +17,8 @@ pub mod terrain;
 pub use pictures::{avatar, cursors, images, placeholders};
 
 pub use effects::EffectsCache;
-pub use lighting::post::post;
 pub use lighting::lighting;
+pub use lighting::post::post;
 pub use placewright_core::lighting::{moon_direction, sun_direction};
 pub use terrain::TerrainCache;
 

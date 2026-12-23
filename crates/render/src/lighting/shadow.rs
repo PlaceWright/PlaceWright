@@ -11,6 +11,12 @@ use crate::Camera;
 /// How many shadow maps the sun has.
 pub const CASCADES: usize = 3;
 
+/// How many shadow maps there are in all: the sun's, then the roofs'.
+pub const MAPS: usize = CASCADES + 1;
+
+/// How far to each side of the eye the roofs' map reaches, in studs.
+pub const ROOF_REACH: f32 = 160.0;
+
 /// How far towards the sun, beyond what the camera sees, a block still casts a shadow.
 pub const BEHIND: f32 = 2048.0;
 
@@ -101,6 +107,28 @@ pub fn cascades(
             texel,
         }
     })
+}
+
+/// The map of what stands under a roof: the world seen from straight overhead, square
+/// about the eye, moving in whole texels as the sun's maps do.
+pub fn roofs(camera: &Camera, resolution: u32) -> Cascade {
+    let eye = camera.transform.position;
+    let texel = 2.0 * ROOF_REACH / resolution as f32;
+    let snap = |along: f32| (along / texel).round() * texel;
+    let (x, z) = (snap(eye[0]), snap(eye[2]));
+    let (nearest, farthest) = (eye[1] + ROOF_REACH + BEHIND, eye[1] - ROOF_REACH);
+    let deep = 1.0 / (nearest - farthest);
+    Cascade {
+        // Right is +X and up the map is -Z.
+        matrix: [
+            [1.0 / ROOF_REACH, 0.0, 0.0, 0.0],
+            [0.0, 0.0, -deep, 0.0],
+            [0.0, -1.0 / ROOF_REACH, 0.0, 0.0],
+            [-x / ROOF_REACH, z / ROOF_REACH, nearest * deep, 1.0],
+        ],
+        far: ROOF_REACH,
+        texel,
+    }
 }
 
 /// One block as a shadow map sees it: a key of where it is, its shape and its size,
@@ -252,10 +280,10 @@ pub(crate) fn casts(
     instances: &[f32],
     floats_each: usize,
     draws: &[(std::ops::Range<u32>, std::ops::Range<u32>)],
-    maps: &[Cascade; CASCADES],
+    maps: &[Cascade],
     side: u32,
-) -> [Vec<Cast>; CASCADES] {
-    let mut out: [Vec<Cast>; CASCADES] = Default::default();
+) -> Vec<Vec<Cast>> {
+    let mut out = vec![Vec::new(); maps.len()];
     for (vertices, range) in draws {
         for instance in range.clone() {
             let Some(floats) = instances
@@ -283,12 +311,12 @@ pub(crate) fn casts(
 /// Adds what is drawn within `radius` of `centre`, known by `key`, to what casts into
 /// each map of `side` texels that it can reach.
 pub(crate) fn cast_into(
-    maps: &[Cascade; CASCADES],
+    maps: &[Cascade],
     side: u32,
     key: u64,
     centre: [f32; 3],
     radius: f32,
-    casts: &mut [Vec<Cast>; CASCADES],
+    casts: &mut [Vec<Cast>],
 ) {
     let side = side as f32;
     for (casts, map) in casts.iter_mut().zip(maps) {
@@ -515,6 +543,18 @@ mod tests {
             redraw(Some(&before[0]), &drawn(&maps, &instances, 8)[0], 2048),
             Redraw::All
         );
+    }
+
+    #[test]
+    fn the_roofs_map_looks_straight_down_about_the_eye() {
+        let camera = camera();
+        let map = roofs(&camera, 2048);
+        let eye = camera.transform.position;
+        let at = |off: [f32; 3]| transform_point(&map.matrix, [0, 1, 2].map(|i| eye[i] + off[i]));
+        let (here, over) = (at([0.0; 3]), at([0.0, 50.0, 0.0]));
+        assert!(here[0].abs() < 1e-3 && here[1].abs() < 1e-3);
+        assert!(over[2] < here[2] && over[2] > 0.0 && here[2] < 1.0);
+        assert!(at([10.0, 0.0, 0.0])[0] > 0.0 && at([0.0, 0.0, -10.0])[1] > 0.0);
     }
 
     #[test]

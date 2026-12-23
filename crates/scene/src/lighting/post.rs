@@ -57,7 +57,8 @@ pub fn post(model: &DataModel, time: f64) -> Post {
                     post.grade = after(&corrected, &post.grade);
                 }
                 "ColorGradingEffect" if Some(parent) == lighting => {
-                    post.plain_tones |= model.read(id).item("TonemapperPreset", 0) == 1;
+                    // Only the one put there last counts.
+                    post.plain_tones = model.read(id).item("TonemapperPreset", 0) == 1;
                 }
                 "DepthOfFieldEffect" if post.focus.is_none() => {
                     post.focus = Some(Focus {

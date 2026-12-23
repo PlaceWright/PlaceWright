@@ -3,16 +3,17 @@
 use crate::device::draw::{Mark, ShadowDraws, Timed};
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::frame::plan::INSTANCE_FLOATS;
-use crate::lighting::shadow::{self, Drawn, Redraw, CASCADES};
+use crate::lighting::shadow::{self, Drawn, Redraw};
 use crate::lighting::shadow_maps::SHADOW_SIZE;
 use crate::lighting::{keys, local_lights};
 
 impl WgpuRenderer {
-    /// Draws the sun's shadow maps, those whose shadows have changed.
+    /// Draws the sun's shadow maps and the roofs', those whose shadows have changed.
+    /// `maps` are those the frame looks in, after the number of the first of them.
     pub(super) fn draw_sun_shadows(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        maps: &[shadow::Cascade; CASCADES],
+        (first, maps): (usize, &[shadow::Cascade]),
         instances: &[f32],
         shadow_draws: &ShadowDraws,
         timed: &mut Timed<'_, '_>,
@@ -26,9 +27,9 @@ impl WgpuRenderer {
         let ground = self.terrain.ground_key();
         for (((map, held), casts), drawn) in maps
             .iter()
-            .zip(&self.shadow_maps)
+            .zip(&self.shadow_maps[first..])
             .zip(casts)
-            .zip(&mut self.drawn_maps)
+            .zip(&mut self.drawn_maps[first..])
         {
             // A map is drawn again only where what it would show has changed.
             let now = Drawn::new(map, ground, casts);

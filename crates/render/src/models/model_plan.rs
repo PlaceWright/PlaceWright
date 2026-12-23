@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use crate::device::make::{bind, bytes};
-use crate::lighting::shadow::{self, Cascade, Cast, CASCADES};
+use crate::lighting::shadow::{self, Cascade, Cast};
 use crate::math;
 use crate::models::held::hold_mesh;
 use crate::models::model_painter::{wanted, Look, ModelPainter, Stand};
@@ -321,7 +321,7 @@ impl ModelPainter {
     }
 
     /// Adds to each shadow map's casts the meshes that can cast into it.
-    pub fn casts(&self, maps: &[Cascade; CASCADES], side: u32, casts: &mut [Vec<Cast>; CASCADES]) {
+    pub fn casts(&self, maps: &[Cascade], side: u32, casts: &mut [Vec<Cast>]) {
         for item in self.items.iter().filter(|item| item.casts) {
             let place = [0, 1, 2].map(|i| (item.low[i] + item.high[i]) / 2.0);
             let radius = 0.5 * math::away(item.high, item.low);

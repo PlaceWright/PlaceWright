@@ -97,5 +97,5 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     let color = tonemap(light / max(1.0 - left, 0.001) * clouds.color.rgb * globals.eye.w);
-    return vec4<f32>(to_target(color) * covered, covered);
+    return vec4<f32>(to_target(sky_through_haze(color, direction)) * covered, covered);
 }

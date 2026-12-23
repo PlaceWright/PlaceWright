@@ -8,8 +8,14 @@ use crate::frame::plan;
 use crate::sky::{self, Small};
 use crate::{Image, Sky};
 
-/// The sky images now bound: their names, the bind group and the sky's light.
-pub(super) type BoundSky = (Vec<Option<Rc<str>>>, wgpu::BindGroup, [[f32; 3]; 6]);
+/// The sky images now bound: their names, the bind group, the sky's light and the turn
+/// it was worked out for.
+pub(super) type BoundSky = (
+    Vec<Option<Rc<str>>>,
+    wgpu::BindGroup,
+    [[f32; 3]; 6],
+    [[f32; 3]; 3],
+);
 
 /// An image on the device.
 pub(crate) struct Held {
@@ -25,9 +31,11 @@ pub(crate) struct Held {
 impl WgpuRenderer {
     /// The sky's images ready to bind: the six round the eye, the sun and the moon. An
     /// image the sky does not name, or one never given, is bound as plain white and
-    /// the shader is told to leave it out.
-    pub(super) fn bind_sky(&mut self, names: &[Option<Rc<str>>]) {
-        if matches!(&self.sky_group, Some((bound, ..)) if bound == names) {
+    /// the shader is told to leave it out. `turn` is that from the world to them.
+    pub(super) fn bind_sky(&mut self, names: &[Option<Rc<str>>], turn: &[[f32; 3]; 3]) {
+        let held = self.sky_group.take();
+        if matches!(&held, Some((bound, .., turned)) if bound == names && turned == turn) {
+            self.sky_group = held;
             return;
         }
         let images = names.iter().map(|name| {
@@ -42,8 +50,8 @@ impl WgpuRenderer {
             Some(&self.images.get(&**name)?.small)
         };
         // Lit as if every image showed by day; the time of day dims it later.
-        let light = sky::sky_light(&[0, 1, 2, 3, 4, 5].map(small), [0.0; 3]);
-        self.sky_group = Some((names.to_vec(), group, light));
+        let light = sky::sky_light(&[0, 1, 2, 3, 4, 5].map(small), [0.0; 3], turn);
+        self.sky_group = Some((names.to_vec(), group, light, *turn));
     }
 }
 

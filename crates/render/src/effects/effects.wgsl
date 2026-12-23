@@ -41,9 +41,10 @@ fn light_through(world: vec3<f32>, ahead: f32) -> vec3<f32> {
         share = 1.0 - globals.towards_light.w * (1.0 - open);
     }
     let sky = (sky_light(vec3<f32>(0.0, 1.0, 0.0)) + sky_light(vec3<f32>(0.70710678, 0.0, 0.70710678))) * 0.5;
+    let around = all_round(world, vec3<f32>(0.0));
     return globals.light.rgb * (0.6 * share)
-        + globals.ambient.rgb
-        + sky * globals.surface.x
+        + around.rgb
+        + sky * (globals.surface.x * around.a)
         + local_light_round(world);
 }
 
@@ -76,8 +77,7 @@ fn tinted(color: vec3<f32>, brightness: f32, influence: f32, middle: vec3<f32>) 
 fn haze_before(world: vec3<f32>) -> vec4<f32> {
     let to_eye = globals.eye.xyz - world;
     let clear = through_haze(length(to_eye));
-    let level = normalize(vec3<f32>(-to_eye.x, 0.0, -to_eye.z) + vec3<f32>(0.0, 0.0, 0.00001));
-    return vec4<f32>(tonemap(sky_light(level) * globals.haze.rgb * globals.eye.w), clear);
+    return vec4<f32>(tonemap(haze_light(-to_eye) * globals.eye.w), clear);
 }
 
 struct SpriteIn {

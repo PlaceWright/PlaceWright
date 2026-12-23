@@ -491,6 +491,17 @@ pub struct Atmosphere {
     pub decay: Color,
     pub glare: f32,
     pub haze: f32,
+    /// How far from the eye it begins, in studs.
+    pub start_distance: f32,
+}
+
+/// The older fog, which there is only without an [`Atmosphere`]: none of it up to
+/// `start` studs from the eye, growing evenly to hide everything at `end`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fog {
+    pub color: Color,
+    pub start: f32,
+    pub end: f32,
 }
 
 /// The sky, as a `Sky` states it: six images round the eye, the sun, the moon and
@@ -519,6 +530,9 @@ pub struct Sky {
     pub star_count: u32,
     /// Whether the sun, the moon and the stars are drawn.
     pub celestial_bodies_shown: bool,
+    /// How the images are turned: the rows of a rotation. The sun, the moon and the
+    /// stars stay where they are.
+    pub turn: [[f32; 3]; 3],
 }
 
 /// The light on the scene, as the `Lighting` service states it. Nothing here is
@@ -531,9 +545,10 @@ pub struct Lighting {
     pub moon_direction: [f32; 3],
     /// How strong the sun is.
     pub brightness: f32,
-    /// The least light anything gets.
+    /// The light everything gets, and all that what stands under a roof does.
     pub ambient: Color,
-    /// The least light anything under the open sky gets.
+    /// The light everything under the open sky gets, never less than `ambient`. Left
+    /// out of account without `global_shadows`.
     pub outdoor_ambient: Color,
     /// A tint on what faces the sun.
     pub color_shift_top: Color,
@@ -543,6 +558,9 @@ pub struct Lighting {
     pub global_shadows: bool,
     /// How blurred a shadow's edge is, 0 to 1.
     pub shadow_softness: f32,
+    /// Whether a shadow's edge is as wide as if light were kept in voxels, whatever
+    /// the softness.
+    pub voxel_shadows: bool,
     /// Stops of exposure: each whole number doubles the light.
     pub exposure_compensation: f32,
     /// How much of the sky's own light falls on the scene, 0 to 1.
@@ -550,6 +568,7 @@ pub struct Lighting {
     /// How much of the sky is mirrored in the scene, 0 to 1.
     pub environment_specular_scale: f32,
     pub atmosphere: Option<Atmosphere>,
+    pub fog: Option<Fog>,
     pub sky: Option<Sky>,
 }
 
@@ -566,10 +585,12 @@ impl Default for Lighting {
             color_shift_bottom: Color::new(0.0, 0.0, 0.0),
             global_shadows: false,
             shadow_softness: 0.5,
+            voxel_shadows: false,
             exposure_compensation: 0.0,
             environment_diffuse_scale: 0.0,
             environment_specular_scale: 0.0,
             atmosphere: None,
+            fog: None,
             sky: None,
         }
     }

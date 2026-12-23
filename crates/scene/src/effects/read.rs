@@ -328,6 +328,9 @@ pub fn explosion(of: Reader<'_>) -> [(Settings, usize); 4] {
     [(smoke, 16), (ball, 26), (sparks, 34), (flash, 1)]
 }
 
+/// The farthest a light reaches, in studs.
+const MOST_RANGE: f32 = 120.0;
+
 /// A light's settings, but for where it is.
 #[derive(Clone, Copy, Debug)]
 pub struct Light {
@@ -358,7 +361,7 @@ pub fn light(of: Reader<'_>, class: &str) -> Light {
         },
         color: Color::new(r, g, b),
         brightness: brightness(of),
-        range: of.number("Range", 8.0).clamp(0.0, 60.0),
+        range: of.number("Range", 8.0).clamp(0.0, MOST_RANGE),
         shadows: of.flag("Shadows", false),
     }
 }
