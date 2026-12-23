@@ -4,6 +4,8 @@ Part of the [headless core design](../core-design.md): the renderer, the scene i
 
 `placewright-render` holds the `Renderer` trait: `resize`, `set_image(name, &Image)`, `render(&Frame)`, `capture(&Frame)` and `description`. `WgpuRenderer` is the one implementation. It takes a surface target and a size, never a window type, so the same code serves a native window and a browser canvas, and it is made asynchronously because a browser cannot block. The renderer knows nothing of instances, and the core knows nothing of drawing.
 
+In the crate, `device/` holds the renderer itself: `setup.rs` makes it, `ready.rs` readies what a frame needs, and `draw.rs` draws a frame through `shadow_pass.rs`, `world_pass.rs` and `over.rs`. Each topic folder holds a painter or the shaders and pipelines of its topic. What painters make alike on the device, such as buffers, textures, bind group entries, passes over a picture and pipelines that cover one, comes from `device/make.rs`.
+
 ## The frame
 
 A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space is right-handed with Y up, in studs. Colours cross the interface in sRGB, as a script writes them.

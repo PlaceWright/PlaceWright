@@ -7,8 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+use crate::device::faults::{shader, Faults};
+use crate::device::images::Held;
 use crate::device::later::Later;
-use crate::device::wgpu_renderer::Held;
+use crate::device::make::{
+    bytes, image_entry, texture_of_levels, uniform_buffer, uniform_entry, write_levels,
+};
 use crate::math::Mat4;
 use crate::terrain::grass::{
     blades, box_distance, grass_floats, Cell, Lawn, Reach, Sown, BLADE_BYTES, BLADE_STUDS,
@@ -185,7 +189,7 @@ pub(crate) struct Setup<'a> {
     pub sampler: &'a wgpu::Sampler,
     pub source: String,
     pub shadow_source: &'static str,
-    pub faults: &'a crate::device::wgpu_renderer::Faults,
+    pub faults: &'a Faults,
 }
 
 pub(crate) struct TerrainPainter {
@@ -429,16 +433,7 @@ impl TerrainPainter {
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                image_entry(1),
             ],
         });
         let pipelines = {
@@ -769,8 +764,7 @@ impl TerrainPainter {
         floats.extend([time as f32, water.reflectance.clamp(0.0, 1.0), 0.0, 0.0]);
         floats.extend(grass_floats(terrain.grass));
         debug_assert_eq!(floats.len(), TERRAIN_FLOATS);
-        let bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
-        queue.write_buffer(&made.uniform, 0, &bytes);
+        queue.write_buffer(&made.uniform, 0, &bytes(&floats));
     }
 
     /// Puts the images of the materials some ground is drawn with into layers of the
@@ -933,12 +927,7 @@ impl TerrainPainter {
     /// What terrain is drawn with besides its pipelines.
     fn make(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Made {
         let waves = ripple_texture(device, queue);
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("terrain"),
-            size: TERRAIN_FLOATS as u64 * 4,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let uniform = uniform_buffer(device, "terrain", TERRAIN_FLOATS * 4);
         let images = self
             .colours
             .texture(device, self.colours.layers.len() as u32);
@@ -966,7 +955,7 @@ impl TerrainPainter {
 /// What the terrain's pipelines are made from.
 struct PipelineMaker {
     /// Where a shader that does not compile is told.
-    faults: crate::device::wgpu_renderer::Faults,
+    faults: Faults,
     format: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     samples: u32,
@@ -981,9 +970,7 @@ struct PipelineMaker {
 
 impl PipelineMaker {
     fn make(&self, device: &wgpu::Device) -> Pipelines {
-        let module = |label: &str, source: &str| {
-            crate::device::wgpu_renderer::shader(device, label, source, &self.faults)
-        };
+        let module = |label: &str, source: &str| shader(device, label, source, &self.faults);
         let shader = module("terrain", &self.source);
         let shadow_shader = module("terrain shadow", self.shadow_source);
         const CORNER: [wgpu::VertexAttribute; 3] =
@@ -1145,16 +1132,7 @@ fn group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("terrain"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
+            uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -1337,53 +1315,7 @@ fn layer_texture(
     while let Some(next) = levels.last().and_then(Image::halved) {
         levels.push(next);
     }
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("terrain image"),
-        size: wgpu::Extent3d {
-            width: image.width(),
-            height: image.height(),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: levels.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    write_levels(queue, &texture, 0, &levels);
-    texture
-}
-
-/// Writes an image and its smaller copies into the levels of a texture's layer.
-fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, layer: u32, levels: &[Image]) {
-    for (level, pixels) in levels.iter().enumerate() {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: level as u32,
-                origin: wgpu::Origin3d {
-                    z: layer,
-                    ..Default::default()
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels.rgba(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(pixels.width() * 4),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: pixels.width(),
-                height: pixels.height(),
-                depth_or_array_layers: 1,
-            },
-        );
-    }
+    texture_of_levels(device, queue, "terrain image", format, &levels)
 }
 
 /// How many smaller copies an image of this side has, itself included.

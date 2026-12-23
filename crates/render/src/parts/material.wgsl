@@ -1,7 +1,7 @@
 // What blocks are made of: for each material a pattern worked out from hashed numbers,
 // and for each finish what is moulded into a face. Nothing here is read from an image.
 //
-// `wgpu_renderer.rs` puts the materials' and finishes' numbers before this file, as
+// `device/shaders.rs` puts the materials' and finishes' numbers before this file, as
 // `M_...` and `F_...`.
 
 // A number from 0 to 1 for each corner of a grid of unit cells, the same on every

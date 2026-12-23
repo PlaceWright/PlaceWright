@@ -6,8 +6,13 @@
 //! nothing here. One that does is drawn into a picture of the painter's own, and the
 //! last pass here gives the frame's. Each part has its passes only when asked for.
 
+use crate::device::faults::{shader, Faults};
 use crate::device::later::{Later, Runner};
-use crate::device::wgpu_renderer::{is_srgb, shader, Faults};
+use crate::device::make::{
+    bind_whole, bytes, full_screen, image_entry, picture_pass, sampler_entry, texture_of,
+    uniform_buffer, uniform_entry,
+};
+use crate::device::targets::is_srgb;
 use crate::math;
 use crate::{Camera, Color, Detail};
 
@@ -157,8 +162,6 @@ struct Between {
 /// What the painter is made from.
 pub(crate) struct Setup<'a> {
     pub format: wgpu::TextureFormat,
-    pub depth: wgpu::TextureFormat,
-    pub samples: u32,
     pub globals: &'a wgpu::BindGroupLayout,
     pub source: String,
     pub clouds: String,
@@ -186,35 +189,10 @@ pub(crate) struct PostPainter {
 
 impl PostPainter {
     pub fn new(device: &wgpu::Device, setup: Setup<'_>) -> PostPainter {
-        let picture = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding: FIRST + binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let uniform = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
         let mut entries = vec![
-            uniform(FIRST),
-            wgpu::BindGroupLayoutEntry {
-                binding: FIRST + 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            picture(2),
+            uniform_entry(FIRST, wgpu::ShaderStages::FRAGMENT),
+            sampler_entry(FIRST + 1),
+            image_entry(FIRST + 2),
             wgpu::BindGroupLayoutEntry {
                 binding: FIRST + 3,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -233,26 +211,11 @@ impl PostPainter {
             })
         };
         let one = layout("post", &entries);
-        entries.extend((4..7).map(picture));
+        entries.extend((4..7).map(|binding| image_entry(FIRST + binding)));
         let all = layout("post: all", &entries);
-        let clouds_layout = layout("clouds", &[uniform(0)]);
-        let buffer = |label, floats: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: (floats * 4) as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let clouds_told = buffer("clouds", 8);
-        let clouds_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("clouds"),
-            layout: &clouds_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: clouds_told.as_entire_binding(),
-            }],
-        });
+        let clouds_layout = layout("clouds", &[uniform_entry(0, wgpu::ShaderStages::FRAGMENT)]);
+        let clouds_told = uniform_buffer(device, "clouds", 8 * 4);
+        let clouds_group = bind_whole(device, "clouds", &clouds_layout, &clouds_told);
         let lay = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
@@ -266,14 +229,25 @@ impl PostPainter {
             let (format, source) = (setup.format, setup.source);
             Later::new(Box::new(move || {
                 let module = shader(&device, "post", &source, &faults);
-                let work = |entry| full_screen(&device, &one, &module, entry, WORK, None, None);
+                let draws = |layout, entry, format| {
+                    full_screen(
+                        &device,
+                        entry,
+                        layout,
+                        (&module, entry),
+                        format,
+                        None,
+                        false,
+                    )
+                };
+                let work = |entry| draws(&one, entry, WORK);
                 Pipelines {
                     halved: work("halved"),
                     blur: ["blur_across", "blur_down"].map(work),
                     bright: work("bright"),
                     glow: ["glow_across", "glow_down"].map(work),
                     rays: work("sun_rays"),
-                    finished: full_screen(&device, &all, &module, "finished", format, None, None),
+                    finished: draws(&all, "finished", format),
                 }
             }))
         };
@@ -281,19 +255,11 @@ impl PostPainter {
             let layout = lay("clouds", &[Some(setup.globals), Some(&clouds_layout)]);
             let (device, faults) = (device.clone(), std::sync::Arc::clone(setup.faults));
             let (format, source) = (setup.format, setup.clouds);
-            let over = (setup.depth, setup.samples);
             Later::new(Box::new(move || {
                 let module = shader(&device, "clouds", &source, &faults);
                 let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-                full_screen(
-                    &device,
-                    &layout,
-                    &module,
-                    "fragment",
-                    format,
-                    blend,
-                    Some(over),
-                )
+                let entry = (&module, "fragment");
+                full_screen(&device, "clouds", &layout, entry, format, blend, true)
             }))
         };
         PostPainter {
@@ -303,7 +269,7 @@ impl PostPainter {
             wanted: [false; 2],
             one,
             all,
-            told: buffer("post", POST_FLOATS),
+            told: uniform_buffer(device, "post", POST_FLOATS * 4),
             sampler: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("post"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -433,20 +399,8 @@ impl PostPainter {
             return;
         };
         let mut pass = |label, pipeline: &wgpu::RenderPipeline, group, target, stamps| {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(label),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                timestamp_writes: stamps,
-                ..Default::default()
-            });
+            let load = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+            let mut pass = picture_pass(encoder, label, target, load, stamps);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
@@ -478,24 +432,10 @@ impl PostPainter {
 
     fn between(&self, device: &wgpu::Device, size: [u32; 2], depth: &wgpu::TextureView) -> Between {
         let picture = |label, share: u32, format| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: size[0].div_ceil(share).max(1),
-                        height: size[1].div_ceil(share).max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default())
+            let size = size.map(|side| side.div_ceil(share).max(1));
+            let usage =
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            texture_of(device, label, size, format, usage).create_view(&Default::default())
         };
         let group = |layout, pictures: &[&wgpu::TextureView]| {
             let view = wgpu::BindingResource::TextureView;
@@ -614,57 +554,6 @@ fn told(
         *to = *from;
     }
     out
-}
-
-fn bytes(floats: &[f32]) -> Vec<u8> {
-    floats.iter().flat_map(|n| n.to_le_bytes()).collect()
-}
-
-/// A pipeline that draws one triangle over the whole of its target. One `over` the
-/// world's picture is drawn only where nothing in it is nearer than the far plane.
-fn full_screen(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    module: &wgpu::ShaderModule,
-    entry: &'static str,
-    format: wgpu::TextureFormat,
-    blend: Option<wgpu::BlendState>,
-    over: Option<(wgpu::TextureFormat, u32)>,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(entry),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vertex"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        primitive: Default::default(),
-        depth_stencil: over.map(|(format, _)| wgpu::DepthStencilState {
-            format,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Equal),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: over.map_or(1, |(_, samples)| samples),
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
 }
 
 #[cfg(test)]

@@ -13,8 +13,12 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::device::faults::{shader, Faults};
 use crate::device::later::{Later, Runner, Work};
-use crate::device::wgpu_renderer::is_srgb;
+use crate::device::make::{
+    bytes, image_entry, picture_pass, sampler_entry, texture_of, uniform_buffer,
+};
+use crate::device::targets::is_srgb;
 use crate::math::{self, Mat4};
 use crate::Camera;
 
@@ -289,11 +293,7 @@ pub(crate) struct GuiPainter {
 }
 
 impl GuiPainter {
-    pub(crate) fn new(
-        device: &wgpu::Device,
-        setup: Setup,
-        faults: &crate::device::wgpu_renderer::Faults,
-    ) -> GuiPainter {
+    pub(crate) fn new(device: &wgpu::Device, setup: Setup, faults: &Faults) -> GuiPainter {
         let buffer = |visibility, ty, has_dynamic_offset| wgpu::BindGroupLayoutEntry {
             binding: 0,
             visibility,
@@ -326,25 +326,14 @@ impl GuiPainter {
                 false,
             )],
         );
-        let texture = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let sampler = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-            count: None,
-        };
         let texture_layout = layout(
             "gui textures",
-            &[texture(0), texture(1), sampler(2), sampler(3)],
+            &[
+                image_entry(0),
+                image_entry(1),
+                sampler_entry(2),
+                sampler_entry(3),
+            ],
         );
         let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("gui"),
@@ -620,20 +609,13 @@ impl GuiPainter {
         };
         for (index, inner, view) in redraw {
             let layer = &self.layers[index];
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("gui group"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &layer.groups[inner].canvas.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                timestamp_writes: timed(false),
-                ..Default::default()
-            });
+            let mut pass = picture_pass(
+                encoder,
+                "gui group",
+                &layer.groups[inner].canvas.view,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                timed(false),
+            );
             mark(&mut pass, "between passes");
             pass.set_pipeline(&pipelines.group);
             self.draw(&mut pass, layer, &layer.groups[inner].batches, view);
@@ -751,32 +733,28 @@ impl GuiPainter {
             .map(|(group, held)| (group.bounds, held.lies))
             .collect();
 
-        let mut bytes = Vec::with_capacity(shapes.quads.len() * QUAD_BYTES);
+        let mut told = Vec::with_capacity(shapes.quads.len() * QUAD_BYTES);
         for quad in &shapes.quads {
-            bytes.extend_from_slice(&encoded(quad, &lie, shapes.gradients.len()));
+            told.extend_from_slice(&encoded(quad, &lie, shapes.gradients.len()));
         }
         let fits = old
             .iter()
-            .position(|buffer| buffer.size() >= bytes.len() as u64);
+            .position(|buffer| buffer.size() >= told.len() as u64);
         let quads = match fits {
             Some(index) => old.swap_remove(index),
             None => device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("gui quads"),
-                size: bytes.len().max(QUAD_BYTES).next_power_of_two() as u64,
+                size: told.len().max(QUAD_BYTES).next_power_of_two() as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
         };
-        if !bytes.is_empty() {
-            queue.write_buffer(&quads, 0, &bytes);
+        if !told.is_empty() {
+            queue.write_buffer(&quads, 0, &told);
         }
 
         let gradients = (!shapes.gradients.is_empty()).then(|| {
-            let bytes: Vec<u8> = packed(&shapes.gradients)
-                .iter()
-                .flatten()
-                .flat_map(|value| value.to_le_bytes())
-                .collect();
+            let bytes = bytes(packed(&shapes.gradients).iter().flatten());
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("gui gradients"),
                 size: bytes.len() as u64,
@@ -1150,30 +1128,6 @@ fn packed(gradients: &[GuiGradient]) -> Vec<[f32; 4]> {
     heads
 }
 
-fn texture_of(
-    device: &wgpu::Device,
-    label: &str,
-    [width, height]: [u32; 2],
-    format: wgpu::TextureFormat,
-    usage: wgpu::TextureUsages,
-) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
-}
-
 /// A buffer bound at 0: `size` bytes of it at a time, or the whole.
 fn bind_buffer(
     device: &wgpu::Device,
@@ -1201,12 +1155,7 @@ fn view_buffer(
     layout: &wgpu::BindGroupLayout,
     count: usize,
 ) -> (wgpu::Buffer, wgpu::BindGroup) {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("gui views"),
-        size: (count * VIEW_STRIDE) as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = uniform_buffer(device, "gui views", count * VIEW_STRIDE);
     let group = bind_buffer(device, layout, &buffer, Some(VIEW_FLOATS as u64 * 4));
     (buffer, group)
 }
@@ -1236,9 +1185,9 @@ fn pipelines(
     device: &wgpu::Device,
     layouts: &[wgpu::BindGroupLayout; 3],
     setup: Setup,
-    faults: &crate::device::wgpu_renderer::Faults,
+    faults: &Faults,
 ) -> Pipelines {
-    let shader = crate::device::wgpu_renderer::shader(device, "gui", SOURCE, faults);
+    let shader = shader(device, "gui", SOURCE, faults);
     let groups = layouts.each_ref().map(Some);
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("gui"),

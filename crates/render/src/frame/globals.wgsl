@@ -1,4 +1,4 @@
-// What every shader of a frame is told. `wgpu_renderer.rs` fills it in this order.
+// What every shader of a frame is told. `globals.rs` fills it in this order.
 
 struct Globals {
     view_projection: mat4x4<f32>,

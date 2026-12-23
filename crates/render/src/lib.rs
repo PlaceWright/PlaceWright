@@ -26,10 +26,9 @@ mod terrain;
 pub use frame::quality;
 pub use lighting::shadow;
 
+pub use device::graphics::{Attached, Gpu, Graphics, Instance, Present, WindowSurface};
 pub use device::later::{Job, Runner};
-pub use device::wgpu_renderer::{
-    Attached, Gpu, Graphics, Instance, Present, WgpuRenderer, WindowSurface,
-};
+pub use device::wgpu_renderer::WgpuRenderer;
 pub use effects::{
     EffectBatch, EffectKind, Effects, LightShape, LocalLight, Ribbon, RibbonEnd, Sprite,
 };
