@@ -10,6 +10,7 @@ use common::{load, BUILD};
 use placewright_pack::{image, Kind, Side};
 use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
+use placewright_testkit::animations::{GRAPH, RAISE};
 
 const PLACE: &str = r#"<roblox version="4">
   <Item class="Workspace" referent="W">
@@ -201,6 +202,70 @@ fn a_supplied_mesh_reaches_both_packs_and_a_damaged_one_does_not() {
     assert_eq!(load(&built.client, Side::Client, "rbxassetid://777"), good);
     assert_eq!(load(&built.server, Side::Server, "rbxassetid://777"), good);
     assert!(built.client.index.resolve("rbxassetid://778").is_none());
+}
+
+#[test]
+fn a_supplied_animation_reaches_both_packs_and_a_default_one_is_ours() {
+    let project = project_in("animation", "");
+    let script = project.folder().join("Test.rbxlx");
+    let place = PLACE.replace(
+        "local score",
+        "animation.AnimationId = \"rbxassetid://42\"\n\
+         animation.AnimationId = \"rbxassetid://507771019\"\nlocal score",
+    );
+    std::fs::write(script, place).unwrap();
+    supply(&project, "42.rbxmx", RAISE.as_bytes());
+    let part = r#"<roblox version="4"><Item class="Part" referent="P"></Item></roblox>"#;
+    supply(&project, "503.rbxmx", part.as_bytes());
+    let list = look(&project);
+    assert_eq!(find(&list, 42).packed(), Some(Ok(Kind::Animation)));
+    assert_eq!(
+        find(&list, 507771019).status,
+        Status::Ours("placewright://animations/dance")
+    );
+    let why = find(&list, 503).packed().unwrap().unwrap_err();
+    assert!(why.contains("holds none"), "{why}");
+
+    let built = build(&project).unwrap();
+    let classes = std::rc::Rc::new(placewright_classdata::class_db());
+    for (pack, side) in [(&built.client, Side::Client), (&built.server, Side::Server)] {
+        let read = |reference| {
+            let bytes = load(pack, side, reference);
+            placewright_simulation::animations::read(&bytes, &classes).unwrap()
+        };
+        let raise = read("rbxassetid://42");
+        assert_eq!((&*raise.clip.name, raise.clip.length), ("Raise", 1.0));
+        assert!(raise.clip.markers.iter().any(|m| m.name == "Strike"));
+        let (model, sequence) = raise.tree.unwrap()().unwrap();
+        assert_eq!(&*model.class_name(sequence).unwrap(), "KeyframeSequence");
+        assert_eq!(model.children(sequence).unwrap().len(), 3);
+        assert_eq!(read("rbxassetid://507771019").clip.name, "dance");
+    }
+}
+
+#[test]
+fn an_animation_graph_asks_for_the_animations_it_plays() {
+    let project = project_in("graph", "");
+    supply(&project, "43.rbxmx", GRAPH.as_bytes());
+    let list = look(&project);
+    assert_eq!(find(&list, 43).packed(), Some(Ok(Kind::Animation)));
+    let clip = find(&list, 42);
+    assert_eq!(clip.status, Status::Missing);
+    assert_eq!(
+        clip.uses_text(),
+        "used by the animation graph rbxassetid://43"
+    );
+    // A graph kept in the place asks for its own.
+    let graph = GRAPH.replace(
+        "<roblox version=\"4\">",
+        "<Item class=\"ReplicatedStorage\" referent=\"R\">",
+    );
+    let graph = graph.replace("</roblox>", "</Item></roblox>");
+    let place = PLACE.replacen("</roblox>", &graph, 1);
+    std::fs::write(project.folder().join("Test.rbxlx"), place).unwrap();
+    std::fs::remove_file(project.assets_folder().join("43.rbxmx")).unwrap();
+    let list = look(&project);
+    assert_eq!(find(&list, 42).status, Status::Missing);
 }
 
 #[test]

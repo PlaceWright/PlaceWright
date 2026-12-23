@@ -42,6 +42,14 @@ impl JointPose {
         translation: [0.0; 3],
     };
 
+    /// A pose from a turn, which is made unit, and a translation.
+    pub fn new(rotation: [f64; 4], translation: [f64; 3]) -> JointPose {
+        JointPose {
+            rotation: unit(rotation),
+            translation,
+        }
+    }
+
     /// A pose from angles in degrees and a translation. The angles turn about X, then
     /// Y, then Z, each about the axis as the turns before left it, as `CFrame.Angles`
     /// does.
@@ -85,6 +93,24 @@ impl JointPose {
         JointPose {
             rotation: unit(slerp(self.rotation, goal.rotation, alpha)),
             translation,
+        }
+    }
+
+    /// This pose and then a step from it: the step's turn is about the axes this one's
+    /// turn leaves, and its move is added.
+    pub fn then(&self, step: &JointPose) -> JointPose {
+        JointPose {
+            rotation: unit(multiply(self.rotation, step.rotation)),
+            translation: std::array::from_fn(|i| self.translation[i] + step.translation[i]),
+        }
+    }
+
+    /// The step that [`then`](Self::then) takes from this pose to another.
+    pub fn step_to(&self, goal: &JointPose) -> JointPose {
+        let [x, y, z, w] = self.rotation;
+        JointPose {
+            rotation: unit(multiply([-x, -y, -z, w], goal.rotation)),
+            translation: std::array::from_fn(|i| goal.translation[i] - self.translation[i]),
         }
     }
 

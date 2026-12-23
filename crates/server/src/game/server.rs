@@ -26,7 +26,7 @@ use std::rc::Rc;
 use crate::game::ownership::Owners;
 use crate::game::remotes::Calls;
 use crate::pace::Pace;
-use crate::simulation::{self, tracks, MeshFeed};
+use crate::simulation::{self, animations::AnimationFeed, tracks, MeshFeed};
 
 /// One connected client.
 pub(super) struct Remote {
@@ -87,6 +87,8 @@ pub struct GameServer {
     pub(super) followers: Follower,
     /// How far a client may say its character went.
     limits: MovementLimits,
+    /// What brings the game's own animations.
+    animations: AnimationFeed,
     /// The loose parts the clients simulate.
     pub(super) owners: Owners,
     /// What brings the meshes parts collide as, if the host gave it anything.
@@ -183,6 +185,7 @@ impl GameServer {
             simulation::player_of(model, character).is_none()
                 && Ownership::of(model).is_none_or(|owners| !owners.is_given(character))
         });
+        runtime.feed_animations();
         if let Some(most) = door.max_players {
             let mut model = runtime.model().borrow_mut();
             let players = model.create_service("Players");
@@ -202,6 +205,7 @@ impl GameServer {
             pace: Pace::default(),
             followers: Follower::new(),
             limits: MovementLimits::default(),
+            animations: AnimationFeed::default(),
             owners: Owners::new(world),
             meshes: None,
             clock,
@@ -211,6 +215,13 @@ impl GameServer {
     /// The server's runtime.
     pub fn runtime(&self) -> &Runtime {
         &self.runtime
+    }
+
+    /// Gives the server the pack the game's own animations come from. The host does it
+    /// as it starts the server; what the place's scripts named by then has waited for
+    /// it. A server given nothing has the engine's own alone.
+    pub fn set_animations(&mut self, animations: AnimationFeed) {
+        self.animations = animations;
     }
 
     /// Runs a chunk of source on the server.
@@ -234,6 +245,7 @@ impl GameServer {
     /// As [`pump`](Self::pump), with the number of steps given.
     pub fn pump_steps(&mut self, steps: u32) {
         self.receive();
+        self.animations.run(&self.runtime, self.runtime.time());
         self.load_meshes();
         for _ in 0..steps {
             self.decide_owners();
@@ -564,12 +576,13 @@ impl GameServer {
             let views = self.clients.iter_mut().map(|client| &mut client.view);
             self.replicator.gather(&mut model, views);
         }
-        // What plays on each player's character, as this side plays it, for the
-        // other clients.
-        for animator in self.replicator.streamed_animators() {
-            let playing = self.runtime.animator_tracks(animator);
-            self.replicator
-                .set_tracks(animator, playing.iter().map(tracks::report).collect());
+        // What plays on each character, as this side plays it, for the clients that do
+        // not play it themselves.
+        for animator in self.runtime.animators() {
+            let report = |tracks: Vec<TrackMirror>| tracks.iter().map(tracks::report).collect();
+            let all = report(self.runtime.animator_tracks(animator));
+            let own = report(self.runtime.own_animator_tracks(animator));
+            self.replicator.set_tracks(animator, all, own);
         }
         // The terrain's chunks changed since the last turn, sent to each client
         // after its changes, so after any new grid.

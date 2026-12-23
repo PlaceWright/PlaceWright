@@ -199,3 +199,41 @@ fn a_script_moved_to_where_it_does_not_run_is_stopped() {
     w.run("game.ServerStorage.Folder.Parent = workspace");
     assert_eq!(w.lines(), ["ran"]);
 }
+
+#[test]
+fn a_stopped_script_leaves_its_tracks_playing_and_hears_no_more_of_them() {
+    let w = World::real();
+    let server = w.service("ServerScriptService");
+    let source = r#"
+        local clip = Instance.new("KeyframeSequence")
+        clip.Loop = false
+        for time = 0, 1 do
+            local keyframe = Instance.new("Keyframe")
+            keyframe.Time = time / 5
+            local marker = Instance.new("KeyframeMarker")
+            marker.Name = "Step"
+            marker.Parent = keyframe
+            keyframe.Parent = clip
+        end
+        local animation = Instance.new("Animation")
+        local provider = game:GetService("KeyframeSequenceProvider")
+        animation.AnimationId = provider:RegisterKeyframeSequence(clip)
+        local controller = Instance.new("AnimationController", workspace)
+        local animator = Instance.new("Animator", controller)
+        local track = animator:LoadAnimation(animation)
+        track:GetMarkerReachedSignal("Step"):Connect(function() print("marker") end)
+        track.Ended:Connect(function() print("ended") end)
+        track:Play(0)
+    "#;
+    w.add_script("Script", "Dancer", server, source);
+    w.runtime.start_scripts();
+    w.steps(1);
+    let playing = "local tracks = workspace.AnimationController:GetPlayingAnimationTracks()
+        print(#tracks)";
+    w.run("game.ServerScriptService.Dancer:Destroy()");
+    w.run(playing);
+    w.steps(30);
+    w.run(playing);
+    w.assert_no_errors();
+    assert_eq!(w.lines(), ["marker", "1", "0"]);
+}

@@ -1,0 +1,32 @@
+placewright-animation 1
+
+# idle, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name idle
+length 3
+looped true
+priority Idle
+
+at 0 cubic-in-out
+  Torso      rot -1.00 0.00 0.00  pos -0.000 0.017 -0.000
+  Head       rot 1.00 0.00 0.00
+  Left_Arm   rot -1.00 0.02 -3.19
+  Right_Arm  rot -1.00 -0.02 3.19
+  Left_Leg   rot 0.00 0.00 1.00
+  Right_Leg  rot 0.00 0.00 -1.00
+
+at 1.5 cubic-in-out
+  Torso      rot 1.50 0.00 2.00  pos 0.000 -0.026 0.001
+  Head       rot -1.50 0.00 -3.00
+  Left_Arm   rot -3.09 -1.88 -2.84
+  Right_Arm  rot -2.89 -2.11 2.84
+  Left_Leg   rot 0.00 -2.00 -1.50
+  Right_Leg  rot 0.00 -2.00 1.50
+
+at 3
+  Torso      rot -1.00 0.00 0.00  pos -0.000 0.017 -0.000
+  Head       rot 1.00 0.00 0.00
+  Left_Arm   rot -1.00 0.02 -3.19
+  Right_Arm  rot -1.00 -0.02 3.19
+  Left_Leg   rot 0.00 0.00 1.00
+  Right_Leg  rot 0.00 0.00 -1.00

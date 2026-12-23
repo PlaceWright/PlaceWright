@@ -2,7 +2,8 @@
 //! messages that tell the other side of them. A client reports its own character's and
 //! the server mirrors them; the server then does the same for every other client.
 
-use placewright_replication::TrackReport;
+use placewright_classdata::wire::{decode_other, encode_other};
+use placewright_replication::{TrackReport, WireValue};
 use placewright_script::{Priority, TrackMirror};
 
 /// What a track is doing, as the other side is told it.
@@ -22,6 +23,15 @@ pub fn report(track: &TrackMirror) -> TrackReport {
         weight: track.weight as f32,
         target: track.target as f32,
         fade_rate: track.fade_rate as f32,
+        parameters: {
+            let all = track.parameters.iter();
+            // One that cannot cross is one no graph reads.
+            let told = all.filter_map(|(name, value)| {
+                let value = WireValue::from_value(value, |_| None, Some(encode_other))?;
+                Some((name.clone(), value))
+            });
+            told.collect()
+        },
     }
 }
 
@@ -42,6 +52,13 @@ pub fn mirror(track: &TrackReport) -> TrackMirror {
         weight: f64::from(track.weight),
         target: f64::from(track.target),
         fade_rate: f64::from(track.fade_rate),
+        parameters: {
+            let all = track.parameters.iter().cloned();
+            let read = all.filter_map(|(name, value)| {
+                Some((name, value.into_value(|_| None, Some(decode_other))?))
+            });
+            read.collect()
+        },
     }
 }
 
@@ -63,6 +80,10 @@ mod tests {
                 weight: 0.25,
                 target: 1.0,
                 fade_rate: 4.0,
+                parameters: vec![(
+                    "Speed".into(),
+                    WireValue::Plain(placewright_core::Value::Number(2.5)),
+                )],
             };
             let track = mirror(&told);
             assert_eq!(track.priority, priority);

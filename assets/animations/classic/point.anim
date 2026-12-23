@@ -1,0 +1,48 @@
+placewright-animation 1
+
+# point, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name point
+length 1.6
+looped false
+priority Action
+
+at 0 cubic-in-out
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -1.00 -0.02 2.19
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00
+
+at 0.18 cubic-out
+  Torso      rot -2.00 0.00 -8.00  pos -0.000 0.035 0.004
+  Head       rot 0.00 0.00 6.00
+  Left_Arm   rot 0.00 8.00 0.00
+  Right_Arm  rot -12.52 -5.65 96.61
+  Left_Leg   rot 0.00 8.00 2.00
+  Right_Leg  rot 0.00 8.00 -2.00
+
+at 0.35
+  Torso      rot 2.00 0.00 14.00  pos 0.000 -0.035 0.008
+  Head       rot 0.00 0.00 -14.00
+  Left_Arm   rot 0.00 -14.00 0.00
+  Right_Arm  rot 19.42 6.32 89.88
+  Left_Leg   rot 0.00 -14.00 -2.00
+  Right_Leg  rot 0.00 -14.00 2.00
+
+at 1.2 cubic-in-out
+  Torso      rot 2.00 0.00 14.00  pos 0.000 -0.035 0.008
+  Head       rot 0.00 0.00 -14.00
+  Left_Arm   rot 0.00 -14.00 0.00
+  Right_Arm  rot 19.42 6.32 89.88
+  Left_Leg   rot 0.00 -14.00 -2.00
+  Right_Leg  rot 0.00 -14.00 2.00
+
+at 1.6
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -1.00 -0.02 2.19
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00

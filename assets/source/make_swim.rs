@@ -236,6 +236,7 @@ fn text(clip: &Clip) -> String {
     if let Some(speed) = clip.speed {
         let _ = writeln!(out, "authored-speed {speed}");
     }
+    let _ = writeln!(out, "authored-hip-height 2.191");
     let keys = (clip.length / KEY_STEP).round() as u32;
     for key in 0..=keys {
         let time = f64::from(key) * KEY_STEP;

@@ -75,6 +75,15 @@ pub fn reference_to(id: u64) -> String {
     format!("rbxassetid://{id}")
 }
 
+/// Every way a place file is known to write the reference to an id.
+pub fn references_to(id: u64) -> [String; 3] {
+    [
+        reference_to(id),
+        format!("http://www.roblox.com/asset/?id={id}"),
+        format!("https://www.roblox.com/asset/?id={id}"),
+    ]
+}
+
 /// The one name an asset is kept under, however it is written: `rbxassetid://123` for
 /// a reference that names an id, and any other text without the space round it.
 pub fn canonical(reference: &str) -> String {

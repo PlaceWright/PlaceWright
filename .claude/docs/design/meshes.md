@@ -41,7 +41,7 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 
 ## Drawing
 
-- `ModelPainter` keeps one vertex and index buffer for each mesh and one copy of each image, whatever the number of parts that show them. Parts alike are drawn as instances in one call. A bent mesh is made once for each pose, on the processor, and kept 120 frames after it was last drawn.
+- `ModelPainter` keeps one vertex and index buffer for each mesh and one copy of each image, whatever the number of parts that show them. Parts alike are drawn as instances in one call. A bent mesh is made once for each pose, on the processor, and kept 120 frames after it was last drawn. A `Bone` an animation moves changes the pose every frame, so many animated creatures at once cost the processor that work each frame and keep 120 poses each.
 - A part outside the view is not drawn, nor into a shadow map it cannot cast into.
 - A pipeline is made when a frame first wants it, through the [runner](rendering.md#the-renderers-start).
 - A mesh is shaded by the same source as a block (`shade.wgsl`), so the two look alike in one light, haze and shadow.
@@ -54,7 +54,6 @@ A mesh is also what its part [collides as](physics.md#meshes).
 ## Not drawn
 
 - Lesser levels of detail: a mesh is drawn in full however far away it is, which an integrated adapter feels.
-- Animations of bones are not played: a creature stands as the place stores it.
 - `Decal`s and `Texture`s on a custom mesh.
 - `Reflectance`, and a material's pattern where an image covers it.
 - What is see-through and overlaps itself is drawn in the file's order.

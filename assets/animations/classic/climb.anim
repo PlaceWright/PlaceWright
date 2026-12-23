@@ -1,0 +1,33 @@
+placewright-animation 1
+
+# climb, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name climb
+length 0.6
+looped true
+priority Movement
+authored-speed 8
+
+at 0 cubic-in-out
+  Torso      rot 4.00 0.00 6.00  pos 0.000 -0.070 -0.002
+  Head       rot -12.00 0.00 -6.00
+  Left_Arm   rot -2.60 38.03 -169.33
+  Right_Arm  rot 1.19 -3.33 128.25
+  Left_Leg   rot -3.85 -5.58 -8.41
+  Right_Leg  rot -2.43 -6.66 26.47
+
+at 0.3 cubic-in-out
+  Torso      rot 4.00 0.00 -6.00  pos 0.000 -0.070 -0.002
+  Head       rot -12.00 0.00 6.00
+  Left_Arm   rot 1.19 3.33 -128.25
+  Right_Arm  rot -2.60 -38.03 169.33
+  Left_Leg   rot -2.43 6.66 -26.47
+  Right_Leg  rot -3.85 5.58 8.41
+
+at 0.6
+  Torso      rot 4.00 0.00 6.00  pos 0.000 -0.070 -0.002
+  Head       rot -12.00 0.00 -6.00
+  Left_Arm   rot -2.60 38.03 -169.33
+  Right_Arm  rot 1.19 -3.33 128.25
+  Left_Leg   rot -3.85 -5.58 -8.41
+  Right_Leg  rot -2.43 -6.66 26.47

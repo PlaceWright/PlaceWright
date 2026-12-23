@@ -24,7 +24,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("4", 2_446_655_947);
+const RECORDED: (&str, u32) = ("5", 1_299_466_326);
 
 fn track() -> TrackReport {
     TrackReport {
@@ -38,6 +38,7 @@ fn track() -> TrackReport {
         weight: 0.75,
         target: 1.0,
         fade_rate: 10.0,
+        parameters: vec![("Speed".to_owned(), WireValue::Plain(Value::Number(12.0)))],
     }
 }
 

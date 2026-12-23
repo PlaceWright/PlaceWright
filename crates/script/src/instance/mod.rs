@@ -58,10 +58,6 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        crate::playback::animation::TRACK_CLASS,
-        crate::playback::animation::TRACK_SIGNALS,
-    ),
-    (
         crate::playback::sound::CLASS,
         crate::playback::sound::SIGNALS,
     ),
@@ -164,6 +160,7 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
                 .iter()
                 .chain(crate::interface::gui::SIGNALS)
                 .chain(&crate::remote::SIGNALS)
+                .chain(crate::playback::animation::SIGNALS)
                 .chain(crate::characters::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
@@ -452,6 +449,7 @@ pub(crate) fn register(
                 crate::runtime::starting::settings_written(&s, id);
             }
             crate::characters::was_set(&s, id, &key);
+            crate::playback::animation::was_set(&s, id, &key);
             flush_if_immediate(&s);
             Ok(())
         })?,

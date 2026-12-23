@@ -1,0 +1,115 @@
+# Animation
+
+The detail of the Animation row of the [feature list](index.md). How it is built is in [the rig and animation design](../design/rig-and-animation.md).
+
+Each line is Built, Partial or Not built, as in the feature list. A line marked Platform needs the platform's own services, which a game of its own does not have.
+
+## Where animation runs
+
+| Feature | Status | Note |
+|---|---|---|
+| `Animator` under a `Humanoid` or an `AnimationController` | Built | It must be in the game to load an animation |
+| `Motor6D.Transform`, `Bone.Transform` | Built | A joint is matched by the name of its `Part1`, a bone by its own |
+| `AnimationConstraint.Transform` | Built | Matched by the part of its `Attachment1` |
+| `FaceControls` | Partial | `NumberPose`s and the face's curves set its properties; nothing draws a face that moves |
+| A track a client plays on its own character | Built | The server and every other client play it too |
+| A track the server plays, on a player's character or any other rig | Built | Every client plays it, and one that joins later is told of it |
+| A track a client plays on a rig that is not its character | Built | That client alone sees it |
+| Markers, keyframe signals, `AnimationPlayed`, `Stopped`, `Ended`, `DidLoop` | Built | On every side that plays the track |
+| The desktop player and the browser | Built | The same code |
+
+## Animator, AnimationController and Humanoid
+
+| Member | Status | Note |
+|---|---|---|
+| `LoadAnimation` | Built | On all three, and `Humanoid:loadAnimation` |
+| `GetPlayingAnimationTracks` | Built | On all three. A track that fades out is still in it |
+| `AnimationPlayed` | Built | On all three |
+| `Animator:GetTrackByAnimationId` | Built | |
+| `Animator:ApplyJointVelocities` | Built | For a `Motor6D` that has just been disabled |
+| `Animator:StepAnimations` | Built | |
+| `Animator.PreferLodEnabled` | Built | Kept; no track is ever throttled |
+| `Animator.EvaluationThrottled` | Built | Always false, since no evaluation is skipped |
+| `Animator.RootMotion`, `RootMotionWeight` | Partial | Read as no motion and 0. What takes root motion out of an animation is not documented |
+| `Animator:RegisterEvaluationParallelCallback` | Not built | Needs parallel Luau |
+| `Animation.AnimationId` | Built | See [ids](#animations-by-id) |
+
+## AnimationTrack
+
+| Member | Status | Note |
+|---|---|---|
+| `Play`, `Stop`, `AdjustSpeed`, `AdjustWeight` | Built | With fades |
+| `Animation`, `Length`, `IsPlaying`, `Speed`, `WeightCurrent`, `WeightTarget` | Built | `Length` is 0 until the animation has come from the pack |
+| `TimePosition`, `Looped`, `Priority` | Built | Every priority, `Core` to `Action4` |
+| `Stopped`, `Ended`, `DidLoop`, `KeyframeReached` | Built | |
+| `GetMarkerReachedSignal`, `GetTimeOfKeyframe` | Built | |
+| `GetParameter`, `SetParameter`, `GetParameterDefaults` | Built | They drive an [animation graph](#animation-graphs), and reach every side that plays the track |
+
+## Animations as instances
+
+| Class | Status | Note |
+|---|---|---|
+| `KeyframeSequence` | Built | `Loop`, `Priority`, `AuthoredHipHeight`, `Length`, `AddKeyframe`, `GetKeyframes`, `RemoveKeyframe` |
+| `Keyframe` | Built | `Time`, and the add, get and remove methods of poses and markers |
+| `KeyframeMarker` | Built | `Name` and `Value` |
+| `Pose`, `NumberPose` | Built | `CFrame` or `Value`, `Weight`, every `PoseEasingStyle` and `PoseEasingDirection`, and the sub-pose methods |
+| `CurveAnimation` | Built | Nested folders of curves |
+| `FloatCurve`, `RotationCurve` | Built | Every method, with `FloatCurveKey` and `RotationCurveKey`; constant, linear and cubic keys with tangents |
+| `EulerRotationCurve`, `Vector3Curve` | Built | Every method and every `RotationOrder` |
+| `MarkerCurve` | Built | Every method |
+| `ValueCurve`, `ValueCurveKey` | Partial | Every method, for scripts. The bytes a file keeps its keys in are not documented, so one from a file has no keys, and its keys are not replicated. No animation is driven by one |
+| `AnimationRigData` | Partial | Loads and is kept; its methods are not documented |
+| `AnimationGraphDefinition` and its nodes | Built | See [animation graphs](#animation-graphs) |
+
+## Animation graphs
+
+An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation does, by asset id or registered by a script. How it is built is in [the design](../design/rig-and-animation.md#animation-graphs), which says what the public documentation leaves open.
+
+| Node (`AnimationNodeType`) | Status | Note |
+|---|---|---|
+| `Clip` | Built | `AnimationId`, `PlayMode`, `Speed`, `Trim`, `TrimStart`, `TrimEnd`, `Reverse`. An `AnimationId` driven by a parameter is not read, and one that is itself a graph plays nothing |
+| `Output` | Built | |
+| `Add`, `Subtract`, `Over` | Built | With `Weight` |
+| `Composite` | Built | Any number of inputs, each with `BlendMode` and `Weight` |
+| `Mask` | Built | `Mask` and `Invert` |
+| `Blend1D`, `Blend2D` | Built | `PhaseSync`, `Extrapolate`, `InputMode`; the exact weights of `Blend2D` are not documented |
+| `Speed` | Built | |
+| `Select` | Built | By name |
+| `PrioritySelect` | Built | The first input whose condition holds |
+| `Sequence`, `RandomSequence` | Built | `PlayCount`, `LoopCount`, `Weight`, `Seed` |
+| `OneShot` | Built | `Trigger`, `Cancel`, and its blends in and out |
+| `StateMachine` | Built | `EntryState`, transitions from a state or from any |
+
+| Feature | Status | Note |
+|---|---|---|
+| Transitions | Built | Durations, curves, `WaitFor`, `When`, `Interruptible`, their triggers and each input's own overrides |
+| Parameters | Built | The graph's attributes, driven by `SetParameter`. One that sets itself back after it is read is not built: how a graph marks one is not documented |
+| Expressions | Built | Luau over the parameters, with `math`, `Vector2`, `Vector3`, `Color3` and `CFrame`. No loops or functions |
+| `AddInputPin`, `RemoveInputPin`, `GetOrderedInputPinNames`, `SetOrderedInputPinNames`, `InputPinsChanged` | Built | |
+| Markers of the clips | Built | |
+| Faces moved by a graph's clips | Not built | |
+| The documented limits | Built | 256 nodes, 16 deep, 32 inputs of a `Blend2D`, 64 states, 8 transitions from each, 50 characters. A graph past one is refused with a warning |
+
+## Animations by id
+
+| Feature | Status | Note |
+|---|---|---|
+| `rbxassetid://` and the web addresses | Built | From the game's pack, on the server and on clients: a `KeyframeSequence`, a `CurveAnimation` or an animation graph in a model file, in a place or named by a script |
+| A place played alone | Built | From the `assets` folder beside it |
+| Roblox's default animations | Built | Each id is one of [our own](../design/rig-and-animation.md#bundled-content); Roblox's are never used. Those of an R6 character are ours for its six parts |
+| `KeyframeSequenceProvider:RegisterKeyframeSequence`, `RegisterActiveKeyframeSequence` | Built | The id is for the side that made it |
+| `AnimationClipProvider:RegisterAnimationClip`, `RegisterActiveAnimationClip` | Built | The same |
+| `GetKeyframeSequenceAsync`, `GetAnimationClipAsync` | Built | For what the pack holds, what a script registered and our own |
+| `GetAnimations`, `GetAnimationsAsync` | Platform | A user's inventory. They raise an error |
+| `GetClipEvaluatorAsync`, animations made from video or for images | Platform | |
+
+## Blending
+
+| Feature | Status | Note |
+|---|---|---|
+| Priority, then weight, for each joint | Built | |
+| Fades in and out | Built | |
+| A joint no track moves | Built | Left for scripts to pose |
+| `AuthoredHipHeight` | Built | On an R15 `Humanoid`, moves are scaled to its `HipHeight`. **Proposed** |
+| `Workspace.Retargeting` | Built | `Disabled` plays moves as they were made; `Default` and `Enabled` fit them to the `HipHeight`, as above. No more of what it does is documented |
+| `HumanoidRigDescription`, `DigitsRigDescription` | Not built | Kept. How an animation is fitted to a rig they describe is not documented |

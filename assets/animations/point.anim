@@ -1,0 +1,39 @@
+placewright-animation 1
+
+# Pointing ahead: the right arm comes up from a bend, straightens and holds, then drops.
+
+name point
+length 1.6
+looped false
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0
+
+at 0.18 cubic-out
+  UpperTorso     rot 2 -8 0
+  Head           rot 0 6 0
+  RightUpperArm  rot 50 0 6
+  RightLowerArm  rot 85 0 0
+
+at 0.35 linear
+  UpperTorso     rot -2 14 0
+  Head           rot 0 -14 0
+  RightUpperArm  rot 92 0 -6
+  RightLowerArm  rot 0 0 0
+
+at 1.2 cubic-in-out
+  UpperTorso     rot -2 14 0
+  Head           rot 0 -14 0
+  RightUpperArm  rot 92 0 -6
+  RightLowerArm  rot 0 0 0
+
+at 1.6
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  RightUpperArm  rot 0 0 1
+  RightLowerArm  rot 4 0 0

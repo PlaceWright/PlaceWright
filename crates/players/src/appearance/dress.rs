@@ -345,9 +345,6 @@ pub(crate) fn clear(model: &mut DataModel, character: InstanceId) -> Result<(), 
     Ok(())
 }
 
-/// The rig of the older kind: a body of six parts. Our own, of the usual sizes.
-const CLASSIC: &str = include_str!("../../../../assets/rigs/classic.rig");
-
 /// Builds a character that looks as our rig does, of the kind asked for, out of the
 /// tree.
 pub(crate) fn build(model: &mut DataModel, rig: &Rig, classic: bool) -> Result<InstanceId, Error> {
@@ -356,39 +353,8 @@ pub(crate) fn build(model: &mut DataModel, rig: &Rig, classic: bool) -> Result<I
         super::attachments::add_all(model, character)?;
         return Ok(character);
     }
-    let mut rig = Rig::parse(CLASSIC).map_err(|_| Error::StaleInstance)?;
-    // The names of such a body have spaces, which a rig's text has not.
-    for name in rig.parts.iter_mut().map(|part| &mut part.name) {
-        *name = name.replace('_', " ");
-    }
-    for joint in &mut rig.joints {
-        for name in [&mut joint.name, &mut joint.parent, &mut joint.child] {
-            *name = name.replace('_', " ");
-        }
-    }
+    let rig = placewright_rig::bundled::classic_rig().map_err(|_| Error::StaleInstance)?;
     let character = rig.build(model)?;
-    if let Some(humanoid) = super::humanoid_of(model, character) {
-        let r6 = model.class_db().enum_item("HumanoidRigType", "R6");
-        let r6 = r6.map_or(0, |item| item.value);
-        model.set(humanoid, "RigType", Value::enum_item("HumanoidRigType", r6))?;
-    }
-    // Which way each joint is turned, as the animations of such a body have it.
-    let upright =
-        CFrame::from_columns([0.0; 3], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
-    for joint in placewright_rig::joints::joints_under(model, character) {
-        let name = model.name(joint.instance)?;
-        let turned = if name.starts_with("Right") {
-            CFrame::from_columns([0.0; 3], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
-        } else if name.starts_with("Left") {
-            CFrame::from_columns([0.0; 3], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0])
-        } else {
-            upright
-        };
-        for (frame, at) in [("C0", joint.c0), ("C1", joint.c1)] {
-            let at = turned.with_position(at.position);
-            model.set(joint.instance, frame, Value::CFrame(at))?;
-        }
-    }
     for (name, part, at) in [
         ("HatAttachment", "Head", [0.0, 0.5, 0.0]),
         ("HairAttachment", "Head", [0.0, 0.5, 0.0]),

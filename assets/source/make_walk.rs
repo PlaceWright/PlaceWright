@@ -115,6 +115,7 @@ fn main() {
     println!("looped true");
     println!("priority Movement");
     println!("authored-speed {SPEED}");
+    println!("authored-hip-height 2.191");
 
     let keys = (LENGTH / KEY_STEP).round() as u32;
     for key in 0..=keys {

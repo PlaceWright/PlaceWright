@@ -30,6 +30,7 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::client::AnimationFeed;
 use placewright_assets::disk;
 use placewright_http::{
     trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
@@ -527,24 +528,27 @@ fn start_server(
         ));
     }
     let classes = Rc::new(placewright_classdata::class_db());
-    // The place, and the meshes its parts collide as.
-    let (model, meshes) = match &setup.place {
-        PlaceFrom::File(path) => (
-            placewright_place::load(&disk::read(path)?, &classes)
-                .map_err(|error| format!("cannot load `{path}`: {error}"))?,
-            Some(loose::meshes(path, BUILD_ID)?),
-        ),
+    // The place, and what the server reads of its content while it runs: the meshes its
+    // parts collide as, and the game's own animations.
+    let (model, meshes, animations) = match &setup.place {
+        PlaceFrom::File(path) => {
+            let model = placewright_place::load(&disk::read(path)?, &classes)
+                .map_err(|error| format!("cannot load `{path}`: {error}"))?;
+            let beside = loose::beside(path, BUILD_ID)?;
+            (model, Some(beside.loader()), Some(beside.loader()))
+        }
         #[cfg(test)]
-        PlaceFrom::Baked { name, bytes } => (
-            placewright_assets::content::read_place(bytes, &classes)
-                .map_err(|error| format!("{name}: {error}"))?,
-            None,
-        ),
+        PlaceFrom::Baked { name, bytes } => {
+            let model = placewright_assets::content::read_place(bytes, &classes)
+                .map_err(|error| format!("{name}: {error}"))?;
+            (model, None, None)
+        }
         PlaceFrom::Pack { name, found } => {
             let start = crate::session::pack::start_place(found)?;
             let model = placewright_assets::content::read_place(&start.bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
-            (model, Some(found.loader(Side::Server)?))
+            let loader = || found.loader(Side::Server).map(Some);
+            (model, loader()?, loader()?)
         }
     };
     let stores = Stores {
@@ -578,6 +582,9 @@ fn start_server(
     })?;
     if let Some(meshes) = meshes {
         served.server.set_meshes(MeshFeed::new(meshes));
+    }
+    if let Some(animations) = animations {
+        served.server.set_animations(AnimationFeed::new(animations));
     }
     Ok(served)
 }

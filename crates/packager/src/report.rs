@@ -228,6 +228,9 @@ fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
         None => full_name(spot.object),
     };
     let scan = scripts::scan(model);
+    let graphs =
+        placewright_rig::graph::clips_named(model, model.root(), &placewright_place::attributes);
+    let mut in_graphs = graphs.into_iter().peekable();
     let mut in_scripts = scan.found.into_iter().peekable();
     let mut uses = Vec::new();
     for id in model.descendants(model.root()).unwrap_or_default() {
@@ -247,6 +250,19 @@ fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
                     line: None,
                     via: None,
                     kind: references::kind_of(class, property),
+                    possible: false,
+                    place: None,
+                });
+            }
+        }
+        while let Some((_, reference)) = in_graphs.next_if(|(node, _)| *node == id) {
+            if references::is_reference(&reference) {
+                uses.push(Use {
+                    reference: reference.to_string(),
+                    at: format!("{}.AnimationId", full_name(id)),
+                    line: None,
+                    via: None,
+                    kind: Some(AssetKind::Animation),
                     possible: false,
                     place: None,
                 });

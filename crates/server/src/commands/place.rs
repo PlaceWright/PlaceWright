@@ -23,6 +23,7 @@ use placewright_roles::{
 use placewright_script::{terminal_output, OutputLevel, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
+use placewright_simulation::animations::AnimationFeed;
 use placewright_simulation::MeshFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
@@ -245,13 +246,15 @@ pub fn run(options: &Options) -> Result<(), String> {
     let classes = Rc::new(placewright_classdata::class_db());
     // A server pack gives its start place, and the game's build, which the server
     // says and compares from now on; a place file is for development.
-    let (model, meshes) = if pack::take_build(path.as_ref())? {
+    let (model, meshes, animations) = if pack::take_build(path.as_ref())? {
         let model = pack::start_place(path.as_ref(), &classes)?;
-        (model, pack::loader(path.as_ref()))
+        let loader = || pack::loader(path.as_ref());
+        (model, loader(), loader())
     } else {
         let model = placewright_place::load(&files::read(path)?, &classes)
             .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-        (model, loose::meshes(path, BUILD_ID)?)
+        let beside = loose::beside(path, BUILD_ID)?;
+        (model, beside.loader(), beside.loader())
     };
 
     let save = match &options.save {
@@ -315,6 +318,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         failed.set(true)
     })?;
     served.server.set_meshes(MeshFeed::new(meshes));
+    served.server.set_animations(AnimationFeed::new(animations));
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);

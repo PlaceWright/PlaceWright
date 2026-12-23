@@ -92,7 +92,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 88. The curves of animation easing. The design takes `TweenService`'s cubic, elastic (a period of 0.3) and bounce curves, with a pose's `In` as their out and its `Out` as their in, for `Cubic` and `CubicV2` alike, although the reference calls `Cubic` reversed between the editor and play. A `Constant` pose holds whatever its direction, where the reference says the direction picks the keyframe it snaps to. Every pose in the default animations is `Linear`, so none of this could be checked against them.
 89. What a `Pose.Weight` between 0 and 1 does. The design treats any weight above 0 as a full key; Studio saves only 0 and 1 in the default animations.
 90. Whether `KeyframeReached` fires for a named keyframe at time 0 when a track starts. The design fires it only when a track wraps round to it.
-91. Whether an animation authored for one `HipHeight` is changed on a character of another, as `KeyframeSequence.AuthoredHipHeight` suggests. The design plays it as it is.
+91. How an animation authored for one `HipHeight` is changed on a character of another. The design scales its moves by the two heights, on an R15 `Humanoid` alone. It takes 1.35, which the reference gives as the standard character's, for the 2 that Studio now writes.
 92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
 93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
 94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
@@ -247,3 +247,17 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 277. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
 278. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
 279. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.
+280. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
+281. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
+282. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
+283. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
+284. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
+285. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
+286. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
+287. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
+288. How the graph editor stores a property tied straight to a parameter, a parameter that sets itself back, and the transitions of a state machine; and the bytes of `InputPinData` with pins of a node's own. A graph saved from Studio would show all four.
+289. How long an animation graph's transition is when nothing sets it, and whether an input starts again when it is selected. The design takes 0.15 seconds, and starts it again.
+290. The weights of a `Blend2D` between its inputs, and what a `PrioritySelect` plays when no condition holds. The design uses gradient bands, and stays with what it plays.
+291. The `Length` and `TimePosition` of a graph's track, and what setting `TimePosition` or `Looped` does to one. The design moves nothing.
+292. What `Workspace.Retargeting` changes on an R15 character of another height, and whether it does anything to an R6 one. The design scales the moves of an R15 one by its `HipHeight`.
+293. Whether a track goes on after the script that played it is destroyed. The design lets it.

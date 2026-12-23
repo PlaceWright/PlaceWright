@@ -7,6 +7,10 @@ local character = script.Parent
 local humanoid = character:WaitForChild("Humanoid")
 local animator = humanoid:WaitForChild("Animator")
 
+-- A character of six parts has the same clips made for its own joints.
+local classic = humanoid.RigType == Enum.HumanoidRigType.R6
+local CLIPS = "placewright://animations/" .. if classic then "classic/" else ""
+
 -- The speed, in studs a second, at which the walk clip's feet do not slide.
 local WALK_AUTHORED_SPEED = 16
 -- Below this speed the character stands.
@@ -18,7 +22,7 @@ local SWIM_AUTHORED_SPEED = 11.5
 -- and strokes slowly.
 local SWIMMING_ABOVE = 2
 -- The speed, in studs a second, at which the climb plays as it was made.
-local CLIMB_AUTHORED_SPEED = 11.2
+local CLIMB_AUTHORED_SPEED = 8
 -- Seconds each change takes to fade.
 local CLIMB_FADE = 0.15
 local SIT_FADE = 0.2
@@ -45,12 +49,13 @@ local DESCRIBED = {
 local function load(name, priority)
 	local animation = Instance.new("Animation")
 	animation.Name = name
-	-- A character that is dressed may move in a way of its own.
+	-- A character that is dressed may move in a way of its own. What it wears is made
+	-- for a body of fifteen parts.
 	local description = humanoid:FindFirstChildOfClass("HumanoidDescription")
-	local own = if description and DESCRIBED[name] then description[DESCRIBED[name]] else 0
+	local own = if description and not classic and DESCRIBED[name] then description[DESCRIBED[name]] else 0
 	animation.AnimationId = if own ~= 0
 		then "rbxassetid://" .. string.format("%d", own)
-		else "placewright://animations/" .. name
+		else CLIPS .. name
 	local track = animator:LoadAnimation(animation)
 	track.Priority = priority
 	return track

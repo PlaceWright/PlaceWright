@@ -1,0 +1,48 @@
+placewright-animation 1
+
+# dance2, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name dance2
+length 2
+looped true
+priority Action
+
+at 0 cubic-in-out
+  Torso      rot 1.21 -4.85 14.05  pos -0.085 -0.021 0.084
+  Head       rot 0.70 3.94 -10.02
+  Left_Arm   rot 0.24 -34.67 156.15
+  Right_Arm  rot -88.13 -14.28 0.33
+  Left_Leg   rot 5.00 -14.00 0.04
+  Right_Leg  rot -5.00 -14.00 -0.04
+
+at 0.5 cubic-in-out
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot -121.46 -15.67 8.82
+  Right_Arm  rot -121.46 15.67 -8.82
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00
+
+at 1 cubic-in-out
+  Torso      rot 1.21 4.85 -14.05  pos 0.085 -0.021 0.084
+  Head       rot 0.70 -3.94 10.02
+  Left_Arm   rot -88.13 14.28 -0.33
+  Right_Arm  rot 0.24 34.67 -156.15
+  Left_Leg   rot -5.00 14.00 0.04
+  Right_Leg  rot 5.00 14.00 -0.04
+
+at 1.5 cubic-in-out
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot -121.46 -15.67 8.82
+  Right_Arm  rot -121.46 15.67 -8.82
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00
+
+at 2
+  Torso      rot 1.21 -4.85 14.05  pos -0.085 -0.021 0.084
+  Head       rot 0.70 3.94 -10.02
+  Left_Arm   rot 0.24 -34.67 156.15
+  Right_Arm  rot -88.13 -14.28 0.33
+  Left_Leg   rot 5.00 -14.00 0.04
+  Right_Leg  rot -5.00 -14.00 -0.04

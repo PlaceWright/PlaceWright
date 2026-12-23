@@ -29,9 +29,6 @@ pub(super) const HUMANOID_METHODS: Methods = (
         ("GetLimb", limb),
         ("PlayEmote", play_emote),
         ("PlayEmoteAsync", play_emote),
-        ("LoadAnimation", load_animation),
-        ("loadAnimation", load_animation),
-        ("GetPlayingAnimationTracks", playing_tracks),
     ],
 );
 
@@ -202,36 +199,6 @@ fn limb(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
     item(lua, shared, "Limb", limb.unwrap_or("Unknown"))
 }
 
-/// The `Animator` of a `Humanoid`, made if it has none, as a script holds it.
-fn animator(lua: &Lua, shared: &Shared, id: InstanceId) -> mlua::Result<mlua::AnyUserData> {
-    let animator = {
-        let mut model = shared.model.borrow_mut();
-        match or_fail(model.find_first_child_of_class(id, "Animator"))? {
-            Some(animator) => animator,
-            None => {
-                let animator = or_fail(model.create("Animator"))?;
-                or_fail(model.set_parent(animator, Some(id)))?;
-                animator
-            }
-        }
-    };
-    match shared.instance(lua, animator)? {
-        LuaValue::UserData(animator) => Ok(animator),
-        _ => fail("the Animator is gone"),
-    }
-}
-
-/// `Humanoid:LoadAnimation`: as its `Animator`'s.
-fn load_animation(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
-    let animation = args.get(1).clone();
-    let animator = animator(lua, shared, id)?;
-    animator.call_method("LoadAnimation", animation)
-}
-
-fn playing_tracks(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
-    animator(lua, shared, id)?.call_method("GetPlayingAnimationTracks", ())
-}
-
 /// `Humanoid:PlayEmoteAsync`: plays the first emote of that name in the description the
 /// `Humanoid` wears.
 fn play_emote(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer {
@@ -254,7 +221,10 @@ fn play_emote(lua: &Lua, shared: &Shared, id: InstanceId, args: &Args) -> Answer
         animation
     };
     let animation = shared.instance(lua, animation)?;
-    let track: LuaValue = animator(lua, shared, id)?.call_method("LoadAnimation", animation)?;
+    let LuaValue::UserData(humanoid) = shared.instance(lua, id)? else {
+        return fail("the Humanoid is gone");
+    };
+    let track: LuaValue = humanoid.call_method("LoadAnimation", animation)?;
     if let LuaValue::UserData(track) = &track {
         let action = Value::enum_item("AnimationPriority", 2);
         track.set("Priority", shared.to_lua(lua, &action)?)?;

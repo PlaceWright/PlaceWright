@@ -1,0 +1,96 @@
+placewright-animation 1
+
+# laugh, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name laugh
+length 2.4
+looped false
+priority Action
+
+at 0 cubic-in-out
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot -1.00 0.02 -2.19
+  Right_Arm  rot -1.00 -0.02 2.19
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00
+
+at 0.3 cubic-in-out
+  Torso      rot -10.00 0.00 0.00  pos -0.000 0.174 -0.015
+  Head       rot -24.00 0.00 0.00
+  Left_Arm   rot 8.01 -5.15 -75.47
+  Right_Arm  rot 8.01 5.15 75.47
+  Left_Leg   rot 0.00 0.00 10.00
+  Right_Leg  rot 0.00 0.00 -10.00
+
+at 0.45 cubic-in-out
+  Torso      rot -4.00 0.00 0.00  pos -0.000 0.070 -0.002
+  Head       rot -16.00 0.00 0.00
+  Left_Arm   rot 8.31 -6.18 -77.24
+  Right_Arm  rot 8.31 6.18 77.24
+  Left_Leg   rot 0.00 0.00 4.00
+  Right_Leg  rot 0.00 0.00 -4.00
+
+at 0.6 cubic-in-out
+  Torso      rot -10.00 0.00 0.00  pos -0.000 0.174 -0.015
+  Head       rot -24.00 0.00 0.00
+  Left_Arm   rot 8.01 -5.15 -75.47
+  Right_Arm  rot 8.01 5.15 75.47
+  Left_Leg   rot 0.00 0.00 10.00
+  Right_Leg  rot 0.00 0.00 -10.00
+
+at 0.75 cubic-in-out
+  Torso      rot -4.00 0.00 0.00  pos -0.000 0.070 -0.002
+  Head       rot -16.00 0.00 0.00
+  Left_Arm   rot 8.31 -6.18 -77.24
+  Right_Arm  rot 8.31 6.18 77.24
+  Left_Leg   rot 0.00 0.00 4.00
+  Right_Leg  rot 0.00 0.00 -4.00
+
+at 0.9 cubic-in-out
+  Torso      rot -10.00 0.00 0.00  pos -0.000 0.174 -0.015
+  Head       rot -24.00 0.00 0.00
+  Left_Arm   rot 8.01 -5.15 -75.47
+  Right_Arm  rot 8.01 5.15 75.47
+  Left_Leg   rot 0.00 0.00 10.00
+  Right_Leg  rot 0.00 0.00 -10.00
+
+at 1.05 cubic-in-out
+  Torso      rot -4.00 0.00 0.00  pos -0.000 0.070 -0.002
+  Head       rot -16.00 0.00 0.00
+  Left_Arm   rot 8.31 -6.18 -77.24
+  Right_Arm  rot 8.31 6.18 77.24
+  Left_Leg   rot 0.00 0.00 4.00
+  Right_Leg  rot 0.00 0.00 -4.00
+
+at 1.2 cubic-in-out
+  Torso      rot -10.00 0.00 0.00  pos -0.000 0.174 -0.015
+  Head       rot -24.00 0.00 0.00
+  Left_Arm   rot 8.01 -5.15 -75.47
+  Right_Arm  rot 8.01 5.15 75.47
+  Left_Leg   rot 0.00 0.00 10.00
+  Right_Leg  rot 0.00 0.00 -10.00
+
+at 1.6 cubic-in-out
+  Torso      rot 14.00 0.00 0.00  pos 0.000 -0.242 -0.030
+  Head       rot 8.00 0.00 0.00
+  Left_Arm   rot 6.90 -7.71 -82.35
+  Right_Arm  rot 6.90 7.71 82.35
+  Left_Leg   rot 0.00 0.00 -14.00
+  Right_Leg  rot 0.00 0.00 14.00
+
+at 1.9 cubic-in-out
+  Torso      rot 14.00 0.00 0.00  pos 0.000 -0.242 -0.030
+  Head       rot 8.00 0.00 0.00
+  Left_Arm   rot 6.90 -7.71 -82.35
+  Right_Arm  rot 6.90 7.71 82.35
+  Left_Leg   rot 0.00 0.00 -14.00
+  Right_Leg  rot 0.00 0.00 14.00
+
+at 2.4
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot -1.00 0.02 -2.19
+  Right_Arm  rot -1.00 -0.02 2.19
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00

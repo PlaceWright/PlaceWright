@@ -1,0 +1,145 @@
+placewright-animation 1
+
+# The first dance: a bounce at the knees on each half beat, the chest and the fists
+# turning from side to side.
+
+name dance
+length 1.6
+looped true
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.05 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 60 0 -20
+  LeftLowerArm   rot 85 0 0
+  RightUpperArm  rot 20 0 14
+  RightLowerArm  rot 60 0 0
+  LeftUpperLeg   rot 13.7 0 0
+  LeftLowerLeg   rot -26.2 0 0
+  LeftFoot       rot 12.5 0 0
+  RightUpperLeg  rot 13.7 0 0
+  RightLowerLeg  rot -26.2 0 0
+  RightFoot      rot 12.5 0 0
+
+at 0.2 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.2 0
+  UpperTorso     rot -3 0 0
+  Head           rot 3 0 0
+  LeftUpperArm   rot 40 0 -17
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 40 0 17
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 27.7 0 0
+  LeftLowerLeg   rot -52.7 0 0
+  LeftFoot       rot 25 0 0
+  RightUpperLeg  rot 27.7 0 0
+  RightLowerLeg  rot -52.7 0 0
+  RightFoot      rot 25 0 0
+
+at 0.4 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.05 0
+  UpperTorso     rot 0 -14 5
+  Head           rot 0 10 -4
+  LeftUpperArm   rot 20 0 -14
+  LeftLowerArm   rot 60 0 0
+  RightUpperArm  rot 60 0 20
+  RightLowerArm  rot 85 0 0
+  LeftUpperLeg   rot 13.7 0 0
+  LeftLowerLeg   rot -26.2 0 0
+  LeftFoot       rot 12.5 0 0
+  RightUpperLeg  rot 13.7 0 0
+  RightLowerLeg  rot -26.2 0 0
+  RightFoot      rot 12.5 0 0
+
+at 0.6 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.2 0
+  UpperTorso     rot -3 0 0
+  Head           rot 3 0 0
+  LeftUpperArm   rot 40 0 -17
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 40 0 17
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 27.7 0 0
+  LeftLowerLeg   rot -52.7 0 0
+  LeftFoot       rot 25 0 0
+  RightUpperLeg  rot 27.7 0 0
+  RightLowerLeg  rot -52.7 0 0
+  RightFoot      rot 25 0 0
+
+at 0.8 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.05 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 60 0 -20
+  LeftLowerArm   rot 85 0 0
+  RightUpperArm  rot 20 0 14
+  RightLowerArm  rot 60 0 0
+  LeftUpperLeg   rot 13.7 0 0
+  LeftLowerLeg   rot -26.2 0 0
+  LeftFoot       rot 12.5 0 0
+  RightUpperLeg  rot 13.7 0 0
+  RightLowerLeg  rot -26.2 0 0
+  RightFoot      rot 12.5 0 0
+
+at 1.0 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.2 0
+  UpperTorso     rot -3 0 0
+  Head           rot 3 0 0
+  LeftUpperArm   rot 40 0 -17
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 40 0 17
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 27.7 0 0
+  LeftLowerLeg   rot -52.7 0 0
+  LeftFoot       rot 25 0 0
+  RightUpperLeg  rot 27.7 0 0
+  RightLowerLeg  rot -52.7 0 0
+  RightFoot      rot 25 0 0
+
+at 1.2 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.05 0
+  UpperTorso     rot 0 -14 5
+  Head           rot 0 10 -4
+  LeftUpperArm   rot 20 0 -14
+  LeftLowerArm   rot 60 0 0
+  RightUpperArm  rot 60 0 20
+  RightLowerArm  rot 85 0 0
+  LeftUpperLeg   rot 13.7 0 0
+  LeftLowerLeg   rot -26.2 0 0
+  LeftFoot       rot 12.5 0 0
+  RightUpperLeg  rot 13.7 0 0
+  RightLowerLeg  rot -26.2 0 0
+  RightFoot      rot 12.5 0 0
+
+at 1.4 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.2 0
+  UpperTorso     rot -3 0 0
+  Head           rot 3 0 0
+  LeftUpperArm   rot 40 0 -17
+  LeftLowerArm   rot 75 0 0
+  RightUpperArm  rot 40 0 17
+  RightLowerArm  rot 75 0 0
+  LeftUpperLeg   rot 27.7 0 0
+  LeftLowerLeg   rot -52.7 0 0
+  LeftFoot       rot 25 0 0
+  RightUpperLeg  rot 27.7 0 0
+  RightLowerLeg  rot -52.7 0 0
+  RightFoot      rot 25 0 0
+
+at 1.6
+  LowerTorso     rot 0 0 0  pos 0 -0.05 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 60 0 -20
+  LeftLowerArm   rot 85 0 0
+  RightUpperArm  rot 20 0 14
+  RightLowerArm  rot 60 0 0
+  LeftUpperLeg   rot 13.7 0 0
+  LeftLowerLeg   rot -26.2 0 0
+  LeftFoot       rot 12.5 0 0
+  RightUpperLeg  rot 13.7 0 0
+  RightLowerLeg  rot -26.2 0 0
+  RightFoot      rot 12.5 0 0

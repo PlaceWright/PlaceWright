@@ -1,0 +1,84 @@
+placewright-animation 1
+
+# The second dance: the arms trade places, one high and one low, over a slow bounce.
+
+name dance2
+length 2
+looped true
+priority Action
+authored-hip-height 2.191
+
+at 0 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.04 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 20 0 -150
+  LeftLowerArm   rot 0 0 -30
+  RightUpperArm  rot 10 0 55
+  RightLowerArm  rot 0 0 60
+  LeftUpperLeg   rot 12.2 0 0
+  LeftLowerLeg   rot -23.4 0 0
+  LeftFoot       rot 11.2 0 0
+  RightUpperLeg  rot 12.2 0 0
+  RightLowerLeg  rot -23.4 0 0
+  RightFoot      rot 11.2 0 0
+
+at 0.5 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.16 0
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 15 0 -100
+  LeftLowerArm   rot 0 0 -45
+  RightUpperArm  rot 15 0 100
+  RightLowerArm  rot 0 0 45
+  LeftUpperLeg   rot 24.7 0 0
+  LeftLowerLeg   rot -47.1 0 0
+  LeftFoot       rot 22.4 0 0
+  RightUpperLeg  rot 24.7 0 0
+  RightLowerLeg  rot -47.1 0 0
+  RightFoot      rot 22.4 0 0
+
+at 1 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.04 0
+  UpperTorso     rot 0 -14 5
+  Head           rot 0 10 -4
+  LeftUpperArm   rot 10 0 -55
+  LeftLowerArm   rot 0 0 -60
+  RightUpperArm  rot 20 0 150
+  RightLowerArm  rot 0 0 30
+  LeftUpperLeg   rot 12.2 0 0
+  LeftLowerLeg   rot -23.4 0 0
+  LeftFoot       rot 11.2 0 0
+  RightUpperLeg  rot 12.2 0 0
+  RightLowerLeg  rot -23.4 0 0
+  RightFoot      rot 11.2 0 0
+
+at 1.5 cubic-in-out
+  LowerTorso     rot 0 0 0  pos 0 -0.16 0
+  UpperTorso     rot 0 0 0
+  Head           rot 0 0 0
+  LeftUpperArm   rot 15 0 -100
+  LeftLowerArm   rot 0 0 -45
+  RightUpperArm  rot 15 0 100
+  RightLowerArm  rot 0 0 45
+  LeftUpperLeg   rot 24.7 0 0
+  LeftLowerLeg   rot -47.1 0 0
+  LeftFoot       rot 22.4 0 0
+  RightUpperLeg  rot 24.7 0 0
+  RightLowerLeg  rot -47.1 0 0
+  RightFoot      rot 22.4 0 0
+
+at 2
+  LowerTorso     rot 0 0 0  pos 0 -0.04 0
+  UpperTorso     rot 0 14 -5
+  Head           rot 0 -10 4
+  LeftUpperArm   rot 20 0 -150
+  LeftLowerArm   rot 0 0 -30
+  RightUpperArm  rot 10 0 55
+  RightLowerArm  rot 0 0 60
+  LeftUpperLeg   rot 12.2 0 0
+  LeftLowerLeg   rot -23.4 0 0
+  LeftFoot       rot 11.2 0 0
+  RightUpperLeg  rot 12.2 0 0
+  RightLowerLeg  rot -23.4 0 0
+  RightFoot      rot 11.2 0 0

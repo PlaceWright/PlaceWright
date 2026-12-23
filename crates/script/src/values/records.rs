@@ -15,7 +15,7 @@ use crate::values::script_type_name;
 use crate::values::value_types::{enum_arg, enum_number};
 use crate::values::{date_time, float, from_lua, join, library, operand, Operand};
 
-const INTERPOLATION: &str = "KeyInterpolationMode";
+pub(crate) const INTERPOLATION: &str = "KeyInterpolationMode";
 /// The numbers of `KeyInterpolationMode.Constant` and `Cubic`.
 const CONSTANT: u32 = 0;
 const CUBIC: u32 = 2;

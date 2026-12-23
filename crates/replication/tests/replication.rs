@@ -263,6 +263,7 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
                 weight: 0.25,
                 target: 0.0,
                 fade_rate: 10.0,
+                parameters: vec![("Speed".into(), WireValue::Plain(Value::Number(4.0)))],
             }],
         },
     ];
@@ -307,6 +308,7 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
                 weight: 0.5,
                 target: 1.0,
                 fade_rate: 6.5,
+                parameters: Vec::new(),
             }],
         },
     ];

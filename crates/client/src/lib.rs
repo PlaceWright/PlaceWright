@@ -31,6 +31,7 @@ use placewright_starter::starter;
 use placewright_transport::{Channel, Connection, ConnectionState, MessageConnection};
 
 use placewright_simulation as simulation;
+pub use placewright_simulation::animations::AnimationFeed;
 use placewright_simulation::tracks;
 use placewright_transport::close as transport_close;
 
@@ -98,6 +99,8 @@ pub struct Client {
     shown_between: Vec<(InstanceId, CFrame, CFrame)>,
     /// What brings the interface's fonts, if the host gave it anything.
     fonts: Option<FontFeed>,
+    /// What brings the game's own animations.
+    animations: AnimationFeed,
     /// What brings the meshes parts collide as, if the host gave it anything.
     meshes: Option<MeshFeed>,
     /// What the client's sounds are heard through, if the host gave it anything.
@@ -172,6 +175,7 @@ impl Client {
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
+        runtime.feed_animations();
         runtime.carry_remotes();
         // A client moves its own player's character, and those the server gives it
         // that are no player's.
@@ -208,6 +212,7 @@ impl Client {
             before_step: None,
             shown_between: Vec::new(),
             fonts: None,
+            animations: AnimationFeed::default(),
             meshes: None,
             sounds: None,
         })
@@ -268,6 +273,7 @@ impl Client {
         talked.and_then(|()| self.send())?;
         self.show_between();
         self.load_fonts();
+        self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
         self.send_remotes()?;
         self.play_sounds();
@@ -357,6 +363,13 @@ impl Client {
         for warning in warnings {
             self.warn(&warning);
         }
+    }
+
+    /// Gives the client the pack the game's own animations come from. The host does it at
+    /// startup, before the client's scripts start. A client given nothing has the
+    /// engine's own alone.
+    pub fn set_animations(&mut self, animations: AnimationFeed) {
+        self.animations = animations;
     }
 
     /// Whether the game has the default loading screen taken away before the world is
@@ -992,7 +1005,7 @@ impl Client {
         };
         said.tracks = animator.and_then(|animator| {
             let name = self.mirror.name(animator)?;
-            let playing = self.runtime.animator_tracks(animator);
+            let playing = self.runtime.own_animator_tracks(animator);
             Some((name, playing.iter().map(tracks::report).collect()))
         });
         said

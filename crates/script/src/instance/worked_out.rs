@@ -38,6 +38,7 @@ pub(crate) fn read(shared: &Shared, model: &DataModel, id: InstanceId, key: &str
             }
         }
         _ => constraint::worked_out(model, id, key)
+            .or_else(|| crate::playback::animation::worked_out(model, id, key))
             .or_else(|| crate::characters::worked_out(model, id, key))
             .or_else(|| crate::world::parts::worked_out(shared, id, key)),
     }

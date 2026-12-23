@@ -9,6 +9,7 @@
 //! looped true
 //! priority Movement
 //! authored-speed 16
+//! authored-hip-height 2
 //! at <seconds> [<easing>]
 //!   <Part> [rot <x y z>] [pos <x y z>]
 //! ```
@@ -29,6 +30,8 @@ use std::rc::Rc;
 
 use placewright_core::easing::{ease, EasingDirection, EasingStyle};
 
+use crate::channel::{Channel, NumberChannel, NumberKey};
+use crate::curve::add;
 use crate::pose::JointPose;
 use crate::text::{self, error, ParseError};
 
@@ -173,7 +176,7 @@ pub struct Marker {
     pub value: Option<String>,
 }
 
-/// One animation: for each joint it moves, that joint's keys in time order.
+/// One animation: for each joint it moves, that joint's keys in time order, or curves.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clip {
     /// The clip's name.
@@ -187,9 +190,13 @@ pub struct Clip {
     /// For a clip that carries the body along: the speed in studs per second at which
     /// its feet do not slide when it plays at speed 1.
     pub authored_speed: Option<f64>,
+    /// The `HipHeight` of the rig it was made on. A rig that stands higher moves its
+    /// joints further, and a lower one less far. `None` is the same for every rig.
+    pub authored_hip_height: Option<f64>,
     /// The points a track reports when it passes them, in time order.
     pub markers: Vec<Marker>,
-    channels: BTreeMap<Rc<str>, Vec<Key>>,
+    channels: BTreeMap<Rc<str>, Channel>,
+    numbers: BTreeMap<Rc<str>, NumberChannel>,
 }
 
 impl Clip {
@@ -201,8 +208,10 @@ impl Clip {
             looped: false,
             priority: Priority::Core,
             authored_speed: None,
+            authored_hip_height: None,
             markers: Vec::new(),
             channels: BTreeMap::new(),
+            numbers: BTreeMap::new(),
         }
     }
 
@@ -221,6 +230,9 @@ impl Clip {
                 "length" => clip.length = words.number("a length")?,
                 "looped" => clip.looped = words.boolean("true or false")?,
                 "authored-speed" => clip.authored_speed = Some(words.number("a speed")?),
+                "authored-hip-height" => {
+                    clip.authored_hip_height = Some(words.number("a height")?);
+                }
                 "priority" => {
                     let name = words.word("a priority")?;
                     let Some(priority) = Priority::from_name(name) else {
@@ -252,6 +264,8 @@ impl Clip {
                     let Some((time, easing)) = frame else {
                         return error(line, format!("unknown statement `{part}`"));
                     };
+                    // A part's name may have spaces, which are written as underscores.
+                    let part = &part.replace('_', " ");
                     let (mut angles, mut translation) = ([0.0; 3], [0.0; 3]);
                     while let Some(key) = words.peek() {
                         words.word("a key")?;
@@ -261,15 +275,14 @@ impl Clip {
                             other => return error(line, format!("unknown key `{other}`")),
                         }
                     }
-                    let keys = clip.channels.entry(part.into()).or_default();
-                    if keys.last().is_some_and(|last: &Key| last.time >= time) {
-                        return error(line, format!("`{part}` is posed twice in one keyframe"));
-                    }
-                    keys.push(Key {
+                    let key = Key {
                         time,
                         pose: JointPose::from_degrees(angles, translation),
                         easing,
-                    });
+                    };
+                    if !clip.add_key(part, key) {
+                        return error(line, format!("`{part}` is posed twice in one keyframe"));
+                    }
                     continue;
                 }
             }
@@ -285,15 +298,53 @@ impl Clip {
     }
 
     /// Keys one joint at a time, in time order among its keys. Returns `false`, and
-    /// changes nothing, if the joint already has a key at that time.
+    /// changes nothing, if the joint already has a key at that time or follows curves.
     pub fn add_key(&mut self, part: &str, key: Key) -> bool {
-        let keys = self.channels.entry(part.into()).or_default();
-        let at = keys.partition_point(|k| k.time < key.time);
-        if keys.get(at).is_some_and(|k| k.time == key.time) {
-            return false;
+        let empty = || Channel::Keys(Vec::new());
+        match self.channels.entry(part.into()).or_insert_with(empty) {
+            Channel::Keys(keys) => add(keys, key),
+            _ => false,
         }
-        keys.insert(at, key);
-        true
+    }
+
+    /// Makes a joint follow curves, or keys, in place of what it followed.
+    pub fn set_channel(&mut self, part: &str, channel: Channel) {
+        self.channels.insert(part.into(), channel);
+    }
+
+    /// Keys one number of a face's controls, as [`add_key`](Self::add_key) keys a joint.
+    pub fn add_number(&mut self, control: &str, key: NumberKey) -> bool {
+        let empty = || NumberChannel::Keys(Vec::new());
+        match self.numbers.entry(control.into()).or_insert_with(empty) {
+            NumberChannel::Keys(keys) => add(keys, key),
+            _ => false,
+        }
+    }
+
+    /// Makes a number of a face's controls follow a curve, or keys.
+    pub fn set_number(&mut self, control: &str, channel: NumberChannel) {
+        self.numbers.insert(control.into(), channel);
+    }
+
+    /// The time of the last key or marker the clip has.
+    pub fn end(&self) -> f64 {
+        let joints = self.channels.values().map(Channel::end);
+        let numbers = self.numbers.values().map(NumberChannel::end);
+        let markers = self.markers.iter().map(|marker| marker.time);
+        joints.chain(numbers).chain(markers).fold(0.0, f64::max)
+    }
+
+    /// How much further than written it moves the joints of a rig that stands this high.
+    pub fn scale_for(&self, hip_height: Option<f64>) -> f64 {
+        match (hip_height, self.authored_hip_height) {
+            (Some(ours), Some(theirs)) if ours > 0.0 && theirs > 0.0 => ours / theirs,
+            _ => 1.0,
+        }
+    }
+
+    /// Whether it moves nothing.
+    pub fn is_empty(&self) -> bool {
+        self.channels.is_empty() && self.numbers.is_empty()
     }
 
     /// The names of the parts whose joints the clip moves, in name order.
@@ -301,37 +352,28 @@ impl Clip {
         self.channels.keys()
     }
 
-    /// The keys of one joint, in time order.
+    /// The keys of one joint, in time order. `None` for a joint that follows curves.
     pub fn keys(&self, part: &str) -> Option<&[Key]> {
-        self.channels.get(part).map(Vec::as_slice)
+        match self.channels.get(part)? {
+            Channel::Keys(keys) => Some(keys),
+            Channel::Curves(_) => None,
+        }
     }
 
     /// The pose of one joint at a time, or `None` for a joint the clip does not move.
     pub fn sample(&self, part: &str, time: f64) -> Option<JointPose> {
-        self.channels.get(part).map(|keys| sample(keys, time))
+        self.channels.get(part).map(|channel| channel.at(time))
     }
 
     /// The pose of every joint the clip moves, at a time.
     pub fn pose_at(&self, time: f64) -> impl Iterator<Item = (&Rc<str>, JointPose)> {
-        self.channels
-            .iter()
-            .map(move |(part, keys)| (part, sample(keys, time)))
+        let channels = self.channels.iter();
+        channels.map(move |(part, channel)| (part, channel.at(time)))
     }
-}
 
-fn sample(keys: &[Key], time: f64) -> JointPose {
-    let next = keys.partition_point(|key| key.time <= time);
-    let Some(after) = keys.get(next) else {
-        return keys.last().map_or(JointPose::REST, |key| key.pose);
-    };
-    let Some(before) = next.checked_sub(1).and_then(|index| keys.get(index)) else {
-        return after.pose;
-    };
-    let span = after.time - before.time;
-    let t = if span > 0.0 {
-        (time - before.time) / span
-    } else {
-        1.0
-    };
-    before.pose.lerp(&after.pose, before.easing.apply(t))
+    /// Every number of a face's controls the clip moves, at a time.
+    pub fn numbers_at(&self, time: f64) -> impl Iterator<Item = (&Rc<str>, f64)> {
+        let numbers = self.numbers.iter();
+        numbers.map(move |(control, channel)| (control, channel.at(time)))
+    }
 }

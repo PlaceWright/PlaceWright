@@ -1,0 +1,32 @@
+placewright-animation 1
+
+# jump, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name jump
+length 0.3
+looped false
+priority Action
+
+at 0 cubic-out
+  Torso      rot 6.00 0.00 0.00  pos 0.000 -0.105 -0.005
+  Head       rot -2.00 0.00 0.00
+  Left_Arm   rot -6.00 -0.30 11.67
+  Right_Arm  rot -6.00 0.30 -11.67
+  Left_Leg   rot 0.00 0.00 -5.47
+  Right_Leg  rot 0.00 0.00 5.47
+
+at 0.12 cubic-in-out
+  Torso      rot -6.00 0.00 0.00  pos -0.000 0.105 -0.005
+  Head       rot -8.00 0.00 0.00
+  Left_Arm   rot -25.33 52.96 -137.44
+  Right_Arm  rot -25.33 -52.96 137.44
+  Left_Leg   rot 0.00 0.00 15.90
+  Right_Leg  rot 0.00 0.00 -15.90
+
+at 0.3
+  Torso      rot 6.00 0.00 0.00  pos 0.000 -0.105 -0.005
+  Head       rot 6.00 0.00 0.00
+  Left_Arm   rot -100.96 31.14 -19.89
+  Right_Arm  rot -94.49 -23.18 15.48
+  Left_Leg   rot -6.69 0.51 -2.71
+  Right_Leg  rot -7.77 0.09 -7.34

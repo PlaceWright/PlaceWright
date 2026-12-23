@@ -1,6 +1,8 @@
 //! A small hand-built class database and a harness shared by the script tests.
 #![allow(dead_code)]
 
+pub mod rig;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 

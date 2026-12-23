@@ -773,6 +773,7 @@ impl Runtime {
         unicode::register(&lua, &raw)?;
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
+        crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
         crate::remote::register(&lua, &shared, &raw)?;
         crate::world::queries::register(&lua, &shared, &raw)?;
         crate::world::groups::register(&lua, &shared, &raw)?;
@@ -1142,10 +1143,46 @@ impl Runtime {
         self.shared.animation.add_clip(name, clip);
     }
 
+    /// Says the host answers for the animations scripts and places name that the
+    /// runtime does not have: from now on [`take_wanted_animations`](Self::take_wanted_animations)
+    /// gives their ids and the host gives each back with
+    /// [`animation_loaded`](Self::animation_loaded). Without a host that does, an id
+    /// nobody added names nothing. The host says so at startup.
+    pub fn feed_animations(&self) {
+        crate::playback::animation::feed(&self.shared);
+    }
+
+    /// The ids of the animations to load, asked for since this was last called.
+    pub fn take_wanted_animations(&self) -> Vec<String> {
+        crate::playback::animation::take_wanted(&self.shared)
+    }
+
+    /// Gives the runtime an animation it asked for, or says why there is none. The
+    /// tracks loaded from it go on from there, and the threads that wait for it are
+    /// resumed.
+    pub fn animation_loaded(&self, id: &str, asset: Result<crate::AnimationAsset, String>) {
+        crate::playback::animation::loaded(&self.shared, id, asset);
+        self.resumption_point();
+    }
+
     /// What each track of an `Animator` that plays or still fades out is doing: what
-    /// a client tells its server of the `Animator` of its own character.
+    /// a server tells the clients that do not play on it themselves.
     pub fn animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
-        crate::playback::animation::tracks_of(&self.shared, animator)
+        use crate::playback::animation::{tracks_of, Whose};
+        tracks_of(&self.shared, animator, Whose::All)
+    }
+
+    /// As [`animator_tracks`](Self::animator_tracks), without the tracks that follow
+    /// another side's: what a client tells its server of the `Animator` of its own
+    /// character, and the server that client.
+    pub fn own_animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
+        use crate::playback::animation::{tracks_of, Whose};
+        tracks_of(&self.shared, animator, Whose::Own)
+    }
+
+    /// Every `Animator` that has loaded a track and is still there.
+    pub fn animators(&self) -> Vec<InstanceId> {
+        self.shared.animation.animators()
     }
 
     /// Makes an `Animator` play what the other side's copy of it plays, as told by

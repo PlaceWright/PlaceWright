@@ -47,6 +47,11 @@ impl<'a> Words<'a> {
         }
     }
 
+    /// The next word as the name of an instance: an underscore stands for a space.
+    pub(crate) fn name(&mut self, what: &str) -> Result<String, ParseError> {
+        Ok(self.word(what)?.replace('_', " "))
+    }
+
     /// The next word without taking it.
     pub(crate) fn peek(&mut self) -> Option<&'a str> {
         self.words.peek().copied()
