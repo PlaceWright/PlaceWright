@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use crate::clip::{Clip, Priority};
+use crate::clip::{Clip, Marker, Priority};
+use crate::graph::GraphPlay;
 use crate::pose::JointPose;
 
 /// The fade a track gets when none is given, and when a clip that does not loop
@@ -35,15 +36,16 @@ pub enum TrackEvent {
     Stopped,
     /// The track has stopped and faded out: it moves nothing any more.
     Ended,
-    /// A playing track passed one of its clip's markers: the index into
-    /// [`Clip::markers`].
+    /// A playing track passed a marker, which [`Track::marker`] gives by this number.
     Reached(usize),
 }
 
-/// One clip being played.
+/// One clip, or graph of clips, being played.
 #[derive(Clone, Debug)]
 pub struct Track {
     clip: Rc<Clip>,
+    /// What it plays in place of the clip, for a track of a graph.
+    graph: Option<Box<GraphPlay>>,
     /// Whether it is playing. A stopped track still moves joints while it fades out.
     pub playing: bool,
     /// Seconds into the clip.
@@ -79,9 +81,30 @@ impl Track {
         &self.clip
     }
 
-    /// The clip's length in seconds.
+    /// The graph it plays, or `None` for a track of a clip.
+    pub fn graph(&self) -> Option<&GraphPlay> {
+        self.graph.as_deref()
+    }
+
+    /// The graph it plays, to set its parameters or to give it clips.
+    pub fn graph_mut(&mut self) -> Option<&mut GraphPlay> {
+        self.graph.as_deref_mut()
+    }
+
+    /// The length in seconds of the clip, or of the graph as it begins.
     pub fn length(&self) -> f64 {
-        self.clip.length
+        match &self.graph {
+            Some(graph) => graph.length(),
+            None => self.clip.length,
+        }
+    }
+
+    /// A marker by the number [`TrackEvent::Reached`] gave.
+    pub fn marker(&self, number: usize) -> Option<&Marker> {
+        match &self.graph {
+            Some(graph) => graph.marker(number),
+            None => self.clip.markers.get(number),
+        }
     }
 
     /// Whether it moves or may yet move a joint: it is playing or still fading out.
@@ -127,9 +150,25 @@ impl Track {
         }
     }
 
-    /// `time` held to the clip, or as it is while the clip is on its way.
+    /// Makes it a track of a graph. What was set on the track stays as it is. The graph
+    /// plays from its start until the track is stopped, and what it shows follows from
+    /// its parameters and not from the track's time.
+    pub fn set_graph(&mut self, graph: GraphPlay) {
+        self.loading = false;
+        self.graph = Some(Box::new(graph));
+        self.restart_graph();
+    }
+
+    fn restart_graph(&mut self) {
+        if let Some(graph) = &mut self.graph {
+            graph.restart();
+        }
+    }
+
+    /// `time` held to the clip, or as it is for a graph and while the clip is on its
+    /// way.
     fn within(&self, time: f64) -> f64 {
-        if self.loading {
+        if self.loading || self.graph.is_some() {
             time.max(0.0)
         } else {
             time.clamp(0.0, self.length().max(0.0))
@@ -150,6 +189,9 @@ impl Track {
     pub fn follow(&mut self, playing: bool, time: f64) -> bool {
         let stopped = self.playing && !playing;
         let started = playing && !self.playing;
+        if started {
+            self.restart_graph();
+        }
         self.playing = playing;
         if time.is_finite() {
             let time = self.within(time);
@@ -178,6 +220,14 @@ impl Track {
     fn pass(&mut self, dt: f64) -> Vec<TrackEvent> {
         let mut events = Vec::new();
         if self.loading {
+            return events;
+        }
+        if let Some(graph) = &mut self.graph {
+            self.time = (self.time + self.speed * dt).max(0.0);
+            let passed = graph.advance(self.speed * dt).into_iter();
+            if self.playing {
+                events.extend(passed.map(TrackEvent::Reached));
+            }
             return events;
         }
         let length = self.length();
@@ -350,6 +400,7 @@ impl Animator {
             heard: 0.0,
             fresh: false,
             loading: false,
+            graph: None,
             clip,
         };
         self.tracks.insert(id, track);
@@ -389,6 +440,7 @@ impl Animator {
         } else {
             0.0
         });
+        track.restart_graph();
         track.fresh = true;
         track.playing = true;
         track.fade_to(clean(weight, 1.0).max(0.0), clean(fade, DEFAULT_FADE));
@@ -433,6 +485,9 @@ impl Animator {
             if !track.is_active() {
                 continue;
             }
+            if let Some(graph) = &mut track.graph {
+                graph.hip_height = self.hip_height;
+            }
             events.extend(track.pass(dt).into_iter().map(|event| (*id, event)));
             if events.last() == Some(&(*id, TrackEvent::Stopped)) {
                 // A track that stops by itself starts its fade at the next call.
@@ -466,12 +521,23 @@ impl Animator {
         // For each joint: the weight and pose given by each track, by priority.
         let mut given: BTreeMap<Rc<str>, Levels<JointPose>> = BTreeMap::new();
         for track in self.moving() {
-            let scale = self.scale_of(&track.clip);
-            for (part, mut pose) in track.clip.pose_at(track.time) {
-                pose.translation = pose.translation.map(|n| n * scale);
+            let mut give = |part: &Rc<str>, weight: f64, pose: JointPose| {
                 let levels = given.entry(part.clone()).or_default();
                 let level = levels.entry(track.priority).or_default();
-                level.push((track.weight, pose));
+                level.push((weight, pose));
+            };
+            if let Some(graph) = &track.graph {
+                for (part, (whole, pose)) in graph.pose() {
+                    if *whole > 0.0 {
+                        give(part, track.weight * whole, *pose);
+                    }
+                }
+                continue;
+            }
+            let scale = track.clip.scale_for(self.hip_height);
+            for (part, mut pose) in track.clip.pose_at(track.time) {
+                pose.translation = pose.translation.map(|n| n * scale);
+                give(part, track.weight, pose);
             }
         }
         let mixed = |levels: &Levels<_>| mix(levels, JointPose::REST, JointPose::blend);
@@ -502,13 +568,5 @@ impl Animator {
     /// The tracks that have any weight.
     fn moving(&self) -> impl Iterator<Item = &Track> {
         self.tracks.values().filter(|track| track.weight > 0.0)
-    }
-
-    /// How much further than written a clip moves this rig's joints.
-    fn scale_of(&self, clip: &Clip) -> f64 {
-        match (self.hip_height, clip.authored_hip_height) {
-            (Some(ours), Some(theirs)) if ours > 0.0 && theirs > 0.0 => ours / theirs,
-            _ => 1.0,
-        }
     }
 }

@@ -22,6 +22,7 @@ mod channel;
 mod clip;
 mod clip_tree;
 pub mod curve;
+pub mod graph;
 pub mod joints;
 mod pose;
 mod rig;

@@ -334,6 +334,14 @@ impl Clip {
         joints.chain(numbers).chain(markers).fold(0.0, f64::max)
     }
 
+    /// How much further than written it moves the joints of a rig that stands this high.
+    pub fn scale_for(&self, hip_height: Option<f64>) -> f64 {
+        match (hip_height, self.authored_hip_height) {
+            (Some(ours), Some(theirs)) if ours > 0.0 && theirs > 0.0 => ours / theirs,
+            _ => 1.0,
+        }
+    }
+
     /// Whether it moves nothing.
     pub fn is_empty(&self) -> bool {
         self.channels.is_empty() && self.numbers.is_empty()
