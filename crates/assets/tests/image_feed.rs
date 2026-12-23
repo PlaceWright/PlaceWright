@@ -38,8 +38,9 @@ fn decal(model: &mut DataModel, part: InstanceId, image: &str) {
         .unwrap();
 }
 
-#[test]
-fn the_images_a_picture_names_come_from_the_pack_as_they_were_drawn() {
+/// A part with three decals, one naming an image no pack has, and a feed from the
+/// engine's own pack.
+fn three_decals() -> (DataModel, ImageFeed) {
     let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
     let workspace = model.create_service("Workspace").unwrap();
     let part = model.create("Part").unwrap();
@@ -49,7 +50,12 @@ fn the_images_a_picture_names_come_from_the_pack_as_they_were_drawn() {
     decal(&mut model, part, "rbxassetid://404");
 
     let loader = placewright_assets::built_in("test", Side::Client).unwrap();
-    let mut feed = ImageFeed::new(loader);
+    (model, ImageFeed::new(loader))
+}
+
+#[test]
+fn the_images_a_picture_names_come_from_the_pack_as_they_were_drawn() {
+    let (model, mut feed) = three_decals();
     let (blocks, lighting) = (blocks(&model), lighting(&model));
     feed.want(&blocks, &lighting);
     feed.want(&blocks, &lighting);
@@ -74,16 +80,7 @@ fn the_images_a_picture_names_come_from_the_pack_as_they_were_drawn() {
 
 #[test]
 fn a_host_with_a_budget_decodes_and_gives_the_images_a_few_at_a_time() {
-    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
-    let workspace = model.create_service("Workspace").unwrap();
-    let part = model.create("Part").unwrap();
-    model.set_parent(part, Some(workspace)).unwrap();
-    decal(&mut model, part, placeholders::GRID);
-    decal(&mut model, part, avatar::FACE);
-    decal(&mut model, part, "rbxassetid://404");
-
-    let loader = placewright_assets::built_in("test", Side::Client).unwrap();
-    let mut feed = ImageFeed::new(loader);
+    let (model, mut feed) = three_decals();
     feed.want(&blocks(&model), &lighting(&model));
     assert_eq!(feed.asked(), 3);
     // A budget of one decodes one a call, and gives one a call; one of nothing,

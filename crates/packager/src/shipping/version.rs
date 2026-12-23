@@ -6,9 +6,10 @@
 //! as the product's name and the file's description, and its version.
 
 use editpe::types::VersionU32;
-use editpe::{Image, VersionInfo, VersionStringTable};
+use editpe::{VersionInfo, VersionStringTable};
 
 use crate::project::parse_version;
+use crate::shipping::exe;
 
 /// The language and code page of the string table: US English, Unicode.
 const LANGUAGE: u16 = 0x0409;
@@ -29,15 +30,14 @@ pub struct ExeVersion {
 
 /// Whether the bytes are a Windows executable `editpe` can change.
 pub fn is_exe(exe: &[u8]) -> bool {
-    Image::parse(exe.to_vec()).is_ok()
+    exe::parse(exe).is_ok()
 }
 
 /// A Windows executable's bytes with version information naming the game `name`,
 /// at `version`. Any it had is replaced; everything else in it is kept.
 pub fn set_exe_version(exe: &[u8], name: &str, version: &str) -> Result<Vec<u8>, String> {
     let numbers = parse_version(version)?;
-    let mut image = Image::parse(exe.to_vec())
-        .map_err(|error| format!("it is not a Windows executable: {error}"))?;
+    let image = exe::parse(exe)?;
     let mut info = VersionInfo::default();
     let fixed = VersionU32 {
         major: u32::from(numbers[0]) << 16 | u32::from(numbers[1]),
@@ -64,20 +64,14 @@ pub fn set_exe_version(exe: &[u8], name: &str, version: &str) -> Result<Vec<u8>,
         major: LANGUAGE,
         minor: CODE_PAGE,
     });
-    let mut resources = image.resource_directory().cloned().unwrap_or_default();
-    resources
-        .set_version_info(&info)
-        .map_err(|error| format!("cannot set its version information: {error}"))?;
-    image
-        .set_resource_directory(resources)
-        .map_err(|error| format!("cannot set its version information: {error}"))?;
-    Ok(image.data().to_vec())
+    exe::change_resources(image, "its version information", |resources| {
+        resources.set_version_info(&info)
+    })
 }
 
 /// The version information of a Windows executable, `None` if it has none.
 pub fn exe_version(exe: &[u8]) -> Result<Option<ExeVersion>, String> {
-    let image = Image::parse(exe.to_vec())
-        .map_err(|error| format!("it is not a Windows executable: {error}"))?;
+    let image = exe::parse(exe)?;
     let Some(resources) = image.resource_directory() else {
         return Ok(None);
     };

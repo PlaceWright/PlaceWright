@@ -100,8 +100,7 @@ impl PackBuilder {
             if !writable(id) {
                 return Err(WriteError::Id(id.clone()));
             }
-            let carried = kind.sides();
-            if !(carried.client && sides.client || carried.server && sides.server) {
+            if !kind.sides().meet(sides) {
                 continue;
             }
             let (bytes_stored, encoding) =

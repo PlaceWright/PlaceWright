@@ -8,12 +8,12 @@
 
 use std::path::Path;
 
-use editpe::Image;
 use placewright_pack::image::{decode_png, encode_png};
 
-/// The id the game's icon has in its packs. A client's pack carries it, as every
-/// image; a server's does not.
-pub const ICON_ID: &str = "placewright://game/icon";
+use crate::shipping::exe;
+
+/// The id the game's icon has in its packs.
+pub use placewright_pack::ids::GAME_ICON as ICON_ID;
 
 /// The largest side of an icon: what Windows draws largest. A larger icon is made
 /// this size.
@@ -103,24 +103,16 @@ pub fn ico(png: &[u8], size: u32) -> Vec<u8> {
 /// icon. Everything else in it is kept, data after its sections among it.
 pub fn set_exe_icon(exe: &[u8], png: &[u8]) -> Result<Vec<u8>, String> {
     let size = decode_png(png)?.width;
-    let mut image = Image::parse(exe.to_vec())
-        .map_err(|error| format!("it is not a Windows executable: {error}"))?;
-    let mut resources = image.resource_directory().cloned().unwrap_or_default();
-    resources
-        .remove_main_icon()
-        .and_then(|()| resources.set_main_icon(ico(png, size)))
-        .map_err(|error| format!("cannot set its icon: {error}"))?;
-    image
-        .set_resource_directory(resources)
-        .map_err(|error| format!("cannot set its icon: {error}"))?;
-    Ok(image.data().to_vec())
+    exe::change_resources(exe::parse(exe)?, "its icon", |resources| {
+        resources.remove_main_icon()?;
+        resources.set_main_icon(ico(png, size))
+    })
 }
 
 /// The main icon of a Windows executable, as the image it holds: the PNG for an
 /// icon [`set_exe_icon`] put there. `None` if it has none.
 pub fn exe_icon(exe: &[u8]) -> Result<Option<Vec<u8>>, String> {
-    let image = Image::parse(exe.to_vec())
-        .map_err(|error| format!("it is not a Windows executable: {error}"))?;
+    let image = exe::parse(exe)?;
     match image.resource_directory() {
         None => Ok(None),
         Some(resources) => resources

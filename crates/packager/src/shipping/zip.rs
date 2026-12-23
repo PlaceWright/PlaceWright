@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use placewright_assets::disk;
+
 /// One file to put in a zip: its path inside it, with `/`, its bytes, and whether it
 /// is a program to run.
 pub struct Entry {
@@ -24,17 +26,15 @@ pub fn entries(folder: &Path, prefix: &str) -> Result<Vec<Entry>, String> {
 }
 
 fn walk(folder: &Path, prefix: &str, found: &mut Vec<Entry>) -> Result<(), String> {
-    let read = std::fs::read_dir(folder)
-        .map_err(|error| format!("cannot read `{}`: {error}", folder.display()))?;
-    for item in read {
-        let item = item.map_err(|error| format!("cannot read `{}`: {error}", folder.display()))?;
+    let failed = |error| disk::cannot_read(folder, &error);
+    for item in std::fs::read_dir(folder).map_err(failed)? {
+        let item = item.map_err(failed)?;
         let path = item.path();
         let name = format!("{prefix}/{}", item.file_name().to_string_lossy());
         if path.is_dir() {
             walk(&path, &name, found)?;
         } else {
-            let bytes = std::fs::read(&path)
-                .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+            let bytes = disk::read(&path)?;
             let runnable = name.ends_with(".exe") || bytes.starts_with(b"\x7fELF");
             found.push(Entry {
                 name,

@@ -9,6 +9,8 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
 
+use crate::FileType;
+
 /// The most pixels a side an image may have, far above what a game's images have, so
 /// that a damaged or hostile file cannot ask for more memory than there is.
 const MOST_SIDE: u32 = 8192;
@@ -60,7 +62,7 @@ pub fn encode_png_with(
 
 /// Decodes an image of either kind a pack holds, told by its first bytes.
 pub fn decode(bytes: &[u8]) -> Result<Rgba, String> {
-    if bytes.starts_with(b"\xff\xd8\xff") {
+    if FileType::of(bytes) == FileType::Jpeg {
         decode_jpeg(bytes)
     } else {
         decode_png(bytes)

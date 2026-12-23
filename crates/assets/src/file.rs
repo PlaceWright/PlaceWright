@@ -9,6 +9,8 @@ use std::sync::mpsc::{channel, Sender};
 use placewright_pack::bundle::{self, TRAILER_LEN};
 use placewright_pack::{Answer, Fetch, FetchError, Reply, Span};
 
+use crate::disk;
+
 /// A [`Fetch`] for files: a location is a path. Reads run in order on one thread,
 /// which ends when this is dropped.
 pub struct FileFetch {
@@ -27,12 +29,12 @@ impl FileFetch {
     /// where the program's headers say its signature starts. Fails if no pack is
     /// there.
     pub fn attached(path: &Path) -> Result<FileFetch, String> {
-        let cannot = |error: String| format!("cannot read `{}`: {error}", path.display());
+        let cannot = |error: FetchError| disk::cannot_read(path, &error);
         let mut file = File::open(path)
             .map_err(|error| format!("cannot open `{}`: {error}", path.display()))?;
         let len = file
             .metadata()
-            .map_err(|error| cannot(error.to_string()))?
+            .map_err(|error| disk::cannot_read(path, &error))?
             .len();
         let head = read_span(
             &mut file,
@@ -41,7 +43,7 @@ impl FileFetch {
                 len: bundle::HEAD_LEN.min(len),
             },
         )
-        .map_err(|error| cannot(error.to_string()))?;
+        .map_err(cannot)?;
         let end = bundle::attached_end(&head, len);
         let looked = (TRAILER_LEN + bundle::MOST_PADDING).min(end);
         let tail = read_span(
@@ -51,7 +53,7 @@ impl FileFetch {
                 len: looked,
             },
         )
-        .map_err(|error| cannot(error.to_string()))?;
+        .map_err(cannot)?;
         let (trailer, padding) = bundle::find_trailer(&tail)
             .filter(|(trailer, padding)| trailer.pack_len + padding <= end)
             .ok_or_else(|| format!("`{}` holds no pack", path.display()))?;

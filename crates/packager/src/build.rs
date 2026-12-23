@@ -39,7 +39,7 @@ pub struct Built {
 
 /// The id every content id the packager writes starts with. An asset under any
 /// other would be someone else's.
-pub const OWN_SCHEME: &str = "placewright://";
+pub const OWN_SCHEME: &str = placewright_pack::ids::SCHEME;
 
 /// Bakes a project into packs, stamped with `build_id`, saying each step to
 /// `progress` before it is taken.
@@ -159,12 +159,7 @@ pub fn compile_scripts(model: &mut DataModel) -> Result<usize, String> {
         .descendants(model.root())
         .unwrap_or_default()
         .into_iter()
-        .filter(|&id| {
-            matches!(
-                model.class_name(id).as_deref(),
-                Ok("Script" | "LocalScript" | "ModuleScript")
-            )
-        })
+        .filter(|&id| crate::scripts::is_script(model, id))
         .collect();
     let mut compiled = 0;
     for id in scripts {

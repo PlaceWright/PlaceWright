@@ -2,18 +2,19 @@
 //! place file does, Roblox's defaults are mapped to our originals, and each side's
 //! pack holds only what that side may.
 
+mod common;
+
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use common::{bake, load, BUILD};
 use placewright_character::Characters;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_pack::{Kind, Loader, Location, MemoryFetch, Pack, Side};
-use placewright_packager::{project, Built, Resolution};
+use placewright_pack::{Kind, Pack, Side};
+use placewright_packager::{project, Resolution};
 use placewright_physics::Physics;
 use placewright_script::{OutputLevel, RaycastHit, Runtime, User};
-
-const BUILD: &str = "test-build";
 
 /// A place with a script of each kind, a module, a part that falls, a default
 /// texture and a reference nothing stands for.
@@ -109,14 +110,9 @@ marker.Parent = workspace
 </roblox>
 "#;
 
-/// A folder of its own for a test, under the build folder.
+/// A folder of its own for a test.
 fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("packager")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
+    common::folder("packager", name)
 }
 
 /// The Baseplate, from `PLACEWRIGHT_BASEPLATE` or the repository's `places` folder,
@@ -157,32 +153,6 @@ fn test_place(test: &str) -> PathBuf {
     let path = folder(&format!("place-{test}")).join("Test.rbxlx");
     std::fs::write(&path, PLACE).unwrap();
     path
-}
-
-fn bake(project: &project::Project) -> Built {
-    let mut steps = Vec::new();
-    let built = placewright_packager::build(project, BUILD, &mut |progress| {
-        steps.push((progress.step, progress.steps));
-    })
-    .unwrap();
-    let total = steps[0].1;
-    assert_eq!(steps.len(), total, "every step is said");
-    assert!(steps
-        .iter()
-        .enumerate()
-        .all(|(i, (step, _))| *step == i + 1));
-    built
-}
-
-/// Reads one asset out of a pack through the loader, as a game reads it.
-fn load(pack: &Pack, side: Side, id: &str) -> Vec<u8> {
-    let mut fetch = MemoryFetch::new();
-    fetch.insert_folder("pack", pack.folder());
-    let mut loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()))
-        .expect_build(BUILD)
-        .expect_side(side);
-    loader.request(id);
-    loader.poll(0.0).remove(0).result.unwrap()
 }
 
 fn classes() -> Rc<placewright_core::ClassDb> {

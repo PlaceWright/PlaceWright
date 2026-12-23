@@ -10,7 +10,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use placewright_pack::{Kind, PackBuilder};
+pub use placewright_pack::FileType;
+use placewright_pack::{ids as content_ids, Kind, PackBuilder};
 
 use crate::asset_refs::ids::{self, Sure};
 use crate::asset_refs::references::{self, AssetKind, Resolution};
@@ -21,172 +22,18 @@ use crate::report::{MadeId, PlaceReport, Use};
 /// no longer read.
 pub const REPLACED: &str = "replaced";
 
-/// The type of a file, as its first bytes tell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FileType {
-    Png,
-    Jpeg,
-    Gif,
-    Bmp,
-    Webp,
-    Wav,
-    Ogg,
-    Mp3,
-    Flac,
-    Mesh,
-    Fbx,
-    /// A model file, binary or XML: a model, a module or an animation.
-    Model,
-    /// The list of a surface appearance's images, which its other properties name too.
-    TexturePack,
-    Font,
-    Video,
-    /// A web page, which is never an asset.
-    Page,
-    Unknown,
-}
-
-impl FileType {
-    /// Tells a file's type from its contents.
-    pub fn of(bytes: &[u8]) -> FileType {
-        let starts = |head: &[u8]| bytes.starts_with(head);
-        let holds = |at: usize, word: &[u8]| bytes.get(at..at + word.len()) == Some(word);
-        let text = |word: &str| {
-            let skip = bytes
-                .iter()
-                .take_while(|b| b.is_ascii_whitespace() || b"\xef\xbb\xbf".contains(b))
-                .count();
-            bytes
-                .get(skip..skip + word.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
-        };
-        if starts(b"\x89PNG\r\n\x1a\n") {
-            FileType::Png
-        } else if starts(b"\xff\xd8\xff") {
-            FileType::Jpeg
-        } else if starts(b"GIF8") {
-            FileType::Gif
-        } else if starts(b"RIFF") && holds(8, b"WEBP") {
-            FileType::Webp
-        } else if starts(b"RIFF") && holds(8, b"WAVE") {
-            FileType::Wav
-        } else if starts(b"OggS") {
-            FileType::Ogg
-        } else if starts(b"fLaC") {
-            FileType::Flac
-        } else if starts(b"<roblox>") {
-            FileType::TexturePack
-        } else if starts(b"<roblox") {
-            FileType::Model
-        } else if starts(b"version ") && bytes.get(8).is_some_and(u8::is_ascii_digit) {
-            FileType::Mesh
-        } else if starts(b"Kaydara FBX") {
-            FileType::Fbx
-        } else if starts(b"\0\x01\0\0") || starts(b"OTTO") {
-            FileType::Font
-        } else if starts(b"\x1a\x45\xdf\xa3") || holds(4, b"ftyp") {
-            FileType::Video
-        } else if text("<!doctype html") || text("<html") {
-            FileType::Page
-        } else if starts(b"ID3")
-            || matches!(bytes, [0xff, second, third, ..]
-                if second & 0xe6 == 0xe2 && third & 0xf0 != 0xf0)
-        {
-            FileType::Mp3
-        } else if starts(b"BM") && holds(6, &[0; 4]) {
-            FileType::Bmp
-        } else {
-            FileType::Unknown
+/// The kinds of asset a file of a type can be; empty when that is not known.
+fn kinds_of(file_type: FileType) -> &'static [AssetKind] {
+    match file_type {
+        FileType::Png | FileType::Jpeg | FileType::Gif | FileType::Bmp | FileType::Webp => {
+            &[AssetKind::Image]
         }
-    }
-
-    /// The extension a file of this type is given.
-    pub fn extension(self) -> Option<&'static str> {
-        Some(match self {
-            FileType::Png => "png",
-            FileType::Jpeg => "jpg",
-            FileType::Gif => "gif",
-            FileType::Bmp => "bmp",
-            FileType::Webp => "webp",
-            FileType::Wav => "wav",
-            FileType::Ogg => "ogg",
-            FileType::Mp3 => "mp3",
-            FileType::Flac => "flac",
-            FileType::Mesh => "mesh",
-            FileType::Fbx => "fbx",
-            FileType::Model => "rbxm",
-            FileType::TexturePack => "xml",
-            FileType::Font => "ttf",
-            FileType::Video => "webm",
-            FileType::Page => "html",
-            FileType::Unknown => return None,
-        })
-    }
-
-    /// The kinds of asset a file of this type can be; empty when that is not known.
-    fn kinds(self) -> &'static [AssetKind] {
-        match self {
-            FileType::Png | FileType::Jpeg | FileType::Gif | FileType::Bmp | FileType::Webp => {
-                &[AssetKind::Image]
-            }
-            FileType::Wav | FileType::Ogg | FileType::Mp3 | FileType::Flac => &[AssetKind::Sound],
-            FileType::Mesh | FileType::Fbx => &[AssetKind::Mesh],
-            FileType::Model => &[AssetKind::Model, AssetKind::Module, AssetKind::Animation],
-            FileType::Font => &[AssetKind::Font],
-            FileType::Video => &[AssetKind::Video],
-            FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
-        }
-    }
-
-    /// The kind of pack asset the engine reads a file of this type as, or why it reads
-    /// none.
-    fn packed_as(self) -> Result<Kind, &'static str> {
-        match self {
-            FileType::Png | FileType::Jpeg => Ok(Kind::Image),
-            FileType::Wav => Ok(Kind::Sound),
-            FileType::Gif | FileType::Bmp | FileType::Webp => {
-                Err("the engine draws PNG and JPEG images alone. Save it as a PNG to use it")
-            }
-            FileType::Ogg | FileType::Mp3 | FileType::Flac => {
-                Err("the engine plays WAV sounds alone. Save it as a WAV to use it")
-            }
-            FileType::Mesh => Ok(Kind::Mesh),
-            FileType::Fbx => Err("the engine reads mesh files, not models as they are made"),
-            FileType::Model => {
-                Err("the engine loads no models, modules or animations by asset id yet")
-            }
-            FileType::TexturePack => {
-                Err("it only lists the images of a surface, which the place names one by one")
-            }
-            FileType::Font => Err("the engine draws text in its own fonts alone"),
-            FileType::Video => Err("the engine plays no video"),
-            FileType::Page => Err("it is a web page and not an asset"),
-            FileType::Unknown => Err("its type is not one this knows"),
-        }
-    }
-}
-
-impl fmt::Display for FileType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            FileType::Png => "PNG image",
-            FileType::Jpeg => "JPEG image",
-            FileType::Gif => "GIF image",
-            FileType::Bmp => "BMP image",
-            FileType::Webp => "WebP image",
-            FileType::Wav => "WAV sound",
-            FileType::Ogg => "Ogg sound",
-            FileType::Mp3 => "MP3 sound",
-            FileType::Flac => "FLAC sound",
-            FileType::Mesh => "mesh",
-            FileType::Fbx => "FBX model",
-            FileType::Model => "model file",
-            FileType::TexturePack => "list of a surface's images",
-            FileType::Font => "font",
-            FileType::Video => "video",
-            FileType::Page => "web page",
-            FileType::Unknown => "file of an unknown type",
-        })
+        FileType::Wav | FileType::Ogg | FileType::Mp3 | FileType::Flac => &[AssetKind::Sound],
+        FileType::Mesh | FileType::Fbx => &[AssetKind::Mesh],
+        FileType::Model => &[AssetKind::Model, AssetKind::Module, AssetKind::Animation],
+        FileType::Font => &[AssetKind::Font],
+        FileType::Video => &[AssetKind::Video],
+        FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
     }
 }
 
@@ -203,8 +50,7 @@ pub struct AssetFile {
 
 impl AssetFile {
     fn read(path: &Path) -> Result<AssetFile, String> {
-        let bytes = std::fs::read(path)
-            .map_err(|error| format!("cannot read the asset file {}: {error}", path.display()))?;
+        let bytes = read_bytes(path)?;
         let file_type = FileType::of(&bytes);
         let packed = file_type
             .packed_as()
@@ -232,6 +78,11 @@ impl AssetFile {
     pub fn name(&self) -> String {
         file_name(&self.path)
     }
+}
+
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path)
+        .map_err(|error| format!("cannot read the asset file {}: {error}", path.display()))
 }
 
 fn file_name(path: &Path) -> String {
@@ -402,6 +253,15 @@ pub enum Key {
     Other(String),
 }
 
+impl Key {
+    pub fn id(&self) -> Option<u64> {
+        match self {
+            Key::Id(id) => Some(*id),
+            Key::Other(_) => None,
+        }
+    }
+}
+
 impl fmt::Display for Key {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -446,10 +306,7 @@ pub struct Asset {
 
 impl Asset {
     pub fn id(&self) -> Option<u64> {
-        match self.key {
-            Key::Id(id) => Some(id),
-            Key::Other(_) => None,
-        }
+        self.key.id()
     }
 
     /// Whether every use of it is only a number that may be an id.
@@ -462,7 +319,7 @@ impl Asset {
         let Status::Supplied(file) = &self.status else {
             return None;
         };
-        let can_be = file.file_type.kinds();
+        let can_be = kinds_of(file.file_type);
         if !can_be.is_empty()
             && !self.kinds.is_empty()
             && !can_be.iter().any(|kind| self.kinds.contains(kind))
@@ -550,10 +407,7 @@ pub fn list<'u>(
     found
         .into_iter()
         .map(|(key, uses)| {
-            let id = match key {
-                Key::Id(id) => Some(id),
-                Key::Other(_) => None,
-            };
+            let id = key.id();
             let mut asset = Asset {
                 status: status(&key, files),
                 kinds: uses.iter().filter_map(|used| used.kind).collect(),
@@ -662,11 +516,6 @@ fn of_each<T>(
     all
 }
 
-/// The content id a supplied asset has in the packs.
-pub fn content_id(id: u64) -> String {
-    format!("placewright://assets/{id}")
-}
-
 /// Adds every supplied file the engine can use to the packs, under each way the places
 /// write its reference, and has each default stand for every way it is written. An
 /// asset with several files stops the build.
@@ -685,13 +534,8 @@ pub fn pack(builder: &mut PackBuilder, assets: &[Asset]) -> Result<(), String> {
                 let (Some(id), Some(Ok(kind))) = (asset.id(), asset.packed()) else {
                     continue;
                 };
-                let bytes = std::fs::read(&file.path).map_err(|error| {
-                    format!(
-                        "cannot read the asset file {}: {error}",
-                        file.path.display()
-                    )
-                })?;
-                let ours = content_id(id);
+                let bytes = read_bytes(&file.path)?;
+                let ours = content_ids::asset(id);
                 builder.add(&ours, kind, bytes);
                 builder.alias(&asset.key.to_string(), &ours);
                 ours
@@ -733,28 +577,6 @@ pub fn report(assets: &[Asset]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_files_type_is_told_from_its_contents() {
-        for (bytes, file_type) in [
-            (&b"\x89PNG\r\n\x1a\n...."[..], FileType::Png),
-            (b"\xff\xd8\xff\xe0", FileType::Jpeg),
-            (b"RIFF\0\0\0\0WAVEfmt ", FileType::Wav),
-            (b"RIFF\0\0\0\0WEBPVP8 ", FileType::Webp),
-            (b"OggS\0", FileType::Ogg),
-            (b"ID3\x04", FileType::Mp3),
-            (b"\xff\xfb\x90\x00", FileType::Mp3),
-            (b"version 2.00\n", FileType::Mesh),
-            (b"<roblox>\n<", FileType::TexturePack),
-            (b"<roblox!\x89\xff", FileType::Model),
-            (b"\n<!DOCTYPE html><p>", FileType::Page),
-            (b"hello", FileType::Unknown),
-            (b"", FileType::Unknown),
-            (b"\xff", FileType::Unknown),
-        ] {
-            assert_eq!(FileType::of(bytes), file_type, "{bytes:?}");
-        }
-    }
 
     #[test]
     fn a_file_is_named_for_an_id_by_its_digits_alone() {
