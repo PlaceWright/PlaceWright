@@ -1,21 +1,9 @@
 //! What a script reads from an instance that the tree does not keep as it is read: what
 //! follows from other properties, and the services the root and the workspace name.
-//! With it, the older names of members.
 
 use placewright_core::{constraint, model, DataModel, InstanceId, Value};
 
 use crate::runtime::Shared;
-
-/// The current name of a member scripts may still call by an older one.
-pub(crate) fn current_name(key: &str) -> &str {
-    match key {
-        "archivable" => "Archivable",
-        "className" => "ClassName",
-        "changed" => "Changed",
-        "childAdded" => "ChildAdded",
-        _ => key,
-    }
-}
 
 /// The value, or `None` for a property that reads as the tree keeps it.
 pub(crate) fn read(shared: &Shared, model: &DataModel, id: InstanceId, key: &str) -> Option<Value> {
@@ -50,6 +38,7 @@ pub(crate) fn read(shared: &Shared, model: &DataModel, id: InstanceId, key: &str
             }
         }
         _ => constraint::worked_out(model, id, key)
-            .or_else(|| crate::characters::worked_out(model, id, key)),
+            .or_else(|| crate::characters::worked_out(model, id, key))
+            .or_else(|| crate::world::parts::worked_out(shared, id, key)),
     }
 }

@@ -2,60 +2,71 @@
 
 The detail of the Physics, Touch events and spatial queries, and Welds and constraints rows of the [feature list](index.md). How it is built is in [the physics design](../design/physics.md); how near it is to Studio is in [the physics places](../physics-places.md).
 
-Each line is Built, Partial or Not built, as in the feature list.
+Each line is Built, Partial or Not built, as in the feature list, or Platform only for what needs Roblox itself.
 
 ## The world
 
 | Feature | Status | Note |
 |---|---|---|
 | `Workspace.Gravity` | Built | |
-| `Workspace.FallenPartsDestroyHeight` | Built | A loose part below it is destroyed; a character dies |
+| `Workspace.FallenPartsDestroyHeight`, `FallHeightEnabled` | Built | A loose part below it is destroyed, with each model that leaves empty; a character dies |
 | Fixed step | Built | 240 Hz, as Studio's, four to each scheduler step |
 | The same result on every machine | Built | One thread and software maths, in the browser too |
 | Sleeping | Built | A part at rest is not simulated or written |
-| Continuous collision for fast parts | Not built | A character's capsule has it; parts do not |
-| `Workspace` physics settings | Not built | `PhysicsSteppingMethod`, `Retargeting` and the rest are not read |
+| Fast parts | Built | As in Studio, one can pass through a thin wall. It is told of what it passed: see [touches](#touches) |
+| `Workspace:GetNumAwakeParts`, `GetRealPhysicsFPS`, `GetPhysicsThrottling`, `PGSIsEnabled`, `DistributedGameTime` | Built | Nothing is ever slowed, so the rate is always 60 and the throttling 100 |
+| `Workspace.PhysicsSteppingMethod` | Platform only | Every part is stepped at 240 Hz, whichever is asked for |
 
 ## Part properties
 
 | Property | Status | Note |
 |---|---|---|
-| `CFrame`, `Size` | Built | |
+| `CFrame`, `Position`, `Orientation`, `Rotation`, `Size` | Built | By its `CFrame` a part takes its assembly along; by its `Position` or a turn it moves alone and a `WeldConstraint` holds it there |
 | `Anchored` | Built | Set from a script, it stops a part or lets it fall from rest |
 | `CanCollide` | Built | A part that does not collide still falls |
+| `CanTouch`, `CanQuery` | Built | `CanQuery` counts only where `CanCollide` is off |
+| `CollisionGroup`, `CollisionGroupId` | Built | See [collision groups](#collision-groups) |
 | `Shape` | Built | See [shapes](#shapes) |
-| `Material` | Built | Density, friction and elasticity by material, as `PhysicalProperties.new(material)` gives |
+| `Material`, `MaterialVariant` | Built | Density, friction and elasticity by material, or the variant's own |
 | `CustomPhysicalProperties` | Built | Density, friction, elasticity and both weights |
-| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | Built | Read and set; `Velocity` and `RotVelocity` are views of them |
-| A velocity on an anchored part | Not built | A conveyor or turntable carries nothing |
-| `Massless` | Built | In an assembly whose root has mass |
-| `CanTouch`, `CanQuery` | Not built | |
-| `CollisionGroup` | Not built | |
-| `RootPriority` | Built | |
-| `AssemblyMass`, `AssemblyCenterOfMass`, `AssemblyRootPart`, `Mass`, `CenterOfMass` | Not built | The world knows a body's mass; scripts cannot read it |
-| `MaterialVariant`'s physical properties | Not built | |
+| `CurrentPhysicalProperties` | Built | |
+| `Massless`, `RootPriority` | Built | |
+| `Mass`, `CenterOfMass` | Built | |
+| `AssemblyMass`, `AssemblyCenterOfMass`, `AssemblyRootPart` | Built | |
+| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | Built | The whole assembly's, from whichever part. On an anchored part they move its surface, as a conveyor or turntable |
+| `ResizeIncrement`, `ResizeableFaces`, `ExtentsCFrame`, `ExtentsSize` | Built | |
+| `Velocity`, `RotVelocity`, `SpecificGravity`, `Friction`, `Elasticity`, `brickColor`, `formFactor` | Built | Older names |
+| `ReceiveAge` | Platform only | Reads its default |
 
 ## Part methods
 
-| Method | Status |
-|---|---|
-| `GetMass` | Not built |
-| `ApplyImpulse`, `ApplyImpulseAtPosition`, `ApplyAngularImpulse` | Not built |
-| `GetVelocityAtPosition` | Not built |
-| `GetTouchingParts`, `GetConnectedParts`, `GetJoints`, `GetRootPart` | Not built |
-| `CanCollideWith` | Not built |
-| `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto` | Not built |
-| `Model:BreakJoints`, `Model:GetBoundingBox`, `Model:PivotTo`, `Model:MoveTo` | Not built |
+| Method | Status | Note |
+|---|---|---|
+| `GetMass`, `getMass` | Built | |
+| `ApplyImpulse`, `ApplyImpulseAtPosition`, `ApplyAngularImpulse` | Built | Heeded on the side that simulates the part |
+| `AngularAccelerationToTorque`, `TorqueToAngularAcceleration` | Built | |
+| `GetVelocityAtPosition` | Built | |
+| `GetTouchingParts` | Built | One that does not collide counts while its touches are listened to |
+| `GetConnectedParts`, `GetJoints`, `GetNoCollisionConstraints`, `GetRootPart`, `IsGrounded` | Built | |
+| `CanCollideWith` | Built | |
+| `GetClosestPointOnSurface` | Built | |
+| `BindToCollisionSummaries` | Built | Called after each step in which something was in contact |
+| `Resize`, `resize`, `GetRenderCFrame` | Built | |
+| `BreakJoints`, `breakJoints`, `MakeJoints`, `makeJoints`, on a part or a `Model` | Built | `MakeJoints` joins touching surfaces by their `SurfaceType` |
+| `Workspace:JoinToOutsiders`, `UnjoinFromOutsiders`, `BreakJoints`, `MakeJoints` | Built | |
+| `CanSetNetworkOwnership`, `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto` | Not built | See [the network](#characters-and-the-network) |
+| `UnionAsync`, `SubtractAsync`, `IntersectAsync` | Not built | Solid modelling as the game runs |
 
 ## Shapes
 
 | Shape | Status | Note |
 |---|---|---|
 | Block, ball, cylinder | Built | Mass as `GetMass` gives in Studio |
-| `WedgePart`, `CornerWedgePart` | Built | |
-| `TrussPart` | Partial | Collides as its box |
-| `MeshPart`, a part with a `SpecialMesh` | Partial | Collides as its box; `CollisionFidelity` is not read |
-| Unions and other solid modelling | Partial | Collides as its box |
+| `WedgePart`, `CornerWedgePart` | Built | Exact |
+| `TrussPart` | Built | Collides as its box |
+| `MeshPart` | Partial | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes). The physics takes the mesh; no host hands it one yet, so in play it is still its box |
+| A part with a `SpecialMesh` | Built | Collides as the part, whatever it shows, as on Roblox |
+| `UnionOperation` and other solid modelling | Partial | Collides as its box: its geometry is in a form no public page describes |
 | `Terrain` | Built | A mesh of its surface for each chunk, rebuilt only where the terrain changed; see [terrain](terrain.md#collision) |
 
 ## Behaviour against Studio
@@ -76,8 +87,10 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 
 | Feature | Status | Note |
 |---|---|---|
-| `Motor6D` | Partial | Places its `Part1` for [animation](../design/rig-and-animation.md#joints); the joined part has no mass and no collision |
-| Assemblies | Partial | Welded parts are one body. The properties and methods that name an assembly are not built |
+| `Motor6D` | Built | What it holds is of one assembly with its `Part0`, and goes where an [animation](../design/rig-and-animation.md#joints) puts it. In a character it places the limb; see [the character](#characters-and-the-network) |
+| `Motor`, `VelocityMotor`, `Rotate`, `RotateP`, `RotateV` | Built | `DesiredAngle`, `CurrentAngle`, `MaxVelocity`, `SetDesiredAngle`. The turning ones are hinges |
+| `JointInstance.Active` | Built | |
+| Assemblies | Built | Parts rigidly joined are one body |
 | `Weld`, `ManualWeld`, `Snap`, `Glue`, `ManualGlue` | Built | `C0`, `C1`, `Enabled`, `Active` |
 | `WeldConstraint` | Built | `Part0`, `Part1`, `Enabled`, `Active` |
 | `RigidConstraint` | Built | |
@@ -99,25 +112,51 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `AnimationConstraint` | Built | Kinematic, and by force |
 | `NoCollisionConstraint` | Built | |
 | `Visible` on a constraint or attachment | Partial | Drawn in [a look of our own](../design/constraints.md#what-is-drawn); movers, `PlaneConstraint` and `RigidConstraint` are not |
-| `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyForce` and the other older movers | Not built | |
-| `Motor`, `Rotate`, `RotateP`, `RotateV` | Not built | |
+| `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyAngularVelocity`, `BodyForce`, `BodyThrust` | Built | Every property under both its names, `GetLastForce`, `lastForce`, `ReachedTarget` |
+| `RocketPropulsion` | Built | `Fire`, `Abort`, `ReachedTarget` and every property |
 | `Explosion` | Partial | Throws parts, breaks joints and fires `Hit`; leaves no crater. See [effects](effects.md#explosion) |
 
-## Queries and events
+## Collision groups
 
-| Feature | Status | Note |
+| Member | Status | Note |
 |---|---|---|
-| `Workspace:Raycast` | Partial | Gives `Instance`, `Position`, `Normal`, `Distance` and `Material`. `RaycastParams` and the result are plain tables, and only `FilterDescendantsInstances` and `FilterType` are read |
-| `Blockcast`, `Spherecast`, `Shapecast` | Not built | |
-| `GetPartsInPart`, `GetPartBoundsInBox`, `GetPartBoundsInRadius`, `OverlapParams` | Not built | |
-| `Touched`, `TouchEnded` | Not built | |
-| `PhysicsService` collision groups | Not built | |
+| `RegisterCollisionGroup`, `UnregisterCollisionGroup`, `RenameCollisionGroup`, `CollisionGroupSetCollidable`, `CollisionGroupsAreCollidable`, `IsCollisionGroupRegistered`, `GetRegisteredCollisionGroups`, `GetMaxCollisionGroups` | Built | On `PhysicsService`, `Workspace` and a `WorldModel`. The server's groups reach each client, which may not change them |
+| Groups in the place file | Built | |
+| `CreateCollisionGroup`, `RemoveCollisionGroup`, `GetCollisionGroupId`, `GetCollisionGroupName`, `GetCollisionGroups`, `SetPartCollisionGroup`, `CollisionGroupContainsPart` | Built | The older calls |
+| `WorldModel.UseWorkspaceCollisionGroups` | Built | |
+
+## Queries
+
+Each is on `Workspace` and on a `WorldModel`, which sees only its own parts. They see each part where the tree has it at that moment.
+
+| Member | Status | Note |
+|---|---|---|
+| `Raycast` | Built | |
+| `Blockcast`, `Spherecast`, `Shapecast` | Built | |
+| `GetPartsInPart`, `GetPartBoundsInBox`, `GetPartBoundsInRadius`, `ArePartsTouchingOthers` | Built | |
+| `BulkMoveTo` | Built | |
+| `RaycastParams`: `FilterDescendantsInstances`, `FilterType`, `AddToFilter`, `ExcludeInstances`, `IncludeInstances`, `IgnoreWater`, `CollisionGroup`, `RespectCanCollide`, `BruteForceAllSlow`, `Margin`, `SizeGradient` | Built | |
+| `RaycastResult`: `Instance`, `Position`, `Normal`, `Distance`, `Material` | Built | |
+| `OverlapParams`: `FilterDescendantsInstances`, `FilterType`, `AddToFilter`, `ExcludeInstances`, `IncludeInstances`, `MaxParts`, `CollisionGroup`, `RespectCanCollide`, `BruteForceAllSlow`, `Tolerance` | Built | |
+| `FindPartOnRay`, `findPartOnRay`, `FindPartOnRayWithIgnoreList`, `FindPartOnRayWithWhitelist` | Built | The older calls. They take a `Ray` |
+| `FindPartsInRegion3`, `findPartsInRegion3`, `FindPartsInRegion3WithIgnoreList`, `FindPartsInRegion3WithWhiteList`, `IsRegion3Empty`, `IsRegion3EmptyWithIgnoreList` | Built | |
+
+## Touches
+
+| Member | Status | Note |
+|---|---|---|
+| `BasePart.Touched`, `TouchEnded` | Built | On both parts, for what physics moves; never for two anchored parts or two of one assembly |
+| `StoppedTouching`, `LocalSimulationTouched` | Built | Older names |
+| `Humanoid.Touched` | Built | |
+| `TouchTransmitter` | Built | A `TouchInterest` in each part listened to |
+| `Workspace.TouchesUseCollisionGroups` | Built | |
 
 ## Characters and the network
 
 | Feature | Status | Note |
 |---|---|---|
-| A character against the world | Partial | One capsule; see [the character](../design/character.md). Its rig's parts collide with nothing |
+| A character against the world | Partial | One capsule; see [the character](../design/character.md). Its limbs stop nothing, and are found by queries and touches |
+| A velocity, a push or an older mover on a character's root part | Built | On the side that moves it |
 | A character pushing loose parts | Partial | Only along the way it walks and only the first part met, by the server's rule |
-| A character carried by a moving floor | Not built | |
+| A character carried by a moving floor | Built | A loose part, a conveyor or a turntable; not an anchored part a script moves, as on Roblox |
 | Network ownership of loose parts | Not built | The server moves every loose part; a client holds each where the server puts it |

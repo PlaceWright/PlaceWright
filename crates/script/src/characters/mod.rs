@@ -11,11 +11,11 @@ mod tools;
 
 use std::rc::Rc;
 
-use mlua::{Function, Lua, MultiValue, Table};
+use mlua::{Lua, MultiValue, Table};
 use placewright_core::humanoid::{root_part, CLASS};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::runtime::call::{guard, instance_of, not_its_method, Args, Method};
+use crate::runtime::call::{guard, not_its_method, share_method, Args, Method};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 
@@ -73,8 +73,6 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             continue;
         }
         done.push(name);
-        // Another class of the engine may have a method of the same name.
-        let other: Option<Function> = table.raw_get(name)?;
         let s = shared.clone();
         let function = guard(lua, name, move |lua, args| {
             let id = args.this()?;
@@ -85,18 +83,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             flush_if_immediate(&s);
             result
         })?;
-        let Some(other) = other else {
-            table.raw_set(name, function)?;
-            continue;
-        };
-        let s = shared.clone();
-        let either = lua.create_function(move |_, values: MultiValue| {
-            let this = values.front().and_then(instance_of);
-            let ours = this.is_some_and(|id| method_of(&s.model.borrow(), id, name).is_some());
-            let chosen = if ours { &function } else { &other };
-            chosen.call::<MultiValue>(values)
-        })?;
-        table.raw_set(name, either)?;
+        let of_name = methods().filter(|(own, _)| *own == name);
+        let classes = of_name.map(|(_, class)| class).collect();
+        share_method(lua, shared, &table, name, classes, function)?;
     }
     Ok(())
 }

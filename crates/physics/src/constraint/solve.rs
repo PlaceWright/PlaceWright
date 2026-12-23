@@ -380,7 +380,7 @@ fn about_x(angle: f32) -> CFrame {
 
 /// The turn that takes one direction to another by the shortest way: its axis times its
 /// angle.
-fn arc(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
+pub(crate) fn arc(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
     match direction(cross(from, to)) {
         Some(axis) => scale(axis, angle_between(from, to)),
         // The same way, or right round about any axis across it.
@@ -394,7 +394,7 @@ fn arc(from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
 
 /// The turn that takes one frame's axes to another's: its axis in the world times its
 /// angle, from 0 to π.
-fn turn_between(from: &CFrame, to: &CFrame) -> [f32; 3] {
+pub(crate) fn turn_between(from: &CFrame, to: &CFrame) -> [f32; 3] {
     let still = from.with_position([0.0; 3]);
     let turn = to.with_position([0.0; 3]).times(&still.inverse());
     let [x, y, z, w] = turn.to_quaternion();

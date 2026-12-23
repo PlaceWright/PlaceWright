@@ -35,14 +35,6 @@ pub const MOVED_WITHIN: &str = "Moved within";
 const SERVICE_ADDED: &str = "ServiceAdded";
 const SERVICE_REMOVING: &str = "ServiceRemoving";
 
-/// One change [`DataModel::take_touched`] tells of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Touch {
-    pub id: InstanceId,
-    /// The parent it had before, if it moved; `None` if a property of it was set.
-    pub left: Option<Option<InstanceId>>,
-}
-
 /// Marks a connection that is still connected; see `Connection::cutoff`.
 const CONNECTED: u64 = u64::MAX;
 
@@ -112,6 +104,8 @@ pub enum TreeChange {
     Parent {
         /// The instance.
         id: InstanceId,
+        /// The parent it had before.
+        from: Option<InstanceId>,
     },
 }
 
@@ -298,12 +292,24 @@ struct Connection {
     cutoff: Rc<Cell<u64>>,
 }
 
+/// Names the journal of one that [follows](DataModel::follow) the tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Follower(usize);
+
+/// The most changes kept for a follower that does not read them.
+const MOST_FOLLOWED: usize = 1 << 20;
+
 /// The properties a simulation writes at every step.
 const MOTION: [&str; 3] = [
     "CFrame",
     "AssemblyLinearVelocity",
     "AssemblyAngularVelocity",
 ];
+
+/// Whether a property is one a simulation writes at every step.
+pub fn is_motion(property: &str) -> bool {
+    MOTION.contains(&property)
+}
 
 struct Instance {
     class: Rc<str>,
@@ -343,12 +349,12 @@ pub struct DataModel {
     next_seq: u64,
     /// How many times an instance has been moved in the tree.
     moves: u64,
-    /// What changed since it was last asked, if anybody asks.
-    touched: Option<Vec<Touch>>,
     /// The tagged instances in the tree.
     pub(crate) tag_index: TagIndex,
     /// The changes made since the journal was last taken, if it is kept.
     journal: Option<Vec<TreeChange>>,
+    /// The changes each follower has not read yet; none for one that fell too far behind.
+    followed: RefCell<Vec<Option<Vec<TreeChange>>>>,
     /// What other crates keep with an instance, one thing of each type.
     attached: RefCell<HashMap<(InstanceId, TypeId), Rc<dyn Any>>>,
 }
@@ -381,9 +387,9 @@ impl DataModel {
             pending: Vec::new(),
             next_seq: 0,
             moves: 0,
-            touched: None,
             tag_index: TagIndex::default(),
             journal: None,
+            followed: RefCell::new(Vec::new()),
             attached: RefCell::new(HashMap::new()),
         };
         model.root = model.allocate(ROOT_CLASS.into(), "Game".into());
@@ -564,7 +570,10 @@ impl DataModel {
                 .inst(current)
                 .is_ok_and(|instance| instance.parent.is_none())
             {
-                self.note(|| TreeChange::Parent { id: current });
+                self.note(|| TreeChange::Parent {
+                    id: current,
+                    from: None,
+                });
             }
             self.reparent(current, None);
             if let Ok(instance) = self.inst_mut(current) {
@@ -725,32 +734,6 @@ impl DataModel {
         self.moves
     }
 
-    /// Starts or stops keeping what changes for [`take_touched`](Self::take_touched): for
-    /// a choice among the instances of the tree that is kept.
-    pub fn keep_touched(&mut self, keep: bool) {
-        if keep != self.touched.is_some() {
-            self.touched = keep.then(Vec::new);
-        }
-    }
-
-    /// Each instance that moved in the tree or took another value of a property since
-    /// this was last called, in order. Where a part is and how it moves does not count.
-    pub fn take_touched(&mut self) -> Vec<Touch> {
-        self.touched
-            .as_mut()
-            .map(std::mem::take)
-            .unwrap_or_default()
-    }
-
-    fn touch(&mut self, id: InstanceId, left: Option<Option<InstanceId>>) {
-        if let Some(touched) = &mut self.touched {
-            let touch = Touch { id, left };
-            if touched.last() != Some(&touch) {
-                touched.push(touch);
-            }
-        }
-    }
-
     /// How many instances were made before this one.
     pub(crate) fn serial(&self, id: InstanceId) -> Result<u64, Error> {
         Ok(self.inst(id)?.serial)
@@ -794,7 +777,6 @@ impl DataModel {
                 if instance.name != name {
                     let parent = instance.parent;
                     self.inst_mut(id)?.name = name;
-                    self.touch(id, None);
                     self.note(|| TreeChange::Property {
                         id,
                         property: "Name".into(),
@@ -943,10 +925,7 @@ impl DataModel {
                 id,
                 property: property.clone(),
             });
-            let is_setting = !MOTION.contains(&&*property);
-            if is_setting {
-                self.touch(id, None);
-            }
+            let is_setting = !is_motion(&property);
             let instance = self.inst_mut(id)?;
             instance.settings += u64::from(is_setting);
             instance.edits = instance.edits.wrapping_add(1);
@@ -1155,8 +1134,10 @@ impl DataModel {
             instance.parent = new_parent;
         }
         self.moves += 1;
-        self.note(|| TreeChange::Parent { id });
-        self.touch(id, Some(old_parent));
+        self.note(|| TreeChange::Parent {
+            id,
+            from: old_parent,
+        });
         if let Some(new) = new_parent {
             if let Ok(parent) = self.inst_mut(new) {
                 parent.children.push(id);
@@ -1295,6 +1276,30 @@ impl DataModel {
         self.connections.contains_key(&connection)
     }
 
+    /// Whether anything is connected to a signal of an instance.
+    pub fn is_listened(&self, id: InstanceId, signal: &Signal) -> bool {
+        self.inst(id).is_ok_and(|instance| {
+            let mut all = instance.connections.iter();
+            all.any(|connection| connection.signal == *signal)
+        })
+    }
+
+    /// Ends every connection to a signal of an instance.
+    pub fn disconnect_all(&mut self, id: InstanceId, signal: &Signal) {
+        let connected: Vec<ConnectionId> = self.inst(id).map_or_else(
+            |_| Vec::new(),
+            |instance| {
+                let all = instance.connections.iter();
+                all.filter(|connection| connection.signal == *signal)
+                    .map(|connection| connection.id)
+                    .collect()
+            },
+        );
+        for connection in connected {
+            self.disconnect(connection);
+        }
+    }
+
     /// Queues one call for each listener connected to the signal at this moment, in
     /// connection order.
     pub fn fire(&mut self, id: InstanceId, signal: &Signal, args: &[Value]) -> Result<(), Error> {
@@ -1360,9 +1365,57 @@ impl DataModel {
     }
 
     fn note(&mut self, change: impl FnOnce() -> TreeChange) {
-        if let Some(journal) = &mut self.journal {
-            journal.push(change());
+        let followed = self.followed.get_mut();
+        if self.journal.is_none() && followed.is_empty() {
+            return;
         }
+        let change = change();
+        for changes in followed {
+            if changes
+                .as_ref()
+                .is_some_and(|all| all.len() >= MOST_FOLLOWED)
+            {
+                *changes = None;
+            }
+            if let Some(changes) = changes {
+                changes.push(change.clone());
+            }
+        }
+        if let Some(journal) = &mut self.journal {
+            journal.push(change);
+        }
+    }
+
+    /// Starts a journal of its own for one that keeps something made from the tree,
+    /// beside the [one journal](Self::record_changes) of the host: every change from
+    /// now on, for [`changes_for`](Self::changes_for).
+    pub fn follow(&self) -> Follower {
+        let mut followed = self.followed.borrow_mut();
+        followed.push(Some(Vec::new()));
+        Follower(followed.len() - 1)
+    }
+
+    /// Keeps no more changes for a follower.
+    pub fn unfollow(&self, follower: Follower) {
+        if let Some(changes) = self.followed.borrow_mut().get_mut(follower.0) {
+            *changes = None;
+        }
+    }
+
+    /// Empties a follower's journal, oldest first. `None` if it fell so far behind
+    /// that its journal was dropped: it is to read the tree anew.
+    pub fn changes_for(&self, follower: Follower) -> Option<Vec<TreeChange>> {
+        let mut followed = self.followed.borrow_mut();
+        followed
+            .get_mut(follower.0)
+            .and_then(|changes| changes.replace(Vec::new()))
+    }
+
+    /// Whether anything changed since a follower last read its journal.
+    pub fn has_changes_for(&self, follower: Follower) -> bool {
+        let followed = self.followed.borrow();
+        let changes = followed.get(follower.0).and_then(Option::as_ref);
+        changes.is_none_or(|changes| !changes.is_empty())
     }
 
     /// Whether any call is queued.

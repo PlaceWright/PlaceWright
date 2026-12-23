@@ -3,6 +3,7 @@
 //! [`pace`] turns real time into the steps they run, and [`tracks`] carries what plays
 //! on a character between the two.
 
+mod meshes;
 pub mod pace;
 pub mod tracks;
 
@@ -12,9 +13,10 @@ use std::rc::Rc;
 use placewright_character::Characters;
 use placewright_core::humanoid::HumanoidState;
 use placewright_core::{DataModel, InstanceId};
-use placewright_physics::Physics;
-use placewright_script::{RaycastHit, Runtime};
+use placewright_physics::{Answers, Physics};
+use placewright_script::Runtime;
 
+pub use meshes::MeshFeed;
 use pace::Pace;
 
 /// The states each character this side moves entered, in order, since they were
@@ -22,9 +24,10 @@ use pace::Pace;
 pub type Entered = Rc<RefCell<Vec<(InstanceId, HumanoidState)>>>;
 
 /// Gives a runtime its own physics world, a controller for the characters `mine`
-/// says are this side's to move, and a ray cast through that world.
-pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) {
-    attach_with(runtime, Physics::new(), mine, None);
+/// says are this side's to move, and a ray cast through that world. Returns the world,
+/// for a host that has more to give it, such as the [`MeshFeed`].
+pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) -> World {
+    attach_with(runtime, Physics::new(), mine, None)
 }
 
 /// The physics world a side's simulation runs, for what its host does between steps.
@@ -58,35 +61,22 @@ fn attach_with(
     let world = Rc::clone(&physics);
     runtime.set_simulation(move |model, dt| {
         characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
-        if world.borrow().hangs() {
-            // What is welded to a limb goes where its joints have put it by now.
+        let (hangs, heard) = (world.borrow().hangs(), world.borrow().is_heard());
+        if hangs || heard {
+            // What is welded to a limb goes where its joints have put it by now, and
+            // limbs touch from there.
             let model = &mut model.borrow_mut();
             placewright_rig::assemble(model);
             world.borrow().place_hanging(model);
         }
+        world.borrow_mut().touch(&mut model.borrow_mut());
         let states = characters.take_entered();
         if let Some(entered) = &entered {
             entered.borrow_mut().extend(states);
         }
     });
-    // A script's ray is cast through the same world.
-    let rays = Rc::clone(&physics);
-    runtime.set_raycast(move |query| {
-        let physics = rays.borrow();
-        let hit = physics.cast_ray_with(
-            query.origin,
-            query.direction,
-            query.skip,
-            query.ignore_water,
-        )?;
-        Some(RaycastHit {
-            instance: hit.part,
-            position: hit.point,
-            normal: hit.normal,
-            distance: hit.distance,
-            material: hit.material,
-        })
-    });
+    // What a script asks of parts is asked of the same world.
+    runtime.set_world(Rc::new(Answers(Rc::clone(&physics))));
     physics
 }
 

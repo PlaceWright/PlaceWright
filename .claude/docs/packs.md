@@ -92,7 +92,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 |---|---|---|---|
 | `image` | A PNG, or a JPEG as the game was given it: written again as a PNG it would only grow. Each is decoded as it is loaded, a JPEG by `zune-jpeg` | Yes | No |
 | `font` | A font file, TrueType or OpenType, whole; see [text](design/text.md#fonts-in-the-pack) | Yes | No |
-| `mesh` | A [mesh file](design/meshes.md) as the game was given it | Yes | No |
+| `mesh` | A [mesh file](design/meshes.md) as the game was given it; a server's parts [collide as it](design/physics.md#meshes) | Yes | Yes |
 | `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
 | `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
@@ -236,7 +236,7 @@ The engine's own pack with the Baseplate's view is 164 assets in 164 pieces, 23,
 | The death sound | 28,268 |
 | The Baseplate's view | 3,111 (8,494 decoded) |
 
-The server pack is the rig and clips alone. The sky faces are large because their grain does not compress, and the terrain images because they are photographic detail, stored as the PNG files in `assets/terrain` are.
+The server pack is the rig and clips, and a game's meshes. The sky faces are large because their grain does not compress, and the terrain images because they are photographic detail, stored as the PNG files in `assets/terrain` are.
 
 ## The browser client's part
 

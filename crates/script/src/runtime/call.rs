@@ -291,7 +291,8 @@ where
 /// What a method of one class does, given the instance it was called on.
 pub(crate) type Method = fn(&Lua, &Shared, InstanceId, &Args) -> mlua::Result<MultiValue>;
 
-/// Adds methods only instances of `class` have to the method table the glue wraps.
+/// Adds methods only instances of `class` have to the method table the glue wraps. One
+/// another class has by the same name stays that class's.
 pub(crate) fn add_methods(
     lua: &Lua,
     shared: &Rc<Shared>,
@@ -305,7 +306,38 @@ pub(crate) fn add_methods(
         let function = guard(lua, name, move |lua, args| {
             method(lua, &s, args.this_of(&s, class)?, &args)
         })?;
-        methods.raw_set(name, function)?;
+        share_method(lua, shared, &methods, name, vec![class], function)?;
     }
     Ok(())
+}
+
+/// Puts a method that instances of `classes` have into the method table the glue wraps.
+/// If the table has one of the same name already, that one keeps the rest. Both report
+/// failure as the glue expects, so their results pass through as they are.
+pub(crate) fn share_method(
+    lua: &Lua,
+    shared: &Rc<Shared>,
+    methods: &Table,
+    name: &str,
+    classes: Vec<&'static str>,
+    function: Function,
+) -> mlua::Result<()> {
+    let Some(others) = methods.raw_get::<Option<Function>>(name)? else {
+        return methods.raw_set(name, function);
+    };
+    let s = Rc::downgrade(shared);
+    let either = lua.create_function(move |_, args: MultiValue| {
+        let ours = match (s.upgrade(), args.front().and_then(instance_of)) {
+            (Some(shared), Some(id)) => {
+                let model = shared.model.borrow();
+                classes
+                    .iter()
+                    .any(|class| model.is_a(id, class) == Ok(true))
+            }
+            _ => false,
+        };
+        let method = if ours { &function } else { &others };
+        method.call::<MultiValue>(args)
+    })?;
+    methods.raw_set(name, either)
 }

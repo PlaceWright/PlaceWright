@@ -249,8 +249,8 @@ pub(crate) struct Shared {
     simulation: RefCell<Option<Simulation>>,
     /// The server's side of the players: joining, spawning, health and respawning.
     pub(crate) players: RefCell<placewright_players::Server>,
-    /// The host's ray cast, behind `Workspace:Raycast`.
-    pub(crate) raycast: crate::world::raycast::RaycastState,
+    /// The host's simulated world, behind what scripts ask of parts.
+    pub(crate) world: crate::world::host::WorldState,
     /// Which scripts run here.
     pub(crate) scripts: starting::ScriptState,
     /// What the output holds and who listens to it.
@@ -704,7 +704,7 @@ impl Runtime {
             animation: crate::playback::animation::AnimationState::new()?,
             simulation: RefCell::new(None),
             players: RefCell::new(placewright_players::Server::new()),
-            raycast: crate::world::raycast::RaycastState::default(),
+            world: crate::world::host::WorldState::default(),
             scripts: starting::ScriptState::default(),
             log: log::LogState::default(),
             settings: settings::SettingsState::default(),
@@ -749,7 +749,7 @@ impl Runtime {
         crate::interface::gui::register(&lua, &shared, &raw)?;
         crate::instance::instance_methods::register(&lua, &shared, &raw)?;
         crate::instance::attributes::register(&lua, &shared, &raw)?;
-        crate::world::raycast::register(&lua, &shared, &raw)?;
+        crate::world::params::register(&lua, &shared, &raw, &libraries)?;
         crate::world::terrain::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
@@ -760,7 +760,6 @@ impl Runtime {
         crate::values::records::register(&lua, &shared, &libraries)?;
         crate::values::date_time::register(&lua, &shared, &libraries)?;
         crate::values::random::register(&lua, &shared, &raw, &libraries)?;
-        crate::values::query_params::register(&lua, &shared, &raw, &libraries)?;
         crate::values::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
@@ -774,6 +773,12 @@ impl Runtime {
         unicode::register(&lua, &raw)?;
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
+        crate::world::queries::register(&lua, &shared, &raw)?;
+        crate::world::groups::register(&lua, &shared, &raw)?;
+        crate::world::parts::register(&lua, &shared, &raw)?;
+        crate::world::joining::register(&lua, &shared, &raw)?;
+        crate::world::movers::register(&lua, &shared, &raw)?;
+        crate::world::contacts::register(&lua, &shared, &raw)?;
         crate::instance::tree_methods::register(&lua, &shared, &raw, &libraries)?;
         let collections = lua
             .load(include_str!("collection.luau"))
@@ -944,15 +949,11 @@ impl Runtime {
         self.shared.stores.set(stores);
     }
 
-    /// Gives the runtime the host's ray cast, which answers `Workspace:Raycast`.
-    /// Without one a ray hits nothing. It is called while the tree is borrowed for
-    /// reading, so it must not change the tree.
-    pub fn set_raycast(
-        &self,
-        cast: impl Fn(&crate::world::raycast::RaycastQuery) -> Option<crate::world::raycast::RaycastHit>
-            + 'static,
-    ) {
-        self.shared.raycast.set(Box::new(cast));
+    /// Gives the runtime the host's simulated world, which answers what scripts ask of
+    /// parts: `Workspace:Raycast` and the other queries, a part's assembly and its
+    /// mass. Without one nothing is anywhere.
+    pub fn set_world(&self, world: Rc<dyn placewright_core::world::PartWorld>) {
+        self.shared.world.set(world);
     }
 
     /// The player this `DataModel` is played by joins: a `Player` under `Players`,
@@ -1358,6 +1359,9 @@ impl StepHost<Task> for StepDriver<'_> {
                 let simulation = self.shared.simulation.borrow_mut().take();
                 if let Some(mut simulation) = simulation {
                     simulation(&self.shared.model, seconds);
+                    if let Some(lua) = self.shared.lua.try_upgrade() {
+                        crate::world::contacts::step(self.shared, &lua, now - seconds);
+                    }
                     signal::flush_if_immediate(self.shared);
                     self.shared
                         .simulation

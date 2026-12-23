@@ -184,7 +184,7 @@ fn a_scaled_model_goes_back_to_exactly_what_it_was() {
 }
 
 #[test]
-fn joints_are_broken_and_made_by_their_surfaces() {
+fn breaking_joints_destroys_welds_wherever_they_are() {
     let world = World::real();
     let lines = printed(
         &world,
@@ -196,20 +196,9 @@ fn joints_are_broken_and_made_by_their_surfaces() {
         own.Part0, own.Part1 = a, b
         model:BreakJoints()
         print(weld.Parent, own.Parent)
-        model:MakeJoints()
-        print(#a:GetChildren())
-        a.RightSurface = Enum.SurfaceType.Weld
-        model:MakeJoints()
-        model:MakeJoints()
-        local made = a:GetChildren()
-        print(#made, made[1].ClassName, made[1].Part0 == a, made[1].Part1 == b)
-        print(at((a.CFrame * made[1].C0 * made[1].C1:Inverse()).Position))
         "#,
     );
-    assert_eq!(
-        lines,
-        ["nil nil", "0", "1 Weld true true", "2.00 5.00 0.00"]
-    );
+    assert_eq!(lines, ["nil nil"]);
 }
 
 #[test]

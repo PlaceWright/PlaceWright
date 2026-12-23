@@ -1,32 +1,35 @@
 //! The physics interface over Rapier. No Rapier type leaves this module.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod bounce;
+mod surfaces;
 
-use placewright_core::part::PartShape;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
 use placewright_core::value::CFrame;
 use placewright_core::workspace::DEFAULT_GRAVITY;
 use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     ActiveHooks, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
-    ContactModificationContext, GenericJoint, ImpulseJointHandle, JointAxesMask, JointLimits,
-    JointMotor, LockedAxes, MassProperties, MotorModel, PairContacts, PairFilterContext,
-    PhysicsHooks, QueryFilter, Ray, RigidBody, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
+    ContactModificationContext, GenericJoint, Group, ImpulseJointHandle, InteractionGroups,
+    InteractionTestMode, JointAxesMask, JointLimits, JointMotor, LockedAxes, MassProperties,
+    MotorModel, PairContacts, PairFilterContext, PhysicsHooks, QueryFilter, Ray, RigidBody,
+    RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
+use self::surfaces::{needs_weighing, with_surface, Weighted};
 use crate::constraint::chains;
+use crate::shape::{solid, Hulls, MIN_HALF_EXTENT};
+use crate::solids::query::{shares_space, sweep_onto, Swept};
 use crate::world::{
-    BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
-    Motion, PhysicsWorld, RayHit, Surface,
+    BodyId, BoxDesc, CapsuleDesc, Contact, Form, GroundHit, JointAxis, JointDesc, JointId,
+    MemberDesc, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
 };
 
 /// Studs in a metre, from the published size of a stud (0.28 m). The engine's
 /// tolerances are stated in metres and scale by this.
 const STUDS_PER_METRE: f32 = 1.0 / 0.28;
-
-/// The smallest half extent a shape is given, in studs. Keeps a zero or negative size
-/// from making a degenerate shape.
-const MIN_HALF_EXTENT: f32 = 0.0005;
 
 /// How far above itself, in studs, a body's downward sweep starts.
 const GROUND_LIFT: f32 = 0.1;
@@ -50,6 +53,10 @@ struct Entry {
     /// The colliders of a body made of surfaces of triangles, such as terrain, by
     /// piece.
     pieces: BTreeMap<[i32; 3], Vec<ColliderHandle>>,
+    /// Its collision group.
+    group: Option<u8>,
+    /// What a part was made from, and how its collider is turned in it.
+    made: Option<(MemberDesc, Pose)>,
 }
 
 /// A push held at every step: a force through a part's position, a turn about it, and
@@ -96,6 +103,12 @@ pub struct RapierWorld {
     was_forced: Vec<RigidBodyHandle>,
     /// Whether bodies came or went since the joints were last looked over.
     bodies_changed: bool,
+    /// The hulls of parts made from meshes.
+    hulls: Rc<Hulls>,
+    /// Which collision groups each collides with.
+    groups: [u32; 32],
+    /// How the surfaces of fixed bodies move.
+    belts: BTreeMap<BodyId, [Vector; 2]>,
 }
 
 impl Default for RapierWorld {
@@ -134,6 +147,9 @@ impl RapierWorld {
             forces: BTreeMap::new(),
             was_forced: Vec::new(),
             bodies_changed: false,
+            hulls: Rc::default(),
+            groups: [u32::MAX; 32],
+            belts: BTreeMap::new(),
         }
     }
 
@@ -155,6 +171,8 @@ impl RapierWorld {
                 push: None,
                 collider: Some(collider),
                 pieces: BTreeMap::new(),
+                group: None,
+                made: None,
             },
         );
     }
@@ -402,12 +420,133 @@ impl RapierWorld {
         self.by_collider.get(&collider.into_raw_parts()).copied()
     }
 
-    /// The filter every query uses: only bodies that collide, less the one ignored.
+    /// The filter every query uses: only bodies that collide, less the one ignored and
+    /// those its collision group passes through.
     fn filter(&self, ignore: Option<BodyId>) -> QueryFilter<'_> {
         let filter = QueryFilter::default().exclude_sensors();
         match ignore.and_then(|id| self.bodies.get(&id)) {
-            Some(entry) => filter.exclude_rigid_body(entry.body),
+            Some(entry) => filter
+                .exclude_rigid_body(entry.body)
+                .groups(self.interaction(entry.group)),
             None => filter,
+        }
+    }
+
+    /// A collision group as the engine has it: what it is, and what it meets.
+    fn interaction(&self, group: Option<u8>) -> InteractionGroups {
+        let (is, meets) = match group {
+            Some(number) => (1 << (number & 31), self.groups[usize::from(number & 31)]),
+            None => (u32::MAX, u32::MAX),
+        };
+        InteractionGroups::new(
+            Group::from_bits_retain(is),
+            Group::from_bits_retain(meets),
+            InteractionTestMode::And,
+        )
+    }
+
+    /// Every collider of a body.
+    fn colliders_of(&self, id: BodyId) -> Vec<ColliderHandle> {
+        let entry = self.bodies.get(&id);
+        entry.map_or_else(Vec::new, |entry| {
+            let pieces = entry.pieces.values().flatten().copied();
+            entry.collider.into_iter().chain(pieces).collect()
+        })
+    }
+
+    /// Moves a body whose parts are the ones asked for and differ in where they are
+    /// alone, in place of making it again. False if they differ in more.
+    fn move_assembly(&mut self, members: &[MemberDesc]) -> bool {
+        let handle = members.first().and_then(|first| self.bodies.get(&first.id));
+        let Some(handle) = handle.map(|first| first.body) else {
+            return false;
+        };
+        let same = |(at, member): (usize, &MemberDesc)| {
+            let Some(entry) = self.bodies.get(&member.id) else {
+                return false;
+            };
+            let Some((mut made, _)) = entry.made else {
+                return false;
+            };
+            made.desc.cframe = member.desc.cframe;
+            entry.body == handle
+                && made == *member
+                && valid(&member.desc.cframe)
+                && (at > 0 || entry.offset == Pose::IDENTITY)
+        };
+        let whole = self.world.bodies.get(handle);
+        if !whole.is_some_and(|body| body.colliders().len() == members.len())
+            || !members.iter().enumerate().all(same)
+        {
+            return false;
+        }
+        for member in members {
+            self.wake_touching(member.id);
+        }
+        let origin = pose(&members[0].desc.cframe);
+        let mut reshaped = false;
+        for member in &members[1..] {
+            let offset = origin.inverse() * pose(&member.desc.cframe);
+            let Some(entry) = self.bodies.get_mut(&member.id) else {
+                continue;
+            };
+            entry.offset = offset;
+            let turned = entry.made.map_or(Pose::IDENTITY, |(_, turned)| turned);
+            let collider = entry.collider;
+            if let Some(collider) = collider.and_then(|id| self.world.colliders.get_mut(id)) {
+                collider.set_position_wrt_parent(offset * turned);
+                reshaped = true;
+            }
+        }
+        let RapierWorld { world, .. } = self;
+        if let Some(body) = world.bodies.get_mut(handle) {
+            body.set_position(origin, true);
+            if reshaped {
+                body.recompute_mass_properties_from_colliders(&world.colliders);
+            }
+        }
+        // A joint is held to frames on the body itself.
+        if reshaped {
+            let of_it = |id: BodyId| members.iter().any(|member| member.id == id);
+            let joints = self.joints.iter();
+            let held: Vec<JointId> = joints
+                .filter(|(_, joint)| {
+                    of_it(joint.desc.second) || joint.desc.first.is_some_and(of_it)
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            for id in held {
+                self.renew(id, false);
+            }
+        }
+        true
+    }
+
+    /// Wakes every body that touches a part.
+    fn wake_touching(&mut self, id: BodyId) {
+        for handle in self.colliders_of(id) {
+            let touching: Vec<RigidBodyHandle> = self
+                .world
+                .contact_pairs_with(handle)
+                .flat_map(|pair| [pair.collider1, pair.collider2])
+                .filter_map(|collider| self.world.colliders.get(collider)?.parent())
+                .collect();
+            for body in touching {
+                self.world.wake_up(body, true);
+            }
+        }
+    }
+
+    /// Gives a body's colliders its collision group.
+    fn regroup(&mut self, id: BodyId) {
+        let group = self.bodies.get(&id).and_then(|entry| entry.group);
+        let groups = self.interaction(group);
+        for handle in self.colliders_of(id) {
+            if let Some(collider) = self.world.colliders.get_mut(handle) {
+                if collider.collision_groups() != groups {
+                    collider.set_collision_groups(groups);
+                }
+            }
         }
     }
 }
@@ -415,254 +554,11 @@ impl RapierWorld {
 /// The damping of a motor that is to reach its speed at once, if its force allows.
 const DRIVEN_DAMPING: f32 = 1.0e12;
 
-/// The speed, in studs a second, two surfaces must close at to bounce apart. Below
-/// it they have met to rest.
-const BOUNCE_SPEED: f32 = 20.0;
-
-/// How much further apart than the nearest, in studs, a point of a contact may have
-/// been and still count as part of what struck.
-const STRUCK_TOGETHER: f32 = 0.05;
-
-/// One pair of surfaces that struck in the step and are to leave each other.
-struct Bounce {
-    bodies: [Option<RigidBodyHandle>; 2],
-    /// The middle of what struck.
-    point: Vector,
-    /// From the first body to the second.
-    normal: Vector,
-    /// The speed the two are to part at.
-    parting: f32,
-    /// Whether the lighter body's centre of mass is over what struck: it landed flat.
-    flat: bool,
-    /// The pair's friction.
-    friction: f32,
-}
-
-impl RapierWorld {
-    /// Bounces apart the surfaces that struck in the step just made: each pair parts
-    /// at its elasticity times the speed it closed at, by one push through the
-    /// middle of what struck. The engine's own bounce pushes at each point of a
-    /// contact in turn, once, which leaves a block that landed flat turning.
-    fn bounce(&mut self) {
-        let mut bounces = Vec::new();
-        for pair in self.world.contact_pairs() {
-            let PairContacts::Rigid(contacts) = &pair.contacts else {
-                continue;
-            };
-            let (Some(one), Some(two)) = (
-                self.world.colliders.get(pair.collider1),
-                self.world.colliders.get(pair.collider2),
-            ) else {
-                continue;
-            };
-            let elasticity = elasticity(one, two);
-            if elasticity <= 0.0 {
-                continue;
-            }
-            for manifold in &contacts.manifolds {
-                if !manifold.points.iter().any(|point| point.data.impulse > 0.0) {
-                    continue;
-                }
-                let nearest = manifold
-                    .points
-                    .iter()
-                    .map(|point| point.dist)
-                    .fold(f32::INFINITY, f32::min);
-                let place = match manifold.subshape_pos1() {
-                    Some(sub) => *one.position() * *sub,
-                    None => *one.position(),
-                };
-                let struck: Vec<Vector> = manifold
-                    .points
-                    .iter()
-                    .filter(|point| point.dist <= nearest + STRUCK_TOGETHER)
-                    .map(|point| place * point.local_p1)
-                    .collect();
-                let bodies = [manifold.data.rigid_body1, manifold.data.rigid_body2];
-                let normal = manifold.data.normal;
-                let (point, flat) = nearest_within(&struck, self.lighter(bodies), normal);
-                let closing = (self.was_moving(bodies[1], point)
-                    - self.was_moving(bodies[0], point))
-                .dot(normal);
-                if closing < -BOUNCE_SPEED {
-                    bounces.push(Bounce {
-                        bodies,
-                        point,
-                        normal,
-                        parting: -closing * elasticity,
-                        flat,
-                        friction: friction(one, two),
-                    });
-                }
-            }
-        }
-        for bounce in bounces {
-            if bounce.flat {
-                self.as_before(&bounce);
-            }
-            let parting = self.parting(&bounce);
-            if parting >= bounce.parting {
-                continue;
-            }
-            // What one unit of push does tells how much push is needed.
-            self.push(&bounce, 1.0);
-            let gained = self.parting(&bounce) - parting;
-            let pushed = if gained > f32::EPSILON {
-                (bounce.parting - parting) / gained
-            } else {
-                0.0
-            };
-            self.push(&bounce, pushed - 1.0);
-            if bounce.flat {
-                self.rub(&bounce, pushed);
-            }
-        }
-    }
-
-    /// Slows a flat landing's slide across the surface by what friction takes in a
-    /// blow of that push, through the centres of mass, so that it turns nothing.
-    fn rub(&mut self, bounce: &Bounce, pushed: f32) {
-        let moving = |world: &RapierWorld, body: Option<RigidBodyHandle>| {
-            body.and_then(|handle| world.world.bodies.get(handle))
-                .filter(|body| body.is_dynamic())
-                .map(|body| (body.linvel(), 1.0 / body.mass()))
-        };
-        let (one, two) = (
-            moving(self, bounce.bodies[0]),
-            moving(self, bounce.bodies[1]),
-        );
-        let apart = two.map_or(Vector::ZERO, |(velocity, _)| velocity)
-            - one.map_or(Vector::ZERO, |(velocity, _)| velocity);
-        let across = apart - bounce.normal * apart.dot(bounce.normal);
-        let speed = across.length();
-        let yielding =
-            one.map_or(0.0, |(_, inverse)| inverse) + two.map_or(0.0, |(_, inverse)| inverse);
-        if speed <= f32::EPSILON || yielding <= 0.0 {
-            return;
-        }
-        let impulse = across / speed * (bounce.friction * pushed).min(speed / yielding);
-        for (body, sign) in [(bounce.bodies[0], 1.0), (bounce.bodies[1], -1.0)] {
-            if let Some(body) = body.and_then(|handle| self.world.bodies.get_mut(handle)) {
-                if body.is_dynamic() {
-                    body.apply_impulse(impulse * sign, true);
-                }
-            }
-        }
-    }
-
-    /// The centre of mass of the lighter of two bodies that can be pushed.
-    fn lighter(&self, bodies: [Option<RigidBodyHandle>; 2]) -> Option<Vector> {
-        bodies
-            .into_iter()
-            .filter_map(|handle| self.world.bodies.get(handle?))
-            .filter(|body| body.is_dynamic())
-            .min_by(|a, b| a.mass().total_cmp(&b.mass()))
-            .map(|body| body.center_of_mass())
-    }
-
-    /// The velocity, as the step began, of a body's point that is now at `point`.
-    fn was_moving(&self, body: Option<RigidBodyHandle>, point: Vector) -> Vector {
-        let Some((handle, body)) = body.and_then(|h| Some((h, self.world.bodies.get(h)?))) else {
-            return Vector::ZERO;
-        };
-        match self.before.get(handle.into_raw_parts().0 as usize) {
-            Some([linear, angular]) => *linear + angular.cross(point - body.center_of_mass()),
-            None => Vector::ZERO,
-        }
-    }
-
-    /// Gives a bounce's bodies the velocities they had as the step began. The engine
-    /// stops a body that lands flat by pushing at the points of the contact in turn,
-    /// which leaves it turning, a cylinder dropped on its end fast enough to fall
-    /// over; the bounce is made from how the bodies met instead.
-    fn as_before(&mut self, bounce: &Bounce) {
-        for handle in bounce.bodies.into_iter().flatten() {
-            let Some(&[linear, angular]) = self.before.get(handle.into_raw_parts().0 as usize)
-            else {
-                continue;
-            };
-            if let Some(body) = self.world.bodies.get_mut(handle) {
-                if body.is_dynamic() {
-                    body.set_linvel(linear, true);
-                    body.set_angvel(angular, true);
-                }
-            }
-        }
-    }
-
-    /// The speed a bounce's two surfaces are parting at.
-    fn parting(&self, bounce: &Bounce) -> f32 {
-        let at = |body: Option<RigidBodyHandle>| {
-            body.and_then(|handle| self.world.bodies.get(handle))
-                .map_or(Vector::ZERO, |body| body.velocity_at_point(bounce.point))
-        };
-        (at(bounce.bodies[1]) - at(bounce.bodies[0])).dot(bounce.normal)
-    }
-
-    /// Pushes a bounce's two bodies apart at its point.
-    fn push(&mut self, bounce: &Bounce, impulse: f32) {
-        for (body, sign) in [(bounce.bodies[0], -1.0), (bounce.bodies[1], 1.0)] {
-            if let Some(body) = body.and_then(|handle| self.world.bodies.get_mut(handle)) {
-                if body.is_dynamic() {
-                    body.apply_impulse_at_point(
-                        bounce.normal * (impulse * sign),
-                        bounce.point,
-                        true,
-                    );
-                }
-            }
-        }
-    }
-}
-
-/// The point of what struck that a push along `normal` should go through: the one
-/// nearest the line through `centre` along the normal, so that a body which landed
-/// flat is pushed through its centre of mass and does not turn. `struck` lie in one
-/// plane across the normal, and the point is within their outline. Also whether
-/// that line passes through the outline.
-fn nearest_within(struck: &[Vector], centre: Option<Vector>, normal: Vector) -> (Vector, bool) {
-    let middle = struck.iter().copied().sum::<Vector>() / struck.len().max(1) as f32;
-    let Some(centre) = centre else {
-        return (middle, false);
-    };
-    let target = centre - normal * (centre - middle).dot(normal);
-    // Inside the outline is inside some triangle of its points.
-    let inside = |a: Vector, b: Vector, c: Vector| {
-        let side = |p: Vector, q: Vector| (q - p).cross(target - p).dot(normal);
-        let (ab, bc, ca) = (side(a, b), side(b, c), side(c, a));
-        (ab >= 0.0 && bc >= 0.0 && ca >= 0.0) || (ab <= 0.0 && bc <= 0.0 && ca <= 0.0)
-    };
-    let mut best = (f32::INFINITY, middle);
-    for (i, &a) in struck.iter().enumerate() {
-        for (j, &b) in struck.iter().enumerate().skip(i) {
-            for &c in &struck[j + 1..] {
-                if j > i && inside(a, b, c) {
-                    return (target, true);
-                }
-            }
-            // Otherwise the nearest point of the outline is on a line between two.
-            let along = b - a;
-            let length = along.length_squared();
-            let t = if length > 0.0 {
-                ((target - a).dot(along) / length).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let point = a + along * t;
-            let distance = (point - target).length_squared();
-            if distance < best.0 {
-                best = (distance, point);
-            }
-        }
-    }
-    (best.1, false)
-}
-
-fn vector(v: [f32; 3]) -> Vector {
+pub(crate) fn vector(v: [f32; 3]) -> Vector {
     Vector::new(v[0], v[1], v[2])
 }
 
-fn array(v: Vector) -> [f32; 3] {
+pub(crate) fn array(v: Vector) -> [f32; 3] {
     [v.x, v.y, v.z]
 }
 
@@ -670,7 +566,7 @@ fn finite(v: [f32; 3]) -> bool {
     v.iter().all(|n| n.is_finite())
 }
 
-fn pose(cframe: &CFrame) -> Pose {
+pub(crate) fn pose(cframe: &CFrame) -> Pose {
     let r = &cframe.rotation;
     // Ours is row-major, the engine's is built from columns.
     let matrix = Matrix::from_cols(
@@ -684,7 +580,7 @@ fn pose(cframe: &CFrame) -> Pose {
     )
 }
 
-fn cframe(pose: &Pose) -> CFrame {
+pub(crate) fn cframe(pose: &Pose) -> CFrame {
     let m = Matrix::from_quat(pose.rotation);
     CFrame {
         position: array(pose.translation),
@@ -700,225 +596,23 @@ fn valid(cframe: &CFrame) -> bool {
     finite(cframe.position) && cframe.rotation.iter().all(|row| finite(*row))
 }
 
-/// The collider of a part's solid, from its half extents.
-fn solid(shape: PartShape, [x, y, z]: [f32; 3]) -> ColliderBuilder {
-    let hull = |points: &[[f32; 3]]| {
-        let points: Vec<Vector> = points
-            .iter()
-            .map(|p| Vector::new(p[0] * x, p[1] * y, p[2] * z))
-            .collect();
-        ColliderBuilder::convex_hull(&points).unwrap_or_else(|| ColliderBuilder::cuboid(x, y, z))
+/// The area of the outline of some points in one plane, about their middle.
+fn area_of(points: &[Vector], middle: Vector, normal: Vector) -> f32 {
+    let Some(first) = points.iter().find_map(|p| (*p - middle).try_normalize()) else {
+        return 0.0;
     };
-    match shape {
-        PartShape::Block => ColliderBuilder::cuboid(x, y, z),
-        PartShape::Ball => ColliderBuilder::ball(x),
-        // The engine's cylinder is round about its Y axis; a part's is about X.
-        PartShape::Cylinder => ColliderBuilder::cylinder(x, y).rotation(Vector::new(
-            0.0,
-            0.0,
-            std::f32::consts::FRAC_PI_2,
-        )),
-        PartShape::Wedge => hull(&[
-            [-1.0, -1.0, -1.0],
-            [1.0, -1.0, -1.0],
-            [-1.0, -1.0, 1.0],
-            [1.0, -1.0, 1.0],
-            [-1.0, 1.0, 1.0],
-            [1.0, 1.0, 1.0],
-        ]),
-        PartShape::CornerWedge => hull(&[
-            [-1.0, -1.0, -1.0],
-            [1.0, -1.0, -1.0],
-            [-1.0, -1.0, 1.0],
-            [1.0, -1.0, 1.0],
-            [1.0, 1.0, -1.0],
-        ]),
-    }
-}
-
-/// The collider with the surface's density and friction. It carries the surface's
-/// elasticity and both weights for [`RapierWorld::bounce`] and [`Weighted`], and has
-/// no elasticity the engine knows of. Where the friction weight is not 1 it asks for
-/// [`Weighted`], which the engine's own mean cannot stand in for. A cylinder always
-/// asks for it, to have its contacts put [under its axis](under_axis).
-fn with_surface(collider: ColliderBuilder, surface: &Surface) -> ColliderBuilder {
-    let or = |n: f32, fallback: f32| if n.is_finite() { n } else { fallback };
-    let weight = |n: f32| or(n, 1.0).max(0.0);
-    let weights = [
-        weight(surface.friction_weight),
-        weight(surface.elasticity_weight),
-    ];
-    let collider = collider
-        .density(or(surface.density, Surface::PLASTIC.density).max(0.0001))
-        .friction(or(surface.friction, Surface::PLASTIC.friction).max(0.0))
-        .restitution(0.0)
-        .user_data(pack([
-            weights[0],
-            weights[1],
-            or(surface.elasticity, 0.0).clamp(0.0, 1.0),
-        ]));
-    if weights[0] == 1.0 && collider.shape.as_cylinder().is_none() {
-        collider
-    } else {
-        collider.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
-    }
-}
-
-/// A collider's friction weight, elasticity weight and elasticity, as the number it
-/// carries.
-fn pack([friction, weight, elasticity]: [f32; 3]) -> u128 {
-    u128::from(friction.to_bits())
-        | (u128::from(weight.to_bits()) << 32)
-        | (u128::from(elasticity.to_bits()) << 64)
-}
-
-fn unpack(data: u128) -> [f32; 3] {
-    [
-        f32::from_bits(data as u32),
-        f32::from_bits((data >> 32) as u32),
-        f32::from_bits((data >> 64) as u32),
-    ]
-}
-
-/// The mean of two numbers, each counted by its weight.
-fn mean(a: f32, weight_a: f32, b: f32, weight_b: f32) -> f32 {
-    let total = weight_a + weight_b;
-    if total > 0.0 {
-        (a * weight_a + b * weight_b) / total
-    } else {
-        (a + b) * 0.5
-    }
-}
-
-/// A touching pair's friction: the mean of the two, each counted by its weight. A
-/// pair with a capsule keeps the lower.
-fn friction(one: &Collider, two: &Collider) -> f32 {
-    let ([weight1, ..], [weight2, ..]) = (unpack(one.user_data), unpack(two.user_data));
-    if one.friction_combine_rule() != CoefficientCombineRule::Average
-        || two.friction_combine_rule() != CoefficientCombineRule::Average
-    {
-        one.friction().min(two.friction())
-    } else {
-        mean(one.friction(), weight1, two.friction(), weight2)
-    }
-}
-
-/// How bouncy a touching pair is: the mean of the two elasticities, each counted by
-/// its weight. A pair with a capsule keeps the lower.
-fn elasticity(one: &Collider, two: &Collider) -> f32 {
-    let ([_, weight1, elasticity1], [_, weight2, elasticity2]) =
-        (unpack(one.user_data), unpack(two.user_data));
-    if one.restitution_combine_rule() != CoefficientCombineRule::Average
-        || two.restitution_combine_rule() != CoefficientCombineRule::Average
-    {
-        elasticity1.min(elasticity2)
-    } else {
-        mean(elasticity1, weight1, elasticity2, weight2)
-    }
-}
-
-/// Gives each touching pair the mean of the two frictions, each counted by its
-/// weight, and puts a cylinder's contacts [under its axis](under_axis). A pair with a
-/// capsule keeps the lower friction.
-///
-/// Pairs told to pass through each other have no contact at all.
-struct Weighted<'a> {
-    by_collider: &'a BTreeMap<(u32, u32), BodyId>,
-    passing: &'a BTreeSet<(BodyId, BodyId)>,
-}
-
-impl PhysicsHooks for Weighted<'_> {
-    fn filter_contact_pair(&self, pair: &PairFilterContext) -> Option<SolverFlags> {
-        let id = |collider: ColliderHandle| self.by_collider.get(&collider.into_raw_parts());
-        let passes = match (id(pair.collider1), id(pair.collider2)) {
-            (Some(one), Some(two)) => self.passing.contains(&(*one, *two)),
-            _ => false,
-        };
-        (!passes).then(SolverFlags::default)
-    }
-
-    fn filter_intersection_pair(&self, _: &PairFilterContext) -> bool {
-        true
-    }
-
-    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
-        let (Some(one), Some(two)) = (
-            context.colliders.get(context.collider1),
-            context.colliders.get(context.collider2),
-        ) else {
-            return;
-        };
-        let friction = friction(one, two);
-        let sides = [
-            Round::of(one).map(|round| (round, 1.0)),
-            Round::of(two).map(|round| (round, -1.0)),
-        ];
-        if let Some(manifold) = context.rigid_mut() {
-            *manifold.friction = friction;
-            for (second, side) in sides.into_iter().enumerate() {
-                if let Some((round, sign)) = side {
-                    under_axis(&round, *manifold.normal * sign, second, manifold);
-                }
-            }
-        }
-    }
-}
-
-/// A cylinder collider as it stands in the world.
-struct Round {
-    centre: Vector,
-    axis: Vector,
-    radius: f32,
-}
-
-impl Round {
-    fn of(collider: &Collider) -> Option<Round> {
-        let cylinder = collider.shape().as_cylinder()?;
-        let pose = collider.position();
-        Some(Round {
-            centre: pose.translation,
-            axis: pose.rotation * Vector::Y,
-            radius: cylinder.radius,
+    let second = normal.cross(first);
+    let mut around: Vec<(f32, Vector)> = points
+        .iter()
+        .map(|p| {
+            let out = *p - middle;
+            (out.dot(second).atan2(out.dot(first)), out)
         })
-    }
-}
-
-/// How far a contact's normal may lean along a cylinder's axis and still be a
-/// contact on its round side.
-const SIDE_LEAN: f32 = 0.2;
-
-/// Moves a cylinder's contacts on its round side to where the normal from its axis
-/// meets its surface. The engine keeps a contact point from step to step while the
-/// pair has hardly moved, so a rolling cylinder's point trails behind its axis,
-/// where the floor's push turns the cylinder further: one set down at rest crept
-/// off and gathered speed. `outward` is the contact normal pointing out of the
-/// cylinder, and `second` says the cylinder is the pair's second collider.
-fn under_axis(
-    round: &Round,
-    outward: Vector,
-    second: usize,
-    manifold: &mut rapier3d::pipeline::ModifiableManifold,
-) {
-    let along = outward.dot(round.axis);
-    if along.abs() > SIDE_LEAN {
-        return;
-    }
-    let Some(across) = (outward - round.axis * along).try_normalize() else {
-        return;
-    };
-    for contact in manifold.solver_contacts.iter_mut() {
-        let own = if second == 1 {
-            contact.anchor2
-        } else {
-            contact.anchor1
-        };
-        let length = (own - round.centre).dot(round.axis);
-        let moved = round.centre + round.axis * length + across * round.radius - own;
-        // Only along the surface: the gap between the two points stays as found.
-        let slide = moved - outward * moved.dot(outward);
-        contact.anchor1 += slide;
-        contact.anchor2 += slide;
-    }
+        .collect();
+    around.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let next = around.iter().cycle().skip(1);
+    let doubled: Vector = around.iter().zip(next).map(|(a, b)| a.1.cross(b.1)).sum();
+    doubled.length() / 2.0
 }
 
 impl PhysicsWorld for RapierWorld {
@@ -944,6 +638,9 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn set_assembly(&mut self, members: &[MemberDesc]) {
+        if self.move_assembly(members) {
+            return;
+        }
         // How each part that moved was moving, about its own centre.
         let moving: Vec<Option<[Vector; 2]>> = members
             .iter()
@@ -968,13 +665,6 @@ impl PhysicsWorld for RapierWorld {
             Motion::Dynamic => RigidBodyBuilder::dynamic(),
         };
         let handle = self.world.insert_body(body.pose(origin));
-        let half = |n: f32| {
-            if n.is_finite() {
-                (n * 0.5).max(MIN_HALF_EXTENT)
-            } else {
-                MIN_HALF_EXTENT
-            }
-        };
         let mut masses = Vec::with_capacity(members.len());
         for member in members {
             let desc = &member.desc;
@@ -982,9 +672,12 @@ impl PhysicsWorld for RapierWorld {
                 masses.push(0.0);
                 continue;
             }
-            let [x, y, z] = desc.shape.extent(desc.size).map(half);
-            let mut collider = with_surface(solid(desc.shape, [x, y, z]), &desc.surface)
+            let hulls = desc.hulls.map(|id| (&*self.hulls, id));
+            let (shape, turned) = solid(desc.shape, desc.size, hulls);
+            let mut collider = with_surface(ColliderBuilder::new(shape), &desc.surface)
+                .position(turned)
                 .sensor(!desc.collides)
+                .collision_groups(self.interaction(desc.group))
                 .build();
             let offset = if member.id == first.id {
                 Pose::IDENTITY
@@ -1000,6 +693,10 @@ impl PhysicsWorld for RapierWorld {
             masses.push(collider.mass());
             let collider = self.world.insert_collider(collider, Some(handle));
             self.enter(member.id, handle, offset, collider);
+            if let Some(entry) = self.bodies.get_mut(&member.id) {
+                entry.group = desc.group;
+                entry.made = Some((*member, turned));
+            }
         }
         if first.desc.motion == Motion::Fixed || moving.iter().all(Option::is_none) {
             return;
@@ -1104,6 +801,109 @@ impl PhysicsWorld for RapierWorld {
             }
             self.wake(id);
         }
+    }
+
+    fn share_hulls(&mut self, hulls: Rc<Hulls>) {
+        self.hulls = hulls;
+    }
+
+    fn set_groups(&mut self, masks: [u32; 32]) {
+        if self.groups == masks {
+            return;
+        }
+        self.groups = masks;
+        let grouped = self
+            .bodies
+            .iter()
+            .filter(|(_, entry)| entry.group.is_some());
+        let grouped: Vec<BodyId> = grouped.map(|(id, _)| *id).collect();
+        for id in grouped {
+            self.regroup(id);
+            self.wake(id);
+        }
+    }
+
+    fn set_group(&mut self, id: BodyId, group: Option<u8>) {
+        let Some(entry) = self.bodies.get_mut(&id) else {
+            return;
+        };
+        if entry.group != group {
+            entry.group = group;
+            self.regroup(id);
+            self.wake(id);
+        }
+    }
+
+    fn set_belt(&mut self, id: BodyId, linear: [f32; 3], angular: [f32; 3]) {
+        let belt = [vector(linear), vector(angular)];
+        let moves = finite(linear) && finite(angular) && belt != [Vector::ZERO; 2];
+        let before = if moves && self.bodies.contains_key(&id) {
+            self.belts.insert(id, belt)
+        } else {
+            self.belts.remove(&id)
+        };
+        if before == moves.then_some(belt) {
+            return;
+        }
+        // What rests on it is to notice.
+        self.wake_touching(id);
+        for handle in self.colliders_of(id) {
+            if let Some(collider) = self.world.colliders.get_mut(handle) {
+                let mut hooks = collider.active_hooks();
+                hooks.set(
+                    ActiveHooks::MODIFY_SOLVER_CONTACTS,
+                    moves || needs_weighing(collider),
+                );
+                collider.set_active_hooks(hooks);
+            }
+        }
+    }
+
+    fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact> {
+        let mut found = Vec::new();
+        for pair in self.world.contact_pairs() {
+            let PairContacts::Rigid(contacts) = &pair.contacts else {
+                continue;
+            };
+            let (Some(first), Some(second)) =
+                (self.id_of(pair.collider1), self.id_of(pair.collider2))
+            else {
+                continue;
+            };
+            if !wanted(first) && !wanted(second) {
+                continue;
+            }
+            let Some(one) = self.world.colliders.get(pair.collider1) else {
+                continue;
+            };
+            for manifold in &contacts.manifolds {
+                let place = match manifold.subshape_pos1() {
+                    Some(sub) => *one.position() * *sub,
+                    None => *one.position(),
+                };
+                let touching: Vec<Vector> = manifold
+                    .points
+                    .iter()
+                    .filter(|point| point.data.impulse > 0.0 || point.dist <= 0.0)
+                    .map(|point| place * point.local_p1)
+                    .collect();
+                if touching.is_empty() {
+                    continue;
+                }
+                let normal = manifold.data.normal;
+                let point = touching.iter().copied().sum::<Vector>() / touching.len() as f32;
+                let velocity = self.was_moving(manifold.data.rigid_body2, point)
+                    - self.was_moving(manifold.data.rigid_body1, point);
+                found.push(Contact {
+                    bodies: [first, second],
+                    point: array(point),
+                    normal: array(normal),
+                    velocity: array(velocity),
+                    area: area_of(&touching, point, normal),
+                });
+            }
+        }
+        found
     }
 
     fn add_force(
@@ -1261,6 +1061,8 @@ impl PhysicsWorld for RapierWorld {
                         push: None,
                         collider: None,
                         pieces: BTreeMap::new(),
+                        group: None,
+                        made: None,
                     },
                 );
                 body
@@ -1290,6 +1092,7 @@ impl PhysicsWorld for RapierWorld {
             self.world.remove_collider(collider);
         }
         self.pushed.remove(&id);
+        self.belts.remove(&id);
         self.bodies_changed = true;
         // The body stays for as long as another part is welded into it.
         let empty = self
@@ -1351,6 +1154,7 @@ impl PhysicsWorld for RapierWorld {
         let hooks = Weighted {
             by_collider: &self.by_collider,
             passing: &self.passing,
+            belts: &self.belts,
         };
         self.world.step_with_events(&hooks, &());
         self.settle_joints();
@@ -1615,6 +1419,53 @@ impl PhysicsWorld for RapierWorld {
             body: self.id_of(hit_collider)?,
             distance: hit.time_of_impact,
             normal: array(hit.normal1),
+        })
+    }
+
+    fn is_near(&self, id: BodyId, form: &Form, within: f32) -> bool {
+        self.colliders_of(id).into_iter().any(|handle| {
+            self.world.colliders.get(handle).is_some_and(|collider| {
+                shares_space(
+                    &*form.shape,
+                    &form.at,
+                    collider.shape(),
+                    collider.position(),
+                    within,
+                )
+            })
+        })
+    }
+
+    fn meets(
+        &self,
+        id: BodyId,
+        form: &Form,
+        direction: [f32; 3],
+        reach: f32,
+        margin: f32,
+    ) -> Option<RayHit> {
+        let swept = Swept {
+            shape: &*form.shape,
+            at: form.at,
+            way: vector(direction),
+            reach,
+            margin,
+        };
+        let mut best: Option<(f32, Vector, Vector)> = None;
+        for handle in self.colliders_of(id) {
+            let Some(collider) = self.world.colliders.get(handle) else {
+                continue;
+            };
+            let short = best.map_or(reach, |best| best.0);
+            let hit = sweep_onto(&swept, collider.shape(), collider.position(), short);
+            best = hit.or(best);
+        }
+        let (distance, point, normal) = best?;
+        Some(RayHit {
+            body: id,
+            distance,
+            point: array(point),
+            normal: array(normal),
         })
     }
 }

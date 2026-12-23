@@ -11,7 +11,7 @@ Everything here is Built unless its note says otherwise. What is a guess is in [
 | `Script`, `LocalScript`, `ModuleScript` | |
 | `Enabled`, `Disabled`, `RunContext` | A change starts or stops the script |
 | A script added, cloned in, moved in or enabled later | Starts |
-| A script destroyed or disabled | Stops: its threads are not resumed again and its connections end. A script that is only moved away goes on |
+| A script destroyed or disabled | Stops: its threads are not resumed again and its connections end. So does one that moves to where its kind does not run; one taken out of the tree and not destroyed goes on |
 | `script` | |
 | `require` | By instance, or by a path that starts with `./`, `../`, `@self/` or `@game/`. It waits for a module that yields. An asset id raises an error that says to put the module in the place |
 | `loadstring` | Follows `ServerScriptService.LoadStringEnabled`, and is never there on a client |

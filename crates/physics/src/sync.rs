@@ -1,78 +1,38 @@
 //! Mirrors the parts under `Workspace` into a physics world and steps it.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use placewright_core::part::PartShape;
-use placewright_core::value::vector::length;
 use placewright_core::value::CFrame;
 use placewright_core::workspace::gravity;
-use placewright_core::{DataModel, InstanceId, Value};
-use placewright_terrain::{Live, Material, Mesher, CHUNK_STUDS};
+use placewright_core::world::PartContact;
+use placewright_core::{collision, DataModel, InstanceId, Value};
+use placewright_terrain::Mesher;
 
 use crate::assembly::{self, Part, Welds};
 use crate::constraint::Constraints;
-use crate::material;
+use crate::movers::{turn_motor, Movers};
 use crate::rapier::RapierWorld;
-use crate::terrain::water::{self, TerrainWater, WaterChunks};
-use crate::terrain::{self, TerrainMaterials};
-use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld, Surface};
-
-/// The density of terrain water, in the units of a material's density: a part less
-/// dense floats in it, and one more dense sinks.
-pub const WATER_DENSITY: f32 = 1.0;
-
-/// How fast water slows what moves in it, per second, for a body as dense as water
-/// and wholly in it. A body less dense, or less deep, is slowed in proportion to the
-/// water it displaces against its own mass.
-pub const WATER_DRAG: f32 = 10.0;
-
-/// The most points of a body, along each of its axes, tested against the water.
-const MOST_WET_POINTS: usize = 4;
-
-/// The widest a body's share tested at one point is along each axis, in studs.
-const WET_POINT_SPAN: f32 = 2.0;
+use crate::solids::touch::{self, Around, Touches};
+use crate::solids::Solids;
+use crate::terrain::body::{terrain_of, TerrainBody, TERRAIN_CHUNKS_PER_SYNC};
+use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld};
 
 /// How many times the world is stepped for each call of [`Physics::step`]. At the
 /// scheduler's 60 steps a second this simulates at 240 Hz.
 pub const SUBSTEPS: u32 = 4;
 
-/// The class every part derives from.
-const PART_CLASS: &str = "BasePart";
-
-/// The class of the joints that hold one part to another.
-const JOINT_CLASS: &str = "Motor6D";
-
-/// The voxel terrain: a part that is no box, whose body is the surface of its grid.
-const TERRAIN_CLASS: &str = "Terrain";
-
-/// The property that holds the terrain's grid.
-const TERRAIN_GRID: &str = "SmoothGrid";
-
-/// The part a ray hit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PartHit {
-    /// The part: a box's own, the `Terrain`, or for a character's body its root part.
-    pub part: InstanceId,
-    /// For the terrain, the number of the `Enum.Material` item of the voxel hit; for
-    /// a part, nothing: its own `Material` tells.
-    pub material: Option<u32>,
-    /// How far along the ray, in studs.
-    pub distance: f32,
-    /// Where.
-    pub point: [f32; 3],
-    /// The surface's outward direction there, of length 1.
-    pub normal: [f32; 3],
-}
-
 /// The properties a moving part's velocities are read from and written to.
-const LINEAR_VELOCITY: &str = "AssemblyLinearVelocity";
-const ANGULAR_VELOCITY: &str = "AssemblyAngularVelocity";
+pub(crate) const LINEAR_VELOCITY: &str = "AssemblyLinearVelocity";
+pub(crate) const ANGULAR_VELOCITY: &str = "AssemblyAngularVelocity";
+
+/// How far apart, in studs or as a share of a turn, two places of a part are when a
+/// joint's owner and the world put it there each in their own way.
+const SAME_PLACE: f32 = 1e-3;
 
 /// What was last mirrored of one part.
-struct Tracked {
-    desc: BoxDesc,
+pub(crate) struct Tracked {
+    pub(crate) desc: BoxDesc,
     massless: bool,
     /// The part whose body this one is in, itself for one on its own, and where it is
     /// from that part.
@@ -90,38 +50,6 @@ struct Tracked {
     angular: Option<[f32; 3]>,
 }
 
-/// The most chunks of the terrain's body one [`Physics::sync`] builds again, once the
-/// body is there: the rest wait for the next. A body built new is built whole.
-pub const TERRAIN_CHUNKS_PER_SYNC: usize = 32;
-
-/// What was last mirrored of the terrain.
-#[derive(Debug)]
-struct TerrainBody {
-    id: InstanceId,
-    /// The terrain's voxels, shared with whatever else reads or writes them.
-    live: Rc<RefCell<Live>>,
-    /// The grid's revision when its changes were last read.
-    revision: u64,
-    /// The chunks whose mesh changed and whose colliders are yet to be built again,
-    /// the oldest change first, and the same as a set.
-    waiting: VecDeque<[i32; 3]>,
-    waiting_set: BTreeSet<[i32; 3]>,
-    /// The chunks that hold water.
-    water: WaterChunks,
-    /// The chunks whose voxels changed at the last sync and that held water or hold
-    /// it now.
-    water_changed: BTreeSet<[i32; 3]>,
-}
-
-/// The `Terrain` under `Workspace`, if there is one.
-fn terrain_of(model: &DataModel) -> Option<InstanceId> {
-    let workspace = model.service("Workspace")?;
-    model
-        .find_first_child_of_class(workspace, TERRAIN_CLASS)
-        .ok()
-        .flatten()
-}
-
 /// A physics world kept in step with one `DataModel`.
 ///
 /// Every instance under `Workspace` whose class derives from `BasePart` is a box in the
@@ -137,21 +65,23 @@ fn terrain_of(model: &DataModel) -> Option<InstanceId> {
 /// budget allows.
 #[derive(Debug)]
 pub struct Physics<W: PhysicsWorld = RapierWorld> {
-    world: W,
-    tracked: BTreeMap<InstanceId, Tracked>,
-    terrain: Option<TerrainBody>,
+    pub(crate) world: W,
+    pub(crate) tracked: BTreeMap<InstanceId, Tracked>,
+    pub(crate) terrain: Option<TerrainBody>,
+    /// The terrain's collision group.
+    pub(crate) ground_group: Option<u8>,
     /// Meshes the terrain's chunks.
-    mesher: Mesher,
+    pub(crate) mesher: Mesher,
     /// How many chunks of the terrain's body have been built.
-    terrain_chunk_builds: u64,
+    pub(crate) terrain_chunk_builds: u64,
     /// The parts water now pushes.
-    buoyed: BTreeSet<InstanceId>,
+    pub(crate) buoyed: BTreeSet<InstanceId>,
     /// How many points of bodies have been tested against the water, and how many
     /// voxels were read to do it.
-    water_points: u64,
-    water_reads: u64,
+    pub(crate) water_points: u64,
+    pub(crate) water_reads: u64,
     /// Parts something else simulates.
-    claimed: BTreeSet<InstanceId>,
+    pub(crate) claimed: BTreeSet<InstanceId>,
     /// The welds between parts.
     welds: Welds,
     /// Parts welded to one something else moves, in an order they can be placed in:
@@ -159,14 +89,26 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     hanging: Vec<(InstanceId, InstanceId, CFrame)>,
     /// The constraints between parts.
     constraints: Constraints,
-    /// Each part as last read, with the revision of its settings then and the step that
-    /// last saw it.
-    known: BTreeMap<InstanceId, (u64, Part, u64)>,
+    /// The older movers, and the joints that turn.
+    movers: Movers,
+    /// Every part as the tree has it, for queries and touches.
+    pub(crate) solids: Solids,
+    /// The parts of each `WorldModel` a script asked about, and at which sync it last did.
+    pub(crate) models: BTreeMap<InstanceId, (Solids, u64)>,
+    /// Which parts touch.
+    touches: Touches,
+    /// The parts listened to for touches, as of the last step.
+    pub(crate) heard: BTreeSet<InstanceId>,
+    /// The parts moved relative to what they are welded to since the last sync.
+    pub(crate) reseated: BTreeSet<InstanceId>,
+    /// The parts whose contacts are wanted, and those of the last step.
+    pub(crate) watched: BTreeSet<InstanceId>,
+    pub(crate) seen_contacts: Vec<PartContact>,
     /// Whether unanchored parts are held where the tree puts them.
-    follows: bool,
+    pub(crate) follows: bool,
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
-    host_builds_terrain: bool,
-    pass: u64,
+    pub(crate) host_builds_terrain: bool,
+    pub(crate) pass: u64,
     substeps: u32,
 }
 
@@ -191,11 +133,14 @@ impl Default for Physics<RapierWorld> {
 
 impl<W: PhysicsWorld> Physics<W> {
     /// Keeps the given world in step. It should hold no body of an instance.
-    pub fn with_world(world: W) -> Self {
+    pub fn with_world(mut world: W) -> Self {
+        let solids = Solids::default();
+        world.share_hulls(Rc::clone(solids.hulls()));
         Physics {
             world,
             tracked: BTreeMap::new(),
             terrain: None,
+            ground_group: None,
             mesher: Mesher::new(),
             terrain_chunk_builds: 0,
             buoyed: BTreeSet::new(),
@@ -205,7 +150,14 @@ impl<W: PhysicsWorld> Physics<W> {
             welds: Welds::default(),
             hanging: Vec::new(),
             constraints: Constraints::default(),
-            known: BTreeMap::new(),
+            movers: Movers::default(),
+            solids,
+            models: BTreeMap::new(),
+            touches: Touches::default(),
+            heard: BTreeSet::new(),
+            reseated: BTreeSet::new(),
+            watched: BTreeSet::new(),
+            seen_contacts: Vec::new(),
             follows: false,
             host_builds_terrain: false,
             pass: 0,
@@ -243,48 +195,6 @@ impl<W: PhysicsWorld> Physics<W> {
                 .is_some_and(|terrain| terrain.id == id && self.world.contains(id.into()))
     }
 
-    /// Which terrain material is where, if the terrain has a body.
-    pub fn terrain_materials(&self) -> Option<TerrainMaterials> {
-        let terrain = self.terrain.as_ref()?;
-        self.world
-            .contains(terrain.id.into())
-            .then(|| TerrainMaterials::new(terrain.id, Rc::clone(&terrain.live)))
-    }
-
-    /// Where the terrain's water is, if any chunk held water at the last
-    /// [`sync`](Self::sync).
-    pub fn terrain_water(&self) -> Option<TerrainWater> {
-        let terrain = self.terrain.as_ref()?;
-        (!terrain.water.is_empty()).then(|| TerrainWater::new(Rc::clone(&terrain.live)))
-    }
-
-    /// How many chunks of the terrain held water at the last [`sync`](Self::sync).
-    pub fn water_chunks(&self) -> usize {
-        self.terrain
-            .as_ref()
-            .map_or(0, |terrain| terrain.water.len())
-    }
-
-    /// The work water has cost the steps so far: how many points of bodies were tested
-    /// against it, and how many voxels were read to do it.
-    pub fn water_work(&self) -> (u64, u64) {
-        (self.water_points, self.water_reads)
-    }
-
-    /// How many chunks of the terrain's body have been built, counting each time one
-    /// is built again.
-    pub fn terrain_chunk_builds(&self) -> u64 {
-        self.terrain_chunk_builds
-    }
-
-    /// How many chunks of the terrain whose mesh changed wait to be built again by a
-    /// later [`sync`](Self::sync).
-    pub fn terrain_chunks_waiting(&self) -> usize {
-        self.terrain
-            .as_ref()
-            .map_or(0, |terrain| terrain.waiting.len())
-    }
-
     /// Names the parts something else simulates, such as the parts of a character.
     /// They are no boxes here and their `CFrame` is not written: whoever claims them
     /// gives them a body, or none. The box of a part claimed now is removed at once,
@@ -307,113 +217,9 @@ impl<W: PhysicsWorld> Physics<W> {
         self.follows = true;
     }
 
-    /// Leaves the building of the terrain's body to the host, which calls
-    /// [`build_terrain`](Self::build_terrain) with a budget of its own, as a client
-    /// does once a frame so that a large terrain never holds up a frame: from then on
-    /// [`sync`](Self::sync) only notes the chunks whose mesh changed.
-    pub fn leave_terrain_to_host(&mut self) {
-        self.host_builds_terrain = true;
-    }
-
-    /// Brings the terrain's body up to date with the tree, as [`sync`](Self::sync)
-    /// does, building the chunks that wait, the oldest change first, for as long as
-    /// `more` says so. Returns how many chunks still wait. The host's clock is the
-    /// budget: `more` is asked before each chunk.
-    pub fn build_terrain(&mut self, model: &DataModel, more: &mut dyn FnMut() -> bool) -> usize {
-        let terrain = terrain_of(model);
-        self.sync_terrain(model, terrain, &mut |_| more());
-        self.terrain_chunks_waiting()
-    }
-
     /// Whether something else simulates the part.
     pub fn is_claimed(&self, id: InstanceId) -> bool {
         self.claimed.contains(&id)
-    }
-
-    /// Casts a ray among the bodies that belong to instances, as
-    /// `Workspace:Raycast` does with `IgnoreWater` false: from `origin` along
-    /// `direction`, whose length is how far the ray reaches. `skip` says yes for a part
-    /// the ray passes through. Bodies are where the last step left them, and only
-    /// bodies that collide are seen. The terrain's water stops the ray.
-    pub fn cast_ray(
-        &self,
-        origin: [f32; 3],
-        direction: [f32; 3],
-        skip: &dyn Fn(InstanceId) -> bool,
-    ) -> Option<PartHit> {
-        self.cast_ray_with(origin, direction, skip, false)
-    }
-
-    /// As [`cast_ray`](Self::cast_ray), with `RaycastParams.IgnoreWater`: when false
-    /// the ray stops where it enters the terrain's water and names the `Terrain` and
-    /// `Enum.Material.Water`; when true it passes through. A ray that starts in water
-    /// meets it only where it enters it again. Water is where the grid had it at the
-    /// last [`sync`](Self::sync), and a ray that skips the `Terrain` skips its water.
-    pub fn cast_ray_with(
-        &self,
-        origin: [f32; 3],
-        direction: [f32; 3],
-        skip: &dyn Fn(InstanceId) -> bool,
-        ignore_water: bool,
-    ) -> Option<PartHit> {
-        let reach = length(direction);
-        let skip_body = |body: BodyId| match body {
-            BodyId::Instance(part) => skip(part),
-            BodyId::Free(_) => true,
-        };
-        let hit = self
-            .world
-            .cast_ray_where(origin, direction, reach, &skip_body);
-        if !ignore_water {
-            let short = hit.map_or(reach, |hit| hit.distance);
-            if let Some(wet) = self.water_hit(origin, direction, short, skip) {
-                return Some(wet);
-            }
-        }
-        let hit = hit?;
-        match hit.body {
-            BodyId::Instance(part) => Some(PartHit {
-                part,
-                material: self
-                    .terrain_materials()
-                    .and_then(|terrain| terrain.material(hit.body, hit.point)),
-                distance: hit.distance,
-                point: hit.point,
-                normal: hit.normal,
-            }),
-            BodyId::Free(_) => None,
-        }
-    }
-
-    /// Where a ray enters the terrain's water within `reach` studs, if it does.
-    fn water_hit(
-        &self,
-        origin: [f32; 3],
-        direction: [f32; 3],
-        reach: f32,
-        skip: &dyn Fn(InstanceId) -> bool,
-    ) -> Option<PartHit> {
-        let terrain = self.terrain.as_ref()?;
-        if terrain.water.is_empty()
-            || skip(terrain.id)
-            || !origin.iter().chain(&direction).all(|n| n.is_finite())
-        {
-            return None;
-        }
-        let length = length(direction);
-        if length <= 0.0 {
-            return None;
-        }
-        let unit = direction.map(|d| d / length);
-        let live = terrain.live.try_borrow().ok()?;
-        let (distance, normal) = water::cast(live.grid(), &terrain.water, origin, unit, reach)?;
-        Some(PartHit {
-            part: terrain.id,
-            material: Some(Material::WATER.enum_value()),
-            distance,
-            point: [0, 1, 2].map(|axis| origin[axis] + unit[axis] * distance),
-            normal,
-        })
     }
 
     /// Brings the world up to date with the tree: gravity from `Workspace.Gravity`, a
@@ -423,13 +229,16 @@ impl<W: PhysicsWorld> Physics<W> {
     pub fn sync(&mut self, model: &DataModel) {
         self.pass += 1;
         let pass = self.pass;
+        self.solids.refresh(model);
+        self.leave_models(model);
+        self.world.set_groups(self.solids.groups.masks());
         if let Some(workspace) = model.service("Workspace") {
             self.world.set_gravity(gravity(model));
             let all = model.descendants(workspace).unwrap_or_default();
-            // A part a joint holds to another goes where that one goes: whoever
+            // A limb a motor holds to a character goes where that one goes: whoever
             // places jointed parts moves it, and it is no box of its own.
-            let mut led: BTreeSet<InstanceId> =
-                all.iter().filter_map(|id| held_part(model, *id)).collect();
+            let welds = self.welds.read(model, &all, self.follows, &self.reseated);
+            let mut led = assembly::limbs(&self.claimed, &welds);
             // Of the parts a character claims, only the one with its body is moved by
             // it. The rest, such as a hat, go where they are welded.
             let (moved, idle) = self
@@ -438,11 +247,11 @@ impl<W: PhysicsWorld> Physics<W> {
                 .partition(|id| self.world.contains(BodyId::Instance(**id)));
             led.extend::<BTreeSet<InstanceId>>(moved);
             // Neither is one welded to such a part.
-            let welds = self.welds.read(model, &all, self.follows);
-            self.hanging = if welds.is_empty() {
+            let plain: Vec<_> = welds.iter().filter(|weld| !weld.motor).copied().collect();
+            self.hanging = if plain.is_empty() {
                 Vec::new()
             } else {
-                assembly::followers(&led, &idle, &welds)
+                assembly::followers(&led, &idle, &plain)
             };
             led.extend(&self.claimed);
             led.extend(self.hanging.iter().map(|(_, part, _)| *part));
@@ -452,7 +261,7 @@ impl<W: PhysicsWorld> Physics<W> {
                 if led.contains(id) {
                     continue;
                 }
-                let Some(mut part) = self.read_part(model, *id) else {
+                let Some(mut part) = self.solids.part(*id).copied() else {
                     continue;
                 };
                 if self.follows {
@@ -471,17 +280,32 @@ impl<W: PhysicsWorld> Physics<W> {
                 .iter()
                 .flat_map(|group| group.members.iter().map(|(id, _)| *id))
                 .collect();
+            let turned: BTreeSet<InstanceId> = welds
+                .iter()
+                .filter(|weld| weld.motor)
+                .flat_map(|weld| weld.parts)
+                .collect();
             for group in &groups {
-                self.mirror(model, &parts, &group.members);
+                self.mirror(model, &parts, &group.members, &turned);
             }
             for id in order {
                 if !grouped.contains(&id) {
-                    self.mirror(model, &parts, &[(id, CFrame::IDENTITY)]);
+                    self.mirror(model, &parts, &[(id, CFrame::IDENTITY)], &turned);
                 }
             }
             self.constraints
                 .read(model, &all, &mut self.world, &self.claimed);
+            self.movers
+                .read(model, workspace, &mut self.world, &self.claimed);
+            // A character is in the group its root part is in.
+            for id in &self.claimed {
+                if self.world.contains(BodyId::Instance(*id)) {
+                    let group = self.solids.part(*id).and_then(|part| part.desc.group);
+                    self.world.set_group(BodyId::Instance(*id), group);
+                }
+            }
         }
+        self.reseated.clear();
         let terrain = terrain_of(model);
         // Once the body is there, a sync builds at most so many chunks again; a body
         // that is not there yet is built whole. A host that builds the body itself
@@ -491,7 +315,12 @@ impl<W: PhysicsWorld> Physics<W> {
         self.sync_terrain(model, terrain, &mut |built| {
             !host && (new || built < TERRAIN_CHUNKS_PER_SYNC)
         });
-        self.known.retain(|_, (_, _, seen)| *seen == pass);
+        if let Some(id) = terrain {
+            let group = collision::group_of(model, id);
+            self.ground_group = self.solids.groups.number(&group);
+            self.world
+                .set_group(BodyId::Instance(id), self.ground_group);
+        }
         let world = &mut self.world;
         self.tracked.retain(|id, tracked| {
             let keep = tracked.seen == pass;
@@ -502,23 +331,6 @@ impl<W: PhysicsWorld> Physics<W> {
         });
     }
 
-    /// A part as the tree has it now, or nothing for an instance that is none. Only its
-    /// place is read anew if nothing else of it changed.
-    fn read_part(&mut self, model: &DataModel, id: InstanceId) -> Option<Part> {
-        let revision = model.settings_revision(id).ok()?;
-        if let Some((last, part, seen)) = self.known.get_mut(&id) {
-            if *last == revision {
-                let cframe = model.read(id).cframe("CFrame")?;
-                *seen = self.pass;
-                part.desc.cframe = cframe;
-                return Some(*part);
-            }
-        }
-        let part = describe(model, id)?;
-        self.known.insert(id, (revision, part, self.pass));
-        Some(part)
-    }
-
     /// Brings one body up to date with the tree: the parts welded into it, the root
     /// first, each with where it is from the root.
     fn mirror(
@@ -526,6 +338,7 @@ impl<W: PhysicsWorld> Physics<W> {
         model: &DataModel,
         parts: &BTreeMap<InstanceId, Part>,
         members: &[(InstanceId, CFrame)],
+        turned: &BTreeSet<InstanceId>,
     ) {
         let root = members[0].0;
         let lone = members.len() == 1;
@@ -533,7 +346,12 @@ impl<W: PhysicsWorld> Physics<W> {
         let moved = members.iter().find_map(|(id, offset)| {
             let last = self.tracked.get(id)?;
             let now = parts[id].desc.cframe;
-            (last.placed != now).then(|| {
+            // One moved in its body was not moved with it, and where a motor's owner
+            // puts a part is where it is but for the last digit.
+            let same = last.placed == now
+                || (!lone && self.reseated.contains(id))
+                || (turned.contains(id) && near(&last.placed, &now));
+            (!same).then(|| {
                 if lone {
                     now
                 } else {
@@ -597,6 +415,11 @@ impl<W: PhysicsWorld> Physics<W> {
             tracked.seen = pass;
         }
         if motion != Motion::Dynamic {
+            // The surface of an anchored part given a velocity moves; the part stays.
+            for (id, _) in members {
+                let [linear, angular] = parts[id].belt;
+                self.world.set_belt((*id).into(), linear, angular);
+            }
             return;
         }
         // A velocity a script set is the body's from now on. One that was never read is
@@ -656,230 +479,6 @@ impl<W: PhysicsWorld> Physics<W> {
         }
     }
 
-    /// Gives the terrain the body of its live grid, after handing the grid the bytes
-    /// of `SmoothGrid`. Only the chunks whose mesh changed are built again, the
-    /// oldest change first, for as long as `build` says so of the number built so
-    /// far. An empty grid leaves the terrain with no body at once.
-    fn sync_terrain(
-        &mut self,
-        model: &DataModel,
-        terrain: Option<InstanceId>,
-        build: &mut dyn FnMut(usize) -> bool,
-    ) {
-        let live = terrain.and_then(|id| Some((id, model.attached::<RefCell<Live>>(id).ok()?)));
-        let Some((id, live)) = live else {
-            if let Some(gone) = self.terrain.take() {
-                self.world.remove(gone.id.into());
-            }
-            return;
-        };
-        if let Some(last) = &self.terrain {
-            if last.id != id || !Rc::ptr_eq(&last.live, &live) {
-                self.world.remove(last.id.into());
-                self.terrain = None;
-            }
-        }
-        let terrain = self.terrain.get_or_insert_with(|| TerrainBody {
-            id,
-            live,
-            revision: 0,
-            waiting: VecDeque::new(),
-            waiting_set: BTreeSet::new(),
-            water: WaterChunks::default(),
-            water_changed: BTreeSet::new(),
-        });
-        terrain.water_changed.clear();
-        // Bytes seen before change nothing; with no bytes, the grid is what was
-        // written to it.
-        if let Some(bytes) = model.read(id).bytes(TERRAIN_GRID) {
-            let Ok(mut live) = terrain.live.try_borrow_mut() else {
-                return;
-            };
-            live.sync(&bytes);
-        }
-        let Ok(live) = terrain.live.try_borrow() else {
-            return;
-        };
-        let grid = live.grid();
-        let now = grid.revision();
-        // The water is followed from the same record, by the chunks' own voxels.
-        for chunk in grid.changed_since(terrain.revision) {
-            if terrain.water.update(grid, chunk) {
-                terrain.water_changed.insert(chunk);
-            }
-        }
-        if !terrain.water_changed.is_empty() {
-            terrain.water.rebound();
-        }
-        for chunk in grid.meshes_changed_since(terrain.revision) {
-            if terrain.waiting_set.insert(chunk) {
-                terrain.waiting.push_back(chunk);
-            }
-        }
-        terrain.revision = now;
-        let body = BodyId::Instance(id);
-        if grid.is_empty() {
-            self.world.remove(body);
-            terrain.waiting.clear();
-            terrain.waiting_set.clear();
-            terrain.water.clear();
-            return;
-        }
-        let mut built = 0;
-        while !terrain.waiting.is_empty() && build(built) {
-            built += 1;
-            let Some(chunk) = terrain.waiting.pop_front() else {
-                break;
-            };
-            terrain.waiting_set.remove(&chunk);
-            let surfaces = if terrain::may_have_ground(grid, chunk) {
-                terrain::surfaces(&self.mesher.mesh(grid, chunk).solid, grid)
-            } else {
-                Vec::new()
-            };
-            self.world.set_piece(body, chunk, surfaces);
-            self.terrain_chunk_builds += 1;
-        }
-    }
-
-    /// Gives each moving part in the terrain's water the push of the water it
-    /// displaces, and slows it by the water's drag, for the step to come.
-    ///
-    /// A part is tested at up to [`MOST_WET_POINTS`] points along each of its axes,
-    /// each standing for an equal share of its box, by how much of that share's
-    /// upright span is in water at that point. The push on each point is the water's
-    /// weight in that share of the part's volume, so a part tips to float as it
-    /// would. Only parts whose box reaches a chunk that holds water are tested, and of
-    /// those only the ones awake or in a chunk whose water just changed.
-    fn buoy(&mut self) {
-        let water = self
-            .terrain
-            .as_ref()
-            .filter(|terrain| !terrain.water.is_empty());
-        let Some(terrain) = water else {
-            for id in std::mem::take(&mut self.buoyed) {
-                let body = BodyId::Instance(id);
-                self.world.set_push(body, [0.0; 3], [0.0; 3], 0.0);
-                self.world.wake(body);
-            }
-            return;
-        };
-        let Ok(live) = terrain.live.try_borrow() else {
-            return;
-        };
-        let grid = live.grid();
-        let gravity = self.world.gravity();
-        for (id, tracked) in &self.tracked {
-            if tracked.desc.motion != Motion::Dynamic {
-                continue;
-            }
-            let body = BodyId::Instance(*id);
-            let Some(frame) = self.world.transform(body) else {
-                continue;
-            };
-            let extent = tracked.desc.shape.extent(tracked.desc.size);
-            let half = extent.map(|e| e.abs() / 2.0);
-            let r = frame.rotation;
-            let reach = [0, 1, 2].map(|i| (0..3).map(|j| r[i][j].abs() * half[j]).sum::<f32>());
-            let low =
-                [0, 1, 2].map(|i| ((frame.position[i] - reach[i]) / CHUNK_STUDS).floor() as i32);
-            let high =
-                [0, 1, 2].map(|i| ((frame.position[i] + reach[i]) / CHUNK_STUDS).floor() as i32);
-            let changed = !terrain.water_changed.is_empty()
-                && terrain
-                    .water_changed
-                    .iter()
-                    .any(|c| (0..3).all(|axis| low[axis] <= c[axis] && c[axis] <= high[axis]));
-            if !changed && self.world.is_asleep(body) {
-                continue;
-            }
-            let in_water = terrain.water.any_in(low, high);
-            if !in_water {
-                if self.buoyed.remove(id) {
-                    self.world.set_push(body, [0.0; 3], [0.0; 3], 0.0);
-                }
-                if changed {
-                    self.world.wake(body);
-                }
-                continue;
-            }
-
-            // The push of the water, point by point.
-            let counts = extent
-                .map(|e| ((e.abs() / WET_POINT_SPAN).ceil() as usize).clamp(1, MOST_WET_POINTS));
-            let share = [0, 1, 2].map(|axis| extent[axis].abs() / counts[axis] as f32);
-            let upright = (0..3)
-                .map(|j| r[1][j].abs() * share[j] / 2.0)
-                .sum::<f32>()
-                .max(1e-3);
-            let points = counts[0] * counts[1] * counts[2];
-            let mut wet_sum = 0.0;
-            let mut torque = [0.0f32; 3];
-            for a in 0..counts[0] {
-                for b in 0..counts[1] {
-                    for c in 0..counts[2] {
-                        let local = [
-                            -half[0] + share[0] * (a as f32 + 0.5),
-                            -half[1] + share[1] * (b as f32 + 0.5),
-                            -half[2] + share[2] * (c as f32 + 0.5),
-                        ];
-                        let offset =
-                            [0, 1, 2].map(|i| (0..3).map(|j| r[i][j] * local[j]).sum::<f32>());
-                        let point = [0, 1, 2].map(|i| frame.position[i] + offset[i]);
-                        let (wet, reads) = water::wet_fraction(
-                            grid,
-                            point[0],
-                            point[2],
-                            point[1] - upright,
-                            point[1] + upright,
-                        );
-                        self.water_reads += reads;
-                        wet_sum += wet;
-                        // An upward push at the point turns the part about its centre.
-                        torque[0] -= offset[2] * wet;
-                        torque[2] += offset[0] * wet;
-                    }
-                }
-            }
-            self.water_points += points as u64;
-            let wet = wet_sum / points as f32;
-            if wet <= 0.0 {
-                if self.buoyed.remove(id) {
-                    self.world.set_push(body, [0.0; 3], [0.0; 3], 0.0);
-                }
-                continue;
-            }
-            let volume = volume(tracked.desc.shape, extent);
-            // The weight of the water in one point's share of the part.
-            let each = WATER_DENSITY * volume / points as f32 * gravity;
-            let force = [0.0, each * wet_sum, 0.0];
-            // Round parts are pushed through their middle, which their points only
-            // roughly stand for.
-            let torque = match tracked.desc.shape {
-                PartShape::Ball | PartShape::Cylinder => [0.0; 3],
-                _ => torque.map(|t| t * each),
-            };
-            // The drag: velocities fall away at a rate set by the water the part
-            // displaces against its own mass.
-            let density = tracked.desc.surface.density.max(1e-3);
-            let drag = WATER_DRAG * wet * WATER_DENSITY / density;
-            self.world.set_push(body, force, torque, drag);
-            self.buoyed.insert(*id);
-            if changed {
-                self.world.wake(body);
-            }
-        }
-        let world = &mut self.world;
-        let tracked = &self.tracked;
-        self.buoyed.retain(|id| {
-            let keep = tracked.contains_key(id);
-            if !keep {
-                world.set_push(BodyId::Instance(*id), [0.0; 3], [0.0; 3], 0.0);
-            }
-            keep
-        });
-    }
-
     /// One scheduler step of physics: [`sync`](Self::sync), simulate `dt` seconds in
     /// [`substeps`](Self::substeps) equal parts, write each moved unanchored part's
     /// transform to its `CFrame`, and destroy each unanchored part that fell below
@@ -888,19 +487,32 @@ impl<W: PhysicsWorld> Physics<W> {
     /// The writes and the destruction queue their signals; the caller flushes them as
     /// it does for any other change.
     pub fn step(&mut self, model: &mut DataModel, dt: f64) {
+        self.solids.refresh(model);
+        for motor in std::mem::take(&mut self.solids.turning) {
+            if turn_motor(model, motor) {
+                self.solids.turning.insert(motor);
+            }
+        }
         self.sync(model);
         for (weld, offset) in self.welds.took.drain(..) {
             // Fails only for a weld already gone, which needs nothing more.
             let _ = model.set_unchecked_quietly(weld, assembly::HELD_AT, Value::CFrame(offset));
         }
         self.buoy();
+        self.heard = touch::listened(model);
+        self.seen_contacts.clear();
         let part = (dt / f64::from(self.substeps)) as f32;
-        for _ in 0..self.substeps {
+        for substep in 0..self.substeps {
             self.constraints.solve(&mut self.world, part);
+            self.movers.solve(&mut self.world, part);
             self.world.step(part);
+            self.note_contacts(f64::from(substep + 1) * f64::from(part));
         }
+        self.movers.tell(model, &self.world);
         let floor = model.service("Workspace").and_then(|workspace| {
-            let height = model.read(workspace).any_number("FallenPartsDestroyHeight");
+            let read = model.read(workspace);
+            let height = read.any_number("FallenPartsDestroyHeight");
+            let height = height.filter(|_| read.flag("FallHeightEnabled", true));
             height.map(|height| height as f32)
         });
         let mut fallen = Vec::new();
@@ -925,6 +537,8 @@ impl<W: PhysicsWorld> Physics<W> {
             };
             if now != tracked.placed && model.set_quietly(*id, "CFrame", Value::CFrame(now)).is_ok()
             {
+                self.touches
+                    .fly(*id, tracked.placed, now, tracked.desc.size);
                 tracked.placed = now;
             }
             tracked.desc.cframe = now;
@@ -958,146 +572,98 @@ impl<W: PhysicsWorld> Physics<W> {
         for id in fallen {
             self.tracked.remove(&id);
             self.world.remove(BodyId::Instance(id));
-            // Fails only for an instance already gone, which needs nothing more.
-            let _ = model.destroy(id);
+            destroy_fallen(model, id);
         }
         self.place_hanging(model);
     }
-}
 
-/// The volume of a part's solid, from the box it fills.
-fn volume(shape: PartShape, [x, y, z]: [f32; 3]) -> f32 {
-    let (x, y, z) = (x.abs(), y.abs(), z.abs());
-    match shape {
-        PartShape::Block => x * y * z,
-        PartShape::Ball => std::f32::consts::PI / 6.0 * x * y * z,
-        PartShape::Cylinder => std::f32::consts::PI / 4.0 * x * y * z,
-        PartShape::Wedge => x * y * z / 2.0,
-        PartShape::CornerWedge => x * y * z / 3.0,
-    }
-}
-
-/// The part an instance holds to another, if it is an enabled `Motor6D` between two
-/// parts: its `Part1`.
-fn held_part(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
-    if !model.is_a(id, JOINT_CLASS).ok()? || !model.read(id).flag("Enabled", true) {
-        return None;
-    }
-    let part = |name: &str| model.read(id).instance_of(name, PART_CLASS);
-    let (part0, part1) = (part("Part0")?, part("Part1")?);
-    (part0 != part1).then_some(part1)
-}
-
-/// A part, or nothing for an instance that is not a simulated part.
-fn describe(model: &DataModel, id: InstanceId) -> Option<Part> {
-    if !model.is_a(id, PART_CLASS).ok()? || model.is_a(id, TERRAIN_CLASS).ok()? {
-        return None;
-    }
-    let read = model.read(id);
-    let cframe = read.cframe("CFrame")?;
-    let size = read.vector("Size")?;
-    let surface = match model.get(id, "CustomPhysicalProperties") {
-        Ok(Value::PhysicalProperties(Some(custom))) => Surface {
-            density: custom.density,
-            friction: custom.friction,
-            elasticity: custom.elasticity,
-            friction_weight: custom.friction_weight,
-            elasticity_weight: custom.elasticity_weight,
-        },
-        _ => read
-            .item_name("Material")
-            .map_or(Surface::PLASTIC, |name| material::surface(&name)),
-    };
-    let desc = BoxDesc {
-        cframe,
-        size,
-        shape: PartShape::of(model, id),
-        motion: if read.flag("Anchored", false) {
-            Motion::Fixed
-        } else {
-            Motion::Dynamic
-        },
-        collides: read.flag("CanCollide", true),
-        surface,
-    };
-    Some(Part {
-        desc,
-        massless: read.flag("Massless", false),
-        priority: read.whole("RootPriority", 0) as i32,
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::disallowed_types)] // The timing uses the wall clock.
-
-    use super::*;
-    use placewright_core::value::CFrame;
-    use placewright_terrain::Voxel;
-
-    /// A tree with a `Workspace` holding a `Terrain` and a lake: water 5 voxels deep,
-    /// 320 studs square, its top at 20, over a floor of grass; and 100 plastic blocks
-    /// 4 studs a side in it, 12 studs apart.
-    fn lake() -> (DataModel, Physics) {
-        let classes = std::rc::Rc::new(placewright_classdata::class_db());
-        let mut model = DataModel::new(classes);
-        let workspace = model.create_service("Workspace").unwrap();
-        let terrain = model.create_unchecked("Terrain").unwrap();
-        model.set_parent(terrain, Some(workspace)).unwrap();
-        let mut physics = Physics::new();
-        physics.sync(&model);
-        {
-            let live = model.attached::<RefCell<Live>>(terrain).unwrap();
-            let mut live = live.borrow_mut();
-            let grid = live.grid_mut();
-            grid.fill([-40, -2, -40], [39, -1, 39], Voxel::full(Material::GRASS));
-            let water = Voxel {
-                material: Material::AIR,
-                solid: 0,
-                liquid: 255,
+    /// Notes who struck whom in the part of a step just made, `time` seconds into it.
+    fn note_contacts(&mut self, time: f64) {
+        if self.heard.is_empty() && self.watched.is_empty() {
+            return;
+        }
+        // A character's capsule stands for no part: its limbs are what touches.
+        let part = |body: BodyId| match body {
+            BodyId::Instance(id) if !self.claimed.contains(&id) => Some(id),
+            _ => None,
+        };
+        let wanted = |body: BodyId| {
+            part(body).is_some_and(|id| self.heard.contains(&id) || self.watched.contains(&id))
+        };
+        for contact in self.world.contacts(&wanted) {
+            let [Some(one), Some(two)] = contact.bodies.map(part) else {
+                continue;
             };
-            grid.fill([-40, 0, -40], [39, 4, 39], water);
+            if self.heard.contains(&one) || self.heard.contains(&two) {
+                self.touches.strike(one, two);
+            }
+            if self.watched.contains(&one) || self.watched.contains(&two) {
+                self.seen_contacts.push(PartContact {
+                    parts: [one, two],
+                    time,
+                    point: contact.point,
+                    normal: contact.normal,
+                    velocity: contact.velocity,
+                    area: contact.area,
+                });
+            }
         }
-        for i in 0..100 {
-            let x = (i % 10) as f32 * 12.0 - 54.0;
-            let z = (i / 10) as f32 * 12.0 - 54.0;
-            let block = model.create("Part").unwrap();
-            let at = CFrame::from_position([x, 19.0, z]);
-            model.set(block, "CFrame", Value::CFrame(at)).unwrap();
-            model.set(block, "Size", Value::Vector3([4.0; 3])).unwrap();
-            model.set_parent(block, Some(workspace)).unwrap();
-        }
-        physics.sync(&model);
-        while physics.terrain_chunks_waiting() > 0 {
-            physics.sync(&model);
-        }
-        (model, physics)
     }
 
-    #[test]
-    fn every_block_of_the_lake_is_pushed() {
-        let (_, mut physics) = lake();
-        physics.buoy();
-        assert_eq!(physics.buoyed.len(), 100);
-        assert_eq!(physics.water_work().0, 800);
+    /// Finds which parts began or ceased to touch since the last time and queues
+    /// `Touched` and `TouchEnded` for whoever listens. The host calls it once a step,
+    /// when every part, the limbs of characters among them, is where the step put it.
+    pub fn touch(&mut self, model: &mut DataModel) {
+        self.solids.refresh(model);
+        let terrain = terrain_of(model);
+        let world = &self.world;
+        let around = Around {
+            limbs: &self.claimed,
+            terrain,
+            on_ground: &|solid, within| {
+                let ground = terrain.map(BodyId::Instance);
+                ground.is_some_and(|ground| world.is_near(ground, &solid.form(), within))
+            },
+        };
+        self.solids
+            .touch(model, &mut self.touches, &self.heard, &around);
     }
 
-    #[test]
-    #[ignore = "a timing, for a release build: cargo test --release -p placewright-physics --lib -- --ignored --nocapture"]
-    fn time_the_water_on_a_hundred_blocks() {
-        let (_, mut physics) = lake();
-        let rounds = 1000;
-        let started = std::time::Instant::now();
-        for _ in 0..rounds {
-            physics.buoy();
+    /// Whether anything listens for touches, so that [`touch`](Self::touch) has work.
+    pub fn is_heard(&self) -> bool {
+        !self.heard.is_empty()
+    }
+}
+
+/// Whether two places are one but for rounding.
+fn near(one: &CFrame, two: &CFrame) -> bool {
+    let numbers = |at: &CFrame| {
+        let turn = at.rotation.into_iter().flatten();
+        at.position.into_iter().chain(turn).collect::<Vec<f32>>()
+    };
+    let (one, two) = (numbers(one), numbers(two));
+    one.iter()
+        .zip(&two)
+        .all(|(a, b)| (a - b).abs() <= SAME_PLACE)
+}
+
+/// Destroys a part that fell out of the world, and each model it leaves with no part.
+fn destroy_fallen(model: &mut DataModel, id: InstanceId) {
+    let mut holder = model.parent(id).ok().flatten();
+    // Fails only for an instance already gone, which needs nothing more.
+    let _ = model.destroy(id);
+    while let Some(above) = holder {
+        if model.class_name(above).ok().as_deref() != Some("Model") {
+            return;
         }
-        let elapsed = started.elapsed();
-        let (points, reads) = physics.water_work();
-        eprintln!(
-            "100 blocks in water: {:?} a step, {} points and {} voxels read",
-            elapsed / rounds,
-            points / u64::from(rounds),
-            reads / u64::from(rounds)
-        );
+        let below = model.descendants(above).unwrap_or_default();
+        if below
+            .iter()
+            .any(|id| model.is_a(*id, crate::solids::PART_CLASS) == Ok(true))
+        {
+            return;
+        }
+        holder = model.parent(above).ok().flatten();
+        let _ = model.destroy(above);
     }
 }

@@ -19,8 +19,8 @@ Every type listed is Built: its constructors, properties, methods, operators and
 | `Axes`, `Faces` | `new` | One flag for each axis and face |
 | `Font` | `new`, `fromEnum`, `fromName`, `fromId` | `Bold` |
 | `TweenInfo` | `new` | |
-| `PhysicalProperties` | `new` from numbers or a material | Crosses with a part's `CustomPhysicalProperties` |
-| `RaycastParams`, `OverlapParams` | `new` | `AddToFilter`. What each property does is with the [spatial queries](index.md#common) |
+| `PhysicalProperties` | `new` from numbers or a material | Crosses with a part's `CustomPhysicalProperties`; `CurrentPhysicalProperties` gives one |
+| `RaycastParams`, `OverlapParams` | `new` | `AddToFilter`. What each property does is in [physics](physics.md) |
 | `Random` | `new` | `NextInteger`, `NextNumber`, `NextUnitVector`, `Shuffle`, `Clone` |
 | `DateTime` | `now`, `fromUnixTimestamp`, `fromUnixTimestampMillis`, `fromUniversalTime`, `fromLocalTime`, `fromIsoDate` | `ToUniversalTime`, `ToLocalTime`, `ToIsoDate`, `FormatUniversalTime`, `FormatLocalTime` |
 | `Content` | `fromUri`, `fromAssetId`, `fromObject` | `none`. No property takes a content made from an object |
@@ -30,6 +30,6 @@ Every type listed is Built: its constructors, properties, methods, operators and
 
 - **`Random` gives its own numbers.** Roblox does not document its generator, so a seed gives a repeatable sequence here that is not the one it gives there. The generator is PCG32.
 - **`DateTime` formats in 12 languages** (**Proposed**); any other locale reads as `en-us`.
-- **Stored and sent.** Each type a property or an attribute can hold is kept, saved from the place file and crosses [replication](../design/client-and-server.md#messages).
+- **Stored and sent.** Each type a property or an attribute can hold is kept, saved from the place file and crosses [replication](../design/client-and-server.md#the-messages).
 
 Not here, because a running game does not meet them: `DockWidgetPluginGuiInfo` (plugins), `Secret`, `CatalogSearchParams` (Roblox's catalogue) and `SharedTable` (parallel Luau).

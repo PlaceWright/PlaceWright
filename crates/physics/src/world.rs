@@ -1,10 +1,13 @@
 //! The physics interface. Nothing here names the engine behind it.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::InstanceId;
+
+use crate::shape::{HullId, Hulls};
 
 /// Names one body of a world. The caller chooses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -82,6 +85,26 @@ pub struct BoxDesc {
     pub collides: bool,
     /// What it is made of.
     pub surface: Surface,
+    /// The hulls a block is made of in place of its box, for a part made from a mesh:
+    /// of those the world [was given](PhysicsWorld::share_hulls).
+    pub hulls: Option<HullId>,
+    /// The number of its collision group; none for one that collides with all.
+    pub group: Option<u8>,
+}
+
+/// Two surfaces that touch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    /// The two parts.
+    pub bodies: [BodyId; 2],
+    /// The middle of where they touch.
+    pub point: [f32; 3],
+    /// The direction out of the first and into the second, of length 1.
+    pub normal: [f32; 3],
+    /// How the second moved there, seen from the first, as the step began.
+    pub velocity: [f32; 3],
+    /// How much of the two surfaces touches, in square studs.
+    pub area: f32,
 }
 
 /// One part of a body made of several, held together: parts welded to each other.
@@ -213,6 +236,12 @@ pub struct RayHit {
     pub normal: [f32; 3],
 }
 
+/// A solid somewhere, to ask a world about.
+pub struct Form {
+    pub(crate) shape: rapier3d::parry::shape::SharedShape,
+    pub(crate) at: rapier3d::math::Pose,
+}
+
 /// What is under a body.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroundHit {
@@ -258,6 +287,24 @@ pub trait PhysicsWorld {
     /// The pairs of parts that pass through each other. Replaces the pairs given
     /// before.
     fn set_passing(&mut self, pairs: BTreeSet<(BodyId, BodyId)>);
+
+    /// Gives the world the hulls parts made from meshes name.
+    fn share_hulls(&mut self, hulls: Rc<Hulls>);
+
+    /// Says which collision groups collide: bit `m` of the mask at `n` says the groups
+    /// numbered `n` and `m` do. Until then all do.
+    fn set_groups(&mut self, masks: [u32; 32]);
+
+    /// Puts a body in a collision group; none collides with all.
+    fn set_group(&mut self, id: BodyId, group: Option<u8>);
+
+    /// Has a fixed body's surface move as if the body did, about its own centre: what
+    /// touches it is carried along and it stays. Zero for both stops it.
+    fn set_belt(&mut self, id: BodyId, linear: [f32; 3], angular: [f32; 3]);
+
+    /// The parts that touched in the last [`step`](Self::step), of those pairs `wanted`
+    /// says yes to one of.
+    fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact>;
 
     /// Pushes a moving body in the next step only: `force` through `point`, in world
     /// space, and `torque`. What is added between steps adds up. A body asleep is not
@@ -388,4 +435,19 @@ pub trait PhysicsWorld {
         max_distance: f32,
         skip: &dyn Fn(BodyId) -> bool,
     ) -> Option<GroundHit>;
+
+    /// Whether a solid shares space with a body, or for a `within` above zero comes
+    /// that near to it.
+    fn is_near(&self, id: BodyId, form: &Form, within: f32) -> bool;
+
+    /// Where a solid first meets a body on its way along `direction`, of length 1, for
+    /// `reach` studs, or comes within `margin` of it. `None` if it starts there.
+    fn meets(
+        &self,
+        id: BodyId,
+        form: &Form,
+        direction: [f32; 3],
+        reach: f32,
+        margin: f32,
+    ) -> Option<RayHit>;
 }

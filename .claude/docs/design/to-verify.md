@@ -203,19 +203,32 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 233. How an R15 limb shares its piece of the classic clothes template between its parts. The design goes by their heights.
 234. What `ApplyDescription` does with limb colours that were never set. The design leaves the limbs as they are.
 235. What `Running` tells on a floor that moves. The design tells the speed over that floor.
-236. What `Random` does with arguments that are not whole or out of order. The design drops the fraction and swaps the two.
-237. What `tostring` gives for `Axes`, `Faces`, `Ray`, `Region3`, `PhysicalProperties`, `RaycastParams`, `Content`, `PathWaypoint`, `DateTime` and the curve keys.
-238. How `Vector3int16` and `Vector2int16` treat numbers past 16 bits and division. The design rounds down and wraps, and cuts a quotient off towards zero.
-239. How `DateTime` writes each format token in languages other than English, and whether `ToIsoDate` gives milliseconds. The design gives them when they are not zero.
-240. Whether a script moved out of every container that runs it goes on, and what becomes of what a module's code started when the script that required it stops. In the design both go on.
-241. Whether a `Script` runs on the server from a player's `Backpack`, and one whose `RunContext` is Client from `Workspace`. In the design both do.
-242. The words of the errors of `require` for a path, of `loadstring` when it is not allowed, and of `BindToClose` on a client.
-243. The first values of `UserGameSettings`, such as its sensitivities. The design gives 1.
-244. What `Model:MoveTo` does for a model with no `PrimaryPart`, and whether it always turns the model upright. The design moves it by its largest part and does.
-245. What `Model:ScaleTo` does to forces, torques, springs, speeds, lights and sounds. The design keeps the motion alike.
-246. Whether `Model:MakeJoints` joins by surface type alone, and which joint each pair makes.
-247. What an instance's name longer than 100 characters becomes. The design cuts it.
-248. Whether an `IntValue` given 2.7 holds 2 or 3. The design holds 2.
-249. Which `CloseReason` a server gives when its host stops it, and whether functions bound during the close run.
-250. The errors of a selector that cannot be read, and what a selector's property test does with a value of another type.
-251. Whether `Model:BreakJoints` kills a `Humanoid` in the same step.
+236. How strongly each older mover pulls: the design has `BodyVelocity` push with `P` times the speed it is short of, `BodyPosition` with `P` times the distance less `D` times the speed, and so sag under gravity, and `BodyGyro` and `BodyAngularVelocity` the same for turning, by the assembly's own inertia.
+237. How `RocketPropulsion` steers, brakes and turns, what `CartoonFactor` does, and how near `TargetRadius` it says it is there.
+238. How fast `RotateP`, `RotateV` and `VelocityMotor` turn, and whether `Motor.MaxVelocity` counts by the step at 60 a second.
+239. How near two parts must be to touch (the design has 0.02 studs, and 0.1 for a limb), and whether a part listened to while it already rests on another is told of that.
+240. Whether a client is told of touches between two parts its server moves, and between parts a `NoCollisionConstraint` keeps apart. The design tells of both.
+241. In what order the two parts of a touch are told, whether `Humanoid.Touched` comes after its limb's own, and where in the step all of them fire. The design has them before `PostSimulation`.
+242. What a query with an unregistered `CollisionGroup` meets: everything, in the design.
+243. Whether an overlap query returns `Terrain`, and where a sent shape meets water. The design returns it where its ground is, and tests the water ahead of the shape's middle.
+244. How far a `Default` and a `PreciseConvexDecomposition` mesh is from its picture in Studio, and what such a `MeshPart` weighs there.
+245. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it, and joins nothing to a `SmoothNoOutlines` face.
+246. Whether `BindToCollisionSummaries` calls back in a step with no contact. The design does not.
+247. What setting the velocity of a character's root part does while it stands: the design takes it off the ground when it goes up, and slows the rest at the rate it walks.
+248. What `ApplyImpulse` on one client's own character weighs: the design counts every part of its assembly.
+249. What a `TrussPart` with a missing side is solid as. The design has its whole box.
+250. What `Random` does with arguments that are not whole or out of order. The design drops the fraction and swaps the two.
+251. What `tostring` gives for `Axes`, `Faces`, `Ray`, `Region3`, `PhysicalProperties`, `RaycastParams`, `Content`, `PathWaypoint`, `DateTime` and the curve keys.
+252. How `Vector3int16` and `Vector2int16` treat numbers past 16 bits and division. The design rounds down and wraps, and cuts a quotient off towards zero.
+253. How `DateTime` writes each format token in languages other than English, and whether `ToIsoDate` gives milliseconds. The design gives them when they are not zero.
+254. Whether a running script stops when it moves to a place in the tree where its kind does not run, and what becomes of what a module's code started when the script that required it stops. In the design the first stops and the second goes on.
+255. Whether a `Script` runs on the server from a player's `Backpack`, and one whose `RunContext` is Client from `Workspace`. In the design both do.
+256. The words of the errors of `require` for a path, of `loadstring` when it is not allowed, and of `BindToClose` on a client.
+257. The first values of `UserGameSettings`, such as its sensitivities. The design gives 1.
+258. What `Model:MoveTo` does for a model with no `PrimaryPart`, and whether it always turns the model upright. The design moves it by its largest part and does.
+259. What `Model:ScaleTo` does to forces, torques, springs, speeds, lights and sounds. The design keeps the motion alike.
+260. What an instance's name longer than 100 characters becomes. The design cuts it.
+261. Whether an `IntValue` given 2.7 holds 2 or 3. The design holds 2.
+262. Which `CloseReason` a server gives when its host stops it, and whether functions bound during the close run.
+263. The errors of a selector that cannot be read, and what a selector's property test does with a value of another type.
+264. Whether `Model:BreakJoints` kills a `Humanoid` in the same step.

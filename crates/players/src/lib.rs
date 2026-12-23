@@ -37,4 +37,3 @@ mod touch;
 
 pub use request::Request;
 pub use server::{Error, Ping, Server, User};
-pub use touch::limb_touched;

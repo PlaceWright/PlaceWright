@@ -31,7 +31,7 @@ Everything here is Built unless its note says otherwise. None of it has been com
 | `MoveTo`, `TranslateBy` | `MoveTo` turns the model upright and lifts it until it is clear of parts and terrain |
 | `GetBoundingBox`, `GetExtentsSize` | |
 | `ScaleTo`, `GetScale` | Scales parts, attachments, joints, constraints, lights, effects and sounds. **Proposed:** a force grows with the fourth power of the scale and a torque with the fifth |
-| `BreakJoints`, `MakeJoints` | A `Humanoid` that needs its neck dies when it is broken |
+| `BreakJoints`, `MakeJoints` | A part has them too; see [physics](physics.md). A `Humanoid` that needs its neck dies when it is broken |
 | `GetPrimaryPartCFrame`, `SetPrimaryPartCFrame`, `GetModelCFrame`, `GetModelSize`, `ResetOrientationToIdentity`, `SetIdentityOrientation`, `move`, `moveTo`, `breakJoints`, `makeJoints` | The older members |
 | `AddPersistentPlayer`, `RemovePersistentPlayer`, `GetPersistentPlayers`, `ModelStreamingMode`, `LevelOfDetail` | Kept, and do nothing: the whole tree is sent to every client |
 

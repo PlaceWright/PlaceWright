@@ -11,19 +11,31 @@
 //!
 //! Lengths are studs, times are seconds. The design is in `.claude/docs/design/physics.md`.
 
+mod answers;
 mod assembly;
+mod buoyancy;
 mod constraint;
+mod lookup;
 mod material;
+mod movers;
+mod parts;
 mod rapier;
+mod shape;
+mod solids;
 mod sync;
 mod terrain;
 mod world;
 
+pub use answers::Answers;
+pub use buoyancy::{WATER_DENSITY, WATER_DRAG};
+pub use placewright_core::world::{Filter, PartHit, Probe, Sending};
 pub use rapier::RapierWorld;
-pub use sync::{PartHit, Physics, SUBSTEPS, TERRAIN_CHUNKS_PER_SYNC, WATER_DENSITY, WATER_DRAG};
+pub use shape::{Fit, HullId, Hulls, MeshShape};
+pub use sync::{Physics, SUBSTEPS};
+pub use terrain::body::TERRAIN_CHUNKS_PER_SYNC;
 pub use terrain::water::TerrainWater;
 pub use terrain::TerrainMaterials;
 pub use world::{
-    BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
-    Motion, PhysicsWorld, RayHit, Surface,
+    BodyId, BoxDesc, CapsuleDesc, Contact, Form, GroundHit, JointAxis, JointDesc, JointId,
+    MemberDesc, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
 };

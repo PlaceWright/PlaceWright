@@ -344,7 +344,7 @@ fn query_parameters() {
         ),
         (
             "(function() RaycastParams.new().Margin = -1 end)()",
-            "Margin must be finite and at least 0",
+            "Margin is out of range",
         ),
     ]);
 }

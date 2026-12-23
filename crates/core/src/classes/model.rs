@@ -315,22 +315,18 @@ pub fn move_to(
     pivot_to(model, id, target)
 }
 
-/// The joints with a part under `id` at either end, wherever they are in the tree or under
-/// the instance.
-fn joints_of(model: &DataModel, id: InstanceId) -> Vec<InstanceId> {
-    let is_joint = |joint: &InstanceId| JOINTS.iter().any(|class| model.read(*joint).is(class));
-    let within = |part: Option<InstanceId>| {
-        part.is_some_and(|part| part == id || model.is_descendant_of(part, id) == Ok(true))
-    };
-    let mut found = model.descendants(id).unwrap_or_default();
-    found.retain(is_joint);
-    for joint in model.descendants(model.root()).unwrap_or_default() {
-        let of = model.read(joint);
-        if is_joint(&joint)
-            && !found.contains(&joint)
-            && (within(of.instance("Part0")) || within(of.instance("Part1")))
-        {
-            found.push(joint);
+/// Every joint and weld that has not been destroyed, with the two parts it names.
+pub fn joints(model: &DataModel) -> Vec<(InstanceId, [Option<InstanceId>; 2])> {
+    let classes = model.class_db();
+    let mut found = Vec::new();
+    for class in classes.classes() {
+        let name = class.name();
+        if !JOINTS.iter().any(|joint| classes.is_a(name, joint)) {
+            continue;
+        }
+        for id in model.instances_of(name) {
+            let ends = ["Part0", "Part1"].map(|end| model.read(id).instance(end));
+            found.push((id, ends));
         }
     }
     found
@@ -340,7 +336,10 @@ fn joints_of(model: &DataModel, id: InstanceId) -> Vec<InstanceId> {
 /// needs its neck, and had one, is left with no health.
 pub fn break_joints(model: &mut DataModel, id: InstanceId) -> Result<(), Error> {
     let mut lost_neck = false;
-    for joint in joints_of(model, id) {
+    let within = |part: &InstanceId| *part == id || model.is_descendant_of(*part, id) == Ok(true);
+    let mut held = joints(model);
+    held.retain(|(_, ends)| ends.iter().flatten().any(within));
+    for (joint, _) in held {
         lost_neck |= model.name(joint).is_ok_and(|name| &*name == "Neck");
         model.destroy(joint)?;
     }

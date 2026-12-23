@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
-use placewright_core::datamodel::Touch;
-use placewright_core::{DataModel, InstanceId};
+use placewright_core::datamodel::{is_motion, Follower};
+use placewright_core::{DataModel, InstanceId, TreeChange};
 
 use crate::instance::selector::{is_property_somewhere, Reach, Selector};
 use crate::instance::{instances, signal_named, SERVICE_SIGNALS};
@@ -60,7 +60,13 @@ const MANY: usize = 4096;
 
 impl Followed {
     /// Adds what a change makes it look at again.
-    fn touched(&mut self, model: &DataModel, touch: Touch) {
+    fn changed(&mut self, model: &DataModel, change: &TreeChange) {
+        let (id, left) = match change {
+            // Where a part is and how it moves is looked at in each step.
+            TreeChange::Property { property, .. } if is_motion(property) => return,
+            TreeChange::Property { id, .. } => (*id, None),
+            TreeChange::Parent { id, from } => (*id, Some(*from)),
+        };
         let Due::Some(due) = &mut self.due else {
             return;
         };
@@ -68,14 +74,14 @@ impl Followed {
             self.due = Due::All;
             return;
         }
-        due.push(touch.id);
-        if touch.left.is_some() || self.reach >= Reach::Below {
-            due.extend(model.descendants(touch.id).unwrap_or_default());
+        due.push(id);
+        if left.is_some() || self.reach >= Reach::Below {
+            due.extend(model.descendants(id).unwrap_or_default());
         }
         if self.reach >= Reach::Around {
             let above = |id: &InstanceId| model.parent(*id).ok().flatten();
-            let now = std::iter::successors(above(&touch.id), above);
-            let before = std::iter::successors(touch.left.flatten(), above);
+            let now = std::iter::successors(above(&id), above);
+            let before = std::iter::successors(left.flatten(), above);
             due.extend(now.chain(before));
         }
     }
@@ -102,6 +108,8 @@ pub(crate) struct CollectionState {
     /// The glue's function that brings every collection up to date.
     update: OnceCell<Function>,
     followed: RefCell<BTreeMap<i64, Followed>>,
+    /// The tree's journal for them, while there are any.
+    journal: Cell<Option<Follower>>,
     made: Cell<i64>,
     /// The step the ones that follow where parts are last looked in.
     seen: Cell<u64>,
@@ -113,11 +121,23 @@ pub(crate) struct CollectionState {
 fn take_changes(shared: &Shared) -> bool {
     let state = &shared.collections;
     let mut all = state.followed.borrow_mut();
-    let mut model = shared.model.borrow_mut();
-    for touch in model.take_touched() {
-        for one in all.values_mut() {
-            one.touched(&model, touch);
+    let model = shared.model.borrow();
+    match state
+        .journal
+        .get()
+        .map(|journal| model.changes_for(journal))
+    {
+        Some(Some(changes)) => {
+            for change in &changes {
+                all.values_mut().for_each(|one| one.changed(&model, change));
+            }
         }
+        // They fell too far behind.
+        Some(None) => {
+            all.values_mut().for_each(|one| one.due = Due::All);
+            state.journal.set(Some(model.follow()));
+        }
+        None => {}
     }
     let step = shared.scheduler.borrow().step_count();
     if state.seen.replace(step) != step {
@@ -195,7 +215,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             let state = &s.collections;
             let number = state.made.get() + 1;
             state.made.set(number);
-            s.model.borrow_mut().keep_touched(true);
+            if state.journal.get().is_none() {
+                state.journal.set(Some(s.model.borrow().follow()));
+            }
             let followed = Followed {
                 reach: selector.reach(),
                 selector,
@@ -214,7 +236,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             let mut all = s.collections.followed.borrow_mut();
             all.remove(&number);
             if all.is_empty() {
-                s.model.borrow_mut().keep_touched(false);
+                if let Some(journal) = s.collections.journal.take() {
+                    s.model.borrow().unfollow(journal);
+                }
             }
             Ok(())
         })?,

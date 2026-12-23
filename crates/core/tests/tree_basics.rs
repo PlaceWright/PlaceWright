@@ -458,6 +458,7 @@ fn the_journal_records_each_change_however_it_was_made() {
         id,
         property: name.into(),
     };
+    let parent = |id, from| TreeChange::Parent { id, from };
     dm.set(part, "Transparency", Value::Number(0.25)).unwrap();
     // The same value again changes nothing.
     dm.set(part, "Transparency", Value::Number(0.25)).unwrap();
@@ -476,17 +477,14 @@ fn the_journal_records_each_change_however_it_was_made() {
         property(part, "Archivable"),
         property(part, "NotKnown"),
         property(part, "Name"),
-        TreeChange::Parent { id: part },
+        parent(part, None),
     ];
     assert_eq!(dm.take_changes(), expected);
     assert!(dm.take_changes().is_empty());
 
     // Destroying records every instance of the subtree, the top first.
     dm.destroy(a).unwrap();
-    let expected = [
-        TreeChange::Parent { id: a },
-        TreeChange::Parent { id: part },
-    ];
+    let expected = [parent(a, None), parent(part, Some(a))];
     assert_eq!(dm.take_changes(), expected);
 }
 

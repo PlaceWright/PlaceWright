@@ -2,6 +2,7 @@
 //! triangles, one for each chunk and material, with flat ground merged into few
 //! triangles.
 
+pub(crate) mod body;
 pub(crate) mod water;
 
 use std::cell::RefCell;

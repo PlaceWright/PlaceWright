@@ -55,12 +55,11 @@ The record was made with no character in the place, each station cloned alone in
 
 | Stations | Share matching | Why |
 |---|---|---|
-| 04, 05, 13, 14, 15, 16, 26, 27, 29 | 96 to 100% | |
+| 04, 05, 13, 14, 15, 16, 24, 26, 27, 29 | 96 to 100% | |
 | 01, 02, 03, 07, 08, 09, 20, 28 | 90 to 97% | The misses are cylinders dropped from a height, which Studio tips onto an end, and sliding blocks that turn as they leave a ramp |
 | 06, 10, 17, 18, 19, 21 | 80 to 89% | Parts dropped on a corner or an edge tumble another way, and launched balls keep more of their speed along the ground than Studio's |
-| 11, 12, 25, 31 | 59 to 73% | Studio's round parts slow as they roll and stop; ours roll on. A round part comes back off a wall at another speed. Dominoes fall at another pace. Collision groups are not built |
+| 11, 12, 25, 31 | 59 to 75% | Studio's round parts slow as they roll and stop; ours roll on. A round part comes back off a wall at another speed. Dominoes fall at another pace. Parts saved inside each other or sunk in the floor come apart another way |
 | 22 | 33% | Blocks that strike on a floor with no friction slide for the rest of the run, so a small difference in the blow becomes a large one. The balls are left out, see below |
-| 24 | 16% | An anchored part with a velocity carries nothing with us |
 | 32 | 94% | A block turned by an `AngularVelocity`, a link of a chain and the longest pendulum drift from Studio's |
 | 30 | 72% | Welded balls and wheels that are dropped or roll differ as loose round parts do, and one dumbbell takes another way down its ramp |
 | 23 | none | Left out, see below |

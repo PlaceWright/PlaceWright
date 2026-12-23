@@ -16,7 +16,7 @@ A character that touches a `Seat` or `VehicleSeat` that is free and not `Disable
 
 It gets up when it jumps, when `Sit` is set false, when the weld or the seat goes, or when it dies. The weld is destroyed, both properties are cleared and a `VehicleSeat`'s pedals go back to zero. It takes no seat for `STAND_SECONDS` (3) after. **Proposed:** those seconds, and that a seated root part is held half a stud above where its legs would let it rest.
 
-**A rider is carried, not joined.** The physics world passes over a `SeatWeld`: the seat's assembly has neither the rider's weight nor its shape, and each side places the rider from the seat.
+**A rider is carried, not joined.** The physics world passes over a `SeatWeld`: the seat's assembly has neither the rider's weight nor its shape, and each side places the rider from the seat. When the rider is scaled, the weld's `C0` moves by half of what its root part grew, so that it stays on the seat.
 
 **Pedals.** The driver of a `VehicleSeat` sets `ThrottleFloat` and `SteerFloat` by the way it asks to walk; `Throttle` and `Steer` are the same as whole numbers. The seat turns no wheels.
 

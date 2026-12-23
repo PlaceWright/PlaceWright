@@ -30,7 +30,6 @@ pub use runtime::{
 };
 pub use stores::Stores;
 pub use world::camera::CameraView;
-pub use world::raycast::{RaycastHit, RaycastQuery};
 
 /// The registry name under which the glue's metamethods are kept.
 const META_KEY: &str = "placewright.meta";

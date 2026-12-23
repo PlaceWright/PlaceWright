@@ -4,7 +4,6 @@ pub(crate) mod attributes;
 pub(crate) mod collections;
 pub(crate) mod instance_methods;
 mod selector;
-mod surfaces;
 pub(crate) mod tree_methods;
 mod worked_out;
 
@@ -68,6 +67,9 @@ pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     ),
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
+    ("BasePart", &placewright_core::touch::SIGNALS),
+    ("BodyPosition", &["ReachedTarget"]),
+    ("RocketPropulsion", &["ReachedTarget"]),
     ("Instance", &[crate::instance::attributes::CHANGED]),
     crate::runtime::log::SIGNALS[0],
     crate::runtime::log::SIGNALS[1],
@@ -169,6 +171,14 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
             Signal::named(name)
         }
     })
+}
+
+/// The name of what a script asks for, in place of an older name of it.
+fn newer_name(s: &Shared, id: InstanceId, key: String) -> String {
+    match placewright_core::older_names::newer_name(&s.model.borrow(), id, &key) {
+        Some(newer) => newer.to_owned(),
+        None => key,
+    }
 }
 
 /// A property as the file or a script set it, whether or not the class data knows it,
@@ -273,7 +283,7 @@ fn property_value(
     from_lua(value).or_else(|_| wrong())
 }
 
-fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
+pub(crate) fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
     let table = lua.create_table_with_capacity(ids.len(), 0)?;
     for id in ids {
         table.raw_push(shared.instance(lua, *id)?)?;
@@ -311,8 +321,7 @@ pub(crate) fn register(
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
-            let key = key_text(args.get(1));
-            let key = worked_out::current_name(&key);
+            let key = &*newer_name(&s, id, key_text(args.get(1)));
             if crate::interface::gui::is_worked_out(key) {
                 crate::interface::gui::refresh(&s);
             }
@@ -386,8 +395,7 @@ pub(crate) fn register(
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
-            let key = key_text(args.get(1));
-            let key = worked_out::current_name(&key).to_owned();
+            let key = newer_name(&s, id, key_text(args.get(1)));
             if key == "OnClose" && id == s.model.borrow().root() {
                 return crate::runtime::closing::set_callback(&s, args.get(2));
             }
@@ -416,14 +424,15 @@ pub(crate) fn register(
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
                 None => (key, value),
             };
-            {
+            let value = match (value, &*key) {
+                (Value::String(name), "Name") => Value::String(short_name(name)),
+                (value, _) => {
+                    let model = s.model.borrow();
+                    value_objects::constrained(&model, id, &key, &value).unwrap_or(value)
+                }
+            };
+            if !crate::world::parts::set(&s, id, &key, &value)? {
                 let mut model = s.model.borrow_mut();
-                let value = match (value, &*key) {
-                    (Value::String(name), "Name") => Value::String(short_name(name)),
-                    (value, _) => {
-                        value_objects::constrained(&model, id, &key, &value).unwrap_or(value)
-                    }
-                };
                 or_fail(model.set(id, &key, value))?;
                 value_objects::limits_set(&mut model, id, &key);
                 if key == "PrimaryPart" {

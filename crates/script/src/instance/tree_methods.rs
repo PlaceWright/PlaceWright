@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use mlua::{Function, Lua, Table, Value as LuaValue, Variadic};
+use mlua::{Function, Lua, Table, Value as LuaValue};
 use placewright_core::value::CFrame;
 use placewright_core::{model, scale, tags, DataModel, Error as TreeError, InstanceId};
 use placewright_core::{Signal, Value};
@@ -12,7 +12,7 @@ use placewright_terrain::{Live, VOXEL_STUDS};
 
 use crate::instance::selector::Selector;
 use crate::instance::{instances, not_a_member, scriptable};
-use crate::runtime::call::{fail, guard, instance_of, missing, or_fail, Args};
+use crate::runtime::call::{fail, guard, missing, or_fail, share_method, Args};
 use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
 
@@ -21,16 +21,12 @@ const PROVIDER: &str = "ServiceProvider";
 const GAME: &str = "DataModel";
 
 /// The methods only some classes have.
-pub(crate) const METHODS: [(&str, &str); 42] = [
+pub(crate) const METHODS: [(&str, &str); 38] = [
     ("GetPivot", PLACED),
     ("PivotTo", PLACED),
     ("AddPersistentPlayer", model::CLASS),
     ("RemovePersistentPlayer", model::CLASS),
     ("GetPersistentPlayers", model::CLASS),
-    ("BreakJoints", model::CLASS),
-    ("breakJoints", model::CLASS),
-    ("MakeJoints", model::CLASS),
-    ("makeJoints", model::CLASS),
     ("GetBoundingBox", model::CLASS),
     ("GetExtentsSize", model::CLASS),
     ("GetModelCFrame", model::CLASS),
@@ -232,18 +228,6 @@ const CHANGES: &[(&str, Change)] = &[
         }
         or_fail(scale::scale_to(model, id, to))
     }),
-    ("BreakJoints", |_, model, id, _| {
-        or_fail(model::break_joints(model, id))
-    }),
-    ("breakJoints", |_, model, id, _| {
-        or_fail(model::break_joints(model, id))
-    }),
-    ("MakeJoints", |_, model, id, _| {
-        or_fail(crate::instance::surfaces::make_joints(model, id))
-    }),
-    ("makeJoints", |_, model, id, _| {
-        or_fail(crate::instance::surfaces::make_joints(model, id))
-    }),
     // The two do nothing in the engine either.
     ("SetIdentityOrientation", |_, _, _, _| Ok(())),
     ("ResetOrientationToIdentity", |_, _, _, _| Ok(())),
@@ -438,8 +422,7 @@ const OLDER: [(&str, &str); 9] = [
     ("service", "GetService"),
 ];
 
-/// Adds a method that only instances of `class` have here. If the table has one of the
-/// same name already, as a `Humanoid` has `MoveTo` too, that one keeps the rest.
+/// Adds a method for the classes [`METHODS`] gives it.
 fn add(
     lua: &Lua,
     shared: &Rc<Shared>,
@@ -447,26 +430,9 @@ fn add(
     name: &str,
     f: Function,
 ) -> mlua::Result<()> {
-    let other: Option<Function> = methods.raw_get(name)?;
-    let Some(other) = other else {
-        return methods.raw_set(name, f);
-    };
-    let classes: Vec<&str> = METHODS
-        .iter()
-        .filter(|(method, _)| *method == name)
-        .map(|(_, class)| *class)
-        .collect();
-    let s = shared.clone();
-    let either = lua.create_function(move |_, args: Variadic<LuaValue>| {
-        let ours = args.first().and_then(instance_of).is_some_and(|id| {
-            let model = s.model.borrow();
-            classes
-                .iter()
-                .any(|class| model.is_a(id, class) == Ok(true))
-        });
-        if ours { &f } else { &other }.call::<Variadic<LuaValue>>(args)
-    })?;
-    methods.raw_set(name, either)
+    let of_name = METHODS.iter().filter(|(method, _)| *method == name);
+    let classes = of_name.map(|(_, class)| *class).collect();
+    share_method(lua, shared, methods, name, classes, f)
 }
 
 /// Adds the methods to the method table the glue wraps. It comes after every other module

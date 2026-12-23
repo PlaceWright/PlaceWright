@@ -5,7 +5,6 @@ pub(crate) mod brick_color;
 pub(crate) mod date_time;
 pub(crate) mod enums;
 mod locales;
-pub(crate) mod query_params;
 pub(crate) mod random;
 pub(crate) mod records;
 pub(crate) mod region;
@@ -144,6 +143,9 @@ pub(crate) fn script_type_name(value: &LuaValue) -> String {
         if let Ok(value) = data.borrow::<ValueData>() {
             return value.0.type_name().to_owned();
         }
+        if let Some(name) = crate::world::params::type_name(data) {
+            return name.to_owned();
+        }
         if data.is::<SignalRef>() {
             return "RBXScriptSignal".to_owned();
         }
@@ -158,9 +160,6 @@ pub(crate) fn script_type_name(value: &LuaValue) -> String {
         }
         if random::is_random(data) {
             return "Random".to_owned();
-        }
-        if let Some(name) = query_params::type_name(data) {
-            return name.to_owned();
         }
     }
     match value {

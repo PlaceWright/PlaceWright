@@ -229,17 +229,22 @@ local random_meta = {
 	end,
 }
 
-local params_index, params_newindex = raw.params_index, raw.params_newindex
-local add_to_filter = wrap(raw.params_add)
-local params_meta = {
+local object_index, object_newindex = raw.object_index, raw.object_newindex
+local object_methods = wrap_all(raw.object_methods)
+
+local object_meta = {
 	__index = function(self, key)
-		if key == "AddToFilter" then
-			return add_to_filter
+		local ok, found, is_method = object_index(self, key)
+		if not ok then
+			error(found, 2)
 		end
-		return check(params_index(self, key))
+		if is_method then
+			return object_methods[key]
+		end
+		return found
 	end,
 	__newindex = function(self, key, value)
-		check(params_newindex(self, key, value))
+		check(object_newindex(self, key, value))
 	end,
 }
 
@@ -345,9 +350,9 @@ return {
 		signal = signal_meta,
 		connection = connection_meta,
 		value = value_meta,
+		object = object_meta,
 		enum = enum_meta,
 		vector = vector_meta,
 		random = random_meta,
-		params = params_meta,
 	},
 }
