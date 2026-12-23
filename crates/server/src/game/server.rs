@@ -299,7 +299,12 @@ impl GameServer {
                         // client's. The others hear of the new player now too.
                         self.send();
                         let player = self.replicator.name(player);
-                        self.send_to(index, &ToClient::LocalPlayer { player });
+                        let job = {
+                            let model = self.runtime.model().borrow();
+                            let job = model.read(model.root()).text("JobId");
+                            job.map(|job| job.to_string()).unwrap_or_default()
+                        };
+                        self.send_to(index, &ToClient::LocalPlayer { player, job });
                     }
                     Err(error) => {
                         warn(&format!("a player could not join: {error}"));

@@ -543,7 +543,8 @@ impl Client {
                         applied = true;
                     }
                 }
-                Ok(ToClient::LocalPlayer { player }) => {
+                Ok(ToClient::LocalPlayer { player, job }) => {
+                    self.runtime.set_job_id(&job);
                     let Some(player) = self.mirror.instance(player) else {
                         return Err("the game server named a player it never sent".to_owned());
                     };

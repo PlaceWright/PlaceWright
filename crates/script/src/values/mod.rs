@@ -150,6 +150,9 @@ pub(crate) fn script_type_name(value: &LuaValue) -> String {
         if let Ok(node) = data.borrow::<EnumRef>() {
             return if node.0.is_some() { "Enum" } else { "Enums" }.to_owned();
         }
+        if crate::instance::collections::is_collection(data) {
+            return "Collection".to_owned();
+        }
         if random::is_random(data) {
             return "Random".to_owned();
         }

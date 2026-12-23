@@ -2,6 +2,7 @@
 
 pub(crate) mod call;
 pub(crate) mod clock;
+pub(crate) mod closing;
 pub(crate) mod log;
 pub(crate) mod require;
 pub(crate) mod running;
@@ -274,6 +275,16 @@ pub(crate) struct Shared {
     pub(crate) gui: crate::interface::gui::GuiState,
     /// What `Debris` is to destroy.
     pub(crate) debris: crate::instance::instance_methods::DebrisState,
+    /// The groups of instances that follow a selector.
+    pub(crate) collections: crate::instance::collections::CollectionState,
+    /// The players each model was said to be persistent for.
+    pub(crate) persistent: RefCell<HashMap<InstanceId, Vec<InstanceId>>>,
+    /// The models a script gave a `PrimaryPart` since the last step.
+    pub(crate) given_primary: RefCell<Vec<InstanceId>>,
+    /// What runs when the game closes.
+    pub(crate) closing: closing::ClosingState,
+    /// How many frames were prepared.
+    pub(crate) frames: Cell<i64>,
     /// The host's clock and time zone, if it gave them.
     pub(crate) clock: clock::Clock,
     /// What is drawn from when a script gives no seed.
@@ -705,6 +716,11 @@ impl Runtime {
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
             debris: crate::instance::instance_methods::DebrisState::default(),
+            collections: crate::instance::collections::CollectionState::default(),
+            persistent: RefCell::default(),
+            given_primary: RefCell::default(),
+            closing: closing::ClosingState::default(),
+            frames: Cell::new(0),
             gui: crate::interface::gui::GuiState::default(),
             clock: clock::Clock::default(),
             random: Cell::new(crate::values::random::Generator::new(0)),
@@ -739,6 +755,8 @@ impl Runtime {
         crate::world::terrain::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
+        crate::instance::collections::register(&lua, &shared, &raw)?;
+        closing::register(&lua, &shared, &raw)?;
         crate::values::region::register(&lua, &shared, &libraries)?;
         crate::values::small_types::register(&lua, &shared, &libraries)?;
         crate::values::records::register(&lua, &shared, &libraries)?;
@@ -758,6 +776,13 @@ impl Runtime {
         unicode::register(&lua, &raw)?;
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
+        crate::instance::tree_methods::register(&lua, &shared, &raw, &libraries)?;
+        let collections = lua
+            .load(include_str!("collection.luau"))
+            .set_name(format!("={GLUE_NAME}"))
+            .set_mode(ChunkMode::Text)
+            .into_function()?;
+        raw.raw_set("collections", collections)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,
@@ -777,6 +802,7 @@ impl Runtime {
         let vector: Table = glue.raw_get::<Table>("meta")?.raw_get("vector")?;
         lua.set_type_metatable::<mlua::Vector>(Some(vector));
         let _ = shared.methods.set(glue.raw_get("methods")?);
+        crate::instance::collections::set_update(&shared, glue.raw_get("update_collections")?);
         for pair in glue
             .raw_get::<Table>("globals")?
             .pairs::<LuaValue, LuaValue>()
@@ -796,6 +822,8 @@ impl Runtime {
             let mut model = shared.model.borrow_mut();
             (model.root(), model.create_service("Workspace").ok())
         };
+        glue.raw_get::<Function>("set_game")?
+            .call::<()>(shared.instance(&lua, root)?)?;
         // Each has an older name with a capital too.
         for name in ["game", "Game"] {
             globals.raw_set(name, shared.instance(&lua, root)?)?;
@@ -899,6 +927,9 @@ impl Runtime {
     pub fn start_client_scripts(&self, player: InstanceId) -> usize {
         crate::interface::gui::attach(&self.shared, player);
         let started = starting::start_client(&self.shared, &self.lua, player);
+        // The tree was whole before the first of them ran.
+        let root = self.shared.model.borrow().root();
+        signal::fire(&self.shared, root, "Loaded", &[]);
         self.resumption_point();
         started
     }
@@ -987,6 +1018,28 @@ impl Runtime {
     /// The host says so at startup, before the first step.
     pub fn follow_server(&self) {
         self.shared.players.borrow_mut().follow();
+    }
+
+    /// Begins the end of the game: `game.Close` fires and each function a script gave to
+    /// `game:BindToClose` starts, all at once. The host goes on stepping until
+    /// [`is_closed`](Self::is_closed), or for as long as it will wait.
+    pub fn begin_close(&self) {
+        closing::begin(&self.shared, &self.lua);
+        self.resumption_point();
+    }
+
+    /// Whether every function that was to run at the end has ended.
+    pub fn is_closed(&self) -> bool {
+        closing::is_over(&self.shared)
+    }
+
+    /// Names the running server, which `game.JobId` tells. A server names itself with
+    /// something no other has, and a client says what its server told it.
+    pub fn set_job_id(&self, id: &str) {
+        let mut model = self.shared.model.borrow_mut();
+        let root = model.root();
+        // Fails only for an instance that is gone, and the root never is.
+        let _ = model.set_unchecked(root, "JobId", Value::string(id));
     }
 
     /// Runs a resumption point: the deferred threads and the signals queued so far.
@@ -1131,6 +1184,7 @@ impl Runtime {
     /// afterwards.
     pub fn render_step(&self, dt: f64) {
         let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
+        self.shared.frames.set(self.shared.frames.get() + 1);
         for event in self.shared.input.begin_frame() {
             input::deliver(&self.shared, event);
             self.resumption_point();
@@ -1242,6 +1296,8 @@ impl StepHost<Task> for StepDriver<'_> {
         let run_service = self.shared.model.borrow().service("RunService");
         let now = self.shared.scheduler.borrow().time();
         let seconds = dt;
+        let given = self.shared.given_primary.take();
+        placewright_core::model::forget_strays(&mut self.shared.model.borrow_mut(), given);
         // Animation comes before the simulation: the joints get their poses here and
         // the parts are placed once the simulation has moved their roots.
         if let Some(run_service) = run_service {

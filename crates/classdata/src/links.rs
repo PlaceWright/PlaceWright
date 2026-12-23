@@ -13,6 +13,10 @@
 //! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
 //! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
 //! - **Screen insets.** `IgnoreGuiInset` is a view of `ScreenInsets`.
+//! - **Pivots.** A model's `WorldPivot` is a view of `WorldPivotData`, which files store
+//!   and which may say that none was set.
+//! - **Constrained values.** `Value` and `ConstrainedValue` of the two older value objects
+//!   are views of `value`.
 //! - **Corners.** `CornerRadius` is spread over the radii of the four corners.
 //!
 //! The database does not describe the ones after the content ids, nor the order change
@@ -20,14 +24,14 @@
 
 use std::collections::BTreeSet;
 
-use placewright_core::constraint;
 use placewright_core::value::CFrame;
+use placewright_core::{constraint, model, value_objects};
 use placewright_core::{ClassDbBuilder, PropertyLink, Value};
 use rbx_reflection::{PropertyKind, PropertySerialization};
-use rbx_types::{BrickColor, Variant};
+use rbx_types::{BrickColor, Matrix3, Variant, Vector3};
 
 use crate::bricks::{brick_color_rgb, nearest_brick_color};
-use crate::convert::{opaque, other_variant};
+use crate::convert::{convert, opaque, other_variant};
 use crate::fonts::{font_of_item, item_of_font, UNKNOWN_FONT};
 use crate::names;
 
@@ -92,6 +96,21 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("Enabled", opposite, set_opposite)
             .with_fires(["Disabled", "Enabled"]),
     );
+    builder.add_link(
+        model::CLASS,
+        PropertyLink::new("WorldPivotData")
+            .with_view(model::WORLD_PIVOT, world_pivot, set_world_pivot)
+            .with_fires([model::WORLD_PIVOT]),
+    );
+    for class in value_objects::CONSTRAINED {
+        builder.add_link(
+            class,
+            PropertyLink::new("value")
+                .with_view(value_objects::VALUE, same, set_number)
+                .with_view("ConstrainedValue", same, set_number)
+                .with_fires([value_objects::VALUE, "ConstrainedValue"]),
+        );
+    }
     builder.add_link(
         "Lighting",
         PropertyLink::new("TimeOfDay")
@@ -258,6 +277,39 @@ fn set_secondary_axis(cframe: &Value, axis: Value) -> Option<Value> {
 
 fn set_same_number(_: &Value, value: Value) -> Option<Value> {
     matches!(value, Value::Number(_)).then_some(value)
+}
+
+fn set_number(before: &Value, value: Value) -> Option<Value> {
+    match (before, value) {
+        (Value::Int(_), Value::Number(n)) => Some(Value::Int(n as i64)),
+        (_, value @ (Value::Int(_) | Value::Number(_))) => Some(value),
+        _ => None,
+    }
+}
+
+// ----- Pivots -----
+
+/// The pivot, or nil for a model that was never given one.
+fn world_pivot(stored: &Value) -> Value {
+    let Value::Other(stored) = stored else {
+        return Value::Nil;
+    };
+    match other_variant(stored) {
+        Some(Variant::OptionalCFrame(Some(frame))) => {
+            convert(&Variant::CFrame(*frame), None, &|_| None)
+        }
+        _ => Value::Nil,
+    }
+}
+
+fn set_world_pivot(_: &Value, pivot: Value) -> Option<Value> {
+    let Value::CFrame(frame) = pivot else {
+        return None;
+    };
+    let [x, y, z] = frame.rotation.map(|[x, y, z]| Vector3::new(x, y, z));
+    let [px, py, pz] = frame.position;
+    let frame = rbx_types::CFrame::new(Vector3::new(px, py, pz), Matrix3::new(x, y, z));
+    Some(opaque(&Variant::OptionalCFrame(Some(frame))))
 }
 
 // ----- Velocities -----

@@ -360,3 +360,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: blur and colour correction are kept at every quality level, since games use them to tell a player something; bloom, depth of field and the sun's rays go below level 4.
 - 2026-12-23: Each kind of work spread over frames does one piece in its turn even when the frame's time is spent. A place that took longer than the budget each frame never loaded its images.
 - 2026-12-23: The player and the browser client run and draw their frames through one crate, `placewright-view`. The browser takes the player's turns at the work spread over frames, in place of a fixed order in which building the terrain could hold the rest back, and keeps its 8 ms.
+- 2026-12-23: Proposed: `Random` is a PCG32 of our own. Roblox does not document its generator, so a seed cannot give the same numbers within the clean-room rule.
+- 2026-12-23: Proposed: scaling a model scales forces, torques and springs by the powers of the scale that keep its motion alike; the public page says only that they scale.
+- 2026-12-23: Proposed: what a ModuleScript's code started goes on after the script that required it stops, a message written by a listener of the log is not told to it again, and dates are written in 12 languages.
+- 2026-12-23: A server given notice to stop runs what the game bound to its close for up to 30 seconds, as Roblox documents, so a launcher waits 40 seconds before it kills one, up from 10.
+- 2026-12-23: `ToClient::LocalPlayer` carries the server's `JobId`, which raised the wire's revision to 3.

@@ -1,15 +1,21 @@
 //! Instances as script values: indexing, methods and `Instance.new`.
 
 pub(crate) mod attributes;
+pub(crate) mod collections;
 pub(crate) mod instance_methods;
+mod selector;
+mod surfaces;
+pub(crate) mod tree_methods;
+mod worked_out;
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::runtime::Code;
 use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
-use placewright_core::constraint;
-use placewright_core::{ClassDb, DataModel, EnumKey, Error as TreeError, InstanceId};
+use placewright_core::datamodel::CHILD_RENAMED;
+use placewright_core::{constraint, value_objects};
+use placewright_core::{ClassDb, ConnectionId, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
 use crate::runtime::call::{fail, guard, instance_of, key_text, or_fail, Args};
@@ -21,12 +27,15 @@ use crate::values::{from_lua, glue_meta, script_type_name};
 /// Seconds a `WaitForChild` without a timeout waits before it warns.
 const INFINITE_YIELD_SECONDS: f64 = 5.0;
 
+/// The longest name of an instance, in characters.
+const NAME_LIMIT: usize = 100;
+
 /// The signals a service fires itself, by the service's class: the per-step and
 /// per-frame signals of `RunService`, and the input signals of `UserInputService`.
 /// A `Humanoid`'s are here too: whoever simulates it fires them. So are those of
 /// `Players` and of a `Player`, which the server of the players fires, and those of
 /// a `Sound`, which the runtime's sound step fires.
-const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
+pub(crate) const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (
         "RunService",
         &[
@@ -71,6 +80,11 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     crate::runtime::log::SIGNALS[1],
     crate::runtime::log::SIGNALS[2],
     crate::runtime::settings::SIGNALS[0],
+    tree_methods::SIGNALS[0],
+    tree_methods::SIGNALS[1],
+    tree_methods::SIGNALS[2],
+    tree_methods::SIGNALS[3],
+    tree_methods::SIGNALS[4],
 ];
 
 /// A reference to one instance. The runtime hands out one userdata per instance.
@@ -141,7 +155,7 @@ pub(crate) fn scriptable(model: &DataModel, id: InstanceId, name: &str) -> Optio
     (!info.tags.not_scriptable).then(|| info.value_type.clone())
 }
 
-fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal> {
+pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal> {
     Some(match name {
         "Changed" => Signal::Changed,
         "ChildAdded" => Signal::ChildAdded,
@@ -273,6 +287,14 @@ fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Tab
     Ok(table)
 }
 
+/// A name as an instance takes it: one that is too long loses its end.
+fn short_name(name: Rc<str>) -> Rc<str> {
+    match name.char_indices().nth(NAME_LIMIT) {
+        Some((end, _)) => name.get(..end).map_or(name.clone(), Rc::from),
+        None => name,
+    }
+}
+
 fn optional(lua: &Lua, shared: &Shared, id: Option<InstanceId>) -> mlua::Result<LuaValue> {
     match id {
         Some(id) => shared.instance(lua, id),
@@ -296,7 +318,8 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = key_text(args.get(1));
-            if crate::interface::gui::is_worked_out(&key) {
+            let key = worked_out::current_name(&key);
+            if crate::interface::gui::is_worked_out(key) {
                 crate::interface::gui::refresh(&s);
             }
             if key == "InstanceCount" {
@@ -311,26 +334,17 @@ pub(crate) fn register(
                 drop(model);
                 return s.to_lua(lua, &crate::world::terrain::max_extents());
             }
-            if scriptable(&model, id, &key).is_some() {
-                let mut value = match constraint::worked_out(&model, id, &key) {
+            if scriptable(&model, id, key).is_some() {
+                let value = match worked_out::read(&s, &model, id, key) {
                     Some(value) => value,
-                    None => or_fail(model.get(id, &key))?,
+                    None => or_fail(model.get(id, key))?,
                 };
-                // A file does not store `Workspace.Terrain`: it is the workspace's
-                // one `Terrain`, wherever that is among its children.
-                if key == "Terrain"
-                    && !matches!(value, Value::Instance(Some(_)))
-                    && model.is_a(id, "Workspace").unwrap_or(false)
-                {
-                    value =
-                        Value::Instance(or_fail(model.find_first_child_of_class(id, "Terrain"))?);
-                }
                 drop(model);
                 return s.to_lua(lua, &value);
             }
             let has_method = match (
-                crate::stores::method_classes(&key),
-                crate::interface::input::has_class_method(&model, id, &key),
+                crate::stores::method_classes(key),
+                crate::interface::input::has_class_method(&model, id, key),
             ) {
                 (Some(classes), _) => classes
                     .iter()
@@ -344,13 +358,13 @@ pub(crate) fn register(
             };
             if has_method {
                 if let Some(methods) = s.methods.get() {
-                    let method: LuaValue = methods.raw_get(key.as_str())?;
+                    let method: LuaValue = methods.raw_get(key)?;
                     if !method.is_nil() {
                         return Ok(method);
                     }
                 }
             }
-            if let Some(signal) = signal_named(&model, id, &key) {
+            if let Some(signal) = signal_named(&model, id, key) {
                 if key == crate::instance::attributes::CHANGED {
                     drop(model);
                     crate::instance::attributes::watch(&s, id);
@@ -358,13 +372,13 @@ pub(crate) fn register(
                 let signal = lua.create_userdata(SignalRef { id, signal })?;
                 return Ok(LuaValue::UserData(signal));
             }
-            if let Some(child) = or_fail(model.find_first_child(id, &key))? {
+            if let Some(child) = or_fail(model.find_first_child(id, key))? {
                 drop(model);
                 return s.instance(lua, child);
             }
-            let missing = not_a_member(&model, id, &key);
+            let missing = not_a_member(&model, id, key);
             drop(model);
-            match crate::runtime::settings::child(&s, id, &key)? {
+            match crate::runtime::settings::child(&s, id, key)? {
                 Some(child) => s.instance(lua, child),
                 None => Err(missing),
             }
@@ -379,6 +393,10 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = key_text(args.get(1));
+            let key = worked_out::current_name(&key).to_owned();
+            if key == "OnClose" && id == s.model.borrow().root() {
+                return crate::runtime::closing::set_callback(&s, args.get(2));
+            }
             let (expected, classes) = {
                 let model = s.model.borrow();
                 if !model.contains(id) {
@@ -404,7 +422,20 @@ pub(crate) fn register(
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
                 None => (key, value),
             };
-            or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            {
+                let mut model = s.model.borrow_mut();
+                let value = match (value, &*key) {
+                    (Value::String(name), "Name") => Value::String(short_name(name)),
+                    (value, _) => {
+                        value_objects::constrained(&model, id, &key, &value).unwrap_or(value)
+                    }
+                };
+                or_fail(model.set(id, &key, value))?;
+                value_objects::limits_set(&mut model, id, &key);
+                if key == "PrimaryPart" {
+                    s.given_primary.borrow_mut().push(id);
+                }
+            }
             if crate::runtime::starting::is_setting(&key) {
                 crate::runtime::starting::settings_written(&s, id);
             }
@@ -553,12 +584,13 @@ fn wait_for_child(
 ) -> mlua::Result<()> {
     let thread = shared.waiting_thread(lua);
     let done = Rc::new(Cell::new(false));
-    let connection = Rc::new(Cell::new(None));
+    // To the signal of a child that comes, and of one that takes another name.
+    let connections: Rc<Cell<Option<[ConnectionId; 2]>>> = Rc::default();
     let timer = Rc::new(Cell::new(None));
 
     let listener: Listener = {
         let (weak, thread, name) = (Rc::downgrade(shared), thread.clone(), name.clone());
-        let (done, connection, timer) = (done.clone(), connection.clone(), timer.clone());
+        let (done, connections, timer) = (done.clone(), connections.clone(), timer.clone());
         Rc::new(move |args: &[Value]| {
             let (Some(shared), Some(Value::Instance(Some(child)))) = (weak.upgrade(), args.first())
             else {
@@ -575,7 +607,7 @@ fn wait_for_child(
             if !matches || done.replace(true) {
                 return;
             }
-            if let Some(connection) = connection.take() {
+            for connection in connections.take().into_iter().flatten() {
                 shared.model.borrow_mut().disconnect(connection);
             }
             if let Some(timer) = timer.take() {
@@ -589,13 +621,18 @@ fn wait_for_child(
             }
         })
     };
-    let made = shared
-        .model
-        .borrow_mut()
-        .connect(parent, Signal::ChildAdded, listener);
-    let made = or_fail(made)?;
-    connection.set(Some(made));
-    shared.own_connection(shared.run_of_thread(&thread), made);
+    let made = {
+        let mut model = shared.model.borrow_mut();
+        let renamed = Signal::named(CHILD_RENAMED);
+        [
+            or_fail(model.connect(parent, Signal::ChildAdded, listener.clone()))?,
+            or_fail(model.connect(parent, renamed, listener))?,
+        ]
+    };
+    connections.set(Some(made));
+    for connection in made {
+        shared.own_connection(shared.run_of_thread(&thread), connection);
+    }
 
     let (seconds, action): (f64, HostAction) = match timeout {
         Some(seconds) => (
@@ -604,7 +641,7 @@ fn wait_for_child(
                 if done.replace(true) {
                     return;
                 }
-                if let Some(connection) = connection.take() {
+                for connection in connections.take().into_iter().flatten() {
                     shared.model.borrow_mut().disconnect(connection);
                 }
                 shared.resume(&thread, vec![LuaValue::Nil]);

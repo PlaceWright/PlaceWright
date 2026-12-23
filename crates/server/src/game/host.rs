@@ -22,6 +22,9 @@ use crate::game::server::{Door, GameServer};
 /// also bounds how long a stop takes to be seen.
 const SHORTEST_WAIT: f64 = 0.001;
 const LONGEST_WAIT: f64 = 0.05;
+/// How long the functions given to `game:BindToClose` have before the server stops all
+/// the same, as documented for Roblox.
+pub const CLOSING_TIME: Duration = Duration::from_secs(30);
 
 /// Gives a runtime the machine's time of day and a seed of its own for what is random,
 /// as a game that is really played has them.
@@ -35,10 +38,34 @@ pub fn give_real_time(runtime: &Runtime) {
     runtime.set_random_seed(RandomState::new().build_hasher().finish());
 }
 
+/// A name for a running server that no other has: a random UUID, for `game.JobId`.
+fn new_job_id() -> String {
+    let half = || RandomState::new().build_hasher().finish();
+    let bits = (u128::from(half()) << 64) | u128::from(half());
+    // Version 4, and the variant every UUID of it has.
+    let bits = bits & !(0xf << 76) & !(0x3 << 62) | (0x4 << 76) | (0x2 << 62);
+    let hex = format!("{bits:032x}");
+    [
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-")
+}
+
 /// What a server thread runs, a turn at a time.
 pub trait Turns {
     /// One turn. Returns how long, in seconds, until the next is wanted.
     fn turn(&mut self) -> f64;
+    /// Told once that the server is to stop. It is given turns until
+    /// [`is_closed`](Self::is_closed), for [`CLOSING_TIME`] at most.
+    fn begin_close(&mut self) {}
+    /// Whether nothing is left to do before stopping.
+    fn is_closed(&self) -> bool {
+        true
+    }
 }
 
 /// A game server, as its thread runs it. The server holds its own handles on the
@@ -63,8 +90,12 @@ impl Served {
     ) -> Result<Served, String> {
         let started = Instant::now();
         let clock = move || started.elapsed().as_secs_f64();
+        let prepare = |runtime: &Runtime| {
+            give_real_time(runtime);
+            runtime.set_job_id(&new_job_id());
+        };
         let server =
-            GameServer::start_prepared(model, listener, door, stores, sink, clock, give_real_time)?;
+            GameServer::start_prepared(model, listener, door, stores, sink, clock, prepare)?;
         for (name, source) in scripts {
             if server.run_source(name, source) == Outcome::Failed {
                 failed();
@@ -81,15 +112,33 @@ impl Turns for Served {
         self.server.pump(self.started.elapsed().as_secs_f64());
         self.server.until_next_step()
     }
+
+    fn begin_close(&mut self) {
+        self.server.runtime().begin_close();
+    }
+
+    fn is_closed(&self) -> bool {
+        self.server.runtime().is_closed()
+    }
 }
 
 /// Gives `turns` a turn whenever one is wanted, sleeping between two, until `stop`
-/// says to. `stop` is asked before every turn.
+/// says to, and then until what it does at its close is done. `stop` is asked before
+/// every turn.
 pub fn serve<T: Turns>(turns: &mut T, mut stop: impl FnMut(&T) -> bool) {
     while !stop(turns) {
-        let wait = turns.turn().clamp(SHORTEST_WAIT, LONGEST_WAIT);
-        std::thread::sleep(Duration::from_secs_f64(wait));
+        turn_and_wait(turns);
     }
+    turns.begin_close();
+    let begun = Instant::now();
+    while !turns.is_closed() && begun.elapsed() < CLOSING_TIME {
+        turn_and_wait(turns);
+    }
+}
+
+fn turn_and_wait(turns: &mut impl Turns) {
+    let wait = turns.turn().clamp(SHORTEST_WAIT, LONGEST_WAIT);
+    std::thread::sleep(Duration::from_secs_f64(wait));
 }
 
 /// A game server running on a thread of its own.

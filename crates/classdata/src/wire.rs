@@ -5,15 +5,16 @@
 //! The type name crosses beside the bytes, so the bytes hold the fields alone,
 //! little-endian. [`ENCODED`] lists the types written; any other is turned down.
 
+use placewright_core::tags::Tags;
 use placewright_core::value::OtherValue;
 use placewright_core::Value;
 use rbx_types::{
     AssetContentMap, Attributes, Axes, BinaryString, BrickColor, CFrame, Enum, Faces,
-    MaterialColors, Matrix3, Ray, Region3, Region3int16, SecurityCapabilities, SharedString, Tags,
+    MaterialColors, Matrix3, Ray, Region3, Region3int16, SecurityCapabilities, SharedString,
     UniqueId, Variant, Vector2int16, Vector3, Vector3int16,
 };
 
-use crate::convert::{opaque, other_variant, v3};
+use crate::convert::{opaque, other_variant, tag_bytes, tags_in, v3};
 use crate::records::Record;
 
 /// The type names [`encode_other`] writes and [`decode_other`] reads.
@@ -57,10 +58,13 @@ fn shorts(out: &mut Vec<u8>, values: &[i16]) {
 }
 
 /// The bytes of a value the core does not decode, or `None` for one that is neither a
-/// [`Record`] nor an `rbx_types` value of a type in [`ENCODED`].
+/// [`Record`], nor [`Tags`], nor an `rbx_types` value of a type in [`ENCODED`].
 pub fn encode_other(value: &OtherValue) -> Option<Vec<u8>> {
     if let Some(record) = value.payload::<Record>() {
         return record.encode();
+    }
+    if let Some(tags) = value.payload::<Tags>() {
+        return Some(tag_bytes(tags));
     }
     let mut out = Vec::new();
     match other_variant(value)? {
@@ -121,7 +125,6 @@ pub fn encode_other(value: &OtherValue) -> Option<Vec<u8>> {
         }
         Variant::SharedString(shared) => out.extend_from_slice(shared.data()),
         Variant::String(text) => out.extend_from_slice(text.as_bytes()),
-        Variant::Tags(tags) => out = tags.encode(),
         Variant::UniqueId(id) => {
             out.extend(id.index().to_le_bytes());
             out.extend(id.time().to_le_bytes());
@@ -234,7 +237,7 @@ pub fn decode_other(type_name: &str, bytes: &[u8]) -> Option<Value> {
         )),
         "SharedString" => Variant::SharedString(SharedString::new(bytes.to_vec())),
         "String" => Variant::String(String::from_utf8(bytes.to_vec()).ok()?),
-        "Tags" => Variant::Tags(Tags::decode(bytes).ok()?),
+        "Tags" => return Some(tags_in(bytes)),
         "UniqueId" => Variant::UniqueId(UniqueId::new(
             u32::from_le_bytes(fields.take()?),
             u32::from_le_bytes(fields.take()?),

@@ -8,6 +8,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use placewright_roles::{hex, RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
+use placewright_server::host::CLOSING_TIME;
 use placewright_server::lock;
 
 use crate::launcher::control::{self, Said};
@@ -15,8 +16,9 @@ use crate::launcher::ports::Attempt;
 
 /// How long a new server has to say where it listens: it loads its place first.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long a server asked to stop is given before it is killed.
-const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a server asked to stop is given before it is killed: what its scripts may
+/// take at the close, and as long again as it needs to put its data away.
+const STOP_TIMEOUT: Duration = CLOSING_TIME.saturating_add(Duration::from_secs(10));
 
 /// What every server a launcher starts shares.
 #[derive(Clone, Debug)]

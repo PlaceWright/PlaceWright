@@ -15,7 +15,7 @@ use std::rc::Rc;
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, ClassTags, PropertyInfo, PropertyTags, Value, ValueType};
 use placewright_terrain::{Material, NEW_PLACE_COLORS};
-use rbx_types::{Color3uint8, MaterialColors, TerrainMaterials, Variant};
+use rbx_types::{Color3uint8, MaterialColors, SecurityCapabilities, TerrainMaterials, Variant};
 
 /// The older names of enum items, as the public API dump lists them: the enum, the older name and the item's number.
 pub(crate) const OLDER_ITEM_NAMES: [(&str, &str, u32); 37] = [
@@ -81,9 +81,37 @@ fn add_user_settings(builder: &mut ClassDbBuilder) {
         .add_default(settings, "VignetteEnabled", Value::Bool(true));
 }
 
+/// Adds what the root says of a game that no website hosts: the ids are zero and the names
+/// empty, as in a place that was never published.
+fn add_game(builder: &mut ClassDbBuilder) {
+    let game = "DataModel";
+    for id in [
+        "CreatorId",
+        "GameId",
+        "PlaceId",
+        "PlaceVersion",
+        "PrivateServerOwnerId",
+        "VIPServerOwnerId",
+    ] {
+        builder.add_default(game, id, Value::Int(0));
+    }
+    for name in ["JobId", "PrivateServerId", "ServerRegion", "VIPServerId"] {
+        builder.add_default(game, name, Value::string(""));
+    }
+    for (property, enum_name, item) in [
+        ("CreatorType", "CreatorType", 0),
+        ("Genre", "Genre", 0),
+        ("GearGenreSetting", "GearGenreSetting", 0),
+        ("MatchmakingType", "MatchmakingType", 1),
+    ] {
+        builder.add_default(game, property, Value::enum_item(enum_name, item));
+    }
+}
+
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_user_settings(builder);
+    add_game(builder);
     let service = "UserInputService";
     builder
         .add_default(
@@ -160,6 +188,13 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         .add_default("Bone", "Transform", Value::CFrame(CFrame::IDENTITY));
     // The database lacks the property, and does not say that only `TweenService:Create`
     // makes a tween.
+    // The database holds it as closed to scripts, which the public API is not.
+    let kept = "SecurityCapabilities";
+    let mut capabilities = PropertyInfo::new("Capabilities", ValueType::Other(kept.into()));
+    capabilities.default = Some(crate::convert::opaque(&Variant::SecurityCapabilities(
+        SecurityCapabilities::default(),
+    )));
+    builder.add_property("Instance", capabilities);
     let mut tween_info = PropertyInfo::new("TweenInfo", ValueType::Other("TweenInfo".into()));
     tween_info.tags = PropertyTags {
         read_only: true,

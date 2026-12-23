@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use placewright_core::tags::{self, Tags};
 use placewright_core::value::{
     CFrame, ColorSequenceKeypoint, CustomPhysicalProperties, Font, FontStyle, NumberRange,
     NumberSequenceKeypoint, OtherValue, Rect, UDim, UDim2,
@@ -81,6 +82,23 @@ fn udim(u: rbx_types::UDim) -> UDim {
     }
 }
 
+fn holds_tags(expected: Option<&ValueType>) -> bool {
+    matches!(expected, Some(ValueType::Other(name)) if **name == *tags::PROPERTY)
+}
+
+/// The tags in the bytes a file and the wire keep them as: each tag's text, with a zero
+/// byte between two.
+pub(crate) fn tags_in(bytes: &[u8]) -> Value {
+    let tags = bytes.split(|byte| *byte == 0);
+    Tags::new(tags.map(String::from_utf8_lossy)).into()
+}
+
+/// The bytes [`tags_in`] reads.
+pub(crate) fn tag_bytes(tags: &Tags) -> Vec<u8> {
+    let tags: Vec<&str> = tags.iter().map(|tag| &**tag).collect();
+    tags.join("\0").into_bytes()
+}
+
 /// Converts a file value to a core value.
 ///
 /// - `expected` is the property's type, if the class data knows the property. Files
@@ -93,7 +111,8 @@ fn udim(u: rbx_types::UDim) -> UDim {
 ///
 /// 32-bit floats are widened exactly, so 0.8 reads as 0.800000011920929, as it does to
 /// a script. Byte colours become floats, each channel divided by 255. Every type the
-/// core has no variant for is kept whole as `Other`; see [`other_variant`].
+/// core has no variant for is kept whole as `Other`; see [`other_variant`]. Tags, which a
+/// file may hold as plain bytes too, become the core's [`Tags`].
 pub fn convert(
     variant: &Variant,
     expected: Option<&ValueType>,
@@ -107,6 +126,9 @@ pub fn convert(
         Variant::Float64(n) => Value::Number(*n),
         Variant::String(s) => Value::String(s.as_str().into()),
         Variant::ContentId(id) => Value::String(id.as_str().into()),
+        Variant::Tags(tags) => Tags::new(tags.iter()).into(),
+        Variant::BinaryString(bytes) if holds_tags(expected) => tags_in(bytes.as_ref()),
+        Variant::SharedString(shared) if holds_tags(expected) => tags_in(shared.data()),
         Variant::BinaryString(bytes) => {
             let bytes: &[u8] = bytes.as_ref();
             Value::Bytes(bytes.into())

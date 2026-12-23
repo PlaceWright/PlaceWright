@@ -89,8 +89,12 @@ impl Welds {
                     let Some(parts) = two_parts(model, *id) else {
                         continue;
                     };
+                    // What the tree says is followed on the simulating side too once it
+                    // holds the weld: scaling a model scales where its welds hold.
                     let last = self.held.get(id).filter(|weld| weld.parts == parts);
-                    let told = follows.then(|| model.read(*id).cframe(HELD_AT)).flatten();
+                    let told = (follows || last.is_some())
+                        .then(|| model.read(*id).cframe(HELD_AT))
+                        .flatten();
                     let told = told.map(|offset| Weld { parts, offset });
                     let weld = told.or(last.copied()).unwrap_or_else(|| {
                         let offset = cframe(model, parts[0], "CFrame")

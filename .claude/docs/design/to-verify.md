@@ -194,3 +194,19 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 224. How far the sun's rays reach for each `Spread`, and how bright they are.
 225. How high and thick the clouds are, what `Cover` and `Density` do between 0 and 1, and whether they drift in still air. The design has them 1,800 studs up and 700 deep, drifting slowly.
 226. Whether a post effect blurs a GUI in the world. The design blurs that and not the screen's.
+227. What `Random` does with arguments that are not whole or out of order. The design drops the fraction and swaps the two.
+228. What `tostring` gives for `Axes`, `Faces`, `Ray`, `Region3`, `PhysicalProperties`, `RaycastParams`, `Content`, `PathWaypoint`, `DateTime` and the curve keys.
+229. How `Vector3int16` and `Vector2int16` treat numbers past 16 bits and division. The design rounds down and wraps, and cuts a quotient off towards zero.
+230. How `DateTime` writes each format token in languages other than English, and whether `ToIsoDate` gives milliseconds. The design gives them when they are not zero.
+231. Whether a script moved out of every container that runs it goes on, and what becomes of what a module's code started when the script that required it stops. In the design both go on.
+232. Whether a `Script` runs on the server from a player's `Backpack`, and one whose `RunContext` is Client from `Workspace`. In the design both do.
+233. The words of the errors of `require` for a path, of `loadstring` when it is not allowed, and of `BindToClose` on a client.
+234. The first values of `UserGameSettings`, such as its sensitivities. The design gives 1.
+235. What `Model:MoveTo` does for a model with no `PrimaryPart`, and whether it always turns the model upright. The design moves it by its largest part and does.
+236. What `Model:ScaleTo` does to forces, torques, springs, speeds, lights and sounds. The design keeps the motion alike.
+237. Whether `Model:MakeJoints` joins by surface type alone, and which joint each pair makes.
+238. What an instance's name longer than 100 characters becomes. The design cuts it.
+239. Whether an `IntValue` given 2.7 holds 2 or 3. The design holds 2.
+240. Which `CloseReason` a server gives when its host stops it, and whether functions bound during the close run.
+241. The errors of a selector that cannot be read, and what a selector's property test does with a value of another type.
+242. Whether `Model:BreakJoints` kills a `Humanoid` in the same step.

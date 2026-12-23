@@ -394,3 +394,27 @@ fn older_interface_properties_load_to_the_newer_ones() {
         assert_eq!(read("StarterGui.Gui", "IgnoreGuiInset"), Value::Bool(true));
     }
 }
+
+#[test]
+fn tags_load_from_both_formats() {
+    let mut tags = rbx_types::Tags::new();
+    tags.push("Lava");
+    tags.push("Hot stuff");
+    let part = InstanceBuilder::new("Part")
+        .with_name("Tagged")
+        .with_property("Tags", tags);
+    let workspace = InstanceBuilder::new("Workspace").with_child(part);
+    let dom = WeakDom::new(InstanceBuilder::new("DataModel").with_child(workspace));
+    for bytes in [binary(&dom), xml(&dom)] {
+        let model = load(&bytes, &classes()).unwrap();
+        let part = at(&model, "Workspace.Tagged");
+        let of: Vec<String> = model
+            .tags(part)
+            .unwrap()
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        assert_eq!(of, ["Lava", "Hot stuff"]);
+        assert_eq!(model.tagged("Lava"), [part]);
+    }
+}

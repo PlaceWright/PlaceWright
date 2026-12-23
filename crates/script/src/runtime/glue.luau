@@ -95,6 +95,17 @@ local instance_meta = {
 	end,
 }
 
+-- Collections
+
+local game
+local collection_meta, update_collections = raw.collections(raw, {
+	check = check,
+	methods = methods,
+	game = function()
+		return game
+	end,
+})
+
 -- Signals and connections
 
 local signal_wait = raw.signal_wait
@@ -321,11 +332,16 @@ for library, functions in raw.libraries do
 end
 
 return {
+	update_collections = update_collections,
+	set_game = function(root)
+		game = root
+	end,
 	wrap_all = wrap_all,
 	methods = methods,
 	globals = globals,
 	meta = {
 		instance = instance_meta,
+		collection = collection_meta,
 		signal = signal_meta,
 		connection = connection_meta,
 		value = value_meta,

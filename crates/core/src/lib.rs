@@ -12,9 +12,10 @@ pub mod scheduler;
 mod tree;
 pub mod value;
 
-pub use classes::{constraint, effects, humanoid, material, part, streaming, workspace};
+pub use classes::{constraint, effects, humanoid, material, model, part, streaming, workspace};
+pub use classes::{scale, value_objects};
 pub use motion::{easing, tween};
-pub use tree::{classdb, datamodel};
+pub use tree::{classdb, datamodel, tags};
 
 pub use tree::classdb::{
     ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey,

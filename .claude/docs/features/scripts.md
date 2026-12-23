@@ -1,0 +1,38 @@
+# Luau scripts
+
+The detail of the Luau scripts row of the [feature list](index.md). How it works is in [the scheduler and the Luau binding](../design/scheduler-and-luau.md) and [client scripts](../design/client-scripts.md).
+
+Everything here is Built unless its note says otherwise. What is a guess is in [to verify](../design/to-verify.md).
+
+## Scripts
+
+| What | Note |
+|---|---|
+| `Script`, `LocalScript`, `ModuleScript` | |
+| `Enabled`, `Disabled`, `RunContext` | A change starts or stops the script |
+| A script added, cloned in, moved in or enabled later | Starts |
+| A script destroyed or disabled | Stops: its threads are not resumed again and its connections end. A script that is only moved away goes on |
+| `script` | |
+| `require` | By instance, or by a path that starts with `./`, `../`, `@self/` or `@game/`. It waits for a module that yields. An asset id raises an error that says to put the module in the place |
+| `loadstring` | Follows `ServerScriptService.LoadStringEnabled`, and is never there on a client |
+
+## Globals and libraries
+
+| Name | Members |
+|---|---|
+| Roblox's own | `game`, `Game`, `workspace`, `Workspace`, `script`, `shared`, `_G`, `Enum`, `print`, `warn`, `wait`, `spawn`, `delay`, `tick`, `time`, `elapsedTime`, `version`, `printidentity`, `typeof`, `stats`, `settings`, `UserSettings`, `ypcall` |
+| Luau's own | `assert`, `error`, `gcinfo`, `collectgarbage("count")`, `getfenv`, `setfenv`, `getmetatable`, `setmetatable`, `ipairs`, `pairs`, `next`, `newproxy`, `pcall`, `xpcall`, `rawequal`, `rawget`, `rawlen`, `rawset`, `select`, `tonumber`, `tostring`, `type`, `unpack`, `_VERSION` |
+| `task` | `wait`, `spawn`, `defer`, `delay`, `cancel`. `synchronize` and `desynchronize` belong to parallel Luau |
+| `math`, `string`, `table`, `bit32`, `buffer`, `vector`, `utf8`, `coroutine`, `os`, `debug` | Whole. `debug`'s memory categories and profile labels are taken and measure nothing |
+| `UserSettings()`, `settings()`, `stats()` | Enough for a game that asks. A flag is refused by `GetFFlag`; `UserGameSettings` keeps what is set for the run |
+
+## Services
+
+| Service | Members |
+|---|---|
+| `LogService` | `MessageOut`, `GetLogHistory`, `ClearOutput`, `Output`, `Info`, `Warn`, `Error`, `Log`, `GetLogger` |
+| `ScriptContext` | `Error`, with the message, the trace and the script |
+| `RunService` | Every step and render signal, `IsServer`, `IsClient`, `IsStudio`, `IsRunning`, `IsEdit`, `IsRunMode`, `BindToRenderStep`, `UnbindFromRenderStep` |
+| `Debris` | `AddItem`, `MaxItems` |
+
+Parallel Luau (`Actor`, `ConnectParallel`, `SharedTable`) is [a row of its own](index.md#niche).

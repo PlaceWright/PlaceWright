@@ -4,3 +4,4 @@ pub mod classdb;
 pub(crate) mod clone;
 pub mod datamodel;
 pub(crate) mod read;
+pub mod tags;

@@ -4,9 +4,7 @@ Part of the [headless core design](../core-design.md): what is not built yet, ac
 
 These are not built. Each is needed by the milestone named.
 
-1. **`BrickColor.palette` and `BrickColor.random`** are missing.
 2. **Hostile place files.** `rbx-dom`'s binary reader panics on some malformed input and sizes allocations from the file's own counts. The loader checks the framing first and catches panics, so truncated and corrupted copies of the Baseplate return errors, but a crafted file can still abort the process. Acceptable while the packager reads only the developer's own files.
-3. **`WaitForChild` in immediate mode** misses a child that is renamed to the awaited name after it was parented.
 4. **The script API's methods and events are listed by hand.** They move to the public API dump when the script API widens (rung 2).
 5. **Meshes are not shaped, and terrain collides only as a whole.** A `MeshPart`, a part with a `SpecialMesh`, a `TrussPart` and a union collide as their boxes. Any change to the grid builds the whole terrain body again rather than the chunks that changed; and the rough materials, slate, rock, basalt, cracked lava and ice, are rough by a noise of our own, not Studio's, so their ground is up to a stud from where Studio has it.
 6. **Part of an assembly's interface is missing.** Collision groups, `CanQuery`, `CanTouch`, `Touched`, network ownership, `ApplyImpulse` and the rest of the assembly methods, `AssemblyMass`, `AssemblyCenterOfMass` and `AssemblyRootPart` are not built. Setting the `Position` of a part moves its whole assembly, where Studio moves the part alone.
@@ -20,9 +18,7 @@ These are not built. Each is needed by the milestone named.
 13. **Input the interface takes is only marked.** `gameProcessedEvent` is true for it; `GuiObject.InputSink` and a layer's `InputSinkEnabled` are not read.
 14. **Only the keyboard and the mouse.** No touch, gamepad or input method editor, no `ContextActionService` or input actions, no `Mouse` object, no `GetLastInputType`, and `InputObject:IsModifierKeyDown` is missing.
 15. **The camera is only its properties.** No `ScreenPointToRay`, `ViewportPointToRay` or `WorldToScreenPoint`, no `Workspace.CurrentCamera` that replaces itself when destroyed, and `CameraType` and `CameraSubject` do nothing by themselves: the camera script reads them.
-16. **A client script starts once and is never stopped:** not when it is destroyed, disabled or moved out of its container, and enabling a disabled one does not start it. The headless command runs none. `RenderStepped` can be connected from any script. A server `Script` that arrives in `Workspace` after the place has started does not start either.
 17. **The default controls are the keyboard only.** `DevComputerMovementMode` is read only for `Scriptable`: there is no click to move, no touch and no gamepad, and no module for a place's scripts to ask for the controls or the camera.
-18. **Value arithmetic is partial.** `CFrame:ToAxisAngle`, `Orthonormalize`, `AngleBetween`, `fromRotationBetweenVectors`, `fromEulerAngles` and `ToEulerAngles` with a rotation order, and `Color3`'s `GetLuminance`, `GetContrastRatio` and `GetContrastingColor` are missing. Trigonometry is 64-bit where Studio's is 32-bit, so a result can differ in its last digits.
 19. **A `Humanoid` only walks, jumps, falls and swims.** `MoveTo`, `WalkToPoint` and `WalkToPart`, sitting, platform standing and climbing are not built, `SetStateEnabled` is heeded for `Swimming` alone, a swimmer's capsule stays upright while its body lies flat, and `Humanoid.RootPart` reads nil.
 20. **A character is one capsule.** Its rig's parts collide with nothing. It does not press on what it stands on, is not carried by a floor that moves, and its velocity can be read, as the root part's `AssemblyLinearVelocity`, but not set by a script.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.
@@ -40,7 +36,7 @@ These are not built. Each is needed by the milestone named.
 34. **Reflections are only the sky's six colours.** Nothing mirrors the scene or the sky images themselves.
 35. **Two surfaces on one face of a solid block** do not blend with each other: the later one is mixed with the block's colour alone.
 36. **No tools are copied to a player.** `StarterPack` and `StarterGear` are not copied; the places for it are `fill_player` and `fill_character` in the players crate.
-37. **Health is only held and ended.** Nothing regenerates it, `Humanoid.RequiresNeck` is not read, `Model:BreakJoints` is missing, and a dead character whose joints are kept (`BreakJointsOnDeath` false) hangs where it died, in the air too.
+37. **Health is only held and ended.** Nothing regenerates it, `Humanoid.RequiresNeck` is read by `Model:BreakJoints` alone, and a dead character whose joints are kept (`BreakJointsOnDeath` false) hangs where it died, in the air too.
 38. **`LoadCharacter` does not yield** and loads no appearance: no `HumanoidDescription`, no `CharacterAppearanceId`, no avatar from an account. `Player.Team`, `Teams`, `AllowTeamChangeOnTouch`, `Player:Kick`, `Players.MaxPlayers` and `Player.Presence` do nothing.
 39. **A `StarterCharacter` is only copied and stood up.** Its parts follow the root only through `Motor6D` joints and welds, and for an R6 one the height of its legs is not added when it is placed.
 40. **A `ForceField` is a plain ball,** with no sparkle and with flat sides at its rim, and only `TakeDamage` asks about it.
@@ -60,9 +56,15 @@ These are not built. Each is needed by the milestone named.
 54. **The interface is for a mouse and a keyboard.** No touch, no gamepad, so no selection and no `NextSelection`; no `Draggable` or `UIDragDetector`; the clipboard is not the system's; and there is no core interface, so `SetCore` does nothing. [The GUI list](../features/gui.md) has every member.
 55. **Part of the interface is drawn simply.** Every `UIGradient` is linear, `UIStroke.ZIndex` and the images of a scroll bar are not read, strokes on text are round, a turned `CanvasGroup` keeps upright corners, `Frame.Style` is not drawn, and words in the world have no mipmaps, so they shimmer far away. Shadows do not fall on a GUI.
 56. **A layer of the interface is painted whole** when anything in it changes: 2.7 ms for 3,000 labels.
-57. **A respawn clears only what was copied.** An interface a script made in `PlayerGui` on the client stays, and the connections a destroyed interface's scripts made elsewhere go on firing, as in 16.
+57. **A respawn clears only what was copied.** An interface a script made in `PlayerGui` on the client stays.
 58. **Highlights are ordered whole.** Which of two overlapping highlights draws its outline over the other goes by the nearest point of each, so one round a long wall that passes the camera counts as nearer than a figure standing before its far end. A `Highlight` does not mark a `ForceField`'s ball. [Highlights](highlight.md) lists what is guessed.
 59. **Some constraints fall short.** A long chain of hinges is left to the engine's own solver, which lets it stretch. What lands on a rope is felt by its other links only after the step. A `WeldConstraint`'s stored `State` is not read, and a `Bone`'s `Transform` moves no mesh. Movers, `PlaneConstraint` and `RigidConstraint` are not drawn. [Constraints](constraints.md) lists what is guessed.
 60. **Particles are only pictures on the client.** `Emit`, `Clear` and `SetTextureOffset` called on a server reach no client. A particle that cuts into a part shows the cut as a hard edge. The images that warp a particle or add detail to it are not read, and `FlipbookIncompatible` is not shown.
 61. **An explosion changes no terrain,** and `ExplosionType` is not read. How far it throws a part is a guess.
 62. **Effects are sorted by their middles.** Two emitters inside each other are drawn one wholly over the other, and a long beam or trail by its middle alone.
+63. **`require` by asset id raises.** Nothing is fetched by id as a game runs, so the module must be in the place.
+64. **`coroutine.finally` misses a wrapped coroutine.** Its callbacks run for threads the engine or `coroutine.resume` runs, and not for one made by `coroutine.wrap`.
+65. **A `Collection` looks at the whole tree** at each round of signals in which anything changed. One is cheap; many in a large place are not.
+66. **`Content.fromObject` makes a value no property takes,** until there are editable images and meshes to make one from.
+67. **Trigonometry is 64-bit** where Studio's is 32-bit, so a result can differ in its last digits.
+68. **The persistent players of a model, `Capabilities` and `Sandboxed` are only kept.** There is no streaming for the first, and no script has fewer rights than another.

@@ -22,7 +22,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("2", 3_060_815_319);
+const RECORDED: (&str, u32) = ("3", 929_201_839);
 
 fn track() -> TrackReport {
     TrackReport {
@@ -113,7 +113,10 @@ fn frames() -> Vec<Vec<u8>> {
             changes,
             last: true,
         },
-        ToClient::LocalPlayer { player: NetId(7) },
+        ToClient::LocalPlayer {
+            player: NetId(7),
+            job: "job".to_owned(),
+        },
         ToClient::Correct {
             correction: 3,
             root: NetId(8),

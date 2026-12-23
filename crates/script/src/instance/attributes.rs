@@ -44,6 +44,11 @@ fn read(model: &DataModel, id: InstanceId) -> Option<&Attributes> {
     }
 }
 
+/// The value of an instance's attribute.
+pub(crate) fn value(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
+    read(model, id)?.get(name).map(to_value)
+}
+
 /// The signal of one attribute. A script cannot make a signal of this name in another
 /// way, because no event has a space in its name.
 fn signal_of(name: &str) -> Signal {
@@ -213,9 +218,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         "GetAttribute",
         guard(lua, "GetAttribute", move |lua, args| {
             let (id, name) = (args.this()?, args.string(1)?);
-            let value = read(&s.model.borrow(), id)
-                .and_then(|attributes| attributes.get(name.as_str()))
-                .map(to_value);
+            let value = value(&s.model.borrow(), id, &name);
             s.to_lua(lua, &value.unwrap_or(Value::Nil))
         })?,
     )?;

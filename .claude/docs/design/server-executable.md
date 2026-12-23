@@ -14,7 +14,7 @@ Part of the [headless core design](../core-design.md): the headless `placewright
 - `--save` is the folder of the game's SQLite file; by default the player's, `PlaceWright/<place file name>` in the user's application data.
 - A server's word for the coordinator, `ServerNotice`, is written to standard error when it was started by hand.
 - It runs until it is asked to stop, or once `--steps` steps have run (a turn may run a step or two past) or `--seconds` have passed on the machine's clock. It says on standard error where it serves and how many steps ran. `print` goes to standard output, warnings and errors to standard error, and the command fails if anything was written as an error.
-- **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, and dropping the server closes its stores; the data store carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
+- **Stopping.** Ctrl+C (on Unix also the signals that ask a process to end, through `ctrlc`) or a line `stop` on standard input asks it to stop; it finishes its turn, runs what the game [bound to its close](instance-tree.md#the-end-of-a-game) for up to 30 seconds, and dropping the server closes its stores; the data store carries out every write already asked for. Standard input that ends asks nothing, so a server run with no input runs on.
 - **Launched.** With `--launched` it is a launcher's child and speaks the [control lines](#the-launchers-control-lines): it writes where it listens and each `ServerNotice` on standard output, sends what scripts print to standard error instead, and stops too when its standard input ends, so a launcher that dies takes its servers with it.
 
 **Proposed:** the flags, and a pack's start place as the place served. `--redis-url`, `PLACEWRIGHT_REDIS_URL`, and hubs of the server's own process without them.
@@ -79,7 +79,7 @@ It writes one line on standard output, `coordinator <url>`, once it listens, and
 
 **Stopping.** Ctrl+C or a line `stop` on standard input stops it: the API stops taking requests and lets those under way finish, then each server is asked to stop and waited for, and each finishes its queued store writes as it stops. Its children are started in a process group of their own, so a Ctrl+C at the console reaches the coordinator alone, which stops them in order.
 
-**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start and 10-second stop limits; `--server-ports` written `<first>-<last>` or `N`, the lowest free port first, a port held elsewhere set aside for 60 seconds, and the words of a full game.
+**Proposed:** the flags; `--listen` defaulting to `127.0.0.1:0` with the address written out; 50 players to a server; the 60-second start limit and the 40-second stop limit, which is the 30 seconds a game has for its close and 10 more; `--server-ports` written `<first>-<last>` or `N`, the lowest free port first, a port held elsewhere set aside for 60 seconds, and the words of a full game.
 
 ### The launcher's control lines
 

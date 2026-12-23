@@ -43,8 +43,9 @@ pub enum ToClient {
     /// Changes to apply in order. A list is whole once a message with `last` set has
     /// arrived; a client applies nothing of it before then.
     Changes { changes: Vec<Change>, last: bool },
-    /// Which `Player` is the client's own.
-    LocalPlayer { player: NetId },
+    /// Which `Player` is the client's own, and the running server's name, which
+    /// `game.JobId` tells.
+    LocalPlayer { player: NetId, job: String },
     /// The server put the root part of the client's own character somewhere the
     /// client did not say: a server script moved it, or the server refused where the
     /// client said it was. The client puts it there, and from then on says
@@ -261,7 +262,10 @@ impl Message for ToClient {
                     write_change(out, change);
                 }
             }
-            ToClient::LocalPlayer { player } => out.u64(player.0),
+            ToClient::LocalPlayer { player, job } => {
+                out.u64(player.0);
+                out.str(job);
+            }
             ToClient::Correct {
                 correction,
                 root,
@@ -310,6 +314,7 @@ impl Message for ToClient {
             }
             LOCAL_PLAYER => ToClient::LocalPlayer {
                 player: NetId(payload.u64()?),
+                job: payload.str()?.to_owned(),
             },
             CORRECT => ToClient::Correct {
                 correction: payload.u32()?,

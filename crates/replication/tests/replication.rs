@@ -229,7 +229,10 @@ fn every_message_crosses_unchanged_and_a_damaged_one_is_rejected() {
             ],
             last: true,
         },
-        ToClient::LocalPlayer { player: NetId(7) },
+        ToClient::LocalPlayer {
+            player: NetId(7),
+            job: "job".to_owned(),
+        },
         ToClient::Correct {
             correction: 3,
             root: NetId(8),
@@ -777,16 +780,13 @@ fn what_the_host_skips_is_told_to_nobody() {
 
 #[test]
 fn a_value_the_core_does_not_decode_crosses_through_the_hosts_coder() {
-    use rbx_types::{BrickColor, Tags, Variant, Vector3int16};
+    use rbx_types::{BrickColor, Variant, Vector3int16};
     let mut server = model();
     let teams = server.create_service("Teams").unwrap();
     let team = child(&mut server, "Team", "Red", teams);
     let colour = Variant::BrickColor(BrickColor::from_number(21).unwrap());
-    let mut tags = Tags::new();
-    tags.push("lava");
     let values = [
         ("TeamColor", colour),
-        ("Tags", Variant::Tags(tags)),
         (
             "NotAProperty",
             Variant::Vector3int16(Vector3int16::new(1, -2, 3)),
@@ -1199,4 +1199,30 @@ fn a_joints_pose_is_never_told() {
         })
         .collect();
     assert!(!properties.contains(&"Transform"), "{properties:?}");
+}
+
+#[test]
+fn tags_pivots_and_scales_cross() {
+    let mut server = model();
+    let workspace = server.create_service("Workspace").unwrap();
+    let whole = child(&mut server, "Model", "Whole", workspace);
+    child(&mut server, "Part", "Piece", whole);
+    server.add_tag(whole, "Lava").unwrap();
+    let mut link = Link::new(&mut server);
+    link.sync(&mut server);
+    let copy = link.client.tagged("Lava");
+    assert_eq!(copy.len(), 1);
+    let copy = copy[0];
+
+    // Changed once the client has them.
+    server.add_tag(whole, "Hot stuff").unwrap();
+    server.remove_tag(whole, "Lava").unwrap();
+    let pivot = CFrame::from_position([1.0, 2.0, 3.0]);
+    placewright_core::model::pivot_to(&mut server, whole, pivot).unwrap();
+    placewright_core::scale::scale_to(&mut server, whole, 2.0).unwrap();
+    link.sync(&mut server);
+    assert!(link.client.tagged("Lava").is_empty());
+    assert_eq!(link.client.tagged("Hot stuff"), [copy]);
+    assert_eq!(placewright_core::model::pivot(&link.client, copy), pivot);
+    assert_eq!(placewright_core::scale::scale(&link.client, copy), 2.0);
 }

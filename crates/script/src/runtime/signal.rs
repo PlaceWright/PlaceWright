@@ -85,6 +85,7 @@ pub(crate) fn is_immediate(shared: &Shared) -> bool {
 /// What those listeners queue waits for the next round.
 pub(crate) fn flush_round(shared: &Shared) -> bool {
     shared.send_log();
+    crate::instance::collections::update(shared);
     let calls = shared.model.borrow_mut().take_pending();
     let mut ran = false;
     for call in &calls {
