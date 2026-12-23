@@ -60,6 +60,8 @@ fn lighting_changed_says_whether_the_sky_did() {
         task.spawn(function()
             local sky = Instance.new("Sky")
             local air = Instance.new("Atmosphere")
+            -- The service this script made is listened to once it has come.
+            task.wait()
             step("time", function() lighting.ClockTime = 3 end)
             step("quiet", function()
                 lighting.GlobalShadows = not lighting.GlobalShadows
