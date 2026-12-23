@@ -15,6 +15,7 @@ mod extras;
 mod fonts;
 mod links;
 pub mod names;
+mod people;
 pub mod wire;
 
 use std::collections::BTreeMap;

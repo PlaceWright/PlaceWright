@@ -1,13 +1,13 @@
 //! One step of a swimming character.
 
-use placewright_core::humanoid::{self, HumanoidState};
+use placewright_core::humanoid::HumanoidState;
 use placewright_core::value::vector::{length, scale};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, PhysicsWorld};
 
+use super::body::{turn_towards, yaw_towards, Body};
 use super::speed::swimming_due;
 use super::walk::{enter, floor_under, Tick, HEIGHT_GAIN, STICK_DISTANCE, TURN_RATE};
-use super::{turn_towards, yaw_towards, Body};
 
 /// How far past the surface the underside of a swimming character's root part may come
 /// before it stops swimming, in studs. One on the ground starts when that underside
@@ -145,7 +145,7 @@ pub(super) fn swim<W: PhysicsWorld>(
     enter(model, humanoid, body, HumanoidState::Swimming);
 
     // The way to swim, no longer than 1.
-    let asked = humanoid::walk_direction(model, humanoid);
+    let asked = body.way;
     let full = length(asked);
     let moving = full.is_finite() && full > 1e-4;
     let direction = if moving {

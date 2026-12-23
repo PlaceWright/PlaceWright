@@ -14,7 +14,12 @@
 //! part is: solid to the characters moved here, as Roblox's characters are to each
 //! other, and moved only by that side's word.
 
+mod body;
+mod climb;
+mod errand;
+mod loose;
 mod push;
+mod seat;
 mod speed;
 mod swim;
 mod walk;
@@ -27,56 +32,28 @@ use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_physics::{BodyId, CapsuleDesc, Motion, Physics, PhysicsWorld};
 
+pub use body::{HEAD_ROOM, RISE_SECONDS};
+pub use climb::{CLIMB_REACH, CLIMB_SPEED, RUNG_GAP};
+pub use errand::{ARRIVAL, WALK_SECONDS};
+pub use loose::{FALLEN_SECONDS, RAGDOLL_SECONDS};
 pub use push::PUSH_FORCE;
-pub(crate) use speed::{running_due, swimming_due};
+pub(crate) use speed::{climbing_due, running_due, swimming_due};
 pub use swim::{
     DIVE_SLOPE, FLOAT_DEPTH, JUMP_OUT_DEPTH, JUMP_SWIM_SPEED, LEAVE_WATER, RISE_SPEED, SINK_SPEED,
     SURFACE_SWIM_SPEED, SWIM_LIFT, SWIM_SPEED, SWIM_UP_LIMIT,
 };
 pub use walk::{AIR_ACCELERATION, GROUND_ACCELERATION, HEIGHT_GAIN, STICK_DISTANCE, TURN_RATE};
 
+use body::{shape_of, turn_and_lean, yaw_towards, Body, Form, Shape};
+use errand::Errands;
 use push::push_loose;
-use walk::{add_capsule, drive_one, enter, Tick};
+use walk::{drive_one, enter, Tick};
 
-/// How far the capsule reaches above the root part, in studs: room for a head.
-pub const HEAD_ROOM: f32 = 1.0;
+/// The property of the root part that holds how fast it turns.
+const ROOT_SPIN: &str = "AssemblyAngularVelocity";
 
 /// The class every part derives from.
 const PART_CLASS: &str = "BasePart";
-
-/// The capsule of a character, from its root part and its hip height.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Shape {
-    radius: f32,
-    height: f32,
-    /// How far the underside of the capsule is held above the floor.
-    float: f32,
-    /// The centre of the root part, measured up from the centre of the capsule.
-    root_offset: f32,
-}
-
-/// What the controller keeps of one character between steps.
-#[derive(Debug)]
-struct Body {
-    /// The `Model`, or whatever holds the `Humanoid`.
-    character: InstanceId,
-    root: InstanceId,
-    shape: Shape,
-    /// The turn about the vertical, in radians. Zero looks along -Z.
-    yaw: f32,
-    /// How far the body leans over the way it faces, in radians: zero upright, a
-    /// quarter turn face down along the water. Only swimming leans it.
-    tilt: f32,
-    state: HumanoidState,
-    /// The `CFrame` last written to the root part. Any other value is a script's.
-    written: Option<CFrame>,
-    /// The speed `Running` last reported.
-    reported_speed: f32,
-    /// Whether the body's gravity is off, as it is while the height is held.
-    weightless: bool,
-    /// The states entered since [`Characters::take_entered`] was last called.
-    entered: Vec<HumanoidState>,
-}
 
 /// What is under a character.
 #[derive(Clone, Copy)]
@@ -94,6 +71,10 @@ pub struct Characters {
     /// The living characters another side moves, by root part: each is held as a
     /// fixed capsule where its root part is.
     held: BTreeMap<InstanceId, Shape>,
+    /// The characters another side moves that sit in a seat: each is where the seat has
+    /// it, by `Humanoid` with its root part.
+    riders: Vec<(InstanceId, InstanceId)>,
+    errands: Errands,
     /// Says whether a character is this controller's to move, if not all are.
     only: Option<Only>,
 }
@@ -106,81 +87,6 @@ impl std::fmt::Debug for Characters {
         f.debug_struct("Characters")
             .field("bodies", &self.bodies)
             .finish_non_exhaustive()
-    }
-}
-
-/// The frame of a root part at `position` turned by `yaw` and leaning `tilt` over the
-/// way it faces.
-fn leaning(position: [f32; 3], yaw: f32, tilt: f32) -> CFrame {
-    if tilt == 0.0 {
-        return CFrame::upright(position, yaw);
-    }
-    let (sin, cos) = yaw.sin_cos();
-    let (st, ct) = tilt.sin_cos();
-    CFrame {
-        position,
-        rotation: [
-            [cos, -sin * st, sin * ct],
-            [0.0, ct, st],
-            [-sin, -cos * st, cos * ct],
-        ],
-    }
-}
-
-/// The turn and the lean of a frame: what [`leaning`] made it from.
-fn turn_and_lean(cframe: &CFrame) -> Option<(f32, f32)> {
-    let (look, up) = (cframe.look_vector(), cframe.up_vector());
-    // Lying flat it looks straight down, and its top points the way it faces.
-    let yaw = if up[1].abs() < 0.7 {
-        yaw_towards(up[0], up[2])?
-    } else {
-        yaw_towards(look[0] * up[1], look[2] * up[1])?
-    };
-    let (sin, cos) = yaw.sin_cos();
-    let ahead = -(up[0] * sin + up[2] * cos);
-    Some((yaw, ahead.atan2(up[1])))
-}
-
-/// The turn that looks along a direction over the ground, if it has one.
-fn yaw_towards(x: f32, z: f32) -> Option<f32> {
-    ((x * x + z * z).sqrt() > 1e-4).then(|| (-x).atan2(-z))
-}
-
-/// `from` moved towards `to` by at most `step`, the short way round.
-fn turn_towards(from: f32, to: f32, step: f32) -> f32 {
-    let tau = std::f32::consts::TAU;
-    let difference = (to - from + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI;
-    if difference.abs() <= step {
-        to
-    } else {
-        from + step.copysign(difference)
-    }
-}
-
-/// The capsule of a character with that root part and `Humanoid`.
-fn shape_of(model: &DataModel, character: InstanceId, hum: InstanceId, root: InstanceId) -> Shape {
-    let size = model
-        .read(root)
-        .finite_vector("Size")
-        .unwrap_or(crate::build::ROOT_PART_SIZE);
-    let radius = (size[0] / 2.0).max(0.1);
-    let height = (size[1] + HEAD_ROOM).max(radius * 2.0);
-    let mut float = model.read(hum).number("HipHeight", 0.0);
-    // An R6 character stands on its legs as well: its hip height is measured from
-    // their top.
-    if matches!(model.get(hum, "RigType"), Ok(Value::Enum(item)) if item.value == 0) {
-        if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
-            if let Some(leg) = model.read(leg).vector("Size") {
-                float += leg[1];
-            }
-        }
-    }
-    Shape {
-        radius,
-        height,
-        float: float.max(0.0),
-        // The undersides of the capsule and of the root part are level.
-        root_offset: (size[1] - height) / 2.0,
     }
 }
 
@@ -324,6 +230,17 @@ impl Characters {
             keep
         });
         self.hold(model, physics.world_mut(), &others);
+        let everyone = found
+            .iter()
+            .chain(&others)
+            .map(|(humanoid, _, _)| *humanoid);
+        let everyone: BTreeSet<InstanceId> = everyone.collect();
+        self.errands.keep(|humanoid| everyone.contains(&humanoid));
+        for (humanoid, _, root) in &others {
+            if humanoid::state(model, *humanoid) != HumanoidState::Dead {
+                self.errands.step(model, *humanoid, *root, dt as f32, false);
+            }
+        }
         push_loose(model, physics, &others, dt as f32);
 
         let gravity = gravity(model);
@@ -339,7 +256,10 @@ impl Characters {
                 continue;
             }
             self.adopt(model, physics.world_mut(), humanoid, character, root);
+            let errand = self.errands.step(model, humanoid, root, tick.dt, true);
+            let way = errand.unwrap_or_else(|| humanoid::walk_direction(model, humanoid));
             if let Some(body) = self.bodies.get_mut(&humanoid) {
+                body.way = way;
                 drive_one(model, physics.world_mut(), humanoid, body, &tick);
             }
         }
@@ -354,8 +274,13 @@ impl Characters {
         others: &[(InstanceId, InstanceId, InstanceId)],
     ) {
         let mut living = BTreeSet::new();
+        self.riders.clear();
         for (humanoid, character, root) in others {
             if humanoid::state(model, *humanoid) == HumanoidState::Dead {
+                continue;
+            }
+            if humanoid::seated_frame(model, *humanoid, *root).is_some() {
+                self.riders.push((*humanoid, *root));
                 continue;
             }
             let Some(cframe) = model.read(*root).cframe("CFrame") else {
@@ -405,11 +330,14 @@ impl Characters {
         let _ = model.set_unchecked(humanoid, "MoveDirection", Value::Vector3([0.0; 3]));
         world.remove(BodyId::Instance(body.root));
         body.written = None;
+        body.form = Form::Upright;
+        body.rise = None;
     }
 
     /// Makes or mends the body of one character: a new character gets a capsule, one
     /// whose root part was changed for another or whose size changed gets a new one
-    /// where it stands, and one whose root part a script moved is moved with it.
+    /// where it stands, and one whose root part a script moved or gave a velocity is
+    /// moved with it.
     fn adopt<W: PhysicsWorld>(
         &mut self,
         model: &DataModel,
@@ -418,80 +346,106 @@ impl Characters {
         character: InstanceId,
         root: InstanceId,
     ) {
-        let Some(cframe) = model.read(root).cframe("CFrame") else {
+        let read = model.read(root);
+        let Some(cframe) = read.cframe("CFrame") else {
             return;
         };
+        let velocity = read.finite_vector(humanoid::ROOT_VELOCITY);
+        let velocity = velocity.unwrap_or_default();
+        let spin = read.finite_vector(ROOT_SPIN).unwrap_or_default();
         let shape = shape_of(model, character, humanoid, root);
         let look = cframe.look_vector();
+        let id = BodyId::Instance(root);
 
-        if let Some(body) = self.bodies.get_mut(&humanoid) {
-            let id = BodyId::Instance(body.root);
-            let moved = body.written != Some(cframe);
-            if body.root == root && body.shape == shape && world.contains(id) {
-                if moved {
-                    let centre = [
-                        cframe.position[0],
-                        cframe.position[1] - shape.root_offset,
-                        cframe.position[2],
-                    ];
-                    world.set_transform(id, CFrame::from_position(centre));
-                    // A swimmer moved keeps the lean it was given.
-                    (body.yaw, body.tilt) = if body.state == HumanoidState::Swimming {
-                        turn_and_lean(&cframe).unwrap_or((body.yaw, body.tilt))
-                    } else {
-                        (yaw_towards(look[0], look[2]).unwrap_or(body.yaw), 0.0)
-                    };
-                    body.written = Some(cframe);
-                }
-                return;
-            }
-            // Another root part or another size: a new capsule that keeps the speed.
-            let velocity = world.linear_velocity(id);
-            world.remove(id);
-            body.character = character;
-            body.root = root;
-            body.shape = shape;
-            body.weightless = false;
-            body.written = Some(cframe);
-            body.yaw = yaw_towards(look[0], look[2]).unwrap_or(body.yaw);
-            add_capsule(world, root, &shape, &cframe);
-            if let Some(velocity) = velocity {
-                world.set_linear_velocity(BodyId::Instance(root), velocity);
-            }
-            return;
-        }
-
-        add_capsule(world, root, &shape, &cframe);
-        self.bodies.insert(
-            humanoid,
-            Body {
+        let Some(body) = self.bodies.get_mut(&humanoid) else {
+            let mut body = Body {
                 character,
                 root,
                 shape,
+                form: Form::Upright,
                 yaw: yaw_towards(look[0], look[2]).unwrap_or(0.0),
                 tilt: 0.0,
                 state: humanoid::state(model, humanoid),
+                since: 0.0,
                 written: Some(cframe),
+                written_velocity: velocity,
+                written_spin: spin,
                 reported_speed: 0.0,
                 weightless: false,
+                rise: None,
+                way: [0.0; 3],
+                launched: false,
+                floor_rise: 0.0,
+                no_climb: 0.0,
+                left_seat: None,
                 entered: Vec::new(),
-            },
-        );
+            };
+            body.place(world, &cframe);
+            world.set_linear_velocity(id, velocity);
+            self.bodies.insert(humanoid, body);
+            return;
+        };
+
+        let there = world.contains(id) || body.form == Form::Seated;
+        if body.root != root || body.shape != shape || !there {
+            // Another root part or another size: a new body that keeps the speed.
+            let was = world.linear_velocity(BodyId::Instance(body.root));
+            world.remove(BodyId::Instance(body.root));
+            body.character = character;
+            body.root = root;
+            body.shape = shape;
+            body.place(world, &cframe);
+            world.set_linear_velocity(id, was.unwrap_or(velocity));
+        } else if body.written != Some(cframe) {
+            world.set_transform(id, body.centre(&cframe));
+        }
+        if body.written != Some(cframe) {
+            body.rise = None;
+            // A swimmer moved keeps the lean it was given.
+            (body.yaw, body.tilt) = if body.state == HumanoidState::Swimming {
+                turn_and_lean(&cframe).unwrap_or((body.yaw, body.tilt))
+            } else {
+                (yaw_towards(look[0], look[2]).unwrap_or(body.yaw), 0.0)
+            };
+            body.written = Some(cframe);
+        }
+        // A velocity a script gave the root part is the body's from now on.
+        if velocity != body.written_velocity {
+            world.set_linear_velocity(id, velocity);
+            body.launched = velocity[1] > body.written_velocity[1];
+            body.written_velocity = velocity;
+        }
+        if spin != body.written_spin && body.form == Form::Loose {
+            world.set_angular_velocity(id, spin);
+            body.written_spin = spin;
+        }
     }
 
     /// After the world has stepped: writes where each body now is to its root part's
-    /// `CFrame`, turned the way the character faces, upright or leaning as it swims. No event is queued,
-    /// as for any part the simulation moves.
+    /// `CFrame`, turned the way the character faces, upright or leaning as
+    /// it swims, or as it lies. No event is queued, as for any part the simulation moves.
     pub fn settle<W: PhysicsWorld>(&mut self, model: &mut DataModel, physics: &Physics<W>) {
-        for body in self.bodies.values_mut() {
-            let Some(now) = physics.world().transform(BodyId::Instance(body.root)) else {
+        for (humanoid, root) in &self.riders {
+            if let Some(at) = humanoid::seated_frame(model, *humanoid, *root) {
+                let _ = model.set_quietly(*root, "CFrame", Value::CFrame(at));
+            }
+        }
+        for (humanoid, body) in &mut self.bodies {
+            let id = BodyId::Instance(body.root);
+            let world = physics.world();
+            let (cframe, velocity) = if body.form == Form::Seated {
+                (
+                    humanoid::seated_frame(model, *humanoid, body.root),
+                    humanoid::seat_of(model, *humanoid)
+                        .and_then(|seat| model.read(seat).vector(humanoid::ROOT_VELOCITY)),
+                )
+            } else {
+                let now = world.transform(id);
+                (now.map(|now| body.root_at(&now)), world.linear_velocity(id))
+            };
+            let Some(cframe) = cframe.filter(|at| at.position.iter().all(|n| n.is_finite())) else {
                 continue;
             };
-            let [x, y, z] = now.position;
-            if !(x.is_finite() && y.is_finite() && z.is_finite()) {
-                continue;
-            }
-            let cframe = leaning([x, y + body.shape.root_offset, z], body.yaw, body.tilt);
             if body.written != Some(cframe)
                 && model
                     .set_quietly(body.root, "CFrame", Value::CFrame(cframe))
@@ -503,11 +457,18 @@ impl Characters {
             }
             // The root part's velocity, for scripts to read and for the client to
             // tell its server.
-            if let Some(velocity) = physics.world().linear_velocity(BodyId::Instance(body.root)) {
-                if velocity.iter().all(|n| n.is_finite()) {
-                    let value = Value::Vector3(velocity);
-                    let _ = model.set_quietly(body.root, humanoid::ROOT_VELOCITY, value);
-                }
+            if let Some(velocity) = velocity.filter(|v| v.iter().all(|n| n.is_finite())) {
+                let value = Value::Vector3(velocity);
+                let _ = model.set_quietly(body.root, humanoid::ROOT_VELOCITY, value);
+                body.written_velocity = velocity;
+            }
+            let spin = match body.form {
+                Form::Loose => world.angular_velocity(id).unwrap_or_default(),
+                _ => [0.0; 3],
+            };
+            if spin != body.written_spin && spin.iter().all(|n| n.is_finite()) {
+                let _ = model.set_quietly(body.root, ROOT_SPIN, Value::Vector3(spin));
+                body.written_spin = spin;
             }
         }
     }

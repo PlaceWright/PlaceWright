@@ -13,6 +13,9 @@
 //! - `spawn` chooses a `SpawnLocation` and builds the character on it.
 //! - `health` keeps every `Humanoid`'s `Health` in range, kills at zero and below
 //!   `Workspace.FallenPartsDestroyHeight`, and fires `Died` and `HealthChanged`.
+//! - [`seats`] has the characters that touch a seat sit in it.
+//! - [`teams`] keeps what says a player's team in step, and moves players between them.
+//! - [`tools`] welds what a character holds to its hand, and drops and picks up.
 //!
 //! - [`remote`] is the client's side: the signals of players and characters that
 //!   arrive in a copy of the server's tree.
@@ -21,7 +24,13 @@
 
 mod health;
 pub mod remote;
+mod request;
+pub mod seats;
 mod server;
 mod spawn;
+pub mod teams;
+pub mod tools;
+mod touch;
 
+pub use request::Request;
 pub use server::{Error, Server, User};

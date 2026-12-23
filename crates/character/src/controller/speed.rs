@@ -36,7 +36,19 @@ pub(crate) fn swimming_due(velocity: [f32; 3], told: f32, entered: bool) -> Opti
     (entered || stopped || (now - told).abs() > told * SWIM_SPEED_STEP).then_some(now)
 }
 
-pub(super) fn speed_due(measured: f32, told: f32, entered: bool) -> Option<f32> {
+/// The speed `Climbing` is due to tell, if it is due: how fast it goes up, below zero on
+/// the way down, on entering `Climbing` and as `Running` tells its own.
+pub(crate) fn climbing_due(velocity: [f32; 3], told: f32, entered: bool) -> Option<f32> {
+    let now = if velocity[1].abs() < STILL_SPEED {
+        0.0
+    } else {
+        velocity[1]
+    };
+    let stopped = (now == 0.0) != (told == 0.0);
+    (entered || stopped || (now - told).abs() > SPEED_STEP).then_some(now)
+}
+
+fn speed_due(measured: f32, told: f32, entered: bool) -> Option<f32> {
     let now = if measured < STILL_SPEED {
         0.0
     } else {

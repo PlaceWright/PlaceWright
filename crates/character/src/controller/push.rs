@@ -4,7 +4,7 @@ use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::{DataModel, InstanceId};
 use placewright_physics::{BodyId, Motion, Physics, PhysicsWorld};
 
-use super::shape_of;
+use super::body::shape_of;
 use super::walk::STICK_DISTANCE;
 
 /// How far ahead of a character another side moves a loose part is pushed, in studs,

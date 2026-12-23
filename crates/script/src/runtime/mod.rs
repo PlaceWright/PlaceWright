@@ -584,8 +584,7 @@ impl Runtime {
         let libraries = lua.create_table()?;
         instance::register(&lua, &shared, &raw, &libraries)?;
         input::register(&lua, &shared, &raw)?;
-        crate::characters::humanoid::register(&lua, &shared, &raw)?;
-        crate::characters::players::register(&lua, &shared, &raw)?;
+        crate::characters::register(&lua, &shared, &raw)?;
         crate::playback::animation::register(&lua, &shared, &raw, &libraries)?;
         crate::playback::sound::register(&lua, &shared, &raw)?;
         crate::playback::tween::register(&lua, &shared, &raw)?;
