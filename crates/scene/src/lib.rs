@@ -7,6 +7,7 @@
 //!
 //! This crate is client-safe: no files, threads or clocks.
 
+mod adorn;
 pub mod effects;
 pub mod gui;
 mod lighting;
@@ -16,6 +17,7 @@ pub mod terrain;
 
 pub use pictures::{avatar, cursors, images, placeholders};
 
+pub use adorn::Adornments;
 pub use effects::EffectsCache;
 pub use lighting::lighting;
 pub use lighting::post::post;

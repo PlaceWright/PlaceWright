@@ -6,7 +6,7 @@ use placewright_render::{
 };
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
-use placewright_scene::{EffectsCache, TerrainCache};
+use placewright_scene::{Adornments, EffectsCache, TerrainCache};
 use placewright_simulation::pace::Pace;
 
 use crate::work::{Budget, Work};
@@ -61,6 +61,7 @@ pub struct WorldView {
     /// The terrain's mesh, kept while the terrain stays the same.
     terrain: TerrainCache,
     effects: EffectsCache,
+    adornments: Adornments,
     pace: Pace,
     /// The clock's reading at the last frame, and how long after the one before it
     /// that frame is taken to have come.
@@ -86,6 +87,7 @@ impl WorldView {
             gui: GuiPainter::new(),
             terrain: TerrainCache::new(),
             effects: EffectsCache::new(),
+            adornments: Adornments::default(),
             pace: Pace::default(),
             last_frame: None,
             passed: 0.0,
@@ -154,6 +156,7 @@ impl WorldView {
                 layers
             });
         }
+        self.adornments.deliver(renderer);
         let feeding = self.may(client, Work::Images);
         if let Some(images) = &mut self.images {
             // An image asked for now is drawn once it has come; until then its surface
@@ -202,6 +205,10 @@ impl WorldView {
         let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
         let effects = self.effects.read(&model, &shot.camera, passed, &asked);
         let time = client.runtime.time();
+        let fonts = &mut client.runtime.gui().fonts;
+        let adorns = self
+            .adornments
+            .read(&model, &client.runtime.wires(), fonts, &shot.camera);
         Frame {
             clear: BACKGROUND,
             camera: shot.camera,
@@ -212,6 +219,7 @@ impl WorldView {
             time,
             vignette: placewright_scene::death_vignette(client.dying()),
             effects,
+            adorns,
             post: placewright_scene::post(&model, time),
             gui: Vec::new(),
             pointer: shot.pointer,

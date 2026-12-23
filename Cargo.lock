@@ -4168,6 +4168,7 @@ dependencies = [
  "placewright-terrain",
  "placewright-testkit",
  "placewright-text",
+ "rbx_types",
 ]
 
 [[package]]

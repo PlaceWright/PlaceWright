@@ -16,6 +16,8 @@ placewright-pack.workspace = true
 placewright-mesh.workspace = true
 placewright-terrain.workspace = true
 placewright-classdata.workspace = true
+# Reads the faces and axes of handles, which the class data keeps as it has them.
+rbx_types.workspace = true
 
 [dev-dependencies]
 placewright-testkit.workspace = true

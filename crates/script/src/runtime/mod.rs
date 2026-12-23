@@ -268,6 +268,8 @@ pub(crate) struct Shared {
     /// What was asked of effects, and the explosions to set off.
     pub(crate) effects: crate::playback::effects::EffectState,
     pub(crate) lighting: crate::lighting::LightingState,
+    /// What is drawn into each `WireframeHandleAdornment`.
+    pub(crate) wires: crate::world::wires::WireState,
     /// Every tween and which of them move.
     pub(crate) tweens: crate::playback::tween::TweenState,
     /// The attributes, as last told, of the instances scripts listen to.
@@ -714,6 +716,7 @@ impl Runtime {
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
             lighting: crate::lighting::LightingState::default(),
+            wires: crate::world::wires::WireState::default(),
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
             debris: crate::instance::instance_methods::DebrisState::default(),
@@ -756,6 +759,7 @@ impl Runtime {
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
         crate::lighting::register(&lua, &shared, &raw)?;
+        crate::world::wires::register(&lua, &shared, &raw)?;
         crate::instance::collections::register(&lua, &shared, &raw)?;
         closing::register(&lua, &shared, &raw)?;
         crate::values::region::register(&lua, &shared, &libraries)?;
@@ -1163,6 +1167,12 @@ impl Runtime {
     /// runtime whose host never asks keeps none.
     pub fn take_effect_commands(&self) -> Vec<placewright_core::effects::EffectCommand> {
         crate::playback::effects::take(&self.shared)
+    }
+
+    /// What scripts have drawn into each `WireframeHandleAdornment`, for whatever shows
+    /// them.
+    pub fn wires(&self) -> std::cell::Ref<'_, placewright_core::adorn::Wires> {
+        crate::world::wires::wires(&self.shared)
     }
 
     /// Sets off each `Explosion` that has entered `Workspace` since the last time and

@@ -1,5 +1,6 @@
 //! What the crates share about particular classes of instance.
 
+pub mod adorn;
 pub mod collision;
 pub mod constraint;
 pub mod effects;

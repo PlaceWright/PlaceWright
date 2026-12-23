@@ -11,3 +11,4 @@ pub(crate) mod params;
 pub(crate) mod parts;
 pub(crate) mod queries;
 pub(crate) mod terrain;
+pub(crate) mod wires;

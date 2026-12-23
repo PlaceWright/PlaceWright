@@ -211,6 +211,10 @@ impl ImageFeed {
         for name in batches.filter_map(|batch| batch.image.as_ref()) {
             self.ask(name, Use::Image);
         }
+        let adorns = frame.adorns.iter().filter_map(|adorn| adorn.image.as_ref());
+        for name in adorns.filter(|name| !crate::adorn::is_letter(name)) {
+            self.ask(name, Use::Image);
+        }
     }
 
     /// How large an image is, for what cuts or fits it, once it has come. Asks for one
