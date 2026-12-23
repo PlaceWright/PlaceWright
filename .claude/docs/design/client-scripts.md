@@ -93,7 +93,7 @@ Every number is a choice for the feel pass:
 
 ## The animation script
 
-One copy runs in each character. It loads the [bundled clips](rig-and-animation.md#bundled-content) through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
+One copy runs in each character. It loads the [bundled clips](rig-and-animation.md#bundled-content), those of a body of six parts for an R6 character, through the `Humanoid`'s `Animator`, each from an `Animation` named after it, and plays them from `Humanoid.StateChanged`, `Humanoid.Running` and `Humanoid.Swimming`:
 
 | Clip | Plays |
 |---|---|
@@ -103,7 +103,7 @@ One copy runs in each character. It loads the [bundled clips](rig-and-animation.
 | fall | From entering `Freefall`, fading in over 0.3 seconds under the jump |
 | swim | While swimming faster than 2 studs a second, at the speed divided by 11.5; fades over 0.3 seconds |
 | swimidle | While swimming slower than that; fades over 0.3 seconds |
-| climb | While climbing, at the speed divided by 11.2; fades over 0.15 seconds |
+| climb | While climbing, at the speed divided by 8; fades over 0.15 seconds |
 | sit | While sitting; fades over 0.2 seconds |
 | toolnone | While a tool with a handle is held, over the rest: the arm straight ahead |
 | toolslash, toollunge | Once, when a `StringValue` named `toolanim` whose value is `Slash` or `Lunge` is put in the tool, as Roblox's own script does |

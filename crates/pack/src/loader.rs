@@ -26,7 +26,7 @@ pub const MAX_IN_FLIGHT: usize = 6;
 
 /// How often one poll goes round, so that answers that come at once are handed over
 /// in the same poll.
-const ROUNDS: usize = 32;
+const ROUNDS: usize = 64;
 
 /// Where a pack is.
 #[derive(Clone, Debug, PartialEq, Eq)]

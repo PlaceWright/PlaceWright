@@ -240,3 +240,9 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 270. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
 271. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
 272. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
+273. How the graph editor stores a property tied straight to a parameter, a parameter that sets itself back, and the transitions of a state machine; and the bytes of `InputPinData` with pins of a node's own. A graph saved from Studio would show all four.
+274. How long an animation graph's transition is when nothing sets it, and whether an input starts again when it is selected. The design takes 0.15 seconds, and starts it again.
+275. The weights of a `Blend2D` between its inputs, and what a `PrioritySelect` plays when no condition holds. The design uses gradient bands, and stays with what it plays.
+276. The `Length` and `TimePosition` of a graph's track, and what setting `TimePosition` or `Looped` does to one. The design moves nothing.
+277. What `Workspace.Retargeting` changes on an R15 character of another height, and whether it does anything to an R6 one. The design scales the moves of an R15 one by its `HipHeight`.
+278. Whether a track goes on after the script that played it is destroyed. The design lets it.

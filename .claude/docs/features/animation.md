@@ -29,7 +29,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `Animator:ApplyJointVelocities` | Built | For a `Motor6D` that has just been disabled |
 | `Animator:StepAnimations` | Built | |
 | `Animator.PreferLodEnabled` | Built | Kept; no track is ever throttled |
-| `Animator.EvaluationThrottled`, `RootMotion`, `RootMotionWeight` | Partial | Read as never throttled and no root motion |
+| `Animator.EvaluationThrottled` | Built | Always false, since no evaluation is skipped |
+| `Animator.RootMotion`, `RootMotionWeight` | Partial | Read as no motion and 0. What takes root motion out of an animation is not documented |
 | `Animator:RegisterEvaluationParallelCallback` | Not built | Needs parallel Luau |
 | `Animation.AnimationId` | Built | See [ids](#animations-by-id) |
 
@@ -42,7 +43,7 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `TimePosition`, `Looped`, `Priority` | Built | Every priority, `Core` to `Action4` |
 | `Stopped`, `Ended`, `DidLoop`, `KeyframeReached` | Built | |
 | `GetMarkerReachedSignal`, `GetTimeOfKeyframe` | Built | |
-| `GetParameter`, `SetParameter`, `GetParameterDefaults` | Partial | A value set is kept and given back. There is no animation graph for it to drive |
+| `GetParameter`, `SetParameter`, `GetParameterDefaults` | Built | They drive an [animation graph](#animation-graphs), and reach every side that plays the track |
 
 ## Animations as instances
 
@@ -56,17 +57,46 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `FloatCurve`, `RotationCurve` | Built | Every method, with `FloatCurveKey` and `RotationCurveKey`; constant, linear and cubic keys with tangents |
 | `EulerRotationCurve`, `Vector3Curve` | Built | Every method and every `RotationOrder` |
 | `MarkerCurve` | Built | Every method |
-| `ValueCurve`, `ValueCurveKey` | Not built | |
+| `ValueCurve`, `ValueCurveKey` | Partial | Every method, for scripts. The bytes a file keeps its keys in are not documented, so one from a file has no keys, and its keys are not replicated. No animation is driven by one |
 | `AnimationRigData` | Partial | Loads and is kept; its methods are not documented |
-| Animation graphs (`AnimationNodeDefinition`) | Not built | A track of one is empty |
+| `AnimationGraphDefinition` and its nodes | Built | See [animation graphs](#animation-graphs) |
+
+## Animation graphs
+
+An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation does, by asset id or registered by a script. How it is built is in [the design](../design/rig-and-animation.md#animation-graphs), which says what the public documentation leaves open.
+
+| Node (`AnimationNodeType`) | Status | Note |
+|---|---|---|
+| `Clip` | Built | `AnimationId`, `PlayMode`, `Speed`, `Trim`, `TrimStart`, `TrimEnd`, `Reverse`. An `AnimationId` driven by a parameter is not read, and one that is itself a graph plays nothing |
+| `Output` | Built | |
+| `Add`, `Subtract`, `Over` | Built | With `Weight` |
+| `Composite` | Built | Any number of inputs, each with `BlendMode` and `Weight` |
+| `Mask` | Built | `Mask` and `Invert` |
+| `Blend1D`, `Blend2D` | Built | `PhaseSync`, `Extrapolate`, `InputMode`; the exact weights of `Blend2D` are not documented |
+| `Speed` | Built | |
+| `Select` | Built | By name |
+| `PrioritySelect` | Built | The first input whose condition holds |
+| `Sequence`, `RandomSequence` | Built | `PlayCount`, `LoopCount`, `Weight`, `Seed` |
+| `OneShot` | Built | `Trigger`, `Cancel`, and its blends in and out |
+| `StateMachine` | Built | `EntryState`, transitions from a state or from any |
+
+| Feature | Status | Note |
+|---|---|---|
+| Transitions | Built | Durations, curves, `WaitFor`, `When`, `Interruptible`, their triggers and each input's own overrides |
+| Parameters | Built | The graph's attributes, driven by `SetParameter`. One that sets itself back after it is read is not built: how a graph marks one is not documented |
+| Expressions | Built | Luau over the parameters, with `math`, `Vector2`, `Vector3`, `Color3` and `CFrame`. No loops or functions |
+| `AddInputPin`, `RemoveInputPin`, `GetOrderedInputPinNames`, `SetOrderedInputPinNames`, `InputPinsChanged` | Built | |
+| Markers of the clips | Built | |
+| Faces moved by a graph's clips | Not built | |
+| The documented limits | Built | 256 nodes, 16 deep, 32 inputs of a `Blend2D`, 64 states, 8 transitions from each, 50 characters. A graph past one is refused with a warning |
 
 ## Animations by id
 
 | Feature | Status | Note |
 |---|---|---|
-| `rbxassetid://` and the web addresses | Built | From the game's pack, on the server and on clients: a `KeyframeSequence` or `CurveAnimation` in a model file, in a place or named by a script |
+| `rbxassetid://` and the web addresses | Built | From the game's pack, on the server and on clients: a `KeyframeSequence`, a `CurveAnimation` or an animation graph in a model file, in a place or named by a script |
 | A place played alone | Built | From the `assets` folder beside it |
-| Roblox's default animations | Built | Each id is one of [our own](../design/rig-and-animation.md#bundled-content); Roblox's are never used. Those of an R6 character move nothing on it, as ours are for R15 |
+| Roblox's default animations | Built | Each id is one of [our own](../design/rig-and-animation.md#bundled-content); Roblox's are never used. Those of an R6 character are ours for its six parts |
 | `KeyframeSequenceProvider:RegisterKeyframeSequence`, `RegisterActiveKeyframeSequence` | Built | The id is for the side that made it |
 | `AnimationClipProvider:RegisterAnimationClip`, `RegisterActiveAnimationClip` | Built | The same |
 | `GetKeyframeSequenceAsync`, `GetAnimationClipAsync` | Built | For what the pack holds, what a script registered and our own |
@@ -81,4 +111,5 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | Fades in and out | Built | |
 | A joint no track moves | Built | Left for scripts to pose |
 | `AuthoredHipHeight` | Built | On an R15 `Humanoid`, moves are scaled to its `HipHeight`. **Proposed** |
-| `Workspace.Retargeting` | Not built | |
+| `Workspace.Retargeting` | Built | `Disabled` plays moves as they were made; `Default` and `Enabled` fit them to the `HipHeight`, as above. No more of what it does is documented |
+| `HumanoidRigDescription`, `DigitsRigDescription` | Not built | Kept. How an animation is fitted to a rig they describe is not documented |

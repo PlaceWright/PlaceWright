@@ -217,7 +217,7 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 | Mesh file | Yes, in a `MeshPart` or a `SpecialMesh`; one that does not [read](design/meshes.md#reading-a-mesh-file) is not used, and the report says why |
 | List of a `SurfaceAppearance`'s images (its `TexturePack`) | Not needed: the place names each image itself |
 | GIF, BMP or WebP image; Ogg, MP3 or FLAC sound | No: nothing is converted, and the report says which type to save it as |
-| Model file with an animation in it | Yes, on both sides, as [its instances](design/rig-and-animation.md#a-games-own-animations) |
+| Model file with an animation or an animation graph in it | Yes, on both sides, as [its instances](design/rig-and-animation.md#a-games-own-animations). The animations a graph plays are listed with the assets the game needs |
 | Any other model, a module, font or video | No: the engine does not read them by asset id yet |
 
 `build` gives a line for each asset that is missing or whose file is not used, with why, and builds without it.

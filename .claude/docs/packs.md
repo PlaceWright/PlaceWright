@@ -68,7 +68,7 @@ end <hash>
 - `end`: the SHA-256 of every byte before its line. An index cut short or changed is refused.
 - The version is read from the first line before anything else, so an index of a newer version is named as one whatever else changed: `the game's files are a newer version (pack version 2) than this copy of the game reads (up to 1). Get the current version of the game and try again`.
 
-Text matches the rig and clip formats: written by hand in a test, readable in a diff, and read with no dependency. The index of the engine's own client pack is 34 KB.
+Text matches the rig and clip formats: written by hand in a test, readable in a diff, and read with no dependency. The index of the engine's own client pack is 40 KB.
 
 ## The bundle
 
@@ -219,7 +219,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 182 assets in 182 pieces, 23,794,451 bytes:
+The engine's own pack with the Baseplate's view is 200 assets in 200 pieces, 23,804,896 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -232,10 +232,10 @@ The engine's own pack with the Baseplate's view is 182 assets in 182 pieces, 23,
 | The seven side images | 275,221 to 518,740 each, 3,160,260 in all |
 | Their normal and roughness maps | 18,950 to 175,301 each, 1,202,067 in all |
 | The 56 fonts | 15,767 to 302,907 each, 5,382,117 in all (11,314,100 decoded) |
-| The rig | 1,391 (5,284 decoded) |
-| The 18 clips | 14,430 (93,903 decoded); treading water is 4,908 of it |
+| The rig | 1,397 (5,293 decoded) |
+| The 36 clips | 24,971 (143,161 decoded); treading water is 7,955 of it |
 | The death sound | 28,268 |
-| The Baseplate's view | 3,111 (8,494 decoded) |
+| The Baseplate's view | 3,015 (8,266 decoded) |
 
 The server pack is the rig and clips, and a game's meshes. The sky faces are large because their grain does not compress, and the terrain images because they are photographic detail, stored as the PNG files in `assets/terrain` are.
 

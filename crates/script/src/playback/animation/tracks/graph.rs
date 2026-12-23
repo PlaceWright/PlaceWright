@@ -1,7 +1,8 @@
 //! The tracks that play an animation graph: getting its clips, and its parameters and
 //! expressions.
 
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 
 use placewright_rig::graph::{Graph, GraphPlay};
 
@@ -22,9 +23,8 @@ pub(super) struct GraphHandle {
 /// It warns of what the graph will play without.
 pub(super) fn prepare(shared: &Shared, graph: &Rc<Graph>) -> (GraphPlay, GraphHandle) {
     // Some number no other play has: what a graph picks at random is its own.
-    let mut seed = std::collections::hash_map::RandomState::new().build_hasher();
-    shared.animation.tracks.borrow().len().hash(&mut seed);
-    let mut play = GraphPlay::new(graph.clone(), seed.finish());
+    let seed = RandomState::new().hash_one(shared.animation.tracks.borrow().len());
+    let mut play = GraphPlay::new(graph.clone(), seed);
     let mut handle = GraphHandle {
         stale: true,
         ..GraphHandle::default()

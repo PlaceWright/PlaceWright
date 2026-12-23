@@ -226,12 +226,14 @@ All are in `assets/animations/`, authored on the default rig. They move only the
 | Fall | `fall.anim` | Yes | 0.6 seconds | Action | Arms out and a little up, clear of the head, legs loose, the two sides trading places |
 | Swim | `swim.anim` | Yes | 1 second for one stroke | Movement | A breaststroke for a body the controller has laid flat: the arms stretch ahead, sweep out and back and fold under the chest while the knees draw up and kick. Authored at 11.5 studs per second. Made by `assets/source/make_swim.rs` |
 | Swim idle | `swimidle.anim` | Yes | 3 seconds | Movement | Treading water, upright: the arms scull out to the sides and the legs pedal in turn. Made by `assets/source/make_swim.rs` |
-| Climb | `climb.anim` | Yes | 0.6 seconds for two reaches | Movement | Hand over hand, the leg across from the reaching arm drawn up. Authored at 5 studs per second |
+| Climb | `climb.anim` | Yes | 0.6 seconds for two reaches | Movement | Hand over hand, the leg across from the reaching arm drawn up. Authored at 8 studs per second |
 | Sit | `sit.anim` | Yes | 3 seconds | Movement | Thighs level, shins down, breathing slowly |
 | Tool held | `toolnone.anim` | Yes | 1 second | Action | The right arm straight ahead, and nothing else |
 | Tool slash, tool lunge | `toolslash.anim`, `toollunge.anim` | No | 0.45 and 0.6 seconds | Action2 | A cut down across the body; a thrust ahead. Both start and end where a tool is held |
 | Wave, point, laugh, cheer | `wave.anim`, `point.anim`, `laugh.anim`, `cheer.anim` | No | 1.6 to 2.4 seconds | Action | Emotes that end as they begin |
 | Dances | `dance.anim`, `dance2.anim`, `dance3.anim` | Yes | 1.2 to 2 seconds | Action | Three dances on the spot, both feet on the ground |
+
+Each has a form for a body of six parts in `assets/animations/classic/`, made from the one here by `assets/source/make_classic.rs`.
 
 - **Looping.** The last keyframe equals the first. Roblox's editor does not blend from the end back to the start, and recommends copying the first keyframes to the end ([Animation Editor][editor]). Our player does not blend there either.
 - **Walk stride.** While a foot is on the ground it must move backwards under the body at 16 studs per second. A cycle of 0.5 seconds covers 8 studs, 4 per step. That is longer than this character's legs can reach, so at this scale the "walk" is a run: each foot is down for 0.15 of the cycle, 0.075 seconds and 1.2 studs, the left from 0 and the right from 0.25 seconds, and both are in the air in between. The generator places each ankle on such a path and solves the hip and knee for it. A test holds a planted foot's speed to within 5% of 16 over any 1/160 second and 1% over the stance, and its sole to within 0.02 studs of the ground.
@@ -239,9 +241,9 @@ All are in `assets/animations/`, authored on the default rig. They move only the
 - **Jump timing.** With gravity 196.2 and jump height 7.2, take-off speed is about 53 studs per second, the top is reached after 0.27 seconds and the character lands after 0.54 seconds on flat ground. There is no room for a crouch before take-off: the jump starts on the key press.
 - **The jump hands over to the fall.** The jump's last pose is the fall's first. Walking off an edge goes straight to the fall.
 - **Priority.** Jump and fall override idle and walk; walk overrides idle. Roblox does this with animation priorities ([Animation Editor][editor]), and each clip states its own.
-- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time. It is not written yet.
+- The default animation script picks idle when speed is zero, walk when moving on the ground, jump when rising after a jump, and fall when airborne otherwise. It blends between them over a short time. It climbs, sits, swims and holds tools as well.
 
-Roblox's own defaults also include run and climb, and two idle variants ([using animations][using]). Ours have one idle, and one clip for a walk and a run.
+Roblox's own defaults have a run and two idle variants ([using animations][using]). Ours have one idle, and one clip for a walk and a run.
 
 ## Delivery formats
 

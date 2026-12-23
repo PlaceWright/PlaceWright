@@ -378,3 +378,6 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: the older body movers are built, as games still use them, from the damped springs their properties describe; how near they are to Studio's is listed in to-verify.
 - 2026-12-23: The surface of an anchored part with a velocity carries what is on it. All 25 parts of the conveyors station then match Studio's record.
 - 2026-12-23: Parts a `Motor6D` holds are one body with what holds them, outside a character.
+- 2026-12-23: The clips of an R6 character are made from our own R15 clips by a program in the repo, not drawn again, so the two bodies move alike and nothing of Roblox's is read.
+- 2026-12-23: Proposed: animation graphs are built from the public pages on their classes and editor. What those leave open, such as how a transition is stored and the weights of a blend on a plane, is our own reading, listed in `design/rig-and-animation.md`.
+- 2026-12-23: The tracks a side reports carry their graph's parameters, which raised the wire's revision to 4.

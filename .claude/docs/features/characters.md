@@ -56,7 +56,7 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Member | Status | Note |
 |---|---|---|
 | `LoadAnimation`, `GetPlayingAnimationTracks` | Built | As the `Animator`'s, which is made if it is missing |
-| `AnimationPlayed` | Not built | Can be connected; the `Animator` does not tell yet |
+| `AnimationPlayed` | Built | |
 | `PlayEmote`, `PlayEmoteAsync` | Built | An emote whose animation the game holds; another plays an empty track |
 
 ## Humanoid: tools and touch

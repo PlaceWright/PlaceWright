@@ -8,7 +8,8 @@
 //!   or from the instances a file or a script holds one as.
 //! - [`curve`]: values keyed at times, and the bytes a file keeps them in.
 //! - [`Animator`]: playback for one rig, tracks that fade and mix into one pose.
-//! - [`bundled`]: the default rig and its idle, walk, jump and fall clips.
+//! - [`graph`]: animation graphs, nodes that select, blend and layer clips.
+//! - [`bundled`]: our own two rigs and the clips for each.
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that.
