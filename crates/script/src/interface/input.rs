@@ -38,9 +38,7 @@ const CLASS_METHODS: [(&str, &str); 8] = [
 pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) -> Option<bool> {
     let mut classes = CLASS_METHODS
         .iter()
-        .chain(crate::characters::humanoid::METHODS.iter())
         .chain(crate::playback::animation::METHODS.iter())
-        .chain(crate::characters::players::METHODS.iter())
         .chain(crate::playback::sound::METHODS.iter())
         .chain(crate::playback::effects::METHODS.iter())
         .chain(crate::playback::tween::METHODS.iter())
@@ -55,6 +53,7 @@ pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) 
         .chain(crate::world::movers::methods())
         .chain(crate::world::parts::methods())
         .chain(crate::world::queries::methods())
+        .chain(crate::characters::methods())
         .filter(|(name, _)| *name == method)
         .map(|(_, class)| class)
         .peekable();

@@ -11,6 +11,7 @@ use super::*;
 mod coming;
 mod cost;
 mod death;
+mod playing;
 mod walking;
 mod welded;
 

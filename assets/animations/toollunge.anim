@@ -1,0 +1,38 @@
+placewright-animation 1
+
+# A thrust of what is held, straight ahead.
+
+name toollunge
+length 0.5
+looped false
+priority Action
+
+at 0.0000
+  UpperTorso     rot 0.00 0.00 0.00
+  RightUpperArm  rot 90.00 0.00 0.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00
+
+at 0.1200
+  UpperTorso     rot 4.00 -20.00 0.00
+  RightUpperArm  rot 40.00 0.00 8.00
+  RightLowerArm  rot 70.00 0.00 0.00
+  RightHand      rot -70.00 0.00 0.00
+
+at 0.2000
+  UpperTorso     rot -10.00 24.00 0.00
+  RightUpperArm  rot 96.00 0.00 -6.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot -80.00 0.00 0.00
+
+at 0.3400
+  UpperTorso     rot -10.00 24.00 0.00
+  RightUpperArm  rot 96.00 0.00 -6.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot -80.00 0.00 0.00
+
+at 0.5000
+  UpperTorso     rot 0.00 0.00 0.00
+  RightUpperArm  rot 90.00 0.00 0.00
+  RightLowerArm  rot 0.00 0.00 0.00
+  RightHand      rot 0.00 0.00 0.00

@@ -58,7 +58,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlu
     let made = |shared: &Shared, lua: &Lua, color| -> mlua::Result<LuaValue> {
         shared.to_lua(
             lua,
-            &crate::values::region::other(Variant::BrickColor(color)),
+            &placewright_classdata::opaque(&Variant::BrickColor(color)),
         )
     };
     let s = shared.clone();

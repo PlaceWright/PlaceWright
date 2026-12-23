@@ -302,9 +302,6 @@ pub trait PhysicsWorld {
     /// touches it is carried along and it stays. Zero for both stops it.
     fn set_belt(&mut self, id: BodyId, linear: [f32; 3], angular: [f32; 3]);
 
-    /// How a point of a body moves: for a fixed one, how its surface does.
-    fn point_velocity(&self, id: BodyId, point: [f32; 3]) -> Option<[f32; 3]>;
-
     /// The parts that touched in the last [`step`](Self::step), of those pairs `wanted`
     /// says yes to one of.
     fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact>;

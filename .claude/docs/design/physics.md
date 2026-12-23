@@ -17,7 +17,7 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `set_passing(pairs)` | The pairs of parts that pass through each other |
 | `set_groups(masks)`, `set_group(id, group)` | Which collision groups collide, and the one a body is in |
 | `share_hulls(hulls)` | The hulls of [meshes](#meshes) a part's description names |
-| `set_belt(id, linear, angular)`, `point_velocity(id, point)` | Has a fixed body's surface carry what touches it; and how a point of a body, or of its surface, moves |
+| `set_belt(id, linear, angular)` | Has a fixed body's surface carry what touches it |
 | `contacts(wanted)` | Which parts touched in the last step, where, how hard and over what area |
 | `is_near(id, form, within)`, `meets(id, form, direction, reach, margin)` | Whether a solid is near a body, and where one sent on its way meets it: how [queries](#queries) ask about the terrain |
 | `add_force(id, force, point, torque)` | Pushes a body in the next step only |

@@ -22,11 +22,22 @@ pub const SWIM: &str = "placewright://animations/swim";
 /// See [`IDLE`]. Treading water.
 pub const SWIM_IDLE: &str = "placewright://animations/swimidle";
 
+/// See [`IDLE`]. Sitting in a seat or on the ground.
+pub const SIT: &str = "placewright://animations/sit";
+/// See [`IDLE`].
+pub const CLIMB: &str = "placewright://animations/climb";
+/// See [`IDLE`]. The arm that holds a tool.
+pub const TOOL_NONE: &str = "placewright://animations/toolnone";
+/// See [`IDLE`]. A tool swung.
+pub const TOOL_SLASH: &str = "placewright://animations/toolslash";
+/// See [`IDLE`]. A tool thrust.
+pub const TOOL_LUNGE: &str = "placewright://animations/toollunge";
+
 /// The default rig's text, as `assets/rigs/default.rig` holds it.
 pub const RIG_TEXT: &str = include_str!("../../../assets/rigs/default.rig");
 
 /// Each default clip's content name and text, as `assets/animations/` holds it.
-pub const CLIP_TEXTS: [(&str, &str); 6] = [
+pub const CLIP_TEXTS: [(&str, &str); 11] = [
     (IDLE, include_str!("../../../assets/animations/idle.anim")),
     (WALK, include_str!("../../../assets/animations/walk.anim")),
     (JUMP, include_str!("../../../assets/animations/jump.anim")),
@@ -35,6 +46,20 @@ pub const CLIP_TEXTS: [(&str, &str); 6] = [
     (
         SWIM_IDLE,
         include_str!("../../../assets/animations/swimidle.anim"),
+    ),
+    (SIT, include_str!("../../../assets/animations/sit.anim")),
+    (CLIMB, include_str!("../../../assets/animations/climb.anim")),
+    (
+        TOOL_NONE,
+        include_str!("../../../assets/animations/toolnone.anim"),
+    ),
+    (
+        TOOL_SLASH,
+        include_str!("../../../assets/animations/toolslash.anim"),
+    ),
+    (
+        TOOL_LUNGE,
+        include_str!("../../../assets/animations/toollunge.anim"),
     ),
 ];
 

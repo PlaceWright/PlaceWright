@@ -4095,6 +4095,7 @@ dependencies = [
  "placewright-rig",
  "placewright-script",
  "placewright-testkit",
+ "serde_json",
 ]
 
 [[package]]

@@ -21,7 +21,7 @@ mod world;
 pub use placewright_core::input::{InputEvent, Key, MouseBehavior, MouseButton};
 pub use placewright_core::scheduler::StepReport;
 pub use placewright_gui::Gui;
-pub use placewright_players::{Error as PlayerError, User};
+pub use placewright_players::{Error as PlayerError, Request, User};
 pub use placewright_rig::Priority;
 pub use playback::animation::TrackMirror;
 pub use runtime::{

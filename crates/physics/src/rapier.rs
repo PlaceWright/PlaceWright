@@ -859,17 +859,6 @@ impl PhysicsWorld for RapierWorld {
         }
     }
 
-    fn point_velocity(&self, id: BodyId, point: [f32; 3]) -> Option<[f32; 3]> {
-        let entry = self.bodies.get(&id)?;
-        let body = self.world.bodies.get(entry.body)?;
-        let point = vector(point);
-        if let Some([linear, angular]) = self.belts.get(&id) {
-            let centre = body.position() * entry.offset.translation;
-            return Some(array(*linear + angular.cross(point - centre)));
-        }
-        Some(array(body.velocity_at_point(point)))
-    }
-
     fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact> {
         let mut found = Vec::new();
         for pair in self.world.contact_pairs() {

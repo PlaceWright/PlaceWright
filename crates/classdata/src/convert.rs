@@ -1,5 +1,7 @@
 //! Converts `rbx_types` values and types to the core's.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use placewright_core::value::{
@@ -57,7 +59,22 @@ fn type_name(ty: VariantType) -> String {
 /// Keeps a file value whole and undecoded, as `Value::Other` named after its file type.
 /// [`convert`] does this for every type the core has no variant for; the place loader
 /// does it for every property the database does not know.
+///
+/// Two such values are equal only if they are one: every `BrickColor` of one colour is,
+/// so that a team's colour can be compared with a player's.
 pub fn opaque(variant: &Variant) -> Value {
+    thread_local! {
+        static BRICKS: RefCell<BTreeMap<u16, OtherValue>> = const { RefCell::new(BTreeMap::new()) };
+    }
+    if let Variant::BrickColor(color) = variant {
+        return BRICKS.with_borrow_mut(|bricks| {
+            let brick = bricks.entry(*color as u16).or_insert_with(|| OtherValue {
+                type_name: type_name(variant.ty()).into(),
+                payload: Rc::new(variant.clone()),
+            });
+            Value::Other(brick.clone())
+        });
+    }
     Value::Other(OtherValue {
         type_name: type_name(variant.ty()).into(),
         payload: Rc::new(variant.clone()),

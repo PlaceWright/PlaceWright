@@ -1,0 +1,78 @@
+# Players
+
+The detail of the Players, Tools, and Teams and leaderboards rows of the [feature list](index.md). How they are built is in [players](../design/players.md) and [seats, tools and teams](../design/seats-tools-teams.md).
+
+Each line is Built, Partial or Not built, as in the feature list. A game of its own has no platform behind it: no accounts, friends or groups. What a script asks of one gets the answer in the note, so that a game written for Roblox goes on.
+
+## Players
+
+| Member | Status | Note |
+|---|---|---|
+| `LocalPlayer`, `NumPlayers`, `GetPlayers`, `GetPlayerFromCharacter`, `GetPlayerByUserId` | Built | |
+| `PlayerAdded`, `PlayerRemoving` | Built | |
+| `CharacterAutoLoads`, `RespawnTime` | Built | |
+| `GetNameFromUserIdAsync`, `GetUserIdFromNameAsync` | Partial | Know the players who are here; for anyone else they fail |
+| `GetHumanoidDescriptionFromUserId`, `CreateHumanoidModelFromUserId` and their `Async` forms | Partial | What the user [chose](../design/appearance.md#a-players-own-look), or else our default look |
+| `CreateHumanoidModelFromDescription` and its `Async` form | Built | R15, or an R6 body of our own |
+| `GetUserThumbnailAsync` | Partial | No picture, and not ready |
+| `MaxPlayers`, `PreferredPlayers` | Partial | Held; how many may join is the server's setting |
+| `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync`, `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Not built | Fail, as when the platform is down |
+| `BubbleChat`, `ClassicChat` | Not built | With chat |
+
+## Player
+
+| Member | Status | Note |
+|---|---|---|
+| `Name`, `DisplayName`, `UserId`, `Character` | Built | |
+| `CharacterAdded`, `CharacterRemoving`, `CharacterAppearanceLoaded`, `HasAppearanceLoaded` | Built | |
+| `LoadCharacter`, `LoadCharacterAsync`, `LoadCharacterWithHumanoidDescription` and its `Async` form | Built | On the server |
+| `CharacterAppearanceId`, `CanLoadCharacterAppearance` | Built | Whose chosen look is worn, and whether one is |
+| `ClearCharacterAppearance`, `LoadCharacterAppearance` | Built | |
+| `Team`, `TeamColor`, `Neutral`, `RespawnLocation` | Built | |
+| `Move`, `DistanceFromCharacter` | Built | |
+| The camera, control and display settings taken from `StarterPlayer` | Built | [Which](../design/client-scripts.md#the-starter-containers) |
+| `leaderstats` | Built | Kept and told to every client like any child |
+| `GetJoinData` | Partial | A table whose `LaunchData` is empty |
+| `Presence` | Partial | `Connected` from the start: a player is made once its client has come |
+| `GetNetworkPing` | Partial | 0 until a server measures it, as `placewright_players::Ping` |
+| `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Partial | No friends, no groups, no membership |
+| `AddReplicationFocus`, `RemoveReplicationFocus`, `ReplicationFocus` | Partial | Do nothing: the whole place goes to every client |
+| `Kick` | Not built | |
+| `GetMouse` | Not built | With the `Mouse` object |
+| `Idled`, `Chatted`, `OnTeleport` | Not built | Can be connected |
+| `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Not built | They need Server Authority and avatar settings |
+| `SaveNumber`, `LoadNumber` and the rest of the older data saving | Not built | Roblox no longer keeps what they save |
+
+## StarterPlayer
+
+| Member | Status | Note |
+|---|---|---|
+| The `Character` settings, `AutoJumpEnabled`, `NameDisplayDistance`, `HealthDisplayDistance`, `LoadCharacterAppearance` | Built | |
+| The camera and mouse lock settings | Built | |
+| `DevComputerMovementMode`, `DevComputerCameraMovementMode`, `DevTouchMovementMode`, `DevTouchCameraMovementMode` | Partial | Copied to the player; the default scripts read the first for `Scriptable` alone |
+| `StarterCharacter`, `StarterHumanoid`, `StarterHumanoidDescription` | Built | |
+| `StarterCharacterScripts`, `StarterPlayerScripts`, `CreateDefaultPlayerModule` | Built | |
+| `UserEmotesEnabled`, `LuaCharacterController`, `ClassicDeath`, layered clothing | Not built | Held |
+
+## Tools
+
+| Member | Status | Note |
+|---|---|---|
+| `StarterPack`, `StarterGear`, `Backpack` | Built | Filled at each spawn |
+| `Equipped`, `Unequipped`, `Activated`, `Deactivated`, `Activate`, `Deactivate`, `Enabled` | Built | On the client and the server. `Equipped` has no `Mouse` to give |
+| `Grip` and its four parts, `RequiresHandle`, `CanBeDropped`, `ManualActivationOnly` | Built | |
+| Dropping and picking up | Built | |
+| The bar of tools on the screen, its keys, `TextureId` | Built | [A default script](../design/client-scripts.md#the-tool-bar) of our own. No dragging, and no more than ten |
+| `ToolTip` | Not built | Held |
+| The arm that holds a tool, and `toolanim` | Built | Slash and lunge |
+| Scripts in a tool | Partial | A `LocalScript` runs in the backpack or the hand. A server `Script` runs once a script that arrives late [starts](../design/known-gaps.md) |
+
+## Teams
+
+| Member | Status | Note |
+|---|---|---|
+| `Teams:GetTeams`, `RebalanceTeams` | Built | |
+| `Team`: `AutoAssignable`, `TeamColor`, `GetPlayers`, `PlayerAdded`, `PlayerRemoved` | Built | |
+| Team spawns, `AllowTeamChangeOnTouch` | Built | |
+| `AutoColorCharacters`, `Score` | Not built | Held; Roblox no longer uses them |
+| The list of players on the screen | Not built | It is a script and a GUI over `leaderstats` and `Teams`, both of which are there |

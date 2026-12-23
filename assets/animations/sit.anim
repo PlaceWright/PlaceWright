@@ -1,0 +1,53 @@
+placewright-animation 1
+
+# Sitting, breathing slowly: the thighs level and the hands on them.
+
+name sit
+length 3.2
+looped true
+priority Movement
+
+at 0.0000
+  LowerTorso     rot 0.00 0.00 0.00
+  UpperTorso     rot 4.00 0.00 0.00
+  Head           rot -4.00 0.00 0.00
+  LeftUpperArm   rot 28.00 0.00 -3.00
+  LeftLowerArm   rot 22.00 0.00 0.00
+  RightUpperArm  rot 28.00 0.00 3.00
+  RightLowerArm  rot 22.00 0.00 0.00
+  LeftUpperLeg   rot 90.00 0.00 2.00
+  LeftLowerLeg   rot -80.00 0.00 0.00
+  LeftFoot       rot -8.00 0.00 0.00
+  RightUpperLeg  rot 90.00 0.00 -2.00
+  RightLowerLeg  rot -80.00 0.00 0.00
+  RightFoot      rot -8.00 0.00 0.00
+
+at 1.6000
+  LowerTorso     rot 0.00 0.00 0.00
+  UpperTorso     rot 2.50 0.00 0.00
+  Head           rot -2.00 0.00 0.00
+  LeftUpperArm   rot 27.00 0.00 -3.50
+  LeftLowerArm   rot 22.00 0.00 0.00
+  RightUpperArm  rot 27.00 0.00 3.50
+  RightLowerArm  rot 22.00 0.00 0.00
+  LeftUpperLeg   rot 90.00 0.00 2.00
+  LeftLowerLeg   rot -80.00 0.00 0.00
+  LeftFoot       rot -8.00 0.00 0.00
+  RightUpperLeg  rot 90.00 0.00 -2.00
+  RightLowerLeg  rot -80.00 0.00 0.00
+  RightFoot      rot -8.00 0.00 0.00
+
+at 3.2000
+  LowerTorso     rot 0.00 0.00 0.00
+  UpperTorso     rot 4.00 0.00 0.00
+  Head           rot -4.00 0.00 0.00
+  LeftUpperArm   rot 28.00 0.00 -3.00
+  LeftLowerArm   rot 22.00 0.00 0.00
+  RightUpperArm  rot 28.00 0.00 3.00
+  RightLowerArm  rot 22.00 0.00 0.00
+  LeftUpperLeg   rot 90.00 0.00 2.00
+  LeftLowerLeg   rot -80.00 0.00 0.00
+  LeftFoot       rot -8.00 0.00 0.00
+  RightUpperLeg  rot 90.00 0.00 -2.00
+  RightLowerLeg  rot -80.00 0.00 0.00
+  RightFoot      rot -8.00 0.00 0.00

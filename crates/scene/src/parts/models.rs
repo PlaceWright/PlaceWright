@@ -53,7 +53,7 @@ pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Mo
 }
 
 /// One image over the part's own colour, on a face that shines as its material does.
-fn painted(image: Rc<str>, tint: Color) -> Skin {
+pub(crate) fn painted(image: Rc<str>, tint: Color) -> Skin {
     Skin {
         color: Some(image),
         normal: None,
