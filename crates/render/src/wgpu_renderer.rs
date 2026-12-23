@@ -5,11 +5,13 @@ use std::rc::Rc;
 
 use wgpu::util::DeviceExt;
 
+use crate::effects::{self, EffectPainter};
 use crate::frame_timer::{self, FrameTimer};
 use crate::grass::Reach;
 use crate::gui::{self, GuiPainter};
 use crate::later::{Later, Runner};
 use crate::light::{self, Lit};
+use crate::local_lights::{self, LocalLights};
 use crate::math;
 use crate::mesh::meshes;
 use crate::model_painter::{self, ModelPainter};
@@ -266,6 +268,10 @@ pub struct WgpuRenderer {
     terrain: TerrainPainter,
     /// Draws custom meshes.
     models: ModelPainter,
+    /// Draws particles, beams and trails.
+    effects: EffectPainter,
+    /// The lights in the world.
+    local_lights: LocalLights,
     globals: wgpu::Buffer,
     globals_group: wgpu::BindGroup,
     /// One layer of the shadow maps, and what tells the shadow pass where it lies.
@@ -883,7 +889,7 @@ impl WgpuRenderer {
             has_dynamic_offset: false,
             min_binding_size: None,
         };
-        let globals_entries = [
+        let mut globals_entries = vec![
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -908,6 +914,7 @@ impl WgpuRenderer {
                 count: None,
             },
         ];
+        globals_entries.extend(local_lights::entries());
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals"),
             entries: &globals_entries,
@@ -972,6 +979,8 @@ impl WgpuRenderer {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
+        let local_lights = LocalLights::new(&device, &shadow_layout, DEPTH_FORMAT);
+        let [light_numbers, light_maps] = local_lights.bound();
         let globals_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("globals"),
             layout: &globals_layout,
@@ -994,6 +1003,8 @@ impl WgpuRenderer {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&shadow_sampler),
                 },
+                light_numbers,
+                light_maps,
             ],
         });
 
@@ -1232,6 +1243,19 @@ impl WgpuRenderer {
             },
         );
 
+        let effects = EffectPainter::new(
+            &device,
+            effects::Setup {
+                format: config.format,
+                depth: DEPTH_FORMAT,
+                samples: SAMPLES,
+                globals: &globals_layout,
+                image: &image_layout,
+                source: effect_source(),
+                faults: &faults,
+            },
+        );
+
         let stamps = Stamps::new(&device, &queue);
         Self {
             surface,
@@ -1257,6 +1281,8 @@ impl WgpuRenderer {
             flat,
             terrain,
             models,
+            effects,
+            local_lights,
             shadow,
             globals,
             globals_group,
@@ -1297,6 +1323,7 @@ impl WgpuRenderer {
             ("block", self.patterned.made.failed()),
             ("terrain", self.terrain.failed()),
             ("model", self.models.failed()),
+            ("effects", self.effects.failed()),
         ];
         fault_of(&self.faults, &named)
     }
@@ -1336,6 +1363,7 @@ impl WgpuRenderer {
         }
         self.shadow.start(run);
         self.gui.start(run);
+        self.effects.start(run);
         for blocks in [&mut self.plain, &mut self.patterned] {
             if blocks.may_make() {
                 blocks.made.start(run);
@@ -1359,6 +1387,7 @@ impl WgpuRenderer {
         }
         waiting += usize::from(!self.shadow.poll());
         waiting += usize::from(!self.gui.poll());
+        waiting += usize::from(!self.effects.poll());
         for blocks in [&mut self.plain, &mut self.patterned] {
             waiting += usize::from(!blocks.made.poll());
         }
@@ -1389,6 +1418,9 @@ impl WgpuRenderer {
         if self.gui.waits() && more() {
             self.gui.now();
         }
+        if self.effects.waits() && more() {
+            self.effects.now();
+        }
         for later in [
             &mut self.vignette,
             &mut self.pointer,
@@ -1409,6 +1441,7 @@ impl WgpuRenderer {
     /// frame, and all else at once.
     fn ready_all(&mut self, frame: &Frame) {
         let terrain = frame.terrain.as_ref();
+        self.effects.want(frame.effects.as_ref());
         self.make_pipelines(terrain.is_some(), &mut || true);
         self.models.prepare_all(&self.device, &frame.blocks);
         self.terrain
@@ -1590,6 +1623,57 @@ impl WgpuRenderer {
         whole
     }
 
+    /// Draws what can be seen through, blocks and effects together, the farthest first,
+    /// and says whether each block was drawn by the pipeline it wanted. `draws` are the
+    /// blocks', in that order, of the frame's `instances`.
+    fn draw_clear(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        mut draws: Vec<plan::Draw>,
+        frame: &Frame,
+        instances: &[f32],
+    ) -> bool {
+        let Some(effects) = &frame.effects else {
+            return self.draw_blocks(pass, draws);
+        };
+        let eye = frame.camera.transform.position;
+        let away = |draw: &plan::Draw| {
+            let middle = match draw.model {
+                Some(block) => frame.blocks.get(block)?.transform.position,
+                None => {
+                    let from = draw.instances.start as usize * INSTANCE_FLOATS + 12;
+                    let at = instances.get(from..from + 3)?;
+                    [at[0], at[1], at[2]]
+                }
+            };
+            Some(effects::away(middle, eye))
+        };
+        let image = |name: Option<&str>| match name {
+            Some(name) => self.images.get(name).map(|held| &held.group),
+            None => Some(&self.white.group),
+        };
+        let mut whole = true;
+        let mut turn = 0;
+        let batches: Vec<f32> = self.effects.distances().collect();
+        while turn < batches.len() {
+            // The blocks behind the next batch, then the batches behind the block after.
+            let behind = draws
+                .iter()
+                .position(|draw| away(draw).is_some_and(|away| away < batches[turn]))
+                .unwrap_or(draws.len());
+            let nearer = draws.split_off(behind);
+            whole &= self.draw_blocks(pass, std::mem::replace(&mut draws, nearer));
+            let next = draws.first().and_then(away);
+            let last = batches[turn..]
+                .iter()
+                .position(|batch| next.is_some_and(|next| *batch <= next))
+                .map_or(batches.len(), |count| turn + count.max(1));
+            self.effects.draw(pass, effects, turn..last, &image);
+            turn = last;
+        }
+        whole & self.draw_blocks(pass, draws)
+    }
+
     /// Draws the vignette over the picture, and the pointer if `pointer`, and says
     /// whether each was drawn that was wanted.
     fn draw_over(
@@ -1742,6 +1826,22 @@ impl WgpuRenderer {
         debug_assert_eq!(globals.len(), GLOBALS_FLOATS);
         self.queue.write_buffer(&self.globals, 0, &bytes(&globals));
 
+        let effects = frame.effects.as_ref();
+        let eye = frame.camera.transform.position;
+        whole &= self
+            .effects
+            .prepare(&self.device, &self.queue, effects, eye);
+        let light_maps = self.local_lights.send(
+            &self.queue,
+            effects,
+            &frame.camera,
+            aspect,
+            [self.config.width, self.config.height]
+                .map(|side| drawn_side(side, self.targets.resolution) as f32),
+            &self.detail,
+            self.shadow.get().is_some(),
+        );
+
         // The interfaces are sent, and their groups drawn, before the picture.
         let rows = drawn_side(self.config.height, self.targets.resolution);
         let images = &self.images;
@@ -1847,6 +1947,45 @@ impl WgpuRenderer {
                 mark(&mut pass, "shadow: terrain");
             }
         }
+        if let Some((shadow_pipeline, _)) = self.shadow.get() {
+            for map in &light_maps {
+                let (blocks, blocks_key) =
+                    local_lights::casters(&instances, INSTANCE_FLOATS, &shadow_draws, map);
+                let models = self.models.cast_key(map.middle, map.range);
+                let key = local_lights::key([blocks_key, models, self.terrain.ground_key()]);
+                if !self.local_lights.changed(map.layer, key) {
+                    continue;
+                }
+                let (view, buffer, group) = &self.local_lights.layers[map.layer];
+                let matrix: Vec<f32> = map.matrix.iter().flatten().copied().collect();
+                self.queue.write_buffer(buffer, 0, &bytes(&matrix));
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("light shadow map"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: timed(false),
+                    ..Default::default()
+                });
+                mark(&mut pass, "between passes");
+                pass.set_bind_group(0, group, &[]);
+                pass.set_pipeline(shadow_pipeline);
+                pass.set_vertex_buffer(0, self.mesh.slice(..));
+                pass.set_vertex_buffer(1, self.instances.slice(..));
+                for (vertices, instances) in blocks {
+                    pass.draw(vertices, instances);
+                }
+                self.models.cast(&mut pass, &map.matrix);
+                self.terrain.cast(&mut pass, &map.matrix);
+                mark(&mut pass, "light shadows");
+            }
+        }
         // With water in view, the picture is drawn in three passes: what is solid, then
         // the water, which reads the depth and the picture the first left, then what can
         // be seen through. Without, in one, which keeps nothing and copies nothing.
@@ -1891,8 +2030,9 @@ impl WgpuRenderer {
             }
             mark(&mut pass, "sky");
             if !water {
-                whole &= self.draw_blocks(&mut pass, std::mem::take(&mut clear));
-                mark(&mut pass, "see-through blocks");
+                let clear = std::mem::take(&mut clear);
+                whole &= self.draw_clear(&mut pass, clear, frame, &instances);
+                mark(&mut pass, "see-through blocks and effects");
                 self.gui.draw_world(&mut pass, &frame.gui);
                 mark(&mut pass, "gui");
                 whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
@@ -1941,8 +2081,8 @@ impl WgpuRenderer {
             if let Some((_, sky, _)) = &self.sky_group {
                 pass.set_bind_group(2, sky, &[]);
             }
-            whole &= self.draw_blocks(&mut pass, clear);
-            mark(&mut pass, "see-through blocks");
+            whole &= self.draw_clear(&mut pass, clear, frame, &instances);
+            mark(&mut pass, "see-through blocks and effects");
             self.gui.draw_world(&mut pass, &frame.gui);
             mark(&mut pass, "gui");
             whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
@@ -2084,6 +2224,7 @@ fn shaded_source(patterned: bool) -> String {
         &crate::material::shader_constants(),
         include_str!("material.wgsl"),
         include_str!("lit.wgsl"),
+        &local_lights::source(),
         include_str!("shade.wgsl"),
         "",
     ]
@@ -2118,10 +2259,34 @@ fn terrain_source() -> String {
         SHARED_SOURCE[1],
         &behind,
         include_str!("lit.wgsl"),
+        &local_lights::source(),
         include_str!("terrain.wgsl"),
         include_str!("grass.wgsl"),
     ]
     .join("\n")
+}
+
+/// The shader that draws particles, beams and trails, with what it shares put first.
+fn effect_source() -> String {
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        &shadow_constants(),
+        include_str!("lit.wgsl"),
+        &local_lights::source(),
+        include_str!("effects.wgsl"),
+    ]
+    .join("\n")
+}
+
+/// How far towards the light a shadow map sees beyond the view, which `lit.wgsl` needs
+/// to turn studs into a map's depths.
+fn shadow_constants() -> String {
+    format!(
+        "const SHADOW_BEHIND: f32 = {:?};\nconst SHADOW_GAP: f32 = {:?};",
+        shadow::BEHIND,
+        SHADOW_GAP
+    )
 }
 
 /// The shader that draws the sky, with what it shares put first.
@@ -2421,6 +2586,7 @@ impl Renderer for WgpuRenderer {
         more: &mut dyn FnMut() -> bool,
     ) -> Result<usize, RenderError> {
         self.host_prepares = true;
+        self.effects.want(frame.effects.as_ref());
         self.start_pipelines();
         let terrain = frame.terrain.as_ref();
         if self.runner.is_none() {
@@ -2796,6 +2962,7 @@ mod tests {
         check("pointer", POINTER_SOURCE);
         check("stretch", STRETCH_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
+        check("effects", &effect_source());
         check("overlay", crate::overlay::SOURCE);
         check("gui", gui::SOURCE);
     }

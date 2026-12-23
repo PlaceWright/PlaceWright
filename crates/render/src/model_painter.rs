@@ -910,6 +910,22 @@ impl ModelPainter {
         }
     }
 
+    /// A key of the meshes that cast a shadow within `range` of `middle`: which they
+    /// are and where.
+    pub fn cast_key(&self, middle: [f32; 3], range: f32) -> u64 {
+        let near = self.items.iter().filter(|item| {
+            let off = [0, 1, 2].map(|i| {
+                let held = middle[i].clamp(item.low[i], item.high[i]);
+                held - middle[i]
+            });
+            item.casts && off.iter().map(|n| n * n).sum::<f32>() <= range * range
+        });
+        near.fold(0, |key, item| {
+            let bits: Vec<u32> = item.instance[..15].iter().map(|n| n.to_bits()).collect();
+            hash((key, item.mesh, bits))
+        })
+    }
+
     /// The meshes on the device by number: those as they were made and those bent.
     fn by_number(&self) -> HashMap<u32, &HeldMesh> {
         let made = self.meshes.values().flatten();

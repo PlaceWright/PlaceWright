@@ -200,6 +200,10 @@ impl ImageFeed {
         self.want(&frame.blocks, &frame.lighting);
         self.want_models(&frame.blocks);
         self.want_terrain(frame.terrain.as_ref());
+        let batches = frame.effects.iter().flat_map(|effects| &effects.batches);
+        for name in batches.filter_map(|batch| batch.image.as_ref()) {
+            self.ask(name, Use::Image);
+        }
     }
 
     /// How large an image is, for what cuts or fits it, once it has come. Asks for one

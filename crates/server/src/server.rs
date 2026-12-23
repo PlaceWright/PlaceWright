@@ -203,6 +203,7 @@ impl GameServer {
         self.receive();
         for _ in 0..steps {
             self.runtime.step(Pace::step_length());
+            self.runtime.set_off_explosions(&|_| true);
         }
         self.send();
     }

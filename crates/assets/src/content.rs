@@ -11,6 +11,7 @@ use placewright_render::sky::SkyFace;
 use placewright_render::Image;
 use placewright_replication::Mirror;
 use placewright_rig::bundled;
+use placewright_scene::effects::images as effects;
 use placewright_scene::{avatar, placeholders, terrain};
 
 /// The grid on the baseplate.
@@ -55,7 +56,7 @@ pub fn place_view_id(place: u64) -> String {
 
 /// Each default a place may name that the engine has an original of: the reference
 /// the place uses, which is Roblox's, and the id of our own image that stands for it.
-pub const REPLACEMENTS: [(&str, &str); 7] = [
+pub const REPLACEMENTS: [(&str, &str); 10] = [
     (placeholders::GRID, GRID),
     (placeholders::SPAWN, SPAWN),
     (placeholders::SKY_SIDE, SKY_SIDE),
@@ -63,6 +64,9 @@ pub const REPLACEMENTS: [(&str, &str); 7] = [
     (placeholders::SKY_DOWN, SKY_DOWN),
     (placeholders::SUN, SUN),
     (placeholders::MOON, MOON),
+    (effects::DEFAULT_PARTICLE, effects::PARTICLE),
+    (effects::DEFAULT_FIRE, effects::FIRE),
+    (effects::DEFAULT_SMOKE, effects::SMOKE),
 ];
 
 /// The images of a terrain material, as `assets/terrain` holds them: its colour, a tile
@@ -221,6 +225,10 @@ const FONT_COUNT: usize = placewright_text::FONT_FILES.len();
 
 /// Our own image for one of [`REPLACEMENTS`], drawn.
 fn draw(id: &str) -> Image {
+    let effect = effects::all().into_iter().find(|(name, _)| *name == id);
+    if let Some((_, image)) = effect {
+        return image;
+    }
     match id {
         GRID => placeholders::grid(),
         SPAWN => placeholders::spawn_mark(),
@@ -248,7 +256,9 @@ pub fn engine_with(effort: Effort) -> Result<PackBuilder, String> {
         pack.add(id, Kind::Image, png(&draw(id))?);
         pack.alias(reference, id);
     }
-    for (id, image) in avatar::all() {
+    let replaced = |id: &str| REPLACEMENTS.iter().any(|(_, ours)| *ours == id);
+    let effects = effects::all().into_iter().filter(|(id, _)| !replaced(id));
+    for (id, image) in avatar::all().into_iter().chain(effects) {
         pack.add(id, Kind::Image, png(&image)?);
     }
     for images in TERRAIN_IMAGES.iter().chain(&TERRAIN_SIDES) {

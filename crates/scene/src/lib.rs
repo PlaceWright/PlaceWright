@@ -9,6 +9,7 @@
 
 pub mod avatar;
 pub mod cursors;
+pub mod effects;
 pub mod gui;
 pub mod images;
 mod lighting;
@@ -16,6 +17,7 @@ mod models;
 pub mod placeholders;
 pub mod terrain;
 
+pub use effects::EffectsCache;
 pub use lighting::{lighting, moon_direction, sun_direction};
 pub use terrain::TerrainCache;
 

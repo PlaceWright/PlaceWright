@@ -1,7 +1,7 @@
 // How a face of a block or of a custom mesh is lit, once what it is made of is worked
 // out.
 //
-// `globals.wgsl`, `material.wgsl` and `lit.wgsl` are put before this file.
+// `globals.wgsl`, `material.wgsl`, `lit.wgsl` and `local_lights.wgsl` are put before this file.
 
 struct VertexOut {
     @invariant @builtin(position) clip: vec4<f32>,
@@ -266,6 +266,9 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
         + glint
         + mirrored * mix(SHADE_MIRRORS, 1.0, shade_share)
         + stuff.glow;
+    let local_lit = local_light(in.world, normal, to_eye_unit, stuff.rough, in.clip.xy);
+    color += albedo * (1.0 - stuff.metal) * local_lit.light
+        + local_lit.glint * mix(vec3<f32>(1.0), albedo * 12.0, stuff.metal);
 
     color = mix(haze, color, clear);
     color = tonemap(color * globals.eye.w);

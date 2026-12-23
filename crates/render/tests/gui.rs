@@ -42,6 +42,7 @@ fn frame(gui: Vec<GuiLayer>) -> Frame {
         terrain: None,
         time: 0.0,
         vignette: None,
+        effects: None,
         gui,
         pointer: None,
     }

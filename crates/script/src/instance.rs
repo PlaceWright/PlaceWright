@@ -54,6 +54,7 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (crate::sound::CLASS, crate::sound::SIGNALS),
     ("Player", crate::players::PLAYER_SIGNALS),
     crate::tween::SIGNALS,
+    crate::effects::SIGNALS,
     ("Instance", &[crate::attributes::CHANGED]),
 ];
 

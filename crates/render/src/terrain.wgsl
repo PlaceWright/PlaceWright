@@ -434,6 +434,9 @@ fn ground(in: CornerOut) -> @location(0) vec4<f32> {
         color = color * (1.0 - 0.6 * hot) + deep * (glow * hot);
     }
 
+    let local_lit = local_light(in.world, bumped, to_eye_unit, r, in.clip.xy);
+    color += albedo * local_lit.light + local_lit.glint;
+
     color = tonemap(hazed(color, to_eye) * globals.eye.w);
     return vec4<f32>(to_target(color), 1.0);
 }

@@ -407,6 +407,7 @@ mod tests {
             lighting: crate::Lighting::default(),
             blocks,
             vignette: None,
+            effects: None,
             gui: Vec::new(),
             pointer: None,
             terrain: None,

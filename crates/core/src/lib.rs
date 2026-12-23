@@ -10,6 +10,7 @@ pub mod classdb;
 mod clone;
 pub mod datamodel;
 pub mod easing;
+pub mod effects;
 pub mod humanoid;
 pub mod input;
 pub mod part;
