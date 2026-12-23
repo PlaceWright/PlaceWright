@@ -12,11 +12,11 @@
 //! friends. [`agents`] is the coordinator's side of the agents that host its game
 //! servers on other machines.
 
-pub mod agents;
-pub mod face;
-pub mod hearing;
-pub mod host;
-pub mod server;
+mod coordinator;
+mod game;
+
+pub use coordinator::{agents, face, hearing};
+pub use game::{host, server};
 
 // What a game server and a client both step, from the crate they share, under the
 // names the server's own modules use.

@@ -26,9 +26,9 @@ use placewright_store::SqliteDataStore;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 
-use crate::control;
-use crate::pack;
-use crate::stop::Stop;
+use crate::commands::pack;
+use crate::commands::stop::Stop;
+use crate::launcher::control;
 
 /// The environment variable a data store's URL may be given in instead of
 /// `--data-url`, which keeps its password out of the list of processes.

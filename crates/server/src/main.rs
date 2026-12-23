@@ -9,15 +9,10 @@
 //!
 //! Arguments are parsed by hand, as the other executables' are.
 
-mod agent;
-mod child;
-mod control;
-mod pack;
-mod place;
-mod ports;
-mod run;
-mod start;
-mod stop;
+mod commands;
+mod launcher;
+
+use commands::{place, run, start};
 
 use std::process::ExitCode;
 

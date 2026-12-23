@@ -5,7 +5,7 @@ use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::control;
+use crate::launcher::control;
 
 /// Set once the command has been asked to stop.
 #[derive(Clone)]
@@ -25,7 +25,7 @@ impl Stop {
         }
         {
             let flag = Arc::clone(&flag);
-            crate::start::input_taken();
+            crate::commands::start::input_taken();
             std::thread::Builder::new()
                 .name("stop".to_owned())
                 .spawn(move || {
@@ -35,7 +35,7 @@ impl Stop {
                                 flag.store(true, Ordering::Relaxed);
                                 return;
                             }
-                            Ok(_) => crate::start::line_heard(),
+                            Ok(_) => crate::commands::start::line_heard(),
                             Err(_) => break,
                         }
                     }

@@ -25,7 +25,7 @@ use placewright_http::cors::{self, Origins};
 use placewright_roles::ServerRecord;
 use tokio::sync::oneshot;
 
-use crate::agents::Agents;
+use crate::coordinator::agents::Agents;
 
 /// How long a client has to finish its TLS handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);

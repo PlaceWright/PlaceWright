@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use placewright_roles::{RunningServer, ServerAddress};
 
-use crate::server::GameServer;
+use crate::game::server::GameServer;
 
 /// The shortest and longest a server thread sleeps between two turns. The longest
 /// also bounds how long a stop takes to be seen.

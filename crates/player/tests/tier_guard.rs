@@ -59,13 +59,13 @@ const STARTUP: &[Allow] = &[
         why: "startup: wires the roles and hands them to the window, which joins through them",
     },
     Allow {
-        path: "crates/server/src/place.rs",
+        path: "crates/server/src/commands/place.rs",
         item: None,
         why: "the server executable's `place` command: chooses the listener, the data store \
               and the ticket check one game server is started with",
     },
     Allow {
-        path: "crates/server/src/run.rs",
+        path: "crates/server/src/commands/run.rs",
         item: None,
         why: "the server executable's `run` command: chooses the coordinator, the launcher \
               whose servers are child processes, the ticket signer and how the API is served",
@@ -76,7 +76,7 @@ const STARTUP: &[Allow] = &[
         why: "startup: reads the server executable's command line and picks the command",
     },
     Allow {
-        path: "crates/server/src/start.rs",
+        path: "crates/server/src/commands/start.rs",
         item: None,
         why: "startup: the server executable started with no command picks the command its \
               server.toml names, and says where its coordinator can be reached from",
@@ -122,7 +122,7 @@ const RULES: &[Rule] = &[
               the tier, so code that names one works in one tier only",
         instead: "take the role as its trait (`dyn Coordinator`, `dyn Launcher`, `dyn DataStore`, \
                   `dyn Identity`, `dyn Connector`, `dyn Listener`, `dyn Connection`), handed in \
-                  by the wiring in crates/player/src/session/roles.rs or crates/server/src/place.rs",
+                  by the wiring in crates/player/src/session/roles.rs or crates/server/src/commands/place.rs",
         allow: &[
             Allow {
                 path: "crates/roles/",
@@ -224,7 +224,7 @@ const RULES: &[Rule] = &[
                 why: "reads the message of a caught panic of a pipeline's work, not a role",
             },
             Allow {
-                path: "crates/server/src/host.rs",
+                path: "crates/server/src/game/host.rs",
                 item: Some("fn ended"),
                 why: "reads the message of a game server thread's panic, not a role",
             },
@@ -1012,18 +1012,18 @@ fn no_tier_checks_outside_startup() {
     // The game server, the server executable, the client and the browser client are
     // scanned as the player is.
     for path in [
-        "crates/server/src/server.rs",
-        "crates/server/src/host.rs",
+        "crates/server/src/game/server.rs",
+        "crates/server/src/game/host.rs",
         "crates/simulation/src/lib.rs",
         "crates/simulation/src/pace.rs",
         "crates/client/src/lib.rs",
         "crates/browser/src/lib.rs",
         "crates/server/src/main.rs",
-        "crates/server/src/place.rs",
-        "crates/server/src/run.rs",
-        "crates/server/src/child.rs",
-        "crates/server/src/face.rs",
-        "crates/server/src/hearing.rs",
+        "crates/server/src/commands/place.rs",
+        "crates/server/src/commands/run.rs",
+        "crates/server/src/launcher/child.rs",
+        "crates/server/src/coordinator/face.rs",
+        "crates/server/src/coordinator/hearing.rs",
         "crates/http/src/client.rs",
     ] {
         assert!(
@@ -1111,13 +1111,13 @@ fn concrete_roles_are_found_outside_their_crates_and_startup() {
 fn the_server_executable_is_startup_only_in_its_wiring() {
     let source =
         "fn f() { let d = SqliteDataStore::open_in(p); let n = LoopbackNetwork::new(); }\n";
-    assert!(found("crates/server/src/place.rs", source).is_empty());
+    assert!(found("crates/server/src/commands/place.rs", source).is_empty());
     assert_eq!(
-        found("crates/server/src/server.rs", source),
+        found("crates/server/src/game/server.rs", source),
         [("concrete-role", 1), ("concrete-role", 1)]
     );
     assert_eq!(
-        found("crates/server/src/host.rs", source),
+        found("crates/server/src/game/host.rs", source),
         [("concrete-role", 1), ("concrete-role", 1)]
     );
     // Only `fn main` of its `main.rs` is startup.

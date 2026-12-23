@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use placewright_roles::{RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
 
-use crate::control::{self, Said};
-use crate::ports::Attempt;
+use crate::launcher::control::{self, Said};
+use crate::launcher::ports::Attempt;
 
 /// How long a new server has to say where it listens: it loads its place first.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -77,10 +77,10 @@ pub fn start(
         .arg("--save")
         .arg(&setup.save);
     if let Some(url) = &setup.data_url {
-        command.env(crate::place::DATA_URL_VAR, url);
+        command.env(crate::commands::place::DATA_URL_VAR, url);
     }
     if let Some(url) = &setup.redis_url {
-        command.env(crate::place::REDIS_URL_VAR, url);
+        command.env(crate::commands::place::REDIS_URL_VAR, url);
     }
     if let Some(host) = &setup.host {
         command.args(["--host", host]);

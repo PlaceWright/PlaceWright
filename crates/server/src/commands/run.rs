@@ -31,10 +31,10 @@ use placewright_server::hearing::Hearing;
 use placewright_store::SqliteUserRecords;
 use placewright_ticket::{Clock, TicketSigner};
 
-use crate::agent::Capacity;
-use crate::child::{self, ChildSetup};
-use crate::ports::{self, OnPort, PortPool, PortRange};
-use crate::stop::Stop;
+use crate::commands::agent::Capacity;
+use crate::commands::stop::Stop;
+use crate::launcher::child::{self, ChildSetup};
+use crate::launcher::ports::{self, OnPort, PortPool, PortRange};
 use placewright_server::face::{Asked, Face};
 
 /// The most players one server takes unless `--max-players` says otherwise.
@@ -370,8 +370,8 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
         server_host,
         save,
         // URLs may come from the environment instead, out of the list of processes.
-        data_url: data_url.or_else(|| from_env(crate::place::DATA_URL_VAR)),
-        redis_url: redis_url.or_else(|| from_env(crate::place::REDIS_URL_VAR)),
+        data_url: data_url.or_else(|| from_env(crate::commands::place::DATA_URL_VAR)),
+        redis_url: redis_url.or_else(|| from_env(crate::commands::place::REDIS_URL_VAR)),
         users_url: users_url.or_else(|| from_env(USERS_URL_VAR)),
         server_scripts,
         web_root,
@@ -425,8 +425,8 @@ fn save_of(options: &Options) -> Result<PathBuf, String> {
 /// a whole path.
 fn take_place(place: &str) -> Result<String, String> {
     std::fs::metadata(place).map_err(|error| format!("cannot read `{place}`: {error}"))?;
-    if crate::pack::is_pack(Path::new(place)) {
-        placewright_roles::build::set_game(&crate::pack::build_of(Path::new(place))?)?;
+    if crate::commands::pack::is_pack(Path::new(place)) {
+        placewright_roles::build::set_game(&crate::commands::pack::build_of(Path::new(place))?)?;
     }
     Ok(std::path::absolute(place).map_or_else(|_| place.to_owned(), |p| p.display().to_string()))
 }
@@ -564,7 +564,7 @@ fn answer_until_stopped<C: Coordinator>(
     for origin in &options.allowed_origins {
         eprintln!("placewright-server: pages from {origin} may use the API");
     }
-    crate::start::serving(&url);
+    crate::commands::start::serving(&url);
     each_turn(coordinator);
     while !stop.asked() {
         match asks.recv_timeout(POLL_EVERY) {
@@ -774,7 +774,7 @@ pub fn agent(options: &Options) -> Result<(), String> {
         ports: options.server_ports.map(|range| range.to_string()),
         host: options.server_host.clone(),
     };
-    crate::agent::serve(Box::new(launcher), notices, client, secret, capacity, &stop)?;
+    crate::commands::agent::serve(Box::new(launcher), notices, client, secret, capacity, &stop)?;
     eprintln!("placewright-server: stopped");
     Ok(())
 }

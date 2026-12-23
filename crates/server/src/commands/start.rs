@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Condvar, Mutex, OnceLock};
 
-use crate::run::{self, Command};
+use crate::commands::run::{self, Command};
 
 /// What the banner says, known once the start has read `server.toml`.
 struct Started {
@@ -84,7 +84,7 @@ fn read(config: &Path) -> Result<Started, String> {
     let game = document
         .get("pack")
         .and_then(|item| item.as_str())
-        .and_then(|pack| crate::pack::game_of(&folder.join(pack)));
+        .and_then(|pack| crate::commands::pack::game_of(&folder.join(pack)));
     let server_host = document
         .get("server-host")
         .and_then(|item| item.as_str())

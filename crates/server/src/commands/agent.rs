@@ -21,7 +21,7 @@ use placewright_roles::{
     ServerState, TicketKey,
 };
 
-use crate::stop::Stop;
+use crate::commands::stop::Stop;
 
 /// How long the agent waits before it asks again after the coordinator could not be
 /// reached.
@@ -69,7 +69,7 @@ pub fn serve(
         client.url(),
         capacity.max_servers
     );
-    crate::start::joining(&client.url());
+    crate::commands::start::joining(&client.url());
     let session = Session::default();
     let quit = Arc::new(AtomicBool::new(false));
     let (hear, heard) = mpsc::channel();
