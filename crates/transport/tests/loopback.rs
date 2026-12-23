@@ -2,8 +2,8 @@
 //! and what is the loopback's own: names for addresses, and threads.
 
 use placewright_transport::{
-    CloseInfo, ConnectError, Connection, ConnectionState, Connector, ListenError, Listener,
-    LoopbackConnection, LoopbackNetwork, Side,
+    Channel, CloseInfo, ConnectError, Connection, ConnectionState, Connector, Control, ListenError,
+    Listener, LoopbackConnection, LoopbackNetwork, MessageConnection, Side, LOOPBACK_MAX_DATAGRAM,
 };
 
 /// A listener at "server", one client connected through the trait objects, and the
@@ -28,6 +28,21 @@ placewright_transport::transport_conformance!({
         client,
     }
 });
+
+#[test]
+fn a_message_too_large_for_a_datagram_goes_reliably() {
+    let (_listener, mut server, mut client) = connected();
+    for (length, expected) in [
+        (8, Channel::Unreliable),
+        (LOOPBACK_MAX_DATAGRAM, Channel::Reliable),
+    ] {
+        let message = Control::Hello {
+            build_id: "b".repeat(length),
+        };
+        assert_eq!(client.send_datagram_message(&message), Ok(expected));
+        assert_eq!(server.recv_message(expected), Some(Ok(message)));
+    }
+}
 
 #[test]
 fn addresses_are_names_on_one_network() {

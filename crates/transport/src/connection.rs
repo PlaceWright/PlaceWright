@@ -163,18 +163,35 @@ pub trait MessageConnection {
     /// Encodes the message and queues its frame.
     fn send_message<M: Message>(&mut self, channel: Channel, message: &M) -> Result<(), SendError>;
 
+    /// Encodes the message and queues its frame as a datagram if it fits in one, or
+    /// else on the reliable channel. Returns the channel it went on.
+    fn send_datagram_message<M: Message>(&mut self, message: &M) -> Result<Channel, SendError>;
+
     /// Takes the next frame that has arrived on the channel and decodes it. A damaged
     /// frame is dropped and returned as an error; the next call carries on.
     fn recv_message<M: Message>(&mut self, channel: Channel) -> Option<Result<M, FrameError>>;
 }
 
+fn encoded<M: Message>(message: &M) -> Result<Vec<u8>, SendError> {
+    frame::encode(message).map_err(|e| match e {
+        FrameError::TooLarge { size, max } => SendError::TooLarge { size, max },
+        _ => unreachable!("encoding only fails on size"),
+    })
+}
+
 impl<C: Connection + ?Sized> MessageConnection for C {
     fn send_message<M: Message>(&mut self, channel: Channel, message: &M) -> Result<(), SendError> {
-        let bytes = frame::encode(message).map_err(|e| match e {
-            FrameError::TooLarge { size, max } => SendError::TooLarge { size, max },
-            _ => unreachable!("encoding only fails on size"),
-        })?;
-        self.send(channel, &bytes)
+        self.send(channel, &encoded(message)?)
+    }
+
+    fn send_datagram_message<M: Message>(&mut self, message: &M) -> Result<Channel, SendError> {
+        let bytes = encoded(message)?;
+        let channel = if bytes.len() <= self.max_datagram_size() {
+            Channel::Unreliable
+        } else {
+            Channel::Reliable
+        };
+        self.send(channel, &bytes).map(|()| channel)
     }
 
     fn recv_message<M: Message>(&mut self, channel: Channel) -> Option<Result<M, FrameError>> {

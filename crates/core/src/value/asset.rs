@@ -15,20 +15,26 @@ pub fn after<'t>(text: &'t str, prefix: &str) -> Option<&'t str> {
         .then(|| &text[prefix.len()..])
 }
 
-/// The path and query of a URL on `roblox.com` or a host under it that names an
-/// asset, as `www.roblox.com/asset/?id=1` and `assetdelivery.roblox.com/v1/asset?id=1`.
-fn asset_url(text: &str) -> Option<&str> {
+/// The path and query of a URL on `roblox.com` or a host under it, from its first
+/// slash. `None` for any other text, and for a URL with no path.
+pub fn site_path(text: &str) -> Option<&str> {
     let rest = after(text, "https://").or_else(|| after(text, "http://"))?;
     let slash = rest.find('/')?;
     let host = rest[..slash].to_ascii_lowercase();
-    let path = &rest[slash..];
     let theirs = host == "roblox.com" || host.ends_with(".roblox.com");
+    theirs.then_some(&rest[slash..])
+}
+
+/// The path and query of a URL there that names an asset, as
+/// `www.roblox.com/asset/?id=1` and `assetdelivery.roblox.com/v1/asset?id=1`.
+fn asset_url(text: &str) -> Option<&str> {
+    let path = site_path(text)?;
     let names_asset = path
         .split(['?', '#'])
         .next()?
         .split('/')
         .any(|part| part.eq_ignore_ascii_case("asset"));
-    (theirs && names_asset).then_some(path)
+    names_asset.then_some(path)
 }
 
 /// Whether a text is a reference to an asset.

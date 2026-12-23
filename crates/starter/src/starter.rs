@@ -132,10 +132,7 @@ fn character_scripts_of(
 }
 
 fn character_of(model: &DataModel, player: InstanceId) -> Option<InstanceId> {
-    match model.get(player, "Character") {
-        Ok(Value::Instance(character)) => character,
-        _ => None,
-    }
+    model.read(player).instance("Character")
 }
 
 /// Does everything a joining player needs from the starter containers, now and for

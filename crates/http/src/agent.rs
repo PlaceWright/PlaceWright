@@ -14,6 +14,7 @@ use std::fmt;
 use std::path::Path;
 
 use placewright_native::files::{keep_secret, make_folder};
+use placewright_roles::{Exit, ServerReport};
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -241,6 +242,34 @@ pub enum Event {
     },
 }
 
+impl Event {
+    /// The event that tells of a game server's exit.
+    pub fn exited(report: ServerReport) -> Event {
+        let (exit, why) = match report.exit {
+            Exit::Stopped => ("stopped", None),
+            Exit::Finished => ("finished", None),
+            Exit::Failed(why) => ("failed", Some(why)),
+            _ => ("failed", None),
+        };
+        Event::Exited {
+            game: report.game.0,
+            server: report.server.0,
+            exit: exit.to_owned(),
+            why,
+        }
+    }
+}
+
+/// The exit that an [`Event::Exited`] tells of. A word this build does not know is a
+/// failure.
+pub fn exit_told(exit: String, why: Option<String>) -> Exit {
+    match exit.as_str() {
+        "stopped" => Exit::Stopped,
+        "finished" => Exit::Finished,
+        _ => Exit::Failed(why.unwrap_or(exit)),
+    }
+}
+
 /// Why an agent's request came to nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentError {
@@ -351,7 +380,36 @@ impl AgentClient {
 
 #[cfg(test)]
 mod tests {
+    use placewright_roles::{GameId, ServerId};
+
     use super::*;
+
+    #[test]
+    fn an_exit_is_told_and_read_back() {
+        for exit in [
+            Exit::Stopped,
+            Exit::Finished,
+            Exit::Failed("no room".to_owned()),
+        ] {
+            let told = Event::exited(ServerReport {
+                game: GameId(1),
+                server: ServerId(2),
+                exit: exit.clone(),
+            });
+            let Event::Exited {
+                game: 1,
+                server: 2,
+                exit: word,
+                why,
+            } = told
+            else {
+                panic!("{told:?}");
+            };
+            assert_eq!(exit_told(word, why), exit);
+        }
+        let unknown = exit_told("melted".to_owned(), None);
+        assert_eq!(unknown, Exit::Failed("melted".to_owned()));
+    }
 
     fn folder(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

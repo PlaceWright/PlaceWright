@@ -13,7 +13,7 @@ use rbx_types::{
     UniqueId, Variant, Vector2int16, Vector3, Vector3int16,
 };
 
-use crate::convert::{opaque, other_variant};
+use crate::convert::{opaque, other_variant, v3};
 
 /// The type names [`encode_other`] writes and [`decode_other`] reads.
 pub const ENCODED: [&str; 24] = [
@@ -53,10 +53,6 @@ fn shorts(out: &mut Vec<u8>, values: &[i16]) {
     for value in values {
         out.extend(value.to_le_bytes());
     }
-}
-
-fn v3(v: Vector3) -> [f32; 3] {
-    [v.x, v.y, v.z]
 }
 
 /// The bytes of a value the core does not decode, or `None` for one that is not an

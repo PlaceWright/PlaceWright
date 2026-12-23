@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use placewright_core::value::UDim;
 use placewright_core::InstanceId;
 use placewright_gui::{
     turn, Colour, Gradient, Gui, ImageStyle, Kind, Look, State, Step, Stroke, Where,
@@ -353,16 +352,12 @@ fn shorter(size: [f32; 2]) -> f32 {
     size[0].min(size[1])
 }
 
-/// A length given as a share of a whole and pixels.
-fn length(udim: UDim, whole: f32, scale: f32) -> f32 {
-    udim.scale * whole + udim.offset as f32 * scale
-}
-
 fn corners(look: &Look) -> [f32; 4] {
     let whole = shorter(look.place.size);
     match look.parts.corners {
         Some(corners) => corners.map(|corner| {
-            length(corner, whole, look.place.scale)
+            corner
+                .length(whole, look.place.scale)
                 .min(whole / 2.0)
                 .max(0.0)
         }),
@@ -640,7 +635,7 @@ impl<'a> Brush<'a> {
     fn outline(&mut self, look: &Look, stroke: &Stroke, edges: [f32; 4], under: bool) {
         let whole = shorter(look.place.size);
         let width = thickness(look, stroke);
-        let offset = length(stroke.offset, whole, look.place.scale);
+        let offset = stroke.offset.length(whole, look.place.scale);
         let (from, to) = match stroke.position {
             1 => (-width / 2.0, width / 2.0),
             2 => (-width, 0.0),
@@ -727,8 +722,8 @@ impl<'a> Brush<'a> {
             }
             2 => {
                 let tile = [
-                    length(style.tile.x, room[0], look.place.scale),
-                    length(style.tile.y, room[1], look.place.scale),
+                    style.tile.x.length(room[0], look.place.scale),
+                    style.tile.y.length(room[1], look.place.scale),
                 ];
                 if tile[0] >= 1.0 && tile[1] >= 1.0 {
                     let times = [room[0] / tile[0], room[1] / tile[1]];

@@ -41,7 +41,7 @@ Effects run on the client alone, native and browser, by the time each frame take
 
 ## Explosions
 
-An `Explosion` goes off once, on the scheduler step after it enters `Workspace`, on the side that made it. It finds the parts whose box is within `BlastRadius`, throws those that are not anchored, breaks the joints of those within `DestroyJointRadiusPercent` of it, sets the `Health` of a character it would so take apart to 0 unless a `ForceField` guards it, fires `Hit` for each part, and leaves the tree after 3 seconds. The look is drawn by each client that has the instance, and is the same size whatever the radius, as the public documentation says.
+An `Explosion` goes off once, on the scheduler step after it enters `Workspace`, on the side that made it: `placewright_simulation::step`, which the client, the game server and `placewright-cli run` each step with, sets it off. It finds the parts whose box is within `BlastRadius`, throws those that are not anchored, breaks the joints of those within `DestroyJointRadiusPercent` of it, sets the `Health` of a character it would so take apart to 0 unless a `ForceField` guards it, fires `Hit` for each part, and leaves the tree after 3 seconds. The look is drawn by each client that has the instance, and is the same size whatever the radius, as the public documentation says.
 
 ## Post effects and clouds
 

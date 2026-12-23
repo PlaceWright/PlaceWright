@@ -30,7 +30,6 @@ use placewright_starter::starter;
 use placewright_transport::{Channel, Connection, ConnectionState, MessageConnection};
 
 use placewright_simulation as simulation;
-use placewright_simulation::pace::Pace;
 use placewright_simulation::tracks;
 use placewright_transport::close as transport_close;
 
@@ -243,11 +242,9 @@ impl Client {
         let talked = self.receive();
         for _ in 0..steps {
             self.before_step = self.own_root();
-            self.runtime.step(Pace::step_length());
-            // One the server told of has gone off there.
+            // An explosion the server told of has gone off there.
             let mirror = &self.mirror;
-            self.runtime
-                .set_off_explosions(&|id| mirror.name(id).is_none());
+            simulation::step(&self.runtime, &|id| mirror.name(id).is_none());
         }
         talked.and_then(|()| self.send())?;
         self.show_between();
@@ -770,17 +767,11 @@ impl Client {
             };
             if !unchanged {
                 self.sequence = self.sequence.wrapping_add(1);
-                let message = message(self.sequence);
-                let fits = encode_len(&message) <= self.connection.max_datagram_size();
-                let channel = if fits {
-                    Channel::Unreliable
-                } else {
-                    Channel::Reliable
-                };
-                self.connection
-                    .send_message(channel, &message)
+                let channel = self
+                    .connection
+                    .send_datagram_message(&message(self.sequence))
                     .map_err(failed)?;
-                self.told_movement = Some((now, !fits));
+                self.told_movement = Some((now, channel == Channel::Reliable));
             } else if let Some((told, false)) = self.told_movement {
                 // At rest: the last word again, where it cannot be lost. A copy of a
                 // datagram that did arrive is dropped by its sequence number.
@@ -872,11 +863,6 @@ impl Client {
         });
         said
     }
-}
-
-/// The bytes a message takes as a frame.
-fn encode_len(message: &ToServer) -> usize {
-    placewright_transport::encode(message).map_or(usize::MAX, |frame| frame.len())
 }
 
 #[cfg(test)]

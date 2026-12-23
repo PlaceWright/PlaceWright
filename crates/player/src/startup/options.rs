@@ -172,10 +172,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 device_timings = true;
             }
             "--animation" => {
-                let (id, file) = rest
-                    .next()
-                    .and_then(|pair| pair.split_once('='))
-                    .ok_or("`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm")?;
+                let (id, file) = placewright_place::animation_flag(rest.next())?;
                 animations.push((id.to_owned(), file.to_owned()));
             }
             "--hidden" => hidden = true,

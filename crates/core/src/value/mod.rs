@@ -143,6 +143,14 @@ pub struct UDim {
     pub offset: i32,
 }
 
+impl UDim {
+    /// How long it is in a parent `whole` pixels long, with each of its own pixels drawn
+    /// `scale` pixels long.
+    pub fn length(self, whole: f32, scale: f32) -> f32 {
+        self.scale * whole + self.offset as f32 * scale
+    }
+}
+
 /// A two-axis `UDim`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UDim2 {

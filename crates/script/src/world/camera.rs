@@ -29,14 +29,9 @@ fn current(model: &DataModel) -> Option<InstanceId> {
 pub(crate) fn view(shared: &Shared) -> Option<CameraView> {
     let model = shared.model.borrow();
     let instance = current(&model)?;
-    let Value::CFrame(cframe) = model.get(instance, "CFrame").ok()? else {
-        return None;
-    };
-    let field_of_view = match model.get(instance, "FieldOfView") {
-        Ok(Value::Number(degrees)) => degrees as f32,
-        Ok(Value::Int(degrees)) => degrees as f32,
-        _ => 70.0,
-    };
+    let of = model.read(instance);
+    let cframe = of.cframe("CFrame")?;
+    let field_of_view = of.any_number("FieldOfView").map_or(70.0, |n| n as f32);
     Some(CameraView {
         instance,
         cframe,

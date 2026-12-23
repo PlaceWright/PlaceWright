@@ -37,10 +37,7 @@ pub fn run(
 ) -> Result<Report, String> {
     runtimes.check(BUILD_ID)?;
     let built = placewright_packager::build(project, BUILD_ID, &mut |progress| {
-        say(format!(
-            "[{}/{}] {}",
-            progress.step, progress.steps, progress.what
-        ));
+        say(progress.to_string());
     })?;
     say(format!("writing the outputs to {}", out.display()));
     let written = outputs::write(project, &built, runtimes, out)?;

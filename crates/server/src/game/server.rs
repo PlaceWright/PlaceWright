@@ -163,8 +163,7 @@ impl GameServer {
     pub fn pump_steps(&mut self, steps: u32) {
         self.receive();
         for _ in 0..steps {
-            self.runtime.step(Pace::step_length());
-            self.runtime.set_off_explosions(&|_| true);
+            simulation::step(&self.runtime, &|_| true);
         }
         self.send();
     }
@@ -352,15 +351,11 @@ impl GameServer {
 
     fn send_to(&mut self, index: usize, message: &ToClient) {
         let connection = &mut self.clients[index].connection;
-        let mut channel = message.channel();
-        let fits = || {
-            placewright_transport::encode(message)
-                .is_ok_and(|frame| frame.len() <= connection.max_datagram_size())
+        let sent = match message.channel() {
+            Channel::Unreliable => connection.send_datagram_message(message).map(drop),
+            channel => connection.send_message(channel, message),
         };
-        if channel == Channel::Unreliable && !fits() {
-            channel = Channel::Reliable;
-        }
-        if let Err(error) = connection.send_message(channel, message) {
+        if let Err(error) = sent {
             if !connection.is_closed() {
                 warn(&format!("a message could not be sent: {error}"));
             }

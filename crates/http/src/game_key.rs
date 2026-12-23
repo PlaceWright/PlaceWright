@@ -6,7 +6,7 @@
 use std::fmt;
 use std::path::Path;
 
-use placewright_native::files::{keep_secret, make_folder};
+use placewright_native::files::{keep_secret, make_folder, write};
 use placewright_roles::hex;
 use rcgen::PublicKeyData;
 use rustls::pki_types::pem::PemObject;
@@ -131,8 +131,7 @@ impl GameKey {
 
 fn write_public(folder: &Path, public: &GamePublicKey) -> Result<(), String> {
     let path = folder.join(PUBLIC_FILE);
-    std::fs::write(&path, format!("{public}\n"))
-        .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
+    write(path, format!("{public}\n").as_bytes())
 }
 
 impl GamePublicKey {

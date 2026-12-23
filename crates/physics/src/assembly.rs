@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use placewright_core::constraint;
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 use crate::world::{BoxDesc, Motion};
 
@@ -66,7 +66,7 @@ impl Welds {
                 | "AnimationConstraint" => &*class,
                 _ => continue,
             };
-            if model.get(*id, "Enabled") == Ok(Value::Bool(false)) {
+            if !model.read(*id).flag("Enabled", true) {
                 continue;
             }
             let weld = match kind {
@@ -86,7 +86,7 @@ impl Welds {
                 }
                 "RigidConstraint" | "AnimationConstraint" => {
                     let animated = kind == "AnimationConstraint";
-                    if animated && model.get(*id, "IsKinematic") != Ok(Value::Bool(true)) {
+                    if animated && !model.read(*id).flag("IsKinematic", false) {
                         continue;
                     }
                     let seats = constraint::attachments(model, *id)

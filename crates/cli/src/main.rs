@@ -135,7 +135,7 @@ pub(crate) fn print(text: &str) -> Result<(), CliError> {
 
 /// The bytes of a file the command line names.
 pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CliError> {
-    std::fs::read(path).map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))
+    placewright_assets::disk::read(path).map_err(CliError::failed)
 }
 
 /// Reads and loads a place file. Every command that takes a place goes through here.

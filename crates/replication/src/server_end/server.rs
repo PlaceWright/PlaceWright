@@ -737,10 +737,8 @@ impl ClientView {
 
     /// The character the client owns, if its player has one.
     fn character(&self, model: &DataModel) -> Option<InstanceId> {
-        match model.get(self.player?, "Character") {
-            Ok(Value::Instance(Some(character))) if model.contains(character) => Some(character),
-            _ => None,
-        }
+        let character = model.read(self.player?).instance("Character");
+        character.filter(|character| model.contains(*character))
     }
 
     /// The character of the client's player, if it has one whose `Humanoid` is not

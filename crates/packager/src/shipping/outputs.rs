@@ -235,7 +235,7 @@ pub fn write(
                 exe_and_pack(project, built, player, &built.client, &folder)?;
                 let public = key.as_ref().map(|(key, _)| key.public().to_string());
                 let join = join_file(coordinator, public.as_deref().unwrap_or_default());
-                disk::write(&folder.join(JOIN_FILE), join.as_bytes())?;
+                disk::write(folder.join(JOIN_FILE), join.as_bytes())?;
                 written.made.push((
                     folder.clone(),
                     format!("the client, build {}", built.client.index.build),
@@ -316,8 +316,8 @@ fn server_folder(
 
 /// The settings and the readme of a server's folder.
 fn settings_and_readme(folder: &Path, config: &str, readme: &str) -> Result<(), String> {
-    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    disk::write(&folder.join(README), readme.as_bytes())
+    disk::write(folder.join(SERVER_CONFIG), config.as_bytes())?;
+    disk::write(folder.join(README), readme.as_bytes())
 }
 
 /// A runtime's file name in the outputs: a Linux one's ends with [`LINUX_SUFFIX`], as

@@ -9,9 +9,12 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use placewright_core::DataModel;
 use placewright_roles::{RunningServer, ServerAddress};
+use placewright_script::{Outcome, OutputSink, Stores};
+use placewright_transport::Listener;
 
-use crate::game::server::GameServer;
+use crate::game::server::{Door, GameServer};
 
 /// The shortest and longest a server thread sleeps between two turns. The longest
 /// also bounds how long a stop takes to be seen.
@@ -30,6 +33,30 @@ pub struct Served {
     pub server: GameServer,
     /// When the server started, for its clock.
     pub started: Instant,
+}
+
+impl Served {
+    /// Starts a server on a loaded place, by the real clock, and then runs `scripts`,
+    /// each a name and its source, on it. `failed` is called for each that fails.
+    pub fn start(
+        model: DataModel,
+        listener: Box<dyn Listener>,
+        door: Door,
+        stores: Stores,
+        sink: impl OutputSink + 'static,
+        scripts: &[(String, String)],
+        failed: impl Fn(),
+    ) -> Result<Served, String> {
+        let started = Instant::now();
+        let clock = move || started.elapsed().as_secs_f64();
+        let server = GameServer::start(model, listener, door, stores, sink, clock)?;
+        for (name, source) in scripts {
+            if server.run_source(name, source) == Outcome::Failed {
+                failed();
+            }
+        }
+        Ok(Served { server, started })
+    }
 }
 
 impl Turns for Served {

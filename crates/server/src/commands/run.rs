@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use placewright_http::agent::{self as agent_wire, AgentClient, AgentSecret};
 use placewright_http::{trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient};
 use placewright_identity::GuestIdentity;
-use placewright_native::files::make_folder;
+use placewright_native::files::{make_folder, read_text};
 use placewright_netstore::PostgresUserRecords;
 use placewright_roles::{
     Coordinator, GameId, InProcessCoordinator, InProcessLauncher, LaunchError, PlaceId,
@@ -182,11 +182,11 @@ pub fn parse(command: Command, args: &[String]) -> Result<Options, String> {
 /// A config file's text, read as TOML.
 pub fn read_config(path: &Path) -> Result<toml_edit::DocumentMut, String> {
     let shown = path.display();
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("cannot read `{shown}`: {error}"))?;
-    text.parse().map_err(|error: toml_edit::TomlError| {
-        format!("`{shown}` is not TOML: {}", error.message())
-    })
+    read_text(path)?
+        .parse()
+        .map_err(|error: toml_edit::TomlError| {
+            format!("`{shown}` is not TOML: {}", error.message())
+        })
 }
 
 /// The arguments a config file stands for, each path in it read from its folder.

@@ -2,7 +2,6 @@
 
 use std::time::Instant;
 
-use placewright_core::Value;
 use placewright_render::{Camera, Frame};
 use placewright_roles::{ServerId, UserId};
 use placewright_script::{InputEvent, MouseBehavior};
@@ -99,16 +98,10 @@ impl Game {
     fn place_camera(&self) -> Option<Camera> {
         let view = self.client.runtime.camera()?;
         let model = self.client.runtime.model().borrow();
-        if !self.fly {
-            return placewright_scene::camera(&model);
+        let taken = || model.read(view.instance).item_name("CameraType");
+        if self.fly && taken().as_deref() != Some("Scriptable") {
+            return None;
         }
-        let scriptable = model
-            .class_db()
-            .enum_item("CameraType", "Scriptable")?
-            .value;
-        match model.get(view.instance, "CameraType").ok()? {
-            Value::Enum(item) if item.value == scriptable => placewright_scene::camera(&model),
-            _ => None,
-        }
+        placewright_scene::camera(&model)
     }
 }

@@ -501,9 +501,7 @@ impl<W: PhysicsWorld> Physics<W> {
         let revision = model.settings_revision(id).ok()?;
         if let Some((last, part, seen)) = self.known.get_mut(&id) {
             if *last == revision {
-                let Value::CFrame(cframe) = model.get(id, "CFrame").ok()? else {
-                    return None;
-                };
+                let cframe = model.read(id).cframe("CFrame")?;
                 *seen = self.pass;
                 part.desc.cframe = cframe;
                 return Some(*part);
@@ -634,7 +632,7 @@ impl<W: PhysicsWorld> Physics<W> {
     /// too.
     pub fn place_hanging(&self, model: &mut DataModel) {
         for (leader, part, offset) in &self.hanging {
-            let Ok(Value::CFrame(at)) = model.get(*leader, "CFrame") else {
+            let Some(at) = model.read(*leader).cframe("CFrame") else {
                 continue;
             };
             let place = Value::CFrame(at.times(offset));
@@ -680,7 +678,7 @@ impl<W: PhysicsWorld> Physics<W> {
         terrain.water_changed.clear();
         // Bytes seen before change nothing; with no bytes, the grid is what was
         // written to it.
-        if let Ok(Value::Bytes(bytes)) = model.get(id, TERRAIN_GRID) {
+        if let Some(bytes) = model.read(id).bytes(TERRAIN_GRID) {
             let Ok(mut live) = terrain.live.try_borrow_mut() else {
                 return;
             };
@@ -884,13 +882,10 @@ impl<W: PhysicsWorld> Physics<W> {
             self.constraints.solve(&mut self.world, part);
             self.world.step(part);
         }
-        let floor = model
-            .service("Workspace")
-            .and_then(|workspace| model.get(workspace, "FallenPartsDestroyHeight").ok())
-            .and_then(|value| match value {
-                Value::Number(height) => Some(height as f32),
-                _ => None,
-            });
+        let floor = model.service("Workspace").and_then(|workspace| {
+            let height = model.read(workspace).any_number("FallenPartsDestroyHeight");
+            height.map(|height| height as f32)
+        });
         let mut fallen = Vec::new();
         for (id, tracked) in &mut self.tracked {
             let now = if tracked.desc.motion == Motion::Dynamic {
@@ -968,7 +963,7 @@ fn volume(shape: PartShape, [x, y, z]: [f32; 3]) -> f32 {
 /// The part an instance holds to another, if it is an enabled `Motor6D` between two
 /// parts: its `Part1`.
 fn held_part(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
-    if !model.is_a(id, JOINT_CLASS).ok()? || model.get(id, "Enabled") == Ok(Value::Bool(false)) {
+    if !model.is_a(id, JOINT_CLASS).ok()? || !model.read(id).flag("Enabled", true) {
         return None;
     }
     let part = |name: &str| model.read(id).instance_of(name, PART_CLASS);
@@ -992,13 +987,9 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<Part> {
             friction_weight: custom.friction_weight,
             elasticity_weight: custom.elasticity_weight,
         },
-        _ => match model.get(id, "Material") {
-            Ok(Value::Enum(item)) => model
-                .class_db()
-                .enum_item("Material", item.value)
-                .map_or(Surface::PLASTIC, |item| material::surface(&item.name)),
-            _ => Surface::PLASTIC,
-        },
+        _ => read
+            .item_name("Material")
+            .map_or(Surface::PLASTIC, |name| material::surface(&name)),
     };
     let desc = BoxDesc {
         cframe,

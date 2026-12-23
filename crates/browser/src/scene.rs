@@ -184,9 +184,8 @@ fn stand(model: &mut DataModel, rig: &Rig) -> Result<(), String> {
         .service("Workspace")
         .ok_or("the place has no Workspace")?;
     let spawn = child(model, workspace, "SpawnLocation").ok_or("the place has no SpawnLocation")?;
-    let (Ok(Value::CFrame(at)), Ok(Value::Vector3(size))) =
-        (model.get(spawn, "CFrame"), model.get(spawn, "Size"))
-    else {
+    let of = model.read(spawn);
+    let (Some(at), Some(size)) = (of.cframe("CFrame"), of.vector("Size")) else {
         return Err("the spawn location has no place".to_owned());
     };
     let top = [
@@ -196,7 +195,7 @@ fn stand(model: &mut DataModel, rig: &Rig) -> Result<(), String> {
     ];
     let character = rig.build(model).map_err(error)?;
     let root = child(model, character, "HumanoidRootPart").ok_or("the rig has no root part")?;
-    let Ok(Value::CFrame(rest)) = model.get(root, "CFrame") else {
+    let Some(rest) = model.read(root).cframe("CFrame") else {
         return Err("the rig's root part has no place".to_owned());
     };
     let moved = CFrame::from_position([
@@ -215,7 +214,7 @@ fn stand(model: &mut DataModel, rig: &Rig) -> Result<(), String> {
         .map_err(error)?;
     placewright_rig::assemble(model);
 
-    let Ok(Value::Instance(Some(camera))) = model.get(workspace, "CurrentCamera") else {
+    let Some(camera) = model.read(workspace).instance("CurrentCamera") else {
         return Err("the client has no camera".to_owned());
     };
     let offset = |by: [f32; 3]| [top[0] + by[0], top[1] + by[1], top[2] + by[2]];

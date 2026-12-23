@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use placewright_assets::{FileFetch, BUNDLE_EXTENSION};
+use placewright_assets::{disk, FileFetch, BUNDLE_EXTENSION};
 use placewright_pack::ids::{self, GAME_ICON, START_PLACE};
 use placewright_pack::{Fetch, FileType, Index, Loaded, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
@@ -110,7 +110,7 @@ pub fn join_file(program: &Path) -> Result<Option<(String, String)>, String> {
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot read `{}`: {error}", path.display())),
+        Err(error) => return Err(disk::cannot_read(&path, &error)),
     };
     let wrong = |what: &str| {
         format!(
@@ -347,8 +347,7 @@ fn add_loose(builder: &mut placewright_pack::PackBuilder, folder: &Path) -> Resu
         let (Some(id), true) = (id, path.is_file()) else {
             continue;
         };
-        let bytes = std::fs::read(&path)
-            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+        let bytes = disk::read(&path)?;
         let Ok(kind) = FileType::of(&bytes).packed_as() else {
             continue;
         };

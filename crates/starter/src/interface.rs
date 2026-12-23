@@ -17,8 +17,7 @@ struct Copied {
 /// Whether an instance stays in its `PlayerGui` when its player spawns again: an
 /// interface whose `ResetOnSpawn` is off.
 pub fn outlives_spawn(model: &DataModel, id: InstanceId) -> bool {
-    model.is_a(id, "LayerCollector").unwrap_or(false)
-        && model.get(id, "ResetOnSpawn") == Ok(Value::Bool(false))
+    model.is_a(id, "LayerCollector").unwrap_or(false) && !model.read(id).flag("ResetOnSpawn", true)
 }
 
 impl Copied {

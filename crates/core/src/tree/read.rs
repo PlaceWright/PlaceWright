@@ -37,6 +37,13 @@ impl Reader<'_> {
         self.model.get(self.id, name).ok()
     }
 
+    /// The property as the file or a script set it, whether or not the class data knows
+    /// it. `None` for one left at its default.
+    pub fn stored(&self, name: &str) -> Option<Value> {
+        let mut set = self.model.properties(self.id).ok()?;
+        set.find_map(|(key, value)| (key == name).then(|| value.clone()))
+    }
+
     /// A number as it is, which may be infinite or not a number at all.
     pub fn any_number(&self, name: &str) -> Option<f64> {
         match self.value(name)? {
@@ -89,6 +96,17 @@ impl Reader<'_> {
         match self.value(name) {
             Some(Value::Enum(item)) => item.value,
             _ => otherwise,
+        }
+    }
+
+    /// The name of an enum's item, if the class data knows the item.
+    pub fn item_name(&self, name: &str) -> Option<Rc<str>> {
+        match self.value(name)? {
+            Value::Enum(item) => {
+                let found = self.model.class_db().enum_item(&item.enum_name, item.value);
+                found.map(|found| found.name.clone())
+            }
+            _ => None,
         }
     }
 

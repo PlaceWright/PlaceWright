@@ -13,15 +13,16 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use placewright_native::files;
 use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{
     hex, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging,
     PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
 };
-use placewright_script::{Outcome, OutputLevel, Stores};
+use placewright_script::{terminal_output, OutputLevel, Stores};
 use placewright_server::host::{self, Served};
-use placewright_server::server::{Door, GameServer};
+use placewright_server::server::Door;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
@@ -233,9 +234,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut scripts = Vec::new();
     for path in &options.server_scripts {
-        let source = std::fs::read_to_string(path)
-            .map_err(|error| format!("cannot read `{path}`: {error}"))?;
-        scripts.push((path, source));
+        scripts.push((path.clone(), files::read_text(path)?));
     }
     let path = &options.place;
     let classes = Rc::new(placewright_classdata::class_db());
@@ -244,9 +243,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let model = if pack::take_build(path.as_ref())? {
         pack::start_place(path.as_ref(), &classes)?
     } else {
-        let bytes =
-            std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
-        placewright_place::load(&bytes, &classes)
+        placewright_place::load(&files::read(path)?, &classes)
             .map_err(|error| format!("cannot load `{path}`: {error}"))?
     };
 
@@ -298,32 +295,22 @@ pub fn run(options: &Options) -> Result<(), String> {
     let failed = Rc::new(Cell::new(false));
     let sink = {
         let failed = Rc::clone(&failed);
+        let output = terminal_output(move || failed.set(true));
         // A launched server's standard output is its launcher's to read, so what
         // scripts print goes to standard error.
         move |level: OutputLevel, text: &str| match level {
             OutputLevel::Print if launched => eprintln!("{text}"),
-            OutputLevel::Print => println!("{text}"),
-            OutputLevel::Warn => eprintln!("warning: {text}"),
-            OutputLevel::Error => {
-                failed.set(true);
-                eprintln!("error: {text}");
-            }
+            level => output(level, text),
         }
     };
-    let started = Instant::now();
-    let clock = move || started.elapsed().as_secs_f64();
-    let server = GameServer::start(model, listener, door, stores, sink, clock)?;
-    for (name, source) in &scripts {
-        if server.run_source(name, source) == Outcome::Failed {
-            failed.set(true);
-        }
-    }
+    let mut served = Served::start(model, listener, door, stores, sink, &scripts, || {
+        failed.set(true)
+    })?;
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);
     }
 
-    let mut served = Served { server, started };
     let limit = options.seconds.map(Duration::from_secs_f64);
     host::serve(&mut served, |served| {
         // A new certificate is a new address, which new clients must be given.

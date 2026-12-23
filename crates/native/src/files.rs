@@ -1,4 +1,5 @@
-//! Folders made, and secrets kept in files of their own.
+//! Files read and written and folders made, with each failure in words that name the
+//! file, and secrets kept in files of their own.
 
 use std::fs::OpenOptions;
 use std::io::{self, ErrorKind, Write};
@@ -8,6 +9,30 @@ use std::path::Path;
 pub fn make_folder(folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder)
         .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))
+}
+
+/// Writes a file whole, in a folder that is there.
+pub fn write(path: impl AsRef<Path>, bytes: &[u8]) -> Result<(), String> {
+    let path = path.as_ref();
+    std::fs::write(path, bytes)
+        .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
+}
+
+/// Reads a file whole.
+pub fn read(path: impl AsRef<Path>) -> Result<Vec<u8>, String> {
+    let path = path.as_ref();
+    std::fs::read(path).map_err(|error| cannot_read(path, &error))
+}
+
+/// Reads a text file whole.
+pub fn read_text(path: impl AsRef<Path>) -> Result<String, String> {
+    let path = path.as_ref();
+    std::fs::read_to_string(path).map_err(|error| cannot_read(path, &error))
+}
+
+/// That a file or a folder cannot be read, and why.
+pub fn cannot_read(path: &Path, error: &dyn std::fmt::Display) -> String {
+    format!("cannot read `{}`: {error}", path.display())
 }
 
 /// Writes a new file, readable by its owner alone on Unix, and waits for it to be on

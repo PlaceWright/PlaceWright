@@ -51,13 +51,13 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | Crate | Depends on | Client-safe |
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
-| `placewright-classdata` | core, `rbx_reflection_database`, `rbx_types` | Yes |
-| `placewright-script` | core, rig, gui, text, players, roles, sound, terrain, `mlua` with the `luau` feature, `serde_json` | Yes |
-| `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml` | No |
+| `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
+| `placewright-script` | core, classdata, rig, gui, text, players, roles, sound, terrain, `mlua` with the `luau` feature, `rbx_types`, `serde_json` | Yes |
+| `placewright-place` | core, classdata, rig, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database` | No |
 | `placewright-mesh` | Nothing | Yes |
-| `placewright-render` | mesh, `wgpu` | Yes |
-| `placewright-scene` | core, gui, text, render, pack, terrain, mesh | Yes |
-| `placewright-physics` | core, `rapier3d` | Yes |
+| `placewright-render` | mesh, `wgpu`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
+| `placewright-scene` | core, classdata, gui, text, render, pack, terrain, mesh | Yes |
+| `placewright-physics` | core, terrain, `rapier3d` | Yes |
 | `placewright-terrain` | Nothing | Yes |
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
@@ -67,29 +67,31 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-text` | `skrifa`, `harfrust`, `ab_glyph_rasterizer`, `unicode-bidi`, `unicode-segmentation` | Yes |
 | `placewright-gui` | core, text, `unicode-segmentation` | Yes |
 | `placewright-transport` | `crc32fast`; for `wasm32` only, `wasm-bindgen`, `wasm-bindgen-futures` and `js-sys` | Yes |
-| `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio` | No |
-| `placewright-replication` | core, transport | Yes |
+| `placewright-quic` | transport, `quinn`, `wtransport`, `rustls`, `rcgen`, `ring`, `tokio`, `bytes`, `time` | No |
+| `placewright-replication` | core, terrain, transport | Yes |
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png`, `zune-jpeg` | Yes |
 | `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
-| `placewright-sound` | Nothing | Yes |
 | `placewright-native` | roles | No |
-| `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom` | No |
+| `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
+| `placewright-packager` | core, classdata, place, script, pack, assets, sound, mesh, http1, http, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe` | No |
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
+| `placewright-wizard` | packager, pack, download, native, roles, `eframe`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
 | `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, packager | No |
 | `placewright-http1` | Nothing | No |
-| `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
+| `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, script, physics, character, rig, replication | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
-| `placewright-browser` | core, client, view, render, scene, script, transport, pack, rig, roles, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
-| `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, view, quic, http, login, pack, assets, sound, `winit`, `cpal` | No |
+| `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
+| `placewright-server` | core, classdata, script, place, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-player` | core, classdata, script, place, render, scene, rig, starter, transport, replication, roles, store, ticket, server, client, view, quic, http, login, identity, pack, assets, sound, `winit`, `cpal`, `egui`, `pollster`, `rustls`, `toml_edit`; on Windows, `windows-sys` | No |
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
+| `placewright-testkit` | core, classdata, place, transport; with its `world` feature, script, physics and character. A dev-dependency only: nothing that ships links it | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 

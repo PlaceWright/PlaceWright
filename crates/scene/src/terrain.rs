@@ -471,15 +471,8 @@ fn from_variant(model: &DataModel, variant: InstanceId, plain: TerrainMaterial) 
         let Some(image) = variant_image(model, detail) else {
             continue;
         };
-        let face = match model.get(detail, "Face") {
-            Ok(Value::Enum(item)) => model
-                .class_db()
-                .enum_item("TerrainFace", EnumKey::Number(item.value))
-                .map(|item| item.name.clone()),
-            _ => None,
-        };
         // Only one of several for a face is used, as in Studio: the first.
-        match face.as_deref() {
+        match model.read(detail).item_name("Face").as_deref() {
             Some("Top") if !top_set => {
                 drawn.top = Some(image);
                 top_set = true;

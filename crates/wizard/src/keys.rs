@@ -191,22 +191,15 @@ impl File {
     }
 
     fn write(&self, folder: &Path, keys: &[NamedKey]) -> std::io::Result<()> {
-        use std::io::Write as _;
         std::fs::create_dir_all(folder)?;
         let part = self.path.with_extension("part");
         // A part left by a run cut short may have other permissions: start afresh.
         if part.exists() {
             std::fs::remove_file(&part)?;
         }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&part)?;
-        for key in keys {
-            writeln!(file, "{} {}", key.key.expose(), key.name)?;
-        }
-        drop(file);
+        let line = |key: &NamedKey| format!("{} {}\n", key.key.expose(), key.name);
+        let lines: String = keys.iter().map(line).collect();
+        placewright_native::files::write_secret(&part, lines.as_bytes())?;
         std::fs::rename(&part, &self.path)
     }
 

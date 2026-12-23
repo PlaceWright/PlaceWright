@@ -30,6 +30,7 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use placewright_assets::disk;
 use placewright_http::{
     trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
 };
@@ -40,7 +41,7 @@ use placewright_roles::{
     InProcessMemoryHub, InProcessMessageHub, Joined, LaunchError, LocalIdentity, Login, PlaceId,
     RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId,
 };
-use placewright_script::{Outcome, OutputLevel, Stores};
+use placewright_script::{terminal_output, Stores};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
@@ -48,7 +49,7 @@ use placewright_transport::{Connector, Listener, LoopbackNetwork};
 use crate::face::{Asked, Face};
 use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
-use crate::server::{Door, GameServer};
+use crate::server::Door;
 
 pub use placewright_view::join::{GAME, PLACE};
 
@@ -505,19 +506,6 @@ impl RunningServer for LocalServer {
     }
 }
 
-/// Where a side's script output goes: `print` to standard output, warnings and
-/// errors to standard error. `failed` is called for each error.
-pub fn output(failed: impl Fn() + 'static) -> impl Fn(OutputLevel, &str) + 'static {
-    move |level: OutputLevel, text: &str| match level {
-        OutputLevel::Print => println!("{text}"),
-        OutputLevel::Warn => eprintln!("warning: {text}"),
-        OutputLevel::Error => {
-            failed();
-            eprintln!("error: {text}");
-        }
-    }
-}
-
 /// Starts a game server, on its own thread: loads the place into a tree of its own,
 /// opens its own handles on the game's data, memory store and messaging, lets in the holders of the coordinator's
 /// tickets, and runs the scripts it was set up with.
@@ -537,12 +525,8 @@ fn start_server(
     }
     let classes = Rc::new(placewright_classdata::class_db());
     let model = match &setup.place {
-        PlaceFrom::File(path) => {
-            let bytes =
-                std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
-            placewright_place::load(&bytes, &classes)
-                .map_err(|error| format!("cannot load `{path}`: {error}"))?
-        }
+        PlaceFrom::File(path) => placewright_place::load(&disk::read(path)?, &classes)
+            .map_err(|error| format!("cannot load `{path}`: {error}"))?,
         #[cfg(test)]
         PlaceFrom::Baked { name, bytes } => {
             placewright_assets::content::read_place(bytes, &classes)
@@ -576,14 +560,10 @@ fn start_server(
         }),
     };
     let failed = Arc::clone(&setup.failed);
-    let sink = output(move || failed.store(true, Ordering::Relaxed));
-    let started = Instant::now();
-    let clock = move || started.elapsed().as_secs_f64();
-    let server = GameServer::start(model, Box::new(listener), door, stores, sink, clock)?;
-    for (name, source) in &setup.scripts {
-        if server.run_source(name, source) == Outcome::Failed {
-            setup.failed.store(true, Ordering::Relaxed);
-        }
-    }
-    Ok(Served { server, started })
+    let sink = terminal_output(move || failed.store(true, Ordering::Relaxed));
+    let listener = Box::new(listener);
+    let scripts = &setup.scripts;
+    Served::start(model, listener, door, stores, sink, scripts, || {
+        setup.failed.store(true, Ordering::Relaxed)
+    })
 }

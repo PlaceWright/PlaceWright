@@ -7,7 +7,9 @@
 
 mod animation;
 
-pub use animation::{read_animation, read_animation_with_report, AnimationError, AnimationReport};
+pub use animation::{
+    animation_flag, read_animation, read_animation_with_report, AnimationError, AnimationReport,
+};
 
 use std::collections::HashMap;
 use std::fmt;

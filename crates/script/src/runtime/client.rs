@@ -12,7 +12,7 @@ use std::rc::Rc;
 use mlua::Lua;
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 
-use crate::instance::source_of;
+use crate::instance::{source_of, stored};
 use crate::runtime::Shared;
 
 /// The children of a player whose scripts run for that player.
@@ -27,36 +27,24 @@ pub(crate) struct ClientState {
     started: RefCell<HashSet<InstanceId>>,
 }
 
-/// A property as the file or a script set it, or else its default.
-fn read(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
-    let stored = model
-        .properties(id)
-        .ok()
-        .and_then(|mut all| all.find_map(|(key, value)| (key == name).then(|| value.clone())));
-    stored.or_else(|| model.get(id, name).ok())
-}
-
 /// Whether the instance is a script meant for a client, and enabled: a `LocalScript`,
 /// or a `Script` whose `RunContext` is Client.
 fn is_client_script(model: &DataModel, id: InstanceId) -> bool {
     let for_client = match model.class_name(id).ok().as_deref() {
         Some("LocalScript") => true,
         Some("Script") => matches!(
-            read(model, id, "RunContext"),
+            stored(model, id, "RunContext"),
             Some(Value::Enum(item)) if item.value == RUN_CONTEXT_CLIENT
         ),
         _ => false,
     };
     for_client
-        && read(model, id, "Disabled") != Some(Value::Bool(true))
-        && read(model, id, "Enabled") != Some(Value::Bool(false))
+        && stored(model, id, "Disabled") != Some(Value::Bool(true))
+        && stored(model, id, "Enabled") != Some(Value::Bool(false))
 }
 
 fn character_of(model: &DataModel, player: InstanceId) -> Option<InstanceId> {
-    match model.get(player, "Character") {
-        Ok(Value::Instance(character)) => character,
-        _ => None,
-    }
+    model.read(player).instance("Character")
 }
 
 /// Whether the instance is somewhere a client script runs for this player: in the

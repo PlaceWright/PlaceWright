@@ -98,17 +98,13 @@ const FORCE_FIELD_MARGIN: f32 = 1.5;
 /// protects. In a model that is the part named `HumanoidRootPart`, or failing that
 /// its first part; in a part, the part itself, with a ball wide enough to hold it.
 fn force_field(model: &DataModel, id: InstanceId) -> Option<Block> {
-    if !model.is_a(id, "ForceField").unwrap_or(false)
-        || model.get(id, "Visible") == Ok(Value::Bool(false))
-    {
+    if !model.is_a(id, "ForceField").unwrap_or(false) || !model.read(id).flag("Visible", true) {
         return None;
     }
     let is_part = |id: InstanceId| model.is_a(id, "BasePart").unwrap_or(false);
     let parent = model.parent(id).ok()??;
     let (part, width) = if is_part(parent) {
-        let Value::Vector3(size) = model.get(parent, "Size").ok()? else {
-            return None;
-        };
+        let size = model.read(parent).vector("Size")?;
         let longest = size.iter().fold(0.0_f32, |a, b| a.max(b.abs()));
         (parent, longest * FORCE_FIELD_MARGIN)
     } else {
@@ -154,9 +150,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
     if !is("BasePart") || is("Terrain") {
         return None;
     }
-    let Value::Vector3(whole) = model.get(id, "Size").ok()? else {
-        return None;
-    };
+    let whole = model.read(id).vector("Size")?;
     let material = material(model, id);
     let mut transform = transform(model, id)?;
     let part = PartShape::of(model, id);
@@ -202,7 +196,7 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         bevel,
         color: color(model.read(id), "Color", Color::WHITE),
         transparency: transparency(model, id),
-        cast_shadow: !matches!(model.get(id, "CastShadow"), Ok(Value::Bool(false))),
+        cast_shadow: model.read(id).flag("CastShadow", true),
         material,
         finish: if matches!(shape, Shape::Ball | Shape::Cylinder) {
             [Finish::Smooth; 6]
@@ -244,23 +238,14 @@ fn file_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Box<Model
 /// The part's first `SpecialMesh` child and the name of its `MeshType`.
 fn special_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Rc<str>)> {
     let mesh = model.find_first_child_of_class(id, "SpecialMesh").ok()??;
-    let Value::Enum(item) = model.get(mesh, "MeshType").ok()? else {
-        return None;
-    };
-    let item = model.class_db().enum_item("MeshType", item.value)?;
-    Some((mesh, item.name.as_ref().into()))
+    Some((mesh, model.read(mesh).item_name("MeshType")?))
 }
 
 /// What a part is made of: the item of the `Material` enum its `Material` names. A
 /// part with no `Material`, or one the renderer has no look for, is plastic.
 fn material(model: &DataModel, id: InstanceId) -> Material {
-    let Ok(Value::Enum(item)) = model.get(id, "Material") else {
-        return Material::Plastic;
-    };
-    model
-        .class_db()
-        .enum_item("Material", item.value)
-        .and_then(|item| Material::named(&item.name))
+    let name = model.read(id).item_name("Material");
+    name.and_then(|name| Material::named(&name))
         .unwrap_or_default()
 }
 
@@ -282,9 +267,8 @@ fn finish(model: &DataModel, id: InstanceId, material: Material) -> [Finish; 6] 
         return finish;
     }
     for (face, property) in SURFACE_PROPERTIES.into_iter().enumerate() {
-        if let Ok(Value::Enum(item)) = model.get(id, property) {
-            let name = model.class_db().enum_item("SurfaceType", item.value);
-            finish[face] = finish_named(name.map_or("", |item| &item.name));
+        if let Some(name) = model.read(id).item_name(property) {
+            finish[face] = finish_named(&name);
         }
     }
     finish

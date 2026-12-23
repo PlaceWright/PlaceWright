@@ -184,15 +184,6 @@ fn free_spot(
     centre
 }
 
-/// The upright frame at `position` turned by `yaw`.
-fn upright(position: [f32; 3], yaw: f32) -> CFrame {
-    let (sin, cos) = yaw.sin_cos();
-    CFrame {
-        position,
-        rotation: [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]],
-    }
-}
-
 /// A child of `StarterPlayer` of that name and class.
 fn starter(model: &DataModel, name: &str, class: &str) -> Option<InstanceId> {
     let starter_player = model.service("StarterPlayer")?;
@@ -270,7 +261,7 @@ pub(crate) fn build(
             standing += size[1] / 2.0;
         }
         let [x, y, z] = point.floor;
-        let cframe = upright([x, y + standing, z], point.yaw);
+        let cframe = CFrame::upright([x, y + standing, z], point.yaw);
         model.set(root, "CFrame", Value::CFrame(cframe))?;
     }
     if point.protection > 0.0 {

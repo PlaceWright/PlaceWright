@@ -125,39 +125,27 @@ pub(crate) fn mouse_behavior(shared: &Shared) -> MouseBehavior {
         return MouseBehavior::Default;
     }
     let model = shared.model.borrow();
-    let value = model
-        .service(SERVICE)
-        .and_then(|service| model.get(service, "MouseBehavior").ok());
-    let Some(Value::Enum(item)) = value else {
-        return MouseBehavior::Default;
-    };
     model
-        .class_db()
-        .enum_item(&item.enum_name, EnumKey::Number(item.value))
-        .and_then(|found| MouseBehavior::from_name(&found.name))
+        .service(SERVICE)
+        .and_then(|service| model.read(service).item_name("MouseBehavior"))
+        .and_then(|name| MouseBehavior::from_name(&name))
         .unwrap_or_default()
 }
 
 /// Whether scripts want the mouse pointer shown.
 pub(crate) fn mouse_icon_enabled(shared: &Shared) -> bool {
     let model = shared.model.borrow();
-    let value = model
+    model
         .service(SERVICE)
-        .and_then(|service| model.get(service, "MouseIconEnabled").ok());
-    value != Some(Value::Bool(false))
+        .is_none_or(|service| model.read(service).flag("MouseIconEnabled", true))
 }
 
 /// The image scripts want as the mouse pointer; empty for the usual one.
 pub(crate) fn mouse_icon(shared: &Shared) -> String {
     let model = shared.model.borrow();
-    let value = model
-        .service(SERVICE)
-        .and_then(|service| model.get(service, "MouseIcon").ok());
-    match value {
-        Some(Value::Content(Some(name))) => name.to_string(),
-        Some(Value::String(name)) => name.to_string(),
-        _ => String::new(),
-    }
+    model.service(SERVICE).map_or_else(String::new, |service| {
+        model.read(service).content_id("MouseIcon").to_string()
+    })
 }
 
 /// What one `InputObject` holds after an event.

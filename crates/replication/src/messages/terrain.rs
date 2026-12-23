@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::humanoid::ROOT_PART_NAME;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 use placewright_terrain::{Grid, Live, CHUNK_STUDS};
 
 use crate::messages::message::ToClient;
@@ -98,14 +98,7 @@ impl Streaming {
         let target_radius = read
             .number("StreamingTargetRadius", DEFAULT_TARGET_RADIUS)
             .max(min_radius);
-        let opportunistic = model
-            .class_db()
-            .enum_item("StreamOutBehavior", "Opportunistic")
-            .map(|item| item.value);
-        let drop_beyond = matches!(
-            model.get(workspace, "StreamOutBehavior"),
-            Ok(Value::Enum(item)) if Some(item.value) == opportunistic
-        );
+        let drop_beyond = read.item_name("StreamOutBehavior").as_deref() == Some("Opportunistic");
         Some(Streaming {
             min_radius,
             target_radius,

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::constraint;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 use crate::runtime::call::{fail, guard, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
@@ -102,8 +102,7 @@ fn add_debris(shared: &Rc<Shared>, args: &Args) -> mlua::Result<()> {
 fn has_local_player(shared: &Shared) -> bool {
     let model = shared.model.borrow();
     let players = model.service("Players");
-    let local = players.and_then(|players| model.get(players, "LocalPlayer").ok());
-    matches!(local, Some(Value::Instance(Some(_))))
+    players.is_some_and(|players| model.read(players).instance("LocalPlayer").is_some())
 }
 
 /// Adds the methods to the method table the glue wraps.

@@ -24,8 +24,8 @@ use placewright_http::agent::{
     Orders, OrdersAsk,
 };
 use placewright_roles::{
-    Exit, GameId, LaunchError, Launcher, PlaceId, ReportSink, ServerAddress, ServerId,
-    ServerNotice, ServerReport, ServerSpec, ServerState, ServerStatus, Unreachable, UserId,
+    GameId, LaunchError, Launcher, PlaceId, ReportSink, ServerAddress, ServerId, ServerNotice,
+    ServerReport, ServerSpec, ServerState, ServerStatus, Unreachable, UserId,
 };
 use tokio::sync::Notify;
 
@@ -338,15 +338,10 @@ async fn news(State(agents): State<Arc<Agents>>, body: Bytes) -> Response {
                     exit,
                     why,
                 } => {
-                    let exit = match exit.as_str() {
-                        "stopped" => Exit::Stopped,
-                        "finished" => Exit::Finished,
-                        _ => Exit::Failed(why.unwrap_or(exit)),
-                    };
                     joined.exits.push(ServerReport {
                         game: GameId(game),
                         server: ServerId(server),
-                        exit,
+                        exit: agent::exit_told(exit, why),
                     });
                 }
             }

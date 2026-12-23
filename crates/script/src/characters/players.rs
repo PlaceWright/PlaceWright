@@ -167,10 +167,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             }
             let health = {
                 let model = s.model.borrow();
-                let read = |name: &str| match model.get(humanoid, name) {
-                    Ok(Value::Number(n)) => n,
-                    _ => 0.0,
-                };
+                let read = |name: &str| model.read(humanoid).any_number(name).unwrap_or(0.0);
                 // The dead take no damage and are not healed.
                 let state = placewright_core::humanoid::state(&model, humanoid);
                 if state == HumanoidState::Dead {

@@ -218,20 +218,11 @@ impl std::fmt::Debug for Characters {
     }
 }
 
-/// The upright frame at `position` turned by `yaw`.
-fn upright(position: [f32; 3], yaw: f32) -> CFrame {
-    let (sin, cos) = yaw.sin_cos();
-    CFrame {
-        position,
-        rotation: [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]],
-    }
-}
-
 /// The frame of a root part at `position` turned by `yaw` and leaning `tilt` over the
 /// way it faces.
 fn leaning(position: [f32; 3], yaw: f32, tilt: f32) -> CFrame {
     if tilt == 0.0 {
-        return upright(position, yaw);
+        return CFrame::upright(position, yaw);
     }
     let (sin, cos) = yaw.sin_cos();
     let (st, ct) = tilt.sin_cos();

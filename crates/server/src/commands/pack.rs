@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use placewright_core::{ClassDb, DataModel};
+use placewright_native::files;
 use placewright_pack::ids::START_PLACE;
 use placewright_pack::{piece_path, Index, Loader, Location, MemoryFetch, Side, INDEX_PATH};
 use placewright_replication::snapshot;
@@ -46,8 +47,7 @@ pub fn game_of(folder: &Path) -> Option<String> {
 
 fn read_index(folder: &Path) -> Result<Index, String> {
     let path = folder.join(INDEX_PATH);
-    let bytes = std::fs::read(&path)
-        .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let bytes = files::read(&path)?;
     Index::parse(&bytes).map_err(|error| format!("`{}`: {error}", path.display()))
 }
 
@@ -59,10 +59,7 @@ pub fn start_place(folder: &Path, classes: &Rc<ClassDb>) -> Result<DataModel, St
         .resolve(START_PLACE)
         .ok_or_else(|| format!("`{}` holds no start place", folder.display()))?;
     let piece = piece_path(&asset.piece);
-    let read = |path: &str| {
-        let file = folder.join(path);
-        std::fs::read(&file).map_err(|error| format!("cannot read `{}`: {error}", file.display()))
-    };
+    let read = |path: &str| files::read(folder.join(path));
     let mut fetch = MemoryFetch::new();
     fetch.insert_folder(
         "pack",

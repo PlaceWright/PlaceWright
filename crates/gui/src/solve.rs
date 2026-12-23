@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use placewright_core::value::{UDim, UDim2};
+use placewright_core::value::UDim2;
 use placewright_text::{Fonts, Request, TextLayout};
 
 use crate::arrange::Pages;
@@ -26,14 +26,10 @@ pub(crate) struct Inputs {
 pub(crate) const FAR: f32 = 100_000.0;
 pub(crate) const UNCLIPPED: [f32; 4] = [-FAR, -FAR, FAR, FAR];
 
-pub(crate) fn length(udim: UDim, whole: f32, scale: f32) -> f32 {
-    udim.scale * whole + udim.offset as f32 * scale
-}
-
 pub(crate) fn lengths(udim: UDim2, whole: [f32; 2], scale: f32) -> [f32; 2] {
     [
-        length(udim.x, whole[0], scale),
-        length(udim.y, whole[1], scale),
+        udim.x.length(whole[0], scale),
+        udim.y.length(whole[1], scale),
     ]
 }
 
@@ -41,10 +37,10 @@ pub(crate) fn lengths(udim: UDim2, whole: [f32; 2], scale: f32) -> [f32; 2] {
 pub(crate) fn padding(parts: &Parts, size: [f32; 2], scale: f32) -> [f32; 4] {
     match parts.padding {
         Some([left, top, right, bottom]) => [
-            length(left, size[0], scale),
-            length(top, size[1], scale),
-            length(right, size[0], scale),
-            length(bottom, size[1], scale),
+            left.length(size[0], scale),
+            top.length(size[1], scale),
+            right.length(size[0], scale),
+            bottom.length(size[1], scale),
         ],
         None => [0.0; 4],
     }

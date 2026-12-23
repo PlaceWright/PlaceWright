@@ -31,6 +31,14 @@ use rbx_types::{Ref, Variant};
 
 use crate::{detect, read, Format};
 
+/// The asset id and the file that a program's `--animation <id>=<file>` gives, from
+/// what follows the flag, or how to write it.
+pub fn animation_flag(given: Option<&String>) -> Result<(&str, &str), &'static str> {
+    given
+        .and_then(|pair| pair.split_once('='))
+        .ok_or("`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm")
+}
+
 /// An animation file that could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnimationError {

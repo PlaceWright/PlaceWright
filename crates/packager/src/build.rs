@@ -3,6 +3,8 @@
 //! engine's own originals in place of Roblox's defaults, and the client's and the
 //! server's packs cut from one.
 
+use std::fmt;
+
 use placewright_assets::content;
 use placewright_core::{DataModel, Value};
 use placewright_pack::{Hash, Index, Kind, Pack, Side, Sides};
@@ -18,6 +20,13 @@ pub struct Progress<'a> {
     pub step: usize,
     pub steps: usize,
     pub what: &'a str,
+}
+
+/// The line a build's log says it with.
+impl fmt::Display for Progress<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "[{}/{}] {}", self.step, self.steps, self.what)
+    }
 }
 
 /// What a build made.
@@ -163,10 +172,7 @@ pub fn compile_scripts(model: &mut DataModel) -> Result<usize, String> {
         .collect();
     let mut compiled = 0;
     for id in scripts {
-        let source = model.properties(id).ok().and_then(|mut properties| {
-            properties.find_map(|(name, value)| (name == "Source").then(|| value.clone()))
-        });
-        let Some(Value::String(source)) = source else {
+        let Some(Value::String(source)) = model.read(id).stored("Source") else {
             continue;
         };
         let bytecode = placewright_script::compile(&source).map_err(|error| {

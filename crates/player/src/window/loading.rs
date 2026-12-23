@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use placewright_scene::images::ImageFeed;
-use placewright_script::{MouseBehavior, Outcome};
+use placewright_script::{terminal_output, MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::Connection;
 use placewright_view::join::Step;
@@ -17,7 +17,6 @@ use crate::dev::fly_camera::FlyCamera;
 use crate::machine::{audio, graphics};
 use crate::session::game::Game;
 use crate::session::join::{Join, Joined, Progress};
-use crate::session::roles;
 
 /// Where the free camera starts: above the ground, back from the
 /// middle and looking at it.
@@ -41,7 +40,7 @@ impl App {
                 let failed = Rc::clone(failed);
                 Client::new(
                     connection,
-                    roles::output(move || failed.set(true)),
+                    terminal_output(move || failed.set(true)),
                     move || started.elapsed().as_secs_f64(),
                 )
             };

@@ -32,7 +32,6 @@ mod storage;
 
 use coordinator::FetchCoordinator;
 use placewright_client::{limits, Client, FontFeed, Sounds};
-use placewright_core::Value;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
 use placewright_roles::CoordinatorLink;
@@ -533,17 +532,12 @@ impl BrowserClient {
                 .name(player)
                 .map(|name| name.to_string())
                 .unwrap_or_default();
-            let root = match model.get(player, "Character") {
-                Ok(Value::Instance(Some(character))) => model
-                    .find_first_child(character, "HumanoidRootPart")
-                    .ok()
-                    .flatten(),
-                _ => None,
-            };
-            let position = match root.map(|root| model.get(root, "CFrame")) {
-                Some(Ok(Value::CFrame(frame))) => format!("{:?}", frame.position),
-                _ => "null".to_owned(),
-            };
+            let character = model.read(player).instance("Character");
+            let place = character
+                .and_then(|character| model.find_first_child(character, "HumanoidRootPart").ok()?)
+                .and_then(|root| model.read(root).cframe("CFrame"));
+            let position =
+                place.map_or_else(|| "null".to_owned(), |at| format!("{:?}", at.position));
             out.push(format!(
                 r#"{{"name":{name:?},"local":{},"position":{position}}}"#,
                 Some(player) == local

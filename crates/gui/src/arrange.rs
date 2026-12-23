@@ -7,7 +7,7 @@ use placewright_core::easing::{ease, EasingDirection, EasingStyle};
 use placewright_core::value::{UDim, UDim2};
 use placewright_core::InstanceId;
 
-use crate::solve::{length, lengths, with_aspect, Solver};
+use crate::solve::{lengths, with_aspect, Solver};
 use crate::style::{Aspect, Layout, LayoutKind};
 use crate::tree::Item;
 
@@ -192,7 +192,7 @@ impl Solver<'_> {
     ) -> (Arranged, [f32; 2]) {
         let main = layout.axis;
         let cross = 1 - main;
-        let gap = length(rule.padding, room[main], scale);
+        let gap = rule.padding.length(room[main], scale);
         let mut sizes: Vec<[f32; 2]> = Vec::with_capacity(ours.len());
         for &child in ours {
             sizes.push(self.measure(child, room, scale));
@@ -501,7 +501,7 @@ impl Solver<'_> {
         scale: f32,
     ) -> (Arranged, [f32; 2]) {
         let main = layout.axis;
-        let step = room[main] + length(padding, room[main], scale);
+        let step = room[main] + padding.length(room[main], scale);
         let ids: Vec<InstanceId> = ours.iter().map(|page| self.tree.get(*page).id).collect();
         let state = self.pages.states.entry(id).or_default();
         let current = state

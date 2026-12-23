@@ -15,7 +15,6 @@ placewright-classdata.workspace = true
 placewright-pack.workspace = true
 placewright-script.workspace = true
 placewright-place.workspace = true
-placewright-physics.workspace = true
 placewright-character.workspace = true
 placewright-simulation.workspace = true
 placewright-roles.workspace = true

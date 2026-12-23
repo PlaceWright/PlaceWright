@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 use placewright_render::{AlphaMode, Color, Fit, Model, Skin, Transform};
 
 use crate::{color, placed, transform};
@@ -66,16 +66,12 @@ fn painted(image: Rc<str>, tint: Color) -> Skin {
 }
 
 fn surface_appearance(model: &DataModel, id: InstanceId) -> Skin {
-    let alpha = match model.get(id, "AlphaMode") {
-        Ok(Value::Enum(item)) => model.class_db().enum_item("AlphaMode", item.value),
-        _ => None,
-    };
     Skin {
         color: model.read(id).content("ColorMapContent"),
         normal: model.read(id).content("NormalMapContent"),
         roughness: model.read(id).content("RoughnessMapContent"),
         metalness: model.read(id).content("MetalnessMapContent"),
-        alpha: match alpha.as_ref().map(|item| &*item.name) {
+        alpha: match model.read(id).item_name("AlphaMode").as_deref() {
             Some("Transparency") => AlphaMode::Transparency,
             Some("TintMask") => AlphaMode::TintMask,
             Some("Opaque") => AlphaMode::Opaque,

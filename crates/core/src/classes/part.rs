@@ -18,7 +18,6 @@
 //!   slopes down to the left and to the back. A third of the box.
 
 use crate::tree::datamodel::{DataModel, InstanceId};
-use crate::value::Value;
 
 /// The solid a part is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -44,14 +43,7 @@ impl PartShape {
         if !is("Part") {
             return PartShape::Block;
         }
-        let Ok(Value::Enum(item)) = model.get(id, "Shape") else {
-            return PartShape::Block;
-        };
-        match model
-            .class_db()
-            .enum_item("PartType", item.value)
-            .map(|item| &*item.name)
-        {
+        match model.read(id).item_name("Shape").as_deref() {
             Some("Ball") => PartShape::Ball,
             Some("Cylinder") => PartShape::Cylinder,
             Some("Wedge") => PartShape::Wedge,

@@ -250,6 +250,15 @@ impl CFrame {
         ]
     }
 
+    /// The upright frame at `position` turned by `yaw` radians about Y.
+    pub fn upright(position: [f32; 3], yaw: f32) -> CFrame {
+        let (sin, cos) = yaw.sin_cos();
+        CFrame {
+            position,
+            rotation: [[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]],
+        }
+    }
+
     /// A frame at `position` whose right, up and back directions are the given
     /// columns. They are taken as they are.
     pub fn from_columns(position: [f32; 3], x: [f32; 3], y: [f32; 3], z: [f32; 3]) -> CFrame {

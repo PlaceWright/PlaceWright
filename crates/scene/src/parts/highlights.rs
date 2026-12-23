@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 use placewright_render::{Color, Highlight, MOST_HIGHLIGHTS};
 
 use crate::color;
@@ -105,9 +105,5 @@ fn adornee(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
 }
 
 fn on_top(model: &DataModel, id: InstanceId) -> bool {
-    let Ok(Value::Enum(item)) = model.get(id, "DepthMode") else {
-        return true;
-    };
-    let item = model.class_db().enum_item("HighlightDepthMode", item.value);
-    item.is_none_or(|item| &*item.name != "Occluded")
+    model.read(id).item_name("DepthMode").as_deref() != Some("Occluded")
 }

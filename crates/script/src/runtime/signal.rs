@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
-use placewright_core::{ConnectionId, EnumKey, InstanceId, Listener, Signal, Value};
+use placewright_core::{ConnectionId, InstanceId, Listener, Signal, Value};
 
 use crate::runtime::call::{fail, guard, not_its_method, or_fail, Args};
 use crate::runtime::{OutputLevel, Shared};
@@ -75,16 +75,10 @@ impl UserData for ConnectionRef {
 /// Every other setting, and a tree without the property, is deferred.
 pub(crate) fn is_immediate(shared: &Shared) -> bool {
     let model = shared.model.borrow();
-    let behaviour = model
-        .service("Workspace")
-        .and_then(|workspace| model.get(workspace, "SignalBehavior").ok());
-    let Some(Value::Enum(item)) = behaviour else {
-        return false;
-    };
     model
-        .class_db()
-        .enum_item(&item.enum_name, EnumKey::Number(item.value))
-        .is_some_and(|found| &*found.name == "Immediate")
+        .service("Workspace")
+        .and_then(|workspace| model.read(workspace).item_name("SignalBehavior"))
+        .is_some_and(|name| &*name == "Immediate")
 }
 
 /// Delivers everything queued when it is called. Returns whether a listener ran.

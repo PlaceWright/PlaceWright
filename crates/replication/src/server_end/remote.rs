@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 use crate::messages::message::{RemoteMovement, ToClient, TrackReport};
 use crate::server_end::server::{ClientView, Replicator};
@@ -92,7 +92,7 @@ impl Streams {
             if model.class_name(player).ok().as_deref() != Some("Player") {
                 continue;
             }
-            let Ok(Value::Instance(Some(character))) = model.get(player, "Character") else {
+            let Some(character) = model.read(player).instance("Character") else {
                 continue;
             };
             if model.is_destroyed(character) != Ok(false) {

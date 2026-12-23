@@ -158,18 +158,18 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
     })
 }
 
-/// A property that was explicitly set, whether or not the class data knows it.
-fn stored(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
-    let mut properties = model.properties(id).ok()?;
-    properties.find_map(|(key, value)| (key == name).then(|| value.clone()))
+/// A property as the file or a script set it, whether or not the class data knows it,
+/// or else its default.
+pub(crate) fn stored(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
+    let of = model.read(id);
+    of.stored(name).or_else(|| of.value(name))
 }
 
 /// A script's code: its source text, or the bytecode the packager put in its place.
 /// A baked place holds a script's `Source` as bytes, which are always bytecode; a
 /// place file holds it as text.
 pub(crate) fn source_of(model: &DataModel, id: InstanceId) -> Code {
-    let value = stored(model, id, "Source").or_else(|| model.get(id, "Source").ok());
-    match value {
+    match stored(model, id, "Source") {
         Some(Value::String(text)) => Code::Text(text.to_string()),
         Some(Value::Bytes(bytes)) => Code::Bytecode(bytes),
         _ => Code::Text(String::new()),
@@ -182,7 +182,7 @@ pub(crate) fn runs_on_start(model: &DataModel, id: InstanceId) -> bool {
     if model.class_name(id).ok().as_deref() != Some("Script") {
         return false;
     }
-    let read = |name: &str| stored(model, id, name).or_else(|| model.get(id, name).ok());
+    let read = |name: &str| stored(model, id, name);
     if read("Disabled") == Some(Value::Bool(true)) || read("Enabled") == Some(Value::Bool(false)) {
         return false;
     }

@@ -239,11 +239,7 @@ fn break_joints(model: &mut DataModel, broken: &[InstanceId], joints: &[Instance
         let _ = model.set(humanoid, "Health", Value::Number(0.0));
     }
     for joint in joints {
-        let holds = |name: &str| match model.get(*joint, name) {
-            Ok(Value::Instance(Some(part))) => Some(part),
-            _ => None,
-        };
-        let ends = [holds("Part0"), holds("Part1")];
+        let ends = ["Part0", "Part1"].map(|name| model.read(*joint).instance(name));
         let near = ends.iter().flatten().any(|part| broken.contains(part));
         // A character's own joints are its death's to break.
         let spared = ends

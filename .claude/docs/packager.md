@@ -121,7 +121,7 @@ A value the engine keeps undecoded crosses only if `placewright_classdata::wire`
 
 **Bytecode and the build.** Luau bytecode starts with its version byte, and a Luau reads only the versions it knows (3 to 14 in the Luau the engine builds). Luau does not check bytecode for safety, so it may only come from a pack the engine trusts: every pack carries the build id and the loader refuses another build's, and the packager and the runtimes of one release are built from the same source, so a pack's bytecode is always the runtime's own. A release's build id must therefore change whenever the Luau it builds changes. A client runs the bytecode a server sends it in a client script's `Source`, as Roblox's clients do; it joins only servers of its own game and build.
 
-**Checks.** A test bakes a place with a server script, a module, a client script and a falling part, and the Baseplate where it is present (`PLACEWRIGHT_BASEPLATE`, or `fixtures/places/`), reads the baked place back through the loader from the server pack, and finds the same tree as the file loaded, every script bytecode; it then runs both for 90 steps with a player joining, as `placewright-cli run` does, and finds the same output and the same tree.
+**Checks.** A test bakes a place with a server script, a module, a client script and a falling part, and the Baseplate (`PLACEWRIGHT_BASEPLATE`, or the one in `fixtures/places/`), reads the baked place back through the loader from the server pack, and finds the same tree as the file loaded, every script bytecode; it then runs both for 90 steps with a player joining, as `placewright-cli run` does, and finds the same output and the same tree.
 
 ## Defaults from Roblox
 

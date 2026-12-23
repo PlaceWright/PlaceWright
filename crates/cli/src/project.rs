@@ -225,7 +225,7 @@ pub(crate) fn build(args: &[String]) -> Result<(), CliError> {
     };
     runtimes.check(BUILD_ID).map_err(CliError::failed)?;
     let built = placewright_packager::build(&project, BUILD_ID, &mut |progress| {
-        eprintln!("[{}/{}] {}", progress.step, progress.steps, progress.what);
+        eprintln!("{progress}");
     })
     .map_err(CliError::failed)?;
     let written = outputs::write(&project, &built, &runtimes, &out).map_err(CliError::failed)?;

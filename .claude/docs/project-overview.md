@@ -297,7 +297,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-text` | [Text](design/text.md): the fonts a game is given, rich text, shaping and laying out lines, carets, and glyphs as coverage | Yes |
 | `placewright-gui` | [The interface](design/gui.md): GUI objects laid out, what is under the pointer and what it does, and typing in text boxes | Yes |
 | `placewright-quic` | The transport over QUIC, through `quinn`: listener, connector, the server's self-signed certificate and its renewal, and WebTransport for browsers on the same endpoint through `wtransport` | No |
-| `placewright-native` | What the native implementations of the roles share: a store's thread and the caller's side of it, and secrets kept in new files | No |
+| `placewright-native` | What the native implementations of the roles share: a store's thread and the caller's side of it, files read and written with each failure in words, and secrets kept in new files | No |
 | `placewright-store` | The data store in a SQLite file, through `sqlx`; the identity role's user records in another; a native client's guest key file | No |
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
 | `placewright-login` | A client's guest key and its proof, and the messages of login and join between a client and its coordinator | Yes |
@@ -306,13 +306,15 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-http` | The coordinator's HTTP API: its paths, the game key that secures it, and a client's end of it, the `HttpsCoordinator` link | No |
 | `placewright-packager` | The [packager](packager.md): reads and checks a project file, reports what a place holds, and bakes a game's packs, as functions the command and the wizard both call | No |
 | `placewright-download` | [Fetches the developer's own assets](packager.md#downloading-assets) with their API keys, and keeps them in a cache for all their projects | No |
+| `placewright-wizard` | The [developer wizard](wizard.md): the window that makes a project file and builds it through the packager | No |
 | `placewright-cli` | The headless command, `placewright-cli`, which also writes a pack, serves a folder, and is the packager's face (`check`, `build`) | No |
-| `placewright-simulation` | The simulation each side of a game steps, physics and the characters that side moves, and the `Pace` that turns real time into steps | Yes |
+| `placewright-simulation` | The simulation each side of a game steps, physics and the characters that side moves, the step every host runs, and the `Pace` that turns real time into steps | Yes |
 | `placewright-client` | The client: its own runtime over a tree the game server fills, on a connection it is handed, and its frame | Yes |
 | `placewright-view` | A frame of the client as the player and the browser client both show it: running it, the picture of its tree, the work [spread over frames](design/loading-screen.md#work-spread-over-frames), where the pointer is held, and the steps and waits of a join and of loading | Yes |
 | `placewright-browser` | The browser client: the client in a WebAssembly module, and the page that starts it and draws it to a canvas, with a place and its assets from a pack | Yes |
 | `placewright-server` | The game server, the loop that gives it turns, and the headless server executable, `placewright-server`. Links no renderer and no window | No |
 | `placewright-player` | The windowed player, `placewright-player`: the window, the frame loop, input, the wiring that runs a game server on its own thread and joins it or joins a coordinator elsewhere (`--join`), and the free camera for development | No |
+| `placewright-testkit` | What the tests of several crates share: the saved places of `fixtures/places`, a small world with its scripts' output, programs started and read, and connections that lose or count messages. A dev-dependency only | No |
 
 Only the executables, `placewright-cli`, `placewright-server`'s `placewright-server` and `placewright-player`, touch the disk, `placewright-native`, which touches only the files and folders its callers give it, `placewright-store`, which touches only the database files and the guest key file it is given, `placewright-http`, which touches only the game key's files, `placewright-assets`, which touches only the pack files and folders it is given, and `placewright-packager`, which reads only the project file and the place files and assets folder it names and writes only the pack folders it is told to and that assets folder, `placewright-download`, which touches only its cache and that assets folder, and `placewright-wizard`, which also keeps the user's API keys.
 

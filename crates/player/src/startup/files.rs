@@ -3,21 +3,17 @@
 
 use std::path::Path;
 
+use placewright_assets::disk;
 use placewright_rig::{bundled, Clip};
 
 use super::options::Options;
 use crate::dev::replay::Replay;
 
-/// The text of a file.
-fn text(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("cannot read `{path}`: {error}"))
-}
-
 /// The scripts in these files: each file's name and its source.
 pub fn scripts(paths: &[String]) -> Result<Vec<(String, String)>, String> {
     paths
         .iter()
-        .map(|path| Ok((path.clone(), text(path)?)))
+        .map(|path| Ok((path.clone(), disk::read_text(path)?)))
         .collect()
 }
 
@@ -25,9 +21,7 @@ pub fn scripts(paths: &[String]) -> Result<Vec<(String, String)>, String> {
 pub fn animations(files: &[(String, String)]) -> Result<Vec<(String, Clip)>, String> {
     let mut clips = Vec::new();
     for (id, path) in files {
-        let bytes =
-            std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
-        let clip = placewright_place::read_animation(&bytes)
+        let clip = placewright_place::read_animation(&disk::read(path)?)
             .map_err(|error| format!("cannot read the animation `{path}`: {error}"))?;
         clips.push((id.clone(), clip));
     }
@@ -68,7 +62,7 @@ pub fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String
 pub fn replay(options: &Options) -> Result<Option<Replay>, String> {
     match &options.input {
         Some(path) => {
-            let text = text(path)?;
+            let text = disk::read_text(path)?;
             let replay = Replay::parse(&text).map_err(|error| format!("`{path}`, {error}"))?;
             if options.screenshot.is_some() && options.frames.is_none() && !replay.closes() {
                 return Err(format!(

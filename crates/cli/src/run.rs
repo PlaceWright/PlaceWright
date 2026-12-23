@@ -4,9 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
-use placewright_script::{Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_assets::disk;
+use placewright_script::{terminal_output, Outcome, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 use placewright_simulation as simulation;
-use placewright_simulation::pace::Pace;
 
 use crate::{flags, load_place, note_skipped, read_file, CliError};
 
@@ -31,12 +31,8 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
                 scripts.push(flags::value(&mut rest, "`--script` needs a file")?);
             }
             "--animation" => {
-                let pair = rest.next().and_then(|pair| pair.split_once('='));
-                animations.push(pair.ok_or_else(|| {
-                    CliError::usage(
-                        "`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm",
-                    )
-                })?);
+                let pair = placewright_place::animation_flag(rest.next());
+                animations.push(pair.map_err(CliError::usage)?);
             }
             "--steps" => {
                 let text = flags::value(&mut rest, "`--steps` needs a number")?;
@@ -64,9 +60,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
     for path in scripts {
-        let source = std::fs::read_to_string(path)
-            .map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))?;
-        sources.push((path, source));
+        sources.push((path, disk::read_text(path).map_err(CliError::failed)?));
     }
 
     let mut clips = Vec::new();
@@ -83,14 +77,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     let failed = Rc::new(Cell::new(false));
     let sink = {
         let failed = Rc::clone(&failed);
-        move |level: OutputLevel, text: &str| match level {
-            OutputLevel::Print => println!("{text}"),
-            OutputLevel::Warn => eprintln!("warning: {text}"),
-            OutputLevel::Error => {
-                failed.set(true);
-                eprintln!("error: {text}");
-            }
-        }
+        terminal_output(move || failed.set(true))
     };
     let runtime = Runtime::new(Rc::new(RefCell::new(model)), sink)
         .map_err(|error| CliError::failed(error.to_string()))?;
@@ -115,7 +102,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     }
 
     for _ in 0..steps {
-        runtime.step(Pace::step_length());
+        simulation::step(&runtime, &|_| true);
     }
 
     if failed.get() {

@@ -24,6 +24,7 @@
 
 use std::collections::BTreeSet;
 
+use placewright_core::value::vector::sub;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
@@ -118,10 +119,6 @@ const FACES: [&str; 6] = ["Right", "Top", "Back", "Left", "Bottom", "Front"];
 
 fn narrow(v: [f64; 3]) -> [f32; 3] {
     v.map(|n| n as f32)
-}
-
-fn minus(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 impl Rig {
@@ -270,13 +267,13 @@ impl Rig {
     /// A joint's `C0`: its pivot seen from the centre of its parent part.
     pub fn c0(&self, joint: &RigJoint) -> CFrame {
         let parent = self.part(&joint.parent).map(|part| part.position);
-        CFrame::from_position(minus(joint.pivot, parent.unwrap_or_default()))
+        CFrame::from_position(sub(joint.pivot, parent.unwrap_or_default()))
     }
 
     /// A joint's `C1`: its pivot seen from the centre of its child part.
     pub fn c1(&self, joint: &RigJoint) -> CFrame {
         let child = self.part(&joint.child).map(|part| part.position);
-        CFrame::from_position(minus(joint.pivot, child.unwrap_or_default()))
+        CFrame::from_position(sub(joint.pivot, child.unwrap_or_default()))
     }
 
     /// The lowest point of any part in the rest pose: where the soles are.

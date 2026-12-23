@@ -15,6 +15,8 @@ use placewright_core::{DataModel, InstanceId};
 use placewright_physics::Physics;
 use placewright_script::{RaycastHit, Runtime};
 
+use pace::Pace;
+
 /// The states each character this side moves entered, in order, since they were
 /// last taken.
 pub type Entered = Rc<RefCell<Vec<(InstanceId, HumanoidState)>>>;
@@ -86,6 +88,14 @@ fn attach_with(
         })
     });
     physics
+}
+
+/// Runs one simulation step of a side's game, and what every host does after one: sets
+/// off each `Explosion` that has entered `Workspace` and that `own` says is this side's
+/// (see [`Runtime::set_off_explosions`]).
+pub fn step(runtime: &Runtime, own: &dyn Fn(InstanceId) -> bool) {
+    runtime.step(Pace::step_length());
+    runtime.set_off_explosions(own);
 }
 
 /// The `Player` whose `Character` is that instance, if any.

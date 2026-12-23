@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::value::asset::canonical;
-use placewright_core::{DataModel, EnumKey, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::{
     bundled, Animator, Clip, Marker, Priority, TrackEvent, TrackId, DEFAULT_FADE,
 };
@@ -127,21 +127,17 @@ fn read_back(model: &DataModel, mixer: &mut Animator, handle: &Handle) {
     let Some(track) = mixer.track_mut(handle.id) else {
         return;
     };
-    match model.get(handle.instance, "TimePosition") {
-        Ok(Value::Number(time)) if time != handle.written_time && time.is_finite() => {
+    let of = model.read(handle.instance);
+    match of.any_number("TimePosition") {
+        Some(time) if time != handle.written_time && time.is_finite() => {
             track.time = time.clamp(0.0, track.length().max(0.0));
         }
         _ => {}
     }
-    if let Ok(Value::Bool(looped)) = model.get(handle.instance, "Looped") {
-        track.looped = looped;
-    }
-    if let Ok(Value::Enum(item)) = model.get(handle.instance, "Priority") {
-        let classes = model.class_db();
-        let found = classes.enum_item(PRIORITY_ENUM, EnumKey::Number(item.value));
-        if let Some(priority) = found.and_then(|item| Priority::from_name(&item.name)) {
-            track.priority = priority;
-        }
+    track.looped = of.flag("Looped", track.looped);
+    let priority = of.item_name("Priority");
+    if let Some(priority) = priority.and_then(|name| Priority::from_name(&name)) {
+        track.priority = priority;
     }
 }
 

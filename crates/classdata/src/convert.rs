@@ -69,7 +69,7 @@ pub fn other_variant(value: &OtherValue) -> Option<&Variant> {
     value.payload.downcast_ref::<Variant>()
 }
 
-fn v3(v: rbx_types::Vector3) -> [f32; 3] {
+pub(crate) fn v3(v: rbx_types::Vector3) -> [f32; 3] {
     [v.x, v.y, v.z]
 }
 

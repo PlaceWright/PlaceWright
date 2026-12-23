@@ -308,6 +308,35 @@ time 18:15:30 18258
     assert_eq!(stdout(&output).replace("\r\n", "\n"), expected);
 }
 
+/// An explosion goes off, as it does in the player and on a server: it says what it
+/// hit and throws what is loose.
+#[test]
+fn an_explosion_goes_off() {
+    let place = temp_file("run_explosion.rbxlx", SMALL_PLACE.as_bytes());
+    let script = temp_file(
+        "run_explosion.luau",
+        br#"
+local crate = Instance.new("Part")
+crate.Name = "Crate"
+crate.Size = Vector3.new(2, 2, 2)
+crate.Position = Vector3.new(0, 20, 0)
+crate.Parent = workspace
+
+local blast = Instance.new("Explosion")
+blast.Position = Vector3.new(0, 17, 0)
+blast.BlastRadius = 5
+blast.Hit:Connect(function(part) print("hit", part.Name) end)
+blast.Parent = workspace
+task.wait(0.1)
+print("rises", crate.AssemblyLinearVelocity.Y > 10)
+"#,
+    );
+    let output = run(&["run", &place, "--script", &script, "--steps", "20"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let expected = "hit Crate\nrises true\n";
+    assert_eq!(stdout(&output).replace("\r\n", "\n"), expected);
+}
+
 #[test]
 fn run_fails_when_a_script_errors() {
     let place = temp_file("run_error.rbxlx", SMALL_PLACE.as_bytes());

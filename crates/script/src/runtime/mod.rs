@@ -168,6 +168,19 @@ impl<F: Fn(OutputLevel, &str)> OutputSink for F {
     }
 }
 
+/// Script output for a program with a terminal: `print` goes to standard output,
+/// warnings and errors to standard error. `failed` is called for each error.
+pub fn terminal_output(failed: impl Fn() + 'static) -> impl Fn(OutputLevel, &str) + 'static {
+    move |level: OutputLevel, text: &str| match level {
+        OutputLevel::Print => println!("{text}"),
+        OutputLevel::Warn => eprintln!("warning: {text}"),
+        OutputLevel::Error => {
+            failed();
+            eprintln!("error: {text}");
+        }
+    }
+}
+
 /// The runtime could not be set up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error(String);
@@ -893,7 +906,8 @@ impl Runtime {
 
     /// Sets off each `Explosion` that has entered `Workspace` since the last time and
     /// that `own` says is this side's to set off: one replicated from the other side
-    /// has gone off there. A host calls it after each step.
+    /// has gone off there. A host calls it after each step, as the simulation crate's
+    /// `step` does.
     pub fn set_off_explosions(&self, own: &dyn Fn(placewright_core::InstanceId) -> bool) {
         crate::playback::effects::explode(&self.shared, own);
     }

@@ -8,7 +8,7 @@
 use std::fmt;
 
 use placewright_assets::content::REPLACEMENTS;
-use placewright_core::value::asset::{after, id_digits};
+use placewright_core::value::asset::{after, id_digits, site_path};
 
 pub use placewright_core::value::asset::{asset_id, is_reference, reference_to};
 
@@ -63,14 +63,8 @@ pub(crate) fn id_text(text: &str) -> Option<&str> {
     if let Some(digits) = id_digits(text) {
         return Some(digits);
     }
-    let rest = after(text, "https://").or_else(|| after(text, "http://"))?;
-    let (host, path) = rest.split_once('/')?;
-    let host = host.to_ascii_lowercase();
-    if host != "roblox.com" && !host.ends_with(".roblox.com") {
-        return None;
-    }
     const PAGES: [&str; 5] = ["asset", "library", "catalog", "store", "marketplace"];
-    let mut parts = path.split(['/', '?', '#']);
+    let mut parts = site_path(text)?.split(['/', '?', '#']);
     parts.find(|part| PAGES.iter().any(|page| part.eq_ignore_ascii_case(page)))?;
     parts.find(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }

@@ -128,7 +128,7 @@ pub fn serve(
             }
         }
         launcher.watch();
-        events.extend(exits.borrow_mut().drain(..).map(exited));
+        events.extend(exits.borrow_mut().drain(..).map(Event::exited));
         while let Ok(notice) = notices.try_recv() {
             match notice {
                 ServerNotice::Left { game, server, user } => {
@@ -161,9 +161,9 @@ pub fn serve(
         );
     }
     drop(launcher);
-    events.extend(exits.borrow_mut().drain(..).map(exited));
+    events.extend(exits.borrow_mut().drain(..).map(Event::exited));
     events.extend(running.iter().map(|status| {
-        exited(ServerReport {
+        Event::exited(ServerReport {
             game: status.game,
             server: status.server,
             exit: Exit::Stopped,
@@ -240,21 +240,6 @@ fn listed(launcher: &dyn Launcher) -> Vec<AgentServer> {
             stopping: status.state == ServerState::Stopping,
         })
         .collect()
-}
-
-fn exited(report: ServerReport) -> Event {
-    let (exit, why) = match report.exit {
-        Exit::Stopped => ("stopped", None),
-        Exit::Finished => ("finished", None),
-        Exit::Failed(why) => ("failed", Some(why)),
-        _ => ("failed", None),
-    };
-    Event::Exited {
-        game: report.game.0,
-        server: report.server.0,
-        exit: exit.to_owned(),
-        why,
-    }
 }
 
 /// Joins, then asks for orders over and over, until the main thread quits. The
