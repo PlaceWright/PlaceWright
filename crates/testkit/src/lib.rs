@@ -6,12 +6,15 @@
 //! - [`world`]: a runtime whose output is kept, parts to stand on, and the simulation.
 //!   Behind the feature `world`.
 //! - [`process`]: a folder of a test's own, and a program run beside the test.
+//! - [`remotes`]: a place whose scripts use every kind of remote.
 //! - [`links`]: connections that lose, count or end what they carry.
 
 pub mod animations;
 pub mod links;
+pub mod meshes;
 pub mod places;
 pub mod process;
+pub mod remotes;
 #[cfg(feature = "world")]
 pub mod world;
 

@@ -21,7 +21,7 @@ const PROVIDER: &str = "ServiceProvider";
 const GAME: &str = "DataModel";
 
 /// The methods only some classes have.
-pub(crate) const METHODS: [(&str, &str); 38] = [
+pub(crate) const METHODS: [(&str, &str); 39] = [
     ("GetPivot", PLACED),
     ("PivotTo", PLACED),
     ("AddPersistentPlayer", model::CLASS),
@@ -48,6 +48,7 @@ pub(crate) const METHODS: [(&str, &str); 38] = [
     ("service", PROVIDER),
     ("service", GAME),
     ("IsLoaded", GAME),
+    ("isLoaded", GAME),
     ("BindToClose", GAME),
     ("GetMessage", GAME),
     ("GetRemoteBuildMode", GAME),

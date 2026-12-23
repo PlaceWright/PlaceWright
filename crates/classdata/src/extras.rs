@@ -5,7 +5,8 @@
 //!   saved files, so it has none for these.
 //! - **Defaults the database has a little off.** A new terrain's colours, as Studio
 //!   gives them.
-//! - **Properties the database does not have.** `Tween.TweenInfo`.
+//! - **Properties the database does not have.** `Tween.TweenInfo`, and whether a
+//!   `RocketPropulsion` was fired.
 //! - **Older names of enum items.** The database lists each item under its current
 //!   name only. An older name finds the same item; the item still reads back under
 //!   its current name.
@@ -214,6 +215,17 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             "PlaybackState",
             Value::enum_item("PlaybackState", 0),
         );
+    // What `RocketPropulsion:Fire` and `Abort` leave, which no script sees.
+    let mut fired = PropertyInfo::new(placewright_core::mover::FIRED, ValueType::Bool);
+    fired.tags = PropertyTags {
+        not_scriptable: true,
+        hidden: true,
+        does_not_serialize: true,
+        ..PropertyTags::default()
+    };
+    builder.add_property("RocketPropulsion", fired.with_default(Value::Bool(false)));
+    // The reference pages give this as true, and every saved place has it so.
+    builder.add_default("SoundService", "RespectFilteringEnabled", Value::Bool(true));
     // A new terrain's colours are Studio's. The database's default colours are a
     // little off them: grass 106, 127, 63 where Studio gives 111, 126, 62. Its material
     // slots are none stored, which are the defaults in `MaterialColors`' colours, so a

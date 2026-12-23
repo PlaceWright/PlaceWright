@@ -199,7 +199,7 @@ A joint's `Transform` is never sent: each side poses its own rigs from the track
 - The server tells each client what plays on every `Animator`, a player's character's or any other's, when more changes than time passing: what it is told of a character by the client that owns it goes to the others, and what the server itself plays there goes to all.
 - `AnimationPlayed`, the markers and the tracks' other signals fire on each side as its copy plays. A script on another side that stops such a track stops its own copy, until the next report.
 - A track of a graph is sent with its parameters, up to 64 of them. What its nodes have chosen is not sent.
-- While something plays on a rig, where its joints hold its parts is not sent either: each side places them from the root.
+- While something plays on a rig, where its joints hold its parts is not sent either: each side places them from the root. That holds for a character that is no player's too, whichever side simulates it: the client that walks it tells where its root is, the others see the root a tenth of a second ago, and every side poses the limbs from what the server plays.
 - A track of an animation a script registered is not reported, as its id means nothing on another side.
 
 ## One step of animation

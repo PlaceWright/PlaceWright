@@ -156,9 +156,12 @@ pub(crate) fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Opt
         "AncestryChanged" => Signal::AncestryChanged,
         "Destroying" => Signal::Destroying,
         _ => {
-            let all = SERVICE_SIGNALS.iter().chain(crate::interface::gui::SIGNALS);
-            let all = all.chain(crate::playback::animation::SIGNALS);
-            let all = all.chain(crate::characters::SIGNALS);
+            let all = SERVICE_SIGNALS
+                .iter()
+                .chain(crate::interface::gui::SIGNALS)
+                .chain(&crate::remote::SIGNALS)
+                .chain(crate::playback::animation::SIGNALS)
+                .chain(crate::characters::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
@@ -364,6 +367,9 @@ pub(crate) fn register(
                     }
                 }
             }
+            if let Some(why) = crate::remote::unreadable(&model, id, key) {
+                return fail(why);
+            }
             if let Some(signal) = signal_named(&model, id, key) {
                 if key == crate::instance::attributes::CHANGED {
                     drop(model);
@@ -393,6 +399,9 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = newer_name(&s, id, key_text(args.get(1)));
+            if let Some(set) = crate::remote::set_callback(&s, id, &key, args.get(2)) {
+                return set;
+            }
             if key == "OnClose" && id == s.model.borrow().root() {
                 return crate::runtime::closing::set_callback(&s, args.get(2));
             }

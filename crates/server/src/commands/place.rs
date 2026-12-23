@@ -13,18 +13,18 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use placewright_native::files;
+use placewright_native::{files, loose};
 use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{
     hex, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging,
-    PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
+    PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey, BUILD_ID,
 };
 use placewright_script::{terminal_output, OutputLevel, Stores};
-use placewright_server::content;
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
 use placewright_simulation::animations::AnimationFeed;
+use placewright_simulation::MeshFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
@@ -53,6 +53,7 @@ pub struct Options {
     host: Option<String>,
     launched: bool,
     ticket_key: Option<TicketKey>,
+    max_players: Option<usize>,
     game: GameId,
     place_id: PlaceId,
     server: ServerId,
@@ -71,6 +72,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut host = None;
     let mut launched = false;
     let mut ticket_key = None;
+    let mut max_players = None;
     let mut game = 0;
     let mut place_id = 0;
     let mut server = 0;
@@ -93,6 +95,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                     .ok_or_else(|| format!("`--ticket-key` needs 64 hex digits, not `{text}`"))?;
                 ticket_key = Some(TicketKey(key));
             }
+            "--max-players" => max_players = Some(flags::number(arg, &value("a number")?)?),
             "--game-id" => game = flags::number(arg, &value("a number")?)?,
             "--place-id" => place_id = flags::number(arg, &value("a number")?)?,
             "--server-id" => server = flags::number(arg, &value("a number")?)?,
@@ -125,6 +128,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         host,
         launched,
         ticket_key,
+        max_players,
         game: GameId(game),
         place_id: PlaceId(place_id),
         server: ServerId(server),
@@ -242,13 +246,15 @@ pub fn run(options: &Options) -> Result<(), String> {
     let classes = Rc::new(placewright_classdata::class_db());
     // A server pack gives its start place, and the game's build, which the server
     // says and compares from now on; a place file is for development.
-    let (model, animations) = if pack::take_build(path.as_ref())? {
-        let animations = AnimationFeed::new(content::pack_loader(path.as_ref()));
-        (pack::start_place(path.as_ref(), &classes)?, animations)
+    let (model, meshes, animations) = if pack::take_build(path.as_ref())? {
+        let model = pack::start_place(path.as_ref(), &classes)?;
+        let loader = || pack::loader(path.as_ref());
+        (model, loader(), loader())
     } else {
         let model = placewright_place::load(&files::read(path)?, &classes)
             .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-        (model, content::animations_beside(path.as_ref())?)
+        let beside = loose::beside(path, BUILD_ID)?;
+        (model, beside.loader(), beside.loader())
     };
 
     let save = match &options.save {
@@ -278,6 +284,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let launched = options.launched;
     let door = Door {
         gate,
+        max_players: options.max_players,
         notices: Box::new(
             move |notice: &ServerNotice| match control::notice_line(notice) {
                 Some(line) if launched => println!("{line}"),
@@ -310,7 +317,8 @@ pub fn run(options: &Options) -> Result<(), String> {
     let mut served = Served::start(model, listener, door, stores, sink, &scripts, || {
         failed.set(true)
     })?;
-    served.server.set_animations(animations);
+    served.server.set_meshes(MeshFeed::new(meshes));
+    served.server.set_animations(AnimationFeed::new(animations));
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);

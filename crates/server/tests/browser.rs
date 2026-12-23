@@ -30,6 +30,9 @@
 //!   build of the game, from another origin, is refused with the words for another
 //!   version on its loading screen. Skipped without that folder.
 //!
+//! - In the seventh, the scripts of a place on both sides talk through every kind of
+//!   remote, and the browser's player simulates a loose part.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -43,6 +46,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use placewright_testkit::remotes;
 use support::{folder, Process};
 
 /// How long the page has to finish.
@@ -335,6 +339,26 @@ fn the_browser_client_completes_a_ticketed_join() {
         "the client failed: {checks:#?}"
     );
     assert_joined_and_left(&log, &[1]);
+}
+
+/// Every kind of remote, and a loose part given to the player, between the browser client
+/// and the server over WebTransport.
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn remotes_and_a_players_parts_cross_to_a_browser() {
+    let dir = folder("browser", "remotes");
+    let web = client_web(&dir);
+    let place = dir.join("remotes.rbxlx");
+    std::fs::write(&place, remotes::place()).unwrap();
+    let running = run(&dir, &web, Some(&place), &[]);
+    let page = format!("{}/client-check.html", running.url);
+    let Said { checks, done, .. } = open(&dir, &page, true);
+    let log = stop(running, 1).join("\n");
+    let done = done.expect("the page did not finish");
+    assert!(done.contains(r#""ok":true"#), "{checks:#?}");
+    for check in remotes::CHECKS {
+        assert!(log.contains(check), "no `{check}` in {log}");
+    }
 }
 
 /// Serves the files of `root` over plain HTTP on 127.0.0.1, at a port the system

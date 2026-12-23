@@ -43,7 +43,7 @@ Everything here is Built unless its note says otherwise. None of it has been com
 |---|---|
 | `GetService`, `FindService`, `service`, `getService`, `ServiceAdded`, `ServiceRemoving` | |
 | `Workspace`, `workspace`, `RunService`, `lighting` | |
-| `Loaded`, `IsLoaded` | A client's scripts start once its tree is whole, so `IsLoaded` is always true |
+| `Loaded`, `IsLoaded` | False only while a client's scripts in `ReplicatedFirst` start; see [loading](../design/remotes.md#loading) |
 | `BindToClose`, `OnClose`, `Close` | See [the end of a game](../design/instance-tree.md#the-end-of-a-game) |
 | `JobId` | A UUID for each running server, the same on its clients |
 | `PlaceId`, `GameId`, `CreatorId`, `PlaceVersion`, `PrivateServerId`, `PrivateServerOwnerId`, `CreatorType`, `MatchmakingType` | 0 or empty: a standalone game has no page these name. `CreatorType` and `MatchmakingType` read their defaults |

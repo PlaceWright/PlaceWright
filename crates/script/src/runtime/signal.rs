@@ -176,12 +176,18 @@ fn signal_of(args: &Args) -> mlua::Result<(InstanceId, Signal)> {
     fail("Expected ':' not '.' calling member function of RBXScriptSignal")
 }
 
-fn connect(shared: &Shared, args: &Args, listener: Listener) -> mlua::Result<ConnectionId> {
+fn connect(shared: &Rc<Shared>, args: &Args, listener: Listener) -> mlua::Result<ConnectionId> {
     let (id, signal) = signal_of(args)?;
+    crate::remote::check_side(shared, &signal)?;
     if let Signal::Named(name) = &signal {
         crate::world::parts::listen(shared, id, name)?;
     }
-    or_fail(shared.model.borrow_mut().connect(id, signal, listener))
+    let connected = shared
+        .model
+        .borrow_mut()
+        .connect(id, signal.clone(), listener);
+    crate::remote::connected(shared, id, &signal);
+    or_fail(connected)
 }
 
 /// Adds the signal functions to the table the glue wraps.
@@ -260,11 +266,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
                 let Some(lua) = shared.lua.try_upgrade() else {
                     return;
                 };
-                let args: mlua::Result<Vec<LuaValue>> = values
-                    .iter()
-                    .map(|value| shared.to_lua(&lua, value))
-                    .collect();
-                match args {
+                match crate::remote::carry::expand(&shared, &lua, values) {
                     Ok(args) => {
                         shared.resume(&thread, args);
                     }

@@ -54,7 +54,7 @@ pub fn compile(source: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The name the glue chunk has in tracebacks. Its lines are left out of reports.
-const GLUE_NAME: &str = "[placewright]";
+pub(crate) const GLUE_NAME: &str = "[placewright]";
 
 /// How deep the runtime may nest on the native stack: a thread that resumes a thread,
 /// a module that requires a module, a listener that runs inside a property set. Each
@@ -275,6 +275,8 @@ pub(crate) struct Shared {
     pub(crate) gui: crate::interface::gui::GuiState,
     /// What `Debris` is to destroy.
     pub(crate) debris: crate::instance::instance_methods::DebrisState,
+    /// The remotes and bindables: what waits to be sent, heard or answered.
+    pub(crate) remote: crate::remote::RemoteState,
     /// The groups of instances that follow a selector.
     pub(crate) collections: crate::instance::collections::CollectionState,
     /// The players each model was said to be persistent for.
@@ -477,10 +479,7 @@ impl Shared {
             return;
         }
         let started = (|| {
-            let args = args
-                .iter()
-                .map(|value| self.to_lua(lua, value))
-                .collect::<mlua::Result<Vec<_>>>()?;
+            let args = crate::remote::carry::expand(self, lua, args)?;
             let thread = lua.create_thread(function.clone())?;
             self.running.own(&thread, run);
             Ok((thread, args))
@@ -650,7 +649,7 @@ fn clean_traceback(text: &str) -> String {
 /// The host must hold no borrow of the `DataModel` while it calls a method here.
 pub struct Runtime {
     lua: Lua,
-    shared: Rc<Shared>,
+    pub(crate) shared: Rc<Shared>,
 }
 
 impl fmt::Debug for Runtime {
@@ -722,6 +721,7 @@ impl Runtime {
             closing: closing::ClosingState::default(),
             frames: Cell::new(0),
             gui: crate::interface::gui::GuiState::default(),
+            remote: crate::remote::RemoteState::default(),
             clock: clock::Clock::default(),
             random: Cell::new(crate::values::random::Generator::new(0)),
         });
@@ -774,6 +774,7 @@ impl Runtime {
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
         crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
+        crate::remote::register(&lua, &shared, &raw)?;
         crate::world::queries::register(&lua, &shared, &raw)?;
         crate::world::groups::register(&lua, &shared, &raw)?;
         crate::world::parts::register(&lua, &shared, &raw)?;
@@ -924,20 +925,22 @@ impl Runtime {
     /// enabled `LocalScript`, and each `Script` whose `RunContext` is Client, in the
     /// player's `PlayerScripts`, `PlayerGui` or `Backpack`, in its character, or in
     /// `ReplicatedFirst`. A `Script` whose `RunContext` is Client runs in `Workspace`,
-    /// `ReplicatedStorage` and the starter containers of `StarterPlayer` too. From then on
-    /// each starts and stops as [`start_scripts`](Self::start_scripts) says. Returns how
-    /// many started now. A resumption point follows.
+    /// `ReplicatedStorage` and the starter containers of `StarterPlayer` too. Those of
+    /// `ReplicatedFirst` start first, then `game.Loaded` fires, and then the others start.
+    /// From then on each starts and stops as [`start_scripts`](Self::start_scripts) says.
+    /// Returns how many started now. A resumption point follows.
     ///
     /// Whether a runtime has a local player is the host's decision at startup; a
     /// runtime that is never given one never runs a client script.
     pub fn start_client_scripts(&self, player: InstanceId) -> usize {
         crate::interface::gui::attach(&self.shared, player);
-        let started = starting::start_client(&self.shared, &self.lua, player);
-        // The tree was whole before the first of them ran.
-        let root = self.shared.model.borrow().root();
-        signal::fire(&self.shared, root, "Loaded", &[]);
+        let first = starting::start_first(&self.shared, &self.lua, player);
         self.resumption_point();
-        started
+        starting::loaded(&self.shared, player);
+        self.resumption_point();
+        let started = starting::start_client(&self.shared, &self.lua, player);
+        self.resumption_point();
+        first + started
     }
 
     /// Gives a game server's runtime the roles behind `DataStoreService`,
@@ -1022,13 +1025,11 @@ impl Runtime {
         self.shared.players.borrow_mut().add_asset(id, template);
     }
 
-    /// A player leaves: `PlayerRemoving` fires, its character and its `Player` are
-    /// destroyed, and a resumption point follows.
-    pub fn remove_player(&self, player: InstanceId) {
-        {
-            let mut server = self.shared.players.borrow_mut();
-            server.remove_player(&mut self.shared.model.borrow_mut(), player);
-        }
+    /// A player leaves: `PlayerRemoving` fires with the player and why, its character
+    /// and its `Player` are destroyed, a script that waits for its client's answer gets
+    /// an error, and a resumption point follows.
+    pub fn remove_player(&self, player: InstanceId, reason: crate::ExitReason) {
+        crate::remote::session::remove_player(&self.shared, player, reason);
         self.resumption_point();
     }
 
@@ -1089,7 +1090,7 @@ impl Runtime {
     }
 
     /// Runs deferred threads and deferred signals until none are left.
-    fn resumption_point(&self) {
+    pub(crate) fn resumption_point(&self) {
         let mut host = StepDriver {
             shared: &self.shared,
         };

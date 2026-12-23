@@ -15,8 +15,8 @@ What is told to clients and the order of a frame follow Roblox and are decided; 
 | Scripts | Every `Script` that [starts with the place](scheduler-and-luau.md#setting-a-property-from-a-script) | [Client scripts](client-scripts.md), the default control, camera and animation scripts among them |
 | Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
 | `Players.LocalPlayer` | Nil | The `Player` the server named |
-| Characters it moves | Those that are no player's. A player's it [follows](characters-over-the-wire.md#the-character-across-the-wire), and may move by [correction](characters-over-the-wire.md#the-character-across-the-wire) | Its own player's, and no other. [Other players'](characters-over-the-wire.md#other-players-characters) it draws where the server says they were |
-| Physics | Its own world, which moves every unanchored part | Its own world, in which every unanchored part is [held where the server puts it](characters-over-the-wire.md#loose-parts) |
+| Characters it moves | Those that are no player's and no client [owns](characters-over-the-wire.md#loose-parts). A player's it [follows](characters-over-the-wire.md#the-character-across-the-wire), and may move by [correction](characters-over-the-wire.md#the-character-across-the-wire) | Its own player's, and those that are no player's which it [owns](characters-over-the-wire.md#loose-parts). [Other players'](characters-over-the-wire.md#other-players-characters) it draws where the server says they were |
+| Physics | Its own world, which moves every unanchored part no client [owns](characters-over-the-wire.md#loose-parts) | Its own world, which moves the unanchored parts it [owns](characters-over-the-wire.md#loose-parts) and holds the others where the server puts them |
 | Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](players.md#health-and-death) |
 | Animation | Plays on each player's character the tracks its client says play | Plays on its copy |
 | Input, the camera, drawing | None | All of it |
@@ -25,7 +25,7 @@ This is as on Roblox, from its public documentation: a `Script` runs on the serv
 
 ## The messages
 
-A connection carries `ToClient` one way and `ToServer` the other, each a [frame](transport.md#the-frame). Every message is on the reliable channel but the two `Moved`, which go as datagrams while the character moves.
+A connection carries `ToClient` one way and `ToServer` the other, each a [frame](transport.md#the-frame). Every message is on the reliable channel but what moves, unreliable events and pings, which go as datagrams.
 
 | Message | Kind | Channel | Holds |
 |---|---|---|---|
@@ -36,10 +36,19 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
 | `ToClient::Animation` | 6 | Reliable | Another player's `Animator` and its tracks, as `ToServer::Animation` holds them |
 | `ToClient::Terrain` | 7 | Reliable | A `Terrain` and chunks of its grid that changed, as `SmoothGrid` lays out a grid; see [the terrain](#the-terrain) |
+| `ToClient::Remote` | 8 | Reliable; unreliable for an `UnreliableRemoteEvent` | An event, an invocation or an answer: see [remotes](remotes.md) |
+| `ToClient::Ping` | 9 | Unreliable | The client's round trip in seconds, once a second |
+| `ToClient::Own` | 10 | Reliable | A group of [loose parts](characters-over-the-wire.md#loose-parts) the client simulates: its number, an epoch and the parts |
+| `ToClient::Disown` | 11 | Reliable | The number of a group it no longer simulates |
+| `ToClient::Clock` | 12 | Reliable | The server's time of the list of changes that comes next, sent before one that holds a `CFrame` or a velocity |
 | `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none. Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
 | `ToServer::Animation` | 4 | Reliable | The `Animator` and, for each track that plays or fades out (at most 64): a key, the `AnimationId`, whether it plays and loops, its priority, time, speed, weight, the weight it fades to and how fast |
+| `ToServer::Remote` | 5 | As `ToClient::Remote` | The same |
+| `ToServer::Parts` | 6 | Unreliable; reliable at rest | A sequence number and up to 12 bodies the client simulates: the epoch, the root part, its `CFrame` and both velocities |
+| `ToServer::Sound` | 7 | Reliable | A `Sound` a script of the client played or stopped, and whether from its start; sent only with `SoundService.RespectFilteringEnabled` off |
+| `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand: a number for what, the instance it is about, if any, and numbers |
 
 A change is one of:
 
@@ -72,6 +81,7 @@ A change is one of:
 - **Told to one client:** a `PlayerGui`, `PlayerScripts` or `Backpack` that is a child of a `Player`, and everything under it, go to that player's client alone. Roblox's reference pages label `PlayerGui` "Player Replicated" and `PlayerScripts` "Not Replicated". For `Backpack` they show it reached from a server script and from its owner's client and say nothing of other clients, so it is kept from them as the other two are.
 - **Not told:** what the host's skip test names, and everything under it. The player's server gives `defaults::is_default`, so no [default script](client-scripts.md#the-default-scripts) crosses.
 - **Not told to its owner:** the `CFrame` and `AssemblyLinearVelocity` of a part under the character of the client's own player, once the part has been made, while its `Humanoid` is not dead. That client moves it; a move the server makes reaches it as a [correction](characters-over-the-wire.md#the-character-across-the-wire). Once it is dead, the parts its broken joints let go are the server's and are told.
+- **Not told to its owner:** the `CFrame` and velocities of a [loose part](characters-over-the-wire.md#loose-parts) the client simulates, but for what the server itself did to them.
 - **Not told:** a joint's `Transform`. Each side poses its joints from the tracks it plays.
 - **Not told as changes:** the `CFrame` and `AssemblyLinearVelocity` of any part of a player's living character once the part has been made, and its `Humanoid`'s `State`. Each other client is sent them as [a stream](characters-over-the-wire.md#other-players-characters) instead.
 
@@ -120,7 +130,7 @@ On a generated terrain of 32 by 32 chunks, rolling ground a chunk deep, a client
 
 The signals of players are not part of the tree, so the client fires them as it applies changes, through `placewright_players::remote`:
 
-- A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player)`.
+- A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player, Enum.PlayerExitReason.Unknown)`.
 - A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`. For a `Player` that arrived in the same list these fire after the resumption point that runs the listeners of `PlayerAdded`, so a listener that connects to `CharacterAdded` there hears of the first character, as on Roblox.
 - `ToClient::LocalPlayer` sets `Players.LocalPlayer` and `game.JobId`.
 
@@ -128,7 +138,7 @@ Every other signal is the tree's own: applying a change queues `ChildAdded`, `Ch
 
 ## What a client's word may change
 
-A client's own changes to its copy stay on the client, as on Roblox. What it says of its own character is taken, each part checked by the `ClientView` of its connection; see [the character across the wire](characters-over-the-wire.md#the-character-across-the-wire). A word about anything else is dropped. What a client said is not told back to it; any other client is told it.
+A client's own changes to its copy stay on the client, as on Roblox. What it says of its own character is taken, each part checked by the `ClientView` of its connection; see [the character across the wire](characters-over-the-wire.md#the-character-across-the-wire). So is what it says of the [loose parts](characters-over-the-wire.md#loose-parts) it owns, and what its scripts say through [remotes](remotes.md). With `SoundService.RespectFilteringEnabled` off, so is that it played or stopped a `Sound`. A word about anything else is dropped. What a client said is not told back to it; any other client is told it.
 
 ## Joining a server
 
@@ -140,7 +150,7 @@ A client's own changes to its copy stay on the client, as on Roblox. What it say
 6. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
 7. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](client-scripts.md#starting-a-client).
 
-The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN` or `JOINED_ELSEWHERE`.
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN`, `JOINED_ELSEWHERE`, `KICKED` or `FULL`.
 
 | Close code | Name in `placewright_replication::close` | Why |
 |---|---|---|
@@ -155,6 +165,8 @@ The player reads its connection until `LocalPlayer` has arrived, and fails if it
 | 8 | `BUILD_MISMATCH` | The client is of another build, or its join could not be read |
 | 9 | `SHUT_DOWN` | The server stopped: a `GameServer` that is dropped closes every connection with it and `the game has ended: its server shut down, or the player hosting it left`. **Proposed:** the words |
 | 10 | `JOINED_ELSEWHERE` | The user joined this server again from elsewhere, which took this connection's place: `You joined this game again from another window or device, so this one was disconnected. Join again here to play from this one instead.` **Proposed:** the words |
+| 11 | `KICKED` | A script [disconnected the player](remotes.md#disconnecting-a-player): the script's words, or `The game disconnected you.` **Proposed:** our words |
+| 12 | `FULL` | The server has as many players as `Players.MaxPlayers`: `the server is full`. The coordinator seats no more, so only one that comes past it meets this. **Proposed:** the words |
 
 ## Leaving
 
@@ -168,7 +180,7 @@ The server's turn is on its own thread, as the [wiring](roles.md#the-players-wir
 
 1. The client takes what arrived and applies it, with a resumption point.
 2. The client runs its steps that are due, none while it holds them.
-3. The client [says what its character did](characters-over-the-wire.md#the-character-across-the-wire).
+3. The client [says what its character did](characters-over-the-wire.md#the-character-across-the-wire), then where the loose parts it owns are, then what its scripts fired. What they fire in the render step goes after that step.
 4. The client moves the parts of its own character back towards where the root part was before the last step, by the share of a step that has not passed yet, which the host says with `Client::set_into_next` from its `Pace`. So the character is shown moving evenly between steps, a step behind, whatever the display's rate; one that moved more than 20 studs in the step was put somewhere and is shown where it is. What is welded to any character is put where it is held, wherever it is parented, whatever the server said of it since the step. The parts go back at the start of the next frame, and one a script moved or turned meanwhile keeps that change.
 5. The client's [render step](input-and-camera.md#one-frame), and the picture. `Client::dying` is the flash at the death of the client's own character: from 0 to 1 over the 0.1 seconds after its `Humanoid` dies, and back to 0 over the next 0.5. The host [lays a red over the picture](rendering.md#the-scene) by it.
 6. The client [plays its sounds](sound.md#the-clients-side): what its runtime asked of them since the last frame goes to the host's output.
@@ -183,11 +195,9 @@ What is left, for the next slices of [M5](../roadmap.md#m5-all-roles-in-process-
 
 1. **A respawned character on its own client starts about 5 studs high** and drops, after a death by `Health`. The others see it come down.
 2. **The server knows only the clips it was given.** The developer's own clips beside a place and from `--animation` are given to the client alone, so the server plays the bundled clip under the same id, or an empty track.
-3. **No prediction or ownership of loose parts near a player,** which Roblox gives the nearest client. A character cannot push a loose part on either side, and a part the server moves is seen a turn late.
-4. **`Humanoid:MoveTo` and `Sit` do nothing,** on either side; see the [gaps](known-gaps.md).
-5. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
-6. **Only the movement is a datagram.** Changes, loose parts included, are all reliable.
-7. **No remote events or functions,** and no `Instance` a client makes reaches the server.
-8. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
-9. **A gap in the stream is crossed at once.** When no datagram arrives for longer than the delay and the extrapolation together, another player's character holds still and then catches up in a step or two: about a stud, with three in ten lost.
-10. **The server does not cull.** Every client is sent every other character, however far.
+3. **`Humanoid:MoveTo` and `Sit` do nothing,** on either side; see the [gaps](known-gaps.md).
+4. **A reference to an instance that left and came back** points, on the client, at the copy that was removed until the property is set again. Only a reference told as none is told again by itself.
+5. **Only movement is a datagram.** Changes are all reliable, and so is the server's word of the loose parts another side owns.
+6. **Nothing times out at the door.** A seat the coordinator gave for a ticket that is never used stays taken, and a connection that never sends `Join` stays open.
+7. **A gap in the stream is crossed at once.** When no datagram arrives for longer than the delay and the extrapolation together, another player's character holds still and then catches up in a step or two: about a stud, with three in ten lost.
+8. **The server does not cull.** Every client is sent every other character, however far.

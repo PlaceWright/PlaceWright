@@ -301,7 +301,8 @@ pub(crate) fn loaded(shared: &Shared, content: &str, seconds: f64) {
 
 /// Sets `Playing`, and with it the time to start from, then tells the change at once
 /// so that commands keep the order of the calls.
-fn set_playing(shared: &Shared, id: InstanceId, playing: bool, from_start: bool) {
+pub(crate) fn set_playing(shared: &Shared, id: InstanceId, playing: bool, from_start: bool) {
+    crate::remote::session::sound_played(shared, id, playing, from_start);
     let state = &shared.sound;
     state.track(id);
     {

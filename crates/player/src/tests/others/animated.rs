@@ -254,3 +254,86 @@ fn an_id_the_pack_lacks_is_said_once_and_plays_nothing() {
     let warnings = told.iter().filter(|line| line.contains("rbxassetid://44"));
     assert_eq!(warnings.count(), 1, "{told:?}");
 }
+
+/// How far a part of the guard is from where its root part and its joint have it when
+/// nothing but the arm moves.
+fn astray(model: &DataModel, part: &str, from_root: [f32; 3]) -> f32 {
+    let place = |name: &str| {
+        let part = find(model, &format!("Workspace.Guard.{name}")).unwrap();
+        model.read(part).cframe("CFrame").unwrap()
+    };
+    let there = place("HumanoidRootPart").point_to_world(from_root);
+    let at = place(part).position;
+    (0..3).map(|n| (at[n] - there[n]).abs()).fold(0.0, f32::max)
+}
+
+#[test]
+fn a_guard_one_client_walks_is_seen_by_all_with_what_the_server_plays() {
+    let mut game = game();
+    frames(&mut game, 30);
+    let head = {
+        let model = game.server.runtime().model().borrow();
+        let at = |name: &str| {
+            let part = find(&model, &format!("Workspace.Guard.{name}")).unwrap();
+            model.read(part).cframe("CFrame").unwrap()
+        };
+        let root = at("HumanoidRootPart");
+        root.inverse().point_to_world(at("Head").position)
+    };
+    let give = r#"
+        local guard = workspace.Guard
+        guard.HumanoidRootPart.CFrame = CFrame.new(12, 4, 0)
+        guard.HumanoidRootPart.Anchored = false
+        guard.HumanoidRootPart:SetNetworkOwner(game.Players.Ada)
+        _G.track:Play(0)
+    "#;
+    game.server.run_source("give", give);
+    frames(&mut game, 60);
+    game.server.run_source(
+        "walk",
+        "print(workspace.Guard.HumanoidRootPart:GetNetworkOwner())
+        workspace.Guard.Humanoid:MoveTo(Vector3.new(12, 0, 60))",
+    );
+    assert!(game.server_printed().iter().any(|line| line == "Ada"));
+    let root = |model: &DataModel| {
+        let part = find(model, "Workspace.Guard.HumanoidRootPart").unwrap();
+        model.read(part).cframe("CFrame").unwrap().position[2]
+    };
+    frames(&mut game, 45);
+    let mut before = root(&game.model(1));
+    let mut most = 0.0_f32;
+    for _ in 0..45 {
+        frames(&mut game, 1);
+        let server = root(&game.server.runtime().model().borrow());
+        let bob = root(&game.model(1));
+        // Bob sees it a moment ago, going on evenly, its limbs with it.
+        assert!((0.5..5.0).contains(&(server - bob)), "{server} {bob}");
+        assert!((0.0..0.6).contains(&(bob - before)), "{before} {bob}");
+        before = bob;
+        for index in 0..2 {
+            let model = game.model(index);
+            let off = astray(&model, "Head", head);
+            assert!(off < 0.01, "client {index}: {off}");
+        }
+        most = most.max(raised(&game.model(1), "Guard").abs());
+    }
+    assert!(most > 0.9, "{most}");
+    let up = [
+        raised(&game.server.runtime().model().borrow(), "Guard"),
+        raised(&game.model(0), "Guard"),
+        raised(&game.model(1), "Guard"),
+    ];
+    assert!(up.iter().all(|one| (one - up[0]).abs() < 0.3), "{up:?}");
+
+    // Taken back by the server, with the track going on.
+    let take = "workspace.Guard.HumanoidRootPart:SetNetworkOwner(nil)";
+    game.server.run_source("take", take);
+    frames(&mut game, 40);
+    game.server.run_source("stop", "_G.track:Stop(0)");
+    frames(&mut game, 20);
+    for index in 0..2 {
+        let model = game.model(index);
+        assert!(raised(&model, "Guard").abs() < 0.01, "client {index}");
+        assert!(astray(&model, "Head", head) < 0.01, "client {index}");
+    }
+}

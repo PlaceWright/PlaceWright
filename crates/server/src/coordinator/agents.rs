@@ -415,6 +415,7 @@ impl Launcher for AgentLauncher {
                     place: spec.place.0,
                     server,
                     ticket_key: agent::hex(&spec.ticket_key.0),
+                    max_players: spec.max_players,
                 },
             );
         }

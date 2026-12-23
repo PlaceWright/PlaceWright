@@ -20,7 +20,7 @@ const USAGE: &str = "usage: placewright-server <command> [arguments]
 
 commands:
   place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>]
-        [--game-id N] [--place-id N] [--server-id N] [--save <folder>]
+        [--game-id N] [--place-id N] [--server-id N] [--max-players N] [--save <folder>]
         [--data-url <url>] [--redis-url <url>] [--server-script <file.luau>]...
         [--steps N] [--seconds S] [--launched]
                        run one game server for a place file, with no client
@@ -71,6 +71,8 @@ place:
                        digits. Without one no ticket is admitted
   --game-id N, --place-id N, --server-id N
                        the ids the coordinator gave this server (default 0, 0, 0)
+  --max-players N      the most players this server takes, which scripts read as
+                       Players.MaxPlayers. Without it, all who hold a ticket
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
   --data-url <url>     keep the game's saved data in a Postgres database shared

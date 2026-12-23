@@ -12,6 +12,8 @@ use placewright_players::Ping;
 
 use super::players::{players_of, with_id};
 use super::Methods;
+use crate::remote::decides;
+use crate::remote::session::local_player;
 use crate::runtime::call::{cannot_cast, fail, or_fail, Args};
 use crate::runtime::Shared;
 use crate::values::from_lua;
@@ -106,8 +108,12 @@ fn join_data(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> Answer {
     data.into_lua_multi(lua)
 }
 
-/// The round trip a host measured, in seconds; none for a player on this machine.
+/// The round trip the host measured, in seconds; none for a player on this machine. A
+/// client knows its own alone.
 fn ping(lua: &Lua, shared: &Shared, id: InstanceId, _: &Args) -> Answer {
+    if !decides(shared) && local_player(shared) != Some(id) {
+        return fail("GetNetworkPing can only be called on the local player from a client");
+    }
     let model = shared.model.borrow();
     let ping = model.attached::<Ping>(id);
     ping.map_or(0.0, |ping| ping.0.get()).into_lua_multi(lua)

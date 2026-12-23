@@ -26,7 +26,8 @@ pub type Entered = Rc<RefCell<Vec<(InstanceId, HumanoidState)>>>;
 
 /// Gives a runtime its own physics world, a controller for the characters `mine`
 /// says are this side's to move, and a ray cast through that world. Returns the world,
-/// for a host that has more to give it, such as the [`MeshFeed`].
+/// in which a game server leaves parts to its clients, and which its host gives the
+/// [`MeshFeed`].
 pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool + 'static) -> World {
     attach_with(runtime, Physics::new(), mine, None)
 }
@@ -34,8 +35,8 @@ pub fn attach(runtime: &Runtime, mine: impl Fn(&DataModel, InstanceId) -> bool +
 /// The physics world a side's simulation runs, for what its host does between steps.
 pub type World = Rc<RefCell<Physics>>;
 
-/// As [`attach`], for a client: the unanchored parts are the server's to move and
-/// are held where it puts them, and the states its own character enters are kept
+/// As [`attach`], for a client: the unanchored parts are the server's to move until it
+/// gives the client some, and are held where it puts them, and the states its own character enters are kept
 /// for it to tell the server. Returns the states, and the world, which the client
 /// may build the terrain's body in itself, between steps.
 pub fn attach_client(

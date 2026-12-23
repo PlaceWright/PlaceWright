@@ -103,6 +103,13 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             Ok(())
         })?,
     )?;
-    // A client's scripts start once its tree is whole, so the game has always loaded.
-    methods.raw_set("IsLoaded", guard(lua, "IsLoaded", |_, _| Ok(true))?)
+    for name in ["IsLoaded", "isLoaded"] {
+        let s = shared.clone();
+        let loaded = guard(lua, name, move |_, args| {
+            args.this()?;
+            Ok(!s.scripts.is_loading())
+        })?;
+        methods.raw_set(name, loaded)?;
+    }
+    Ok(())
 }

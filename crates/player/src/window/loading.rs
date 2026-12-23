@@ -12,7 +12,7 @@ use placewright_view::join::Step;
 use placewright_view::{empty_frame, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use crate::client::{AnimationFeed, Client, FontFeed, Sounds};
+use crate::client::{AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
 use crate::host::give_real_time;
 use crate::machine::{audio, graphics};
@@ -135,6 +135,7 @@ impl App {
         client.set_sounds(Sounds::new(sounds, audio::output(self.setup.hidden)));
         client.set_fonts(FontFeed::new(content.open(found)?));
         client.set_animations(AnimationFeed::new(content.open(found)?));
+        client.set_meshes(MeshFeed::new(content.open(found)?));
         // The free camera takes the place of the default control and camera scripts.
         let fly = self.setup.fly;
         client.start_scripts(Wanted {

@@ -15,7 +15,8 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `GetHumanoidDescriptionFromUserId`, `CreateHumanoidModelFromUserId` and their `Async` forms | Partial | What the user [chose](../design/appearance.md#a-players-own-look), or else our default look |
 | `CreateHumanoidModelFromDescription` and its `Async` form | Built | R15, or an R6 body of our own |
 | `GetUserThumbnailAsync` | Partial | No picture, and not ready |
-| `MaxPlayers`, `PreferredPlayers` | Partial | Held; how many may join is the server's setting |
+| `MaxPlayers` | Built | What the server was started with (`--max-players`); one more is refused |
+| `PreferredPlayers` | Partial | Held; the coordinator fills a server up to `MaxPlayers` |
 | `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync`, `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Not built | Fail, as when the platform is down |
 | `BubbleChat`, `ClassicChat` | Not built | With chat |
 
@@ -34,7 +35,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `leaderstats` | Built | Kept and told to every client like any child |
 | `GetJoinData` | Partial | A table whose `LaunchData` is empty |
 | `Presence` | Partial | `Connected` from the start: a player is made once its client has come |
-| `GetNetworkPing` | Partial | 0 until a server measures it, as `placewright_players::Ping` |
+| `GetNetworkPing` | Built | The round trip, measured once a second; 0 in single player |
 | `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Partial | No friends, no groups, no membership |
 | `AddReplicationFocus`, `RemoveReplicationFocus`, `ReplicationFocus` | Partial | Do nothing: the whole place goes to every client |
 | `Kick` | Not built | |
@@ -65,7 +66,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | The bar of tools on the screen, its keys, `TextureId` | Built | [A default script](../design/client-scripts.md#the-tool-bar) of our own. No dragging, and no more than ten |
 | `ToolTip` | Not built | Held |
 | The arm that holds a tool, and `toolanim` | Built | Slash and lunge |
-| Scripts in a tool | Partial | A `LocalScript` runs in the backpack or the hand. A server `Script` runs once a script that arrives late [starts](../design/known-gaps.md) |
+| Scripts in a tool | Built | A `LocalScript` and a server `Script` run in the backpack and in the hand |
 
 ## Teams
 

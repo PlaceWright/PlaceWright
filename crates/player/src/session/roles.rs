@@ -36,15 +36,16 @@ use placewright_http::{
     trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
 };
 use placewright_identity::GuestIdentity;
+use placewright_native::loose;
 use placewright_pack::Side;
 use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
     Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
     InProcessMemoryHub, InProcessMessageHub, Joined, LaunchError, LocalIdentity, Login, PlaceId,
-    RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId,
+    RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId, BUILD_ID,
 };
 use placewright_script::{terminal_output, Stores};
-use placewright_server::content;
+use placewright_simulation::MeshFeed;
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
@@ -527,24 +528,27 @@ fn start_server(
         ));
     }
     let classes = Rc::new(placewright_classdata::class_db());
-    let (model, animations) = match &setup.place {
+    // The place, and what the server reads of its content while it runs: the meshes its
+    // parts collide as, and the game's own animations.
+    let (model, meshes, animations) = match &setup.place {
         PlaceFrom::File(path) => {
-            let animations = content::animations_beside(path.as_ref())?;
             let model = placewright_place::load(&disk::read(path)?, &classes)
                 .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-            (model, animations)
+            let beside = loose::beside(path, BUILD_ID)?;
+            (model, Some(beside.loader()), Some(beside.loader()))
         }
         #[cfg(test)]
         PlaceFrom::Baked { name, bytes } => {
             let model = placewright_assets::content::read_place(bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
-            (model, AnimationFeed::default())
+            (model, None, None)
         }
         PlaceFrom::Pack { name, found } => {
             let start = crate::session::pack::start_place(found)?;
             let model = placewright_assets::content::read_place(&start.bytes, &classes)
                 .map_err(|error| format!("{name}: {error}"))?;
-            (model, AnimationFeed::new(found.loader(Side::Server)?))
+            let loader = || found.loader(Side::Server).map(Some);
+            (model, loader()?, loader()?)
         }
     };
     let stores = Stores {
@@ -563,6 +567,7 @@ fn start_server(
     )?;
     let door = Door {
         gate,
+        max_players: Some(spec.max_players),
         notices: Box::new(move |notice| {
             // A coordinator that is gone has nobody left to tell.
             let _ = tell.send(notice.clone());
@@ -575,6 +580,11 @@ fn start_server(
     let mut served = Served::start(model, listener, door, stores, sink, scripts, || {
         setup.failed.store(true, Ordering::Relaxed)
     })?;
-    served.server.set_animations(animations);
+    if let Some(meshes) = meshes {
+        served.server.set_meshes(MeshFeed::new(meshes));
+    }
+    if let Some(animations) = animations {
+        served.server.set_animations(AnimationFeed::new(animations));
+    }
     Ok(served)
 }

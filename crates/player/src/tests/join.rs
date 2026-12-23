@@ -23,6 +23,7 @@ fn connected() -> (GameServer, Client, mpsc::Receiver<ServerNotice>) {
     let listener = network.listen("game").unwrap();
     let (tell, told) = mpsc::channel();
     let door = Door {
+        max_players: None,
         notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
         ..door()
     };
@@ -178,6 +179,7 @@ fn a_user_who_joins_again_takes_the_place_of_the_first_connection() {
     let listener = network.listen("game").unwrap();
     let (tell, told) = mpsc::channel();
     let door = Door {
+        max_players: None,
         notices: Box::new(move |notice| tell.send(notice.clone()).unwrap()),
         ..door()
     };
@@ -255,6 +257,7 @@ fn spec() -> ServerSpec {
         place: PLACE,
         server: SERVER,
         ticket_key: TicketKey([0; 32]),
+        max_players: 50,
     }
 }
 

@@ -1006,7 +1006,10 @@ impl DataModel {
         let Ok(instance) = self.inst(id) else { return };
         if !instance.connections.is_empty() {
             if !self.classes.is_a(&instance.class, value_objects::CLASS) {
-                self.queue(id, &Signal::Changed, &[Value::String(name.clone())]);
+                // Attributes have signals of their own.
+                if property != "Attributes" {
+                    self.queue(id, &Signal::Changed, &[Value::String(name.clone())]);
+                }
             } else if property == value_objects::VALUE {
                 let value = self.current(instance, property);
                 self.queue(id, &Signal::Changed, &[value]);

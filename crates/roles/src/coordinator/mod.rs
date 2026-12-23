@@ -257,6 +257,7 @@ impl InProcessCoordinator {
             place,
             server: ServerId(self.last_server + 1),
             ticket_key: self.issuer.key(),
+            max_players,
         };
         let mut why = JoinError::NoLauncher;
         for (_, at) in order {

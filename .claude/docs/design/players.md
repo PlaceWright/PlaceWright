@@ -16,7 +16,7 @@ The script runtime holds one `Server` and steps it. A game server calls `Runtime
 4. If `Players.CharacterAutoLoads` is true, loads the character as below. By then the player is on a [team](seats-tools-teams.md#teams).
 5. A resumption point.
 
-`Runtime::remove_player` fires `PlayerRemoving` and destroys the character and the `Player`; a game server calls it when a client's connection closes.
+`Runtime::remove_player` fires `PlayerRemoving` with the player and the reason, lets its listeners run, and then destroys the character and the `Player`; a game server calls it on [every way out](remotes.md#disconnecting-a-player).
 
 The scripts of `StarterPlayerScripts` and `StarterCharacterScripts` reach the player through [the starter containers](client-scripts.md#the-starter-containers), which listen to the player. `StarterGui` is [copied by the client](gui.md#startergui).
 
@@ -70,7 +70,7 @@ When the `Humanoid` of a player's character has died and `Players.CharacterAutoL
 
 ## The script API of players
 
-- **`Players`:** `LocalPlayer`, `RespawnTime` and `CharacterAutoLoads` are properties from the class data. `GetPlayers()` lists the `Player` children in the order they joined. `GetPlayerFromCharacter(model)` gives the player whose `Character` is that instance, or nil. Signals: `PlayerAdded(player)`, `PlayerRemoving(player)`.
+- **`Players`:** `LocalPlayer`, `RespawnTime` and `CharacterAutoLoads` are properties from the class data. `GetPlayers()` lists the `Player` children in the order they joined. `GetPlayerFromCharacter(model)` gives the player whose `Character` is that instance, or nil. Signals: `PlayerAdded(player)`, `PlayerRemoving(player, reason)`.
 - **`Player`:** `Name`, `DisplayName`, `UserId`, `Character`, `RespawnLocation`, `Neutral` and `TeamColor` are properties. `LoadCharacter()` and `LoadCharacterAsync()` are the same call. On a client they raise `LoadCharacter failed: a character can only be loaded by the game server`. Signals: `CharacterAdded(character)`, `CharacterRemoving(character)`, `CharacterAppearanceLoaded(character)`.
 - The other methods and what each answers are in [the feature list](../features/players.md). Those that ask the platform about people are in `characters/social` of the script crate.
 - In deferred mode a listener of `CharacterRemoving` runs once the new character is in place, and one of `CharacterAdded` at the next resumption point, when the character is already in `Workspace`.

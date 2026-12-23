@@ -13,6 +13,7 @@ mod characters;
 mod instance;
 mod interface;
 mod playback;
+mod remote;
 mod runtime;
 mod stores;
 mod values;
@@ -24,6 +25,7 @@ pub use placewright_gui::Gui;
 pub use placewright_players::{Error as PlayerError, Request, User};
 pub use placewright_rig::Priority;
 pub use playback::animation::{AnimationAsset, ClipTree, TrackMirror};
+pub use remote::session::{ExitReason, SoundPlayed};
 pub use runtime::{
     compile, terminal_output, Error, Outcome, OutputLevel, OutputSink, Runtime,
     DEFAULT_SCRIPT_TIMEOUT,

@@ -5,8 +5,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use placewright_assets::disk;
+use placewright_native::loose;
+use placewright_roles::BUILD_ID;
 use placewright_script::{terminal_output, Outcome, Runtime, DEFAULT_SCRIPT_TIMEOUT};
-use placewright_simulation as simulation;
+use placewright_simulation::{self as simulation, animations::AnimationFeed, MeshFeed};
 
 use crate::{flags, load_place, note_skipped, read_file, CliError};
 
@@ -88,7 +90,13 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         runtime.add_animation(id, clip);
     }
     // No other side moves any of the characters.
-    simulation::attach(&runtime, |_, _| true);
+    let world = simulation::attach(&runtime, |_, _| true);
+    // The meshes parts collide as, from the assets folder beside the place.
+    // The game's own animations come from there too.
+    let beside = loose::beside(place, BUILD_ID).map_err(CliError::failed)?;
+    let mut meshes = MeshFeed::new(beside.loader());
+    let mut animations = AnimationFeed::new(beside.loader());
+    runtime.feed_animations();
 
     runtime.start_scripts();
     // The one player of the place joins once its own scripts have started.
@@ -102,6 +110,11 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     }
 
     for _ in 0..steps {
+        let now = started.elapsed().as_secs_f64();
+        if let Some(warning) = meshes.run(&runtime.model().borrow(), &world, now) {
+            eprintln!("warning: {warning}");
+        }
+        animations.run(&runtime, now);
         simulation::step(&runtime, &|_| true);
     }
 

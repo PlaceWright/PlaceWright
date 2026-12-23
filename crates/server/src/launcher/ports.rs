@@ -474,6 +474,7 @@ mod tests {
             place: PlaceId(1),
             server: ServerId(server),
             ticket_key: TicketKey([0; 32]),
+            max_players: 50,
         };
         assert_eq!(launcher.start(&spec(1)).unwrap().0, "at:100");
         assert_eq!(launcher.start(&spec(2)), Err(LaunchError::Full));

@@ -13,6 +13,8 @@ pub struct ServerSpec {
     pub server: ServerId,
     /// What the server checks the coordinator's tickets with.
     pub ticket_key: TicketKey,
+    /// The most players it takes.
+    pub max_players: usize,
 }
 
 /// How a server a launcher runs is doing.
@@ -369,6 +371,7 @@ mod tests {
             place: PlaceId(1),
             server: ServerId(server),
             ticket_key: TicketKey([0; 32]),
+            max_players: 50,
         }
     }
 

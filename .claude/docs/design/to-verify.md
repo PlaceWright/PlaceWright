@@ -232,17 +232,32 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 262. Which `CloseReason` a server gives when its host stops it, and whether functions bound during the close run.
 263. The errors of a selector that cannot be read, and what a selector's property test does with a value of another type.
 264. Whether `Model:BreakJoints` kills a `Humanoid` in the same step.
-265. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
-266. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
-267. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
-268. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
-269. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
-270. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
-271. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
-272. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
-273. How the graph editor stores a property tied straight to a parameter, a parameter that sets itself back, and the transitions of a state machine; and the bytes of `InputPinData` with pins of a node's own. A graph saved from Studio would show all four.
-274. How long an animation graph's transition is when nothing sets it, and whether an input starts again when it is selected. The design takes 0.15 seconds, and starts it again.
-275. The weights of a `Blend2D` between its inputs, and what a `PrioritySelect` plays when no condition holds. The design uses gradient bands, and stays with what it plays.
-276. The `Length` and `TimePosition` of a graph's track, and what setting `TimePosition` or `Looped` does to one. The design moves nothing.
-277. What `Workspace.Retargeting` changes on an R15 character of another height, and whether it does anything to an R6 one. The design scales the moves of an R15 one by its `HipHeight`.
-278. Whether a track goes on after the script that played it is destroyed. The design lets it.
+265. What an instance used as a table's key becomes across a remote. The design writes `<Instance> (Name)`.
+266. How many events wait on a remote nothing listens to before more are dropped, and how many are reported. The design keeps 256 and says so once.
+267. Whether an error in `OnServerInvoke` is also printed on the side it ran on. The design prints it there and raises it in the invoker.
+268. What an `InvokeClient` does when its player leaves or its client lacks the `RemoteFunction`. The design raises an error.
+269. How near a player must be to be given a loose part, how long it is kept, and how soon after a part is made. The design gives it within 40 studs, keeps it to 50, and decides every 0.2 seconds.
+270. What `GetNetworkOwner` gives for a part just given with `SetNetworkOwner`, before the next step. The design gives the player.
+271. The `PlayerExitReason` a client's own `PlayerRemoving` is given, and that of a player whose own client kicked it. The design gives `Unknown`.
+272. Whether `Changed` on a value object fires for its `Name`, and whether `Changed` on another instance fires for an attribute. The design fires neither.
+273. How soon the default loading screen goes when there is something in `ReplicatedFirst`. The design waits 5 seconds.
+274. What `SoundService.RespectFilteringEnabled` is in a place that never set it: the reference pages say true and the class data false. The design gives the property the default true.
+275. Whether a character that is no player's is given to a player near it as a loose part is, and what becomes of its owner when it dies. The design gives it as any part, and takes a dead one back to the server.
+276. Who owns a loose seat with more than one player in what it is part of. The design gives it to who sits in a `VehicleSeat`, and else to the first.
+277. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
+278. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
+279. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.
+280. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
+281. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
+282. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
+283. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
+284. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
+285. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
+286. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
+287. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
+288. How the graph editor stores a property tied straight to a parameter, a parameter that sets itself back, and the transitions of a state machine; and the bytes of `InputPinData` with pins of a node's own. A graph saved from Studio would show all four.
+289. How long an animation graph's transition is when nothing sets it, and whether an input starts again when it is selected. The design takes 0.15 seconds, and starts it again.
+290. The weights of a `Blend2D` between its inputs, and what a `PrioritySelect` plays when no condition holds. The design uses gradient bands, and stays with what it plays.
+291. The `Length` and `TimePosition` of a graph's track, and what setting `TimePosition` or `Looped` does to one. The design moves nothing.
+292. What `Workspace.Retargeting` changes on an R15 character of another height, and whether it does anything to an R6 one. The design scales the moves of an R15 one by its `HipHeight`.
+293. Whether a track goes on after the script that played it is destroyed. The design lets it.

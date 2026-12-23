@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use placewright_character::Follower;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::ownership::Ownership;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_players::remote;
@@ -36,9 +37,13 @@ use placewright_transport::close as transport_close;
 
 mod fonts;
 pub mod limits;
+mod parts;
+mod remotes;
+mod smooth;
 pub mod sound;
 
 pub use fonts::FontFeed;
+pub use placewright_simulation::MeshFeed;
 pub use sound::Sounds;
 
 pub struct Client {
@@ -64,10 +69,14 @@ pub struct Client {
     /// The last movement told, and whether it has also gone on the reliable channel,
     /// as it does once the character comes to rest.
     told_movement: Option<(Movement, bool)>,
-    /// The `FloorMaterial` last told, with the `Humanoid` it is of.
-    told_floor: Option<(NetId, u32)>,
+    /// The `FloorMaterial` last told of each `Humanoid` the client simulates.
+    told_floors: HashMap<NetId, u32>,
     /// The tracks last told, with the `Animator` they play on.
     told_tracks: Option<(NetId, Vec<TrackReport>)>,
+    /// The loose parts it simulates.
+    parts: parts::Parts,
+    /// The loose parts another side moves that are on their way.
+    smooth: smooth::Smooth,
     /// The movements of the other players' characters, by root part.
     remotes: HashMap<NetId, Interpolator>,
     /// The other players' characters: the signals of their `Humanoid`s fire here from
@@ -92,6 +101,8 @@ pub struct Client {
     fonts: Option<FontFeed>,
     /// What brings the game's own animations.
     animations: AnimationFeed,
+    /// What brings the meshes parts collide as, if the host gave it anything.
+    meshes: Option<MeshFeed>,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
 }
@@ -105,10 +116,11 @@ const FURTHEST_STEP: f32 = 20.0;
 const FLASH_IN_SECONDS: f64 = 0.1;
 const FLASH_OUT_SECONDS: f64 = 0.5;
 
-/// What the client says of its own character in one frame.
+/// What the client says of its own character in one frame, and of the `Humanoid`s of
+/// the others it simulates.
 struct Said {
     movement: Option<Movement>,
-    humanoid: Option<(NetId, u32)>,
+    humanoids: Vec<(NetId, u32)>,
     tracks: Option<(NetId, Vec<TrackReport>)>,
 }
 
@@ -164,11 +176,15 @@ impl Client {
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
         runtime.feed_animations();
-        // A client moves its own player's character and no other, and leaves loose
-        // parts to the server.
+        runtime.carry_remotes();
+        // A client moves its own player's character, and those the server gives it
+        // that are no player's.
         let (entered, world) = simulation::attach_client(&runtime, |model, character| {
             let owner = simulation::player_of(model, character);
-            owner.is_some() && owner == simulation::local_player(model)
+            match owner {
+                Some(owner) => Some(owner) == simulation::local_player(model),
+                None => Ownership::of(model).is_some_and(|owners| owners.is_given(character)),
+            }
         });
         Ok(Client {
             runtime,
@@ -183,8 +199,10 @@ impl Client {
             sequence: 0,
             correction: 0,
             told_movement: None,
-            told_floor: None,
+            told_floors: HashMap::new(),
             told_tracks: None,
+            parts: parts::Parts::default(),
+            smooth: smooth::Smooth::default(),
             remotes: HashMap::new(),
             followers: Follower::new(),
             clock,
@@ -195,6 +213,7 @@ impl Client {
             shown_between: Vec::new(),
             fonts: None,
             animations: AnimationFeed::default(),
+            meshes: None,
             sounds: None,
         })
     }
@@ -256,13 +275,14 @@ impl Client {
         self.load_fonts();
         self.animations.run(&self.runtime, (self.clock)());
         self.runtime.render_step(passed);
+        self.send_remotes()?;
         self.play_sounds();
         self.dead_for = match (self.is_dead(), self.dead_for) {
             (true, Some(seconds)) => Some(seconds + passed),
             (true, None) => Some(0.0),
             (false, _) => None,
         };
-        Ok(())
+        self.leave_if_kicked()
     }
 
     /// Builds the body of the terrain the server has sent so far, which the steps
@@ -314,6 +334,24 @@ impl Client {
         self.fonts = Some(fonts);
     }
 
+    /// Gives the client the pack the meshes its parts collide as come from. The host does
+    /// it at startup. A client given nothing has them collide as their boxes.
+    pub fn set_meshes(&mut self, meshes: MeshFeed) {
+        self.meshes = Some(meshes);
+    }
+
+    /// Asks for the meshes parts collide as and takes one that has come.
+    /// [`receive`](Self::receive) does it, before the frame's steps.
+    fn load_meshes(&mut self) {
+        let warning = self.meshes.as_mut().and_then(|meshes| {
+            let model = self.runtime.model().borrow();
+            meshes.run(&model, &self.world, (self.clock)())
+        });
+        if let Some(warning) = warning {
+            self.warn(&warning);
+        }
+    }
+
     /// Asks for the fonts the interface needs and takes those that have come.
     /// [`frame`](Self::frame) does it before the render step, which lays out the words
     /// that waited for them.
@@ -332,6 +370,19 @@ impl Client {
     /// engine's own alone.
     pub fn set_animations(&mut self, animations: AnimationFeed) {
         self.animations = animations;
+    }
+
+    /// Whether the game has the default loading screen taken away before the world is
+    /// ready: a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`, or there is
+    /// something in `ReplicatedFirst` and the player was let in more than
+    /// [`limits::OWN_SCREEN_AFTER`] ago, `waited` being how long.
+    pub fn removes_loading_screen(&self, waited: f64) -> bool {
+        self.runtime.loading_screen_removed()
+            || waited > limits::OWN_SCREEN_AFTER && {
+                let model = self.runtime.model().borrow();
+                let first = model.service("ReplicatedFirst");
+                first.is_some_and(|first| model.children(first).is_ok_and(|c| !c.is_empty()))
+            }
     }
 
     /// Whether a font the interface needs has not come yet.
@@ -541,7 +592,7 @@ impl Client {
                 Ok(ToClient::Changes { changes, last }) => {
                     self.waiting.extend(changes);
                     if last {
-                        let later = self.apply();
+                        let later = self.apply(now);
                         if !later.is_empty() {
                             // The scripts hear of the new players before their
                             // characters, as on Roblox, where a character is added
@@ -606,13 +657,34 @@ impl Client {
                         self.warn("terrain from the server was dropped");
                     }
                 }
+                Ok(ToClient::Remote(call)) => {
+                    self.remote_arrived(call);
+                    applied = true;
+                }
+                Ok(ToClient::Own {
+                    group,
+                    epoch,
+                    parts,
+                }) => self.own(group, epoch, parts),
+                Ok(ToClient::Disown { group }) => self.disown(group),
+                Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
+                Ok(ToClient::Ping { seconds }) => {
+                    if let Some(player) = self.player {
+                        self.runtime.set_ping(player, f64::from(seconds));
+                    }
+                }
                 Err(error) => self.warn(&format!("a message was dropped: {error}")),
             }
         }
         applied |= self.pose_remotes(now);
+        {
+            let mut model = self.runtime.model().borrow_mut();
+            applied |= self.smooth.pose(&mut model, &self.mirror, now);
+        }
         if applied {
             self.runtime.deliver();
         }
+        self.load_meshes();
         if self.player.is_some() {
             self.join_sent = None;
         }
@@ -621,7 +693,11 @@ impl Client {
             ConnectionState::Closed(info)
                 if matches!(
                     info.code,
-                    close::BUILD_MISMATCH | close::SHUT_DOWN | close::JOINED_ELSEWHERE
+                    close::BUILD_MISMATCH
+                        | close::SHUT_DOWN
+                        | close::JOINED_ELSEWHERE
+                        | close::KICKED
+                        | close::FULL
                 ) =>
             {
                 Err(info.reason.clone())
@@ -724,7 +800,7 @@ impl Client {
     /// characters that the tree itself does not. The character of a player made in
     /// this list is not announced: it is returned, with what `Character` read before,
     /// for the caller to announce once `PlayerAdded` has been heard.
-    fn apply(&mut self) -> Vec<(InstanceId, Value)> {
+    fn apply(&mut self, now: f64) -> Vec<(InstanceId, Value)> {
         let mut model = self.runtime.model().borrow_mut();
         let mut made = std::collections::HashSet::new();
         let mut later = Vec::new();
@@ -734,6 +810,11 @@ impl Client {
                     remote::removing(&mut model, instance);
                 }
             }
+            let owned = |part| self.parts.owns(part);
+            let kept = (self.smooth).keep(&mut model, &self.mirror, &made, owned, change);
+            let Some(change) = kept else {
+                continue;
+            };
             match self.mirror.apply(&mut model, change) {
                 Ok(Applied::Parented { id, parent }) => remote::parented(&mut model, id, parent),
                 Ok(Applied::Set { id, property, old }) => {
@@ -750,6 +831,7 @@ impl Client {
                 Err(error) => self.warn(&error.to_string()),
             }
         }
+        self.smooth.finish(&mut model, &self.mirror, now);
         later
     }
 
@@ -783,6 +865,9 @@ impl Client {
     /// - the tracks playing on its `Animator`, reliably, when one starts, stops or
     ///   changes;
     /// - what the player asks for its character, such as a tool in its hand, reliably.
+    ///
+    /// Where the loose parts it simulates are goes after it, and then what its scripts used
+    /// of remotes.
     pub fn send(&mut self) -> Result<(), String> {
         let entered = std::mem::take(&mut *self.entered.borrow_mut());
         let said = self.read_own_character();
@@ -835,14 +920,16 @@ impl Client {
             }
         }
 
-        if let Some((humanoid, floor)) = said.humanoid {
+        self.told_floors
+            .retain(|told, _| said.humanoids.iter().any(|(humanoid, _)| humanoid == told));
+        for (humanoid, floor) in said.humanoids {
             let own = self.mirror.instance(humanoid);
             let states: Vec<u32> = entered
                 .iter()
                 .filter(|(of, state)| Some(*of) == own && *state != HumanoidState::Dead)
                 .map(|(_, state)| state.number())
                 .collect();
-            if !states.is_empty() || self.told_floor != Some((humanoid, floor)) {
+            if !states.is_empty() || self.told_floors.get(&humanoid) != Some(&floor) {
                 let jump = states.contains(&HumanoidState::Jumping.number());
                 let message = ToServer::Humanoid {
                     humanoid,
@@ -853,7 +940,7 @@ impl Client {
                 self.connection
                     .send_message(Channel::Reliable, &message)
                     .map_err(failed)?;
-                self.told_floor = Some((humanoid, floor));
+                self.told_floors.insert(humanoid, floor);
             }
         }
 
@@ -873,19 +960,28 @@ impl Client {
                 self.told_tracks = Some((animator, tracks));
             }
         }
-        Ok(())
+        self.send_parts()?;
+        self.send_remotes()
     }
 
-    /// Reads what there is to say of the client's own living character.
+    /// Reads what there is to say of the client's own living character, and of the
+    /// `Humanoid`s of the others it simulates.
     fn read_own_character(&self) -> Said {
         let mut said = Said {
             movement: None,
-            humanoid: None,
+            humanoids: Vec::new(),
             tracks: None,
         };
         let animator = {
             let model = self.runtime.model().borrow();
-            let Some((character, humanoid)) = self.own_living(&model) else {
+            let own = self.own_living(&model);
+            let humanoids = own.map(|(_, humanoid)| humanoid).into_iter();
+            for humanoid in humanoids.chain(self.led_humanoids(&model)) {
+                let floor = model.read(humanoid).item("FloorMaterial", 0);
+                said.humanoids
+                    .extend(self.mirror.name(humanoid).map(|name| (name, floor)));
+            }
+            let Some((character, humanoid)) = own else {
                 return said;
             };
             let vector = |id, name| model.read(id).vector(name).unwrap_or_default();
@@ -904,8 +1000,6 @@ impl Client {
                     move_direction: vector(humanoid, "MoveDirection"),
                 })
             });
-            let floor = model.read(humanoid).item("FloorMaterial", 0);
-            said.humanoid = self.mirror.name(humanoid).map(|name| (name, floor));
             let animator = model.find_first_child_of_class(humanoid, "Animator");
             animator.ok().flatten()
         };

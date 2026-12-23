@@ -54,7 +54,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `Resize`, `resize`, `GetRenderCFrame` | Built | |
 | `BreakJoints`, `breakJoints`, `MakeJoints`, `makeJoints`, on a part or a `Model` | Built | `MakeJoints` joins touching surfaces by their `SurfaceType` |
 | `Workspace:JoinToOutsiders`, `UnjoinFromOutsiders`, `BreakJoints`, `MakeJoints` | Built | |
-| `CanSetNetworkOwnership`, `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto` | Not built | See [the network](#characters-and-the-network) |
+| `CanSetNetworkOwnership`, `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto` | Built | See [replication](replication.md#network-ownership) |
 | `UnionAsync`, `SubtractAsync`, `IntersectAsync` | Not built | Solid modelling as the game runs |
 
 ## Shapes
@@ -157,6 +157,6 @@ Each is on `Workspace` and on a `WorldModel`, which sees only its own parts. The
 |---|---|---|
 | A character against the world | Partial | One capsule; see [the character](../design/character.md). Its limbs stop nothing, and are found by queries and touches |
 | A velocity, a push or an older mover on a character's root part | Built | On the side that moves it |
-| A character pushing loose parts | Partial | Only along the way it walks and only the first part met, by the server's rule |
+| A character pushing loose parts | Partial | Only along the way it walks and only the first part met; one another side simulates moves after the time the word takes to cross |
 | A character carried by a moving floor | Built | A loose part, a conveyor or a turntable; not an anchored part a script moves, as on Roblox |
-| Network ownership of loose parts | Not built | The server moves every loose part; a client holds each where the server puts it |
+| Network ownership of loose parts | Built | See [replication](replication.md#network-ownership) |

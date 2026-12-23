@@ -27,18 +27,24 @@ use placewright_transport::{
 use crate::client::Client;
 use crate::server::{Door, GameServer};
 
+mod changes;
 mod costs;
 mod frames;
 mod friends;
 mod gui;
 mod highlight;
 mod join;
+mod life;
 mod loading;
+mod meshes;
 mod network;
+mod npcs;
 mod options;
 mod others;
+mod owners;
 mod packaged;
 mod parts;
+mod remotes;
 mod replicated;
 mod servers;
 mod sound;
@@ -98,6 +104,7 @@ thread_local! {
 fn door() -> Door {
     let key = TicketSigner::from_seed(SEED, clock_at(NOW)).key();
     Door {
+        max_players: None,
         gate: TicketGate::new(&key, GAME, PLACE, SERVER, clock_at(NOW)).unwrap(),
         notices: Box::new(|_| {}),
     }

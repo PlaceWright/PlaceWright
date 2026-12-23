@@ -459,3 +459,40 @@ fn check_prints_the_game_and_hosting_fields() {
     }
     assert!(!text.contains("note:"), "{text}");
 }
+
+/// The mesh a part collides as comes from the assets folder beside the place.
+#[test]
+fn a_mesh_beside_the_place_is_what_its_part_collides_as() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("run_mesh");
+    std::fs::create_dir_all(folder.join("assets")).unwrap();
+    let trough = placewright_testkit::meshes::trough();
+    std::fs::write(folder.join("assets/1.mesh"), trough).unwrap();
+    let place = SMALL_PLACE.replace(
+        "    </Item>\n  </Item>\n  <Item class=\"Folder\"",
+        r#"    </Item>
+    <Item class="MeshPart" referent="RBX9">
+      <Properties>
+        <string name="Name">Trough</string>
+        <bool name="Anchored">true</bool>
+        <Content name="MeshId"><url>rbxassetid://1</url></Content>
+        <Vector3 name="size"><X>8</X><Y>8</Y><Z>8</Z></Vector3>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="Folder""#,
+    );
+    assert!(place.contains("Trough"));
+    let place = temp_file("run_mesh/Place.rbxlx", place.as_bytes());
+    let script = temp_file(
+        "run_mesh/cast.luau",
+        br#"
+        task.wait(0.2)
+        local down = workspace:Raycast(Vector3.new(0, 20, 0), Vector3.new(0, -50, 0))
+        -- In at the open top and down to the floor that stands in it. A box is hit at 4.
+        print(down.Instance, down.Position.Y)
+        "#,
+    );
+    let output = run(&["run", &place, "--script", &script, "--steps", "30"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output), "Floor 0.5\n");
+}

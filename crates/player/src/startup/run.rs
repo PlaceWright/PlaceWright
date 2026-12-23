@@ -2,7 +2,7 @@
 //! game through them.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -200,7 +200,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
         let found = found.clone();
         // A place played with no pack takes the files of the assets folder beside it.
         let loose = match (&options.place, &found) {
-            (Some(place), None) => Some(Path::new(place).with_file_name("assets")),
+            (Some(place), None) => Some(placewright_native::loose::folder(place)),
             _ => None,
         };
         std::thread::Builder::new()

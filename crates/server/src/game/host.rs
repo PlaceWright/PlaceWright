@@ -114,7 +114,7 @@ impl Turns for Served {
     }
 
     fn begin_close(&mut self) {
-        self.server.runtime().begin_close();
+        self.server.begin_close();
     }
 
     fn is_closed(&self) -> bool {

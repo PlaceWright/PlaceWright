@@ -1,6 +1,6 @@
 [package]
 name = "placewright-native"
-description = "What the native implementations of the roles share: a store's thread and the caller's side of it, and secrets kept in new files."
+description = "What the native implementations of the roles share: a store's thread and the caller's side of it, secrets kept in new files, and the assets beside a place."
 version.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -8,6 +8,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+placewright-core.workspace = true
+placewright-pack.workspace = true
+placewright-place.workspace = true
 placewright-roles.workspace = true
 
 [lints]

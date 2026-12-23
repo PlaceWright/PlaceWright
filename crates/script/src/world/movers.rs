@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table};
-use placewright_core::mover::Moving;
+use placewright_core::mover::{self, Moving};
 use placewright_core::{InstanceId, Value};
 
 use crate::runtime::call::{add_methods, or_fail, Args, Method};
@@ -57,12 +57,12 @@ fn no_force(lua: &Lua, s: &Shared, _: InstanceId, _: &Args) -> mlua::Result<Mult
 }
 
 fn fire(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    state(s, id)?.fired.set(true);
+    mover::set_fired(&mut s.model.borrow_mut(), id, true);
     ().into_lua_multi(lua)
 }
 
 fn abort(lua: &Lua, s: &Shared, id: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
-    state(s, id)?.fired.set(false);
+    mover::set_fired(&mut s.model.borrow_mut(), id, false);
     ().into_lua_multi(lua)
 }
 

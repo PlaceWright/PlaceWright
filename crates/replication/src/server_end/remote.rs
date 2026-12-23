@@ -248,7 +248,7 @@ impl Replicator {
             if Some(character.player) == mine || !view.knows(character.root) {
                 continue;
             }
-            let Some(root) = view.net(character.root) else {
+            let Some(root) = view.name(character.root) else {
                 continue;
             };
             if let Some(cframe) = model.read(character.root).cframe("CFrame") {
@@ -303,7 +303,7 @@ impl Replicator {
                     states.push(now.number());
                 }
                 view.streams.states.insert(humanoid, now);
-                if let (false, Some(humanoid)) = (states.is_empty(), view.net(humanoid)) {
+                if let (false, Some(humanoid)) = (states.is_empty(), view.name(humanoid)) {
                     out.push(ToClient::States { humanoid, states });
                 }
             }
@@ -311,7 +311,7 @@ impl Replicator {
         for (animator, playing) in &streams.tracks {
             // One the client has lost, as when it streamed out, is told again when it
             // comes back.
-            let Some(name) = view.net(*animator).filter(|_| view.knows(*animator)) else {
+            let Some(name) = view.name(*animator).filter(|_| view.knows(*animator)) else {
                 view.streams.tracks.remove(animator);
                 continue;
             };

@@ -1,6 +1,7 @@
 //! What a part is a member of: its assembly, how heavy that is and how it moves, and
 //! the pushes a script gives it.
 
+use placewright_core::ownership::{Ownership, Wish};
 use placewright_core::value::vector::{add, cross, scale, sub};
 use placewright_core::value::{CFrame, CustomPhysicalProperties};
 use placewright_core::world::{AssemblyView, Impulse, PartContact};
@@ -157,14 +158,28 @@ impl<W: PhysicsWorld> Physics<W> {
             .collect()
     }
 
-    /// Whether this side has a say in how a part moves: a client has none in how a
-    /// loose part of its server's does, nor a server in a player's character.
-    fn may_push(&self, model: &DataModel, root: InstanceId) -> bool {
+    /// Whether this side has a say in how an assembly moves: a client has none in how one
+    /// of its server's does, nor a server in a player's character or in what a script
+    /// gave to a player. It has in what is a player's only for being near.
+    fn may_push(&self, model: &DataModel, together: &Together) -> bool {
+        let root = together.root;
+        let lent = |given: bool| {
+            given
+                && !self.follows.leaves_the_rest()
+                && Ownership::of(model).is_some_and(|owners| {
+                    !matches!(owners.wish(&together.members), Wish::Player(_))
+                })
+        };
         if !self.claimed.contains(&root) {
-            return !self.follows;
+            return !self.follows.has(root) || lent(true);
         }
+        let character = model.parent(root).ok().flatten();
+        let given = character.is_some_and(|character| {
+            Ownership::of(model).is_some_and(|owners| owners.is_given(character))
+        });
         body_of(model, &self.world, &self.claimed, root)
             .is_some_and(|body| self.world.motion(body) == Some(Motion::Dynamic))
+            || lent(given)
     }
 
     /// Pushes a part's assembly once, by what the push changes of its velocities, which
@@ -173,7 +188,7 @@ impl<W: PhysicsWorld> Physics<W> {
         let Some(together) = self.together(model, part) else {
             return;
         };
-        if self.is_held(&together) || !self.may_push(model, together.root) {
+        if self.is_held(&together) || !self.may_push(model, &together) {
             return;
         }
         let whole = self.whole(&together);

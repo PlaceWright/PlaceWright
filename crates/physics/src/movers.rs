@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use placewright_core::mover::Moving;
+use placewright_core::mover::{is_fired, Moving};
 use placewright_core::value::vector::{add, direction, length, scale, sub};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -83,7 +83,7 @@ pub(crate) struct Movers {
     time: f64,
 }
 
-fn asks(model: &DataModel, id: InstanceId, class: &str, state: &Moving) -> Option<Asks> {
+fn asks(model: &DataModel, id: InstanceId, class: &str) -> Option<Asks> {
     let read = model.read(id);
     let triple = |name: &str| read.finite_vector(name).unwrap_or_default();
     // A cap may well be endless.
@@ -123,7 +123,7 @@ fn asks(model: &DataModel, id: InstanceId, class: &str, state: &Moving) -> Optio
         },
         "BodyForce" => Asks::Force(triple("Force")),
         "BodyThrust" => Asks::Thrust(triple("Force"), triple("Location")),
-        "RocketPropulsion" if state.fired.get() => {
+        "RocketPropulsion" if is_fired(model, id) => {
             let target = read.instance_of("Target", "BasePart");
             let at = target.and_then(|target| model.read(target).finite_vector("Position"));
             let turn = number("CartoonFactor");
@@ -167,7 +167,7 @@ impl Movers {
                 let Ok(state) = model.attached::<Moving>(id) else {
                     continue;
                 };
-                let Some(asks) = asks(model, id, class, &state) else {
+                let Some(asks) = asks(model, id, class) else {
                     continue;
                 };
                 let mover = self.all.entry(id).or_insert(Mover {

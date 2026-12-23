@@ -73,6 +73,7 @@ pub fn start(
         .args(["--game-id", &spec.game.to_string()])
         .args(["--place-id", &spec.place.to_string()])
         .args(["--server-id", &spec.server.to_string()])
+        .args(["--max-players", &spec.max_players.to_string()])
         .arg("--save")
         .arg(&setup.save);
     if let Some(url) = &setup.data_url {

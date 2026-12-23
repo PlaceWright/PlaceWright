@@ -3,26 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
+use placewright_core::mechanism::{link, Link, PARTS_ONLY};
 use placewright_core::value::CFrame;
 use placewright_core::{constraint, DataModel, InstanceId};
 
 use super::Solids;
 use crate::assembly::{self, Weld};
-
-/// The classes whose joints hold two parts as one. An `AnimationConstraint` does only
-/// while it is kinematic.
-const RIGID: [&str; 10] = [
-    "Weld",
-    "Snap",
-    "ManualWeld",
-    "Glue",
-    "ManualGlue",
-    "Motor",
-    "Motor6D",
-    "WeldConstraint",
-    "RigidConstraint",
-    "AnimationConstraint",
-];
 
 /// One joint or constraint that works.
 #[derive(Clone, Debug)]
@@ -88,12 +74,10 @@ impl Joints {
         let inside = |id: InstanceId| super::world_of(model, id) == Some(workspace);
         for class in &self.classes {
             for id in model.instances_of(class) {
-                let Some(parts) = parts_of(model, id) else {
+                let Some(Link { parts, rigid }) = link(model, id) else {
                     continue;
                 };
-                let works = model.read(id).flag("Enabled", true)
-                    && inside(id)
-                    && parts.iter().flatten().all(|part| inside(*part));
+                let works = inside(id) && parts.iter().flatten().all(|part| inside(*part));
                 if !works {
                     continue;
                 }
@@ -101,14 +85,11 @@ impl Joints {
                 for part in parts.iter().flatten() {
                     self.of.entry(*part).or_default().push(at);
                 }
-                let rigid = RIGID.contains(&&**class)
-                    && (&**class != "AnimationConstraint"
-                        || model.read(id).flag("IsKinematic", false));
                 self.all.push(Joint {
                     id,
                     parts,
                     rigid,
-                    parts_only: &**class == "NoCollisionConstraint",
+                    parts_only: &**class == PARTS_ONLY,
                 });
             }
         }
@@ -173,34 +154,11 @@ fn is_joint_class(model: &DataModel, class: &str) -> bool {
     [
         "JointInstance",
         "WeldConstraint",
-        "NoCollisionConstraint",
+        PARTS_ONLY,
         constraint::CLASS,
     ]
     .iter()
     .any(|base| classes.is_a(class, base))
-}
-
-/// The parts a joint or a constraint is between: its `Part0` and `Part1`, or what its
-/// attachments are in. `None` for one that names fewer than it needs, or one twice.
-fn parts_of(model: &DataModel, id: InstanceId) -> Option<[Option<InstanceId>; 2]> {
-    let read = model.read(id);
-    let parts = if read.is(constraint::CLASS) {
-        match constraint::attachments(model, id) {
-            Some(both) => {
-                let [one, two] = both.map(|one| constraint::seat(model, one));
-                [one?.0, two?.0]
-            }
-            None if constraint::works_alone(model, id) => {
-                let one = read.instance("Attachment0")?;
-                [None, constraint::seat(model, one)?.0]
-            }
-            None => return None,
-        }
-    } else {
-        let part = |name: &str| read.instance_of(name, super::PART_CLASS);
-        [Some(part("Part0")?), Some(part("Part1")?)]
-    };
-    (parts[0] != parts[1]).then_some(parts)
 }
 
 /// Parts that move as one.

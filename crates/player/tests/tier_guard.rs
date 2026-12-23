@@ -237,6 +237,11 @@ const RULES: &[Rule] = &[
                 why: "gives back what a crate keeps with an instance, by its type, not a role",
             },
             Allow {
+                path: "crates/script/src/remote/carry.rs",
+                item: Some("fn expand"),
+                why: "reads the arguments of a remote kept in a `Value::Other`, not a role",
+            },
+            Allow {
                 path: "crates/render/src/device/later.rs",
                 item: Some("fn done"),
                 why: "reads the message of a caught panic of a pipeline's work, not a role",

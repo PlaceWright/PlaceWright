@@ -4,6 +4,7 @@
 use placewright_core::value::CFrame;
 use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 
+use crate::messages::remote::WireRemote;
 use crate::messages::wire::{
     floats, read_cframe, read_floats, read_value, write_cframe, write_value, NetId, WireValue,
 };
@@ -19,6 +20,8 @@ pub const MAX_TRACKS: usize = 64;
 
 /// The most parameters one track of an animation graph is told of.
 pub const MAX_PARAMETERS: usize = 64;
+/// The most parts one [`ToServer::Parts`] tells of: about what a datagram holds.
+pub const MAX_REPORTS: usize = 12;
 
 /// One change to the client's copy of the tree. A client applies them in the order
 /// they arrive.
@@ -77,6 +80,25 @@ pub enum ToClient {
     /// grid: each replaces the client's chunk at its place, and one that holds nothing
     /// takes it out.
     Terrain { terrain: NetId, chunks: Vec<u8> },
+    /// A server script used a remote, or answered this client's call.
+    Remote(WireRemote),
+    /// How long a message takes to this client and back, in seconds, as the server
+    /// measured it.
+    Ping { seconds: f32 },
+    /// When the server had things as the list of changes that comes next says, by its
+    /// clock: sent before a list that says where parts are, which the client shows a
+    /// moment later and between one list and the next.
+    Clock { time: f64 },
+    /// The client simulates these loose parts from now on, and says where they are under
+    /// this group and epoch. The same group again, under a higher epoch, is given anew:
+    /// its parts are where the changes before this put them.
+    Own {
+        group: u32,
+        epoch: u32,
+        parts: Vec<NetId>,
+    },
+    /// The server or another client simulates that group from now on.
+    Disown { group: u32 },
 }
 
 /// Where the server has another player's character at one of its turns.
@@ -113,6 +135,19 @@ pub struct Movement {
     pub velocity: [f32; 3],
     /// The `Humanoid`'s `MoveDirection`.
     pub move_direction: [f32; 3],
+}
+
+/// Where a client has one body it simulates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartReport {
+    /// The epoch of the group the client was given the part in.
+    pub epoch: u32,
+    /// The part whose body it is.
+    pub part: NetId,
+    pub cframe: CFrame,
+    /// The body's velocities, in studs and in radians per second.
+    pub linear: [f32; 3],
+    pub angular: [f32; 3],
 }
 
 /// What one track of an `Animator` is doing, as its owner plays it.
@@ -164,6 +199,22 @@ pub enum ToServer {
         animator: NetId,
         tracks: Vec<TrackReport>,
     },
+    /// A script of the client used a remote, or answered the server's call.
+    Remote(WireRemote),
+    /// Where the bodies the client simulates are, of those that moved since it last said.
+    /// Sent as a datagram while they move, and of each once more on the reliable channel
+    /// when it comes to rest. `sequence` counts up by one for each of these.
+    Parts {
+        sequence: u32,
+        parts: Vec<PartReport>,
+    },
+    /// A script of the client played or stopped a `Sound`, in a place that has everyone
+    /// hear it.
+    Sound {
+        sound: NetId,
+        playing: bool,
+        from_start: bool,
+    },
     /// Something the player's character is to do that is the server's to decide, such
     /// as taking a tool in its hand: `placewright_players::Request` as its parts.
     Ask {
@@ -181,12 +232,20 @@ const REMOTE_MOVED: u8 = 4;
 const STATES: u8 = 5;
 const REMOTE_ANIMATION: u8 = 6;
 const TERRAIN: u8 = 7;
+const SERVER_REMOTE: u8 = 8;
+const PING: u8 = 9;
+const OWN: u8 = 10;
+const DISOWN: u8 = 11;
+const CLOCK: u8 = 12;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
 const HUMANOID: u8 = 3;
 const ANIMATION: u8 = 4;
-const ASK: u8 = 5;
+const CLIENT_REMOTE: u8 = 5;
+const PARTS: u8 = 6;
+const SOUND: u8 = 7;
+const ASK: u8 = 8;
 
 const SERVICE: u8 = 1;
 const CREATE: u8 = 2;
@@ -264,6 +323,11 @@ impl Message for ToClient {
             ToClient::States { .. } => STATES,
             ToClient::Animation { .. } => REMOTE_ANIMATION,
             ToClient::Terrain { .. } => TERRAIN,
+            ToClient::Remote(_) => SERVER_REMOTE,
+            ToClient::Ping { .. } => PING,
+            ToClient::Clock { .. } => CLOCK,
+            ToClient::Own { .. } => OWN,
+            ToClient::Disown { .. } => DISOWN,
         }
     }
 
@@ -309,6 +373,22 @@ impl Message for ToClient {
                 out.u64(terrain.0);
                 out.bytes(chunks);
             }
+            ToClient::Remote(remote) => remote.write(out),
+            ToClient::Ping { seconds } => out.f32(*seconds),
+            ToClient::Clock { time } => out.f64(*time),
+            ToClient::Own {
+                group,
+                epoch,
+                parts,
+            } => {
+                out.u32(*group);
+                out.u32(*epoch);
+                out.u32(parts.len() as u32);
+                for part in parts {
+                    out.u64(part.0);
+                }
+            }
+            ToClient::Disown { group } => out.u32(*group),
         }
     }
 
@@ -355,6 +435,23 @@ impl Message for ToClient {
                 terrain: NetId(payload.u64()?),
                 chunks: payload.bytes()?.to_vec(),
             },
+            SERVER_REMOTE => ToClient::Remote(WireRemote::read(payload)?),
+            PING => ToClient::Ping {
+                seconds: payload.f32()?,
+            },
+            CLOCK => ToClient::Clock {
+                time: payload.f64()?,
+            },
+            OWN => ToClient::Own {
+                group: payload.u32()?,
+                epoch: payload.u32()?,
+                parts: (0..payload.u32()?)
+                    .map(|_| payload.u64().map(NetId))
+                    .collect::<Result<_, _>>()?,
+            },
+            DISOWN => ToClient::Disown {
+                group: payload.u32()?,
+            },
             other => return Err(FrameError::UnknownKind(other)),
         })
     }
@@ -374,11 +471,15 @@ impl ToClient {
             .collect()
     }
 
-    /// The channel the message goes on: a movement that is not at rest as a datagram,
-    /// everything else reliably.
+    /// The channel the message goes on: a movement that is not at rest, an unreliable
+    /// event and a ping as a datagram, everything else reliably.
     pub fn channel(&self) -> Channel {
         match self {
             ToClient::Moved(movement) if !movement.rest => Channel::Unreliable,
+            ToClient::Remote(WireRemote::Event {
+                reliable: false, ..
+            })
+            | ToClient::Ping { .. } => Channel::Unreliable,
             _ => Channel::Reliable,
         }
     }
@@ -470,6 +571,9 @@ impl Message for ToServer {
             ToServer::Moved(_) => MOVED,
             ToServer::Humanoid { .. } => HUMANOID,
             ToServer::Animation { .. } => ANIMATION,
+            ToServer::Remote(_) => CLIENT_REMOTE,
+            ToServer::Parts { .. } => PARTS,
+            ToServer::Sound { .. } => SOUND,
             ToServer::Ask { .. } => ASK,
         }
     }
@@ -502,6 +606,27 @@ impl Message for ToServer {
             ToServer::Animation { animator, tracks } => {
                 out.u64(animator.0);
                 write_tracks(out, tracks);
+            }
+            ToServer::Remote(remote) => remote.write(out),
+            ToServer::Sound {
+                sound,
+                playing,
+                from_start,
+            } => {
+                out.u64(sound.0);
+                out.u8(u8::from(*playing));
+                out.u8(u8::from(*from_start));
+            }
+            ToServer::Parts { sequence, parts } => {
+                out.u32(*sequence);
+                out.u32(parts.len() as u32);
+                for part in parts {
+                    out.u32(part.epoch);
+                    out.u64(part.part.0);
+                    write_cframe(out, &part.cframe);
+                    floats(out, &part.linear);
+                    floats(out, &part.angular);
+                }
             }
             ToServer::Ask {
                 what,
@@ -541,6 +666,26 @@ impl Message for ToServer {
             ANIMATION => ToServer::Animation {
                 animator: NetId(payload.u64()?),
                 tracks: read_tracks(payload)?,
+            },
+            CLIENT_REMOTE => ToServer::Remote(WireRemote::read(payload)?),
+            SOUND => ToServer::Sound {
+                sound: NetId(payload.u64()?),
+                playing: payload.u8()? != 0,
+                from_start: payload.u8()? != 0,
+            },
+            PARTS => ToServer::Parts {
+                sequence: payload.u32()?,
+                parts: (0..count(payload, MAX_REPORTS, "parts")?)
+                    .map(|_| {
+                        Ok(PartReport {
+                            epoch: payload.u32()?,
+                            part: NetId(payload.u64()?),
+                            cframe: read_cframe(payload)?,
+                            linear: read_floats(payload)?,
+                            angular: read_floats(payload)?,
+                        })
+                    })
+                    .collect::<Result<_, FrameError>>()?,
             },
             ASK => ToServer::Ask {
                 what: payload.u8()?,

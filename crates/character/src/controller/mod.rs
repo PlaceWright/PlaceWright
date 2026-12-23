@@ -27,6 +27,7 @@ mod walk;
 use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
+use placewright_core::ownership::Ownership;
 use placewright_core::value::CFrame;
 use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -47,7 +48,7 @@ pub use walk::{AIR_ACCELERATION, GROUND_ACCELERATION, HEIGHT_GAIN, STICK_DISTANC
 use body::{shape_of, turn_and_lean, yaw_towards, Body, Form, Shape};
 use errand::Errands;
 use push::push_loose;
-use walk::{drive_one, enter, Tick};
+use walk::{drive_one, enter, flat, Tick};
 
 /// The property of the root part that holds how fast it turns.
 const ROOT_SPIN: &str = "AssemblyAngularVelocity";
@@ -236,12 +237,23 @@ impl Characters {
             .map(|(humanoid, _, _)| *humanoid);
         let everyone: BTreeSet<InstanceId> = everyone.collect();
         self.errands.keep(|humanoid| everyone.contains(&humanoid));
-        for (humanoid, _, root) in &others {
-            if humanoid::state(model, *humanoid) != HumanoidState::Dead {
-                self.errands.step(model, *humanoid, *root, dt as f32, false);
+        let owners = Ownership::of(model);
+        for (humanoid, character, root) in &others {
+            if humanoid::state(model, *humanoid) == HumanoidState::Dead {
+                continue;
+            }
+            // One a client simulates for this side is still told here where to go.
+            let given = (owners.as_ref()).is_some_and(|owners| owners.is_given(*character));
+            let errand = (self.errands).step(model, *humanoid, *root, dt as f32, given);
+            if given {
+                let way = errand.unwrap_or_else(|| humanoid::walk_direction(model, *humanoid));
+                let way = Value::Vector3(flat(way));
+                let _ = model.set_unchecked(*humanoid, "MoveDirection", way);
             }
         }
-        push_loose(model, physics, &others, dt as f32);
+        let ours = found.iter().map(|one| (one, true));
+        let theirs = others.iter().map(|one| (one, false));
+        push_loose(model, physics, ours.chain(theirs), dt as f32);
 
         let gravity = gravity(model);
         let tick = Tick {

@@ -66,6 +66,8 @@ const CONTENT: u8 = 18;
 const FONT: u8 = 19;
 const PHYSICAL_PROPERTIES: u8 = 20;
 const OTHER: u8 = 21;
+const NUMBER_KEYPOINT: u8 = 22;
+const COLOR_KEYPOINT: u8 = 23;
 
 /// The most keypoints a sequence may claim, so a damaged count allocates little.
 const MAX_KEYPOINTS: u32 = 4096;
@@ -86,10 +88,8 @@ impl WireValue {
                 bytes: other?(opaque)?.into(),
             }),
             Value::Instance(target) => Some(WireValue::Instance(target.and_then(net))),
-            // No property that crosses holds one of these.
-            Value::NumberSequenceKeypoint(_)
-            | Value::ColorSequenceKeypoint(_)
-            | Value::TweenInfo(_) => None,
+            // No property holds one, and a remote passes none.
+            Value::TweenInfo(_) => None,
             plain => Some(WireValue::Plain(plain.clone())),
         }
     }
@@ -189,12 +189,16 @@ pub fn write_value(out: &mut Writer, value: &WireValue) {
         WireValue::Plain(plain) => plain,
     };
     match plain {
-        Value::Nil
-        | Value::Instance(_)
-        | Value::NumberSequenceKeypoint(_)
-        | Value::ColorSequenceKeypoint(_)
-        | Value::TweenInfo(_)
-        | Value::Other(_) => out.u8(NIL),
+        Value::Nil | Value::Instance(_) | Value::TweenInfo(_) | Value::Other(_) => out.u8(NIL),
+        Value::NumberSequenceKeypoint(point) => {
+            out.u8(NUMBER_KEYPOINT);
+            floats(out, &[point.time, point.value, point.envelope]);
+        }
+        Value::ColorSequenceKeypoint(point) => {
+            out.u8(COLOR_KEYPOINT);
+            out.f32(point.time);
+            floats(out, &point.color);
+        }
         Value::Bool(flag) => {
             out.u8(BOOL);
             out.u8(u8::from(*flag));
@@ -332,6 +336,18 @@ pub fn read_value(payload: &mut Reader<'_>) -> Result<WireValue, FrameError> {
         }
         NIL => Value::Nil,
         BOOL => Value::Bool(flag(payload)?),
+        NUMBER_KEYPOINT => {
+            let [time, value, envelope] = read_floats(payload)?;
+            Value::NumberSequenceKeypoint(NumberSequenceKeypoint {
+                time,
+                value,
+                envelope,
+            })
+        }
+        COLOR_KEYPOINT => Value::ColorSequenceKeypoint(ColorSequenceKeypoint {
+            time: payload.f32()?,
+            color: read_floats(payload)?,
+        }),
         INT => Value::Int(payload.u64()? as i64),
         NUMBER => Value::Number(payload.f64()?),
         STRING => Value::String(Rc::from(payload.str()?)),

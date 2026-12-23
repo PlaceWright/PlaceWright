@@ -45,6 +45,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [tier-guard.md](design/tier-guard.md) | Working on the tier check guard test, or on code it flags |
 | [client-and-server.md](design/client-and-server.md) | Working on replication: which side does what, the messages, joining a server, leaving, a frame of both sides |
 | [characters-over-the-wire.md](design/characters-over-the-wire.md) | Working on a client's own character across the boundary, movement limits, loose parts or other players' characters |
+| [remotes.md](design/remotes.md) | Working on remote events and functions, bindables, kicking a player, the ping, or `game.Loaded` and the default loading screen |
 | [to-verify.md](design/to-verify.md) | Checking behaviour against Studio; it lists what is still to verify, by number |
 | [known-gaps.md](design/known-gaps.md) | Planning work or meeting a limit; it lists what is not built yet, by number |
 
@@ -74,7 +75,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-pack` | `sha2`, `miniz_oxide`, `png`, `zune-jpeg` | Yes |
 | `placewright-assets` | core, classdata, render, scene, rig, replication, pack, sound, text, http1, native | No |
 | `placewright-roles` | Nothing | Yes |
-| `placewright-native` | roles | No |
+| `placewright-native` | core, roles, pack, place | No |
 | `placewright-store` | native, roles, login, `sqlx` with SQLite, `tokio`, `getrandom`; on Windows, `windows-sys` | No |
 | `placewright-netstore` | native, roles, `sqlx` with Postgres, `tokio`, `redis`, `futures-util` | No |
 | `placewright-ticket` | roles, transport, `ed25519-dalek`, `getrandom` | No |
@@ -83,7 +84,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-packager` | core, classdata, place, rig, script, pack, assets, sound, mesh, http1, http, `toml_edit`, `miniz_oxide`, `crc32fast`, `editpe` | No |
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
 | `placewright-wizard` | packager, pack, download, native, roles, `eframe`, `rfd`, `modern-egui`; on Windows and macOS, `keyring` | No |
-| `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, packager | No |
+| `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, native, packager | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
 | `placewright-simulation` | core, classdata, script, physics, character, rig, replication, pack, mesh | Yes |
@@ -91,9 +92,9 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
 | `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |
 | `placewright-server` | core, classdata, script, place, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `rustls`, `serde_json`, `toml_edit`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
-| `placewright-player` | core, classdata, script, place, render, scene, rig, starter, transport, replication, roles, store, ticket, server, client, view, quic, http, login, identity, pack, assets, sound, `winit`, `cpal`, `egui`, `pollster`, `rustls`, `toml_edit`; on Windows, `windows-sys` | No |
+| `placewright-player` | core, classdata, script, place, render, scene, rig, starter, transport, replication, roles, store, ticket, server, client, view, quic, http, login, identity, pack, assets, native, simulation, sound, `winit`, `cpal`, `egui`, `pollster`, `rustls`, `toml_edit`; on Windows, `windows-sys` | No |
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
-| `placewright-testkit` | core, classdata, place, transport; with its `world` feature, script, physics and character. A dev-dependency only: nothing that ships links it | No |
+| `placewright-testkit` | core, classdata, place, pack, transport; with its `world` feature, script, physics and character. A dev-dependency only: nothing that ships links it | No |
 
 The core owns its value type, its class data structures and its tree. `rbx-dom` types stop at the classdata and place crates, which convert them. That keeps the core ours: its values can gain a wire format for replication without waiting on another project.
 

@@ -49,12 +49,22 @@ pub(crate) struct ScriptState {
     serves: Cell<bool>,
     /// The local player, whose client scripts it runs.
     player: Cell<Option<InstanceId>>,
+    /// Whether only the scripts of `ReplicatedFirst` have started for that player.
+    loading: Cell<bool>,
     /// Whether scripts that arrive are looked at yet.
     watches: Cell<bool>,
     /// The scripts whose settings are listened to.
     watched: RefCell<HashSet<InstanceId>>,
     /// The settings each script last started with.
     started: RefCell<HashMap<InstanceId, Option<u32>>>,
+}
+
+impl ScriptState {
+    /// Whether the game has yet to load here. A server's tree was whole before its first
+    /// script ran.
+    pub(crate) fn is_loading(&self) -> bool {
+        self.loading.get()
+    }
 }
 
 /// The kind of a script that is enabled: which of [`LEGACY`], [`SERVER`] and [`CLIENT`]
@@ -294,11 +304,22 @@ pub(crate) fn start_server(shared: &Rc<Shared>, lua: &Lua) -> usize {
     roots.into_iter().map(|root| scan(shared, lua, root)).sum()
 }
 
-/// Makes `player` the local player: starts the client scripts that are due now, and from
-/// then on each when it is. Returns how many were started now.
-pub(crate) fn start_client(shared: &Rc<Shared>, lua: &Lua, player: InstanceId) -> usize {
-    watch_arrivals(shared);
+/// Makes `player` the local player and starts the client scripts of `ReplicatedFirst`,
+/// which run before the game counts as loaded. Returns how many.
+pub(crate) fn start_first(shared: &Rc<Shared>, lua: &Lua, player: InstanceId) -> usize {
     if shared.scripts.player.replace(Some(player)).is_none() {
+        shared.scripts.loading.set(true);
+    }
+    let first = shared.model.borrow().service(FIRST_SERVICE);
+    first.map_or(0, |first| scan(shared, lua, first))
+}
+
+/// The game has loaded for the local player: `Loaded` fires, once.
+pub(crate) fn loaded(shared: &Rc<Shared>, player: InstanceId) {
+    if !shared.scripts.loading.replace(false) {
+        return;
+    }
+    {
         // A character that was in the tree before the player named it was not a client
         // container when its scripts arrived.
         let new_character = listener(shared, |shared, lua, _| {
@@ -316,6 +337,14 @@ pub(crate) fn start_client(shared: &Rc<Shared>, lua: &Lua, player: InstanceId) -
             let _ = model.connect(player, signal, new_character.clone());
         }
     }
+    let root = shared.model.borrow().root();
+    crate::runtime::signal::fire(shared, root, "Loaded", &[]);
+}
+
+/// Starts the local player's client scripts that are due now, and from then on each when
+/// it is. Returns how many were started now.
+pub(crate) fn start_client(shared: &Rc<Shared>, lua: &Lua, player: InstanceId) -> usize {
+    watch_arrivals(shared);
     let roots: Vec<InstanceId> = {
         let model = shared.model.borrow();
         let first = model.service(FIRST_SERVICE);

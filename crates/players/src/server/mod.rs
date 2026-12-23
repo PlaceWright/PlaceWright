@@ -237,15 +237,27 @@ impl Server {
         self.load_character(model, player).map(Some)
     }
 
-    /// A player leaves: `PlayerRemoving` fires, then the character and the `Player`
-    /// are destroyed.
+    /// A player is about to leave: `PlayerRemoving` fires with the player and `reason`,
+    /// an item of `PlayerExitReason`. The host lets its listeners run, which still find
+    /// all there is under the `Player`, and then calls
+    /// [`remove_player`](Self::remove_player).
+    pub fn player_leaving(&self, model: &mut DataModel, player: InstanceId, reason: Value) {
+        if !self.players.iter().any(|entry| entry.player == player) {
+            return;
+        }
+        if let Some(players) = model.service("Players") {
+            let leaving = Value::Instance(Some(player));
+            model.fire_named(players, "PlayerRemoving", &[leaving, reason]);
+        }
+    }
+
+    /// A player has left: its character and its `Player` are destroyed.
     pub fn remove_player(&mut self, model: &mut DataModel, player: InstanceId) {
         let Some(index) = self.players.iter().position(|e| e.player == player) else {
             return;
         };
         self.players.remove(index);
         if let Some(players) = model.service("Players") {
-            model.fire_named(players, "PlayerRemoving", &[Value::Instance(Some(player))]);
             if model.get(players, "LocalPlayer") == Ok(Value::Instance(Some(player))) {
                 let _ = model.set_unchecked(players, "LocalPlayer", Value::Instance(None));
             }

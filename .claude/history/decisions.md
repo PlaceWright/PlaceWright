@@ -368,6 +368,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: what a ModuleScript's code started goes on after the script that required it stops, a message written by a listener of the log is not told to it again, and dates are written in 12 languages.
 - 2026-12-23: A server given notice to stop runs what the game bound to its close for up to 30 seconds, as Roblox documents, so a launcher waits 40 seconds before it kills one, up from 10.
 - 2026-12-23: `ToClient::LocalPlayer` carries the server's `JobId`, which raised the wire's revision to 3.
+- 2026-12-23: Proposed: remotes are built. The rates of 500 requests a second are Roblox's own; the size of a call, how much may wait and how deep tables go are limits of ours, since a remote is another machine's word.
+- 2026-12-23: Proposed: loose parts are simulated by the client of the nearest player, whole mechanisms at a time, as Roblox's network ownership has it. The server checks how far an owner says a part went, which Roblox does not, because a part put anywhere is the plainest way to cheat.
+- 2026-12-23: `PlayerRemoving` runs its listeners before the player's instances are destroyed, on every way out, a stopping server included. Before, a listener found nothing under the player to save.
+- 2026-12-23: The messages of remotes, ownership, the server's clock and a played sound raised the wire's revision to 4.
 - 2026-12-23: The owner decided how players get an avatar: PlaceWright makes its own system, in which a player selects avatar options when they first play a game, and the game's developer can turn it off or customise it when packaging. It is not built. What the options are, where the choice is kept and the project file's settings are Proposed, in `design/appearance.md`.
 - 2026-12-23: Proposed: a chosen look reaches the server as the properties of a `HumanoidDescription`, is kept with the user, and is worn at every spawn through the same path as `Humanoid:ApplyDescription`. A `StarterCharacter` and a `StarterHumanoidDescription` come before it.
 - 2026-12-23: Proposed: a character in a seat has no body: the seat's side carries it, so the driver's client and the server cannot disagree about where it is. The cost is that a vehicle does not feel its rider.
@@ -378,6 +382,10 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: the older body movers are built, as games still use them, from the damped springs their properties describe; how near they are to Studio's is listed in to-verify.
 - 2026-12-23: The surface of an anchored part with a velocity carries what is on it. All 25 parts of the conveyors station then match Studio's record.
 - 2026-12-23: Parts a `Motor6D` holds are one body with what holds them, outside a character.
+- 2026-12-23: A character that is no player's can be a client's to simulate, by nearness and by `SetNetworkOwner`, as Roblox documents. Proposed: a dead one goes back to the server, and a mechanism with several players in it is the driver's.
+- 2026-12-23: Proposed: parts another side moves are shown 0.1 seconds in the past, as other players' characters are, by the server's time of each list of changes. A jump of more than 20 studs is shown at once.
+- 2026-12-23: Proposed: the game server itself refuses a player past `Players.MaxPlayers`, with a close code of its own, besides the coordinator that seats no more.
+- 2026-12-23: Each host gives its physics the game's meshes: its pack's, or for a place file played with no pack those in the `assets` folder beside it.
 - 2026-12-23: The clips of an R6 character are made from our own R15 clips by a program in the repo, not drawn again, so the two bodies move alike and nothing of Roblox's is read.
 - 2026-12-23: Proposed: animation graphs are built from the public pages on their classes and editor. What those leave open, such as how a transition is stored and the weights of a blend on a plane, is our own reading, listed in `design/rig-and-animation.md`.
-- 2026-12-23: The tracks a side reports carry their graph's parameters, which raised the wire's revision to 4.
+- 2026-12-23: The tracks a side reports carry their graph's parameters, which raised the wire's revision to 5.
