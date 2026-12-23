@@ -1,5 +1,5 @@
 //! The curves of a `CurveAnimation` as scripts build and read them, and the values they
-//! are made of: `FloatCurveKey` and `RotationCurveKey`.
+//! are made of: `FloatCurveKey`, `RotationCurveKey` and `ValueCurveKey`.
 //!
 //! A key is a copy: changing one changes no curve until it is put in with `InsertKey`
 //! or `SetKeys`. A curve keeps its keys in the bytes a file does, whose times are in
@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_core::value::{CFrame, OtherValue};
+use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_rig::curve::{
     float_at, indices_at, insert, read_floats, read_markers, read_rotations, rotation_at, sorted,
@@ -20,131 +20,16 @@ use placewright_rig::curve::{
 };
 use placewright_rig::{axis_curves, rotation_order, turn_of, KEYS_PROPERTY};
 
+use super::curve_keys::{any, key_of, key_value, FLOAT_KEY, MODE, ROTATION_KEY, VALUE_KEY};
+use super::value_curve::{value_at, ValueKey};
 use super::{add, array};
 use crate::runtime::call::{cannot_cast, fail, guard, missing, or_fail, Args};
 use crate::runtime::Shared;
 use crate::values::value_types::{enum_arg, enum_number};
 use crate::values::{from_lua, library};
 
-const FLOAT_KEY: &str = "FloatCurveKey";
-const ROTATION_KEY: &str = "RotationCurveKey";
-const MODE: &str = "KeyInterpolationMode";
-
 /// The most characters the value of a marker has.
 const LONGEST_MARKER: usize = 64;
-
-// ----- Keys as values -----
-
-/// A key as a script holds it.
-fn key_value<V: 'static>(name: &str, key: CurveKey<V>) -> Value {
-    Value::Other(OtherValue {
-        type_name: name.into(),
-        payload: Rc::new(key),
-    })
-}
-
-/// The key of this kind that a value holds.
-fn key_of<V: Clone + 'static>(value: &Value) -> Option<CurveKey<V>> {
-    match value {
-        Value::Other(other) => other.payload.downcast_ref::<CurveKey<V>>().cloned(),
-        _ => None,
-    }
-}
-
-/// A field that both kinds of key have.
-fn shared_field<V>(key: &CurveKey<V>, field: &str) -> Option<Value> {
-    let tangent = |slope: Option<f64>| slope.map_or(Value::Nil, Value::Number);
-    Some(match field {
-        "Time" => Value::Number(key.time),
-        "Interpolation" => Value::enum_item(MODE, key.interpolation.number()),
-        "LeftTangent" => tangent(key.left),
-        "RightTangent" => tangent(key.right),
-        _ => return None,
-    })
-}
-
-/// A field of a curve's key, or `None` if the value is not one or has no such field.
-pub(crate) fn key_field(value: &Value, field: &str) -> Option<Value> {
-    if let Some(key) = key_of::<f64>(value) {
-        return match field {
-            "Value" => Some(Value::Number(key.value)),
-            _ => shared_field(&key, field),
-        };
-    }
-    let key = key_of::<[f64; 4]>(value)?;
-    match field {
-        "Value" => Some(Value::CFrame(CFrame::from_quaternion([0.0; 3], key.value))),
-        _ => shared_field(&key, field),
-    }
-}
-
-/// A key with one of the fields both kinds have set. `None` for another field.
-fn with_shared_field<V>(
-    shared: &Shared,
-    mut key: CurveKey<V>,
-    field: &str,
-    given: &LuaValue,
-) -> mlua::Result<Option<CurveKey<V>>> {
-    let number = |what: &str| match from_lua(given) {
-        Ok(Value::Number(n)) => Ok(n),
-        _ => cannot_cast(given, what),
-    };
-    match field {
-        "Time" => key.time = number("float")?,
-        "Interpolation" => {
-            let mode = enum_number(shared, given, MODE).and_then(Interpolation::from_number);
-            let Some(mode) = mode else {
-                return cannot_cast(given, MODE);
-            };
-            key.interpolation = mode;
-            if mode != Interpolation::Cubic {
-                key.right = None;
-            }
-        }
-        "LeftTangent" if given.is_nil() => key.left = None,
-        "RightTangent" if given.is_nil() => key.right = None,
-        "LeftTangent" => key.left = Some(number("float")?),
-        "RightTangent" if key.interpolation != Interpolation::Cubic => {
-            return fail("RightTangent can only be set on a key whose Interpolation is Cubic");
-        }
-        "RightTangent" => key.right = Some(number("float")?),
-        _ => return Ok(None),
-    }
-    Ok(Some(key))
-}
-
-/// A curve's key with a field set, or `None` if the value is not one or has no such
-/// field.
-pub(crate) fn set_key_field(
-    shared: &Shared,
-    value: &Value,
-    field: &str,
-    given: &LuaValue,
-) -> mlua::Result<Option<Value>> {
-    if let Some(mut key) = key_of::<f64>(value) {
-        if field == "Value" {
-            match from_lua(given) {
-                Ok(Value::Number(n)) => key.value = n,
-                _ => return cannot_cast(given, "float"),
-            }
-            return Ok(Some(key_value(FLOAT_KEY, key)));
-        }
-        let changed = with_shared_field(shared, key, field, given)?;
-        return Ok(changed.map(|key| key_value(FLOAT_KEY, key)));
-    }
-    let Some(mut key) = key_of::<[f64; 4]>(value) else {
-        return Ok(None);
-    };
-    if field == "Value" {
-        match from_lua(given) {
-            Ok(Value::CFrame(frame)) => key.value = frame.to_quaternion(),
-            _ => return cannot_cast(given, "CoordinateFrame"),
-        }
-        return Ok(Some(key_value(ROTATION_KEY, key)));
-    }
-    let changed = with_shared_field(shared, key, field, given)?;
-    Ok(changed.map(|key| key_value(ROTATION_KEY, key)))
-}
 
 // ----- What a curve holds -----
 
@@ -155,11 +40,49 @@ struct Given(RefCell<Option<GivenKeys>>);
 type GivenKeys = (Rc<[u8]>, Rc<dyn Any>);
 
 /// A kind of key and how a curve of them is kept.
-trait Kept: Timed + Clone + 'static {
+pub(super) trait Kept: Timed + Clone + 'static {
     /// The class of the curve.
     const CURVE: &'static str;
     fn read(bytes: &[u8]) -> Option<Vec<Self>>;
     fn write(keys: &[Self]) -> Vec<u8>;
+
+    /// The keys of a curve, in time order.
+    fn keys(model: &DataModel, curve: InstanceId) -> Rc<Vec<Self>> {
+        let Some(bytes) = model.read(curve).bytes(KEYS_PROPERTY) else {
+            return Rc::default();
+        };
+        let Ok(given) = model.attached::<Given>(curve) else {
+            return Rc::default();
+        };
+        if let Some((of, keys)) = &*given.0.borrow() {
+            if Rc::ptr_eq(of, &bytes) {
+                if let Ok(keys) = keys.clone().downcast::<Vec<Self>>() {
+                    return keys;
+                }
+            }
+        }
+        let keys = Rc::new(Self::read(&bytes).unwrap_or_default());
+        *given.0.borrow_mut() = Some((bytes, keys.clone()));
+        keys
+    }
+
+    /// Gives a curve its keys, which are in time order.
+    fn set_keys(s: &Shared, curve: InstanceId, keys: Vec<Self>) -> mlua::Result<()> {
+        let mut model = s.model.borrow_mut();
+        let bytes: Rc<[u8]> = Self::write(&keys).into();
+        or_fail(model.set_unchecked(curve, KEYS_PROPERTY, Value::Bytes(bytes)))?;
+        // The tree keeps the bytes it had where the new ones are equal to them.
+        if let Some(bytes) = model.read(curve).bytes(KEYS_PROPERTY) {
+            let given = or_fail(model.attached::<Given>(curve))?;
+            *given.0.borrow_mut() = Some((bytes, Rc::new(keys)));
+        }
+        Ok(())
+    }
+
+    /// Whether new keys may go in a curve that has these. If not, it has said why.
+    fn agree(_: &Shared, _there: &[Self], _new: &[Self]) -> bool {
+        true
+    }
 }
 
 impl Kept for FloatKey {
@@ -194,35 +117,12 @@ impl Kept for MarkerKey {
 
 /// The keys of a curve, in time order.
 fn keys<K: Kept>(model: &DataModel, curve: InstanceId) -> Rc<Vec<K>> {
-    let Some(bytes) = model.read(curve).bytes(KEYS_PROPERTY) else {
-        return Rc::default();
-    };
-    let Ok(given) = model.attached::<Given>(curve) else {
-        return Rc::default();
-    };
-    if let Some((of, keys)) = &*given.0.borrow() {
-        if Rc::ptr_eq(of, &bytes) {
-            if let Ok(keys) = keys.clone().downcast::<Vec<K>>() {
-                return keys;
-            }
-        }
-    }
-    let keys = Rc::new(K::read(&bytes).unwrap_or_default());
-    *given.0.borrow_mut() = Some((bytes, keys.clone()));
-    keys
+    K::keys(model, curve)
 }
 
 /// Gives a curve its keys, which are in time order.
 fn set_keys<K: Kept>(s: &Shared, curve: InstanceId, keys: Vec<K>) -> mlua::Result<()> {
-    let mut model = s.model.borrow_mut();
-    let bytes: Rc<[u8]> = K::write(&keys).into();
-    or_fail(model.set_unchecked(curve, KEYS_PROPERTY, Value::Bytes(bytes)))?;
-    // The tree keeps the bytes it had where the new ones are equal to them.
-    if let Some(bytes) = model.read(curve).bytes(KEYS_PROPERTY) {
-        let given = or_fail(model.attached::<Given>(curve))?;
-        *given.0.borrow_mut() = Some((bytes, Rc::new(keys)));
-    }
-    Ok(())
+    K::set_keys(s, curve, keys)
 }
 
 /// How many keys a curve has, or `None` for an instance that is not one.
@@ -231,6 +131,7 @@ pub(super) fn length(model: &DataModel, id: InstanceId) -> Option<usize> {
         FloatKey::CURVE => keys::<FloatKey>(model, id).len(),
         RotationKey::CURVE => keys::<RotationKey>(model, id).len(),
         MarkerKey::CURVE => keys::<MarkerKey>(model, id).len(),
+        ValueKey::CURVE => keys::<ValueKey>(model, id).len(),
         _ => return None,
     })
 }
@@ -295,8 +196,15 @@ fn put_key<V: Clone + 'static>(
 where
     CurveKey<V>: Kept,
 {
-    let key = key_arg::<V>(args.get(1), 1, name)?;
-    let mut all = keys::<CurveKey<V>>(&s.model.borrow(), curve).to_vec();
+    put(lua, s, curve, key_arg::<V>(args.get(1), 1, name)?)
+}
+
+/// Puts a key in a curve, and gives a script's answer to that.
+fn put<K: Kept>(lua: &Lua, s: &Shared, curve: InstanceId, key: K) -> mlua::Result<LuaValue> {
+    let mut all = keys::<K>(&s.model.borrow(), curve).to_vec();
+    if !K::agree(s, &all, std::slice::from_ref(&key)) {
+        return array(lua, [LuaValue::Boolean(false), LuaValue::Number(-1.0)]);
+    }
     let answer = insert(&mut all, key);
     set_keys(s, curve, all)?;
     added(lua, answer)
@@ -323,29 +231,48 @@ where
         all.push(key_arg::<V>(&key?, 1, name)?);
     }
     let all = sorted(all);
+    let there = keys::<CurveKey<V>>(&s.model.borrow(), curve);
+    if !Kept::agree(s, &there, &all) {
+        return Ok(LuaValue::Number(0.0));
+    }
     let count = all.len();
     set_keys(s, curve, all)?;
     Ok(LuaValue::Number(count as f64))
 }
 
-/// Whether an instance is a `RotationCurve`; the other curve with the same methods is
-/// the `FloatCurve`.
-fn turns(s: &Shared, curve: InstanceId) -> bool {
-    s.model.borrow().read(curve).is(RotationKey::CURVE)
+/// Does one thing with a curve whichever kind of key it has.
+macro_rules! for_kind {
+    ($s:expr, $curve:expr, $kind:ident, $name:ident => $do:expr) => {{
+        let class = $s.model.borrow().class_name($curve);
+        match class.as_deref() {
+            Ok(<RotationKey as Kept>::CURVE) => {
+                type $kind = [f64; 4];
+                let $name = ROTATION_KEY;
+                $do
+            }
+            Ok(<ValueKey as Kept>::CURVE) => {
+                type $kind = Value;
+                let $name = VALUE_KEY;
+                $do
+            }
+            _ => {
+                type $kind = f64;
+                let $name = FLOAT_KEY;
+                $do
+            }
+        }
+    }};
 }
 
 /// Every key of a curve as a script holds it.
 fn values(s: &Shared, curve: InstanceId) -> Vec<Value> {
-    let model = s.model.borrow();
-    if model.read(curve).is(RotationKey::CURVE) {
-        let all = keys::<RotationKey>(&model, curve);
+    for_kind!(s, curve, V, name => {
+        let all = keys::<CurveKey<V>>(&s.model.borrow(), curve);
         all.iter()
-            .map(|key| key_value(ROTATION_KEY, *key))
+            .cloned()
+            .map(|key| key_value(name, key))
             .collect()
-    } else {
-        let all = keys::<FloatKey>(&model, curve);
-        all.iter().map(|key| key_value(FLOAT_KEY, *key)).collect()
-    }
+    })
 }
 
 /// The value of each axis of a `Vector3Curve` or an `EulerRotationCurve` at a time.
@@ -395,12 +322,9 @@ pub(super) fn register(
             }),
             ("GetKeyIndicesAtTime", |lua, s, curve, args| {
                 let time = args.cast_number(1)?;
-                let model = s.model.borrow();
-                let (before, after) = if model.read(curve).is(RotationKey::CURVE) {
-                    indices_at(&keys::<RotationKey>(&model, curve), time)
-                } else {
-                    indices_at(&keys::<FloatKey>(&model, curve), time)
-                };
+                let (before, after) = for_kind!(s, curve, V, _name => {
+                    indices_at(&keys::<CurveKey<V>>(&s.model.borrow(), curve), time)
+                });
                 array(lua, [before, after].map(|n| LuaValue::Number(n as f64)))
             }),
             ("GetKeys", |lua, s, curve, _| {
@@ -416,6 +340,11 @@ pub(super) fn register(
                     let value = float_at(&keys::<FloatKey>(&model, curve), time);
                     return Ok(value.map_or(LuaValue::Nil, LuaValue::Number));
                 }
+                if of.is(ValueKey::CURVE) {
+                    let value = value_at(&keys::<ValueKey>(&model, curve), time);
+                    drop(model);
+                    return value.map_or(Ok(LuaValue::Nil), |value| s.to_lua(lua, &value));
+                }
                 if of.is(RotationKey::CURVE) {
                     let turn = rotation_at(&keys::<RotationKey>(&model, curve), time);
                     let frame = turn.map_or(CFrame::IDENTITY, |turn| {
@@ -425,27 +354,26 @@ pub(super) fn register(
                 }
                 three(lua, axes_at(&model, curve, time))
             }),
-            ("InsertKey", |lua, s, curve, args| {
-                if turns(s, curve) {
-                    put_key::<[f64; 4]>(lua, s, curve, args, ROTATION_KEY)
-                } else {
-                    put_key::<f64>(lua, s, curve, args, FLOAT_KEY)
-                }
+            (
+                "InsertKey",
+                |lua, s, curve, args| for_kind!(s, curve, V, name => put_key::<V>(lua, s, curve, args, name)),
+            ),
+            ("InsertKeyValue", |lua, s, curve, args| {
+                let time = args.cast_number(1)?;
+                let Some(mode) = enum_number(s, args.get(3), MODE) else {
+                    return cannot_cast(args.get(3), MODE);
+                };
+                let mode = Interpolation::from_number(mode).unwrap_or_default();
+                put(lua, s, curve, CurveKey::new(time, any(args.get(2))?, mode))
             }),
-            ("SetKeys", |_, s, curve, args| {
-                if turns(s, curve) {
-                    put_keys::<[f64; 4]>(s, curve, args, ROTATION_KEY)
-                } else {
-                    put_keys::<f64>(s, curve, args, FLOAT_KEY)
-                }
-            }),
-            ("RemoveKeyAtIndex", |_, s, curve, args| {
-                if turns(s, curve) {
-                    remove::<RotationKey>(s, curve, args)
-                } else {
-                    remove::<FloatKey>(s, curve, args)
-                }
-            }),
+            (
+                "SetKeys",
+                |_, s, curve, args| for_kind!(s, curve, V, name => put_keys::<V>(s, curve, args, name)),
+            ),
+            (
+                "RemoveKeyAtIndex",
+                |_, s, curve, args| for_kind!(s, curve, V, _name => remove::<CurveKey<V>>(s, curve, args)),
+            ),
             ("X", |lua, s, curve, _| axis(lua, s, curve, 0)),
             ("Y", |lua, s, curve, _| axis(lua, s, curve, 1)),
             ("Z", |lua, s, curve, _| axis(lua, s, curve, 2)),
@@ -500,7 +428,10 @@ pub(super) fn register(
         let (time, value) = (args.number(0)?, args.number(1)?);
         s.to_lua(
             lua,
-            &key_value(FLOAT_KEY, CurveKey::new(time, value, mode(&s, &args)?)),
+            &key_value(
+                FLOAT_KEY,
+                CurveKey::new(time, value, mode(&s, &args, Interpolation::Cubic)?),
+            ),
         )
     })?;
     let s = shared.clone();
@@ -509,16 +440,27 @@ pub(super) fn register(
         let Ok(Value::CFrame(frame)) = from_lua(args.get(1)) else {
             return args.bad(1, "CFrame");
         };
-        let key = CurveKey::new(time, frame.to_quaternion(), mode(&s, &args)?);
+        let key = CurveKey::new(
+            time,
+            frame.to_quaternion(),
+            mode(&s, &args, Interpolation::Cubic)?,
+        );
         s.to_lua(lua, &key_value(ROTATION_KEY, key))
     })?;
+    let s = shared.clone();
+    let value = guard(lua, "new", move |lua, args| {
+        let mode = mode(&s, &args, Interpolation::Constant)?;
+        let key = CurveKey::new(args.number(0)?, any(args.get(1))?, mode);
+        s.to_lua(lua, &key_value(VALUE_KEY, key))
+    })?;
+    libraries.raw_set(VALUE_KEY, library(lua, vec![("new", value)])?)?;
     libraries.raw_set(FLOAT_KEY, library(lua, vec![("new", float)])?)?;
     libraries.raw_set(ROTATION_KEY, library(lua, vec![("new", rotation)])?)
 }
 
-/// The interpolation given to a key's constructor: cubic if none is.
-fn mode(s: &Shared, args: &Args) -> mlua::Result<Interpolation> {
-    let number = enum_arg(s, args, 2, MODE, Interpolation::default().number())?;
+/// The interpolation given to a key's constructor, or `usual` if none is.
+fn mode(s: &Shared, args: &Args, usual: Interpolation) -> mlua::Result<Interpolation> {
+    let number = enum_arg(s, args, 2, MODE, usual.number())?;
     Ok(Interpolation::from_number(number).unwrap_or_default())
 }
 

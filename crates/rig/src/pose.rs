@@ -96,6 +96,24 @@ impl JointPose {
         }
     }
 
+    /// This pose and then a step from it: the step's turn is about the axes this one's
+    /// turn leaves, and its move is added.
+    pub fn then(&self, step: &JointPose) -> JointPose {
+        JointPose {
+            rotation: unit(multiply(self.rotation, step.rotation)),
+            translation: std::array::from_fn(|i| self.translation[i] + step.translation[i]),
+        }
+    }
+
+    /// The step that [`then`](Self::then) takes from this pose to another.
+    pub fn step_to(&self, goal: &JointPose) -> JointPose {
+        let [x, y, z, w] = self.rotation;
+        JointPose {
+            rotation: unit(multiply([-x, -y, -z, w], goal.rotation)),
+            translation: std::array::from_fn(|i| goal.translation[i] - self.translation[i]),
+        }
+    }
+
     /// The weighted mean of several poses. Weights need not add up to one; with no
     /// weight at all the result is the rest pose. Rotations are mixed as quaternions
     /// and made unit again, which for two poses is the turn part of the way between.

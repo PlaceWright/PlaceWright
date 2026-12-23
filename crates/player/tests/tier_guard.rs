@@ -244,7 +244,7 @@ const RULES: &[Rule] = &[
                 why: "reads the protocol name from quinn's handshake data, not a role",
             },
             Allow {
-                path: "crates/script/src/playback/animation/curves.rs",
+                path: "crates/script/src/playback/animation/curve_keys.rs",
                 item: Some("fn key_of"),
                 why: "reads a curve's key a script keeps in a `Value::Other`, not a role",
             },
@@ -252,6 +252,11 @@ const RULES: &[Rule] = &[
                 path: "crates/script/src/playback/animation/curves.rs",
                 item: Some("fn keys"),
                 why: "gives back the keys last read of a curve, by their type, not a role",
+            },
+            Allow {
+                path: "crates/script/src/playback/animation/value_curve.rs",
+                item: Some("fn keys"),
+                why: "reads the keys a `ValueCurve` keeps in a `Value::Other`, not a role",
             },
         ],
     },

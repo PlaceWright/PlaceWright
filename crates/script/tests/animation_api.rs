@@ -544,3 +544,57 @@ fn tracks_nobody_can_play_again_are_let_go() {
     world.run("_G.kept:Play() print(_G.kept.IsPlaying)");
     assert_eq!(world.prints(), ["true"]);
 }
+
+#[test]
+fn a_value_curve_holds_values_of_one_type_and_blends_what_can_be_blended() {
+    let world = World::new();
+    world.run(
+        r#"
+        local mode = Enum.KeyInterpolationMode
+        local curve = Instance.new("ValueCurve")
+        print(curve.Length, curve.ValueType, curve:GetValueAtTime(1))
+        local key = ValueCurveKey.new(0, Vector3.new(0, 0, 0))
+        print(typeof(key), key.Time, key.Value, key.Interpolation, key.LeftTangent, key.RightTangent)
+        print(pcall(function() key.RightTangent = 1 end))
+        key.Interpolation = mode.Linear
+        print(unpack(curve:InsertKey(key)))
+        print(unpack(curve:InsertKeyValue(2, Vector3.new(4, 0, 2), mode.Constant)))
+        print(unpack(curve:InsertKeyValue(1, "no", mode.Linear)))
+        print(curve.Length, curve.ValueType, curve:GetValueAtTime(0.5), curve:GetValueAtTime(9))
+        print(unpack(curve:GetKeyIndicesAtTime(1)))
+        local copy = curve:Clone()
+        print(curve:RemoveKeyAtIndex(1), curve.Length, copy.Length, copy:GetKeyAtIndex(2).Value)
+
+        local words = Instance.new("ValueCurve")
+        print(words:SetKeys({
+            ValueCurveKey.new(1, "b", mode.Linear),
+            ValueCurveKey.new(0, "a", mode.Cubic),
+        }), words:SetKeys({ ValueCurveKey.new(0, 1), ValueCurveKey.new(1, true) }))
+        print(words:GetValueAtTime(0.9), words:GetValueAtTime(1), #words:GetKeys())
+
+        local numbers = Instance.new("ValueCurve")
+        numbers:InsertKeyValue(0, 0, mode.Cubic)
+        numbers:InsertKeyValue(1, 1, mode.Cubic)
+        print(numbers.ValueType, numbers:GetValueAtTime(0.5), numbers:GetValueAtTime(0.25))
+    "#,
+    );
+    world.assert_no_errors();
+    assert_eq!(world.of(OutputLevel::Warn).len(), 2);
+    assert_eq!(
+        world.prints(),
+        [
+            "0 Nil nil",
+            "ValueCurveKey 0 0, 0, 0 Enum.KeyInterpolationMode.Constant nil nil",
+            "false test:7: RightTangent can only be set on a key whose Interpolation is Cubic",
+            "true 1",
+            "true 2",
+            "false -1",
+            "2 Vector3 1, 0, 0.5 4, 0, 2",
+            "1 2",
+            "1 1 2 4, 0, 2",
+            "2 0",
+            "a b 2",
+            "number 0.5 0.15625",
+        ]
+    );
+}

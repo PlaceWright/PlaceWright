@@ -72,6 +72,20 @@ impl<V> CurveKey<V> {
             right: None,
         }
     }
+
+    /// The number at `t` of the way, 0 to 1, from this key to the next, going from one
+    /// number to another as this key's interpolation and the two tangents say.
+    pub fn between(&self, next: &CurveKey<V>, from: f64, to: f64, t: f64) -> f64 {
+        match self.interpolation {
+            Interpolation::Constant => from,
+            Interpolation::Linear => from + (to - from) * t,
+            Interpolation::Cubic => {
+                let span = next.time - self.time;
+                let leaves = self.right.unwrap_or(0.0) * span;
+                hermite(from, leaves, to, next.left.unwrap_or(0.0) * span, t)
+            }
+        }
+    }
 }
 
 /// A key of a `FloatCurve`.
@@ -161,12 +175,15 @@ fn hermite(from: f64, leaves: f64, to: f64, arrives: f64, t: f64) -> f64 {
 }
 
 /// The place of a time among the keys: at one key, or part of the way between two.
-enum Place<'k, V> {
+pub enum Place<'k, V> {
+    /// At or past the first or the last key.
     At(&'k CurveKey<V>),
+    /// Between two keys, and how much of the way is gone, 0 to 1.
     Between(&'k CurveKey<V>, &'k CurveKey<V>, f64),
 }
 
-fn find<V>(keys: &[CurveKey<V>], time: f64) -> Option<Place<'_, V>> {
+/// Where a time is among keys, or `None` if there are none.
+pub fn find<V>(keys: &[CurveKey<V>], time: f64) -> Option<Place<'_, V>> {
     let next = keys.partition_point(|key| key.time <= time);
     let before = next.checked_sub(1).and_then(|index| keys.get(index));
     Some(match (before, keys.get(next)) {
@@ -181,15 +198,7 @@ fn find<V>(keys: &[CurveKey<V>], time: f64) -> Option<Place<'_, V>> {
 pub fn float_at(keys: &[FloatKey], time: f64) -> Option<f64> {
     Some(match find(keys, time)? {
         Place::At(key) => key.value,
-        Place::Between(a, b, t) => match a.interpolation {
-            Interpolation::Constant => a.value,
-            Interpolation::Linear => a.value + (b.value - a.value) * t,
-            Interpolation::Cubic => {
-                let span = b.time - a.time;
-                let (leaves, arrives) = (a.right.unwrap_or(0.0), b.left.unwrap_or(0.0));
-                hermite(a.value, leaves * span, b.value, arrives * span, t)
-            }
-        },
+        Place::Between(a, b, t) => a.between(b, a.value, b.value, t),
     })
 }
 
@@ -198,18 +207,7 @@ pub fn float_at(keys: &[FloatKey], time: f64) -> Option<f64> {
 pub fn rotation_at(keys: &[RotationKey], time: f64) -> Option<[f64; 4]> {
     Some(match find(keys, time)? {
         Place::At(key) => key.value,
-        Place::Between(a, b, t) => {
-            let share = match a.interpolation {
-                Interpolation::Constant => return Some(a.value),
-                Interpolation::Linear => t,
-                Interpolation::Cubic => {
-                    let span = b.time - a.time;
-                    let (leaves, arrives) = (a.right.unwrap_or(0.0), b.left.unwrap_or(0.0));
-                    hermite(0.0, leaves * span, 1.0, arrives * span, t)
-                }
-            };
-            slerp(a.value, b.value, share)
-        }
+        Place::Between(a, b, t) => slerp(a.value, b.value, a.between(b, 0.0, 1.0, t)),
     })
 }
 

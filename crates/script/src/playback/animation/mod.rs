@@ -10,12 +10,14 @@
 //! - [`keyframes`]: `KeyframeSequence`, `Keyframe` and `Pose`.
 //! - [`curves`]: the curve classes and the values they are made of.
 
+mod curve_keys;
 mod curves;
 mod keyframes;
 mod library;
 mod methods;
 mod providers;
 mod tracks;
+mod value_curve;
 
 use std::rc::Rc;
 
@@ -27,7 +29,7 @@ use crate::runtime::call::{guard, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 
-pub(crate) use curves::{key_field, set_key_field};
+pub(crate) use curve_keys::{key_field, set_key_field};
 pub(crate) use library::{feed, loaded, take_wanted};
 pub use library::{AnimationAsset, ClipTree};
 pub(crate) use providers::register_yielding;
@@ -43,7 +45,7 @@ const KEYFRAMES: &str = "KeyframeSequenceProvider";
 const CLIPS: &str = "AnimationClipProvider";
 
 /// The methods only some classes have, with a class that has each.
-pub(crate) const METHODS: [(&str, &str); 68] = [
+pub(crate) const METHODS: [(&str, &str); 76] = [
     ("LoadAnimation", ANIMATOR),
     ("LoadAnimation", CONTROLLER),
     ("LoadAnimation", HUMANOID),
@@ -100,6 +102,14 @@ pub(crate) const METHODS: [(&str, &str); 68] = [
     ("RemoveKeyAtIndex", "RotationCurve"),
     ("SetKeys", "FloatCurve"),
     ("SetKeys", "RotationCurve"),
+    ("GetKeyAtIndex", "ValueCurve"),
+    ("GetKeyIndicesAtTime", "ValueCurve"),
+    ("GetKeys", "ValueCurve"),
+    ("GetValueAtTime", "ValueCurve"),
+    ("InsertKey", "ValueCurve"),
+    ("InsertKeyValue", "ValueCurve"),
+    ("RemoveKeyAtIndex", "ValueCurve"),
+    ("SetKeys", "ValueCurve"),
     ("X", "Vector3Curve"),
     ("X", "EulerRotationCurve"),
     ("Y", "Vector3Curve"),
@@ -140,6 +150,7 @@ pub(crate) fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> O
             }
             curves::length(model, id).map(|keys| Value::Int(keys as i64))
         }
+        "ValueType" if of.is("ValueCurve") => Some(value_curve::value_type(model, id)),
         "Looped" if of.is(TRACK) && of.stored(property).is_none() => Some(Value::Bool(false)),
         "Priority" if of.is(TRACK) && of.stored(property).is_none() => {
             tracks::priority_value(model, placewright_rig::Priority::Action)
