@@ -7,7 +7,7 @@ use std::rc::Rc;
 use placewright_core::{ClassDb, DataModel};
 use placewright_native::files;
 use placewright_pack::ids::START_PLACE;
-use placewright_pack::{piece_path, Index, Loader, Location, MemoryFetch, Side, INDEX_PATH};
+use placewright_pack::{Fetch, FetchError, Index, Loader, Location, Reply, Side, Span, INDEX_PATH};
 use placewright_replication::snapshot;
 use placewright_roles::BUILD_ID;
 
@@ -51,30 +51,36 @@ fn read_index(folder: &Path) -> Result<Index, String> {
     Index::parse(&bytes).map_err(|error| format!("`{}`: {error}", path.display()))
 }
 
-/// The start place of the server pack in `folder`, read into a tree. Checked as a
-/// game reads any pack: its build, its side, and the piece's hash.
+/// Files of a pack laid out as a folder, read as they are asked for.
+struct FolderFetch;
+
+impl Fetch for FolderFetch {
+    fn fetch(&mut self, location: &str, _: Option<Span>, reply: Reply) {
+        // The loader cuts a span out of the whole.
+        reply.send(files::read(location).map_err(FetchError::Failed));
+    }
+}
+
+/// A loader over the server pack in `folder`. Checked as a game reads any pack: its
+/// build, its side, and each piece's hash.
+pub fn loader(folder: &Path) -> Loader {
+    let location = Location::Folder(folder.display().to_string());
+    Loader::new(Box::new(FolderFetch), location)
+        .expect_build(BUILD_ID)
+        .expect_side(Side::Server)
+}
+
+/// The start place of the server pack in `folder`, read into a tree.
 pub fn start_place(folder: &Path, classes: &Rc<ClassDb>) -> Result<DataModel, String> {
     let index = read_index(folder)?;
-    let (_, asset) = index
-        .resolve(START_PLACE)
-        .ok_or_else(|| format!("`{}` holds no start place", folder.display()))?;
-    let piece = piece_path(&asset.piece);
-    let read = |path: &str| files::read(folder.join(path));
-    let mut fetch = MemoryFetch::new();
-    fetch.insert_folder(
-        "pack",
-        vec![
-            (INDEX_PATH.to_owned(), read(INDEX_PATH)?),
-            (piece.clone(), read(&piece)?),
-        ],
-    );
-    let mut loader = Loader::new(Box::new(fetch), Location::Folder("pack".to_owned()))
-        .expect_build(BUILD_ID)
-        .expect_side(Side::Server);
+    if index.resolve(START_PLACE).is_none() {
+        return Err(format!("`{}` holds no start place", folder.display()));
+    }
+    let mut loader = loader(folder);
     loader.request(START_PLACE);
-    let loaded = loader
-        .poll(0.0)
-        .pop()
+    // The index comes with the first poll and the place with the next.
+    let loaded = (0..3)
+        .find_map(|_| loader.poll(0.0).pop())
         .ok_or_else(|| format!("`{}`: the start place did not load", folder.display()))?;
     let bytes = loaded
         .result

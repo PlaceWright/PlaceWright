@@ -26,7 +26,7 @@ use std::rc::Rc;
 use crate::game::ownership::Owners;
 use crate::game::remotes::Calls;
 use crate::pace::Pace;
-use crate::simulation::{self, tracks};
+use crate::simulation::{self, tracks, MeshFeed};
 
 /// One connected client.
 pub(super) struct Remote {
@@ -89,6 +89,9 @@ pub struct GameServer {
     limits: MovementLimits,
     /// The loose parts the clients simulate.
     pub(super) owners: Owners,
+    /// What brings the meshes parts collide as, if the host gave it anything.
+    meshes: Option<MeshFeed>,
+    clock: Rc<dyn Fn() -> f64>,
 }
 
 /// What a client is told when its server stops.
@@ -152,7 +155,11 @@ impl GameServer {
         replicator.set_other_coder(placewright_classdata::wire::encode_other);
         let runtime =
             Runtime::new(Rc::new(RefCell::new(model)), sink).map_err(|error| error.to_string())?;
-        runtime.set_clock(clock);
+        let clock: Rc<dyn Fn() -> f64> = Rc::new(clock);
+        {
+            let clock = Rc::clone(&clock);
+            runtime.set_clock(move || clock());
+        }
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         runtime.set_stores(stores);
         runtime.carry_remotes();
@@ -181,6 +188,8 @@ impl GameServer {
             followers: Follower::new(),
             limits: MovementLimits::default(),
             owners: Owners::new(world),
+            meshes: None,
+            clock,
         })
     }
 
@@ -210,11 +219,30 @@ impl GameServer {
     /// As [`pump`](Self::pump), with the number of steps given.
     pub fn pump_steps(&mut self, steps: u32) {
         self.receive();
+        self.load_meshes();
         for _ in 0..steps {
             self.decide_owners();
             simulation::step(&self.runtime, &|_| true);
         }
         self.send();
+    }
+
+    /// Gives the server the pack the meshes its parts collide as come from. The host does
+    /// it at startup. A server given nothing has them collide as their boxes.
+    pub fn set_meshes(&mut self, meshes: MeshFeed) {
+        self.meshes = Some(meshes);
+        self.load_meshes();
+    }
+
+    /// Asks for the meshes parts collide as and takes one that has come.
+    fn load_meshes(&mut self) {
+        let warning = self.meshes.as_mut().and_then(|meshes| {
+            let model = self.runtime.model().borrow();
+            meshes.run(&model, self.owners.world(), (self.clock)())
+        });
+        if let Some(warning) = warning {
+            warn(&warning);
+        }
     }
 
     /// The server is to stop: lets nobody else in, and runs what its scripts bound with

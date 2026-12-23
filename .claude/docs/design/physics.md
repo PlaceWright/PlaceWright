@@ -184,7 +184,7 @@ A body's mass is its own volume times the density, so plastic parts weigh what `
 
 A `MeshPart` collides by its `CollisionFidelity`: `Box` as its box, `Hull` as the convex hull of its mesh, `Default` as up to 24 hulls that follow its hollows, and `PreciseConvexDecomposition` as up to 48 from a grid twice as fine. **Proposed:** the hulls are cut by `parry`'s V-HACD, a published method; Studio's own cuts are not public, so a mesh's hollows are followed about as closely and not in the same places. A hull keeps at most 96 corners. The hulls are cut once for each mesh and fidelity and stretched to each part's size. A `MeshPart`'s mass is that of its hulls.
 
-The physics reads no files. `Physics::wanted_meshes()` names the meshes parts need, and `give_mesh` takes one, or word that it cannot be had; until then the part is its box. `placewright_simulation::MeshFeed` fetches them from the pack for a host, one to a call since cutting takes a while. Both sides' packs carry meshes for this.
+The physics reads no files. `Physics::wanted_meshes()` names the meshes parts need, and `give_mesh` takes one, or word that it cannot be had; until then the part is its box. `placewright_simulation::MeshFeed` fetches them from the pack for a host, one to a call since cutting takes a while. The client, the game server and `placewright-cli run` each run one, over their own pack, or over the `assets` folder beside a place file played with no pack. Both sides' packs carry meshes for this.
 
 ## Against Studio
 

@@ -57,6 +57,13 @@ impl Owners {
     }
 }
 
+impl Owners {
+    /// The physics world whose parts they own.
+    pub(super) fn world(&self) -> &World {
+        &self.world
+    }
+}
+
 /// A player who may own parts.
 struct Near {
     player: InstanceId,

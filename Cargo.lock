@@ -3852,6 +3852,7 @@ dependencies = [
  "placewright-assets",
  "placewright-classdata",
  "placewright-core",
+ "placewright-native",
  "placewright-pack",
  "placewright-packager",
  "placewright-place",
@@ -3968,6 +3969,7 @@ dependencies = [
 name = "placewright-native"
 version = "0.0.0"
 dependencies = [
+ "placewright-pack",
  "placewright-roles",
 ]
 
@@ -4057,6 +4059,7 @@ dependencies = [
  "placewright-http",
  "placewright-identity",
  "placewright-login",
+ "placewright-native",
  "placewright-pack",
  "placewright-packager",
  "placewright-place",
@@ -4068,6 +4071,7 @@ dependencies = [
  "placewright-scene",
  "placewright-script",
  "placewright-server",
+ "placewright-simulation",
  "placewright-sound",
  "placewright-starter",
  "placewright-store",
@@ -4282,6 +4286,7 @@ dependencies = [
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
  "placewright-script",

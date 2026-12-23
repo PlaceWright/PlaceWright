@@ -31,7 +31,7 @@ mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
-use placewright_client::{limits, Client, FontFeed, Sounds};
+use placewright_client::{limits, Client, FontFeed, MeshFeed, Sounds};
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
 use placewright_roles::CoordinatorLink;
@@ -318,6 +318,7 @@ pub async fn start(
     }
     if let Some(pack) = pack.as_deref() {
         client.set_fonts(FontFeed::new(scene::loader(pack)));
+        client.set_meshes(MeshFeed::new(scene::loader(pack)));
     }
     Ok(BrowserClient {
         client: Some(client),

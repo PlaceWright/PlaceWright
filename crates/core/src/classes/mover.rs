@@ -19,7 +19,7 @@ pub const CLASSES: [&str; 7] = [
 
 /// The property of a `RocketPropulsion` that holds whether it was fired and not aborted
 /// since. No script sees it; it crosses to whichever side moves what it drives.
-const FIRED: &str = "RocketFired";
+pub const FIRED: &str = "RocketFired";
 
 /// Whether a `RocketPropulsion` was fired and not aborted since.
 pub fn is_fired(model: &DataModel, rocket: InstanceId) -> bool {

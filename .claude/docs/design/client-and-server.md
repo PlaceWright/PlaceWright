@@ -15,7 +15,7 @@ What is told to clients and the order of a frame follow Roblox and are decided; 
 | Scripts | Every `Script` that [starts with the place](scheduler-and-luau.md#setting-a-property-from-a-script) | [Client scripts](client-scripts.md), the default control, camera and animation scripts among them |
 | Players and characters | Makes and destroys them, chooses the spawn, respawns | Receives them, and fires their signals on its copy |
 | `Players.LocalPlayer` | Nil | The `Player` the server named |
-| Characters it moves | Those that are no player's. A player's it [follows](characters-over-the-wire.md#the-character-across-the-wire), and may move by [correction](characters-over-the-wire.md#the-character-across-the-wire) | Its own player's, and no other. [Other players'](characters-over-the-wire.md#other-players-characters) it draws where the server says they were |
+| Characters it moves | Those that are no player's and no client [owns](characters-over-the-wire.md#loose-parts). A player's it [follows](characters-over-the-wire.md#the-character-across-the-wire), and may move by [correction](characters-over-the-wire.md#the-character-across-the-wire) | Its own player's, and those that are no player's which it [owns](characters-over-the-wire.md#loose-parts). [Other players'](characters-over-the-wire.md#other-players-characters) it draws where the server says they were |
 | Physics | Its own world, which moves every unanchored part no client [owns](characters-over-the-wire.md#loose-parts) | Its own world, which moves the unanchored parts it [owns](characters-over-the-wire.md#loose-parts) and holds the others where the server puts them |
 | Health and death | Decides: `Health`, the fall below `FallenPartsDestroyHeight`, death | [Watches its copy](players.md#health-and-death) |
 | Animation | Plays on each player's character the tracks its client says play | Plays on its copy |
@@ -40,6 +40,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Ping` | 9 | Unreliable | The client's round trip in seconds, once a second |
 | `ToClient::Own` | 10 | Reliable | A group of [loose parts](characters-over-the-wire.md#loose-parts) the client simulates: its number, an epoch and the parts |
 | `ToClient::Disown` | 11 | Reliable | The number of a group it no longer simulates |
+| `ToClient::Clock` | 12 | Reliable | The server's time of the list of changes that comes next, sent before one that holds a `CFrame` or a velocity |
 | `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none. Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
@@ -47,6 +48,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToServer::Remote` | 5 | As `ToClient::Remote` | The same |
 | `ToServer::Parts` | 6 | Unreliable; reliable at rest | A sequence number and up to 12 bodies the client simulates: the epoch, the root part, its `CFrame` and both velocities |
 | `ToServer::Sound` | 7 | Reliable | A `Sound` a script of the client played or stopped, and whether from its start; sent only with `SoundService.RespectFilteringEnabled` off |
+| `ToServer::Ask` | 8 | Reliable | What the player [asks for its character](characters-over-the-wire.md), such as a tool in its hand: a number for what, the instance it is about, if any, and numbers |
 
 A change is one of:
 
@@ -148,7 +150,7 @@ A client's own changes to its copy stay on the client, as on Roblox. What it say
 6. The server sends that client everything it is told, the new `Player` and character included, and then `LocalPlayer`. The clients already there hear of the new player in the same turn.
 7. The client applies it, sets `Players.LocalPlayer` and [starts its scripts](client-scripts.md#starting-a-client).
 
-The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN`, `JOINED_ELSEWHERE` or `KICKED`.
+The player reads its connection until `LocalPlayer` has arrived, and fails if it has not after 600 tries 5 milliseconds apart. A connection the server closes before that fails the run with `the game server refused the join:`, the reason and the code; one closed later, with `the game server closed the connection`. A close with `BUILD_MISMATCH` fails it with the reason alone, the same words the coordinator gives, and so does one with `SHUT_DOWN`, `JOINED_ELSEWHERE`, `KICKED` or `FULL`.
 
 | Close code | Name in `placewright_replication::close` | Why |
 |---|---|---|
@@ -164,6 +166,7 @@ The player reads its connection until `LocalPlayer` has arrived, and fails if it
 | 9 | `SHUT_DOWN` | The server stopped: a `GameServer` that is dropped closes every connection with it and `the game has ended: its server shut down, or the player hosting it left`. **Proposed:** the words |
 | 10 | `JOINED_ELSEWHERE` | The user joined this server again from elsewhere, which took this connection's place: `You joined this game again from another window or device, so this one was disconnected. Join again here to play from this one instead.` **Proposed:** the words |
 | 11 | `KICKED` | A script [disconnected the player](remotes.md#disconnecting-a-player): the script's words, or `The game disconnected you.` **Proposed:** our words |
+| 12 | `FULL` | The server has as many players as `Players.MaxPlayers`: `the server is full`. The coordinator seats no more, so only one that comes past it meets this. **Proposed:** the words |
 
 ## Leaving
 

@@ -25,14 +25,24 @@ fn loose_parts_are_the_servers_and_the_client_follows_them() {
             _ => panic!("a part has a place"),
         }
     };
-    for _ in 0..90 {
+    let mut told = vec![place_of(&pair.server.runtime().model().borrow())];
+    for frame in 0..120 {
         pair.frames(1);
-        // The client's copy is where the server last said, whatever its own
-        // physics would have done.
-        let theirs = place_of(&pair.server.runtime().model().borrow());
-        let ours = place_of(&pair.client.runtime.model().borrow());
-        assert_eq!(ours, theirs);
+        // The client shows where the server had it a tenth of a second ago, whatever its
+        // own physics would have done.
+        told.push(place_of(&pair.server.runtime().model().borrow()));
+        let ours = place_of(&pair.client.runtime.model().borrow()).position[1];
+        let ago = |n: usize| told[told.len().saturating_sub(n + 1)].position[1];
+        let low = (4..=8).map(ago).fold(f32::INFINITY, f32::min);
+        let high = (4..=8).map(ago).fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            ours >= low - 0.01 && ours <= high + 0.01,
+            "frame {frame}: {ours}, and {low} to {high}"
+        );
     }
+    // At rest, exactly where the server has it.
+    let ours = place_of(&pair.client.runtime.model().borrow());
+    assert_eq!(Some(&ours), told.last());
     // It fell and came to rest on the floor.
     let rest = place_of(&pair.server.runtime().model().borrow());
     assert!((rest.position[1] - 1.0).abs() < 0.1, "{rest:?}");
@@ -129,17 +139,18 @@ fn the_client_follows_the_constraints_place() {
             other => panic!("{path}: {other:?}"),
         }
     };
-    for (path, property) in [
-        ("07 HingeConstraint: servo.Servo", "CurrentAngle"),
-        ("08 PrismaticConstraint.Slide", "CurrentPosition"),
-        ("10 SpringConstraint.Free", "CurrentLength"),
-        ("14 RodConstraint.Lean", "CurrentDistance"),
+    // The spring still swings, and the client sees it a moment later.
+    for (path, property, within) in [
+        ("07 HingeConstraint: servo.Servo", "CurrentAngle", 0.01),
+        ("08 PrismaticConstraint.Slide", "CurrentPosition", 0.01),
+        ("10 SpringConstraint.Free", "CurrentLength", 0.3),
+        ("14 RodConstraint.Lean", "CurrentDistance", 0.01),
     ] {
         let (there, here) = (
             measure(&theirs, path, property),
             measure(&ours, path, property),
         );
-        assert!((there - here).abs() < 0.01, "{path}: {there} and {here}");
+        assert!((there - here).abs() < within, "{path}: {there} and {here}");
     }
     let turned = measure(&ours, "07 HingeConstraint: servo.Servo", "CurrentAngle");
     assert!((turned - 60.0).abs() < 1.0, "{turned}");

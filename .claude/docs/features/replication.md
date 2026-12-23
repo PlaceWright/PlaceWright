@@ -34,7 +34,9 @@ What crosses between the server and its clients. In Roblox's client–server mod
 | `BasePart:SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto` | Built | |
 | `BasePart:CanSetNetworkOwnership` | Built | With the reason |
 | Ownership by nearness | Built | Within 40 studs of a living character. **Proposed:** the numbers |
-| A `Humanoid` that is no player's | Partial | Always the server's, whatever is asked |
+| A `Humanoid` that is no player's | Built | Given by nearness and by `SetNetworkOwner` as any part, with what it sits in; the server's once it is dead |
+| A push, a velocity or an older mover from a script | Built | On the side that simulates the part; a server's `ApplyImpulse` also on what is a player's only for being near |
+| Parts another side moves | Built | Shown a tenth of a second in the past, between one word of the server and the next. **Proposed:** the delay |
 
 ## The session
 

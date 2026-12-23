@@ -222,8 +222,13 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 252. Whether an error in `OnServerInvoke` is also printed on the side it ran on. The design prints it there and raises it in the invoker.
 253. What an `InvokeClient` does when its player leaves or its client lacks the `RemoteFunction`. The design raises an error.
 254. How near a player must be to be given a loose part, how long it is kept, and how soon after a part is made. The design gives it within 40 studs, keeps it to 50, and decides every 0.2 seconds.
-255. What `GetNetworkOwner` gives for a part of a character that is no player's near a player, and for a part just given with `SetNetworkOwner`. The design gives nil and the player.
+255. What `GetNetworkOwner` gives for a part just given with `SetNetworkOwner`, before the next step. The design gives the player.
 256. The `PlayerExitReason` a client's own `PlayerRemoving` is given, and that of a player whose own client kicked it. The design gives `Unknown`.
 257. Whether `Changed` on a value object fires for its `Name`, and whether `Changed` on another instance fires for an attribute. The design fires neither.
 258. How soon the default loading screen goes when there is something in `ReplicatedFirst`. The design waits 5 seconds.
 259. What `SoundService.RespectFilteringEnabled` is in a place that never set it: the reference pages say true and the class data false. The design gives the property the default true.
+260. Whether a character that is no player's is given to a player near it as a loose part is, and what becomes of its owner when it dies. The design gives it as any part, and takes a dead one back to the server.
+261. Who owns a loose seat with more than one player in what it is part of. The design gives it to who sits in a `VehicleSeat`, and else to the first.
+262. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
+263. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
+264. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.

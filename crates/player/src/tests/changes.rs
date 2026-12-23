@@ -219,3 +219,34 @@ fn a_sound_a_client_plays_is_the_servers_too_only_where_the_place_says_so() {
         assert_eq!(pair.server_printed(), [expected], "{respects}");
     }
 }
+
+/// To be enabled once `CollectionService` is built.
+#[test]
+#[ignore = "CollectionService is not built"]
+fn a_tag_the_server_adds_and_removes_reaches_the_client() {
+    let mut pair = Pair::new();
+    pair.join();
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.client.runtime.run_source(
+        "listen",
+        r#"
+        local tags = game:GetService("CollectionService")
+        tags:GetInstanceAddedSignal("Lava"):Connect(function(part) print("added", part) end)
+        tags:GetInstanceRemovedSignal("Lava"):Connect(function(part) print("removed", part) end)
+        "#,
+    );
+    let floor = r#"game:GetService("CollectionService"):AddTag(workspace.Baseplate, "Lava")"#;
+    pair.server.run_source("add", floor);
+    pair.frames(3);
+    pair.client.runtime.run_source(
+        "has",
+        "print(workspace.Baseplate:HasTag('Lava'), #game:GetService('CollectionService'):GetTagged('Lava'))",
+    );
+    pair.server
+        .run_source("remove", "workspace.Baseplate:RemoveTag('Lava')");
+    pair.frames(3);
+    assert_eq!(
+        pair.printed(),
+        ["added Baseplate", "true 1", "removed Baseplate"]
+    );
+}

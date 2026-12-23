@@ -16,6 +16,7 @@ placewright-simulation.workspace = true
 placewright-roles.workspace = true
 placewright-pack.workspace = true
 placewright-assets.workspace = true
+placewright-native.workspace = true
 placewright-packager.workspace = true
 
 [dev-dependencies]

@@ -35,13 +35,16 @@ use placewright_http::{
     trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
 };
 use placewright_identity::GuestIdentity;
+use placewright_native::loose;
+use placewright_pack::Side;
 use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
     Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
     InProcessMemoryHub, InProcessMessageHub, Joined, LaunchError, LocalIdentity, Login, PlaceId,
-    RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId,
+    RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId, BUILD_ID,
 };
 use placewright_script::{terminal_output, Stores};
+use placewright_simulation::MeshFeed;
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
@@ -524,18 +527,24 @@ fn start_server(
         ));
     }
     let classes = Rc::new(placewright_classdata::class_db());
-    let model = match &setup.place {
-        PlaceFrom::File(path) => placewright_place::load(&disk::read(path)?, &classes)
-            .map_err(|error| format!("cannot load `{path}`: {error}"))?,
+    // The place, and the meshes its parts collide as.
+    let (model, meshes) = match &setup.place {
+        PlaceFrom::File(path) => (
+            placewright_place::load(&disk::read(path)?, &classes)
+                .map_err(|error| format!("cannot load `{path}`: {error}"))?,
+            Some(loose::meshes(path, BUILD_ID)?),
+        ),
         #[cfg(test)]
-        PlaceFrom::Baked { name, bytes } => {
+        PlaceFrom::Baked { name, bytes } => (
             placewright_assets::content::read_place(bytes, &classes)
-                .map_err(|error| format!("{name}: {error}"))?
-        }
+                .map_err(|error| format!("{name}: {error}"))?,
+            None,
+        ),
         PlaceFrom::Pack { name, found } => {
             let start = crate::session::pack::start_place(found)?;
-            placewright_assets::content::read_place(&start.bytes, &classes)
-                .map_err(|error| format!("{name}: {error}"))?
+            let model = placewright_assets::content::read_place(&start.bytes, &classes)
+                .map_err(|error| format!("{name}: {error}"))?;
+            (model, Some(found.loader(Side::Server)?))
         }
     };
     let stores = Stores {
@@ -564,7 +573,11 @@ fn start_server(
     let sink = terminal_output(move || failed.store(true, Ordering::Relaxed));
     let listener = Box::new(listener);
     let scripts = &setup.scripts;
-    Served::start(model, listener, door, stores, sink, scripts, || {
+    let mut served = Served::start(model, listener, door, stores, sink, scripts, || {
         setup.failed.store(true, Ordering::Relaxed)
-    })
+    })?;
+    if let Some(meshes) = meshes {
+        served.server.set_meshes(MeshFeed::new(meshes));
+    }
+    Ok(served)
 }

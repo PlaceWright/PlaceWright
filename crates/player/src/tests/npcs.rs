@@ -137,7 +137,7 @@ fn a_script_gives_an_npc_to_a_player_and_takes_it_back() {
     assert!(near(server, client, 0.01), "{server:?} {client:?}");
 
     // Far from the player it is the server's, unless a script says otherwise.
-    let gave = "workspace.Bot:PivotTo(CFrame.new(150, 3, 0))
+    let gave = "workspace.Bot.HumanoidRootPart.CFrame = CFrame.new(150, 3, 0)
         workspace.Bot.HumanoidRootPart:SetNetworkOwner(game.Players.Ada)";
     on_server(&mut pair, gave);
     pair.frames(60);
@@ -156,9 +156,10 @@ fn a_script_gives_an_npc_to_a_player_and_takes_it_back() {
 #[test]
 fn an_npcs_owner_can_put_it_nowhere_it_could_not_go_nor_move_it_dead() {
     let mut pair = pair();
-    pair.client
-        .runtime
-        .run_source("teleport", "workspace.Bot:PivotTo(CFrame.new(3000, 3, 0))");
+    pair.client.runtime.run_source(
+        "teleport",
+        "workspace.Bot.HumanoidRootPart.CFrame = CFrame.new(3000, 3, 0)",
+    );
     pair.frames(30);
     let (server, client) = both(&pair);
     assert!(near(server, [10.0, 3.0, 0.0], 0.5), "{server:?}");

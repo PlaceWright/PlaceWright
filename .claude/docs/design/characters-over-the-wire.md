@@ -45,8 +45,8 @@ Every unanchored part is simulated by one side: the server, or the client of one
 
 **Who owns what** (`game/ownership.rs` in `placewright-server`), decided every 0.2 seconds and before the next step after a script asks:
 
-1. A mechanism with a part of a player's character in it is that player's. What is welded to the character goes where the character goes.
-2. One with a part of any other model with a `Humanoid` in it is the server's, which moves that character.
+1. A mechanism with a part of a player's character in it is that player's, a seat it sits in among them. Of several players in one, who sits in a `VehicleSeat` has it. What is welded to the character goes where the character goes.
+2. One with a dead character that is no player's, a loose limb of one, or two such characters welded into one body is the server's.
 3. What a script last asked for any of its parts, with `SetNetworkOwner`.
 4. Otherwise the player whose living character is nearest, within 40 studs of one of its bodies. It stays with its owner to 50 studs, unless another player is nearer by more than 10. A player has at most 128 mechanisms this way.
 5. Otherwise the server.
@@ -56,6 +56,10 @@ Every unanchored part is simulated by one side: the server, or the client of one
 **The owner** is told with `Own`: a group number, an epoch and every part. Its physics then moves those parts (`Physics::follow_all_but`), welded and constrained to each other as on a server, and holds every other loose part as a fixed body where the server puts it. It never destroys one for falling. Each frame it says where the root part of each body that moved is, with its velocities, in `Parts`: up to 12 bodies in a datagram, and each once more on the reliable channel when it has come to rest. Its own scripts may move what it owns, and that reaches the server.
 
 **The server** holds the parts its clients own as fixed bodies (`Physics::follow_only`), moves each body where its owner says, and tells the other clients as it tells any change. The owner is not told its own parts' `CFrame` and velocities. If a server script moves one, the owner is told where all of the group is and given it anew under the next epoch; what it said under the last is dropped. A velocity a script or an explosion sets is told as it is. When a mechanism changes owner or shape, the group is taken with `Disown`, and a client that lost a part is told where it is.
+
+**A character that is no player's** is one body of its mechanism (`OwnedBody::character`), and is given as any. Both sides keep who has one in `Ownership::give`, which each side's character controller asks: the owner's walks it, the server's holds it as it holds a player's. The owner says where its root part is, in `Parts`, and its states, `FloorMaterial` and jumps, in `ToServer::Humanoid`, as of its own character. A server script's `Move`, `MoveTo`, `Jump` and `ChangeState` reach the owner as changes to the `Humanoid`, `MoveToFinished` fires on both sides, and the server works out `MoveDirection` itself. While a seat has it, its owner's word of its place is not taken: it is where the seat is.
+
+**Shown a moment ago.** A client shows a loose part another side moves as it shows [other players' characters](#other-players-characters): `INTERPOLATION_DELAY` in the past, between two words of where it was (`smooth.rs` in the client crate). The words are the `CFrame` and velocity changes themselves, and `Clock` before their list gives the server's time of them. A part a list says nothing of is at rest where it was last told, exactly. One that is anchored, new or the client's own, or that went further than 20 studs at once, is there at once. Writing it queues no event.
 
 **What an owner may say.** Numbers must be finite, a rotation a rotation, a speed at most 2000, and a body may not go further than 1.5 times its speed (at least 50 studs a second) for the time since it was last heard of, at most a second, plus 10 studs. Anything else is refused and the group is given anew. **Proposed:** all of it: Roblox documents that it checks nothing here, so its scripts must, as ours still should.
 

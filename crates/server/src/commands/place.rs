@@ -13,16 +13,17 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use placewright_native::files;
+use placewright_native::{files, loose};
 use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{
     hex, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging,
-    PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
+    PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey, BUILD_ID,
 };
 use placewright_script::{terminal_output, OutputLevel, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::Door;
+use placewright_simulation::MeshFeed;
 use placewright_store::{place_save_folder, SqliteDataStore};
 use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
@@ -244,11 +245,13 @@ pub fn run(options: &Options) -> Result<(), String> {
     let classes = Rc::new(placewright_classdata::class_db());
     // A server pack gives its start place, and the game's build, which the server
     // says and compares from now on; a place file is for development.
-    let model = if pack::take_build(path.as_ref())? {
-        pack::start_place(path.as_ref(), &classes)?
+    let (model, meshes) = if pack::take_build(path.as_ref())? {
+        let model = pack::start_place(path.as_ref(), &classes)?;
+        (model, pack::loader(path.as_ref()))
     } else {
-        placewright_place::load(&files::read(path)?, &classes)
-            .map_err(|error| format!("cannot load `{path}`: {error}"))?
+        let model = placewright_place::load(&files::read(path)?, &classes)
+            .map_err(|error| format!("cannot load `{path}`: {error}"))?;
+        (model, loose::meshes(path, BUILD_ID)?)
     };
 
     let save = match &options.save {
@@ -311,6 +314,7 @@ pub fn run(options: &Options) -> Result<(), String> {
     let mut served = Served::start(model, listener, door, stores, sink, &scripts, || {
         failed.set(true)
     })?;
+    served.server.set_meshes(MeshFeed::new(meshes));
     eprintln!("placewright-server: serving `{path}` at `{address}`");
     if launched {
         println!("{} {address}", control::ADDRESS);

@@ -42,6 +42,7 @@ mod smooth;
 pub mod sound;
 
 pub use fonts::FontFeed;
+pub use placewright_simulation::MeshFeed;
 pub use sound::Sounds;
 
 pub struct Client {
@@ -97,6 +98,8 @@ pub struct Client {
     shown_between: Vec<(InstanceId, CFrame, CFrame)>,
     /// What brings the interface's fonts, if the host gave it anything.
     fonts: Option<FontFeed>,
+    /// What brings the meshes parts collide as, if the host gave it anything.
+    meshes: Option<MeshFeed>,
     /// What the client's sounds are heard through, if the host gave it anything.
     sounds: Option<Sounds>,
 }
@@ -205,6 +208,7 @@ impl Client {
             before_step: None,
             shown_between: Vec::new(),
             fonts: None,
+            meshes: None,
             sounds: None,
         })
     }
@@ -322,6 +326,24 @@ impl Client {
     /// startup. A client given nothing lays words out and has no letters to draw.
     pub fn set_fonts(&mut self, fonts: FontFeed) {
         self.fonts = Some(fonts);
+    }
+
+    /// Gives the client the pack the meshes its parts collide as come from. The host does
+    /// it at startup. A client given nothing has them collide as their boxes.
+    pub fn set_meshes(&mut self, meshes: MeshFeed) {
+        self.meshes = Some(meshes);
+    }
+
+    /// Asks for the meshes parts collide as and takes one that has come.
+    /// [`receive`](Self::receive) does it, before the frame's steps.
+    fn load_meshes(&mut self) {
+        let warning = self.meshes.as_mut().and_then(|meshes| {
+            let model = self.runtime.model().borrow();
+            meshes.run(&model, &self.world, (self.clock)())
+        });
+        if let Some(warning) = warning {
+            self.warn(&warning);
+        }
     }
 
     /// Asks for the fonts the interface needs and takes those that have come.
@@ -648,6 +670,7 @@ impl Client {
         if applied {
             self.runtime.deliver();
         }
+        self.load_meshes();
         if self.player.is_some() {
             self.join_sent = None;
         }

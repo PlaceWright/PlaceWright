@@ -27,14 +27,17 @@ fn another_players_death_and_respawn_are_seen() {
         // Its joints are gone and its parts fall where the server has them.
         assert!(find(&model, "Workspace.Ada.RightFoot.RightAnkle").is_none());
     }
-    // Her parts fall where the server's physics puts them.
-    game.frames(15);
+    // Her parts fall where the server's physics puts them, as Bob sees a moment later.
     let foot = |model: &DataModel| {
         let foot = find(model, "Workspace.Ada.RightFoot").unwrap();
-        model.get(foot, "CFrame").unwrap()
+        model.read(foot).cframe("CFrame").unwrap().position[1]
     };
-    let server_foot = foot(&game.server.runtime().model().borrow());
-    assert_eq!(foot(&game.model(bob)), server_foot);
+    game.frames(7);
+    let then = foot(&game.server.runtime().model().borrow());
+    game.frames(8);
+    let now = foot(&game.server.runtime().model().borrow());
+    let seen = foot(&game.model(bob));
+    assert!(now < seen && seen < then + 0.5, "{now} {seen} {then}");
     // Half a second after death the server gives her another, and Bob sees it.
     game.frames(20);
     let comings = comings(&game.printed(bob));

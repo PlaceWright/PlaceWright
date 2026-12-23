@@ -375,3 +375,7 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: the older body movers are built, as games still use them, from the damped springs their properties describe; how near they are to Studio's is listed in to-verify.
 - 2026-12-23: The surface of an anchored part with a velocity carries what is on it. All 25 parts of the conveyors station then match Studio's record.
 - 2026-12-23: Parts a `Motor6D` holds are one body with what holds them, outside a character.
+- 2026-12-23: A character that is no player's can be a client's to simulate, by nearness and by `SetNetworkOwner`, as Roblox documents. Proposed: a dead one goes back to the server, and a mechanism with several players in it is the driver's.
+- 2026-12-23: Proposed: parts another side moves are shown 0.1 seconds in the past, as other players' characters are, by the server's time of each list of changes. A jump of more than 20 studs is shown at once.
+- 2026-12-23: Proposed: the game server itself refuses a player past `Players.MaxPlayers`, with a close code of its own, besides the coordinator that seats no more.
+- 2026-12-23: Each host gives its physics the game's meshes: its pack's, or for a place file played with no pack those in the `assets` folder beside it.
