@@ -3,13 +3,24 @@
 use placewright_render::{Gpu, Graphics, Image, Instance, WgpuRenderer};
 
 /// A renderer of pictures this large, into a target that encodes sRGB itself or not.
-/// `None`, with a note, where there is no graphics adapter.
+/// `None`, with a note, where there is no graphics adapter, unless
+/// `PLACEWRIGHT_REQUIRE_GRAPHICS` says there must be one. With
+/// `PLACEWRIGHT_SOFTWARE_GRAPHICS` it draws in software, as a machine with no graphics
+/// card does.
 pub fn renderer(width: u32, height: u32, encodes: bool) -> Option<WgpuRenderer> {
-    match pollster::block_on(Graphics::request_timed(&Instance::new(), Gpu::Best)) {
+    let gpu = match std::env::var_os("PLACEWRIGHT_SOFTWARE_GRAPHICS") {
+        Some(_) => Gpu::Software,
+        None => Gpu::Best,
+    };
+    match pollster::block_on(Graphics::request_timed(&Instance::new(), gpu)) {
         Ok(graphics) => Some(WgpuRenderer::attached(
             graphics.off_screen(width, height, encodes),
         )),
-        Err(_) => {
+        Err(error) => {
+            assert!(
+                std::env::var_os("PLACEWRIGHT_REQUIRE_GRAPHICS").is_none(),
+                "{error}"
+            );
             println!("SKIPPED: no graphics adapter");
             None
         }

@@ -7,8 +7,10 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use placewright_testkit::process;
+
 fn folder(name: &str) -> PathBuf {
-    placewright_testkit::process::folder(env!("CARGO_TARGET_TMPDIR"), "loading", name)
+    process::folder(env!("CARGO_TARGET_TMPDIR"), "loading", name)
 }
 
 /// A loopback address where nothing listens.
@@ -24,6 +26,7 @@ fn join(dir: &Path, coordinator: &str, more: &[&str]) -> Option<Output> {
     let output = Command::new(env!("CARGO_BIN_EXE_placewright-player"))
         .args(["--join", coordinator, "--hidden", "--save"])
         .arg(dir.join("save"))
+        .args(process::gpu(std::env::var_os(process::SOFTWARE_VARIABLE)))
         .args(more)
         .output()
         .unwrap();
@@ -33,7 +36,7 @@ fn join(dir: &Path, coordinator: &str, more: &[&str]) -> Option<Output> {
         || said.contains("cannot start")
         || said.contains("cannot draw to the window")
     {
-        println!("SKIPPED: no window or graphics adapter here: {said}");
+        process::no_graphics(std::env::var_os(process::REQUIRE_VARIABLE), &said);
         return None;
     }
     Some(output)

@@ -12,7 +12,7 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use placewright_packager::outputs::{self, Runtimes};
 use placewright_packager::{icon, project, Hosting};
-use placewright_testkit::places;
+use placewright_testkit::{places, process};
 use placewright_wizard::{screens, style, Dialogs, Notice, Step, Wizard};
 
 /// The test's stand-in for the file dialogs and the file manager: each dialog gives
@@ -90,13 +90,16 @@ fn picture(harness: &mut Harness<'_, State>, name: &str) {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wizard-steps");
     std::fs::create_dir_all(&folder).unwrap();
     if !can_draw() {
-        println!("SKIPPED the picture {name}: no graphics adapter");
+        process::no_graphics(std::env::var_os(process::REQUIRE_VARIABLE), name);
         return;
     }
     let image = match harness.render() {
         Ok(image) => image,
         Err(error) => {
-            println!("SKIPPED the picture {name}: {error}");
+            process::no_graphics(
+                std::env::var_os(process::REQUIRE_VARIABLE),
+                &format!("{name}: {error}"),
+            );
             return;
         }
     };

@@ -5,7 +5,7 @@ use placewright_render::{Gpu, Level, Quality};
 pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>]...
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
-                          [--hidden] [--size <width>x<height>] [--gpu best|low]
+                          [--hidden] [--size <width>x<height>] [--gpu best|low|software]
                           [--quality auto|1..10]
                           [--save <folder>]
                           [--loading-screenshot <file.png>] [--timings]
@@ -57,9 +57,11 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
   --unpaced            with --hidden, draw the game's frames one after another
                        instead of 60 a second, so a graphics device runs at its
                        full speed while what a frame costs is measured
-  --gpu best|low       draw with the machine's fastest graphics adapter (the
-                       default) or, with `low`, its least powerful, to see how
-                       the game runs on a lesser machine
+  --gpu best|low|software
+                       draw with the machine's fastest graphics adapter (the
+                       default) or, to see how the game runs on a lesser
+                       machine, with `low` its least powerful, or with
+                       `software` none, but the processor
   --quality auto|1..10 how much detail to draw: a level from 1, the fastest, to 10,
                        all there is, or `auto` (the default) to have it picked by
                        how long frames take to draw. With --hidden the default is
@@ -181,7 +183,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 gpu = match rest.next().map(String::as_str) {
                     Some("best") => Gpu::Best,
                     Some("low") => Gpu::Low,
-                    _ => return Err("`--gpu` needs `best` or `low`".to_owned()),
+                    Some("software") => Gpu::Software,
+                    _ => return Err("`--gpu` needs `best`, `low` or `software`".to_owned()),
                 };
             }
             "--quality" => {

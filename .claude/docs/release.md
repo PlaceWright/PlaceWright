@@ -87,9 +87,22 @@ In SignPath: add the predefined trusted build system "GitHub.com" to the organis
 
 What the foundation asks of a project, from its [terms](https://signpath.org/terms): an open-source licence, a code signing policy on the project's page (it is in the [README](../../README.md#code-signing-policy)), multi-factor authentication for every team member on GitHub and SignPath, builds made by the automated workflow from this repository, and a person approving each release's signing.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs `scripts/check.sh` on every push, on `ubuntu-latest` and `windows-latest`. Neither runner has a graphics card. Windows draws in software with its own WARP adapter. The Linux job installs a virtual display (`xvfb`), the X libraries a window needs and Mesa's software Vulkan driver, lavapipe, as `LINUX_PACKAGES`, and runs the check under `xvfb-run`, so a hidden player opens its window there as it does anywhere.
+
+`PLACEWRIGHT_REQUIRE_GRAPHICS`, set in CI, makes a test that finds no window or graphics adapter fail; without it such a test says `SKIPPED` and why.
+
+To run what CI runs on one machine:
+
+- **Linux**: `bash scripts/ci-linux.sh`, with Docker, builds an image as the runner is, from what `ci.yml` installs, and runs the check there on the working tree. A command after it is run in place of the check, such as `xvfb-run -a cargo nextest run --workspace --no-fail-fast`. The build is kept in the volume `placewright-ci`.
+- **Windows with no graphics card**: `PLACEWRIGHT_SOFTWARE_GRAPHICS=1` has the tests that draw, and the players that tests start, use the software adapter.
+
+A test of exact pixels allows for the least a software adapter may differ by, stated beside it.
+
 ## The workflow
 
-`.github/workflows/release.yml` runs on a tag `v*` or by hand. A Linux job builds the Linux server and the browser client, with the WASI SDK and `wasm-bindgen` downloaded from their GitHub releases at pinned versions and checked against SHA-256 sums recorded from the first download; a Windows job takes them, runs `release.sh` with `--web-from` and `--linux-server`, and attaches the zip and the installer to a draft prerelease. Publishing the draft is left to the owner. It has not been run.
+`.github/workflows/release.yml` runs on a tag `v*` or by hand. A Linux job builds the Linux server and the browser client, with the WASI SDK and `wasm-bindgen` downloaded from their GitHub releases at pinned versions and checked against SHA-256 sums recorded from the first download; a Windows job takes them, runs `release.sh` with `--web-from` and `--linux-server`, and attaches the zip and the installer to a draft prerelease. Publishing the draft is left to the owner. It has not been run. It runs no tests: CI does.
 
 ## Open decisions
 

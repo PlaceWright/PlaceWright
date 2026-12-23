@@ -13,6 +13,9 @@ pub enum Gpu {
     /// The one that uses least power, an integrated adapter where there is one: how
     /// the game runs on a lesser machine, for checking that it runs well there.
     Low,
+    /// The one that draws in software, with the processor alone (WARP on Windows,
+    /// Mesa's lavapipe on Linux): how the game runs on a machine with no graphics card.
+    Software,
 }
 
 /// Whether a shown picture waits for the display.
@@ -231,7 +234,9 @@ pub(super) async fn device_for(
             power_preference: match gpu {
                 Gpu::Best => wgpu::PowerPreference::HighPerformance,
                 Gpu::Low => wgpu::PowerPreference::LowPower,
+                Gpu::Software => wgpu::PowerPreference::None,
             },
+            force_fallback_adapter: gpu == Gpu::Software,
             ..Default::default()
         })
         .await

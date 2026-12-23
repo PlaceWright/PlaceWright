@@ -237,14 +237,23 @@ fn an_accepted_connection_outlives_its_listener() {
 
 #[test]
 fn dropping_a_connection_does_not_hold_up_the_caller() {
-    let mut listener = listen();
-    let client = QuicConnector::new().connect(listener.address()).unwrap();
+    // A linger far longer than any pause of a busy machine, so a drop that waited
+    // for it could not be taken for a slow one that did not.
+    let config = QuicConfig {
+        close_linger: Duration::from_secs(20),
+        ..QuicConfig::default()
+    };
+    let identity = ServerIdentity::generate().unwrap();
+    let mut listener = QuicListener::bind("127.0.0.1:0", &identity, config).unwrap();
+    let client = QuicConnector::with_config(config)
+        .connect(listener.address())
+        .unwrap();
     let server = accept(&mut listener);
     let started = Instant::now();
     drop(client);
     // The close exchange takes a round trip or two, not the linger.
     assert!(
-        started.elapsed() < Duration::from_millis(500),
+        started.elapsed() < config.close_linger / 2,
         "{:?}",
         started.elapsed()
     );
