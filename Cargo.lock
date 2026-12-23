@@ -4232,6 +4232,7 @@ dependencies = [
  "placewright-rig",
  "placewright-script",
  "placewright-testkit",
+ "placewright-transport",
 ]
 
 [[package]]

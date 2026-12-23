@@ -198,3 +198,24 @@ fn a_part_is_resized_and_its_nearest_point_found() {
         0,
     );
 }
+
+#[test]
+fn older_names_of_properties_are_the_newer_ones() {
+    passes(
+        r#"
+        local block = part { Anchored = true, brickColor = BrickColor.new("Bright red"), formFactor = "Custom" }
+        check("colour", { block.BrickColor, block.brickColor }, { BrickColor.new("Bright red"), BrickColor.new("Bright red") })
+        local mover = Instance.new("BodyVelocity")
+        mover.velocity, mover.maxForce = Vector3.new(1, 2, 3), Vector3.one
+        check("mover", { mover.Velocity, mover.MaxForce }, { Vector3.new(1, 2, 3), Vector3.one })
+        local gyro = Instance.new("BodyGyro")
+        gyro.cframe = CFrame.new(1, 2, 3)
+        check("gyro", gyro.CFrame, CFrame.new(1, 2, 3))
+        local weld = Instance.new("Weld")
+        weld.part1 = block
+        check("joint", weld.Part1, block)
+        print("done")
+        "#,
+        0,
+    );
+}

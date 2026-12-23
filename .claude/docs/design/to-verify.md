@@ -194,3 +194,17 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 224. How far the sun's rays reach for each `Spread`, and how bright they are.
 225. How high and thick the clouds are, what `Cover` and `Density` do between 0 and 1, and whether they drift in still air. The design has them 1,800 studs up and 700 deep, drifting slowly.
 226. Whether a post effect blurs a GUI in the world. The design blurs that and not the screen's.
+227. How strongly each older mover pulls: the design has `BodyVelocity` push with `P` times the speed it is short of, `BodyPosition` with `P` times the distance less `D` times the speed, and so sag under gravity, and `BodyGyro` and `BodyAngularVelocity` the same for turning, by the assembly's own inertia.
+228. How `RocketPropulsion` steers, brakes and turns, what `CartoonFactor` does, and how near `TargetRadius` it says it is there.
+229. How fast `RotateP`, `RotateV` and `VelocityMotor` turn, and whether `Motor.MaxVelocity` counts by the step at 60 a second.
+230. How near two parts must be to touch (the design has 0.02 studs, and 0.1 for a limb), and whether a part listened to while it already rests on another is told of that.
+231. Whether a client is told of touches between two parts its server moves, and between parts a `NoCollisionConstraint` keeps apart. The design tells of both.
+232. In what order the two parts of a touch are told, whether `Humanoid.Touched` comes after its limb's own, and where in the step all of them fire. The design has them before `PostSimulation`.
+233. What a query with an unregistered `CollisionGroup` meets: everything, in the design.
+234. Whether an overlap query returns `Terrain`, and where a sent shape meets water. The design returns it where its ground is, and tests the water ahead of the shape's middle.
+235. How far a `Default` and a `PreciseConvexDecomposition` mesh is from its picture in Studio, and what such a `MeshPart` weighs there.
+236. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it.
+237. Whether `BindToCollisionSummaries` calls back in a step with no contact. The design does not.
+238. What setting the velocity of a character's root part does while it stands: the design takes it off the ground when it goes up by more than a stud a second, and slows the rest at the rate it walks.
+239. What `ApplyImpulse` on one client's own character weighs: the design counts every part of its assembly.
+240. What a `TrussPart` with a missing side is solid as. The design has its whole box.

@@ -137,6 +137,17 @@ pub trait PartWorld {
         None
     }
 
+    /// As [`cast`](Self::cast), among the parts as they were when it was last asked or
+    /// stepped, for a caller that is changing the tree meanwhile.
+    fn cast_as_last_seen(
+        &self,
+        _origin: [f32; 3],
+        _direction: [f32; 3],
+        _filter: &Filter,
+    ) -> Option<PartHit> {
+        None
+    }
+
     /// Casts a shape from a place.
     fn cast_shape(
         &self,

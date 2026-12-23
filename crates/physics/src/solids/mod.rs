@@ -203,7 +203,8 @@ impl Solids {
             let (id, what) = match change {
                 TreeChange::Parent { id } => (id, Changed::Parent),
                 TreeChange::Property { id, property } => {
-                    if Some(id) == place && &*property == collision::PROPERTY {
+                    let of_groups = [collision::PROPERTY, SHARES_GROUPS].contains(&&*property);
+                    if of_groups && (Some(id) == place || Some(id) == workspace) {
                         self.regroup(model);
                         continue;
                     }
@@ -313,7 +314,7 @@ impl Solids {
         self.by_id.clear();
         self.tree = Bvh::new();
         self.joints_changed = true;
-        self.groups = CollisionGroups::of_workspace(model);
+        self.groups = self.groups_of(model);
         let Some(workspace) = self.workspace else {
             return;
         };
@@ -327,8 +328,19 @@ impl Solids {
 
     /// The groups of the place changed: each part's number is found anew.
     fn regroup(&mut self, model: &DataModel) {
-        self.groups = CollisionGroups::of_workspace(model);
+        self.groups = self.groups_of(model);
         self.read_again(model, |part| part.grouped);
+    }
+
+    /// The groups of the world: a `WorldModel` has its own unless it shares the place's.
+    fn groups_of(&self, model: &DataModel) -> CollisionGroups {
+        match self
+            .own
+            .filter(|own| !model.read(*own).flag(SHARES_GROUPS, false))
+        {
+            Some(own) => CollisionGroups::of(model, own),
+            None => CollisionGroups::of_workspace(model),
+        }
     }
 
     fn read_again(&mut self, model: &DataModel, which: impl Fn(&Part) -> bool) {
@@ -472,6 +484,9 @@ impl Solids {
         }
     }
 }
+
+/// The property of a `WorldModel` that has it go by the place's groups.
+const SHARES_GROUPS: &str = "UseWorkspaceCollisionGroups";
 
 /// The class of a world beside `Workspace`.
 const WORLD_CLASS: &str = "WorldModel";

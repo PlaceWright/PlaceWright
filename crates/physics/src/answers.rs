@@ -30,6 +30,15 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         self.0.borrow().cast(origin, direction, filter)
     }
 
+    fn cast_as_last_seen(
+        &self,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        filter: &Filter,
+    ) -> Option<PartHit> {
+        self.0.borrow().cast(origin, direction, filter)
+    }
+
     fn cast_shape(
         &self,
         model: &DataModel,

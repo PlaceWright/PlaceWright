@@ -360,3 +360,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: blur and colour correction are kept at every quality level, since games use them to tell a player something; bloom, depth of field and the sun's rays go below level 4.
 - 2026-12-23: Each kind of work spread over frames does one piece in its turn even when the frame's time is spent. A place that took longer than the budget each frame never loaded its images.
 - 2026-12-23: The player and the browser client run and draw their frames through one crate, `placewright-view`. The browser takes the player's turns at the work spread over frames, in place of a fixed order in which building the terrain could hold the rest back, and keeps its 8 ms.
+- 2026-12-23: Queries and touches are answered from an index of parts of our own, kept by a journal of the tree, and not from the Rapier world. It holds parts that do not collide and the limbs of characters, and a query between steps sees what a script has just moved, as on Roblox.
+- 2026-12-23: Proposed: `Default` and `PreciseConvexDecomposition` meshes are cut into hulls by V-HACD, a published method that `parry` has. Both sides' packs carry meshes, since the server simulates the parts made of them.
+- 2026-12-23: Proposed: the older body movers are built, as games still use them, from the damped springs their properties describe; how near they are to Studio's is listed in to-verify.
+- 2026-12-23: The surface of an anchored part with a velocity carries what is on it. All 25 parts of the conveyors station then match Studio's record.
+- 2026-12-23: Parts a `Motor6D` holds are one body with what holds them, outside a character.

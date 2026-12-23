@@ -148,13 +148,13 @@ pub(crate) fn refresh(shared: &Shared) {
     }
 }
 
-/// How far along a ray the world stands in the pointer's way.
+/// How far along a ray the world stands in the pointer's way. The tree is on loan to
+/// the interface while it asks.
 fn blocked(shared: &Shared, from: [f32; 3], direction: [f32; 3]) -> Option<f32> {
     let length = length(direction);
     let direction = direction.map(|n| n * REACH / length.max(f32::MIN_POSITIVE));
     let world = shared.world.host()?;
-    let model = shared.model.borrow();
-    let hit = world.cast(&model, from, direction, &Filter::past(&|_| false, true))?;
+    let hit = world.cast_as_last_seen(from, direction, &Filter::past(&|_| false, true))?;
     Some(hit.distance / length)
 }
 

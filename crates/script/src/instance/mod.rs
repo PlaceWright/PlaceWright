@@ -162,6 +162,14 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
     })
 }
 
+/// The name of what a script asks for, in place of an older name of it.
+fn newer_name(s: &Shared, id: InstanceId, key: String) -> String {
+    match placewright_core::older_names::newer_name(&s.model.borrow(), id, &key) {
+        Some(newer) => newer.to_owned(),
+        None => key,
+    }
+}
+
 /// A property as the file or a script set it, whether or not the class data knows it,
 /// or else its default.
 pub(crate) fn stored(model: &DataModel, id: InstanceId, name: &str) -> Option<Value> {
@@ -308,7 +316,7 @@ pub(crate) fn register(
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
-            let key = key_text(args.get(1));
+            let key = newer_name(&s, id, key_text(args.get(1)));
             if crate::interface::gui::is_worked_out(&key) {
                 crate::interface::gui::refresh(&s);
             }
@@ -383,7 +391,7 @@ pub(crate) fn register(
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
-            let key = key_text(args.get(1));
+            let key = newer_name(&s, id, key_text(args.get(1)));
             let (expected, classes) = {
                 let model = s.model.borrow();
                 if !model.contains(id) {

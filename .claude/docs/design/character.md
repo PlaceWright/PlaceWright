@@ -26,7 +26,7 @@ The script crate and the controller do not know each other. Both read and write 
 | `NetworkHumanoidState`, hidden from scripts | The controller, and `Humanoid:ChangeState` | `Humanoid:GetState`, and the controller: a state it did not write is a request |
 | `Jump` | A script sets it true; the controller sets it false | Both |
 | `MoveDirection`, `FloorMaterial` | The controller | Scripts, which cannot set them |
-| `AssemblyLinearVelocity` of the root part | The controller, quietly, every step | Scripts, which cannot yet set it |
+| `AssemblyLinearVelocity` of the root part | The controller, quietly, every step | Scripts. A value the controller did not write, from a script or a push, becomes the capsule's velocity, and one that goes up takes it off the ground |
 | `WalkSpeed`, `JumpHeight`, `JumpPower`, `UseJumpPower`, `HipHeight`, `MaxSlopeAngle`, `AutoRotate` | Scripts | The controller, every step |
 
 The two hidden properties are in the class data as hidden and not scriptable. `HumanoidState` is the `HumanoidStateType` enum in the core.

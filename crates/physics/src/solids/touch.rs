@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::value::vector::{length, sub};
 use placewright_core::value::CFrame;
-use placewright_core::{touch, DataModel, InstanceId, Signal, Value};
+use placewright_core::{humanoid, touch, DataModel, InstanceId, Signal, Value};
 use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::parry::partitioning::BvhNode;
@@ -116,6 +116,19 @@ pub(crate) fn listened(model: &mut DataModel) -> BTreeSet<InstanceId> {
             // Fails only for one already gone, which needs nothing more.
             let _ = model.destroy(one);
         }
+    }
+    // A limb that came after its `Humanoid` was listened to holds nothing that says so.
+    let humanoids: Vec<InstanceId> = model.instances_of(humanoid::CLASS).collect();
+    for one in humanoids {
+        let character = model.parent(one).ok().flatten();
+        let Some(character) = character.filter(|_| touch::hears(model, one)) else {
+            continue;
+        };
+        let limbs = model.children(character).unwrap_or_default().into_iter();
+        heard.extend(limbs.filter(|limb| {
+            model.is_a(*limb, super::PART_CLASS) == Ok(true)
+                && model.read(*limb).flag("CanTouch", true)
+        }));
     }
     heard
 }
