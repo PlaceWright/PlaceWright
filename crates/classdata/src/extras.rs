@@ -58,8 +58,32 @@ pub(crate) const OLDER_ITEM_NAMES: [(&str, &str, u32); 37] = [
     ("SurfaceType", "Bumps", 1),
 ];
 
+/// Adds what a player's settings are until something changes them.
+fn add_user_settings(builder: &mut ClassDbBuilder) {
+    let settings = "UserGameSettings";
+    for (property, enum_name) in [
+        ("ComputerCameraMovementMode", "ComputerCameraMovementMode"),
+        ("ComputerMovementMode", "ComputerMovementMode"),
+        ("ControlMode", "ControlMode"),
+        ("RotationType", "RotationType"),
+        ("SavedQualityLevel", "SavedQualitySetting"),
+        ("TouchCameraMovementMode", "TouchCameraMovementMode"),
+        ("TouchMovementMode", "TouchMovementMode"),
+    ] {
+        builder.add_default(settings, property, Value::enum_item(enum_name, 0));
+    }
+    builder
+        .add_default(settings, "MouseSensitivity", Value::Number(1.0))
+        .add_default(settings, "GamepadCameraSensitivity", Value::Number(1.0))
+        .add_default(settings, "RCCProfilerRecordFrameRate", Value::Int(0))
+        .add_default(settings, "RCCProfilerRecordTimeFrame", Value::Int(0))
+        .add_default(settings, "VRSmoothRotationEnabled", Value::Bool(true))
+        .add_default(settings, "VignetteEnabled", Value::Bool(true));
+}
+
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
+    add_user_settings(builder);
     let service = "UserInputService";
     builder
         .add_default(

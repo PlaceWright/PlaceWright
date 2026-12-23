@@ -1,12 +1,16 @@
 //! The runtime a host drives: one Luau state over one `DataModel`.
 
 pub(crate) mod call;
-pub(crate) mod client;
 pub(crate) mod clock;
+pub(crate) mod log;
 pub(crate) mod require;
+pub(crate) mod running;
 pub(crate) mod sandbox;
+pub(crate) mod settings;
 pub(crate) mod signal;
+pub(crate) mod starting;
 pub(crate) mod task;
+pub(crate) mod unicode;
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -25,7 +29,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use crate::instance::{self, InstanceRef};
 use crate::interface::input::{self, InputState};
 use crate::runtime::call::{error_message, fail, guard};
-use crate::runtime::require::Module;
+use crate::runtime::running::{RunId, Running};
 use crate::runtime::task::{ResumeWith, Task};
 use crate::values::{self, EnumRef};
 use crate::world::camera::{self, CameraView};
@@ -224,9 +228,11 @@ pub(crate) struct Shared {
     /// The enum items scripts have named, by enum and number.
     pub(crate) enum_cache: Table,
     instance_keys: RefCell<HashMap<InstanceId, usize>>,
-    pub(crate) modules: RefCell<HashMap<InstanceId, Module>>,
-    /// Scheduled threads by address, for `task.cancel`.
-    scheduled: RefCell<HashMap<usize, TaskHandle>>,
+    pub(crate) modules: require::Modules,
+    /// Scheduled threads by address, for `task.cancel`, each with the run it is of.
+    scheduled: RefCell<HashMap<usize, (TaskHandle, Option<RunId>)>>,
+    /// Which script each thread and function belongs to.
+    pub(crate) running: Running,
     pub(crate) flush_depth: Cell<u32>,
     native_depth: Cell<u32>,
     /// Set while events are dropped at the re-entrancy limit: a listener that is a
@@ -244,8 +250,16 @@ pub(crate) struct Shared {
     pub(crate) players: RefCell<placewright_players::Server>,
     /// The host's ray cast, behind `Workspace:Raycast`.
     pub(crate) raycast: crate::world::raycast::RaycastState,
-    /// The local player, if the host named one, and its client scripts.
-    pub(crate) client: crate::runtime::client::ClientState,
+    /// Which scripts run here.
+    pub(crate) scripts: starting::ScriptState,
+    /// What the output holds and who listens to it.
+    pub(crate) log: log::LogState,
+    /// The player's settings.
+    pub(crate) settings: settings::SettingsState,
+    /// The glue's function that calls what `coroutine.finally` registered on a thread,
+    /// and whether anything ever was.
+    finish: OnceCell<Function>,
+    has_finalizers: Cell<bool>,
     /// The data store, the memory store and messaging, if the host gave them.
     pub(crate) stores: crate::stores::StoreState,
     /// Every `Sound` in the game and what the host's output was told of it.
@@ -270,20 +284,23 @@ pub(crate) struct Shared {
 type Simulation = Box<dyn FnMut(&Rc<RefCell<DataModel>>, f64)>;
 
 impl Shared {
-    /// Sends a message to the sink.
-    pub(crate) fn emit(&self, level: OutputLevel, text: &str) {
-        self.sink.output(level, text);
-    }
-
     /// Reports an uncaught error with its traceback.
     pub(crate) fn report(&self, error: &mlua::Error) {
         let mut message = error_message(error);
-        if message == TIMEOUT_MESSAGE {
+        let timed_out = message == TIMEOUT_MESSAGE;
+        if timed_out {
             if let Some(trace) = self.watchdog.trace.take() {
                 message = trace;
             }
         }
-        self.emit(OutputLevel::Error, &clean_traceback(&message));
+        let text = clean_traceback(&message);
+        self.emit(OutputLevel::Error, &text);
+        if !timed_out {
+            let (message, trace) = text
+                .split_once("\nstack traceback:\n")
+                .unwrap_or((&text, ""));
+            self.tell_error(message, &trace.replace("\n\t", "\n").replace('\t', ""));
+        }
     }
 
     /// The userdata for an instance. One instance always gives the same userdata, so
@@ -348,28 +365,114 @@ impl Shared {
             self.schedule(task, |scheduler, task| scheduler.defer(task));
             return Outcome::Suspended;
         };
-        // Only the listeners themselves are refused, not what a resumed thread does.
-        let refusing = self.refusing.replace(false);
-        let result = thread.resume::<MultiValue>(MultiValue::from_vec(args));
-        self.refusing.set(refusing);
-        match result {
-            Ok(_) if thread.status() == ThreadStatus::Resumable => Outcome::Suspended,
-            Ok(_) => Outcome::Finished,
-            Err(error) => {
-                self.report(&error);
-                Outcome::Failed
+        let ran = self.as_its_script(thread, || {
+            // Only the listeners themselves are refused, not what a resumed thread does.
+            let refusing = self.refusing.replace(false);
+            let result = thread.resume::<MultiValue>(MultiValue::from_vec(args));
+            self.refusing.set(refusing);
+            if let Err(error) = &result {
+                self.report(error);
             }
+            result
+        });
+        let Some(result) = ran else {
+            return Outcome::Finished;
+        };
+        if thread.status() == ThreadStatus::Resumable {
+            return Outcome::Suspended;
+        }
+        self.finish_thread(thread, &result);
+        let outcome = match &result {
+            Ok(_) => Outcome::Finished,
+            Err(_) => Outcome::Failed,
+        };
+        require::thread_ran(self, thread, result.ok());
+        outcome
+    }
+
+    /// Calls what `coroutine.finally` registered on a thread that has ended, in a thread
+    /// of its own.
+    fn finish_thread(&self, thread: &Thread, result: &mlua::Result<MultiValue>) {
+        if !self.has_finalizers.get() {
+            return;
+        }
+        let mut args = vec![LuaValue::Thread(thread.clone())];
+        match result {
+            Ok(values) => {
+                args.push(self.text("finished"));
+                args.extend(values.iter().cloned());
+            }
+            Err(error) => {
+                let message = error_message(error);
+                let message = message
+                    .split_once("\nstack traceback:\n")
+                    .map_or(&*message, |(message, _)| message);
+                args.push(self.text("error"));
+                args.push(self.text(message));
+            }
+        }
+        self.finish_with(args);
+    }
+
+    /// The same for one that was cancelled.
+    pub(crate) fn finish_cancelled(&self, thread: &Thread) {
+        if self.has_finalizers.get() {
+            self.finish_with(vec![
+                LuaValue::Thread(thread.clone()),
+                self.text("cancelled"),
+            ]);
         }
     }
 
-    /// Calls a function in a new thread, as a listener is called.
+    fn finish_with(&self, args: Vec<LuaValue>) {
+        let (Some(finish), Some(lua)) = (self.finish.get(), self.lua.try_upgrade()) else {
+            return;
+        };
+        // The thread that calls them is none that anything was registered on.
+        self.has_finalizers.set(false);
+        match lua.create_thread(finish.clone()) {
+            Ok(thread) => {
+                self.resume(&thread, args);
+            }
+            Err(error) => self.report(&error),
+        }
+        self.has_finalizers.set(true);
+    }
+
+    /// A text as a script value; nil if memory has run out.
+    pub(crate) fn text(&self, text: &str) -> LuaValue {
+        let made = self.lua.try_upgrade().map(|lua| lua.create_string(text));
+        match made {
+            Some(Ok(text)) => LuaValue::String(text),
+            _ => LuaValue::Nil,
+        }
+    }
+
+    /// Calls a function in a new thread, as a listener is called. A function of a script
+    /// that was stopped is not called.
     pub(crate) fn call_in_thread(&self, lua: &Lua, function: &Function, args: &[Value]) {
+        self.call_of_run(lua, self.running.of_function(function), function, args);
+    }
+
+    /// The same for a function that is known to belong to a run.
+    pub(crate) fn call_of_run(
+        &self,
+        lua: &Lua,
+        run: Option<RunId>,
+        function: &Function,
+        args: &[Value],
+    ) {
+        if run.is_some_and(|run| self.is_stopped(run)) {
+            return;
+        }
         let started = (|| {
             let args = args
                 .iter()
                 .map(|value| self.to_lua(lua, value))
                 .collect::<mlua::Result<Vec<_>>>()?;
-            Ok((lua.create_thread(function.clone())?, args))
+            let thread = lua.create_thread(function.clone())?;
+            self.running.own(&thread, run);
+            Ok((thread, args))
         })();
         match started {
             Ok((thread, args)) => {
@@ -385,11 +488,19 @@ impl Shared {
         task: Task,
         place: impl FnOnce(&mut Scheduler<Task>, Task) -> TaskHandle,
     ) -> TaskHandle {
-        let address = task.thread_address();
+        let of = match &task {
+            Task::Thread { thread, .. } => {
+                // A coroutine that waits belongs to the script that runs it.
+                self.running.adopt(thread);
+                Some((thread.to_pointer() as usize, self.run_of_thread(thread)))
+            }
+            Task::Host(_) => None,
+        };
         let handle = place(&mut self.scheduler.borrow_mut(), task);
-        if let Some(address) = address {
+        if let Some((address, run)) = of {
             // A thread is scheduled once: a newer entry replaces an older one.
-            if let Some(old) = self.scheduled.borrow_mut().insert(address, handle) {
+            let old = self.scheduled.borrow_mut().insert(address, (handle, run));
+            if let Some((old, _)) = old {
                 self.scheduler.borrow_mut().cancel(old);
             }
         }
@@ -402,9 +513,21 @@ impl Shared {
             .scheduled
             .borrow_mut()
             .remove(&(thread.to_pointer() as usize));
-        if let Some(handle) = handle {
+        if let Some((handle, _)) = handle {
             self.scheduler.borrow_mut().cancel(handle);
         }
+    }
+
+    /// Takes every thread of a run out of the scheduler.
+    fn unschedule_run(&self, run: RunId) {
+        let mut scheduler = self.scheduler.borrow_mut();
+        self.scheduled.borrow_mut().retain(|_, (handle, of)| {
+            let stays = *of != Some(run);
+            if !stays {
+                scheduler.cancel(*handle);
+            }
+            stays
+        });
     }
 
     /// Runs a task the scheduler handed back.
@@ -447,15 +570,18 @@ impl Shared {
         Ok(env)
     }
 
-    /// Compiles a chunk, or loads its bytecode, into a new thread.
+    /// Compiles a chunk, or loads its bytecode, into a new thread. `stops` says that it
+    /// is a script's, which ends with the script.
     pub(crate) fn load(
         &self,
         lua: &Lua,
         chunk_name: &str,
         code: &Code,
         script: Option<InstanceId>,
+        stops: bool,
     ) -> mlua::Result<Thread> {
         let env = self.environment(lua, script)?;
+        let run = self.running.begin(&env, script, stops)?;
         let chunk = match code {
             Code::Text(source) => lua.load(source.as_str()).set_mode(ChunkMode::Text),
             Code::Bytecode(bytes) => lua.load(&bytes[..]).set_mode(ChunkMode::Binary),
@@ -464,7 +590,9 @@ impl Shared {
             .set_name(format!("={chunk_name}"))
             .set_environment(env)
             .into_function()?;
-        lua.create_thread(function)
+        let thread = lua.create_thread(function)?;
+        self.running.own(&thread, Some(run));
+        Ok(thread)
     }
 
     pub(crate) fn start(
@@ -474,7 +602,7 @@ impl Shared {
         code: &Code,
         script: Option<InstanceId>,
     ) -> Outcome {
-        match self.load(lua, chunk_name, code, script) {
+        match self.load(lua, chunk_name, code, script, script.is_some()) {
             Ok(thread) => self.resume(&thread, Vec::new()),
             Err(error) => {
                 self.report(&error);
@@ -554,7 +682,8 @@ impl Runtime {
             instance_cache: cache,
             enum_cache: lua.create_table()?,
             instance_keys: RefCell::new(HashMap::new()),
-            modules: RefCell::new(HashMap::new()),
+            modules: require::Modules::default(),
+            running: Running::new(&lua)?,
             scheduled: RefCell::new(HashMap::new()),
             flush_depth: Cell::new(0),
             native_depth: Cell::new(0),
@@ -565,7 +694,11 @@ impl Runtime {
             simulation: RefCell::new(None),
             players: RefCell::new(placewright_players::Server::new()),
             raycast: crate::world::raycast::RaycastState::default(),
-            client: crate::runtime::client::ClientState::default(),
+            scripts: starting::ScriptState::default(),
+            log: log::LogState::default(),
+            settings: settings::SettingsState::default(),
+            finish: OnceCell::new(),
+            has_finalizers: Cell::new(false),
             stores: crate::stores::StoreState::default(),
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
@@ -619,7 +752,11 @@ impl Runtime {
         crate::values::value_types::register(&lua, &shared, &libraries)?;
         crate::values::brick_color::register(&lua, &shared, &libraries)?;
         sandbox::register_os(&lua, &shared, &libraries)?;
-        crate::runtime::require::register(&lua, &shared, &raw)?;
+        require::register(&lua, &shared, &raw)?;
+        log::register(&lua, &shared, &raw)?;
+        settings::register(&lua, &shared, &raw)?;
+        unicode::register(&lua, &raw)?;
+        sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
@@ -635,7 +772,7 @@ impl Runtime {
             .load(include_str!("glue.luau"))
             .set_name(format!("={GLUE_NAME}"))
             .set_mode(ChunkMode::Text)
-            .call(raw)?;
+            .call(&raw)?;
         lua.set_named_registry_value(crate::META_KEY, glue.raw_get::<Table>("meta")?)?;
         let vector: Table = glue.raw_get::<Table>("meta")?.raw_get("vector")?;
         lua.set_type_metatable::<mlua::Vector>(Some(vector));
@@ -648,14 +785,25 @@ impl Runtime {
             globals.raw_set(name, value)?;
         }
         values::add_constants(&lua, &globals)?;
+        let finish: Function = lua
+            .load(include_str!("library.luau"))
+            .set_name(format!("={GLUE_NAME}"))
+            .set_mode(ChunkMode::Text)
+            .call((raw, glue.raw_get::<Function>("wrap_all")?))?;
+        let _ = shared.finish.set(finish);
 
         let (root, workspace) = {
             let mut model = shared.model.borrow_mut();
             (model.root(), model.create_service("Workspace").ok())
         };
-        globals.raw_set("game", shared.instance(&lua, root)?)?;
+        // Each has an older name with a capital too.
+        for name in ["game", "Game"] {
+            globals.raw_set(name, shared.instance(&lua, root)?)?;
+        }
         if let Some(workspace) = workspace {
-            globals.raw_set("workspace", shared.instance(&lua, workspace)?)?;
+            for name in ["workspace", "Workspace"] {
+                globals.raw_set(name, shared.instance(&lua, workspace)?)?;
+            }
         }
         globals.raw_set("Enum", lua.create_userdata(EnumRef(None))?)?;
         crate::playback::sound::watch(&shared);
@@ -724,38 +872,16 @@ impl Runtime {
         outcome
     }
 
-    /// Starts every enabled `Script` under `Workspace` and `ServerScriptService`, each
-    /// in its own thread with `script` set and its full name as chunk name. Returns
-    /// how many were started. `LocalScript`s, and scripts whose `RunContext` is the
-    /// client or a plugin, do not run here; client scripts start with
-    /// [`start_client_scripts`](Self::start_client_scripts). A resumption point
-    /// follows the last script.
+    /// Runs this place's server scripts: starts each enabled `Script` under `Workspace`
+    /// and `ServerScriptService`, and those whose `RunContext` is Server under
+    /// `ReplicatedStorage` too, each in its own thread with `script` set and its full name
+    /// as chunk name. From then on a script that arrives there, or is enabled, starts when
+    /// that is delivered, and one that is disabled or destroyed is stopped: its threads
+    /// never run again and its connections end. Returns how many were started now. Client
+    /// scripts start with [`start_client_scripts`](Self::start_client_scripts). A
+    /// resumption point follows the last script.
     pub fn start_scripts(&self) -> usize {
-        let scripts: Vec<(InstanceId, String, Code)> = {
-            let model = self.shared.model.borrow();
-            ["Workspace", "ServerScriptService"]
-                .into_iter()
-                .filter_map(|service| model.service(service))
-                .flat_map(|service| model.descendants(service).unwrap_or_default())
-                .filter(|&id| instance::runs_on_start(&model, id))
-                .map(|id| {
-                    let name = model.full_name(id).unwrap_or_default();
-                    (id, name, instance::source_of(&model, id))
-                })
-                .collect()
-        };
-        let mut started = 0;
-        for (id, name, source) in &scripts {
-            // An earlier script may have destroyed or moved this one.
-            let still_there = {
-                let model = self.shared.model.borrow();
-                model.parent(*id).is_ok_and(|parent| parent.is_some())
-            };
-            if still_there {
-                self.shared.start(&self.lua, name, source, Some(*id));
-                started += 1;
-            }
-        }
+        let started = starting::start_server(&self.shared, &self.lua);
         self.resumption_point();
         started
     }
@@ -763,15 +889,16 @@ impl Runtime {
     /// Makes `player` this runtime's local player and starts its client scripts: each
     /// enabled `LocalScript`, and each `Script` whose `RunContext` is Client, in the
     /// player's `PlayerScripts`, `PlayerGui` or `Backpack`, in its character, or in
-    /// `ReplicatedFirst`. From then on a client script that arrives in one of those
-    /// places starts when its arrival is delivered. Returns how many started now. A
-    /// resumption point follows.
+    /// `ReplicatedFirst`. A `Script` whose `RunContext` is Client runs in `Workspace`,
+    /// `ReplicatedStorage` and the starter containers of `StarterPlayer` too. From then on
+    /// each starts and stops as [`start_scripts`](Self::start_scripts) says. Returns how
+    /// many started now. A resumption point follows.
     ///
     /// Whether a runtime has a local player is the host's decision at startup; a
     /// runtime that is never given one never runs a client script.
     pub fn start_client_scripts(&self, player: InstanceId) -> usize {
         crate::interface::gui::attach(&self.shared, player);
-        let started = crate::runtime::client::start(&self.shared, &self.lua, player);
+        let started = starting::start_client(&self.shared, &self.lua, player);
         self.resumption_point();
         started
     }
@@ -1117,6 +1244,14 @@ impl StepHost<Task> for StepDriver<'_> {
         let seconds = dt;
         // Animation comes before the simulation: the joints get their poses here and
         // the parts are placed once the simulation has moved their roots.
+        if let Some(run_service) = run_service {
+            signal::fire(
+                self.shared,
+                run_service,
+                "PreAnimation",
+                &[Value::Number(seconds)],
+            );
+        }
         crate::playback::animation::step(self.shared, seconds);
         crate::playback::sound::step(self.shared, seconds);
         let dt = Value::Number(dt);

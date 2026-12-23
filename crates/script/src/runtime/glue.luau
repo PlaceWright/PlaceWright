@@ -8,6 +8,8 @@
 
 local raw = ...
 local yield = coroutine.yield
+local getfenv, type, gcinfo, setmetatable = getfenv, type, gcinfo, setmetatable
+local traceback = debug.traceback
 local error, tostring, pcall = error, tostring, pcall
 local getmetatable = getmetatable
 
@@ -25,7 +27,18 @@ local function wrap(f)
 	end
 end
 
+local function wrap_all(functions)
+	local made = {}
+	for name, f in functions do
+		made[name] = wrap(f)
+	end
+	return made
+end
+
 -- Instances
+
+-- Makes the coroutine that is about to wait the running script's, if it is nobody's.
+local adopt = raw.adopt
 
 local methods = {}
 for name, f in raw.methods do
@@ -37,7 +50,29 @@ end
 for name, start in raw.yielding do
 	methods[name] = function(...)
 		check(start(...))
+		adopt()
 		return check(yield())
+	end
+end
+
+-- What `LogService` throws for an error: a table that reads as its message.
+local thrown_meta = {
+	__tostring = function(self)
+		return self.message
+	end,
+}
+for name, f in raw.log_throwing do
+	methods[name] = function(...)
+		local message, template, context = check(f(...))
+		if message then
+			local thrown = {
+				message = message,
+				template = template,
+				context = context,
+				stack = traceback(nil, 2),
+			}
+			error(setmetatable(thrown, thrown_meta), 0)
+		end
 	end
 end
 
@@ -155,14 +190,6 @@ local vector_meta = {
 	__metatable = "The metatable is locked",
 }
 
-local function wrap_all(functions)
-	local made = {}
-	for name, f in functions do
-		made[name] = wrap(f)
-	end
-	return made
-end
-
 local enum_index = raw.enum_index
 local enum_methods = wrap_all(raw.enum_methods)
 local enum_meta = {
@@ -209,10 +236,64 @@ local params_meta = {
 
 local LOCKED = "The metatable is locked"
 local task_wait, legacy_wait = raw.task_wait, raw.legacy_wait
+local require, load, version = raw.require, raw.loadstring, raw.version
+local print = wrap(raw.print)
+local legacy_delay = wrap(raw.legacy_delay)
+local start_later = raw.legacy_delay
+local function legacy_spawn(callback)
+	check(start_later(nil, callback))
+end
+local function wait(seconds)
+	check(legacy_wait(seconds))
+	return yield()
+end
 local globals = {
-	print = wrap(raw.print),
+	print = print,
 	warn = wrap(raw.warn),
-	require = wrap(raw.require),
+	require = function(target)
+		-- A path starts from the script the caller's code is in.
+		local here
+		if type(target) == "string" then
+			local ok, env = pcall(getfenv, 3)
+			here = if ok then env else nil
+		end
+		local ready, value = check(require(target, here))
+		if ready then
+			return value
+		end
+		return check(yield())
+	end,
+	loadstring = function(contents, name)
+		local ok, env = pcall(getfenv, 3)
+		return check(load(contents, name, if ok then env else nil))
+	end,
+	tick = raw.tick,
+	time = raw.time,
+	elapsedTime = raw.elapsed_time,
+	version = function()
+		return version
+	end,
+	printidentity = function(prefix)
+		-- The level a game's own scripts have.
+		print(`{prefix or "Current identity is"} 2`)
+	end,
+	UserSettings = wrap(raw.user_settings),
+	settings = wrap(raw.global_settings),
+	stats = wrap(raw.stats),
+	ypcall = pcall,
+	-- Scripts may ask how much memory is in use and nothing else of the collector.
+	collectgarbage = function(operation)
+		if operation == "count" then
+			return gcinfo()
+		end
+		error("collectgarbage must be called with 'count'; use gcinfo() instead", 2)
+	end,
+	delay = legacy_delay,
+	Delay = legacy_delay,
+	spawn = legacy_spawn,
+	Spawn = legacy_spawn,
+	wait = wait,
+	Wait = wait,
 	typeof = raw.typeof,
 	-- The host's own types have a metatable that scripts may not see.
 	getmetatable = function(...)
@@ -223,10 +304,6 @@ local globals = {
 			return LOCKED
 		end
 		return meta
-	end,
-	wait = function(seconds)
-		check(legacy_wait(seconds))
-		return yield()
 	end,
 	task = {
 		wait = function(seconds)
@@ -244,6 +321,7 @@ for library, functions in raw.libraries do
 end
 
 return {
+	wrap_all = wrap_all,
 	methods = methods,
 	globals = globals,
 	meta = {

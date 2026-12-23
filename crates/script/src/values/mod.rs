@@ -18,7 +18,7 @@ use std::rc::Rc;
 use mlua::{AnyUserData, Function, Lua, Table, UserData, UserDataFields, UserDataMethods};
 use mlua::{Value as LuaValue, Variadic};
 use placewright_core::value::vector::length;
-use placewright_core::value::CFrame;
+use placewright_core::value::{CFrame, OtherValue};
 use placewright_core::{EnumKey, Value};
 
 use crate::instance::InstanceRef;
@@ -98,6 +98,10 @@ pub(crate) fn to_lua(shared: &Shared, lua: &Lua, value: &Value) -> mlua::Result<
         Value::PhysicalProperties(None) => LuaValue::Nil,
         Value::Instance(Some(id)) => shared.instance(lua, *id)?,
         Value::Enum(item) => LuaValue::UserData(enum_item(shared, lua, item)?),
+        Value::Other(other) if other.payload::<Carried>().is_some() => {
+            let carried = other.payload::<Carried>();
+            carried.map_or(LuaValue::Nil, |Carried(value)| value.clone())
+        }
         other => LuaValue::UserData(lua.create_userdata(ValueData(other.clone()))?),
     })
 }
@@ -252,6 +256,15 @@ pub(crate) fn current_name<'a>(value: &Value, name: &'a str) -> &'a str {
     };
     let found = names.iter().find(|(older, _)| *older == name);
     found.map_or(name, |(_, current)| current)
+}
+
+/// A script's own value of any type, such as a table, carried through an event.
+#[derive(PartialEq)]
+struct Carried(LuaValue);
+
+/// A value that is given to a listener as it is.
+pub(crate) fn opaque_lua(value: LuaValue) -> Value {
+    Value::Other(OtherValue::new("Variant", Carried(value)))
 }
 
 /// A field of a value, or `None` if the value has no such field.

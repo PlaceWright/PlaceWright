@@ -30,6 +30,7 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     (
         "RunService",
         &[
+            "PreAnimation",
             "PreSimulation",
             "PostSimulation",
             "Stepped",
@@ -66,6 +67,10 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
     ("Instance", &[crate::instance::attributes::CHANGED]),
+    crate::runtime::log::SIGNALS[0],
+    crate::runtime::log::SIGNALS[1],
+    crate::runtime::log::SIGNALS[2],
+    crate::runtime::settings::SIGNALS[0],
 ];
 
 /// A reference to one instance. The runtime hands out one userdata per instance.
@@ -174,20 +179,6 @@ pub(crate) fn source_of(model: &DataModel, id: InstanceId) -> Code {
         Some(Value::Bytes(bytes)) => Code::Bytecode(bytes),
         _ => Code::Text(String::new()),
     }
-}
-
-/// Whether the instance is a `Script` that starts with the place: enabled, and not
-/// meant for a client or a plugin.
-pub(crate) fn runs_on_start(model: &DataModel, id: InstanceId) -> bool {
-    if model.class_name(id).ok().as_deref() != Some("Script") {
-        return false;
-    }
-    let read = |name: &str| stored(model, id, name);
-    if read("Disabled") == Some(Value::Bool(true)) || read("Enabled") == Some(Value::Bool(false)) {
-        return false;
-    }
-    // RunContext: Legacy and Server run here; Client (2) and Plugin (3) do not.
-    !matches!(read("RunContext"), Some(Value::Enum(item)) if item.value >= 2)
 }
 
 /// A number as Luau's own `tostring` writes it.
@@ -308,6 +299,9 @@ pub(crate) fn register(
             if crate::interface::gui::is_worked_out(&key) {
                 crate::interface::gui::refresh(&s);
             }
+            if key == "InstanceCount" {
+                crate::runtime::settings::count_instances(&s, id);
+            }
             let model = s.model.borrow();
             if !model.contains(id) {
                 return or_fail(Err(TreeError::StaleInstance));
@@ -342,7 +336,11 @@ pub(crate) fn register(
                     .iter()
                     .any(|class| model.is_a(id, class).unwrap_or(false)),
                 (None, Some(has)) => has,
-                (None, None) => key != "GetService" || id == model.root(),
+                (None, None) => {
+                    key != "GetService"
+                        || id == model.root()
+                        || model.is_a(id, "ServiceProvider") == Ok(true)
+                }
             };
             if has_method {
                 if let Some(methods) = s.methods.get() {
@@ -360,12 +358,15 @@ pub(crate) fn register(
                 let signal = lua.create_userdata(SignalRef { id, signal })?;
                 return Ok(LuaValue::UserData(signal));
             }
-            match or_fail(model.find_first_child(id, &key))? {
-                Some(child) => {
-                    drop(model);
-                    s.instance(lua, child)
-                }
-                None => Err(not_a_member(&model, id, &key)),
+            if let Some(child) = or_fail(model.find_first_child(id, &key))? {
+                drop(model);
+                return s.instance(lua, child);
+            }
+            let missing = not_a_member(&model, id, &key);
+            drop(model);
+            match crate::runtime::settings::child(&s, id, &key)? {
+                Some(child) => s.instance(lua, child),
+                None => Err(missing),
             }
         })?,
     )?;
@@ -404,6 +405,9 @@ pub(crate) fn register(
                 None => (key, value),
             };
             or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            if crate::runtime::starting::is_setting(&key) {
+                crate::runtime::starting::settings_written(&s, id);
+            }
             flush_if_immediate(&s);
             Ok(())
         })?,
@@ -479,6 +483,9 @@ pub(crate) fn register(
     })?;
     method("GetService", |lua, s, id, args| {
         let class = args.string(1)?;
+        if let Some(service) = crate::runtime::settings::service(s, id, &class)? {
+            return s.instance(lua, service);
+        }
         let service = {
             let mut model = s.model.borrow_mut();
             if id != model.root() {
@@ -544,7 +551,7 @@ fn wait_for_child(
     name: String,
     timeout: Option<f64>,
 ) -> mlua::Result<()> {
-    let thread = lua.current_thread();
+    let thread = shared.waiting_thread(lua);
     let done = Rc::new(Cell::new(false));
     let connection = Rc::new(Cell::new(None));
     let timer = Rc::new(Cell::new(None));
@@ -586,7 +593,9 @@ fn wait_for_child(
         .model
         .borrow_mut()
         .connect(parent, Signal::ChildAdded, listener);
-    connection.set(Some(or_fail(made)?));
+    let made = or_fail(made)?;
+    connection.set(Some(made));
+    shared.own_connection(shared.run_of_thread(&thread), made);
 
     let (seconds, action): (f64, HostAction) = match timeout {
         Some(seconds) => (

@@ -17,13 +17,16 @@ use crate::runtime::Shared;
 use crate::values::from_lua;
 
 /// The methods only some classes have.
-pub(crate) const METHODS: [(&str, &str); 11] = [
+pub(crate) const METHODS: [(&str, &str); 14] = [
     ("AddItem", "Debris"),
     ("addItem", "Debris"),
     ("IsClient", "RunService"),
     ("IsServer", "RunService"),
     ("IsStudio", "RunService"),
     ("IsRunning", "RunService"),
+    ("IsEdit", "RunService"),
+    ("IsRunMode", "RunService"),
+    ("IsResimulating", "RunService"),
     ("GetConstraints", constraint::ATTACHMENT),
     ("GetAxis", constraint::ATTACHMENT),
     ("SetAxis", constraint::ATTACHMENT),
@@ -34,8 +37,9 @@ pub(crate) const METHODS: [(&str, &str); 11] = [
 /// Seconds an item given to `Debris` lasts unless the script says otherwise.
 const DEBRIS_LIFETIME: f64 = 10.0;
 
-/// The most items `Debris` holds. One more destroys the oldest.
-const DEBRIS_LIMIT: usize = 1000;
+/// The most items `Debris` holds unless its older `MaxItems` says otherwise. One more
+/// destroys the oldest.
+const DEBRIS_LIMIT: i64 = 1000;
 
 /// What `Debris` is to destroy, oldest first. Each has a number of its own, since one
 /// instance may be added twice.
@@ -74,9 +78,14 @@ fn add_debris(shared: &Rc<Shared>, args: &Args) -> mlua::Result<()> {
         *last
     };
     let oldest = {
+        let limit = {
+            let model = shared.model.borrow();
+            let whole = |id| model.read(id).whole("MaxItems", DEBRIS_LIMIT);
+            model.service("Debris").map_or(DEBRIS_LIMIT, whole)
+        };
         let mut items = state.items.borrow_mut();
         items.push_back((number, item));
-        (items.len() > DEBRIS_LIMIT)
+        (items.len() > usize::try_from(limit).unwrap_or(0))
             .then(|| items.pop_front())
             .flatten()
     };
@@ -206,7 +215,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     }
 
     type Ask = fn(&Shared, InstanceId, &Args) -> mlua::Result<bool>;
-    let asks: [(&'static str, Ask); 5] = [
+    let asks: [(&'static str, Ask); 8] = [
         ("IsAncestorOf", |s, id, args| {
             match args.optional_instance(1)? {
                 Some(below) => or_fail(s.model.borrow().is_descendant_of(below, id)),
@@ -220,6 +229,9 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         }),
         ("IsStudio", |_, _, _| Ok(false)),
         ("IsRunning", |_, _, _| Ok(true)),
+        ("IsEdit", |_, _, _| Ok(false)),
+        ("IsRunMode", |_, _, _| Ok(false)),
+        ("IsResimulating", |_, _, _| Ok(false)),
     ];
     for (name, ask) in asks {
         let s = shared.clone();

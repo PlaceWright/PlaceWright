@@ -49,6 +49,8 @@ pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) 
         .chain(crate::instance::instance_methods::METHODS.iter())
         .chain(crate::world::terrain::METHODS.iter())
         .chain(crate::world::materials::METHODS.iter())
+        .chain(crate::runtime::log::METHODS.iter())
+        .chain(crate::runtime::settings::METHODS.iter())
         .filter(|(name, _)| *name == method)
         .map(|(_, class)| *class)
         .peekable();

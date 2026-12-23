@@ -85,6 +85,13 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("RotVelocity", same, set_same)
             .with_fires(["AssemblyAngularVelocity", "RotVelocity"]),
     );
+    // A file stores whether a script is off; scripts ask whether it is on.
+    builder.add_link(
+        "BaseScript",
+        PropertyLink::new("Disabled")
+            .with_view("Enabled", opposite, set_opposite)
+            .with_fires(["Disabled", "Enabled"]),
+    );
     builder.add_link(
         "Lighting",
         PropertyLink::new("TimeOfDay")
@@ -254,6 +261,14 @@ fn set_same_number(_: &Value, value: Value) -> Option<Value> {
 }
 
 // ----- Velocities -----
+
+fn opposite(value: &Value) -> Value {
+    Value::Bool(*value != Value::Bool(true))
+}
+
+fn set_opposite(_: &Value, value: Value) -> Option<Value> {
+    matches!(value, Value::Bool(_)).then(|| opposite(&value))
+}
 
 fn same(value: &Value) -> Value {
     value.clone()

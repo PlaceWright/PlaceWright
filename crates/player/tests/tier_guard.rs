@@ -170,12 +170,25 @@ const RULES: &[Rule] = &[
               can branch on it",
         instead: "call a role interface and let startup choose what stands behind it. If the \
                   tiers really differ here, the difference is a method of a role trait",
-        allow: &[Allow {
-            path: "crates/packager/src/shipping/outputs.rs",
-            item: Some("const STANDALONE_FOLDER"),
-            why: "names the folder on disk the packager puts the single-player game in, which \
-                  no running game reads",
-        }],
+        allow: &[
+            Allow {
+                path: "crates/packager/src/shipping/outputs.rs",
+                item: Some("const STANDALONE_FOLDER"),
+                why: "names the folder on disk the packager puts the single-player game in, \
+                      which no running game reads",
+            },
+            Allow {
+                path: "crates/script/src/instance/instance_methods.rs",
+                item: Some("const METHODS"),
+                why: "names `RunService:IsRunMode`, a method scripts call, which asks about a \
+                      test in an editor",
+            },
+            Allow {
+                path: "crates/script/src/instance/instance_methods.rs",
+                item: Some("fn register"),
+                why: "answers `RunService:IsRunMode`, which is false in every tier",
+            },
+        ],
     },
     Rule {
         id: "process-switch",
