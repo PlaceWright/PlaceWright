@@ -48,6 +48,7 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 ## Git
 
 - Commit as work is finished and checked. Never push unless the owner explicitly asks in the conversation.
+- A push is not finished until its GitHub Actions run passes. After every push, watch the run (`gh run list --limit 3`, then `gh run watch <id>` or `gh run view <id> --log-failed`) and report its result; if it fails, fix it before other work. The runners have no display and no graphics card, so a test can pass on this machine and fail there: a passing local `scripts/check.sh` does not stand in for the run.
 - The repo is public. Everything pushed is published, so check a commit for anything that must not be: binary place files, Roblox-owned content, secrets.
 - Place files in the repo are XML (`.rbxlx`) fixtures in `fixtures/places/`, and every test that reads a place reads one of them. A binary file (`.rbxl`) is never committed: the one test of the binary format writes a fixture out as binary and checks that it loads as the same tree. There is no `places/` folder; a place is edited in Studio where its fixture is.
 
