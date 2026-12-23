@@ -66,6 +66,7 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
     ("BasePart", &placewright_core::touch::SIGNALS),
+    (placewright_core::humanoid::CLASS, &["Touched"]),
     ("BodyPosition", &["ReachedTarget"]),
     ("RocketPropulsion", &["ReachedTarget"]),
     ("Instance", &[crate::instance::attributes::CHANGED]),

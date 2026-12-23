@@ -160,11 +160,11 @@ impl<W: PhysicsWorld> Physics<W> {
     /// Whether this side has a say in how a part moves: a client has none in how a
     /// loose part of its server's does, nor a server in a player's character.
     fn may_push(&self, model: &DataModel, root: InstanceId) -> bool {
-        match body_of(model, &self.world, &self.claimed, root) {
-            Some(body) => self.world.motion(body) == Some(Motion::Dynamic),
-            // Made since the last step.
-            None => !self.follows && !self.claimed.contains(&root),
+        if !self.claimed.contains(&root) {
+            return !self.follows;
         }
+        body_of(model, &self.world, &self.claimed, root)
+            .is_some_and(|body| self.world.motion(body) == Some(Motion::Dynamic))
     }
 
     /// Pushes a part's assembly once, by what the push changes of its velocities, which

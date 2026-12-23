@@ -12,8 +12,8 @@ use super::{Solid, Solids};
 use crate::rapier::pose;
 
 /// How deep two solids must reach into each other to count as overlapping, in studs:
-/// two that only touch, as a stack does, do not.
-const OVERLAP: f32 = 1.0e-3;
+/// two that only touch, as a stack does, sink a little into each other and do not.
+const OVERLAP: f32 = 5.0e-3;
 
 /// How many places along its way a shape that grows is tried at, and how many times
 /// the place it first meets something is halved in on.
@@ -278,11 +278,22 @@ pub(crate) fn shares_space(
     if !query::intersection_test(at, one, place, two).is_ok_and(|test| test.intersecting) {
         return false;
     }
-    match query::contact(at, one, place, two, 0.0) {
-        Ok(Some(contact)) => contact.dist < -OVERLAP,
-        Ok(None) => false,
-        Err(_) => true,
-    }
+    // Two that only touch no longer meet when one is a little smaller. How deep they are
+    // is quicker to find, but is found too small for some with a corner in the other.
+    let deep = query::contact(at, one, place, two, 0.0)
+        .ok()
+        .flatten()
+        .is_some_and(|contact| contact.dist < -OVERLAP);
+    deep || smaller(one).is_some_and(|one| {
+        query::intersection_test(at, &*one, place, two).is_ok_and(|test| test.intersecting)
+    })
+}
+
+/// A solid with its surface [`OVERLAP`] further in.
+fn smaller(shape: &dyn Shape) -> Option<Box<dyn Shape>> {
+    let half = shape.compute_local_aabb().half_extents();
+    let by = |half: f32| (1.0 - OVERLAP / half.max(OVERLAP)).max(0.0);
+    shape.scale_dyn(Vector::new(by(half.x), by(half.y), by(half.z)), 8)
 }
 
 /// How far a shape goes before it meets another, where, and which way that faces.

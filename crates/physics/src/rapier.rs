@@ -869,10 +869,6 @@ fn needs_weighing(collider: &Collider) -> bool {
     unpack(collider.user_data)[0] != 1.0 || collider.shape().as_cylinder().is_some()
 }
 
-/// How the engine counts the speed of a surface that moves: the second body is
-/// carried along against it.
-const BELT_SIGN: f32 = 1.0;
-
 /// The area of the outline of some points in one plane, about their middle.
 fn area_of(points: &[Vector], middle: Vector, normal: Vector) -> f32 {
     let Some(first) = points.iter().find_map(|p| (*p - middle).try_normalize()) else {
@@ -1013,7 +1009,7 @@ impl PhysicsHooks for Weighted<'_> {
                 for contact in manifold.solver_contacts.iter_mut() {
                     let at = (contact.anchor1 + contact.anchor2) * 0.5;
                     let moves = linear + angular.cross(at - centre);
-                    contact.tangent_velocity += moves * sign * BELT_SIGN;
+                    contact.tangent_velocity += moves * sign;
                 }
             }
         }

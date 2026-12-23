@@ -20,7 +20,7 @@ use crate::world::params::{listed, Kind, Params, ResultRef};
 const CLASS: &str = "WorldRoot";
 
 /// The furthest a shape may be cast, in studs.
-const FURTHEST: f32 = 15_000.0;
+const FURTHEST: f32 = 1024.0;
 
 /// How much the parts of an older call may overlap and not count as touching, in studs.
 const OVERLAP_IGNORED: f64 = 0.0002;
@@ -132,21 +132,29 @@ fn shape(
     result(lua, s, hit)
 }
 
-/// A size every number of which is above zero.
+/// The longest side of a block that may be cast, in studs, and the largest radius of a
+/// ball.
+const LONGEST_SIDE: f32 = 512.0;
+const LARGEST_RADIUS: f32 = 256.0;
+
 fn size_of(given: [f32; 3]) -> mlua::Result<[f32; 3]> {
-    if given.iter().all(|n| n.is_finite() && *n > 0.0) {
+    if given.iter().all(|n| *n >= 0.0 && *n <= LONGEST_SIDE) {
         Ok(given)
     } else {
-        fail("The size of a shape must be above zero along every axis")
+        fail(format!(
+            "The size of a shape must be from zero to {LONGEST_SIDE} studs along every axis"
+        ))
     }
 }
 
 fn radius_of(args: &Args, n: usize) -> mlua::Result<f32> {
     let radius = args.cast_number(n)? as f32;
-    if radius.is_finite() && radius > 0.0 {
+    if radius > 0.0 && radius <= LARGEST_RADIUS {
         Ok(radius)
     } else {
-        fail("The radius of a sphere must be above zero")
+        fail(format!(
+            "The radius of a sphere must be above zero and at most {LARGEST_RADIUS} studs"
+        ))
     }
 }
 
