@@ -17,7 +17,7 @@
 //!   corner at +X and -Z: its right (+X) and front (-Z) faces are triangles, and it
 //!   slopes down to the left and to the back. A third of the box.
 
-use crate::datamodel::{DataModel, InstanceId};
+use crate::tree::datamodel::{DataModel, InstanceId};
 use crate::value::Value;
 
 /// The solid a part is.

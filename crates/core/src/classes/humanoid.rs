@@ -8,7 +8,7 @@
 //! - [`STATE`] holds what `Humanoid:GetState` returns. `Humanoid:ChangeState` writes
 //!   it, and the controller notices that it is not the state it last wrote.
 
-use crate::datamodel::{DataModel, InstanceId};
+use crate::tree::datamodel::{DataModel, InstanceId};
 use crate::value::Value;
 
 /// The class.

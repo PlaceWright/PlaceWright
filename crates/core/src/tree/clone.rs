@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use crate::datamodel::{DataModel, Error, InstanceId};
+use crate::tree::datamodel::{DataModel, Error, InstanceId};
 use crate::value::Value;
 
 impl DataModel {

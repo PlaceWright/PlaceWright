@@ -1,11 +1,13 @@
 //! The one value type for properties, signal arguments and method arguments.
 
+mod cframe;
+
 use std::any::Any;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::datamodel::InstanceId;
-use crate::tween::TweenInfo;
+use crate::motion::tween::TweenInfo;
+use crate::tree::datamodel::InstanceId;
 
 /// A position and a row-major 3 by 3 rotation.
 #[derive(Clone, Copy, Debug, PartialEq)]

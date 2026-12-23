@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::rc::Rc;
 
-use crate::classdb::ClassDb;
+use crate::tree::classdb::ClassDb;
 use crate::value::{Value, ValueType};
 
 /// The class name of the root instance.
@@ -720,7 +720,7 @@ impl DataModel {
     /// not have, a read-only one, or a value of the wrong type; see
     /// [`ValueType::coerce`] for the conversions accepted.
     ///
-    /// A property the class data links to others (see [`PropertyLink`](crate::classdb::PropertyLink)) changes the
+    /// A property the class data links to others (see [`PropertyLink`](crate::tree::classdb::PropertyLink)) changes the
     /// one stored value, whichever of them is set, and queues the two signals for each
     /// property the link names, in its order.
     pub fn set(&mut self, id: InstanceId, property: &str, value: Value) -> Result<(), Error> {

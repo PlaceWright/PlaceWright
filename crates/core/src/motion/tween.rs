@@ -1,7 +1,7 @@
 //! The arithmetic of a tween: where along its way it is at a moment, and the value
 //! between two values. Who runs tweens and when is the script runtime's business.
 
-use crate::easing::{ease, EasingDirection, EasingStyle};
+use crate::motion::easing::{ease, EasingDirection, EasingStyle};
 use crate::value::{Rect, UDim, UDim2, Value};
 
 /// How a tween runs: what a script makes with `TweenInfo.new`.

@@ -214,7 +214,7 @@ const RULES: &[Rule] = &[
                 why: "reads the message of a caught panic, not a role",
             },
             Allow {
-                path: "crates/core/src/datamodel.rs",
+                path: "crates/core/src/tree/datamodel.rs",
                 item: None,
                 why: "gives back what a crate keeps with an instance, by its type, not a role",
             },

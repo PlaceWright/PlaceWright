@@ -5,23 +5,21 @@
 //!
 //! The design is in `.claude/docs/core-design.md`.
 
-mod cframe;
-pub mod classdb;
-mod clone;
-pub mod constraint;
-pub mod datamodel;
-pub mod easing;
-pub mod effects;
-pub mod humanoid;
+mod classes;
 pub mod input;
-pub mod part;
+mod motion;
 pub mod scheduler;
-pub mod streaming;
-pub mod tween;
+mod tree;
 pub mod value;
 
-pub use classdb::{ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey};
-pub use classdb::{PropertyInfo, PropertyLink, PropertySpread, PropertyTags, PropertyView};
-pub use datamodel::{flush, flush_with_limit, ConnectionId, DataModel, Error, InstanceId};
-pub use datamodel::{Listener, PendingCall, Signal, TreeChange, FLUSH_DEPTH_LIMIT};
+pub use classes::{constraint, effects, humanoid, part, streaming};
+pub use motion::{easing, tween};
+pub use tree::{classdb, datamodel};
+
+pub use tree::classdb::{
+    ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey,
+};
+pub use tree::classdb::{PropertyInfo, PropertyLink, PropertySpread, PropertyTags, PropertyView};
+pub use tree::datamodel::{flush, flush_with_limit, ConnectionId, DataModel, Error, InstanceId};
+pub use tree::datamodel::{Listener, PendingCall, Signal, TreeChange, FLUSH_DEPTH_LIMIT};
 pub use value::{Value, ValueType};
