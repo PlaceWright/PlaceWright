@@ -13,7 +13,7 @@ use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use futures_util::StreamExt;
-use placewright_roles::native::worker::RequestWorker;
+use placewright_native::worker::RequestWorker;
 use placewright_roles::{
     check_request, GameId, Message, Messaging, MessagingError, MessagingEvent, MessagingRequest,
     RequestId, Topic,

@@ -3,7 +3,7 @@
 //! `placewright_schema`, and a store that opens it runs the rest in one transaction.
 //! An advisory lock makes servers that start at once take turns, so a step runs once.
 
-use placewright_roles::native::worker::Opened;
+use placewright_native::worker::Opened;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Connection, PgConnection, Row};
 use tokio::runtime::Runtime;

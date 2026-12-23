@@ -15,8 +15,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use placewright_login::{GuestKey, KeyStore, SEED_LEN};
+use placewright_native::files::{keep_secret, make_folder, write_secret};
 use placewright_roles::hex;
-use placewright_roles::native::files::{keep_secret, make_folder, write_secret};
 
 /// The file name of the guest key in a save folder.
 pub const KEY_FILE_NAME: &str = "guest.key";

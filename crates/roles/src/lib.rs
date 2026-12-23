@@ -6,8 +6,7 @@
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that. An
-//! implementation that needs any of those lives in a crate that is not client-safe;
-//! what such crates share is in [`native`], behind a feature only they turn on.
+//! implementation that needs any of those lives in a crate that is not client-safe.
 //!
 //! - [`Coordinator`] answers a join by picking a server with room or having a
 //!   launcher start one, and keeps the registry of running servers.
@@ -40,8 +39,6 @@ mod coordinator;
 pub mod hex;
 mod identity;
 mod ids;
-#[cfg(any(test, feature = "native"))]
-pub mod native;
 mod stores;
 
 pub use build::BUILD_ID;

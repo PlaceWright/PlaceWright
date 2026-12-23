@@ -8,8 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
-use placewright_roles::native::files::make_folder;
-use placewright_roles::native::worker::UserWorker;
+use placewright_native::files::make_folder;
+use placewright_native::worker::UserWorker;
 use placewright_roles::{Credential, UserId, UserRecord, UserRecords};
 use sqlx::{Connection, Row, SqliteConnection};
 

@@ -13,7 +13,7 @@
 use std::fmt;
 use std::path::Path;
 
-use placewright_roles::native::files::{keep_secret, make_folder};
+use placewright_native::files::{keep_secret, make_folder};
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};

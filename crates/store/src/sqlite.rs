@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use placewright_roles::native::worker::{OpenError, Opened};
+use placewright_native::worker::{OpenError, Opened};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Connection, Row, SqliteConnection};
 use tokio::runtime::Runtime;

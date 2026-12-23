@@ -10,9 +10,6 @@ publish.workspace = true
 [features]
 # The checks every data store must pass, for the tests of a crate that implements one.
 conformance = []
-# Files and threads for the native implementations. Only a crate that is not
-# client-safe turns it on.
-native = []
 
 [dependencies]
 

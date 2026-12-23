@@ -9,7 +9,7 @@
 //! key is there, which the primary key settles the same way. So of two checked
 //! writes from the same version, on any machines, one wins.
 
-use placewright_roles::native::worker::StoreWorker;
+use placewright_native::worker::StoreWorker;
 use placewright_roles::{
     DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry, RequestId, Version,
 };

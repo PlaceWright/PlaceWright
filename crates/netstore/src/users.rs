@@ -6,7 +6,7 @@
 //! machines, take turns, and the second finds the user the first made. Ids come from
 //! a sequence, which never hands out a number twice.
 
-use placewright_roles::native::worker::UserWorker;
+use placewright_native::worker::UserWorker;
 use placewright_roles::{hex, Credential, UserId, UserRecord, UserRecords};
 use sqlx::postgres::PgPool;
 use sqlx::{Connection, Row};

@@ -3,8 +3,8 @@
 //!
 //! - [`Worker`] is the thread and the way to it.
 //! - [`RequestWorker`] is the caller's side of a role that is asked and then polled:
-//!   a [`DataStore`](crate::DataStore), a [`MemoryStore`](crate::MemoryStore) or
-//!   [`Messaging`](crate::Messaging). [`StoreWorker`] is the first two's.
+//!   a [`DataStore`](placewright_roles::DataStore), a [`MemoryStore`](placewright_roles::MemoryStore) or
+//!   [`Messaging`](placewright_roles::Messaging). [`StoreWorker`] is the first two's.
 //! - [`UserWorker`] is the caller's side of [`UserRecords`], whose calls wait.
 //!
 //! What a thread runs on, such as a `tokio` runtime, is its own business: nothing here
@@ -15,7 +15,7 @@ use std::io;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::JoinHandle;
 
-use crate::{
+use placewright_roles::{
     Credential, DataError, DataResult, MessagingError, MessagingEvent, RequestId, UserRecord,
     UserRecords,
 };
@@ -287,7 +287,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::{DataReply, GuestPublicKey, Version};
+    use placewright_roles::{DataReply, GuestPublicKey, Version};
 
     fn stored(n: u64) -> DataResult {
         Ok(DataReply::Stored(Version(n)))

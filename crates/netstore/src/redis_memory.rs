@@ -8,7 +8,7 @@
 //! so a checked write's check and write are one step on any number of machines.
 //! Both keys of a script must be on one server: a Redis Cluster is not supported.
 
-use placewright_roles::native::worker::StoreWorker;
+use placewright_native::worker::StoreWorker;
 use placewright_roles::{
     check_expiry, DataError, DataReply, DataResult, Entry, MemoryKey, MemoryRequest, MemoryStore,
     RequestId, Version,

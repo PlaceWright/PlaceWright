@@ -23,7 +23,7 @@ mod users;
 
 use std::time::Duration;
 
-use placewright_roles::native::worker::OpenError;
+use placewright_native::worker::OpenError;
 
 pub use postgres::PostgresDataStore;
 pub use redis_memory::RedisMemoryStore;
