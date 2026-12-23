@@ -78,9 +78,12 @@ impl Gui {
         }
     }
 
-    /// How many fingers press the interface and not the game.
-    pub fn fingers(&self) -> usize {
-        self.input.fingers.iter().filter(|f| f.sunk).count()
+    /// The objects a press at a pixel reaches, the uppermost first, and whether the last
+    /// of them takes it.
+    pub fn pressed_at(&mut self, pixel: [f32; 2], blocked: Blocked) -> (Vec<InstanceId>, bool) {
+        let targets = self.under(pixel, blocked);
+        let (reached, sunk) = self.reached(targets);
+        (reached.iter().map(|target| target.id).collect(), sunk)
     }
 
     fn touch_began(&mut self, id: u64, pixel: [f32; 2], blocked: Blocked) -> Response {

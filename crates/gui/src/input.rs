@@ -211,6 +211,11 @@ impl Gui {
         }
     }
 
+    /// Whether the pointer is on a button.
+    pub fn is_on_button(&self) -> bool {
+        self.input.lit.is_some()
+    }
+
     /// Shows which button the pointer is on.
     fn light(&mut self, targets: &[Target]) {
         let button = self.button(targets).map(|(target, _)| target.id);

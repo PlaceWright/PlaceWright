@@ -167,6 +167,11 @@ impl Gui {
         nearest(here, &choices, way)
     }
 
+    /// The middle of an object, as scripts are told places.
+    fn middle_of(&self, index: usize) -> [f32; 2] {
+        self.tree.get(index).place.centre()
+    }
+
     /// The button something else than a pointer presses goes down or comes up.
     pub fn press_choice(&mut self, model: &mut DataModel, id: InstanceId, down: bool) -> Response {
         let mut fires = Vec::new();
@@ -180,11 +185,15 @@ impl Gui {
         match (kind, down) {
             (Some(Kind::Button), true) => {
                 self.input.chosen = Some(id);
+                let middle = Carries::Point(self.middle_of(index));
+                fires.push(fire(id, "MouseButton1Down", middle));
                 self.set_state(id, State::Press);
             }
             (Some(Kind::Button), false) => {
                 self.set_state(id, State::Idle);
                 if self.input.chosen.take() == Some(id) {
+                    let middle = Carries::Point(self.middle_of(index));
+                    fires.push(fire(id, "MouseButton1Up", middle));
                     fires.push(fire(id, "MouseButton1Click", Carries::Nothing));
                     if active {
                         fires.push(fire(id, "Activated", Carries::Activated));

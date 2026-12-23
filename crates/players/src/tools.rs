@@ -45,6 +45,8 @@ pub(crate) struct Tools {
     dropped: BTreeMap<InstanceId, f64>,
     /// The server's time.
     pub(crate) now: f64,
+    /// What `Equipped` hands to the scripts of whoever plays here.
+    pub(crate) mouse: Option<InstanceId>,
 }
 
 /// The tools a character has among its children.
@@ -166,7 +168,16 @@ impl Tools {
             }
             let weld = weld_grip(model, holder, newest).ok().flatten();
             self.held.insert(holder, Held { tool: newest, weld });
-            model.fire_named(newest, "Equipped", &[]);
+            let mouse = self.mouse.filter(|_| {
+                let players = model.service("Players");
+                let local = players.and_then(|id| model.read(id).instance("LocalPlayer"));
+                local.is_some() && player_of(model, holder) == local
+            });
+            let args: Vec<Value> = mouse
+                .map(|id| Value::Instance(Some(id)))
+                .into_iter()
+                .collect();
+            model.fire_named(newest, "Equipped", &args);
         }
     }
 

@@ -242,6 +242,17 @@ pub(crate) struct Shared {
     watchdog: Watchdog,
     /// The keyboard and the mouse, and the functions bound to the render step.
     pub(crate) input: InputState,
+    /// What the player has to play with.
+    pub(crate) devices: crate::interface::devices::DeviceState,
+    pub(crate) touch: crate::interface::touch::TouchState,
+    /// The functions of `ContextActionService`, and the input action system.
+    pub(crate) actions: crate::interface::actions::ActionState,
+    pub(crate) bindings: crate::interface::bindings::BindingState,
+    pub(crate) mouse: crate::interface::mouse::MouseState,
+    /// What is selected in the interface.
+    pub(crate) navigation: crate::interface::navigation::NavigationState,
+    pub(crate) haptics: crate::interface::haptics::HapticState,
+    pub(crate) camera: crate::camera::CameraState,
     /// The clips scripts can load and the tracks that play them.
     pub(crate) animation: crate::playback::animation::AnimationState,
     /// The host's simulation, run in each step between `Stepped` and
@@ -700,6 +711,14 @@ impl Runtime {
             refusing: Cell::new(false),
             watchdog: Watchdog::new(),
             input: InputState::default(),
+            devices: Default::default(),
+            touch: Default::default(),
+            actions: Default::default(),
+            bindings: Default::default(),
+            mouse: Default::default(),
+            navigation: Default::default(),
+            haptics: Default::default(),
+            camera: Default::default(),
             animation: crate::playback::animation::AnimationState::new()?,
             simulation: RefCell::new(None),
             players: RefCell::new(placewright_players::Server::new()),
@@ -789,6 +808,8 @@ impl Runtime {
         raw.raw_set("collections", collections)?;
         // After the rest: a method of theirs stays for their classes.
         crate::characters::register(&lua, &shared, &raw)?;
+        crate::interface::register(&lua, &shared, &raw)?;
+        crate::camera::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,
@@ -1218,10 +1239,14 @@ impl Runtime {
     pub fn render_step(&self, dt: f64) {
         let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
         self.shared.frames.set(self.shared.frames.get() + 1);
+        crate::interface::begin_frame(&self.shared, dt);
         for event in self.shared.input.begin_frame() {
             input::deliver(&self.shared, event);
             self.resumption_point();
         }
+        crate::interface::end_input(&self.shared, dt);
+        self.resumption_point();
+        crate::camera::advance(&self.shared, dt);
         input::run_render_bindings(&self.shared, &self.lua, dt);
         let run_service = self.shared.model.borrow().service("RunService");
         if let Some(run_service) = run_service {
@@ -1257,6 +1282,11 @@ impl Runtime {
     /// for the usual pointer.
     pub fn mouse_icon(&self) -> String {
         input::mouse_icon(&self.shared)
+    }
+
+    /// What changed of how hard the gamepads' motors are to run since this was last asked.
+    pub fn take_rumble(&self) -> Vec<placewright_core::input::Rumble> {
+        crate::interface::haptics::take(&self.shared)
     }
 
     /// Tells scripts the size of what the host draws into, in pixels: the current

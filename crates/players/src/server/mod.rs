@@ -156,6 +156,11 @@ impl Server {
         self.random = Box::new(random);
     }
 
+    /// Gives the mouse that `Tool.Equipped` hands to the scripts of whoever plays here.
+    pub fn set_mouse(&mut self, mouse: InstanceId) {
+        self.tools.mouse = Some(mouse);
+    }
+
     /// Says the tree is a copy of a game server's, which a client holds: the server
     /// decides who joins, when a character is loaded and when one that fell off the
     /// world loses its parts, and this side only follows. Health is still watched

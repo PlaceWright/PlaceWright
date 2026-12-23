@@ -14,14 +14,15 @@ pub struct CameraView {
     /// The camera instance: `Workspace.CurrentCamera`.
     pub instance: InstanceId,
     /// Where the camera is and how it is turned. It looks along the frame's look
-    /// direction, the opposite of the rotation's third column.
+    /// direction, the opposite of the rotation's third column. One that is orthographic
+    /// is given as a long lens far behind it.
     pub cframe: CFrame,
     /// The vertical field of view, in degrees.
     pub field_of_view: f32,
 }
 
 /// `Workspace.CurrentCamera`, if it is a camera that still exists.
-fn current(model: &DataModel) -> Option<InstanceId> {
+pub(crate) fn current(model: &DataModel) -> Option<InstanceId> {
     current_camera(model).filter(|camera| model.is_a(*camera, "Camera") == Ok(true))
 }
 
@@ -30,8 +31,8 @@ pub(crate) fn view(shared: &Shared) -> Option<CameraView> {
     let model = shared.model.borrow();
     let instance = current(&model)?;
     let of = model.read(instance);
-    let cframe = of.cframe("CFrame")?;
-    let field_of_view = of.any_number("FieldOfView").map_or(70.0, |n| n as f32);
+    of.cframe("CFrame")?;
+    let (cframe, field_of_view) = crate::camera::lens(shared, &model, instance).drawn();
     Some(CameraView {
         instance,
         cframe,
@@ -68,7 +69,7 @@ pub(crate) fn set_viewport_size(shared: &Shared, size: [f32; 2]) {
         let Some(camera) = ensure(&mut model) else {
             return;
         };
-        let _ = model.set_unchecked(camera, "ViewportSize", Value::Vector2(size));
+        crate::camera::resize(&mut model, camera, size);
     }
     flush_if_immediate(shared);
 }

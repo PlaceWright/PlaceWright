@@ -157,7 +157,12 @@ fn what_is_selected_is_scrolled_into_view_and_pressed() {
     let told = w.told(&up.fires);
     assert_eq!(
         told,
-        ["Low.InputEnded", "Low.MouseButton1Click", "Low.Activated"]
+        [
+            "Low.InputEnded",
+            "Low.MouseButton1Up",
+            "Low.MouseButton1Click",
+            "Low.Activated"
+        ]
     );
     assert!(w.gui.scroll_choice(&mut w.model, low, [0.0, -500.0]));
     assert_eq!(canvas(&w, frame), 0.0);

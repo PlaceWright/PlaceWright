@@ -12,7 +12,7 @@ pub struct DefaultScript {
     pub source: &'static str,
 }
 
-/// Turns the keyboard into `Humanoid:Move` and `Humanoid.Jump`.
+/// Turns the keyboard, gamepads and fingers into `Humanoid:Move` and `Humanoid.Jump`.
 pub const CONTROL: DefaultScript = DefaultScript {
     name: "DefaultControl",
     source: include_str!("../../../assets/scripts/control.luau"),
@@ -48,6 +48,12 @@ pub const NAMES: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/names.luau"),
 };
 
+/// Shows what a gamepad or the keyboard has selected in the interface.
+pub const SELECTION: DefaultScript = DefaultScript {
+    name: "DefaultSelection",
+    source: include_str!("../../../assets/scripts/selection.luau"),
+};
+
 /// The name of a place's own script that replaces the default control and camera.
 pub const PLACE_PLAYER_MODULE: &str = "PlayerModule";
 /// The name of a place's own script that replaces the default animation script.
@@ -57,7 +63,7 @@ pub const PLACE_ANIMATE: &str = "Animate";
 pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
 
 /// The default scripts.
-pub const ALL: [DefaultScript; 6] = [CONTROL, CAMERA, ANIMATE, SOUNDS, TOOLS, NAMES];
+pub const ALL: [DefaultScript; 7] = [CONTROL, CAMERA, ANIMATE, SOUNDS, TOOLS, NAMES, SELECTION];
 
 /// Whether the instance is one of the default scripts, wherever it is: in a starter
 /// container, or a copy in a player's `PlayerScripts` or in a character. It is a
@@ -94,6 +100,8 @@ pub struct Wanted {
     pub tools: bool,
     /// The names script.
     pub names: bool,
+    /// The selection script.
+    pub selection: bool,
 }
 
 impl Wanted {
@@ -105,6 +113,7 @@ impl Wanted {
         sounds: true,
         tools: true,
         names: true,
+        selection: true,
     };
 }
 
@@ -164,7 +173,7 @@ fn add(
 ///   child named `Animate` or one of the script's own name;
 /// - the sounds script goes into `StarterPlayerScripts`, unless it holds a child
 ///   named `RbxCharacterSounds` or one of the script's own name;
-/// - the tools and the names scripts go into `StarterPlayerScripts`, each unless it
+/// - the tools, the names and the selection scripts go into `StarterPlayerScripts`, each unless it
 ///   holds a child of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
@@ -195,7 +204,11 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
     if wanted.sounds && !has_child(model, player_scripts, &own_sounds) {
         add(model, player_scripts, SOUNDS, &mut installed)?;
     }
-    for (script, wanted) in [(TOOLS, wanted.tools), (NAMES, wanted.names)] {
+    for (script, wanted) in [
+        (TOOLS, wanted.tools),
+        (NAMES, wanted.names),
+        (SELECTION, wanted.selection),
+    ] {
         if wanted && !has_child(model, player_scripts, &[script.name]) {
             add(model, player_scripts, script, &mut installed)?;
         }
