@@ -1,0 +1,6 @@
+[game]
+name = "Constraints"
+
+[[places]]
+id = 1
+file = "Constraints.rbxlx"
