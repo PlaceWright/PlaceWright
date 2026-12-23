@@ -26,6 +26,7 @@ mod model_map;
 mod model_painter;
 mod overlay;
 mod plan;
+mod post;
 pub mod quality;
 pub mod shadow;
 pub mod sky;
@@ -54,6 +55,7 @@ pub use model::ModelMesh;
 pub use model_map::{MapKind, ModelMap};
 pub use overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use plan::uv_rows;
+pub use post::{Bloom, Clouds, Focus, Post, SunRays, NO_GRADE};
 pub use quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use terrain::{
     Terrain, TerrainChunk, TerrainImage, TerrainMaterial, TerrainMesh, TerrainTriangles, Water,

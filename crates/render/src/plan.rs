@@ -408,6 +408,7 @@ mod tests {
             blocks,
             vignette: None,
             effects: None,
+            post: Default::default(),
             gui: Vec::new(),
             pointer: None,
             terrain: None,

@@ -15,10 +15,12 @@ pub mod images;
 mod lighting;
 mod models;
 pub mod placeholders;
+mod post;
 pub mod terrain;
 
 pub use effects::EffectsCache;
 pub use lighting::{lighting, moon_direction, sun_direction};
+pub use post::post;
 pub use terrain::TerrainCache;
 
 use std::rc::Rc;

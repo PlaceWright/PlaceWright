@@ -424,6 +424,7 @@ impl BrowserClient {
                 terrain: self.terrain.read_within(&model, &mut more),
                 time: client.runtime.time(),
                 vignette: placewright_scene::death_vignette(client.dying()),
+                post: placewright_scene::post(&model, client.runtime.time()),
                 gui: Vec::new(),
                 pointer: None,
             }

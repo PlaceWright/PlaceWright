@@ -212,6 +212,10 @@ impl LocalLights {
     }
 }
 
+/// How wide each of a point's six maps sees, in degrees: past the quarter turn it is
+/// asked about, so a lookup beside its edge is still in it.
+const SIDE_ANGLE: f32 = 94.0;
+
 /// Six ways a point's maps look, each with the way that is up in it.
 const SIX: [([f32; 3], [f32; 3]); 6] = [
     ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
@@ -329,7 +333,7 @@ fn told(
         // its face.
         let (kind, half_angle, fades, half_size, map) = match light.shape {
             LightShape::Point => {
-                let six = SIX.map(|(look, up)| (looking(place, look, up), 90.0));
+                let six = SIX.map(|(look, up)| (looking(place, look, up), SIDE_ANGLE));
                 (0.0, 180.0, 180.0, [0.0; 2], shadow(&six))
             }
             LightShape::Spot { angle } => {

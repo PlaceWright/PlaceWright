@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::Effects;
+use crate::{Effects, Post};
 
 use crate::{GuiLayer, MapKind, Terrain};
 
@@ -571,6 +571,8 @@ pub struct Frame {
     pub vignette: Option<Vignette>,
     /// The particles, beams, trails and lights in the world, if there are any.
     pub effects: Option<Rc<Effects>>,
+    /// What is done to the picture once the world is drawn, and the clouds in its sky.
+    pub post: Post,
     /// The interfaces, in the order drawn: those over the picture above the vignette
     /// and beneath the pointer, those in the world among what can be seen through.
     pub gui: Vec<GuiLayer>,

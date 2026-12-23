@@ -353,7 +353,11 @@ pub fn explosion(of: Reader<'_>) -> [(Settings, usize); 4] {
     let shared = Settings {
         enabled: false,
         time_scale: of.number("TimeScale", 1.0),
-        hidden: if of.flag("Visible", true) { 0.0 } else { 1.0 },
+        hidden: if of.flag("Visible", true) {
+            of.hidden()
+        } else {
+            1.0
+        },
         spread: [180.0, 180.0],
         rotation: [0.0, 360.0],
         ..Settings::default()

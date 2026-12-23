@@ -43,6 +43,7 @@ fn frame(gui: Vec<GuiLayer>) -> Frame {
         time: 0.0,
         vignette: None,
         effects: None,
+        post: Default::default(),
         gui,
         pointer: None,
     }

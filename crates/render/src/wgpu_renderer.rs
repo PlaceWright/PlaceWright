@@ -17,6 +17,7 @@ use crate::mesh::meshes;
 use crate::model_painter::{self, ModelPainter};
 use crate::overlay::OverlayPainter;
 use crate::plan::{self, Plan, INSTANCE_FLOATS, VERTEX_FLOATS};
+use crate::post::{self, PostPainter};
 use crate::shadow::{self, Drawn, Redraw, CASCADES};
 use crate::sky::{self, Small};
 use crate::stamps::Stamps;
@@ -270,6 +271,7 @@ pub struct WgpuRenderer {
     models: ModelPainter,
     /// Draws particles, beams and trails.
     effects: EffectPainter,
+    post: PostPainter,
     /// The lights in the world.
     local_lights: LocalLights,
     globals: wgpu::Buffer,
@@ -1256,6 +1258,19 @@ impl WgpuRenderer {
             },
         );
 
+        let post = PostPainter::new(
+            &device,
+            post::Setup {
+                format: config.format,
+                depth: DEPTH_FORMAT,
+                samples: SAMPLES,
+                globals: &globals_layout,
+                source: post_source(),
+                clouds: clouds_source(),
+                faults: &faults,
+            },
+        );
+
         let stamps = Stamps::new(&device, &queue);
         Self {
             surface,
@@ -1282,6 +1297,7 @@ impl WgpuRenderer {
             terrain,
             models,
             effects,
+            post,
             local_lights,
             shadow,
             globals,
@@ -1324,6 +1340,7 @@ impl WgpuRenderer {
             ("terrain", self.terrain.failed()),
             ("model", self.models.failed()),
             ("effects", self.effects.failed()),
+            ("post", self.post.failed()),
         ];
         fault_of(&self.faults, &named)
     }
@@ -1364,6 +1381,7 @@ impl WgpuRenderer {
         self.shadow.start(run);
         self.gui.start(run);
         self.effects.start(run);
+        self.post.start(run);
         for blocks in [&mut self.plain, &mut self.patterned] {
             if blocks.may_make() {
                 blocks.made.start(run);
@@ -1388,6 +1406,7 @@ impl WgpuRenderer {
         waiting += usize::from(!self.shadow.poll());
         waiting += usize::from(!self.gui.poll());
         waiting += usize::from(!self.effects.poll());
+        waiting += usize::from(!self.post.poll());
         for blocks in [&mut self.plain, &mut self.patterned] {
             waiting += usize::from(!blocks.made.poll());
         }
@@ -1421,6 +1440,9 @@ impl WgpuRenderer {
         if self.effects.waits() && more() {
             self.effects.now();
         }
+        while self.post.waits() && more() {
+            self.post.now();
+        }
         for later in [
             &mut self.vignette,
             &mut self.pointer,
@@ -1442,6 +1464,7 @@ impl WgpuRenderer {
     fn ready_all(&mut self, frame: &Frame) {
         let terrain = frame.terrain.as_ref();
         self.effects.want(frame.effects.as_ref());
+        self.post.want(&frame.post, &self.detail);
         self.make_pipelines(terrain.is_some(), &mut || true);
         self.models.prepare_all(&self.device, &frame.blocks);
         self.terrain
@@ -1476,6 +1499,7 @@ impl WgpuRenderer {
         }
         self.terrain
             .set_depth(&self.targets.depth, &self.targets.solid);
+        self.post.forget();
     }
 
     /// A texture of the picture's size and format, to draw a frame into and read back.
@@ -1549,6 +1573,11 @@ impl WgpuRenderer {
         } else {
             wgpu::StoreOp::Store
         };
+        let store_depth = if self.post.reads_depth() {
+            wgpu::StoreOp::Store
+        } else {
+            store
+        };
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("main"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1573,7 +1602,7 @@ impl WgpuRenderer {
                     } else {
                         wgpu::LoadOp::Load
                     },
-                    store,
+                    store: store_depth,
                 }),
                 stencil_ops: None,
             }),
@@ -1862,7 +1891,23 @@ impl WgpuRenderer {
         // Whether an interface is drawn over the finished picture, and the pointer
         // over that.
         let over = self.gui.has_screen(&frame.gui);
-        let pointer_last = over && frame.pointer.is_some();
+        let sky = frame.lighting.sky.as_ref();
+        let sun = sky.is_none_or(|sky| sky.celestial_bodies_shown);
+        whole &= self.post.prepare(
+            &self.device,
+            &self.queue,
+            &frame.post,
+            &self.detail,
+            &frame.camera,
+            sun.then_some(frame.lighting.sun_direction),
+            [self.config.width, self.config.height].map(|side| drawn_side(side, resolution)),
+            &self.targets.depth,
+        );
+        // Where the world is drawn: the picture, or what it is made from.
+        let finish = self.post.input().cloned();
+        let (finished, target) = (target, finish.as_ref().unwrap_or(target));
+        // The pointer is no part of what is changed.
+        let pointer_last = (over || finish.is_some()) && frame.pointer.is_some();
 
         let count = instances.len() / INSTANCE_FLOATS;
         if count > self.instance_room {
@@ -1998,7 +2043,7 @@ impl WgpuRenderer {
                 target,
                 true,
                 !water,
-                timed(!water && small.is_none() && !over),
+                timed(!water && small.is_none() && !over && !pointer_last && finish.is_none()),
             );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
@@ -2028,6 +2073,7 @@ impl WgpuRenderer {
                 pass.set_pipeline(sky);
                 pass.draw(0..3, 0..1);
             }
+            self.post.draw_clouds(&mut pass);
             mark(&mut pass, "sky");
             if !water {
                 let clear = std::mem::take(&mut clear);
@@ -2073,7 +2119,7 @@ impl WgpuRenderer {
                 target,
                 false,
                 true,
-                timed(small.is_none() && !over),
+                timed(small.is_none() && !over && !pointer_last && finish.is_none()),
             );
             mark(&mut pass, "between passes");
             pass.set_bind_group(0, &self.globals_group, &[]);
@@ -2088,6 +2134,10 @@ impl WgpuRenderer {
             whole &= self.draw_over(&mut pass, frame, encodes, !pointer_last);
             mark(&mut pass, "vignette and pointer");
         }
+        if finish.is_some() {
+            let last = small.is_none() && !over && !pointer_last;
+            self.post.run(&mut encoder, finished, timed(last));
+        }
         if let (Some((_, group)), Some(stretch)) = (&small, self.stretch.get()) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("stretch"),
@@ -2100,7 +2150,7 @@ impl WgpuRenderer {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
-                timestamp_writes: timed(!over),
+                timestamp_writes: timed(!over && !pointer_last),
                 ..Default::default()
             });
             pass.set_pipeline(stretch);
@@ -2275,6 +2325,30 @@ fn effect_source() -> String {
         include_str!("lit.wgsl"),
         &local_lights::source(),
         include_str!("effects.wgsl"),
+    ]
+    .join("\n")
+}
+
+/// The shader that changes the finished picture, whole.
+fn post_source() -> String {
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        &shadow_constants(),
+        include_str!("lit.wgsl"),
+        include_str!("post.wgsl"),
+    ]
+    .join("\n")
+}
+
+/// The shader that draws the clouds, whole.
+fn clouds_source() -> String {
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        &shadow_constants(),
+        include_str!("lit.wgsl"),
+        include_str!("clouds.wgsl"),
     ]
     .join("\n")
 }
@@ -2963,6 +3037,8 @@ mod tests {
         check("stretch", STRETCH_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
         check("effects", &effect_source());
+        check("post", &post_source());
+        check("clouds", &clouds_source());
         check("overlay", crate::overlay::SOURCE);
         check("gui", gui::SOURCE);
     }

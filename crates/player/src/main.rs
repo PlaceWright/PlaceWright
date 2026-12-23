@@ -646,6 +646,7 @@ fn empty_frame() -> Frame {
         time: 0.0,
         vignette: None,
         effects: None,
+        post: Default::default(),
         gui: Vec::new(),
         pointer: None,
     }
@@ -1304,6 +1305,7 @@ impl Game {
             time: self.client.runtime.time(),
             vignette: placewright_scene::death_vignette(self.client.dying()),
             effects,
+            post: placewright_scene::post(&model, self.client.runtime.time()),
             gui: Vec::new(),
             pointer,
         }

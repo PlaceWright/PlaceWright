@@ -42,6 +42,10 @@ pub struct Detail {
     pub lights: usize,
     /// How many shadow maps they have: a point takes six, any other light one.
     pub light_shadows: usize,
+    /// Whether bloom, depth of field and the sun's rays are drawn.
+    pub post: bool,
+    /// How many steps a ray takes through the clouds.
+    pub cloud_steps: u32,
 }
 
 impl Detail {
@@ -61,6 +65,8 @@ impl Detail {
         effects_reach: 1000.0,
         lights: 64,
         light_shadows: 24,
+        post: true,
+        cloud_steps: 12,
     };
 }
 
@@ -120,6 +126,8 @@ impl Level {
                 effects_reach: 150.0,
                 lights: 8,
                 light_shadows: 0,
+                post: false,
+                cloud_steps: 3,
             },
             2 => Detail {
                 resolution: 0.6,
@@ -145,6 +153,8 @@ impl Level {
             },
             4 => Detail {
                 resolution: 0.8,
+                post: true,
+                cloud_steps: 5,
                 particles: 16_000,
                 particle_rate: 0.6,
                 effects_reach: 320.0,
@@ -183,6 +193,8 @@ impl Level {
                 effects_reach: 500.0,
                 lights: 32,
                 light_shadows: 12,
+                post: true,
+                cloud_steps: 8,
             },
             7 => Detail {
                 shadow_reach: [28.0, 110.0, 260.0],
@@ -491,6 +503,8 @@ mod tests {
             assert!(low.effects_reach <= high.effects_reach, "{number}");
             assert!(low.lights <= high.lights, "{number}");
             assert!(low.light_shadows <= high.light_shadows, "{number}");
+            assert!(low.post <= high.post, "{number}");
+            assert!(low.cloud_steps <= high.cloud_steps, "{number}");
             for part in 0..3 {
                 assert!(low.shadow_reach[part] <= high.shadow_reach[part]);
                 assert!(low.coarse_terrain[part] <= high.coarse_terrain[part]);
