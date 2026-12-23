@@ -72,8 +72,10 @@ event:FireServer("there", 7)
 event:FireServer("event", event.OnClientEvent:Wait())
 local twice, block = storage.Function:InvokeServer(21)
 event:FireServer("function", twice, block == workspace.Block)
-while player:GetNetworkPing() <= 0 do task.wait() end
-event:FireServer("ping", player:GetNetworkPing() < 5)
+-- Within one process it stays 0.
+local began = os.clock()
+while player:GetNetworkPing() <= 0 and os.clock() - began < 3 do task.wait() end
+event:FireServer("ping", player:GetNetworkPing() > 0)
 event:FireServer("done")
 "#;
 
