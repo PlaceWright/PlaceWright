@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+placewright-http1.workspace = true
+placewright-native.workspace = true
 placewright-core.workspace = true
 placewright-classdata.workspace = true
 placewright-render.workspace = true

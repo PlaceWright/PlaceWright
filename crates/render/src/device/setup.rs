@@ -10,22 +10,23 @@ use crate::device::graphics::Attached;
 use crate::device::images::{hold, SKY_IMAGES};
 use crate::device::later::Later;
 use crate::device::make::{
-    bind_whole, bytes, full_screen, image_entry, sampler_entry, shadow_maps_entry, uniform_buffer,
-    uniform_entry,
+    bind, bind_whole, bytes, group_layout, image_entry, pipeline_layout, sampler_entry,
+    shadow_maps_entry, uniform_buffer, uniform_entry,
 };
 use crate::device::over::{over_pipeline, POINTER_FLOATS};
+use crate::device::pipeline::full_screen;
 use crate::device::shaders::{
     block_source, clouds_source, effect_source, model_source, post_source, sky_source,
     terrain_source, MODEL_SHADOW_SOURCE, POINTER_SOURCE, STRETCH_SOURCE, TERRAIN_SHADOW_SOURCE,
     VIGNETTE_SOURCE,
 };
-use crate::device::targets::{self, DEPTH_FORMAT, SAMPLES};
+use crate::device::targets;
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::effects::{self, EffectPainter};
 use crate::frame::globals::GLOBALS_FLOATS;
 use crate::frame::stamps::Stamps;
+use crate::gui::gui_painter::{self, GuiPainter};
 use crate::gui::overlay::OverlayPainter;
-use crate::gui::{self, GuiPainter};
 use crate::highlight::{self, HighlightPainter};
 use crate::lighting::local_lights::{self, LocalLights};
 use crate::lighting::shadow::CASCADES;
@@ -62,22 +63,19 @@ impl WgpuRenderer {
             uniform_entry(0, both),
             shadow_maps_entry(1),
             wgpu::BindGroupLayoutEntry {
-                binding: 2,
                 visibility: both,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                count: None,
+                ..sampler_entry(2)
             },
         ];
         globals_entries.extend(local_lights::entries());
-        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("globals"),
-            entries: &globals_entries,
-        });
+        let globals_layout = group_layout(&device, "globals", &globals_entries);
 
-        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow map"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
-        });
+        let shadow_layout = group_layout(
+            &device,
+            "shadow map",
+            &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+        );
         let (all_shadow_maps, shadow_maps) = shadow_maps(
             &device,
             "shadow maps",
@@ -94,39 +92,21 @@ impl WgpuRenderer {
         });
         let local_lights = LocalLights::new(&device, &shadow_layout);
         let [light_numbers, light_maps] = local_lights.bound();
-        let globals_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("globals"),
-            layout: &globals_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&all_shadow_maps),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
-                },
-                light_numbers,
-                light_maps,
-            ],
-        });
+        let resources = [
+            globals.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&all_shadow_maps),
+            wgpu::BindingResource::Sampler(&shadow_sampler),
+            light_numbers,
+            light_maps,
+        ];
+        let globals_group = bind(&device, "globals", &globals_layout, resources);
 
         let image_entries = [image_entry(0), sampler_entry(1)];
-        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("image"),
-            entries: &image_entries,
-        });
+        let image_layout = group_layout(&device, "image", &image_entries);
         // The six sky images, the sun and the moon, then their sampler.
         let mut sky_entries: Vec<_> = (0..SKY_IMAGES as u32).map(image_entry).collect();
         sky_entries.push(sampler_entry(SKY_IMAGES as u32));
-        let sky_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("sky"),
-            entries: &sky_entries,
-        });
+        let sky_layout = group_layout(&device, "sky", &sky_entries);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("image"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -154,15 +134,11 @@ impl WgpuRenderer {
             &Image::from_fn(1, 1, |_, _| [255; 4]),
         );
 
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("block"),
-            bind_group_layouts: &[
-                Some(&globals_layout),
-                Some(&image_layout),
-                Some(&sky_layout),
-            ],
-            immediate_size: 0,
-        });
+        let layout = pipeline_layout(
+            &device,
+            "block",
+            &[&globals_layout, &image_layout, &sky_layout],
+        );
         // The plain shader first: in a browser it is compiled first, and most places
         // need little else.
         let blocks = |patterned: bool| {
@@ -187,10 +163,7 @@ impl WgpuRenderer {
         let patterned = blocks(true);
 
         let pointer_place = uniform_buffer(&device, "pointer", POINTER_FLOATS * 4);
-        let pointer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("pointer"),
-            entries: &[uniform_entry(0, both)],
-        });
+        let pointer_layout = group_layout(&device, "pointer", &[uniform_entry(0, both)]);
         let pointer_group = bind_whole(&device, "pointer", &pointer_layout, &pointer_place);
         // The vignette is told four floats, in a group laid out as the pointer's is.
         let vignette_colour = uniform_buffer(&device, "vignette", 16);
@@ -208,7 +181,7 @@ impl WgpuRenderer {
                     &device,
                     "pointer",
                     POINTER_SOURCE,
-                    &groups,
+                    &groups.each_ref(),
                     format,
                     last,
                     &faults,
@@ -224,7 +197,7 @@ impl WgpuRenderer {
                     &device,
                     "vignette",
                     VIGNETTE_SOURCE,
-                    &groups,
+                    &groups.each_ref(),
                     format,
                     false,
                     &faults,
@@ -244,11 +217,7 @@ impl WgpuRenderer {
         };
         let stretch = {
             let faults = std::sync::Arc::clone(&faults);
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("stretch"),
-                bind_group_layouts: &[Some(&image_layout)],
-                immediate_size: 0,
-            });
+            let layout = pipeline_layout(&device, "stretch", &[&image_layout]);
             let device = device.clone();
             Later::new(Box::new(move || {
                 let shader = shader(&device, "stretch", STRETCH_SOURCE, &faults);
@@ -273,11 +242,9 @@ impl WgpuRenderer {
         let overlay = OverlayPainter::new(&device, config.format, &faults);
         let gui = GuiPainter::new(
             &device,
-            gui::Setup {
+            gui_painter::Setup {
                 screen: flat,
                 world: config.format,
-                depth: DEPTH_FORMAT,
-                samples: SAMPLES,
             },
             &faults,
         );
@@ -285,8 +252,6 @@ impl WgpuRenderer {
             &device,
             terrain_painter::Setup {
                 format: config.format,
-                depth: DEPTH_FORMAT,
-                samples: SAMPLES,
                 globals: &globals_layout,
                 shadow: &shadow_layout,
                 sky: &sky_layout,
@@ -304,8 +269,6 @@ impl WgpuRenderer {
             &queue,
             model_painter::Setup {
                 format: config.format,
-                depth: DEPTH_FORMAT,
-                samples: SAMPLES,
                 globals: (&globals_layout, &globals_entries),
                 sky: (&sky_layout, &sky_entries),
                 shadow: &shadow_layout,
@@ -320,7 +283,6 @@ impl WgpuRenderer {
             &device,
             highlight::Setup {
                 flat,
-                depth: DEPTH_FORMAT,
                 globals: &globals_layout,
                 image: &image_layout,
                 maps: models.map_layout(),
@@ -332,8 +294,6 @@ impl WgpuRenderer {
             &device,
             effects::Setup {
                 format: config.format,
-                depth: DEPTH_FORMAT,
-                samples: SAMPLES,
                 globals: &globals_layout,
                 image: &image_layout,
                 source: effect_source(),

@@ -1,0 +1,207 @@
+//! Quads made ready for the device: the draws that cover them, and their bytes.
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use crate::gui::layer::FARTHEST;
+use crate::gui::{GuiGradient, GuiGradientTile, GuiPaint, GuiQuad, GuiShapes};
+
+/// The bytes of one quad on the device.
+pub(super) const QUAD_BYTES: usize = 128;
+
+/// Marks a quad with no gradient.
+const NO_GRADIENT: u32 = u32::MAX;
+
+/// The texture a run of quads reads beside the glyphs.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Texture {
+    /// None of them reads one.
+    Any,
+    Image(Rc<str>),
+    Group(usize),
+}
+
+/// Quads one draw covers.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Batch {
+    pub(super) texture: Texture,
+    pub(super) quads: Range<u32>,
+}
+
+/// Where a group's texture lies in its layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Lies {
+    /// The layer's pixel at the texture's top left.
+    pub(super) origin: [f32; 2],
+    /// Texels to a pixel: 1 unless the group is larger than a texture can be.
+    pub(super) scale: f32,
+    /// The texels it covers.
+    pub(super) size: [u32; 2],
+}
+
+/// Where the texture of a group with these bounds lies: on the layer's whole pixels, at
+/// its own scale unless it is larger than `most`.
+pub(super) fn lies(bounds: [f32; 4], most: u32) -> Lies {
+    let edge = |value: f32| {
+        if value.is_finite() {
+            value.clamp(-FARTHEST, FARTHEST)
+        } else {
+            0.0
+        }
+    };
+    let [left, top] = [edge(bounds[0]).floor(), edge(bounds[1]).floor()];
+    let wide = (edge(bounds[2]).ceil() - left).max(1.0);
+    let tall = (edge(bounds[3]).ceil() - top).max(1.0);
+    let scale = (most as f32 / wide.max(tall)).min(1.0);
+    let side = |pixels: f32| ((pixels * scale).ceil() as u32).clamp(1, most);
+    Lies {
+        origin: [left, top],
+        scale,
+        size: [side(wide), side(tall)],
+    }
+}
+
+/// The draws that cover `range` of the shapes' quads in order: as few as the images they
+/// read allow. A quad is left out whose image `has` not come, or which shows a group
+/// that is not before `groups`.
+pub(super) fn batches(
+    shapes: &GuiShapes,
+    range: Range<u32>,
+    groups: usize,
+    has: &dyn Fn(&str) -> bool,
+) -> Vec<Batch> {
+    let end = range.end.min(shapes.quads.len() as u32);
+    let mut out: Vec<Batch> = Vec::new();
+    // The last name asked about: quads that read one image mostly come together.
+    let mut asked: Option<(&Rc<str>, bool)> = None;
+    for index in range.start.min(end)..end {
+        let texture = match &shapes.quads[index as usize].paint {
+            GuiPaint::Solid | GuiPaint::Glyph { .. } => Texture::Any,
+            GuiPaint::Image { name, .. } => {
+                let known = asked.filter(|(last, _)| *last == name).map(|(_, has)| has);
+                let come = known.unwrap_or_else(|| has(name));
+                asked = Some((name, come));
+                if !come {
+                    continue;
+                }
+                Texture::Image(Rc::clone(name))
+            }
+            GuiPaint::Group(group) => {
+                if *group as usize >= groups {
+                    continue;
+                }
+                Texture::Group(*group as usize)
+            }
+        };
+        if let Some(last) = out.last_mut().filter(|last| last.quads.end == index) {
+            if texture == Texture::Any || last.texture == texture {
+                last.quads.end += 1;
+                continue;
+            }
+            if last.texture == Texture::Any {
+                last.texture = texture;
+                last.quads.end += 1;
+                continue;
+            }
+        }
+        out.push(Batch {
+            texture,
+            quads: index..index + 1,
+        });
+    }
+    out
+}
+
+/// A quad as the device takes it, in the order `gui.wgsl` declares it. `groups` says
+/// what each group covers and where its texture lies.
+pub(super) fn encoded(
+    quad: &GuiQuad,
+    groups: &[([f32; 4], Lies)],
+    gradients: usize,
+) -> [u8; QUAD_BYTES] {
+    let (paint, uv, tile) = match &quad.paint {
+        GuiPaint::Solid => (0, [0.0; 4], [1.0; 2]),
+        GuiPaint::Glyph { uv } => (1, *uv, [1.0; 2]),
+        GuiPaint::Image {
+            uv,
+            tile,
+            pixelated,
+            ..
+        } => (if *pixelated { 3 } else { 2 }, *uv, *tile),
+        GuiPaint::Group(index) => {
+            let uv = groups.get(*index as usize).map_or([0.0; 4], |(b, lies)| {
+                let texel = |value: f32, axis: usize| (value - lies.origin[axis]) * lies.scale;
+                [
+                    texel(b[0], 0),
+                    texel(b[1], 1),
+                    texel(b[2], 0),
+                    texel(b[3], 1),
+                ]
+            });
+            (4, uv, [1.0; 2])
+        }
+    };
+    let (sin, cos) = quad.rotation.to_radians().sin_cos();
+    let clip = quad.clip.map(|edge| edge.clamp(-FARTHEST, FARTHEST));
+    let (low, high, join, banded) = match quad.band {
+        None => (0.0, 0.0, 0, 0),
+        Some((low, high, join)) => (low, high, join as u32, 1),
+    };
+    let gradient = quad
+        .gradient
+        .filter(|index| (*index as usize) < gradients)
+        .unwrap_or(NO_GRADIENT);
+    let floats = [
+        [quad.centre[0], quad.centre[1], quad.half[0], quad.half[1]],
+        clip,
+        quad.corners,
+        quad.colour,
+        uv,
+        [tile[0], tile[1], cos, sin],
+        [low, high, 0.0, 0.0],
+    ];
+    let mut out = [0; QUAD_BYTES];
+    let words = floats
+        .iter()
+        .flatten()
+        .map(|value| value.to_le_bytes())
+        .chain([paint, join, banded, gradient].map(u32::to_le_bytes));
+    for (to, from) in out.chunks_exact_mut(4).zip(words) {
+        to.copy_from_slice(&from);
+    }
+    out
+}
+
+/// Gradients as the shader reads them: two entries for each, then all their stops.
+pub(super) fn packed(gradients: &[GuiGradient]) -> Vec<[f32; 4]> {
+    let mut heads = Vec::with_capacity(gradients.len() * 2);
+    let mut stops: Vec<[f32; 4]> = Vec::new();
+    let first = gradients.len() * 2;
+    for gradient in gradients {
+        let tile = match gradient.tile {
+            GuiGradientTile::Clamp => 0.0,
+            GuiGradientTile::Repeat => 1.0,
+            GuiGradientTile::Mirror => 2.0,
+        };
+        let colour = first + stops.len();
+        stops.extend(
+            gradient
+                .stops_colour
+                .iter()
+                .map(|(t, c)| [*t, c[0], c[1], c[2]]),
+        );
+        if gradient.stops_colour.is_empty() {
+            stops.push([0.0, 1.0, 1.0, 1.0]);
+        }
+        let alpha = first + stops.len();
+        stops.extend(gradient.stops_alpha.iter().map(|(t, a)| [*t, *a, 0.0, 0.0]));
+        if gradient.stops_alpha.is_empty() {
+            stops.push([0.0, 1.0, 0.0, 0.0]);
+        }
+        let end = first + stops.len();
+        heads.push([gradient.along[0], gradient.along[1], gradient.start, tile]);
+        heads.push([colour, alpha - colour, alpha, end - alpha].map(|n| n as f32));
+    }
+    heads.extend(stops);
+    heads
+}

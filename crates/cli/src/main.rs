@@ -4,6 +4,7 @@
 //! dependency. To add a command, write a module with a `command(&[String])` function
 //! and add one arm to the match in [`run`].
 
+mod flags;
 mod pack;
 mod project;
 mod run;
@@ -132,10 +133,14 @@ pub(crate) fn print(text: &str) -> Result<(), CliError> {
     }
 }
 
+/// The bytes of a file the command line names.
+pub(crate) fn read_file(path: &str) -> Result<Vec<u8>, CliError> {
+    std::fs::read(path).map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))
+}
+
 /// Reads and loads a place file. Every command that takes a place goes through here.
 pub(crate) fn load_place(path: &str) -> Result<(DataModel, Report), CliError> {
-    let bytes = std::fs::read(path)
-        .map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))?;
+    let bytes = read_file(path)?;
     let classes = Rc::new(placewright_classdata::class_db());
     placewright_place::load_with_report(&bytes, &classes)
         .map_err(|error| CliError::failed(format!("cannot load `{path}`: {error}")))

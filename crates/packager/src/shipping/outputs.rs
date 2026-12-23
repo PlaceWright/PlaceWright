@@ -314,6 +314,12 @@ fn server_folder(
     Ok(())
 }
 
+/// The settings and the readme of a server's folder.
+fn settings_and_readme(folder: &Path, config: &str, readme: &str) -> Result<(), String> {
+    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    disk::write(&folder.join(README), readme.as_bytes())
+}
+
 /// A runtime's file name in the outputs: a Linux one's ends with [`LINUX_SUFFIX`], as
 /// `placewright-server-linux`, so it is not taken for the Windows one beside it.
 pub fn packaged_name(platform: &str, file: &str) -> String {
@@ -372,12 +378,9 @@ fn run_folder(
     server_folder(&folder, programs, built, key, &[PRIVATE_FILE, PUBLIC_FILE])?;
     let browser = browser_files(project, built, runtimes, &folder, written)?;
     let config = server_config(project, &built.server, browser);
-    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
     let build = &built.server.index.build;
-    disk::write(
-        &folder.join(README),
-        server_readme(project, build, programs).as_bytes(),
-    )?;
+    let readme = server_readme(project, build, programs);
+    settings_and_readme(&folder, &config, &readme)?;
     written
         .made
         .push((folder.clone(), format!("the server, build {build}")));
@@ -414,11 +417,8 @@ fn agents_folders(
     server_folder(&folder, programs, built, key, &[PRIVATE_FILE, PUBLIC_FILE])?;
     let browser = browser_files(project, built, runtimes, &folder, written)?;
     let config = coordinator_config(project, &built.server, browser);
-    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    disk::write(
-        &folder.join(README),
-        coordinator_readme(project, build, programs).as_bytes(),
-    )?;
+    let readme = coordinator_readme(project, build, programs);
+    settings_and_readme(&folder, &config, &readme)?;
     written.made.push((
         folder.clone(),
         format!("the coordinator, for its machine, build {build}"),
@@ -431,11 +431,8 @@ fn agents_folders(
     let folder = root.join(HOST_FOLDER);
     server_folder(&folder, programs, built, key, &[PUBLIC_FILE])?;
     let config = host_config(project, &built.server);
-    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    disk::write(
-        &folder.join(README),
-        host_readme(project, build, programs).as_bytes(),
-    )?;
+    let readme = host_readme(project, build, programs);
+    settings_and_readme(&folder, &config, &readme)?;
     written.made.push((
         folder.clone(),
         format!("the host, for each machine that runs game servers, build {build}"),
@@ -579,13 +576,9 @@ fn parts(address: &str) -> (String, u16, bool) {
     let plain = address.starts_with("http://");
     let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
     let rest = rest.trim_end_matches('/');
-    let (host, port) = match rest.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
-        Some((host, after)) => (host, after.strip_prefix(':').and_then(|p| p.parse().ok())),
-        None => match rest.rsplit_once(':') {
-            Some((host, port)) => (host, port.parse().ok()),
-            None => (rest, None),
-        },
-    };
+    // The project file's check lets through more than an address can be.
+    let (host, port) = placewright_http1::split_authority(rest).unwrap_or((rest, None));
+    let port = port.and_then(|port| port.parse().ok());
     (
         host.to_owned(),
         port.unwrap_or(if plain { 80 } else { 443 }),

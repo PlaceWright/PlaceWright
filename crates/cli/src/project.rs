@@ -15,7 +15,7 @@ use placewright_packager::project::Saves;
 use placewright_packager::{project, Hosting, Project};
 use placewright_roles::BUILD_ID;
 
-use crate::CliError;
+use crate::{flags, CliError};
 
 /// Whether a path names a project file rather than a place.
 fn is_project(path: &Path) -> bool {
@@ -43,31 +43,20 @@ fn arguments(
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--out" | "--runtimes" if allow_out => {
-                let folder = Some(PathBuf::from(rest.next().ok_or_else(|| {
-                    CliError::usage(format!("{command}: `{arg}` needs a folder"))
-                })?));
+                let needs = format!("{command}: `{arg}` needs a folder");
+                let folder = Some(PathBuf::from(flags::value(&mut rest, &needs)?));
                 if arg == "--out" {
                     folders.out = folder;
                 } else {
                     folders.runtimes = folder;
                 }
             }
-            flag if flag.starts_with('-') => {
-                return Err(CliError::usage(format!(
-                    "{command}: unknown option `{flag}`"
-                )));
-            }
-            given if path.is_none() => path = Some(PathBuf::from(given)),
-            extra => {
-                return Err(CliError::usage(format!(
-                    "{command}: unexpected argument `{extra}`"
-                )))
-            }
+            other => flags::path(&format!("{command}: "), &mut path, other)?,
         }
     }
     let path =
         path.ok_or_else(|| CliError::usage(format!("{command}: give a {}", project::FILE_NAME)))?;
-    Ok((path, folders))
+    Ok((PathBuf::from(path), folders))
 }
 
 fn read_project(path: &Path) -> Result<Project, CliError> {

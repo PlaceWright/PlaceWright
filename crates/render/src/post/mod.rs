@@ -9,9 +9,10 @@
 use crate::device::faults::{shader, Faults};
 use crate::device::later::{Later, Runner};
 use crate::device::make::{
-    bind_whole, bytes, full_screen, image_entry, picture_pass, sampler_entry, texture_of,
-    uniform_buffer, uniform_entry,
+    bind_from, bind_whole, bytes, group_layout, image_entry, picture_pass, pipeline_layout,
+    sampler_entry, samples_entry, texture_of, uniform_buffer, uniform_entry,
 };
+use crate::device::pipeline::full_screen;
 use crate::device::targets::is_srgb;
 use crate::math;
 use crate::{Camera, Color, Detail};
@@ -193,38 +194,17 @@ impl PostPainter {
             uniform_entry(FIRST, wgpu::ShaderStages::FRAGMENT),
             sampler_entry(FIRST + 1),
             image_entry(FIRST + 2),
-            wgpu::BindGroupLayoutEntry {
-                binding: FIRST + 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: true,
-                },
-                count: None,
-            },
+            samples_entry(FIRST + 3, wgpu::TextureSampleType::Depth),
         ];
-        let layout = |label, entries: &[wgpu::BindGroupLayoutEntry]| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries,
-            })
-        };
-        let one = layout("post", &entries);
+        let one = group_layout(device, "post", &entries);
         entries.extend((4..7).map(|binding| image_entry(FIRST + binding)));
-        let all = layout("post: all", &entries);
-        let clouds_layout = layout("clouds", &[uniform_entry(0, wgpu::ShaderStages::FRAGMENT)]);
+        let all = group_layout(device, "post: all", &entries);
+        let clouds_entry = uniform_entry(0, wgpu::ShaderStages::FRAGMENT);
+        let clouds_layout = group_layout(device, "clouds", &[clouds_entry]);
         let clouds_told = uniform_buffer(device, "clouds", 8 * 4);
         let clouds_group = bind_whole(device, "clouds", &clouds_layout, &clouds_told);
-        let lay = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: groups,
-                immediate_size: 0,
-            })
-        };
         let pipelines = {
-            let (one, all) = (lay("post", &[Some(&one)]), lay("post", &[Some(&all)]));
+            let [one, all] = [&one, &all].map(|group| pipeline_layout(device, "post", &[group]));
             let (device, faults) = (device.clone(), std::sync::Arc::clone(setup.faults));
             let (format, source) = (setup.format, setup.source);
             Later::new(Box::new(move || {
@@ -252,7 +232,7 @@ impl PostPainter {
             }))
         };
         let clouds = {
-            let layout = lay("clouds", &[Some(setup.globals), Some(&clouds_layout)]);
+            let layout = pipeline_layout(device, "clouds", &[setup.globals, &clouds_layout]);
             let (device, faults) = (device.clone(), std::sync::Arc::clone(setup.faults));
             let (format, source) = (setup.format, setup.clouds);
             Later::new(Box::new(move || {
@@ -343,8 +323,7 @@ impl PostPainter {
         self.now = post.at(detail);
         self.changes = self.now.changes() && self.pipelines.get().is_some();
         if let Some(clouds) = &self.now.clouds {
-            let Color { r, g, b } = clouds.color;
-            let [r, g, b] = [r, g, b].map(crate::frame::plan::srgb_to_linear);
+            let [r, g, b] = clouds.color.linear();
             let floats = [
                 r,
                 g,
@@ -446,15 +425,7 @@ impl PostPainter {
                 view(depth),
             ];
             resources.extend(pictures[1..].iter().map(|picture| view(picture)));
-            let entries: Vec<_> = (FIRST..)
-                .zip(resources)
-                .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
-                .collect();
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("post"),
-                layout,
-                entries: &entries,
-            })
+            bind_from(device, "post", layout, FIRST, resources)
         };
         let step = |label, share, format| {
             let view = picture(label, share, format);

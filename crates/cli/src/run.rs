@@ -4,14 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
-use placewright_character::Characters;
-use placewright_physics::Physics;
-use placewright_script::{Outcome, OutputLevel, RaycastHit, Runtime, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_script::{Outcome, OutputLevel, Runtime, DEFAULT_SCRIPT_TIMEOUT};
+use placewright_simulation as simulation;
+use placewright_simulation::pace::Pace;
 
-use crate::{load_place, note_skipped, CliError};
+use crate::{flags, load_place, note_skipped, read_file, CliError};
 
-/// Steps per simulated second.
-const STEP_RATE: f64 = 60.0;
 /// Steps run when `--steps` is not given: one simulated second.
 const DEFAULT_STEPS: u64 = 60;
 
@@ -30,35 +28,24 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--script" => {
-                let path = rest
-                    .next()
-                    .ok_or_else(|| CliError::usage("`--script` needs a file"))?;
-                scripts.push(path.clone());
+                scripts.push(flags::value(&mut rest, "`--script` needs a file")?);
             }
             "--animation" => {
-                let pair = rest
-                    .next()
-                    .filter(|pair| pair.contains('='))
-                    .ok_or_else(|| {
-                        CliError::usage(
-                            "`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm",
-                        )
-                    })?;
-                let (id, path) = pair.split_once('=').unwrap_or_default();
-                animations.push((id.to_owned(), path.to_owned()));
+                let pair = rest.next().and_then(|pair| pair.split_once('='));
+                animations.push(pair.ok_or_else(|| {
+                    CliError::usage(
+                        "`--animation` needs <id>=<file>, such as rbxassetid://1=walk.rbxm",
+                    )
+                })?);
             }
             "--steps" => {
-                let text = rest
-                    .next()
-                    .ok_or_else(|| CliError::usage("`--steps` needs a number"))?;
+                let text = flags::value(&mut rest, "`--steps` needs a number")?;
                 steps = text.parse().map_err(|_| {
                     CliError::usage(format!("`--steps` needs a whole number, not `{text}`"))
                 })?;
             }
             "--timeout" => {
-                let text = rest
-                    .next()
-                    .ok_or_else(|| CliError::usage("`--timeout` needs a number of seconds"))?;
+                let text = flags::value(&mut rest, "`--timeout` needs a number of seconds")?;
                 timeout = text
                     .parse()
                     .ok()
@@ -69,33 +56,28 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
                         ))
                     })?;
             }
-            flag if flag.starts_with('-') => {
-                return Err(CliError::usage(format!("unknown option `{flag}`")));
-            }
-            path if place.is_none() => place = Some(path.to_owned()),
-            extra => return Err(CliError::usage(format!("unexpected argument `{extra}`"))),
+            other => flags::path("", &mut place, other)?,
         }
     }
     let place = place.ok_or_else(|| CliError::usage("`run` needs a place file"))?;
 
     // Read every file before anything runs, so a bad path fails cleanly.
     let mut sources = Vec::new();
-    for path in &scripts {
+    for path in scripts {
         let source = std::fs::read_to_string(path)
             .map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))?;
-        sources.push((path.clone(), source));
+        sources.push((path, source));
     }
 
     let mut clips = Vec::new();
-    for (id, path) in &animations {
-        let bytes = std::fs::read(path)
-            .map_err(|error| CliError::failed(format!("cannot read `{path}`: {error}")))?;
+    for (id, path) in animations {
+        let bytes = read_file(path)?;
         let clip = placewright_place::read_animation(&bytes)
             .map_err(|error| CliError::failed(format!("`{path}`: {error}")))?;
-        clips.push((id.clone(), clip));
+        clips.push((id, clip));
     }
 
-    let (model, report) = load_place(&place)?;
+    let (model, report) = load_place(place)?;
     note_skipped(&report);
 
     let failed = Rc::new(Cell::new(false));
@@ -116,33 +98,10 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     runtime.set_clock(move || started.elapsed().as_secs_f64());
     runtime.set_script_timeout(timeout);
     for (id, clip) in clips {
-        runtime.add_animation(&id, clip);
+        runtime.add_animation(id, clip);
     }
-    // The simulation runs inside each step, where the runtime says it goes: the
-    // characters are driven, the world moves, and the characters settle.
-    let physics = Rc::new(RefCell::new(Physics::new()));
-    let mut characters = Characters::new();
-    let world = Rc::clone(&physics);
-    runtime.set_simulation(move |model, dt| {
-        characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
-    });
-    // A script's ray is cast through the same world.
-    runtime.set_raycast(move |query| {
-        let physics = physics.borrow();
-        let hit = physics.cast_ray_with(
-            query.origin,
-            query.direction,
-            query.skip,
-            query.ignore_water,
-        )?;
-        Some(RaycastHit {
-            instance: hit.part,
-            position: hit.point,
-            normal: hit.normal,
-            distance: hit.distance,
-            material: hit.material,
-        })
-    });
+    // No other side moves any of the characters.
+    simulation::attach(&runtime, |_, _| true);
 
     runtime.start_scripts();
     // The one player of the place joins once its own scripts have started.
@@ -155,9 +114,8 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         }
     }
 
-    let dt = 1.0 / STEP_RATE;
     for _ in 0..steps {
-        runtime.step(dt);
+        runtime.step(Pace::step_length());
     }
 
     if failed.get() {

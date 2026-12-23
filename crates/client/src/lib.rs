@@ -23,9 +23,7 @@ use placewright_replication::{
     TrackReport,
 };
 use placewright_roles::Ticket;
-use placewright_script::{
-    OutputLevel, OutputSink, Priority, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT,
-};
+use placewright_script::{OutputLevel, OutputSink, Runtime, TrackMirror, DEFAULT_SCRIPT_TIMEOUT};
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::interface::attach_interface;
 use placewright_starter::starter;
@@ -33,6 +31,7 @@ use placewright_transport::{Channel, Connection, ConnectionState, MessageConnect
 
 use placewright_simulation as simulation;
 use placewright_simulation::pace::Pace;
+use placewright_simulation::tracks;
 use placewright_transport::close as transport_close;
 
 mod fonts;
@@ -103,50 +102,6 @@ const FURTHEST_STEP: f32 = 20.0;
 /// come, and then to go.
 const FLASH_IN_SECONDS: f64 = 0.1;
 const FLASH_OUT_SECONDS: f64 = 0.5;
-
-/// The number of a priority on the wire: its place among them, lowest first.
-fn priority_number(priority: Priority) -> u8 {
-    Priority::ALL
-        .iter()
-        .position(|p| *p == priority)
-        .unwrap_or_default() as u8
-}
-
-/// What a track is doing, as the server is told it.
-fn report(track: &TrackMirror) -> TrackReport {
-    TrackReport {
-        key: track.key,
-        animation: track.animation.clone(),
-        playing: track.playing,
-        looped: track.looped,
-        priority: priority_number(track.priority),
-        time: track.time as f32,
-        speed: track.speed as f32,
-        weight: track.weight as f32,
-        target: track.target as f32,
-        fade_rate: track.fade_rate as f32,
-    }
-}
-
-/// A track the server said plays on another player's character, as this side's
-/// `Animator` plays it.
-fn mirror(track: &TrackReport) -> TrackMirror {
-    TrackMirror {
-        key: track.key,
-        animation: track.animation.clone(),
-        playing: track.playing,
-        looped: track.looped,
-        priority: Priority::ALL
-            .get(usize::from(track.priority))
-            .copied()
-            .unwrap_or_default(),
-        time: f64::from(track.time),
-        speed: f64::from(track.speed),
-        weight: f64::from(track.weight),
-        target: f64::from(track.target),
-        fade_rate: f64::from(track.fade_rate),
-    }
-}
 
 /// What the client says of its own character in one frame.
 struct Said {
@@ -427,18 +382,25 @@ impl Client {
         self.into_next = into_next.clamp(0.0, 1.0);
     }
 
-    /// The client's own character, if it lives: the model and its root part.
-    fn own_character(&self) -> Option<(InstanceId, InstanceId)> {
-        let model = self.runtime.model().borrow();
-        let Ok(Value::Instance(Some(character))) = model.get(self.player?, "Character") else {
-            return None;
-        };
+    /// The client's own character and its `Humanoid`, dead or alive.
+    fn own_humanoid(&self, model: &DataModel) -> Option<(InstanceId, InstanceId)> {
+        let character = model.read(self.player?).instance("Character")?;
         let humanoid = model
             .find_first_child_of_class(character, HUMANOID)
             .ok()??;
-        if humanoid::state(&model, humanoid) == HumanoidState::Dead {
-            return None;
-        }
+        Some((character, humanoid))
+    }
+
+    /// As [`own_humanoid`](Self::own_humanoid), if it lives.
+    fn own_living(&self, model: &DataModel) -> Option<(InstanceId, InstanceId)> {
+        self.own_humanoid(model)
+            .filter(|(_, humanoid)| humanoid::state(model, *humanoid) != HumanoidState::Dead)
+    }
+
+    /// The client's own character, if it lives: the model and its root part.
+    fn own_character(&self) -> Option<(InstanceId, InstanceId)> {
+        let model = self.runtime.model().borrow();
+        let (character, _) = self.own_living(&model)?;
         let root = model.find_first_child(character, ROOT_PART_NAME).ok()??;
         Some((character, root))
     }
@@ -446,10 +408,8 @@ impl Client {
     /// The root part of the client's own character and where it is.
     fn own_root(&self) -> Option<(InstanceId, [f32; 3])> {
         let (_, root) = self.own_character()?;
-        match self.runtime.model().borrow().get(root, "CFrame") {
-            Ok(Value::CFrame(at)) => Some((root, at.position)),
-            _ => None,
-        }
+        let at = self.runtime.model().borrow().read(root).cframe("CFrame")?;
+        Some((root, at.position))
     }
 
     /// Moves the parts of the client's own character back towards where they were
@@ -469,7 +429,7 @@ impl Client {
             return;
         }
         let mut model = self.runtime.model().borrow_mut();
-        let Ok(Value::CFrame(now)) = model.get(root, "CFrame") else {
+        let Some(now) = model.read(root).cframe("CFrame") else {
             return;
         };
         let back = 1.0 - self.into_next as f32;
@@ -479,10 +439,10 @@ impl Client {
             return;
         }
         for part in model.descendants(character).unwrap_or_default() {
-            if !model.is_a(part, "BasePart").unwrap_or(false) {
+            if !model.read(part).is("BasePart") {
                 continue;
             }
-            let Ok(Value::CFrame(at)) = model.get(part, "CFrame") else {
+            let Some(at) = model.read(part).cframe("CFrame") else {
                 continue;
             };
             let p = at.position;
@@ -504,7 +464,7 @@ impl Client {
         }
         let mut model = self.runtime.model().borrow_mut();
         for (part, at, shown) in self.shown_between.drain(..) {
-            let Ok(Value::CFrame(now)) = model.get(part, "CFrame") else {
+            let Some(now) = model.read(part).cframe("CFrame") else {
                 continue;
             };
             let settled = if now == shown {
@@ -523,16 +483,10 @@ impl Client {
     /// Whether the client's own player has a character whose `Humanoid` is dead.
     fn is_dead(&self) -> bool {
         let model = self.runtime.model().borrow();
-        let Some(player) = self.player else {
-            return false;
-        };
-        let Ok(Value::Instance(Some(character))) = model.get(player, "Character") else {
-            return false;
-        };
-        let humanoid = model.find_first_child_of_class(character, HUMANOID);
-        humanoid.ok().flatten().is_some_and(|humanoid| {
+        self.own_humanoid(&model).is_some_and(|(_, humanoid)| {
+            let health = model.read(humanoid).any_number("Health");
             humanoid::state(&model, humanoid) == HumanoidState::Dead
-                || matches!(model.get(humanoid, "Health"), Ok(Value::Number(health)) if health <= 0.0)
+                || health.is_some_and(|health| health <= 0.0)
         })
     }
 
@@ -610,7 +564,7 @@ impl Client {
                 }
                 Ok(ToClient::Animation { animator, tracks }) => {
                     if let Some(animator) = self.mirror.instance(animator) {
-                        let tracks: Vec<TrackMirror> = tracks.iter().map(mirror).collect();
+                        let tracks: Vec<TrackMirror> = tracks.iter().map(tracks::mirror).collect();
                         self.runtime.mirror_tracks(animator, &tracks);
                     }
                     applied = true;
@@ -761,9 +715,7 @@ impl Client {
                     made.insert(id);
                 }
                 Ok(Applied::Removed(_)) => {}
-                Err(error) => self
-                    .sink
-                    .output(OutputLevel::Warn, &format!("client: {error}")),
+                Err(error) => self.warn(&error.to_string()),
             }
         }
         later
@@ -889,34 +841,16 @@ impl Client {
         };
         let animator = {
             let model = self.runtime.model().borrow();
-            let character = self
-                .player
-                .and_then(|player| match model.get(player, "Character") {
-                    Ok(Value::Instance(character)) => character,
-                    _ => None,
-                });
-            let Some(character) = character else {
+            let Some((character, humanoid)) = self.own_living(&model) else {
                 return said;
             };
-            let found = model.find_first_child_of_class(character, HUMANOID);
-            let Some(humanoid) = found.ok().flatten() else {
-                return said;
-            };
-            if humanoid::state(&model, humanoid) == HumanoidState::Dead {
-                return said;
-            }
-            let vector = |id, name| match model.get(id, name) {
-                Ok(Value::Vector3(vector)) => vector,
-                _ => [0.0; 3],
-            };
+            let vector = |id, name| model.read(id).vector(name).unwrap_or_default();
             let root = model
                 .find_first_child(character, ROOT_PART_NAME)
                 .ok()
                 .flatten();
             said.movement = root.and_then(|root| {
-                let Ok(Value::CFrame(cframe)) = model.get(root, "CFrame") else {
-                    return None;
-                };
+                let cframe = model.read(root).cframe("CFrame")?;
                 Some(Movement {
                     sequence: 0,
                     correction: 0,
@@ -926,18 +860,15 @@ impl Client {
                     move_direction: vector(humanoid, "MoveDirection"),
                 })
             });
-            let floor = match model.get(humanoid, "FloorMaterial") {
-                Ok(Value::Enum(item)) => item.value,
-                _ => 0,
-            };
+            let floor = model.read(humanoid).item("FloorMaterial", 0);
             said.humanoid = self.mirror.name(humanoid).map(|name| (name, floor));
             let animator = model.find_first_child_of_class(humanoid, "Animator");
             animator.ok().flatten()
         };
         said.tracks = animator.and_then(|animator| {
             let name = self.mirror.name(animator)?;
-            let tracks = self.runtime.animator_tracks(animator);
-            Some((name, tracks.iter().map(report).collect()))
+            let playing = self.runtime.animator_tracks(animator);
+            Some((name, playing.iter().map(tracks::report).collect()))
         });
         said
     }

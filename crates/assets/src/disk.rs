@@ -2,11 +2,7 @@
 
 use std::path::Path;
 
-/// Makes a folder and those it is in, if they are not there.
-pub fn make_folder(folder: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(folder)
-        .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))
-}
+pub use placewright_native::files::make_folder;
 
 /// Writes a file whole, in a folder that is there.
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {

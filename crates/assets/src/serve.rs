@@ -148,6 +148,18 @@ fn range(value: &str, len: u64) -> Option<(u64, u64)> {
     (start < end).then_some((start, end))
 }
 
+/// Lets a page from any origin read what is served.
+const CORS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Range\r\n\
+                    Access-Control-Expose-Headers: Content-Range, Content-Length\r\n";
+
+/// Answers with no body: a status, and `extra` headers, each ended by its line break.
+fn empty(mut stream: TcpStream, status: &str, extra: &str) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\n{CORS}{extra}Content-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+}
+
 fn answer(stream: TcpStream, root: &Path, faults: &Faults) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
@@ -165,14 +177,8 @@ fn answer(stream: TcpStream, root: &Path, faults: &Faults) -> std::io::Result<()
     let mut words = request_line.split(' ');
     let (method, path) = (words.next().unwrap_or(""), words.next().unwrap_or("/"));
     let mut stream = stream;
-    let cors = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Range\r\n\
-                Access-Control-Expose-Headers: Content-Range, Content-Length\r\n";
     if method == "OPTIONS" {
-        write!(
-            stream,
-            "HTTP/1.1 204 No Content\r\n{cors}Content-Length: 0\r\nConnection: close\r\n\r\n"
-        )?;
-        return Ok(());
+        return empty(stream, "204 No Content", "");
     }
     let name = path
         .split(['?', '#'])
@@ -184,11 +190,7 @@ fn answer(stream: TcpStream, root: &Path, faults: &Faults) -> std::io::Result<()
     }
     let file = file_for(root, path).and_then(|file| File::open(&file).ok().map(|f| (file, f)));
     let Some((file_path, mut file)) = file.filter(|_| method == "GET" || method == "HEAD") else {
-        write!(
-            stream,
-            "HTTP/1.1 404 Not Found\r\n{cors}Content-Length: 0\r\nConnection: close\r\n\r\n"
-        )?;
-        return Ok(());
+        return empty(stream, "404 Not Found", "");
     };
     let len = file.metadata()?.len();
     let asked = headers
@@ -203,18 +205,14 @@ fn answer(stream: TcpStream, root: &Path, faults: &Faults) -> std::io::Result<()
             format!("Content-Range: bytes {start}-{}/{len}\r\n", end - 1),
         ),
         Some(None) => {
-            write!(
-                stream,
-                "HTTP/1.1 416 Range Not Satisfiable\r\n{cors}Content-Range: bytes */{len}\r\n\
-                 Content-Length: 0\r\nConnection: close\r\n\r\n"
-            )?;
-            return Ok(());
+            let size = format!("Content-Range: bytes */{len}\r\n");
+            return empty(stream, "416 Range Not Satisfiable", &size);
         }
         None => ("200 OK", 0, len, String::new()),
     };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\n{cors}{extra}Content-Type: {}\r\nContent-Length: {}\r\n\
+        "HTTP/1.1 {status}\r\n{CORS}{extra}Content-Type: {}\r\nContent-Length: {}\r\n\
          Accept-Ranges: bytes\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
         content_type(&file_path),
         end - start

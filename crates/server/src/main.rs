@@ -171,32 +171,15 @@ fn main() -> ExitCode {
         // Double-clicked, or run with nothing: what server.toml beside it says.
         return start::start(USAGE);
     };
+    let misused = |error: String| {
+        eprintln!("placewright-server: {error}\n\n{USAGE}");
+        ExitCode::from(2)
+    };
     let result = match command.as_str() {
         "place" => match place::parse(rest) {
             Ok(options) => place::run(&options),
-            Err(error) => {
-                eprintln!("placewright-server: {error}\n\n{USAGE}");
-                return ExitCode::from(2);
-            }
+            Err(error) => return misused(error),
         },
-        "run" | "coordinator" | "agent" => {
-            let which = match command.as_str() {
-                "run" => run::Command::Run,
-                "coordinator" => run::Command::Coordinator,
-                _ => run::Command::Agent,
-            };
-            match run::parse(which, rest) {
-                Ok(options) => match which {
-                    run::Command::Run => run::run(&options),
-                    run::Command::Coordinator => run::coordinator(&options),
-                    run::Command::Agent => run::agent(&options),
-                },
-                Err(error) => {
-                    eprintln!("placewright-server: {error}\n\n{USAGE}");
-                    return ExitCode::from(2);
-                }
-            }
-        }
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -209,10 +192,11 @@ fn main() -> ExitCode {
             );
             Ok(())
         }
-        other => {
-            eprintln!("placewright-server: unknown command `{other}`\n\n{USAGE}");
-            return ExitCode::from(2);
-        }
+        other => match run::Command::named(other).map(|command| run::parse(command, rest)) {
+            Some(Ok(options)) => run::start(&options),
+            Some(Err(error)) => return misused(error),
+            None => return misused(format!("unknown command `{other}`")),
+        },
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

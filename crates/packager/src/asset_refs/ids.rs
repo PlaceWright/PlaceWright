@@ -4,12 +4,13 @@
 
 use std::fmt;
 
-/// The largest id taken: 15 digits. The public API holds an asset's id in 64 bits, but a
-/// script holds it as a Luau number, which is exact only to 2^53, about 9.0e15. Since
-/// 2024 a new asset's id is no longer the next in order and has 14 digits or more, where
-/// the ones before had 11 (Roblox's announcement of August 2024). A number of 16 digits
-/// or more is so far beyond those that it is more likely something else.
-pub const LARGEST: u64 = 999_999_999_999_999;
+use placewright_core::value::asset::LARGEST_ID;
+
+/// The largest id taken, [the core's](LARGEST_ID): 15 digits. Since 2024 a new asset's id
+/// is no longer the next in order and has 14 digits or more, where the ones before had 11
+/// (Roblox's announcement of August 2024). A number of 16 digits or more is so far beyond
+/// those that it is more likely something else.
+pub const LARGEST: u64 = LARGEST_ID;
 
 /// The smallest id that is only possible, one no asset prefix is joined to: 7 digits.
 /// An index, a price, a size or a count is most often shorter. Ids under a million are

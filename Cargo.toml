@@ -36,6 +36,7 @@ placewright-login = { path = "crates/login" }
 placewright-identity = { path = "crates/identity" }
 placewright-quic = { path = "crates/quic" }
 placewright-server = { path = "crates/server" }
+placewright-http1 = { path = "crates/http1" }
 placewright-http = { path = "crates/http" }
 placewright-simulation = { path = "crates/simulation" }
 placewright-client = { path = "crates/client" }

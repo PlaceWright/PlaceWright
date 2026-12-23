@@ -186,12 +186,32 @@ fn the_tree_of_the_baseplate() {
     }
 }
 
+/// Runs a script of `tests/fixtures` on the Baseplate for that many steps, and checks
+/// what it prints.
+fn runs_on_the_baseplate(script: &str, steps: &str, expected: &str) {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let place = here.join("../../fixtures/places/01-baseplate/Baseplate.rbxlx");
+    if !place.exists() {
+        eprintln!("skipped: {} is not present", place.display());
+        return;
+    }
+    let script = here.join("tests/fixtures").join(script);
+    let output = run(&[
+        "run",
+        place.to_str().unwrap(),
+        "--script",
+        script.to_str().unwrap(),
+        "--steps",
+        steps,
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output).replace("\r\n", "\n"), expected);
+}
+
 /// The M3 exit test: load the Baseplate, run a script that reads and changes a
 /// property and waits on the scheduler.
 #[test]
 fn run_exit_test_on_the_baseplate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/exit_test.luau");
     let expected = "\
 size 100, 16, 100
 gravity 196.1999969482422
@@ -205,32 +225,13 @@ spawn at 0, 0.5, 0 clock 14.5
 no host access true true true
 done at step time 30
 ";
-    {
-        let file = "Baseplate.rbxlx";
-        let place: PathBuf = root.join("fixtures/places/01-baseplate").join(file);
-        if !place.exists() {
-            eprintln!("skipped: {} is not present", place.display());
-            return;
-        }
-        let output = run(&[
-            "run",
-            place.to_str().unwrap(),
-            "--script",
-            script.to_str().unwrap(),
-            "--steps",
-            "60",
-        ]);
-        assert!(output.status.success(), "{file}: {}", stderr(&output));
-        assert_eq!(stdout(&output).replace("\r\n", "\n"), expected, "{file}");
-    }
+    runs_on_the_baseplate("exit_test.luau", "60", expected);
 }
 
 /// The check of M4 slice 5 on the real place: a character a script puts together lands
 /// on the spawn location, walks off it at walk speed and jumps to jump height.
 #[test]
 fn a_character_walks_and_jumps_on_the_baseplate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/character.luau");
     let expected = "\
 state None to Freefall
 state Freefall to Landed
@@ -245,24 +246,7 @@ state Landed to Running
 jumped 7.2 and stands at 3
 state Running
 ";
-    {
-        let file = "Baseplate.rbxlx";
-        let place: PathBuf = root.join("fixtures/places/01-baseplate").join(file);
-        if !place.exists() {
-            eprintln!("skipped: {} is not present", place.display());
-            return;
-        }
-        let output = run(&[
-            "run",
-            place.to_str().unwrap(),
-            "--script",
-            script.to_str().unwrap(),
-            "--steps",
-            "240",
-        ]);
-        assert!(output.status.success(), "{file}: {}", stderr(&output));
-        assert_eq!(stdout(&output).replace("\r\n", "\n"), expected, "{file}");
-    }
+    runs_on_the_baseplate("character.luau", "240", expected);
 }
 
 /// The check of M4 slice 9 on the real place, criterion 4: the player spawns on the
@@ -270,8 +254,6 @@ state Running
 /// spawn location after the place's respawn time.
 #[test]
 fn falling_off_the_baseplate_respawns_the_player() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/respawn.luau");
     let expected = "\
 player Player of 1 respawn time 3
 spawned Player at 0, 4.2, 0 in Workspace
@@ -283,24 +265,14 @@ kill height -500
 standing at 0, 4.2, 0 Running health 100
 characters added 1 is current true
 ";
-    {
-        let file = "Baseplate.rbxlx";
-        let place: PathBuf = root.join("fixtures/places/01-baseplate").join(file);
-        if !place.exists() {
-            eprintln!("skipped: {} is not present", place.display());
-            return;
-        }
-        let output = run(&[
-            "run",
-            place.to_str().unwrap(),
-            "--script",
-            script.to_str().unwrap(),
-            "--steps",
-            "480",
-        ]);
-        assert!(output.status.success(), "{file}: {}", stderr(&output));
-        assert_eq!(stdout(&output).replace("\r\n", "\n"), expected, "{file}");
-    }
+    runs_on_the_baseplate("respawn.luau", "480", expected);
+}
+
+/// A part welded to a limb of the player's character follows the limb.
+#[test]
+fn what_is_welded_to_a_limb_goes_with_it() {
+    let expected = "the hand moved true\nthe lamp is held true\n";
+    runs_on_the_baseplate("welded.luau", "120", expected);
 }
 
 /// A script sets a view of a stored property and hears every linked property change.

@@ -16,11 +16,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use placewright_http::agent::{self as agent_wire, AgentClient, AgentSecret};
 use placewright_http::{trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient};
 use placewright_identity::GuestIdentity;
+use placewright_native::files::make_folder;
 use placewright_netstore::PostgresUserRecords;
 use placewright_roles::{
     Coordinator, GameId, InProcessCoordinator, InProcessLauncher, LaunchError, PlaceId,
@@ -28,11 +29,13 @@ use placewright_roles::{
 };
 use placewright_server::agents::Agents;
 use placewright_server::hearing::Hearing;
-use placewright_store::SqliteUserRecords;
-use placewright_ticket::{Clock, TicketSigner};
+use placewright_store::{place_save_folder, SqliteUserRecords};
+use placewright_ticket::{wall_clock, TicketSigner};
 
 use crate::commands::agent::Capacity;
+use crate::commands::place::{from_env, DATA_URL_VAR, REDIS_URL_VAR};
 use crate::commands::stop::Stop;
+use crate::commands::{flags, pack};
 use crate::launcher::child::{self, ChildSetup};
 use crate::launcher::ports::{self, OnPort, PortPool, PortRange};
 use placewright_server::face::{Asked, Face};
@@ -53,6 +56,13 @@ pub enum Command {
 }
 
 impl Command {
+    /// The command of that name.
+    pub fn named(name: &str) -> Option<Command> {
+        [Command::Run, Command::Coordinator, Command::Agent]
+            .into_iter()
+            .find(|command| command.name() == name)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Command::Run => "run",
@@ -96,10 +106,6 @@ const POLL_EVERY: Duration = Duration::from_millis(20);
 /// The environment variable the user records' URL may be given in instead of
 /// `--users-url`.
 const USERS_URL_VAR: &str = "PLACEWRIGHT_USERS_URL";
-
-fn from_env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.is_empty())
-}
 
 /// The server output's config file, beside the executable, which `run` reads when
 /// it is given no place.
@@ -173,17 +179,22 @@ pub fn parse(command: Command, args: &[String]) -> Result<Options, String> {
     }
 }
 
+/// A config file's text, read as TOML.
+pub fn read_config(path: &Path) -> Result<toml_edit::DocumentMut, String> {
+    let shown = path.display();
+    let text =
+        std::fs::read_to_string(path).map_err(|error| format!("cannot read `{shown}`: {error}"))?;
+    text.parse().map_err(|error: toml_edit::TomlError| {
+        format!("`{shown}` is not TOML: {}", error.message())
+    })
+}
+
 /// The arguments a config file stands for, each path in it read from its folder.
 /// A field that is another command's is left out; one that is no command's is an
 /// error.
 fn config_args(command: Command, path: &Path) -> Result<Vec<String>, String> {
     let shown = path.display();
-    let text =
-        std::fs::read_to_string(path).map_err(|error| format!("cannot read `{shown}`: {error}"))?;
-    let document: toml_edit::DocumentMut =
-        text.parse().map_err(|error: toml_edit::TomlError| {
-            format!("`{shown}` is not TOML: {}", error.message())
-        })?;
+    let document = read_config(path)?;
     let folder = path.parent().unwrap_or(Path::new(""));
     let mut args = Vec::new();
     for (field, item) in document.iter() {
@@ -280,11 +291,7 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
     let mut max_servers = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        let mut value = |what: &str| {
-            rest.next()
-                .cloned()
-                .ok_or_else(|| format!("`{arg}` needs {what}"))
-        };
+        let mut value = |what: &str| flags::value(&mut rest, arg, what);
         if arg.starts_with('-') && !command.takes(arg) {
             let whose = if Command::Run.takes(arg) || Command::Agent.takes(arg) {
                 format!("`{arg}` is not an option of `{}`", command.name())
@@ -301,10 +308,10 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
             "--allow-plain-http-on-network" => plain_http_on_network = true,
             "--certificate" => certificate = Some(value("a file")?),
             "--private-key" => private_key = Some(value("a file")?),
-            "--game-id" => game = number(arg, &value("a number")?)?,
-            "--place-id" => place_id = number(arg, &value("a number")?)?,
+            "--game-id" => game = flags::number(arg, &value("a number")?)?,
+            "--place-id" => place_id = flags::number(arg, &value("a number")?)?,
             "--max-players" => {
-                max_players = number(arg, &value("a number")?)?;
+                max_players = flags::number(arg, &value("a number")?)?;
                 if max_players == 0 {
                     return Err("`--max-players` needs at least one".to_owned());
                 }
@@ -326,15 +333,13 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
             "--agent-secret" => agent_secret = Some(value("a file")?),
             "--coordinator" => coordinator = Some(value("an address")?),
             "--max-servers" => {
-                let most: usize = number(arg, &value("a number")?)?;
+                let most: usize = flags::number(arg, &value("a number")?)?;
                 if most == 0 {
                     return Err("`--max-servers` needs at least one".to_owned());
                 }
                 max_servers = Some(most);
             }
-            flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
-            path if place.is_none() => place = Some(path.to_owned()),
-            extra => return Err(format!("unexpected argument `{extra}`")),
+            other => flags::place(&mut place, other)?,
         }
     }
     let certificate = match (certificate, private_key) {
@@ -370,8 +375,8 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
         server_host,
         save,
         // URLs may come from the environment instead, out of the list of processes.
-        data_url: data_url.or_else(|| from_env(crate::commands::place::DATA_URL_VAR)),
-        redis_url: redis_url.or_else(|| from_env(crate::commands::place::REDIS_URL_VAR)),
+        data_url: data_url.or_else(|| from_env(DATA_URL_VAR)),
+        redis_url: redis_url.or_else(|| from_env(REDIS_URL_VAR)),
         users_url: users_url.or_else(|| from_env(USERS_URL_VAR)),
         server_scripts,
         web_root,
@@ -385,37 +390,15 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
     Ok(Parsed::Done(options))
 }
 
-fn number<T: std::str::FromStr>(flag: &str, text: &str) -> Result<T, String> {
-    text.parse()
-        .map_err(|_| format!("`{flag}` needs a whole number, not `{text}`"))
-}
-
-/// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
-fn wall_clock() -> Clock {
-    Box::new(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_millis() as u64)
-    })
-}
-
-/// Where the game's saved data and its key go when no folder is given, as the
-/// player keeps a place's.
-fn save_folder(place: &str) -> Result<PathBuf, String> {
-    let name = Path::new(place).file_stem().unwrap_or_default();
-    placewright_store::save_folder(Path::new("PlaceWright").join(name))
-        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
-}
-
-/// The save folder, made, as a whole path.
+/// The save folder, made, as a whole path: the one given, or where the player keeps
+/// the place's.
 fn save_of(options: &Options) -> Result<PathBuf, String> {
     let save = match (&options.save, &options.place) {
         (Some(folder), _) => PathBuf::from(folder),
-        (None, Some(place)) => save_folder(place)?,
-        (None, None) => save_folder(options.command.name())?,
+        (None, Some(place)) => place_save_folder(place)?,
+        (None, None) => place_save_folder(options.command.name())?,
     };
-    std::fs::create_dir_all(&save)
-        .map_err(|error| format!("cannot make `{}`: {error}", save.display()))?;
+    make_folder(&save)?;
     // The servers are given whole paths, whatever folder they start in.
     Ok(std::path::absolute(&save).unwrap_or(save))
 }
@@ -425,9 +408,7 @@ fn save_of(options: &Options) -> Result<PathBuf, String> {
 /// a whole path.
 fn take_place(place: &str) -> Result<String, String> {
     std::fs::metadata(place).map_err(|error| format!("cannot read `{place}`: {error}"))?;
-    if crate::commands::pack::is_pack(Path::new(place)) {
-        placewright_roles::build::set_game(&crate::commands::pack::build_of(Path::new(place))?)?;
-    }
+    pack::take_build(Path::new(place))?;
     Ok(std::path::absolute(place).map_or_else(|_| place.to_owned(), |p| p.display().to_string()))
 }
 
@@ -642,8 +623,31 @@ fn child_launcher(
     })
 }
 
+/// Makes a game server ready for the start place, so that the first player waits for
+/// none. Returns `false`, having warned why, if none could be.
+fn make_ready(options: &Options, coordinator: &mut InProcessCoordinator) -> bool {
+    match coordinator.start_ready(options.game, options.place_id) {
+        Ok(Some(server)) => eprintln!("placewright-server: game server {server} is ready"),
+        Ok(None) => {}
+        Err(why) => {
+            eprintln!("warning: no game server could be made ready: {why}");
+            return false;
+        }
+    }
+    true
+}
+
+/// Runs the command the options are for until asked to stop.
+pub fn start(options: &Options) -> Result<(), String> {
+    match options.command {
+        Command::Run => run(options),
+        Command::Coordinator => coordinator(options),
+        Command::Agent => agent(options),
+    }
+}
+
 /// Runs the coordinator and its launcher until asked to stop.
-pub fn run(options: &Options) -> Result<(), String> {
+fn run(options: &Options) -> Result<(), String> {
     let place = take_place(options.place.as_deref().unwrap_or_default())?;
     let save = save_of(options)?;
     let (side, mut coordinator) = coordinator_side(options, &save)?;
@@ -654,17 +658,9 @@ pub fn run(options: &Options) -> Result<(), String> {
     let mut coordinator = Hearing::new(coordinator, notices);
     let mut first = true;
     let ready = |coordinator: &mut Hearing<InProcessCoordinator>| {
-        // A server for the start place, started once the API listens so the first
-        // player waits for none; joins asked meanwhile wait on the channel.
+        // Started once the API listens; joins asked meanwhile wait on the channel.
         if std::mem::take(&mut first) && options.ready_server {
-            match coordinator
-                .inner()
-                .start_ready(options.game, options.place_id)
-            {
-                Ok(Some(server)) => eprintln!("placewright-server: game server {server} is ready"),
-                Ok(None) => {}
-                Err(why) => eprintln!("warning: no game server could be made ready: {why}"),
-            }
+            make_ready(options, coordinator.inner());
         }
     };
     answer_until_stopped(options, side, None, &mut coordinator, &stop, ready, || {})?;
@@ -676,7 +672,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 
 /// Runs the coordinator alone until asked to stop: its launchers are the agents that
 /// join it, each proving it holds the agents' secret.
-pub fn coordinator(options: &Options) -> Result<(), String> {
+fn coordinator(options: &Options) -> Result<(), String> {
     if let Some(place) = &options.place {
         take_place(place)?;
     }
@@ -705,17 +701,7 @@ pub fn coordinator(options: &Options) -> Result<(), String> {
             coordinator.inner().add_launcher(launcher);
         }
         if came && to_ready {
-            match coordinator
-                .inner()
-                .start_ready(options.game, options.place_id)
-            {
-                Ok(Some(server)) => {
-                    eprintln!("placewright-server: game server {server} is ready");
-                    to_ready = false;
-                }
-                Ok(None) => to_ready = false,
-                Err(why) => eprintln!("warning: no game server could be made ready: {why}"),
-            }
+            to_ready = !make_ready(options, coordinator.inner());
         }
     };
     let held = Arc::clone(&agents);
@@ -736,7 +722,7 @@ pub fn coordinator(options: &Options) -> Result<(), String> {
 
 /// Runs an agent until asked to stop: it joins the coordinator and starts the game
 /// servers it is told to as child processes.
-pub fn agent(options: &Options) -> Result<(), String> {
+fn agent(options: &Options) -> Result<(), String> {
     host_named(options)?;
     let place = take_place(options.place.as_deref().unwrap_or_default())?;
     let save = save_of(options)?;

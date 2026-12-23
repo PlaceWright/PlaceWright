@@ -1,9 +1,13 @@
 //! Runs the built server executable's `place` command, with no client attached.
 
+mod support;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
+
+use support::folder;
 
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_placewright-server"))
@@ -18,16 +22,6 @@ fn stdout(output: &Output) -> String {
 
 fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
-}
-
-/// A folder of its own for one test, under the target folder.
-fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("place")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
 }
 
 fn write(folder: &Path, name: &str, content: &str) -> String {
@@ -106,7 +100,7 @@ fn steps_with_no_client(place: &str, save: &Path, script: &str) {
 
 #[test]
 fn a_small_place_steps_with_no_client() {
-    let dir = folder("small");
+    let dir = folder("place", "small");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let script = write(&dir, "drop.luau", DROP);
     steps_with_no_client(&place, &dir.join("save"), &script);
@@ -115,7 +109,7 @@ fn a_small_place_steps_with_no_client() {
 /// The Baseplate fixture.
 #[test]
 fn the_baseplate_steps_with_no_client() {
-    let dir = folder("baseplate");
+    let dir = folder("place", "baseplate");
     let script = write(&dir, "drop.luau", DROP);
     let places =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/places/01-baseplate");
@@ -132,7 +126,7 @@ fn the_baseplate_steps_with_no_client() {
 
 #[test]
 fn a_time_limit_stops_it() {
-    let dir = folder("seconds");
+    let dir = folder("place", "seconds");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
     let output = run(&[
@@ -149,7 +143,7 @@ fn a_time_limit_stops_it() {
 
 #[test]
 fn it_listens_where_it_is_told() {
-    let dir = folder("listen");
+    let dir = folder("place", "listen");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
     let save = save.to_str().unwrap();
@@ -256,7 +250,7 @@ fn until(lines: &std::sync::mpsc::Receiver<String>, text: &str) -> Vec<String> {
 
 #[test]
 fn a_stop_on_its_input_ends_it_cleanly() {
-    let dir = folder("stop");
+    let dir = folder("place", "stop");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
     let (mut child, lines) = start(&[
@@ -281,7 +275,7 @@ fn a_stop_on_its_input_ends_it_cleanly() {
 
 #[test]
 fn a_launched_server_says_where_it_listens_and_stops_when_its_input_ends() {
-    let dir = folder("launched");
+    let dir = folder("place", "launched");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let script = write(&dir, "hello.luau", "print('hello')");
     let save = dir.join("save");
@@ -313,7 +307,7 @@ fn a_launched_server_says_where_it_listens_and_stops_when_its_input_ends() {
 
 #[test]
 fn a_ticket_key_is_read_as_hex() {
-    let dir = folder("key");
+    let dir = folder("place", "key");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
     let save = save.to_str().unwrap();
@@ -338,7 +332,7 @@ fn a_ticket_key_is_read_as_hex() {
 
 #[test]
 fn a_script_error_fails_the_run() {
-    let dir = folder("error");
+    let dir = folder("place", "error");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let script = write(&dir, "bad.luau", "error(\"broken\")");
     let save = dir.join("save");
@@ -384,7 +378,7 @@ fn bad_arguments_are_usage_errors() {
 /// A script saves in one run of the server, and the next run reads what it saved.
 #[test]
 fn a_data_store_keeps_what_one_run_saves_for_the_next() {
-    let dir = folder("data-store");
+    let dir = folder("place", "data-store");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
     let save = save.to_str().unwrap();
@@ -426,7 +420,7 @@ fn a_data_store_keeps_what_one_run_saves_for_the_next() {
 /// what it publishes.
 #[test]
 fn a_server_hears_its_own_messages_without_redis() {
-    let dir = folder("messaging-alone");
+    let dir = folder("place", "messaging-alone");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     let save = dir.join("save");
     let script = write(
@@ -472,7 +466,7 @@ fn messages_cross_between_servers_through_redis() {
         println!("SKIPPED: no PLACEWRIGHT_TEST_REDIS");
         return;
     };
-    let dir = folder("messaging-redis");
+    let dir = folder("place", "messaging-redis");
     let place = write(&dir, "small.rbxlx", SMALL_PLACE);
     // A topic of this run's own, so runs sharing a server do not hear each other.
     let topic = format!("news{}", std::process::id());

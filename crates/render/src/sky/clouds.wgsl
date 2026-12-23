@@ -1,7 +1,7 @@
 // The clouds: a layer of air high over the world, walked through along each ray that
 // meets nothing nearer.
 //
-// `globals.wgsl` and `lit.wgsl` are put before this file.
+// `globals.wgsl`, `lit.wgsl` and `cover.wgsl` are put before this file.
 
 struct Clouds {
     // rgb: their colour. w: how much of the sky they cover.
@@ -12,21 +12,6 @@ struct Clouds {
 }
 
 @group(1) @binding(0) var<uniform> clouds: Clouds;
-
-struct VertexOut {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) at: vec2<f32>,
-}
-
-@vertex
-fn vertex(@builtin(vertex_index) index: u32) -> VertexOut {
-    let at = vec2<f32>(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0);
-    var out: VertexOut;
-    // Depth 0 is the far plane.
-    out.clip = vec4<f32>(at, 0.0, 1.0);
-    out.at = at;
-    return out;
-}
 
 // How high the layer begins and how deep it is, in studs.
 const BASE: f32 = 1800.0;

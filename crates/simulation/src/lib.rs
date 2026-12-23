@@ -1,15 +1,17 @@
 //! The simulation one side of a game runs inside each step: physics, and the
 //! characters that side moves. A game server and a client each have their own.
-//! [`pace`] turns real time into the steps they run.
+//! [`pace`] turns real time into the steps they run, and [`tracks`] carries what plays
+//! on a character between the two.
 
 pub mod pace;
+pub mod tracks;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use placewright_character::Characters;
 use placewright_core::humanoid::HumanoidState;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 use placewright_physics::Physics;
 use placewright_script::{RaycastHit, Runtime};
 
@@ -92,14 +94,13 @@ pub fn player_of(model: &DataModel, character: InstanceId) -> Option<InstanceId>
     let all = model.children(players).ok()?;
     all.into_iter().find(|player| {
         model.class_name(*player).ok().as_deref() == Some("Player")
-            && model.get(*player, "Character") == Ok(Value::Instance(Some(character)))
+            && model.read(*player).instance("Character") == Some(character)
     })
 }
 
 /// `Players.LocalPlayer`, if the tree has one.
 pub fn local_player(model: &DataModel) -> Option<InstanceId> {
-    match model.get(model.service("Players")?, "LocalPlayer") {
-        Ok(Value::Instance(player)) => player,
-        _ => None,
-    }
+    model
+        .read(model.service("Players")?)
+        .instance("LocalPlayer")
 }

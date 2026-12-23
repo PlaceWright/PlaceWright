@@ -1,9 +1,10 @@
 //! The shaders' sources, each put together from the files beside the code it belongs
 //! to.
 
+use crate::highlight::ON_TOP;
 use crate::lighting::{local_lights, shadow};
 use crate::math;
-use crate::models::model_painter;
+use crate::models::model_plan;
 
 /// How many studs towards the light a caster must stand before it shades a point
 /// fully. Nearer casters shade less, which is why a small part resting on a face
@@ -17,16 +18,25 @@ const SHADOW_GAP: f32 = 2.5;
 /// do agree, as they always have been natively.
 pub(crate) const UNIFORMITY_OFF: &str = "diagnostic(off, derivative_uniformity);";
 
-/// What the shaders that draw to the picture share: the globals and the sky's images.
+/// What the shaders that draw to the picture share: the globals, with how sRGB is turned
+/// to light and back, and the sky's images.
 const SHARED_SOURCE: [&str; 2] = [
-    include_str!("../frame/globals.wgsl"),
+    concat!(
+        include_str!("../frame/srgb.wgsl"),
+        "\n",
+        include_str!("../frame/globals.wgsl")
+    ),
     include_str!("../sky/sky_images.wgsl"),
 ];
 
 /// The shader that draws blocks, with what it shares put first; with the materials'
 /// patterns or without them.
 pub(super) fn block_source(patterned: bool) -> String {
-    shaded_source(patterned) + include_str!("../parts/block.wgsl")
+    let own = [
+        include_str!("../parts/block_place.wgsl"),
+        include_str!("../parts/block.wgsl"),
+    ];
+    shaded_source(patterned) + &own.join("\n")
 }
 
 /// What the shaders of blocks and of custom meshes share.
@@ -53,7 +63,9 @@ fn shaded_source(patterned: bool) -> String {
 /// materials' patterns or without them.
 pub(super) fn model_source(patterned: bool) -> String {
     let mut source = shaded_source(patterned);
-    source.push_str(&model_painter::shader_constants());
+    source.push_str(&model_plan::shader_constants());
+    source.push_str(include_str!("../models/model_place.wgsl"));
+    source.push('\n');
     source.push_str(include_str!("../models/model.wgsl"));
     source
 }
@@ -103,6 +115,7 @@ pub(super) fn post_source() -> String {
         SHARED_SOURCE[0],
         &shadow_constants(),
         include_str!("../lighting/lit.wgsl"),
+        include_str!("../post/cover.wgsl"),
         include_str!("../post/post.wgsl"),
     ]
     .join("\n")
@@ -115,6 +128,7 @@ pub(super) fn clouds_source() -> String {
         SHARED_SOURCE[0],
         &shadow_constants(),
         include_str!("../lighting/lit.wgsl"),
+        include_str!("../sky/cover.wgsl"),
         include_str!("../sky/clouds.wgsl"),
     ]
     .join("\n")
@@ -136,28 +150,77 @@ pub(super) fn sky_source() -> String {
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
         SHARED_SOURCE[1],
+        include_str!("../sky/cover.wgsl"),
         include_str!("../sky/sky.wgsl"),
     ]
     .join("\n")
 }
 
 /// The shader that draws a shadow map.
-pub(crate) const SHADOW_SOURCE: &str = include_str!("../lighting/shadow.wgsl");
+pub(crate) const SHADOW_SOURCE: &str = concat!(
+    include_str!("../parts/block_place.wgsl"),
+    "\n",
+    include_str!("../lighting/shadow.wgsl")
+);
 /// The shader that draws the terrain's ground into a shadow map.
 pub(super) const TERRAIN_SHADOW_SOURCE: &str = include_str!("../terrain/terrain_shadow.wgsl");
 /// The shader that draws custom meshes into a shadow map.
-pub(super) const MODEL_SHADOW_SOURCE: &str = include_str!("../models/model_shadow.wgsl");
-pub(super) const POINTER_SOURCE: &str = include_str!("../gui/pointer.wgsl");
+pub(super) const MODEL_SHADOW_SOURCE: &str = concat!(
+    include_str!("../models/model_place.wgsl"),
+    "\n",
+    include_str!("../models/model_shadow.wgsl")
+);
+pub(super) const POINTER_SOURCE: &str = concat!(
+    include_str!("../frame/srgb.wgsl"),
+    "\n",
+    include_str!("../gui/pointer.wgsl")
+);
+/// The shader that draws the overlay.
+pub(crate) const OVERLAY_SOURCE: &str = concat!(
+    include_str!("../frame/srgb.wgsl"),
+    "\n",
+    include_str!("../gui/overlay.wgsl")
+);
+/// The shader that draws interfaces.
+pub(crate) const GUI_SOURCE: &str = concat!(
+    include_str!("../frame/srgb.wgsl"),
+    "\n",
+    include_str!("../gui/gui.wgsl")
+);
 
-pub(super) const STRETCH_SOURCE: &str = include_str!("../post/stretch.wgsl");
+/// The shader that numbers what highlights mark.
+pub(crate) fn mark_source() -> String {
+    let told = format!(
+        "const NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst ON_TOP: u32 = {ON_TOP}u;",
+        math::NEAR,
+        math::FAR
+    );
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        &told,
+        &model_plan::shader_constants(),
+        include_str!("../parts/block_place.wgsl"),
+        include_str!("../models/model_place.wgsl"),
+        include_str!("../highlight/highlight_mark.wgsl"),
+    ]
+    .join("\n")
+}
+/// The shader that lays the highlights over the picture.
+pub(crate) const HIGHLIGHT_SOURCE: &str = include_str!("../highlight/highlight.wgsl");
+
+pub(super) const STRETCH_SOURCE: &str = concat!(
+    include_str!("../post/cover.wgsl"),
+    "\n",
+    include_str!("../post/stretch.wgsl")
+);
 pub(super) const VIGNETTE_SOURCE: &str = include_str!("../post/vignette.wgsl");
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::frame::globals::GLOBALS_FLOATS;
-    use crate::terrain::terrain_painter;
-    use crate::{gui, highlight};
+    use crate::terrain::group::TERRAIN_FLOATS;
     use wgpu::naga;
 
     /// Reads a shader and checks it as the device would, without a device.
@@ -191,10 +254,10 @@ mod tests {
         check("effects", &effect_source());
         check("post", &post_source());
         check("clouds", &clouds_source());
-        check("overlay", crate::gui::overlay::SOURCE);
-        check("gui", gui::SOURCE);
-        check("highlight", highlight::SOURCE);
-        check("highlight mark", &highlight::mark_source());
+        check("overlay", OVERLAY_SOURCE);
+        check("gui", GUI_SOURCE);
+        check("highlight", HIGHLIGHT_SOURCE);
+        check("highlight mark", &mark_source());
     }
 
     #[test]
@@ -222,6 +285,6 @@ mod tests {
             module.types[variable.ty].inner.size(module.to_ctx()) as usize
         };
         assert_eq!(size("globals"), GLOBALS_FLOATS * 4);
-        assert_eq!(size("terrain"), terrain_painter::TERRAIN_FLOATS * 4);
+        assert_eq!(size("terrain"), TERRAIN_FLOATS * 4);
     }
 }

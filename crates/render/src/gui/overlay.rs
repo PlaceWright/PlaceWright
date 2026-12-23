@@ -6,9 +6,11 @@ use std::collections::HashMap;
 
 use crate::device::faults::{shader, Faults};
 use crate::device::make::{
-    bind_image, bind_whole, bytes, image_entry, picture_pass, sampler_entry, texture_of,
-    uniform_buffer, uniform_entry,
+    bind_image, bind_whole, buffer_of, bytes, group_layout, image_entry, picture_pass,
+    pipeline_layout, sampler_entry, texture_of, uniform_buffer, uniform_entry, write_patch,
 };
+use crate::device::pipeline::{each_corner, target, Recipe};
+use crate::device::shaders::OVERLAY_SOURCE;
 use crate::Image;
 
 /// What is drawn over every frame until it is replaced. The default draws nothing.
@@ -44,7 +46,7 @@ pub struct OverlayVertex {
 }
 
 /// The bytes of one vertex on the device: position, uv, colour.
-const VERTEX_BYTES: u64 = 20;
+const VERTEX_BYTES: usize = 20;
 
 /// An overlay image on the device.
 struct Held {
@@ -65,8 +67,6 @@ pub(crate) struct OverlayPainter {
     overlay: Overlay,
 }
 
-pub(crate) const SOURCE: &str = include_str!("overlay.wgsl");
-
 impl OverlayPainter {
     pub(crate) fn new(
         device: &wgpu::Device,
@@ -74,59 +74,29 @@ impl OverlayPainter {
         faults: &Faults,
     ) -> OverlayPainter {
         let screen = uniform_buffer(device, "overlay screen", 16);
-        let screen_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("overlay screen"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
-        });
+        let screen_entry = uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT);
+        let screen_layout = group_layout(device, "overlay screen", &[screen_entry]);
         let screen_group = bind_whole(device, "overlay screen", &screen_layout, &screen);
-        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("overlay image"),
-            entries: &[image_entry(0), sampler_entry(1)],
-        });
+        let image_entries = [image_entry(0), sampler_entry(1)];
+        let image_layout = group_layout(device, "overlay image", &image_entries);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("overlay"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let shader = shader(device, "overlay", SOURCE, faults);
+        let shader = shader(device, "overlay", OVERLAY_SOURCE, faults);
         const VERTEX: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("overlay"),
-            layout: Some(
-                &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("overlay"),
-                    bind_group_layouts: &[Some(&screen_layout), Some(&image_layout)],
-                    immediate_size: 0,
-                }),
-            ),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vertex"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: VERTEX_BYTES,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &VERTEX,
-                })],
-            },
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fragment"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        let layout = pipeline_layout(device, "overlay", &[&screen_layout, &image_layout]);
+        let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let pipeline = Recipe {
+            fragment: Some("fragment"),
+            buffers: &[each_corner(VERTEX_BYTES, &VERTEX)],
+            target: target(format, blend),
+            ..Recipe::new("overlay", &layout, &shader)
+        }
+        .make(device);
         OverlayPainter {
             pipeline,
             screen,
@@ -173,28 +143,14 @@ impl OverlayPainter {
         if at[0] + image.width() > size.width || at[1] + image.height() > size.height {
             return;
         }
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &held.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: at[0],
-                    y: at[1],
-                    z: 0,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
+        let patch = [image.width(), image.height()];
+        write_patch(
+            queue,
+            &held.texture,
+            0,
+            [at[0], at[1], 0],
+            patch,
             image.rgba(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width() * 4),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: image.width(),
-                height: image.height(),
-                depth_or_array_layers: 1,
-            },
         );
     }
 
@@ -224,7 +180,7 @@ impl OverlayPainter {
             if !self.images.contains_key(&mesh.image) || mesh.indices.is_empty() {
                 continue;
             }
-            let base = (vertices.len() as u64 / VERTEX_BYTES) as i32;
+            let base = (vertices.len() / VERTEX_BYTES) as i32;
             for vertex in &mesh.vertices {
                 for value in vertex.position.iter().chain(&vertex.uv) {
                     vertices.extend(value.to_le_bytes());
@@ -246,12 +202,8 @@ impl OverlayPainter {
                 .is_some_and(|buffer| buffer.size() >= bytes as u64)
         };
         let buffer = |label: &str, usage: wgpu::BufferUsages, bytes: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: (bytes as u64).next_power_of_two(),
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+            let size = (bytes as u64).next_power_of_two();
+            buffer_of(device, label, size, usage | wgpu::BufferUsages::COPY_DST)
         };
         if !room(&self.vertices, vertices.len()) {
             self.vertices = Some(buffer(

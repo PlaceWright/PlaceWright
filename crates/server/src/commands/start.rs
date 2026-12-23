@@ -11,6 +11,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Condvar, Mutex, OnceLock};
 
+use placewright_server::lock;
+
 use crate::commands::run::{self, Command};
 
 /// What the banner says, known once the start has read `server.toml`.
@@ -52,33 +54,19 @@ fn serve(config: &Path) -> Result<(), String> {
     let command = started.command;
     let _ = STARTED.set(started);
     let options = run::parse(command, &[])?;
-    match command {
-        Command::Run => run::run(&options),
-        Command::Coordinator => run::coordinator(&options),
-        Command::Agent => run::agent(&options),
-    }
+    run::start(&options)
 }
 
 /// The fields of `server.toml` the start and its banner need: `command`, and the
 /// game's name from the pack `pack` names.
 fn read(config: &Path) -> Result<Started, String> {
     let shown = config.display();
-    let text = std::fs::read_to_string(config)
-        .map_err(|error| format!("cannot read `{shown}`: {error}"))?;
-    let document: toml_edit::DocumentMut =
-        text.parse().map_err(|error: toml_edit::TomlError| {
-            format!("`{shown}` is not TOML: {}", error.message())
-        })?;
-    let command = match document.get("command").map(|item| item.as_str()) {
+    let document = run::read_config(config)?;
+    let command = match document.get("command") {
         None => Command::Run,
-        Some(Some("run")) => Command::Run,
-        Some(Some("coordinator")) => Command::Coordinator,
-        Some(Some("agent")) => Command::Agent,
-        Some(_) => {
-            return Err(format!(
-                "`{shown}`: `command` must be \"run\", \"coordinator\" or \"agent\""
-            ))
-        }
+        Some(item) => item.as_str().and_then(Command::named).ok_or_else(|| {
+            format!("`{shown}`: `command` must be \"run\", \"coordinator\" or \"agent\"")
+        })?,
     };
     let folder = config.parent().unwrap_or(Path::new(""));
     let game = document
@@ -177,12 +165,12 @@ static HEARD: Condvar = Condvar::new();
 
 /// Standard input is read by the stop's thread from now on.
 pub fn input_taken() {
-    INPUT.lock().unwrap_or_else(|p| p.into_inner()).taken = true;
+    lock(&INPUT).taken = true;
 }
 
 /// The stop's thread read a line that was not `stop`.
 pub fn line_heard() {
-    INPUT.lock().unwrap_or_else(|p| p.into_inner()).lines += 1;
+    lock(&INPUT).lines += 1;
     HEARD.notify_all();
 }
 
@@ -193,7 +181,7 @@ fn wait_for_enter() {
         return;
     }
     eprintln!("Press Enter to close this window.");
-    let mut input = INPUT.lock().unwrap_or_else(|p| p.into_inner());
+    let mut input = lock(&INPUT);
     if input.taken {
         let seen = input.lines;
         while input.lines == seen {

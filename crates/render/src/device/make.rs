@@ -1,7 +1,7 @@
-//! What every painter makes on the device alike: buffers, textures, the entries of bind
-//! groups, passes over a picture and pipelines that cover one.
+//! What every painter makes on the device alike: buffers, textures, bind groups and
+//! their layouts, and passes over a picture. Pipelines are in
+//! [`pipeline`](crate::device::pipeline).
 
-use crate::device::targets::{DEPTH_FORMAT, SAMPLES};
 use crate::Image;
 
 /// Floats as the bytes the device takes.
@@ -12,14 +12,31 @@ pub(crate) fn bytes<'a>(floats: impl IntoIterator<Item = &'a f32>) -> Vec<u8> {
         .collect()
 }
 
-/// A buffer of `size` bytes that a shader is told by.
-pub(crate) fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+/// A buffer of `size` bytes, all zero.
+pub(crate) fn buffer_of(
+    device: &wgpu::Device,
+    label: &str,
+    size: u64,
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
-        size: size as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        size,
+        usage,
         mapped_at_creation: false,
     })
+}
+
+/// A buffer of `size` bytes that a shader is told by.
+pub(crate) fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    let usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+    buffer_of(device, label, size as u64, usage)
+}
+
+/// A buffer of `size` bytes to write corners or instances into.
+pub(crate) fn vertex_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
+    buffer_of(device, label, size, usage)
 }
 
 /// The entry of a buffer that a shader is told by.
@@ -39,18 +56,55 @@ pub(crate) fn uniform_entry(
     }
 }
 
-/// The entry of an image a pixel's shader reads smoothly.
-pub(crate) fn image_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+fn texture_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    sample_type: wgpu::TextureSampleType,
+    view_dimension: wgpu::TextureViewDimension,
+    multisampled: bool,
+) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility,
         ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
+            sample_type,
+            view_dimension,
+            multisampled,
         },
         count: None,
     }
+}
+
+const SMOOTH: wgpu::TextureSampleType = wgpu::TextureSampleType::Float { filterable: true };
+
+/// The entry of an image a pixel's shader reads smoothly.
+pub(crate) fn image_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    let flat = wgpu::TextureViewDimension::D2;
+    texture_entry(binding, wgpu::ShaderStages::FRAGMENT, SMOOTH, flat, false)
+}
+
+/// The entry of an array of images read smoothly.
+pub(crate) fn images_entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayoutEntry {
+    let array = wgpu::TextureViewDimension::D2Array;
+    texture_entry(binding, visibility, SMOOTH, array, false)
+}
+
+/// The entry of a picture whose samples a pixel's shader reads one by one.
+pub(crate) fn samples_entry(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+) -> wgpu::BindGroupLayoutEntry {
+    let flat = wgpu::TextureViewDimension::D2;
+    texture_entry(
+        binding,
+        wgpu::ShaderStages::FRAGMENT,
+        sample_type,
+        flat,
+        true,
+    )
 }
 
 /// The entry of what a pixel's shader reads images with.
@@ -63,19 +117,71 @@ pub(crate) fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// The entry of the shadow maps, all at once.
+/// The entry of an array of shadow maps.
 pub(crate) fn shadow_maps_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
+    texture_entry(
         binding,
         // Grass is lit, and shaded, at its corners.
-        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Depth,
-            view_dimension: wgpu::TextureViewDimension::D2Array,
-            multisampled: false,
-        },
-        count: None,
-    }
+        wgpu::ShaderStages::VERTEX_FRAGMENT,
+        wgpu::TextureSampleType::Depth,
+        wgpu::TextureViewDimension::D2Array,
+        false,
+    )
+}
+
+/// The layout of a bind group.
+pub(crate) fn group_layout(
+    device: &wgpu::Device,
+    label: &str,
+    entries: &[wgpu::BindGroupLayoutEntry],
+) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(label),
+        entries,
+    })
+}
+
+/// The layout of a pipeline whose bind groups are laid out so, from 0 up.
+pub(crate) fn pipeline_layout(
+    device: &wgpu::Device,
+    label: &str,
+    groups: &[&wgpu::BindGroupLayout],
+) -> wgpu::PipelineLayout {
+    let groups: Vec<_> = groups.iter().copied().map(Some).collect();
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &groups,
+        immediate_size: 0,
+    })
+}
+
+/// What a bind group holds, bound one after another from `first` up.
+pub(crate) fn bind_from<'a>(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::BindGroupLayout,
+    first: u32,
+    resources: impl IntoIterator<Item = wgpu::BindingResource<'a>>,
+) -> wgpu::BindGroup {
+    let entries: Vec<_> = (first..)
+        .zip(resources)
+        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &entries,
+    })
+}
+
+/// What a bind group holds, bound one after another from 0 up.
+pub(crate) fn bind<'a>(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::BindGroupLayout,
+    resources: impl IntoIterator<Item = wgpu::BindingResource<'a>>,
+) -> wgpu::BindGroup {
+    bind_from(device, label, layout, 0, resources)
 }
 
 /// The whole of a buffer bound at 0.
@@ -85,14 +191,7 @@ pub(crate) fn bind_whole(
     layout: &wgpu::BindGroupLayout,
     buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some(label),
-        layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-    })
+    bind(device, label, layout, [buffer.as_entire_binding()])
 }
 
 /// An image and what reads it, ready to bind.
@@ -103,20 +202,11 @@ pub(crate) fn bind_image(
     view: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some(label),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
-    })
+    let resources = [
+        wgpu::BindingResource::TextureView(view),
+        wgpu::BindingResource::Sampler(sampler),
+    ];
+    bind(device, label, layout, resources)
 }
 
 /// A texture of one level and one sample a pixel.
@@ -127,20 +217,42 @@ pub(crate) fn texture_of(
     format: wgpu::TextureFormat,
     usage: wgpu::TextureUsages,
 ) -> wgpu::Texture {
+    layers_of(device, label, [width, height, 1], 1, format, usage)
+}
+
+/// A texture of so many `layers`, each with `levels` copies ever smaller, of one sample
+/// a pixel.
+pub(crate) fn layers_of(
+    device: &wgpu::Device,
+    label: &str,
+    [width, height, layers]: [u32; 3],
+    levels: u32,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
             width,
             height,
-            depth_or_array_layers: 1,
+            depth_or_array_layers: layers,
         },
-        mip_level_count: 1,
+        mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
         usage,
         view_formats: &[],
         texture_binding_view_dimension: None,
+    })
+}
+
+/// All of a texture's layers at once.
+pub(crate) fn layers_view(texture: &wgpu::Texture, label: &str) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor {
+        label: Some(label),
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
     })
 }
 
@@ -156,23 +268,11 @@ pub(crate) fn texture_of_levels(
     let (width, height) = levels
         .first()
         .map_or((1, 1), |image| (image.width(), image.height()));
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: levels.len() as u32,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_DST
+        | wgpu::TextureUsages::COPY_SRC;
+    let count = levels.len() as u32;
+    let texture = layers_of(device, label, [width, height, 1], count, format, usage);
     write_levels(queue, &texture, 0, levels);
     texture
 }
@@ -185,29 +285,42 @@ pub(crate) fn write_levels(
     levels: &[Image],
 ) {
     for (level, pixels) in levels.iter().enumerate() {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: level as u32,
-                origin: wgpu::Origin3d {
-                    z: layer,
-                    ..Default::default()
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            pixels.rgba(),
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(pixels.width() * 4),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: pixels.width(),
-                height: pixels.height(),
-                depth_or_array_layers: 1,
-            },
-        );
+        let size = [pixels.width(), pixels.height()];
+        let at = [0, 0, layer];
+        write_patch(queue, texture, level as u32, at, size, pixels.rgba());
     }
+}
+
+/// Writes pixels, rows from the top with nothing between them, into a level of a
+/// texture: `size` of them from `at`, which is across, down and a layer.
+pub(crate) fn write_patch(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    level: u32,
+    [x, y, z]: [u32; 3],
+    [width, height]: [u32; 2],
+    pixels: &[u8],
+) {
+    let each = texture.format().block_copy_size(None).unwrap_or(4);
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: wgpu::Origin3d { x, y, z },
+            aspect: wgpu::TextureAspect::All,
+        },
+        pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * each),
+            rows_per_image: None,
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
 }
 
 /// A pass that draws over a picture of one sample a pixel and keeps what it draws.
@@ -231,52 +344,5 @@ pub(crate) fn picture_pass<'e>(
         })],
         timestamp_writes,
         ..Default::default()
-    })
-}
-
-/// A pipeline that draws one triangle over the whole of its target. One `over` the
-/// world's picture is drawn only where nothing in it is nearer than the far plane.
-pub(crate) fn full_screen(
-    device: &wgpu::Device,
-    label: &str,
-    layout: &wgpu::PipelineLayout,
-    (module, entry): (&wgpu::ShaderModule, &str),
-    format: wgpu::TextureFormat,
-    blend: Option<wgpu::BlendState>,
-    over: bool,
-) -> wgpu::RenderPipeline {
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
-        vertex: wgpu::VertexState {
-            module,
-            entry_point: Some("vertex"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        primitive: Default::default(),
-        depth_stencil: over.then_some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Equal),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: if over { SAMPLES } else { 1 },
-            ..Default::default()
-        },
-        fragment: Some(wgpu::FragmentState {
-            module,
-            entry_point: Some(entry),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
     })
 }

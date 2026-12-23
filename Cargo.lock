@@ -3783,6 +3783,8 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-http1",
+ "placewright-native",
  "placewright-pack",
  "placewright-place",
  "placewright-render",
@@ -3846,15 +3848,14 @@ name = "placewright-cli"
 version = "0.0.0"
 dependencies = [
  "placewright-assets",
- "placewright-character",
  "placewright-classdata",
  "placewright-core",
  "placewright-pack",
  "placewright-packager",
- "placewright-physics",
  "placewright-place",
  "placewright-roles",
  "placewright-script",
+ "placewright-simulation",
 ]
 
 [[package]]
@@ -3909,6 +3910,7 @@ dependencies = [
 name = "placewright-http"
 version = "0.0.0"
 dependencies = [
+ "placewright-http1",
  "placewright-login",
  "placewright-native",
  "placewright-roles",
@@ -3920,6 +3922,10 @@ dependencies = [
  "serde_json",
  "sha2",
 ]
+
+[[package]]
+name = "placewright-http1"
+version = "0.0.0"
 
 [[package]]
 name = "placewright-identity"
@@ -3991,6 +3997,7 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-http",
+ "placewright-http1",
  "placewright-mesh",
  "placewright-pack",
  "placewright-physics",
@@ -4177,6 +4184,7 @@ dependencies = [
  "placewright-http",
  "placewright-identity",
  "placewright-login",
+ "placewright-native",
  "placewright-netstore",
  "placewright-pack",
  "placewright-physics",
@@ -4207,6 +4215,7 @@ dependencies = [
  "placewright-core",
  "placewright-physics",
  "placewright-place",
+ "placewright-replication",
  "placewright-rig",
  "placewright-script",
 ]

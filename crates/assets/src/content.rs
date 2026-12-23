@@ -9,7 +9,6 @@ use placewright_pack::image::{self, Effort};
 use placewright_pack::{Kind, PackBuilder};
 use placewright_render::sky::SkyFace;
 use placewright_render::Image;
-use placewright_replication::Mirror;
 use placewright_rig::bundled;
 use placewright_scene::effects::images as effects;
 use placewright_scene::{avatar, placeholders, terrain};
@@ -295,13 +294,11 @@ pub fn add_place(pack: &mut PackBuilder, place: u64, model: &mut DataModel) -> R
 /// `placewright_place::load` reads a place file. Nothing is connected to the tree
 /// yet, and no event is left queued.
 pub fn read_place(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<DataModel, String> {
-    let mut model = DataModel::new(Rc::clone(classes));
-    let mut mirror = Mirror::new();
-    mirror.set_other_coder(placewright_classdata::wire::decode_other);
-    placewright_replication::snapshot::apply(bytes, &mut model, &mut mirror)
-        .map_err(|error| format!("cannot read the place: {error}"))?;
-    model.take_pending();
-    Ok(model)
+    placewright_replication::snapshot::read_place(
+        bytes,
+        classes,
+        Some(placewright_classdata::wire::decode_other),
+    )
 }
 
 #[cfg(test)]

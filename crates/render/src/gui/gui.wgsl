@@ -1,5 +1,7 @@
 // The interface: rectangles in a plane, in pixels, each with its corners, an outline,
 // an image or a glyph and a gradient, worked out for each pixel of the picture.
+//
+// `srgb.wgsl` is put before this file.
 
 struct View {
     // The layer's pixels to clip space.
@@ -191,15 +193,7 @@ fn image_at(in: Corner, t: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32>
 }
 
 fn encoded(colour: vec4<f32>) -> vec4<f32> {
-    let low = colour.rgb * 12.92;
-    let high = 1.055 * pow(colour.rgb, vec3<f32>(1.0 / 2.4)) - 0.055;
-    return vec4<f32>(select(high, low, colour.rgb <= vec3<f32>(0.0031308)), colour.a);
-}
-
-fn decoded(colour: vec3<f32>) -> vec3<f32> {
-    let low = colour / 12.92;
-    let high = pow((colour + 0.055) / 1.055, vec3<f32>(2.4));
-    return select(high, low, colour <= vec3<f32>(0.04045));
+    return vec4<f32>(encode_srgb(colour.rgb), colour.a);
 }
 
 // The stop values round `t` mixed, of `count` stops from `first`.
@@ -267,9 +261,9 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     alpha *= colour.a;
     var rgb = colour.rgb;
     if view.how.x > 0.5 {
-        rgb = clamp(decoded(rgb) * view.light.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        rgb = clamp(decode_srgb(rgb) * view.light.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
         if view.how.x > 1.5 {
-            rgb = encoded(vec4<f32>(rgb, 1.0)).rgb;
+            rgb = encode_srgb(rgb);
         }
     }
     return vec4<f32>(rgb * alpha, alpha);

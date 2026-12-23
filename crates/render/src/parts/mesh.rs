@@ -17,6 +17,7 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 use crate::frame::plan::{block_mesh, FACE_VERTICES, VERTEX_FLOATS};
+use crate::math::unit;
 use crate::{Face, Shape};
 
 /// How many flat sides the head's round wall is drawn with.
@@ -157,8 +158,7 @@ fn triangle(a: [f32; 6], b: [f32; 6], c: [f32; 6]) -> Triangle {
 /// A flat face of the unit cube's corners, `points` in order round it, pointing
 /// `normal`, which need not be of length 1.
 fn flat(points: &[[f32; 3]], normal: [f32; 3]) -> Vec<Triangle> {
-    let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-    let n = normal.map(|axis| axis / length);
+    let n = unit(normal);
     let corner = |p: [f32; 3]| [p[0], p[1], p[2], n[0], n[1], n[2]];
     (1..points.len() - 1)
         .map(|i| triangle(corner(points[0]), corner(points[i]), corner(points[i + 1])))

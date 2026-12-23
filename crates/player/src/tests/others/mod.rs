@@ -211,11 +211,7 @@ fn playing(tracks: &[placewright_script::TrackMirror]) -> Vec<String> {
     names
 }
 
-fn animator_of(
-    game: &Game,
-    index: usize,
-    name: &str,
-) -> Vec<placewright_script::TrackMirror> {
+fn animator_of(game: &Game, index: usize, name: &str) -> Vec<placewright_script::TrackMirror> {
     let animator = {
         let model = game.model(index);
         let player = find(&model, &format!("Players.{name}")).unwrap();

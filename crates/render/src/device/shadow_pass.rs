@@ -3,9 +3,9 @@
 use crate::device::draw::{Mark, ShadowDraws, Timed};
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::frame::plan::INSTANCE_FLOATS;
-use crate::lighting::local_lights;
 use crate::lighting::shadow::{self, Drawn, Redraw, CASCADES};
 use crate::lighting::shadow_maps::SHADOW_SIZE;
+use crate::lighting::{keys, local_lights};
 
 impl WgpuRenderer {
     /// Draws the sun's shadow maps, those whose shadows have changed.
@@ -89,7 +89,7 @@ impl WgpuRenderer {
             let (blocks, blocks_key) =
                 local_lights::casters(instances, INSTANCE_FLOATS, shadow_draws, map);
             let models = self.models.cast_key(map.middle, map.range);
-            let key = local_lights::key([blocks_key, models, self.terrain.ground_key()]);
+            let key = keys::key([blocks_key, models, self.terrain.ground_key()]);
             if !self.local_lights.changed(map.layer, key) {
                 continue;
             }

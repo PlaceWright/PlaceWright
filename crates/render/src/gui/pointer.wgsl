@@ -1,4 +1,6 @@
 // The mouse pointer: one image drawn flat over the finished picture.
+//
+// `srgb.wgsl` is put before this file.
 
 struct Pointer {
     // Its left, top, right and bottom edges in clip space.
@@ -31,9 +33,7 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
     let texel = textureSampleLevel(image, image_sampler, in.uv, 0.0);
     var colour = texel.rgb;
     if pointer.flags.x > 0.5 {
-        let low = colour * 12.92;
-        let high = 1.055 * pow(colour, vec3<f32>(1.0 / 2.4)) - 0.055;
-        colour = select(high, low, colour <= vec3<f32>(0.0031308));
+        colour = encode_srgb(colour);
     }
     return vec4<f32>(colour, texel.a);
 }

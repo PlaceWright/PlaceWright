@@ -177,21 +177,15 @@ impl Plan {
         }
         self.instances.extend_from_slice(&position);
         self.instances.push(look(block) as f32);
-        self.instances.extend_from_slice(&[
-            srgb_to_linear(color.r),
-            srgb_to_linear(color.g),
-            srgb_to_linear(color.b),
-            alpha,
-        ]);
+        self.instances.extend_from_slice(&color.linear());
+        self.instances.push(alpha);
         self.instances.extend_from_slice(&uv[0]);
         self.instances.extend_from_slice(&uv[1]);
         self.instances.extend_from_slice(&match over {
-            Some(under) => [
-                srgb_to_linear(under.r),
-                srgb_to_linear(under.g),
-                srgb_to_linear(under.b),
-                1.0,
-            ],
+            Some(under) => {
+                let [r, g, b] = under.linear();
+                [r, g, b, 1.0]
+            }
             None => [0.0; 4],
         });
         // The radius a bevelled block's edges are rounded with; no other shape has one.
