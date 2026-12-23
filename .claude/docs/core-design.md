@@ -80,12 +80,12 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-login` | roles, transport, `ed25519-dalek` without `rand_core` | Yes |
 | `placewright-identity` | roles, login, `getrandom` | No |
 | `placewright-download` | packager, pack, `ureq`, `rustls`, `flate2`, `serde_json` | No |
-| `placewright-cli` | core, classdata, script, place, physics, character, roles, pack, assets | No |
+| `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, packager | No |
 | `placewright-http` | native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `serde`, `serde_json` | No |
-| `placewright-simulation` | core, script, physics, character, rig | Yes |
+| `placewright-simulation` | core, script, physics, character, rig, replication | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-browser` | core, client, render, scene, script, simulation, transport, pack, rig, roles, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`; for `wasm32` alone, and empty for any other target | Yes |
-| `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, store, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
+| `placewright-server` | core, classdata, script, place, physics, character, simulation, starter, transport, replication, roles, pack, native, store, netstore, ticket, quic, http, login, identity, `axum`, `tokio`, `tokio-rustls`, `ctrlc`. Never render, scene, `wgpu` or `winit`; `scripts/check.sh` fails if they reach it | No |
 | `placewright-player` | core, classdata, script, place, render, scene, physics, character, players, starter, transport, replication, roles, store, ticket, server, client, quic, http, login, pack, assets, sound, `winit`, `png`, `cpal` | No |
 | `placewright-dev` | nothing; runs the scripts in `scripts/` for the cargo aliases in `.cargo/config.toml` | No |
 

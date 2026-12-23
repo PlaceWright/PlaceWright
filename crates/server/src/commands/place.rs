@@ -9,25 +9,25 @@
 //! coordinator, and stops when asked or when its input ends.
 
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use placewright_netstore::{PostgresDataStore, RedisMemoryStore, RedisMessaging, DEFAULT_PREFIX};
 use placewright_quic::{QuicAddress, QuicConfig, QuicListener, ServerIdentity};
 use placewright_roles::{
-    DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging, PlaceId,
-    ServerId, ServerNotice, TicketIssuer, TicketKey,
+    hex, DataStore, GameId, InProcessMemoryHub, InProcessMessageHub, MemoryStore, Messaging,
+    PlaceId, ServerId, ServerNotice, TicketIssuer, TicketKey,
 };
 use placewright_script::{Outcome, OutputLevel, Stores};
 use placewright_server::host::{self, Served};
 use placewright_server::server::{Door, GameServer};
-use placewright_store::SqliteDataStore;
-use placewright_ticket::{Clock, TicketGate, TicketSigner};
+use placewright_store::{place_save_folder, SqliteDataStore};
+use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{ListenError, Listener, LoopbackNetwork};
 
-use crate::commands::pack;
 use crate::commands::stop::Stop;
+use crate::commands::{flags, pack};
 use crate::launcher::control;
 
 /// The environment variable a data store's URL may be given in instead of
@@ -37,6 +37,11 @@ pub const DATA_URL_VAR: &str = "PLACEWRIGHT_DATA_URL";
 /// The environment variable the Redis server's URL may be given in instead of
 /// `--redis-url`, for the same reason.
 pub const REDIS_URL_VAR: &str = "PLACEWRIGHT_REDIS_URL";
+
+/// A URL kept out of the command line, where others on the machine see it.
+pub fn from_env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
 
 /// What the `place` command was asked for.
 pub struct Options {
@@ -74,25 +79,26 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut seconds = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        let mut value = |what: &str| {
-            rest.next()
-                .cloned()
-                .ok_or_else(|| format!("`{arg}` needs {what}"))
-        };
+        let mut value = |what: &str| flags::value(&mut rest, arg, what);
         match arg.as_str() {
             "--listen" => listen = Some(value("an address")?),
             "--host" => host = Some(value("a host")?),
             "--launched" => launched = true,
-            "--ticket-key" => ticket_key = Some(parse_key(&value("a key")?)?),
-            "--game-id" => game = number(arg, &value("a number")?)?,
-            "--place-id" => place_id = number(arg, &value("a number")?)?,
-            "--server-id" => server = number(arg, &value("a number")?)?,
+            "--ticket-key" => {
+                let text = value("a key")?;
+                let key = hex::decode_array(&text)
+                    .ok_or_else(|| format!("`--ticket-key` needs 64 hex digits, not `{text}`"))?;
+                ticket_key = Some(TicketKey(key));
+            }
+            "--game-id" => game = flags::number(arg, &value("a number")?)?,
+            "--place-id" => place_id = flags::number(arg, &value("a number")?)?,
+            "--server-id" => server = flags::number(arg, &value("a number")?)?,
             "--save" => save = Some(value("a folder")?),
             "--data-url" => data_url = Some(value("a URL")?),
             "--redis-url" => redis_url = Some(value("a URL")?),
             "--server-script" => server_scripts.push(value("a file")?),
             "--steps" => {
-                let n: u64 = number(arg, &value("a number")?)?;
+                let n: u64 = flags::number(arg, &value("a number")?)?;
                 if n == 0 {
                     return Err("`--steps` needs at least one step".to_owned());
                 }
@@ -107,9 +113,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                     .ok_or_else(|| format!("`--seconds` needs a number above 0, not `{text}`"))?;
                 seconds = Some(s);
             }
-            flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`")),
-            path if place.is_none() => place = Some(path.to_owned()),
-            extra => return Err(format!("unexpected argument `{extra}`")),
+            other => flags::place(&mut place, other)?,
         }
     }
     Ok(Options {
@@ -122,45 +126,12 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         place_id: PlaceId(place_id),
         server: ServerId(server),
         save,
-        // A URL kept out of the command line, where others on the machine see it.
-        data_url: data_url.or_else(|| {
-            std::env::var(DATA_URL_VAR)
-                .ok()
-                .filter(|url| !url.is_empty())
-        }),
-        redis_url: redis_url.or_else(|| {
-            std::env::var(REDIS_URL_VAR)
-                .ok()
-                .filter(|url| !url.is_empty())
-        }),
+        data_url: data_url.or_else(|| from_env(DATA_URL_VAR)),
+        redis_url: redis_url.or_else(|| from_env(REDIS_URL_VAR)),
         server_scripts,
         steps,
         seconds,
     })
-}
-
-fn number<T: std::str::FromStr>(flag: &str, text: &str) -> Result<T, String> {
-    text.parse()
-        .map_err(|_| format!("`{flag}` needs a whole number, not `{text}`"))
-}
-
-/// A ticket key written as 64 hex digits.
-fn parse_key(text: &str) -> Result<TicketKey, String> {
-    let wrong = || format!("`--ticket-key` needs 64 hex digits, not `{text}`");
-    if text.len() != 64 || !text.is_ascii() {
-        return Err(wrong());
-    }
-    let mut key = [0; 32];
-    for (byte, pair) in key.iter_mut().zip(text.as_bytes().chunks(2)) {
-        let pair = std::str::from_utf8(pair).map_err(|_| wrong())?;
-        *byte = u8::from_str_radix(pair, 16).map_err(|_| wrong())?;
-    }
-    Ok(TicketKey(key))
-}
-
-/// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
-fn wall_clock() -> Clock {
-    Box::new(unix_ms)
 }
 
 /// Where clients connect, and how to hear that it has changed.
@@ -225,13 +196,6 @@ fn listen(address: &str, host: Option<&str>, launched: bool) -> Result<Listening
     })
 }
 
-/// The milliseconds since the Unix epoch, for when a message was sent.
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as u64)
-}
-
 /// The server's stores: `data`, and the memory store and messaging, which are a
 /// Redis server every game server of the game shares, or, without one, hubs of this
 /// process's own, which reach this server alone. The URL is never written out.
@@ -264,13 +228,6 @@ fn stores(
     })
 }
 
-/// Where the game's saved data goes when no folder is given, as the player keeps it.
-fn save_folder(place: &str) -> Result<PathBuf, String> {
-    let name = Path::new(place).file_stem().unwrap_or_default();
-    placewright_store::save_folder(Path::new("PlaceWright").join(name))
-        .ok_or_else(|| "there is no folder to save in: give one with `--save`".to_owned())
-}
-
 /// Starts the game server and gives it turns until a limit is reached, or for ever.
 pub fn run(options: &Options) -> Result<(), String> {
     // Read every file before anything runs, so a bad path fails cleanly.
@@ -284,9 +241,8 @@ pub fn run(options: &Options) -> Result<(), String> {
     let classes = Rc::new(placewright_classdata::class_db());
     // A server pack gives its start place, and the game's build, which the server
     // says and compares from now on; a place file is for development.
-    let model = if pack::is_pack(Path::new(path)) {
-        placewright_roles::build::set_game(&pack::build_of(Path::new(path))?)?;
-        pack::start_place(Path::new(path), &classes)?
+    let model = if pack::take_build(path.as_ref())? {
+        pack::start_place(path.as_ref(), &classes)?
     } else {
         let bytes =
             std::fs::read(path).map_err(|error| format!("cannot read `{path}`: {error}"))?;
@@ -296,7 +252,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 
     let save = match &options.save {
         Some(folder) => PathBuf::from(folder),
-        None => save_folder(path)?,
+        None => place_save_folder(path)?,
     };
     // A database shared by game servers on many machines, or the save folder's file.
     let data: Box<dyn DataStore> = match &options.data_url {

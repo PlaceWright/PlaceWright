@@ -10,7 +10,7 @@ use std::fmt::Write;
 use placewright_core::value::{CFrame, UDim};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::CliError;
+use crate::{flags, CliError};
 
 /// Runs the command with the arguments after `tree`.
 pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
@@ -19,15 +19,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     for arg in args {
         match arg.as_str() {
             "--properties" => properties = true,
-            flag if flag.starts_with('-') => {
-                return Err(CliError::usage(format!("tree: unknown option `{flag}`")));
-            }
-            path if place.is_none() => place = Some(path),
-            extra => {
-                return Err(CliError::usage(format!(
-                    "tree: unexpected argument `{extra}`"
-                )));
-            }
+            other => flags::path("tree: ", &mut place, other)?,
         }
     }
     let Some(place) = place else {

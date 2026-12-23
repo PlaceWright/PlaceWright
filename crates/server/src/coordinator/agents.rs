@@ -29,6 +29,8 @@ use placewright_roles::{
 };
 use tokio::sync::Notify;
 
+use crate::lock;
+
 /// How long a challenge may be answered.
 const CHALLENGE_LIFE: Duration = Duration::from_secs(30);
 /// The most challenges outstanding; the oldest is dropped for a new one.
@@ -92,9 +94,7 @@ impl Agents {
     }
 
     fn hub(&self) -> MutexGuard<'_, Hub> {
-        self.hub
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        lock(&self.hub)
     }
 
     /// Each agent that has joined since the last call, as a launcher for the
@@ -353,10 +353,7 @@ async fn news(State(agents): State<Arc<Agents>>, body: Bytes) -> Response {
         }
     }
     agents.heard.notify_all();
-    let notices = agents
-        .notices
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let notices = lock(&agents.notices);
     for notice in lefts {
         // A coordinator that is gone has nobody left to tell.
         let _ = notices.send(notice);
