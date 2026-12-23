@@ -10,11 +10,11 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 |---|---|---|
 | `ScreenGui`, `SurfaceGui`, `BillboardGui` | Built | |
 | `Frame`, `TextLabel`, `TextButton`, `ImageLabel`, `ImageButton` | Built | |
-| `TextBox` | Partial | Keyboard only: no input method editor, no phone keyboard, a clipboard of its own |
+| `TextBox` | Partial | A phone's keyboard in a browser; no input method editor on a desktop, a clipboard of its own |
 | `ScrollingFrame` | Partial | Its bars are plain thumbs, not images |
 | `CanvasGroup` | Partial | A turned one does not turn its rounded corners |
 | `UIListLayout`, `UIGridLayout`, `UITableLayout` | Built | |
-| `UIPageLayout` | Partial | Mouse wheel and scripts; no touch or gamepad |
+| `UIPageLayout` | Partial | Not turned by a gamepad |
 | `UIPadding`, `UIScale`, `UICorner`, `UIFlexItem` | Built | |
 | `UIAspectRatioConstraint`, `UISizeConstraint`, `UITextSizeConstraint` | Built | |
 | `UIStroke` | Partial | `ZIndex` is ignored; on text, every corner is round |
@@ -42,16 +42,16 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `GuiState` | Not built | |
 | `InputSink` | Not built | `Active` alone decides |
 | `Draggable` | Not built | Deprecated |
-| `Selectable`, `SelectionOrder`, `SelectionImageObject`, `SelectionGroup`, `NextSelectionUp`, `NextSelectionDown`, `NextSelectionLeft`, `NextSelectionRight`, the four `SelectionBehavior` properties | Not built | Kept, and do nothing: there is no gamepad |
+| `Selectable`, `SelectionOrder`, `SelectionImageObject`, `SelectionGroup`, `NextSelectionUp`, `NextSelectionDown`, `NextSelectionLeft`, `NextSelectionRight`, the four `SelectionBehavior` properties | Built | |
 | `AutoLocalize`, `RootLocalizationTable` | Not built | |
 
 | Event or method | Status | Note |
 |---|---|---|
-| `InputBegan`, `InputChanged`, `InputEnded` | Built | For the mouse |
+| `InputBegan`, `InputChanged`, `InputEnded` | Built | For the mouse and fingers |
 | `MouseEnter`, `MouseLeave`, `MouseMoved`, `MouseWheelForward`, `MouseWheelBackward` | Built | |
 | `TweenPosition`, `TweenSize`, `TweenSizeAndPosition` | Built | See [tweens](../design/tweens.md) |
-| `TouchTap`, `TouchPan`, `TouchPinch`, `TouchRotate`, `TouchSwipe`, `TouchLongPress` | Not built | |
-| `SelectionGained`, `SelectionLost`, `SelectionChanged` | Not built | |
+| `TouchTap`, `TouchPan`, `TouchPinch`, `TouchRotate`, `TouchSwipe`, `TouchLongPress` | Built | |
+| `SelectionGained`, `SelectionLost`, `SelectionChanged` | Built | |
 
 ## Frames
 
@@ -70,7 +70,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `ScrollBarThickness`, `ScrollBarImageColor3`, `ScrollBarImageTransparency` | Built | |
 | `VerticalScrollBarPosition`, `VerticalScrollBarInset`, `HorizontalScrollBarInset` | Built | |
 | `TopImage`, `MidImage`, `BottomImage`, and their `Content` forms | Not built | |
-| `ElasticBehavior` | Not built | Touch scrolling only |
+| `ElasticBehavior` | Not built | A finger scrolls and the canvas glides on, and stops at its end |
 
 ## Text
 
@@ -146,7 +146,8 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `UIGridLayout`: `CellSize`, `CellPadding`, `FillDirectionMaxCells`, `StartCorner`, and the four it shares with a list | Built | |
 | `UITableLayout`: `Padding`, `FillEmptySpaceColumns`, `FillEmptySpaceRows`, `MajorAxis` | Built | |
 | `UIPageLayout`: `Animated`, `Circular`, `Padding`, `TweenTime`, `EasingStyle`, `EasingDirection`, `CurrentPage`, `ScrollWheelInputEnabled` | Built | |
-| `UIPageLayout`: `TouchInputEnabled`, `GamepadInputEnabled` | Not built | |
+| `UIPageLayout`: `TouchInputEnabled` | Built | |
+| `UIPageLayout`: `GamepadInputEnabled` | Not built | |
 | `UIPageLayout`: `Next`, `Previous`, `JumpTo`, `JumpToIndex`, `PageEnter`, `PageLeave`, `Stopped` | Built | |
 | `AbsoluteContentSize`, `AbsoluteCellSize`, `AbsoluteCellCount`, `ApplyLayout` | Built | |
 | `UIFlexItem`: `FlexMode`, `GrowRatio`, `ShrinkRatio`, `ItemLineAlignment` | Built | |
@@ -174,7 +175,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `PlayerGui:GetGuiObjectsAtPosition` | Built | |
 | `PlayerGui`: `ScreenOrientation`, `CurrentScreenOrientation`, `SelectionImageObject`, `SetTopbarTransparency` | Not built | |
 | `GuiService:GetGuiInset` | Built | 58 pixels at the top |
-| `GuiService`: `SelectedObject`, `TopbarInset`, `MenuIsOpen`, `PreferredTextSize`, `Select`, `MenuOpened`, `MenuClosed` | Not built | |
+| The rest of `GuiService` | Built | [Its list](input.md#guiservice) |
 | `UserInputService`: `GetFocusedTextBox`, `TextBoxFocused`, `TextBoxFocusReleased` | Built | |
 | `TextService:GetTextSize` | Built | |
 | `TextService`: `GetTextBoundsAsync`, `GetFamilyInfoAsync`, `FilterStringAsync` | Not built | |

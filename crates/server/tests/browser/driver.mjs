@@ -8,7 +8,7 @@ export const WIDTH = 960;
 export const HEIGHT = 540;
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-function launch(profile) {
+function launch(chrome, profile) {
   const args = [
     "--headless=new",
     `--user-data-dir=${profile}`,
@@ -101,7 +101,7 @@ export async function drive(name, chrome, workDir, play) {
   let browser;
   let protocol;
   try {
-    browser = await launch(profile);
+    browser = await launch(chrome, profile);
     protocol = await devtools(browser.endpoint);
     const { targetId } = await protocol.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await protocol.send("Target.attachToTarget", { targetId, flatten: true });

@@ -18,7 +18,7 @@ It gets up when it jumps, when `Sit` is set false, when the weld or the seat goe
 
 **A rider is carried, not joined.** The physics world passes over a `SeatWeld`: the seat's assembly has neither the rider's weight nor its shape, and each side places the rider from the seat. When the rider is scaled, the weld's `C0` moves by half of what its root part grew, so that it stays on the seat.
 
-**Pedals.** The driver of a `VehicleSeat` sets `ThrottleFloat` and `SteerFloat` by the way it asks to walk; `Throttle` and `Steer` are the same as whole numbers. The seat turns no wheels.
+**Pedals.** The driver of a `VehicleSeat` sets `ThrottleFloat` and `SteerFloat` by the way it asks to walk, by keys, thumbstick, stick or the triggers; `Throttle` and `Steer` are the same as whole numbers. The seat turns no wheels.
 
 ## Tools
 

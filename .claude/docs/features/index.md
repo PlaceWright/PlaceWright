@@ -27,9 +27,9 @@ Every game needs these.
 | Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio, and move as welds, constraints and the older movers join and drive them. Collision groups, conveyors, pushes, and every member of a part's mass, assembly and velocity. A mesh collides as its `CollisionFidelity` says, and a union as its box | [physics](physics.md) |
 | Characters | Built | A `Humanoid` with every state: it walks, jumps, swims, climbs, sits, falls over and gets up, goes where `MoveTo` sends it, heals, dies, shows its name and health, and holds tools. It runs our default rig, or a `StarterCharacter` of R15 or R6. It wears accessories, classic clothes, body colours and sizes, by themselves or from a `HumanoidDescription`. `AnimationPlayed` waits for the animation signals | [characters](characters.md) |
 | Animation | Partial | `Animator:LoadAnimation`, tracks with weight, speed, priority and fades, keyframe animations. No markers or keyframe signals, no curve animations, no animation by asset id | [rig-and-animation](../design/rig-and-animation.md) |
-| Players | Built | Joining, spawn locations, `CharacterAdded` and its kin, death and respawning, the `StarterPlayer` settings, the starter scripts, `StarterGui`, `StarterPack` and `Backpack`, teams, `leaderstats`, `Kick` and `MaxPlayers`. Questions for the platform, such as friends and groups, get the answer of a game that has none. `GetMouse` is with input | [players](players.md) |
-| Input | Partial | Keyboard, mouse and typed text through `UserInputService`, with what the interface takes marked, and the default keyboard controls. No touch, gamepad, `ContextActionService`, input actions or `Mouse` object | [input-and-camera](../design/input-and-camera.md) |
-| Camera | Partial | The camera's properties and the default follow camera. No screen and world point methods, and only the `Custom` camera type | [input-and-camera](../design/input-and-camera.md) |
+| Players | Built | Joining, spawn locations, `CharacterAdded` and its kin, death and respawning, the `StarterPlayer` settings, the starter scripts, `StarterGui`, `StarterPack` and `Backpack`, teams, `leaderstats`, `Kick` and `MaxPlayers`. Questions for the platform, such as friends and groups, get the answer of a game that has none. | [players](players.md) |
+| Input | Built | `UserInputService`, `ContextActionService`, the Input Action System, `Mouse` and `HapticService`, for keyboard, mouse, touch and gamepads, with gestures and sensors. `ClickToMove` walks straight, since there is no pathfinding. No headset | [input](input.md) |
+| Camera | Partial | Every method and camera type, and the default camera with every mode, first person, shift lock and both ways of dealing with what is in the way. An orthographic camera is drawn as a very long lens, and `ViewStretch` is not drawn | [camera](camera.md) |
 | Replication | Built | What the server makes, changes, moves and destroys reaches every client it should. A client owns its character and the loose parts near it, and what else it changes stays its own, as Roblox designs it | [replication](replication.md) |
 | Remote events and functions | Built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | [remotes](remotes.md) |
 | Lighting and sky | Partial | One sun with shadows, ambient light, the sky and its images, `PointLight`, `SpotLight` and `SurfaceLight`, every post effect, clouds, and an atmosphere's density and colour. No older fog, and none of an atmosphere's haze, glare, decay or offset | [rendering](../design/rendering.md), [effects](effects.md) |
@@ -40,7 +40,7 @@ Most games use several of these.
 
 | Feature | Status | What works, and what is missing | Detail |
 |---|---|---|---|
-| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse and keyboard. No touch or gamepad, `ViewportFrame`, or core interface such as the player list and chat | [gui](gui.md) |
+| GUI | Partial | `ScreenGui`, `SurfaceGui` and `BillboardGui`; frames, text, images, buttons, text boxes, scrolling, every layout, constraint and component, with mouse, keyboard, touch and the selection of a gamepad. No `ViewportFrame`, or core interface such as the player list and chat | [gui](gui.md) |
 | Touch events and spatial queries | Built | `Touched`, `TouchEnded` and `Humanoid.Touched`, `CanTouch` and `CanQuery`, and every query of `Workspace` and a `WorldModel`: rays, sent shapes, overlaps, their params, and the older calls | [physics](physics.md#queries) |
 | Welds and constraints | Built | Welds of every kind, attachments, and every constraint: joints with their motors, servos and limits, springs, ropes with winches, rods, and the mover constraints, read and set from scripts, and drawn when `Visible`. The older body movers and motors too | [physics](physics.md#joints-and-constraints), [constraints](../design/constraints.md) |
 | Tweens | Built | `TweenService`, `TweenInfo`, `Tween`, every easing style and type but `Vector2int16`, and `GuiObject:TweenPosition` and its like. No `SmoothDamp` | [tweens](../design/tweens.md) |
@@ -74,7 +74,7 @@ Some games need one or two of these.
 | Text filtering and localisation | Not built | `TextService` filtering through a moderation hook, `LocalizationService` and its tables | |
 | Material variants | Not built | `MaterialService`, `MaterialVariant`, custom terrain materials | |
 | Graphics quality | Partial | Levels 1 to 10 and automatic, as `--quality` sets. No settings menu, and scripts cannot read `UserGameSettings.SavedQualityLevel` or `settings().Rendering.QualityLevel` | [rendering](../design/rendering.md#quality-levels) |
-| Touch and gamepad controls | Not built | The default touch and gamepad controls and their GUI | |
+| Touch and gamepad controls | Built | The default controls for touch, in our own design, and for gamepads, on a desktop and in a browser | [input](input.md#the-default-controls) |
 
 ## Niche
 

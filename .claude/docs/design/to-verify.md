@@ -247,3 +247,18 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 277. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
 278. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
 279. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.
+280. In what order the interface, `ContextActionService`, the Input Action System and `UserInputService` hear an input, and whether an action that sinks it makes `gameProcessedEvent` true. The design has them in that order, actions and contexts in one line by priority, and does.
+281. How far and how long a finger goes for a tap, a long press, a pan and a swipe, and what `TouchPinch`, `TouchPan` and `TouchRotate` pass at their beginning and end.
+282. Whether a tap that no interface takes fires `Mouse.Button1Down` and `Button1Up`, and when. The design fires both.
+283. How much of a stick and of a trigger is dead, and from how far a trigger is `Begin`. The design has 0.1 for all, without stretching what is left.
+284. What `GetStringForKeyCode` gives for each key and each kind of gamepad.
+285. How the selection finds the next object, how soon a held stick moves it again, and what `ButtonSelect` selects first. The design takes the nearest that way, again after 0.4 seconds and then every 0.12.
+286. Which way each axis of the device's acceleration, gravity and rotation goes, on a phone held upright and on its side.
+287. Whether `Player.Idled` fires every 30 seconds after the first two minutes.
+288. What the axes of `PointerAction` are and how large a pinch is.
+289. Which camera a touch screen has by `Default`. The design has `Follow`, and `Classic` with a mouse.
+290. How the `Follow` camera comes round, how fast a vehicle's camera does, and at what distances a character fades.
+291. What `Camera:Interpolate`, `ZoomToExtents` and `TiltUnits` do at their limits, and what error each older method raises for a camera that is not `Scriptable`.
+292. What `Camera.OrthographicSize` measures in each `OrthographicMode`, and whether what is behind an orthographic camera shows.
+293. Whether a drawn `MouseIcon` is centred on the pointer at the image's own size.
+294. What the `Mouse` and `InputObject` positions are under a `ScreenGui` with `IgnoreGuiInset`, for a finger as for the mouse.

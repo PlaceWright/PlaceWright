@@ -39,8 +39,9 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Partial | No friends, no groups, no membership |
 | `AddReplicationFocus`, `RemoveReplicationFocus`, `ReplicationFocus` | Partial | Do nothing: the whole place goes to every client |
 | `Kick` | Not built | |
-| `GetMouse` | Not built | With the `Mouse` object |
-| `Idled`, `Chatted`, `OnTeleport` | Not built | Can be connected |
+| `GetMouse` | Built | [The mouse](input.md#mouse) |
+| `Idled` | Built | [With input](input.md#the-rest) |
+| `Chatted`, `OnTeleport` | Not built | Can be connected |
 | `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Not built | They need Server Authority and avatar settings |
 | `SaveNumber`, `LoadNumber` and the rest of the older data saving | Not built | Roblox no longer keeps what they save |
 
@@ -50,7 +51,7 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 |---|---|---|
 | The `Character` settings, `AutoJumpEnabled`, `NameDisplayDistance`, `HealthDisplayDistance`, `LoadCharacterAppearance` | Built | |
 | The camera and mouse lock settings | Built | |
-| `DevComputerMovementMode`, `DevComputerCameraMovementMode`, `DevTouchMovementMode`, `DevTouchCameraMovementMode` | Partial | Copied to the player; the default scripts read the first for `Scriptable` alone |
+| `DevComputerMovementMode`, `DevComputerCameraMovementMode`, `DevTouchMovementMode`, `DevTouchCameraMovementMode` | Built | |
 | `StarterCharacter`, `StarterHumanoid`, `StarterHumanoidDescription` | Built | |
 | `StarterCharacterScripts`, `StarterPlayerScripts`, `CreateDefaultPlayerModule` | Built | |
 | `UserEmotesEnabled`, `LuaCharacterController`, `ClassicDeath`, layered clothing | Not built | Held |
