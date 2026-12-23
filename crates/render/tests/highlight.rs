@@ -62,6 +62,8 @@ fn draw(renderer: &mut WgpuRenderer, blocks: &[Block], highlights: &[Highlight])
         vignette: None,
         gui: Vec::new(),
         pointer: None,
+        effects: None,
+        post: Default::default(),
     };
     renderer.capture(&frame).unwrap()
 }
