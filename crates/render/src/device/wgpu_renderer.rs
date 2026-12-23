@@ -14,6 +14,7 @@ use crate::device::later::{Later, Runner};
 use crate::device::targets::Targets;
 use crate::effects::EffectPainter;
 use crate::frame::frame_timer::FrameTimer;
+use crate::frame::plan;
 use crate::frame::stamps::Stamps;
 use crate::gui::gui_painter::GuiPainter;
 use crate::gui::overlay::OverlayPainter;
@@ -296,6 +297,7 @@ impl Renderer for WgpuRenderer {
     ) -> Result<usize, RenderError> {
         self.host_prepares = true;
         self.effects.want(frame.effects.as_ref());
+        self.patterned.wanted |= plan::has_patterned(frame, &|block| self.models.stand(block));
         self.start_pipelines();
         let terrain = frame.terrain.as_ref();
         if self.runner.is_none() {

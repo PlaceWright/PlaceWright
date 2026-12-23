@@ -52,7 +52,7 @@ impl WgpuRenderer {
         waiting += usize::from(!self.effects.poll());
         waiting += usize::from(!self.post.poll());
         for blocks in [&mut self.plain, &mut self.patterned] {
-            waiting += usize::from(!blocks.made.poll());
+            waiting += usize::from(!blocks.poll());
         }
         if terrain {
             waiting += usize::from(!self.terrain.poll());

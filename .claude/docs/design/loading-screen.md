@@ -24,7 +24,7 @@ Those with work take turns at the budget, a frame each. A kind later in the fram
 | Host | Under the loading screen | In play |
 |---|---|---|
 | The player | 30 ms (`LOADING_WORK`) | 4 ms (`PLAYING_WORK`), so the terrain a place streams in is built and meshed a little each frame |
-| The browser client | 8 ms (`WORK_BUDGET`) | The same |
+| The browser client | 30 ms (`LOADING_WORK`) | 8 ms (`PLAYING_WORK`) |
 
 `Loading`, there too, says after each frame what the world still waits for, as a step of the screen and the share of it done, or that it can be shown.
 
