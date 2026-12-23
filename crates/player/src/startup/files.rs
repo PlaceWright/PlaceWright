@@ -29,19 +29,14 @@ pub fn animations(files: &[(String, String)]) -> Result<Vec<(String, Clip)>, Str
 }
 
 /// The default animations a developer has put beside the place to play in place of
-/// the bundled ones: `animations/idle.rbxm`, `walk`, `jump`, `fall`, `swim` and
-/// `swimidle`, each made in Studio and saved as `.rbxm` or `.rbxmx`. One that is absent keeps the bundled clip.
+/// the bundled ones: `animations/idle.rbxm`, `walk` and so on, by the name each has in
+/// `assets/animations`, made in Studio and saved as `.rbxm` or `.rbxmx`. One that is
+/// absent keeps the bundled clip.
 pub fn own_default_animations(place: &str) -> Result<Vec<(String, Clip)>, String> {
     let folder = Path::new(place).with_file_name("animations");
     let mut clips = Vec::new();
-    for (name, id) in [
-        ("idle", bundled::IDLE),
-        ("walk", bundled::WALK),
-        ("jump", bundled::JUMP),
-        ("fall", bundled::FALL),
-        ("swim", bundled::SWIM),
-        ("swimidle", bundled::SWIM_IDLE),
-    ] {
+    for (id, _) in bundled::CLIP_TEXTS {
+        let name = id.rsplit('/').next().unwrap_or(id);
         for extension in ["rbxm", "rbxmx"] {
             let file = folder.join(name).with_extension(extension);
             let Ok(bytes) = std::fs::read(&file) else {

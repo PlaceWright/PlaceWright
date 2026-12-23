@@ -33,6 +33,11 @@ use crate::clip::{Clip, Easing, Key, Marker, Priority};
 use crate::curve::{self, FloatKey, MarkerKey, RotationKey, RotationOrder};
 use crate::pose::JointPose;
 
+/// The hip height of a standard R15 character, and what the reference still gives for
+/// one, which files made when it was so hold. The body is the same size by either.
+const STANDARD_HIP_HEIGHT: f64 = 2.0;
+const OLDER_HIP_HEIGHT: f64 = 1.35;
+
 /// The property a curve holds its keys in.
 pub const KEYS_PROPERTY: &str = "ValuesAndTimes";
 
@@ -104,7 +109,9 @@ pub fn read_clip(model: &DataModel, animation: InstanceId) -> (Clip, ClipReport)
         read_curves(model, animation, &mut clip, &mut report);
         clip.length = clip.end();
     } else if of.is("KeyframeSequence") {
-        clip.authored_hip_height = Some(of.wide_number("AuthoredHipHeight", 0.0));
+        let height = of.wide_number("AuthoredHipHeight", 0.0);
+        let older = (height - OLDER_HIP_HEIGHT).abs() < 1e-3;
+        clip.authored_hip_height = Some(if older { STANDARD_HIP_HEIGHT } else { height });
         read_keyframes(model, animation, &mut clip, &mut report);
     }
     clip.markers.sort_by(|a, b| a.time.total_cmp(&b.time));

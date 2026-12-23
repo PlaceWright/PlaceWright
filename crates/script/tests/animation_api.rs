@@ -93,6 +93,9 @@ fn a_script_builds_an_animation_registers_it_and_plays_it() {
             "0.5 1",
         ]
     );
+    // Its id means nothing on another side, so no other side is told of the track.
+    let animator = world.runtime.animators()[0];
+    assert!(world.runtime.animator_tracks(animator).is_empty());
 }
 
 #[test]

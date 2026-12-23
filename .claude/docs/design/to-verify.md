@@ -92,7 +92,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 88. The curves of animation easing. The design takes `TweenService`'s cubic, elastic (a period of 0.3) and bounce curves, with a pose's `In` as their out and its `Out` as their in, for `Cubic` and `CubicV2` alike, although the reference calls `Cubic` reversed between the editor and play. A `Constant` pose holds whatever its direction, where the reference says the direction picks the keyframe it snaps to. Every pose in the default animations is `Linear`, so none of this could be checked against them.
 89. What a `Pose.Weight` between 0 and 1 does. The design treats any weight above 0 as a full key; Studio saves only 0 and 1 in the default animations.
 90. Whether `KeyframeReached` fires for a named keyframe at time 0 when a track starts. The design fires it only when a track wraps round to it.
-91. Whether an animation authored for one `HipHeight` is changed on a character of another, as `KeyframeSequence.AuthoredHipHeight` suggests. The design plays it as it is.
+91. How an animation authored for one `HipHeight` is changed on a character of another. The design scales its moves by the two heights, on an R15 `Humanoid` alone. It takes 1.35, which the reference gives as the standard character's, for the 2 that Studio now writes.
 92. The error `Player:LoadCharacter` raises on a client. The design raises `LoadCharacter failed: a character can only be loaded by the game server`.
 93. Which side destroys a player's character that fell below `FallenPartsDestroyHeight`, and when `Died` fires on the client for it. In the design the server does, from where the client says the character is, and the client's `Died` follows a frame later.
 94. Whether `PlayerAdded` fires on a client for its own player. In the design it fires before any client script has started, so none hears it.
@@ -194,3 +194,11 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 224. How far the sun's rays reach for each `Spread`, and how bright they are.
 225. How high and thick the clouds are, what `Cover` and `Density` do between 0 and 1, and whether they drift in still air. The design has them 1,800 studs up and 700 deep, drifting slowly.
 226. Whether a post effect blurs a GUI in the world. The design blurs that and not the screen's.
+227. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
+228. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
+229. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
+230. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
+231. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
+232. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
+233. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
+234. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.

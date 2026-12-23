@@ -49,6 +49,15 @@ pub(super) enum Found {
     None,
 }
 
+/// What the name of a clip a script registered holds after its scheme.
+const REGISTERED: &str = "placewright-animation-";
+
+/// Whether an id is one a script registered: a name that means nothing on another side,
+/// where the same number is of another clip or of none.
+pub(super) fn is_registered(id: &str) -> bool {
+    id.contains(REGISTERED)
+}
+
 /// Every clip there is.
 pub(super) struct Library {
     known: RefCell<HashMap<String, Known>>,
@@ -97,7 +106,7 @@ impl Library {
     pub(super) fn new_id(&self, scheme: &str) -> String {
         let number = self.registered.get() + 1;
         self.registered.set(number);
-        format!("{scheme}placewright-animation-{number}")
+        format!("{scheme}{REGISTERED}{number}")
     }
 
     /// Finds the clip of an id, and asks the host for one it may have.

@@ -95,7 +95,7 @@ The packager attaches the pack, and a developer who wants their own name on the 
 | `mesh` | A [mesh file](design/meshes.md) as the game was given it | Yes | No |
 | `sound` | A WAV file; see [sound](design/sound.md#clips-in-a-pack) | Yes | No |
 | `rig` | A rig in the [rig format](design/rig-and-animation.md#the-rig-format) | Yes | Yes |
-| `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format) | Yes | Yes |
+| `animation` | A clip in the [clip format](design/rig-and-animation.md#the-clip-format), or the instances of a [game's own animation](design/rig-and-animation.md#a-games-own-animations) as the frames of a `place` | Yes | Yes |
 | `client-script` | A client script's source; not used, as scripts travel inside their place | Yes | Yes |
 | `server-script` | A server script's source; not used | No | Yes |
 | `place` | A [baked place](packager.md#baking): the whole tree as its game server holds it, scripts as bytecode | No | Yes |
@@ -173,6 +173,7 @@ Parts appear plain and fill in, as on Roblox while textures stream: `placewright
 | The grid, the spawn mark, the six sky faces, the sun and the moon | Drawn in code by `placewright_scene::placeholders` at startup and given to the renderer under the place's references | Images in the pack under our own ids, the place's references as aliases, fed to the renderer by the `ImageFeed` |
 | The default character's images | Drawn in code by `placewright_scene::avatar` at startup | Images in the pack under their `placewright://avatar/...` ids, fed the same way |
 | The default clips | Compiled into the rig crate | The client loads them from the pack before its scripts start and adds each with `Runtime::add_animation`; one that cannot be had is warned of and the compiled clip plays |
+| A game's own animations | None did | In the pack, both sides. A side asks for each as something first names it; see [a game's own animations](design/rig-and-animation.md#a-games-own-animations) |
 | The default rig | Compiled into the rig crate; the server builds characters from it and a client receives them | In the pack, both sides. The client has no use for it while a server sends its character; the browser's static Baseplate builds it with `Rig::build` |
 | The death sound | Nothing played one | A sound in the pack under `placewright://sounds/death`, which the client fetches when a `Sound` first names it; see [sound](design/sound.md) |
 | The terrain materials' images | Nothing drew terrain | The PNG files in `assets/terrain`, compiled into `placewright-assets` and put in the pack as they are under `placewright://terrain/<name>`, and those for steep faces in `assets/terrain/sides` under `<name>-side`; a client asks for those of the materials its terrain's ground is made of, as it first draws it; see [terrain](design/rendering.md#terrain) |
@@ -218,7 +219,7 @@ placewright serve <folder> [--port N]
 
 `pack` writes a pack of the engine's assets and, with `--place`, the place's view, stamped with this build's id, and lists what it holds. `serve` serves a folder over HTTP on 127.0.0.1, with `Range` and open CORS, until stopped: for reading a pack, or the browser client's page, during development. It is not for serving players.
 
-The engine's own pack with the Baseplate's view is 164 assets in 164 pieces, 23,766,636 bytes:
+The engine's own pack with the Baseplate's view is 182 assets in 182 pieces, 23,794,451 bytes:
 
 | Asset | Stored bytes |
 |---|---|
@@ -232,7 +233,7 @@ The engine's own pack with the Baseplate's view is 164 assets in 164 pieces, 23,
 | Their normal and roughness maps | 18,950 to 175,301 each, 1,202,067 in all |
 | The 56 fonts | 15,767 to 302,907 each, 5,382,117 in all (11,314,100 decoded) |
 | The rig | 1,391 (5,284 decoded) |
-| The six clips | 10,168 (71,619 decoded); treading water is 4,885 of it |
+| The 18 clips | 14,430 (93,903 decoded); treading water is 4,908 of it |
 | The death sound | 28,268 |
 | The Baseplate's view | 3,111 (8,494 decoded) |
 

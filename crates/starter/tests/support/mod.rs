@@ -185,7 +185,7 @@ impl World {
             r#"
             local character = game:GetService("Players").LocalPlayer.Character
             for _, track in character.Humanoid.Animator:GetPlayingAnimationTracks() do
-                print(track.Animation.Name)
+                if track.IsPlaying then print(track.Animation.Name) end
             end
             "#,
         );
