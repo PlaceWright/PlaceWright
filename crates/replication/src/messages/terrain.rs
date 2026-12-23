@@ -18,8 +18,8 @@ use placewright_core::humanoid::ROOT_PART_NAME;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_terrain::{Grid, Live, CHUNK_STUDS};
 
-use crate::message::ToClient;
-use crate::wire::NetId;
+use crate::messages::message::ToClient;
+use crate::messages::wire::NetId;
 
 /// The class of the instance that holds a place's terrain.
 pub const CLASS: &str = "Terrain";

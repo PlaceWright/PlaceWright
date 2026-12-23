@@ -6,8 +6,8 @@ use std::fmt;
 
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::message::Change;
-use crate::wire::{DecodeOther, NetId};
+use crate::messages::message::Change;
+use crate::messages::wire::{DecodeOther, NetId};
 
 /// A change could not be applied. The copy is left as it was for that change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,7 +97,7 @@ impl Mirror {
     /// never told of, or bytes that do not read, change nothing.
     pub fn apply_terrain(&self, model: &DataModel, terrain: NetId, chunks: &[u8]) -> bool {
         self.instance(terrain)
-            .is_some_and(|terrain| crate::terrain::apply(model, terrain, chunks))
+            .is_some_and(|terrain| crate::messages::terrain::apply(model, terrain, chunks))
     }
 
     /// Applies one change to the tree. The tree's own events are queued as for any

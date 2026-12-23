@@ -13,10 +13,10 @@ use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PA
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 
-use crate::message::{Change, Movement, ToClient};
-use crate::remote::{Streams, ViewStreams};
-use crate::terrain::{self, Streaming, TerrainSends, Unwritten, ViewTerrain};
-use crate::wire::{EncodeOther, NetId, WireValue};
+use crate::messages::message::{Change, Movement, ToClient};
+use crate::messages::terrain::{self, Streaming, TerrainSends, Unwritten, ViewTerrain};
+use crate::messages::wire::{EncodeOther, NetId, WireValue};
+use crate::server_end::remote::{Streams, ViewStreams};
 
 /// The services a client is never told of.
 const SERVER_ONLY: [&str; 2] = ["ServerScriptService", "ServerStorage"];
@@ -218,7 +218,7 @@ impl Replicator {
     }
 
     /// Reads which chunks of the terrain's grid changed since the last turn; see
-    /// [`terrain`](crate::terrain). The host calls it once a turn, after
+    /// [`terrain`](crate::messages::terrain). The host calls it once a turn, after
     /// [`gather`](Self::gather), and then [`terrain_for`](Self::terrain_for) for each
     /// client after its [`changes`](Self::changes). A new value of `SmoothGrid`
     /// crosses as a change instead, with every chunk changed before it.

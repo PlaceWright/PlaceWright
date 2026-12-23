@@ -15,8 +15,8 @@ use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PA
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::message::{RemoteMovement, ToClient, TrackReport};
-use crate::server::{ClientView, Replicator};
+use crate::messages::message::{RemoteMovement, ToClient, TrackReport};
+use crate::server_end::server::{ClientView, Replicator};
 
 /// How long, in seconds, a character's root part must stay where it is before the
 /// server tells the other clients it is at rest. **Proposed.** Longer than the gaps

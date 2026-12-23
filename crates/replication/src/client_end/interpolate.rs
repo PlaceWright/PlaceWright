@@ -11,7 +11,7 @@
 
 use placewright_core::value::CFrame;
 
-use crate::message::RemoteMovement;
+use crate::messages::message::RemoteMovement;
 
 /// How far in the past, by the server's clock, another player's character is drawn,
 /// in seconds. **Proposed**: six of the server's turns at 60 a second, so that up to
@@ -191,7 +191,7 @@ impl Interpolator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::NetId;
+    use crate::messages::wire::NetId;
 
     fn movement(sequence: u32, time: f64, x: f32, rest: bool) -> RemoteMovement {
         RemoteMovement {

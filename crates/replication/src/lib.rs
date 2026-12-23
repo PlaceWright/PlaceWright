@@ -22,22 +22,20 @@
 //!
 //! The design is in `.claude/docs/design/client-and-server.md`.
 
-pub mod client;
-pub mod close;
-pub mod interpolate;
-pub mod message;
-pub mod remote;
-pub mod server;
-pub mod snapshot;
-pub mod terrain;
-pub mod wire;
+mod client_end;
+mod messages;
+mod server_end;
 
-pub use client::{Applied, ApplyError, Mirror};
-pub use interpolate::Interpolator;
-pub use message::{
+pub use client_end::{client, interpolate};
+pub use messages::{close, message, snapshot, terrain, wire};
+pub use server_end::{remote, server};
+
+pub use client_end::client::{Applied, ApplyError, Mirror};
+pub use client_end::interpolate::Interpolator;
+pub use messages::message::{
     Change, Movement, RemoteMovement, ToClient, ToServer, TrackReport, MAX_CHANGES, MAX_STATES,
     MAX_TRACKS,
 };
-pub use remote::tracks_differ;
-pub use server::{ClientView, MovementLimits, Replicator, Skip, Verdict};
-pub use wire::{DecodeOther, EncodeOther, NetId, WireValue};
+pub use messages::wire::{DecodeOther, EncodeOther, NetId, WireValue};
+pub use server_end::remote::tracks_differ;
+pub use server_end::server::{ClientView, MovementLimits, Replicator, Skip, Verdict};

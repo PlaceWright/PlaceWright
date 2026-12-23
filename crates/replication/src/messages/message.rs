@@ -4,7 +4,7 @@
 use placewright_core::value::CFrame;
 use placewright_transport::{Channel, FrameError, Message, Reader, Writer};
 
-use crate::wire::{
+use crate::messages::wire::{
     floats, read_cframe, read_floats, read_value, write_cframe, write_value, NetId, WireValue,
 };
 

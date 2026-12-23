@@ -6,10 +6,10 @@
 use placewright_core::DataModel;
 use placewright_transport::{decode, encode, frame_len, FrameError};
 
-use crate::client::{ApplyError, Mirror};
-use crate::message::{Change, ToClient};
-use crate::server::{ClientView, Replicator};
-use crate::wire::EncodeOther;
+use crate::client_end::client::{ApplyError, Mirror};
+use crate::messages::message::{Change, ToClient};
+use crate::messages::wire::EncodeOther;
+use crate::server_end::server::{ClientView, Replicator};
 
 /// Everything a client that joins with no player of its own is told of the tree, as
 /// the frames that carry it. The tree is left as it was but for its journal of
