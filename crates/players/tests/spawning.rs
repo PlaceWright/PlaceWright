@@ -325,3 +325,32 @@ fn a_player_who_leaves_takes_the_character_along() {
         .child(world.model.borrow().service("Workspace").unwrap(), "Guest")
         .is_none());
 }
+
+/// An R6 body stands on its legs, which its hip height leaves out.
+#[test]
+fn an_r6_starter_character_is_placed_on_its_feet_and_walks() {
+    let world = World::over(support::baseplate());
+    world.run(
+        r#"
+        local described = Instance.new("HumanoidDescription")
+        local rig = Enum.HumanoidRigType.R6
+        local body = game.Players:CreateHumanoidModelFromDescriptionAsync(described, rig)
+        body.Name = "StarterCharacter"
+        body.Parent = game:GetService("StarterPlayer")
+        "#,
+    );
+    world.join();
+    // The pad's top is at 1, the legs are 2 tall and the root part's middle is 1 above.
+    assert!((world.position()[1] - 4.0).abs() < 0.01);
+    world.steps(30);
+    assert!((world.position()[1] - 4.0).abs() < 0.05);
+    let foot = world.child(world.character().unwrap(), "Left Leg").unwrap();
+    assert!((world.cframe(foot).position[1] - 2.0).abs() < 0.05);
+    world.run("game.Players.LocalPlayer.Character.Humanoid:MoveTo(Vector3.new(0, 0, -12))");
+    world.steps(90);
+    let [x, y, z] = world.position();
+    assert!(
+        x.abs() < 0.5 && (y - 3.0).abs() < 1.1 && (z + 12.0).abs() < 1.5,
+        "{x} {y} {z}"
+    );
+}

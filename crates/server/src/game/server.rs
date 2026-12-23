@@ -12,7 +12,7 @@ use placewright_replication::{
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
-    Outcome, OutputSink, Runtime, Stores, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+    Outcome, OutputSink, Request, Runtime, Stores, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -343,6 +343,21 @@ impl GameServer {
                     }
                     let entered: Vec<_> = entered.into_iter().map(|(_, new)| new).collect();
                     self.replicator.states_entered(humanoid, &entered);
+                }
+            }
+            ToServer::Ask {
+                what,
+                about,
+                numbers,
+            } => {
+                // About an instance that is gone, it asks for nothing.
+                let about = about.map(|about| self.replicator.instance(about));
+                let player = self.clients[index].view.player();
+                if about != Some(None) {
+                    let request = Request::from_parts(what, about.flatten(), numbers);
+                    if let Some((player, request)) = player.zip(request) {
+                        self.runtime.answer(player, request);
+                    }
                 }
             }
             ToServer::Animation { animator, tracks } => {

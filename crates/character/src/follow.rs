@@ -12,10 +12,10 @@ use std::collections::BTreeMap;
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::{DataModel, InstanceId, Value};
 
-use crate::controller::{running_due, swimming_due};
+use crate::controller::{climbing_due, running_due, swimming_due};
 
 /// The signal that tells a speed in a state, and the speed, if it is due: `Running`
-/// over the ground, `Swimming` in every direction.
+/// over the ground, `Swimming` in every direction, `Climbing` upwards.
 fn speed_due(
     state: HumanoidState,
     velocity: [f32; 3],
@@ -25,8 +25,46 @@ fn speed_due(
     match state {
         HumanoidState::Running => Some(("Running", running_due(velocity, told, entered)?)),
         HumanoidState::Swimming => Some(("Swimming", swimming_due(velocity, told, entered)?)),
+        HumanoidState::Climbing => Some(("Climbing", climbing_due(velocity, told, entered)?)),
         _ => None,
     }
+}
+
+/// The signal that says a state is entered and left, for one that has such a signal.
+fn active_signal(state: HumanoidState) -> Option<&'static str> {
+    Some(match state {
+        HumanoidState::Jumping => "Jumping",
+        HumanoidState::Freefall => "FreeFalling",
+        HumanoidState::GettingUp => "GettingUp",
+        HumanoidState::FallingDown => "FallingDown",
+        HumanoidState::Ragdoll => "Ragdoll",
+        HumanoidState::PlatformStanding => "PlatformStanding",
+        HumanoidState::StrafingNoPhysics => "Strafing",
+        HumanoidState::Seated => "Seated",
+        _ => return None,
+    })
+}
+
+/// Queues the signal of a state entered or left. `Seated` says with what seat.
+fn announce_active(
+    model: &mut DataModel,
+    humanoid: InstanceId,
+    state: HumanoidState,
+    active: bool,
+) {
+    let Some(signal) = active_signal(state) else {
+        return;
+    };
+    let mut args = vec![Value::Bool(active)];
+    if state == HumanoidState::Seated {
+        let seat = humanoid::seat_of(model, humanoid).filter(|_| active);
+        args.push(Value::Instance(seat));
+        if active {
+            let seated = &humanoid::observed(model, humanoid).seated;
+            seated.set(seated.get().wrapping_add(1));
+        }
+    }
+    model.fire_named(humanoid, signal, &args);
 }
 
 /// Queues what announces a change of state from `old` to `new`: the signal of the
@@ -38,17 +76,9 @@ pub fn announce(
     old: HumanoidState,
     new: HumanoidState,
 ) {
-    match old {
-        HumanoidState::Jumping => model.fire_named(humanoid, "Jumping", &[Value::Bool(false)]),
-        HumanoidState::Freefall => model.fire_named(humanoid, "FreeFalling", &[Value::Bool(false)]),
-        _ => {}
-    }
+    announce_active(model, humanoid, old, false);
     model.fire_named(humanoid, "StateChanged", &[old.value(), new.value()]);
-    match new {
-        HumanoidState::Jumping => model.fire_named(humanoid, "Jumping", &[Value::Bool(true)]),
-        HumanoidState::Freefall => model.fire_named(humanoid, "FreeFalling", &[Value::Bool(true)]),
-        _ => {}
-    }
+    announce_active(model, humanoid, new, true);
 }
 
 /// What one followed `Humanoid` has been told.

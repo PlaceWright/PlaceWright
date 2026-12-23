@@ -1,0 +1,72 @@
+placewright-animation 1
+
+# wave, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name wave
+length 1.9
+looped false
+priority Action
+
+at 0 cubic-in-out
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -1.00 -0.02 2.19
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00
+
+at 0.35 cubic-in-out
+  Torso      rot 0.00 3.00 0.00  pos 0.052 -0.000 0.051
+  Head       rot -1.44 3.96 -8.02
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -128.58 14.92 -6.74
+  Left_Leg   rot -3.00 0.00 0.00
+  Right_Leg  rot 3.00 0.00 0.00
+
+at 0.55 cubic-in-out
+  Torso      rot 0.00 3.00 0.00  pos 0.052 -0.000 0.051
+  Head       rot -1.44 3.96 -8.02
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -144.84 58.66 -18.40
+  Left_Leg   rot -3.00 0.00 0.00
+  Right_Leg  rot 3.00 0.00 0.00
+
+at 0.75 cubic-in-out
+  Torso      rot 0.00 3.00 0.00  pos 0.052 -0.000 0.051
+  Head       rot -1.44 3.96 -8.02
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -128.58 14.92 -6.74
+  Left_Leg   rot -3.00 0.00 0.00
+  Right_Leg  rot 3.00 0.00 0.00
+
+at 0.95 cubic-in-out
+  Torso      rot 0.00 3.00 0.00  pos 0.052 -0.000 0.051
+  Head       rot -1.44 3.96 -8.02
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -144.84 58.66 -18.40
+  Left_Leg   rot -3.00 0.00 0.00
+  Right_Leg  rot 3.00 0.00 0.00
+
+at 1.15 cubic-in-out
+  Torso      rot 0.00 3.00 0.00  pos 0.052 -0.000 0.051
+  Head       rot -1.44 3.96 -8.02
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -128.58 14.92 -6.74
+  Left_Leg   rot -3.00 0.00 0.00
+  Right_Leg  rot 3.00 0.00 0.00
+
+at 1.35 cubic-in-out
+  Torso      rot 0.00 3.00 0.00  pos 0.052 -0.000 0.051
+  Head       rot -1.44 3.96 -8.02
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -144.84 58.66 -18.40
+  Left_Leg   rot -3.00 0.00 0.00
+  Right_Leg  rot 3.00 0.00 0.00
+
+at 1.9
+  Torso      rot 0.00 0.00 0.00
+  Head       rot 0.00 0.00 0.00
+  Left_Arm   rot 0.00 0.00 0.00
+  Right_Arm  rot -1.00 -0.02 2.19
+  Left_Leg   rot 0.00 0.00 0.00
+  Right_Leg  rot 0.00 0.00 0.00

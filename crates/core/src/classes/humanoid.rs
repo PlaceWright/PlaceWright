@@ -9,7 +9,7 @@
 //!   it, and the controller notices that it is not the state it last wrote.
 
 use crate::tree::datamodel::{DataModel, InstanceId};
-use crate::value::Value;
+use crate::value::{CFrame, Value};
 
 /// The class.
 pub const CLASS: &str = "Humanoid";
@@ -190,4 +190,120 @@ pub fn set_state_enabled(
         let now = disabled.0.get();
         disabled.0.set(if enabled { now & !bit } else { now | bit });
     }
+}
+
+/// The character of a `Humanoid` and its root part: what holds the `Humanoid`, unless
+/// that is `Workspace` itself, and the part named `HumanoidRootPart` there.
+pub fn root_part(model: &DataModel, humanoid: InstanceId) -> Option<(InstanceId, InstanceId)> {
+    let character = model.parent(humanoid).ok()??;
+    if Some(character) == model.service("Workspace") {
+        return None;
+    }
+    let root = model.find_first_child(character, ROOT_PART_NAME).ok()??;
+    model
+        .is_a(root, "BasePart")
+        .unwrap_or(false)
+        .then_some((character, root))
+}
+
+/// The hidden property of a `Humanoid` and of an accessory that says what size it was
+/// last brought to along each axis, against its own; and that of a `Humanoid`'s head.
+pub const APPLIED_SCALE: &str = "AppliedScale";
+/// See [`APPLIED_SCALE`].
+pub const APPLIED_HEAD_SCALE: &str = "AppliedHeadScale";
+
+/// The hidden property that counts the calls of `Humanoid:MoveTo`. It crosses to the
+/// side that moves the character, which starts to walk when the number is one it has not
+/// seen. The side that decides the tree counts in even numbers and one that follows it
+/// in odd ones, so neither ever repeats a number the other gave.
+pub const WALK_REQUEST: &str = "WalkToRequest";
+
+/// Asks the `Humanoid` to walk to a point of the world, which goes with `part` from now
+/// on if one is given. `follows` says this side's tree is a copy of another's.
+pub fn request_walk(
+    model: &mut DataModel,
+    humanoid: InstanceId,
+    point: [f32; 3],
+    part: Option<InstanceId>,
+    follows: bool,
+) {
+    let on = part.and_then(|part| model.read(part).cframe("CFrame"));
+    let point = on.map_or(point, |on| on.point_to_object(point));
+    // Fails only for class data without the properties, which then has no such walk.
+    let _ = model.set(humanoid, "WalkToPart", Value::Instance(part));
+    let _ = model.set(humanoid, "WalkToPoint", Value::Vector3(point));
+    let next = walk_request(model, humanoid) + 1;
+    let next = next + i64::from((next % 2 != 0) != follows);
+    let _ = model.set_unchecked(humanoid, WALK_REQUEST, Value::Int(next));
+}
+
+/// The number of the last walk asked for; zero if none was.
+pub fn walk_request(model: &DataModel, humanoid: InstanceId) -> i64 {
+    model.read(humanoid).whole(WALK_REQUEST, 0)
+}
+
+/// Where in the world the `Humanoid` was last asked to walk: `WalkToPoint`, from
+/// `WalkToPart` if that names a part.
+pub fn walk_goal(model: &DataModel, humanoid: InstanceId) -> [f32; 3] {
+    let read = model.read(humanoid);
+    let point = read.finite_vector("WalkToPoint").unwrap_or_default();
+    let on = read.instance_of("WalkToPart", "BasePart");
+    on.and_then(|on| model.read(on).cframe("CFrame"))
+        .map_or(point, |on| on.point_to_world(point))
+}
+
+/// The weld that holds a sitting character to its seat, by its name. It is in the seat,
+/// with the seat as its `Part0` and the root part as its `Part1`.
+pub const SEAT_WELD: &str = "SeatWeld";
+
+/// The seat a `Humanoid` sits in: its `SeatPart`, if that is still in the tree.
+pub fn seat_of(model: &DataModel, humanoid: InstanceId) -> Option<InstanceId> {
+    let seat = model.read(humanoid).instance("SeatPart")?;
+    matches!(model.parent(seat), Ok(Some(_))).then_some(seat)
+}
+
+/// The weld that holds the root part to the seat, if it is there.
+pub fn seat_weld(model: &DataModel, seat: InstanceId, root: InstanceId) -> Option<InstanceId> {
+    let children = model.children(seat).ok()?;
+    children.into_iter().find(|weld| {
+        model.is_a(*weld, "Weld").unwrap_or(false)
+            && model.read(*weld).instance("Part1") == Some(root)
+    })
+}
+
+/// How high the underside of a character's root part is above the floor it stands on:
+/// its hip height and, for an R6 body, whose hip height is measured from the top of
+/// its legs, the length of a leg.
+pub fn standing_height(model: &DataModel, character: InstanceId, humanoid: InstanceId) -> f32 {
+    let mut height = model.read(humanoid).number("HipHeight", 0.0);
+    if matches!(model.get(humanoid, "RigType"), Ok(Value::Enum(item)) if item.value == 0) {
+        if let Ok(Some(leg)) = model.find_first_child(character, "Left Leg") {
+            height += model.read(leg).vector("Size").map_or(0.0, |size| size[1]);
+        }
+    }
+    height
+}
+
+/// Where a sitting character's seat has its root part.
+pub fn seated_frame(model: &DataModel, humanoid: InstanceId, root: InstanceId) -> Option<CFrame> {
+    let seat = seat_of(model, humanoid)?;
+    let weld = model.read(seat_weld(model, seat, root)?);
+    let offset = weld.cframe("C0")? * weld.cframe("C1")?.inverse();
+    Some(model.read(seat).cframe("CFrame")? * offset)
+}
+
+/// What the side that simulates or follows a `Humanoid` keeps with it for others to
+/// read.
+#[derive(Debug, Default)]
+pub struct Observed {
+    /// How many times it has entered `Seated`: a seat knows from it that the character
+    /// has sat down, however far behind the side that moves it is.
+    pub seated: std::cell::Cell<u32>,
+    /// The velocity of what it last stood on.
+    pub floor_velocity: std::cell::Cell<[f32; 3]>,
+}
+
+/// What is kept of a `Humanoid`; see [`Observed`].
+pub fn observed(model: &DataModel, humanoid: InstanceId) -> std::rc::Rc<Observed> {
+    model.attached::<Observed>(humanoid).unwrap_or_default()
 }

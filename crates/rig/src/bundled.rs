@@ -48,41 +48,108 @@ pub const LAUGH: &str = "placewright://animations/laugh";
 /// See [`WAVE`].
 pub const CHEER: &str = "placewright://animations/cheer";
 
+/// The content names of the same animations for a character of six parts, an R6 one.
+pub mod classic {
+    /// See [`super::IDLE`].
+    pub const IDLE: &str = "placewright://animations/classic/idle";
+    /// See [`super::WALK`].
+    pub const WALK: &str = "placewright://animations/classic/walk";
+    /// See [`super::JUMP`].
+    pub const JUMP: &str = "placewright://animations/classic/jump";
+    /// See [`super::FALL`].
+    pub const FALL: &str = "placewright://animations/classic/fall";
+    /// See [`super::SWIM`].
+    pub const SWIM: &str = "placewright://animations/classic/swim";
+    /// See [`super::SWIM_IDLE`].
+    pub const SWIM_IDLE: &str = "placewright://animations/classic/swimidle";
+    /// See [`super::CLIMB`].
+    pub const CLIMB: &str = "placewright://animations/classic/climb";
+    /// See [`super::SIT`].
+    pub const SIT: &str = "placewright://animations/classic/sit";
+    /// See [`super::TOOL_NONE`].
+    pub const TOOL_NONE: &str = "placewright://animations/classic/toolnone";
+    /// See [`super::TOOL_SLASH`].
+    pub const TOOL_SLASH: &str = "placewright://animations/classic/toolslash";
+    /// See [`super::TOOL_LUNGE`].
+    pub const TOOL_LUNGE: &str = "placewright://animations/classic/toollunge";
+    /// See [`super::WAVE`].
+    pub const WAVE: &str = "placewright://animations/classic/wave";
+    /// See [`super::POINT`].
+    pub const POINT: &str = "placewright://animations/classic/point";
+    /// See [`super::DANCE`].
+    pub const DANCE: &str = "placewright://animations/classic/dance";
+    /// See [`super::DANCE_2`].
+    pub const DANCE_2: &str = "placewright://animations/classic/dance2";
+    /// See [`super::DANCE_3`].
+    pub const DANCE_3: &str = "placewright://animations/classic/dance3";
+    /// See [`super::LAUGH`].
+    pub const LAUGH: &str = "placewright://animations/classic/laugh";
+    /// See [`super::CHEER`].
+    pub const CHEER: &str = "placewright://animations/classic/cheer";
+}
+
 /// The default rig's text, as `assets/rigs/default.rig` holds it.
 pub const RIG_TEXT: &str = include_str!("../../../assets/rigs/default.rig");
 
+/// The text of the rig of the older kind, six parts, as `assets/rigs/classic.rig` holds
+/// it.
+pub const CLASSIC_RIG_TEXT: &str = include_str!("../../../assets/rigs/classic.rig");
+
 /// The content name and the text of each named file of `assets/animations/`.
 macro_rules! clip_texts {
-    ($($name:ident: $file:literal,)*) => {
+    ($($name:path => $file:literal,)*) => {
         [$(($name, include_str!(concat!("../../../assets/animations/", $file, ".anim"))),)*]
     };
 }
 
 /// Each default clip's content name and text, as `assets/animations/` holds it.
-pub const CLIP_TEXTS: [(&str, &str); 18] = clip_texts![
-    IDLE: "idle",
-    WALK: "walk",
-    JUMP: "jump",
-    FALL: "fall",
-    SWIM: "swim",
-    SWIM_IDLE: "swimidle",
-    CLIMB: "climb",
-    SIT: "sit",
-    TOOL_NONE: "toolnone",
-    TOOL_SLASH: "toolslash",
-    TOOL_LUNGE: "toollunge",
-    WAVE: "wave",
-    POINT: "point",
-    DANCE: "dance",
-    DANCE_2: "dance2",
-    DANCE_3: "dance3",
-    LAUGH: "laugh",
-    CHEER: "cheer",
+pub const CLIP_TEXTS: [(&str, &str); 36] = clip_texts![
+    IDLE => "idle",
+    WALK => "walk",
+    JUMP => "jump",
+    FALL => "fall",
+    SWIM => "swim",
+    SWIM_IDLE => "swimidle",
+    CLIMB => "climb",
+    SIT => "sit",
+    TOOL_NONE => "toolnone",
+    TOOL_SLASH => "toolslash",
+    TOOL_LUNGE => "toollunge",
+    WAVE => "wave",
+    POINT => "point",
+    DANCE => "dance",
+    DANCE_2 => "dance2",
+    DANCE_3 => "dance3",
+    LAUGH => "laugh",
+    CHEER => "cheer",
+    classic::IDLE => "classic/idle",
+    classic::WALK => "classic/walk",
+    classic::JUMP => "classic/jump",
+    classic::FALL => "classic/fall",
+    classic::SWIM => "classic/swim",
+    classic::SWIM_IDLE => "classic/swimidle",
+    classic::CLIMB => "classic/climb",
+    classic::SIT => "classic/sit",
+    classic::TOOL_NONE => "classic/toolnone",
+    classic::TOOL_SLASH => "classic/toolslash",
+    classic::TOOL_LUNGE => "classic/toollunge",
+    classic::WAVE => "classic/wave",
+    classic::POINT => "classic/point",
+    classic::DANCE => "classic/dance",
+    classic::DANCE_2 => "classic/dance2",
+    classic::DANCE_3 => "classic/dance3",
+    classic::LAUGH => "classic/laugh",
+    classic::CHEER => "classic/cheer",
 ];
 
 /// The default rig.
 pub fn default_rig() -> Result<Rig, ParseError> {
     Rig::parse(RIG_TEXT)
+}
+
+/// The rig of the older kind.
+pub fn classic_rig() -> Result<Rig, ParseError> {
+    Rig::parse(CLASSIC_RIG_TEXT)
 }
 
 /// The default clips, each with its content name.
@@ -94,8 +161,7 @@ pub fn clips() -> Result<Vec<(&'static str, Clip)>, ParseError> {
 }
 
 /// The ids of the platform's default animations, as games name them, each with ours that
-/// does the same. Those of the older character of six parts are here too, so that
-/// nothing asks for the platform's own; ours move the parts of an R15 character alone.
+/// does the same, for the same kind of character.
 const REPLACEMENTS: [(u64, &str); 50] = [
     (507766388, IDLE),
     (507766666, IDLE),
@@ -125,29 +191,29 @@ const REPLACEMENTS: [(u64, &str); 50] = [
     (507770818, LAUGH),
     (507770677, CHEER),
     // The older character's.
-    (180435571, IDLE),
-    (180435792, IDLE),
-    (180426354, WALK),
-    (125750702, JUMP),
-    (180436148, FALL),
-    (180436334, CLIMB),
-    (178130996, SIT),
-    (182393478, TOOL_NONE),
-    (129967390, TOOL_SLASH),
-    (129967478, TOOL_LUNGE),
-    (128777973, WAVE),
-    (128853357, POINT),
-    (182435998, DANCE),
-    (182491037, DANCE),
-    (182491065, DANCE),
-    (182436842, DANCE_2),
-    (182491248, DANCE_2),
-    (182491277, DANCE_2),
-    (182436935, DANCE_3),
-    (182491368, DANCE_3),
-    (182491423, DANCE_3),
-    (129423131, LAUGH),
-    (129423030, CHEER),
+    (180435571, classic::IDLE),
+    (180435792, classic::IDLE),
+    (180426354, classic::WALK),
+    (125750702, classic::JUMP),
+    (180436148, classic::FALL),
+    (180436334, classic::CLIMB),
+    (178130996, classic::SIT),
+    (182393478, classic::TOOL_NONE),
+    (129967390, classic::TOOL_SLASH),
+    (129967478, classic::TOOL_LUNGE),
+    (128777973, classic::WAVE),
+    (128853357, classic::POINT),
+    (182435998, classic::DANCE),
+    (182491037, classic::DANCE),
+    (182491065, classic::DANCE),
+    (182436842, classic::DANCE_2),
+    (182491248, classic::DANCE_2),
+    (182491277, classic::DANCE_2),
+    (182436935, classic::DANCE_3),
+    (182491368, classic::DANCE_3),
+    (182491423, classic::DANCE_3),
+    (129423131, classic::LAUGH),
+    (129423030, classic::CHEER),
 ];
 
 /// The content name of our animation that stands for one of the platform's default

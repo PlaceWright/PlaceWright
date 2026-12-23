@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
+use placewright_core::humanoid::{self, HumanoidState, CLASS};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
@@ -19,6 +19,11 @@ const PART_CLASS: &str = "BasePart";
 /// The class every joint that holds two parts together derives from.
 const JOINT_CLASS: &str = "JointInstance";
 
+/// How often a character that heals by itself does, in seconds, and how much of its
+/// `MaxHealth` it then gets back, as documented.
+const HEAL_SECONDS: f64 = 1.0;
+const HEAL_SHARE: f64 = 0.01;
+
 /// What is remembered of one `Humanoid` between steps.
 #[derive(Debug)]
 struct Known {
@@ -27,6 +32,10 @@ struct Known {
     dead: bool,
     /// Whether its character has had a root part. One that then loses it dies.
     had_root: bool,
+    /// Whether its character has had a neck, likewise if `RequiresNeck`.
+    had_neck: bool,
+    /// How long since it last healed by itself, in seconds.
+    healing: f64,
 }
 
 /// The health of every `Humanoid` under `Workspace`.
@@ -46,18 +55,19 @@ fn parts_of(model: &DataModel, character: InstanceId) -> Vec<InstanceId> {
         .collect()
 }
 
-/// The root part of a `Humanoid`: the part named `HumanoidRootPart` beside it, unless
-/// the `Humanoid` sits in `Workspace` itself.
-fn root_part(model: &DataModel, humanoid: InstanceId) -> Option<(InstanceId, InstanceId)> {
-    let character = model.parent(humanoid).ok()??;
-    if Some(character) == model.service("Workspace") {
-        return None;
-    }
-    let root = model.find_first_child(character, ROOT_PART_NAME).ok()??;
-    model
-        .is_a(root, PART_CLASS)
-        .unwrap_or(false)
-        .then_some((character, root))
+/// Whether a character's head is held on: a joint named `Neck` whose parts are there.
+fn has_neck(model: &DataModel, character: InstanceId) -> bool {
+    let holds = |holder: Option<InstanceId>| {
+        let neck = model.find_first_child(holder?, "Neck").ok()??;
+        let read = model.read(neck);
+        let both = ["Part0", "Part1"].map(|part| read.instance_of(part, PART_CLASS));
+        both.into_iter()
+            .all(|part| part.is_some_and(|part| matches!(model.parent(part), Ok(Some(_)))))
+            .then_some(())
+    };
+    ["Head", "Torso"]
+        .into_iter()
+        .any(|name| holds(model.find_first_child(character, name).ok().flatten()).is_some())
 }
 
 impl Health {
@@ -68,7 +78,9 @@ impl Health {
 
     /// One step: see the module's description. The signals are queued; the caller
     /// flushes them as it does for any other change.
-    pub(crate) fn step(&mut self, model: &mut DataModel) {
+    ///
+    /// Those in `heals` get back a hundredth of their `MaxHealth` each second.
+    pub(crate) fn step(&mut self, model: &mut DataModel, heals: &BTreeSet<InstanceId>, dt: f64) {
         let Some(workspace) = model.service("Workspace") else {
             self.known.clear();
             return;
@@ -84,7 +96,7 @@ impl Health {
         let kill_height = model.read(workspace).any_number("FallenPartsDestroyHeight");
 
         for humanoid in humanoids {
-            let mut root = root_part(model, humanoid);
+            let mut root = humanoid::root_part(model, humanoid);
 
             // A character that fell off the world loses its parts, all at once: they
             // are one assembly.
@@ -114,8 +126,26 @@ impl Health {
                 health,
                 dead: false,
                 had_root: false,
+                had_neck: false,
+                healing: 0.0,
             });
             known.had_root |= root.is_some();
+            // A copy hears of a neck lost with the rest, and leaves the dying to that.
+            let neck = root.is_some_and(|(character, _)| has_neck(model, character));
+            known.had_neck |= neck;
+            let headless = known.had_neck
+                && !neck
+                && !self.follows
+                && model.read(humanoid).flag("RequiresNeck", true);
+            if heals.contains(&humanoid) && health > 0.0 && health < max {
+                known.healing += dt;
+                if known.healing >= HEAL_SECONDS {
+                    known.healing -= HEAL_SECONDS;
+                    health = (health + max * HEAL_SHARE).min(max);
+                }
+            } else {
+                known.healing = 0.0;
+            }
 
             if known.dead {
                 // A dead `Humanoid` stays dead, with no health.
@@ -128,9 +158,13 @@ impl Health {
                 continue;
             }
 
-            let dies = health <= 0.0
-                || humanoid::state(model, humanoid) == HumanoidState::Dead
-                || (known.had_root && root.is_none());
+            let state = humanoid::state(model, humanoid);
+            let dies = (health <= 0.0
+                || state == HumanoidState::Dead
+                || headless
+                || (known.had_root && root.is_none()))
+                // One that may not be dead lives on, whatever is left of it.
+                && humanoid::state_enabled(model, humanoid, HumanoidState::Dead);
             if dies {
                 health = 0.0;
             }

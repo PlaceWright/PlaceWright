@@ -67,7 +67,7 @@ The single-player output's key is `standalone` because names that say single pla
 
 `assets.folder` is where [the game's own assets](#the-games-own-assets) are. `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
 
-Kept for a later version, accepted and not acted on: the table `[avatar]` (avatar settings). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
+Kept for a later version, accepted and not acted on: the table `[avatar]`, for [a player's own look](design/appearance.md#a-players-own-look). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 
 **Reading and writing.** The file is read with [`toml_edit`](https://crates.io/crates/toml_edit) 0.25 (MIT or Apache-2.0), once with the position of every key and value, for the errors, and once as a document that can be changed. `Project::to_toml` writes the project back into that document: comments, layout, order and every field it does not know are kept; a known field the file gives keeps its place and comment with its new value; a default the file did not give is not added. A file read and written back unchanged is the same text. `toml_edit` was chosen over `toml` with `serde` because `serde` drops what it does not know, which the wizard must keep.
 

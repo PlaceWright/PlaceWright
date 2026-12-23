@@ -1,0 +1,23 @@
+placewright-animation 1
+
+# toollunge, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name toollunge
+length 0.6
+looped false
+priority Action2
+
+at 0 cubic-out
+  Right_Arm  rot 0.00 0.00 90.00
+
+at 0.12 cubic-in
+  Right_Arm  rot -27.05 -19.38 70.76
+
+at 0.22
+  Right_Arm  rot 38.11 26.16 67.85
+
+at 0.4 cubic-in-out
+  Right_Arm  rot 38.11 26.16 67.85
+
+at 0.6
+  Right_Arm  rot 0.00 0.00 90.00

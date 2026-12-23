@@ -101,6 +101,8 @@ The default rig and eighteen clips are compiled into the rig crate from `assets/
 | `placewright://animations/laugh` | `assets/animations/laugh.anim` | 2.4 | No | Action |
 | `placewright://animations/cheer` | `assets/animations/cheer.anim` | 2 | No | Action |
 
+`assets/rigs/classic.rig` is a plain R6 body of our own, for `Players:CreateHumanoidModelFromDescription` asked for one.
+
 An `Animation` whose `AnimationId` is one of these names loads that clip. So does one that names a default animation of Roblox's by its id: `bundled::replacement` gives ours that does the same, for the R15 ids and for those of the older R6 character, so that no game asks for Roblox's own and the packager never packs one. The default animation script plays the first six; the others are there for games that name them.
 
 `Runtime::add_animation(name, Clip)` makes another clip loadable under another name. An asset id is matched however Roblox's documentation writes it: `rbxassetid://123` and an `asset` address with `id=123` on any `roblox.com` host, in any case and with `http` or `https`, are one name. `placewright_core::value::asset` holds the rule, and sounds use it too. The [pack](../packs.md) holds the rig and the clips under these names; a client loads the clips from it before its scripts start and adds each with `add_animation`, so the compiled ones play only if the pack's cannot be had. Nothing reads the rig's content name yet.

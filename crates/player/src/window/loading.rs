@@ -137,8 +137,7 @@ impl App {
         client.start_scripts(Wanted {
             control: !fly,
             camera: !fly,
-            animate: true,
-            sounds: true,
+            ..Wanted::ALL
         })?;
         let runtime = &client.runtime;
         for (id, clip) in content.clips().iter().chain(&self.setup.clips) {

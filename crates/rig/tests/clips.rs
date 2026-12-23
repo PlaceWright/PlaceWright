@@ -2,6 +2,7 @@
 
 mod support;
 
+use placewright_core::Value;
 use placewright_rig::{bundled, Clip, Easing, JointPose, Priority};
 use support::{clip, Stage};
 
@@ -51,13 +52,20 @@ fn each_clip_has_its_stated_length_loop_and_priority() {
         (bundled::LAUGH, "laugh", 2.4, false, Priority::Action),
         (bundled::CHEER, "cheer", 2.0, false, Priority::Action),
     ];
-    assert_eq!(stated.len(), bundled::CLIP_TEXTS.len());
+    assert_eq!(stated.len() * 2, bundled::CLIP_TEXTS.len());
     for (id, name, length, looped, priority) in stated {
         let clip = clip(id);
         assert_eq!(clip.name, name);
         assert_eq!(clip.length, length, "{name}");
         assert_eq!(clip.looped, looped, "{name}");
         assert_eq!(clip.priority, priority, "{name}");
+        // The older character's is the same, for its own body.
+        let other = support::clip(&id.replace("animations/", "animations/classic/"));
+        assert_eq!(other.name, name);
+        assert_eq!(other.length, length, "{name}");
+        assert_eq!(other.looped, looped, "{name}");
+        assert_eq!(other.priority, priority, "{name}");
+        assert_eq!(other.authored_speed, clip.authored_speed, "{name}");
     }
     assert_eq!(clip(bundled::WALK).authored_speed, Some(16.0));
     assert_eq!(clip(bundled::SWIM).authored_speed, Some(11.5));
@@ -66,8 +74,11 @@ fn each_clip_has_its_stated_length_loop_and_priority() {
 
 #[test]
 fn the_clips_move_only_joints_the_rig_has_and_never_the_root() {
-    let rig = bundled::default_rig().unwrap();
+    let (modern, classic) = (bundled::default_rig(), bundled::classic_rig());
+    let (modern, classic) = (modern.unwrap(), classic.unwrap());
     for (id, clip) in bundled::clips().unwrap() {
+        let older = id.contains("/classic/");
+        let rig = if older { &classic } else { &modern };
         for part in clip.joints() {
             assert!(rig.joint_of(part).is_some(), "{id} moves {part}");
         }
@@ -347,11 +358,70 @@ fn a_dance_and_a_cheer_keep_both_feet_on_the_ground() {
 }
 
 #[test]
+fn an_older_character_walks_and_dances_on_the_ground() {
+    // The lowest corner of its two legs is on the ground, and neither leg leaves the
+    // body by more than the step it takes.
+    for id in [
+        bundled::classic::IDLE,
+        bundled::classic::WALK,
+        bundled::classic::DANCE,
+        bundled::classic::CHEER,
+    ] {
+        let clip = clip(id);
+        let mut stage = Stage::of(bundled::classic_rig().unwrap());
+        for key in 0..=40 {
+            stage.pose(&clip, clip.length * f64::from(key) / 40.0);
+            let mut lowest = f32::INFINITY;
+            for leg in ["Left Leg", "Right Leg"] {
+                let at = stage.cframe(leg);
+                for corner in 0..8 {
+                    let side = |bit: i32| if corner & bit == 0 { -0.5 } else { 0.5 };
+                    let corner = [side(1), 2.0 * side(2), side(4)];
+                    lowest = lowest.min(at.point_to_world(corner)[1]);
+                }
+            }
+            assert!(lowest.abs() < 0.08, "{id} at key {key}: {lowest}");
+        }
+    }
+    // The two legs of the walk swing against each other.
+    let walk = clip(bundled::classic::WALK);
+    let mut stage = Stage::of(bundled::classic_rig().unwrap());
+    let mut apart = |time: f64| {
+        stage.pose(&walk, time);
+        stage.cframe("Left Leg").position[2] - stage.cframe("Right Leg").position[2]
+    };
+    let (first, second) = (apart(0.0), apart(0.25));
+    assert!(
+        (first + second).abs() < 0.01 && first.abs() > 0.2,
+        "{first} {second}"
+    );
+}
+
+#[test]
+fn an_older_characters_joints_are_in_the_part_above_and_turned() {
+    let stage = Stage::of(bundled::classic_rig().unwrap());
+    let shoulder = stage
+        .model
+        .find_first_child(stage.part("Torso"), "Right Shoulder");
+    let shoulder = shoulder.unwrap().expect("the shoulder is in the torso");
+    let Ok(Value::CFrame(c0)) = stage.model.get(shoulder, "C0") else {
+        panic!("no C0");
+    };
+    assert!(support::close(c0.position, [1.0, 0.5, 0.0], 1e-6));
+    // About its own Z the arm swings forward.
+    assert!(support::close(c0.back_vector(), [1.0, 0.0, 0.0], 1e-6));
+    let arm = stage.cframe("Right Arm");
+    assert!(support::close(arm.position, [1.5, 3.0, 0.0], 1e-5));
+    assert!(support::close(arm.up_vector(), [0.0, 1.0, 0.0], 1e-6));
+}
+
+#[test]
 fn a_default_animation_of_the_platform_has_one_of_ours() {
     for (theirs, ours) in [
         ("rbxassetid://507765644", bundled::CLIMB),
         ("http://www.roblox.com/asset/?id=2506281703", bundled::SIT),
-        ("rbxassetid://180435571", bundled::IDLE),
+        ("rbxassetid://180435571", bundled::classic::IDLE),
+        ("rbxassetid://180426354", bundled::classic::WALK),
     ] {
         assert_eq!(bundled::replacement(theirs), Some(ours));
     }

@@ -8,7 +8,9 @@
 //! hip-height 2
 //! root HumanoidRootPart
 //! part <Name> size <x y z> at <x y z> color <r g b> [transparency <t>] [shape head | bevel]
-//! joint <Name> <parent part> <child part> at <x y z>
+//! kind R15 | R6
+//! joints-in child | parent
+//! joint <Name> <parent part> <child part> at <x y z> [turn <x y z>]
 //! image <Name> <part> <face> <content name>
 //! ```
 //!
@@ -16,7 +18,8 @@
 //! the origin, facing -Z. A part's `at` is its centre and a joint's `at` is its pivot,
 //! so a joint's `C0` is the pivot seen from the parent part's centre and its `C1` the
 //! pivot seen from the child's. Colours are 0 to 255. No part is turned in the rest
-//! pose.
+//! pose. `turn` turns the axes of a joint itself, in degrees about X, then Y, then Z.
+//! An underscore in a name stands for a space.
 //!
 //! `shape head` draws a part as a head, rounded, instead of a box, and `shape bevel`
 //! as a box with bevelled edges. An `image` is a `Decal` on one face of a part:
@@ -28,6 +31,7 @@ use placewright_core::value::vector::sub;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, Error, InstanceId, Value};
 
+use crate::pose::JointPose;
 use crate::text::{self, error, ParseError};
 
 /// One box of a rig.
@@ -94,6 +98,17 @@ pub struct RigJoint {
     pub child: String,
     /// Where it turns, in the rest pose.
     pub pivot: [f32; 3],
+    /// Which way its own axes are turned, in degrees about X, then Y, then Z: what a
+    /// turn of its `Transform` is about. Both `C0` and `C1` have it.
+    pub turn: [f64; 3],
+}
+
+impl RigJoint {
+    /// Where the joint is, seen from a part whose centre is that far from it.
+    fn frame(&self, position: [f32; 3]) -> CFrame {
+        let turned = JointPose::from_degrees(self.turn, [0.0; 3]).to_cframe();
+        turned.with_position(position)
+    }
 }
 
 /// A rig: parts joined into one tree under a root part.
@@ -110,6 +125,10 @@ pub struct Rig {
     pub parts: Vec<RigPart>,
     /// The joints, in file order. A parent's joint comes before its children's.
     pub joints: Vec<RigJoint>,
+    /// Whether each joint is inside the part it hangs from, and not the one it moves.
+    pub joints_in_parent: bool,
+    /// Its `Humanoid`'s `RigType`: the name of an item of the `HumanoidRigType` enum.
+    pub kind: String,
     /// The images, in file order.
     pub images: Vec<RigImage>,
 }
@@ -132,6 +151,8 @@ impl Rig {
             root: String::new(),
             parts: Vec::new(),
             joints: Vec::new(),
+            joints_in_parent: false,
+            kind: "R15".to_owned(),
             images: Vec::new(),
         };
         for mut words in lines {
@@ -139,9 +160,20 @@ impl Rig {
             match words.word("a statement")? {
                 "name" => rig.name = words.word("a name")?.to_owned(),
                 "hip-height" => rig.hip_height = words.number("a height")? as f32,
-                "root" => rig.root = words.word("a part name")?.to_owned(),
+                "root" => rig.root = words.name("a part name")?,
+                "kind" => match words.word("a kind")? {
+                    kind @ ("R15" | "R6") => rig.kind = kind.to_owned(),
+                    other => return error(line, format!("unknown kind `{other}`")),
+                },
+                "joints-in" => {
+                    rig.joints_in_parent = match words.word("`parent` or `child`")? {
+                        "parent" => true,
+                        "child" => false,
+                        other => return error(line, format!("unknown place `{other}`")),
+                    }
+                }
                 "part" => {
-                    let name = words.word("a part name")?.to_owned();
+                    let name = words.name("a part name")?;
                     if rig.part(&name).is_some() {
                         return error(line, format!("part `{name}` is given twice"));
                     }
@@ -177,22 +209,31 @@ impl Rig {
                     continue;
                 }
                 "joint" => {
-                    let name = words.word("a joint name")?.to_owned();
-                    let parent = words.word("the parent part")?.to_owned();
-                    let child = words.word("the child part")?.to_owned();
+                    let name = words.name("a joint name")?;
+                    let parent = words.name("the parent part")?;
+                    let child = words.name("the child part")?;
                     if words.word("`at`")? != "at" {
                         return error(line, "`at` expected");
                     }
+                    let pivot = narrow(words.vector("a position")?);
+                    let turn = match words.peek() {
+                        Some("turn") => {
+                            words.word("`turn`")?;
+                            words.vector("an angle")?
+                        }
+                        _ => [0.0; 3],
+                    };
                     rig.joints.push(RigJoint {
                         name,
                         parent,
                         child,
-                        pivot: narrow(words.vector("a position")?),
+                        pivot,
+                        turn,
                     });
                 }
                 "image" => {
-                    let name = words.word("an image name")?.to_owned();
-                    let part = words.word("a part name")?.to_owned();
+                    let name = words.name("an image name")?;
+                    let part = words.name("a part name")?;
                     let face = words.word("a face")?.to_owned();
                     if !FACES.contains(&face.as_str()) {
                         return error(line, format!("unknown face `{face}`"));
@@ -267,13 +308,13 @@ impl Rig {
     /// A joint's `C0`: its pivot seen from the centre of its parent part.
     pub fn c0(&self, joint: &RigJoint) -> CFrame {
         let parent = self.part(&joint.parent).map(|part| part.position);
-        CFrame::from_position(sub(joint.pivot, parent.unwrap_or_default()))
+        joint.frame(sub(joint.pivot, parent.unwrap_or_default()))
     }
 
     /// A joint's `C1`: its pivot seen from the centre of its child part.
     pub fn c1(&self, joint: &RigJoint) -> CFrame {
         let child = self.part(&joint.child).map(|part| part.position);
-        CFrame::from_position(sub(joint.pivot, child.unwrap_or_default()))
+        joint.frame(sub(joint.pivot, child.unwrap_or_default()))
     }
 
     /// The lowest point of any part in the rest pose: where the soles are.
@@ -293,7 +334,8 @@ impl Rig {
     ///
     /// The model holds a `Humanoid` with the rig's `HipHeight` and an `Animator`, and
     /// one `Part` of smooth plastic for each part, in the rest pose with the soles on
-    /// Y = 0. Each joint is a `Motor6D` inside its child part, and each image a `Decal`
+    /// Y = 0. Each joint is a `Motor6D` inside its child part, or its parent part if
+    /// the rig says so, and each image a `Decal`
     /// inside its part. A part drawn as a head or with bevelled edges holds a
     /// `SpecialMesh` whose `MeshType` is `Head` or `Torso`. The root part is the
     /// model's `PrimaryPart`. No part collides and every part but the root is
@@ -305,8 +347,11 @@ impl Rig {
 
         let humanoid = model.create("Humanoid")?;
         model.set(humanoid, "HipHeight", Value::Number(self.hip_height.into()))?;
-        if let Some(r15) = model.class_db().enum_item("HumanoidRigType", "R15") {
-            let item = Value::enum_item("HumanoidRigType", r15.value);
+        if let Some(kind) = model
+            .class_db()
+            .enum_item("HumanoidRigType", self.kind.as_str())
+        {
+            let item = Value::enum_item("HumanoidRigType", kind.value);
             model.set(humanoid, "RigType", item)?;
         }
         let animator = model.create("Animator")?;
@@ -346,7 +391,12 @@ impl Rig {
             Value::Instance(index.map(|index| parts[index]))
         };
         for joint in &self.joints {
-            let Value::Instance(Some(child)) = named(&joint.child) else {
+            let holder = if self.joints_in_parent {
+                &joint.parent
+            } else {
+                &joint.child
+            };
+            let Value::Instance(Some(holder)) = named(holder) else {
                 continue;
             };
             let id = model.create("Motor6D")?;
@@ -355,7 +405,7 @@ impl Rig {
             model.set(id, "C1", Value::CFrame(self.c1(joint)))?;
             model.set(id, "Part0", named(&joint.parent))?;
             model.set(id, "Part1", named(&joint.child))?;
-            model.set_parent(id, Some(child))?;
+            model.set_parent(id, Some(holder))?;
         }
         for image in &self.images {
             let Value::Instance(Some(part)) = named(&image.part) else {

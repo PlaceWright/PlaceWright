@@ -264,6 +264,8 @@ impl Clip {
                     let Some((time, easing)) = frame else {
                         return error(line, format!("unknown statement `{part}`"));
                     };
+                    // A part's name may have spaces, which are written as underscores.
+                    let part = &part.replace('_', " ");
                     let (mut angles, mut translation) = ([0.0; 3], [0.0; 3]);
                     while let Some(key) = words.peek() {
                         words.word("a key")?;

@@ -1,0 +1,14 @@
+placewright-animation 1
+
+# toolnone, for the older body of six parts. Made by assets/source/make_classic.rs.
+
+name toolnone
+length 1
+looped true
+priority Action
+
+at 0
+  Right_Arm  rot 0.00 0.00 90.00
+
+at 1
+  Right_Arm  rot 0.00 0.00 90.00

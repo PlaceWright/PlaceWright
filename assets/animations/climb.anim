@@ -7,7 +7,7 @@ name climb
 length 0.6
 looped true
 priority Movement
-authored-speed 5
+authored-speed 8
 authored-hip-height 2.191
 
 at 0 cubic-in-out
