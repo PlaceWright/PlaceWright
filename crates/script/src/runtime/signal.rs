@@ -59,6 +59,8 @@ fn signal_name(signal: &Signal) -> String {
 pub(crate) enum ConnectionRef {
     Signal(ConnectionId),
     Subscription(u64),
+    /// One that `BindToCollisionSummaries` gave.
+    Contacts(u64),
 }
 
 impl UserData for ConnectionRef {
@@ -174,6 +176,9 @@ fn signal_of(args: &Args) -> mlua::Result<(InstanceId, Signal)> {
 
 fn connect(shared: &Shared, args: &Args, listener: Listener) -> mlua::Result<ConnectionId> {
     let (id, signal) = signal_of(args)?;
+    if let Signal::Named(name) = &signal {
+        crate::world::parts::listen(shared, id, name)?;
+    }
     or_fail(shared.model.borrow_mut().connect(id, signal, listener))
 }
 
@@ -266,6 +271,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             match connection_of(args.get(0)) {
                 Some(Connection::Signal(connection)) => s.model.borrow_mut().disconnect(connection),
                 Some(Connection::Subscription(id)) => crate::stores::unsubscribe(&s, id),
+                Some(Connection::Contacts(id)) => crate::world::contacts::unbind(&s, id),
                 None => return not_its_method("Disconnect"),
             }
             Ok(())
@@ -280,6 +286,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
             Ok(match connection {
                 Some(Connection::Signal(c)) => s.model.borrow().is_connected(c),
                 Some(Connection::Subscription(id)) => crate::stores::subscribed(&s, id),
+                Some(Connection::Contacts(id)) => crate::world::contacts::is_bound(&s, id),
                 None => false,
             })
         })?,
@@ -290,6 +297,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
 enum Connection {
     Signal(ConnectionId),
     Subscription(u64),
+    Contacts(u64),
 }
 
 fn connection_of(value: &LuaValue) -> Option<Connection> {
@@ -300,5 +308,6 @@ fn connection_of(value: &LuaValue) -> Option<Connection> {
     Some(match &*connection {
         ConnectionRef::Signal(id) => Connection::Signal(*id),
         ConnectionRef::Subscription(id) => Connection::Subscription(*id),
+        ConnectionRef::Contacts(id) => Connection::Contacts(*id),
     })
 }

@@ -49,7 +49,7 @@ A `Motor6D` holds its `Part1` to its `Part0`: `Part1.CFrame = Part0.CFrame * C0 
 - The moves are written with `set_quietly`, as the simulation's are, so `Changed` does not fire for them.
 - A part held by two joints goes where the first to reach it puts it. A ring of joints with no root is left alone.
 
-Only the root of an assembly is simulated: the [physics sync](physics.md#keeping-it-in-step-with-the-tree) gives a held part no box, and the character controller claims every part of a character anyway.
+The [physics sync](physics.md#keeping-it-in-step-with-the-tree) makes one body of a root and what its joints hold, each part where its joint puts it. In a character the controller's capsule stands for all of them, and its limbs are placed here alone.
 
 ## The clip format
 

@@ -14,6 +14,18 @@ pub(crate) struct Part {
     pub(crate) desc: BoxDesc,
     pub(crate) massless: bool,
     pub(crate) priority: i32,
+    /// Whether queries see it while it does not collide.
+    pub(crate) queries: bool,
+    /// Whether touches of it are told.
+    pub(crate) touches: bool,
+    /// Whether it names a collision group other than the usual.
+    pub(crate) grouped: bool,
+    /// Whether `MaterialService` may have a say in what it is made of.
+    pub(crate) varied: bool,
+    /// Whether it is made from a mesh.
+    pub(crate) meshed: bool,
+    /// For an anchored one, how its surface moves: along, and about its centre.
+    pub(crate) belt: [[f32; 3]; 2],
 }
 
 /// One weld: the second part is where the first's frame times `offset` says.
@@ -21,6 +33,8 @@ pub(crate) struct Part {
 pub(crate) struct Weld {
     pub(crate) parts: [InstanceId; 2],
     pub(crate) offset: CFrame,
+    /// Whether a motor holds the second part, which its owner turns and places.
+    pub(crate) motor: bool,
 }
 
 /// Parts that move as one: the root, and each other part with where it is from it.
@@ -58,11 +72,13 @@ fn cframe(model: &DataModel, id: InstanceId, name: &str) -> CFrame {
 impl Welds {
     /// The enabled welds among those instances, in their order. One that `follows`
     /// another side's simulation holds a `WeldConstraint`'s parts where that side said.
+    /// One that holds a part of `reseated`, which was moved in its body, takes hold anew.
     pub(crate) fn read(
         &mut self,
         model: &DataModel,
         all: &[InstanceId],
         follows: bool,
+        reseated: &BTreeSet<InstanceId>,
     ) -> Vec<Weld> {
         let mut welds = Vec::new();
         let mut held = BTreeMap::new();
@@ -77,6 +93,8 @@ impl Welds {
                 | "ManualWeld"
                 | "Glue"
                 | "ManualGlue"
+                | "Motor"
+                | "Motor6D"
                 | "RigidConstraint"
                 | "AnimationConstraint" => &*class,
                 _ => continue,
@@ -94,9 +112,15 @@ impl Welds {
                     let Some(parts) = two_parts(model, *id) else {
                         continue;
                     };
-                    let last = self.held.get(id).filter(|weld| weld.parts == parts);
+                    let last = self.held.get(id).filter(|weld| {
+                        weld.parts == parts && !parts.iter().any(|part| reseated.contains(part))
+                    });
                     let told = follows.then(|| model.read(*id).cframe(HELD_AT)).flatten();
-                    let told = told.map(|offset| Weld { parts, offset });
+                    let told = told.map(|offset| Weld {
+                        parts,
+                        offset,
+                        motor: false,
+                    });
                     let weld = told.or(last.copied()).unwrap_or_else(|| {
                         let offset = cframe(model, parts[0], "CFrame")
                             .inverse()
@@ -104,7 +128,11 @@ impl Welds {
                         if !follows {
                             self.took.push((*id, offset));
                         }
-                        Weld { parts, offset }
+                        Weld {
+                            parts,
+                            offset,
+                            motor: false,
+                        }
                     });
                     held.insert(*id, weld);
                     weld
@@ -130,15 +158,23 @@ impl Welds {
                     Weld {
                         parts: [one, two],
                         offset: first.times(&second.inverse()),
+                        motor: false,
                     }
                 }
                 _ => {
                     let Some(parts) = two_parts(model, *id) else {
                         continue;
                     };
+                    let turned = match kind {
+                        "Motor6D" => cframe(model, *id, "Transform"),
+                        "Motor" => crate::movers::turned(model, *id),
+                        _ => CFrame::IDENTITY,
+                    };
+                    let first = cframe(model, *id, "C0").times(&turned);
                     Weld {
                         parts,
-                        offset: cframe(model, *id, "C0").times(&cframe(model, *id, "C1").inverse()),
+                        offset: first.times(&cframe(model, *id, "C1").inverse()),
+                        motor: kind == "Motor6D",
                     }
                 }
             };
@@ -147,6 +183,21 @@ impl Welds {
         self.held = held;
         welds
     }
+}
+
+/// The parts motors hold to a character, straight or through others: whoever poses it
+/// places them.
+pub(crate) fn limbs(claimed: &BTreeSet<InstanceId>, welds: &[Weld]) -> BTreeSet<InstanceId> {
+    if claimed.is_empty() || !welds.iter().any(|weld| weld.motor) {
+        return BTreeSet::new();
+    }
+    let reached = followers(claimed, &BTreeSet::new(), welds);
+    let reached: BTreeSet<InstanceId> = reached.into_iter().map(|(_, part, _)| part).collect();
+    let motors = welds.iter().filter(|weld| weld.motor);
+    motors
+        .map(|weld| weld.parts[1])
+        .filter(|part| claimed.contains(part) || reached.contains(part))
+        .collect()
 }
 
 /// The parts welds hold, straight or through others, to one of `leaders`, which
@@ -186,6 +237,7 @@ fn by_part(welds: &[Weld]) -> BTreeMap<InstanceId, Vec<(InstanceId, CFrame)>> {
     for Weld {
         parts: [one, two],
         offset,
+        ..
     } in welds
     {
         touching.entry(*one).or_default().push((*two, *offset));

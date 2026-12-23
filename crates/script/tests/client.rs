@@ -6,8 +6,9 @@ mod support;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use placewright_core::world::{Filter, PartHit, PartWorld};
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_script::{OutputLevel, RaycastHit, Runtime};
+use placewright_script::{OutputLevel, Runtime};
 
 struct World {
     model: Rc<RefCell<DataModel>>,
@@ -278,6 +279,30 @@ fn a_client_script_knows_itself_and_reports_under_its_full_name() {
     );
 }
 
+/// A world with parts along the way of one ray.
+struct Row([(InstanceId, f32); 2]);
+
+impl PartWorld for Row {
+    fn cast(
+        &self,
+        _: &DataModel,
+        origin: [f32; 3],
+        direction: [f32; 3],
+        filter: &Filter,
+    ) -> Option<PartHit> {
+        assert_eq!(origin, [0.0, 5.0, 0.0]);
+        assert_eq!(direction, [0.0, 0.0, -100.0]);
+        let hit = self.0.into_iter().find(|(part, _)| !(filter.skip)(*part));
+        hit.map(|(part, distance)| PartHit {
+            part,
+            material: None,
+            distance,
+            point: [0.0, 5.0, -distance],
+            normal: [0.0, 0.0, 1.0],
+        })
+    }
+}
+
 #[test]
 fn a_ray_is_cast_by_the_host_and_filtered_by_the_params() {
     let world = World::new(false);
@@ -302,20 +327,9 @@ fn a_ray_is_cast_by_the_host_and_filtered_by_the_params() {
     world.output.borrow_mut().clear();
 
     // A world with the wall 10 studs along the ray and the post 20 along it.
-    world.runtime.set_raycast(move |query| {
-        assert_eq!(query.origin, [0.0, 5.0, 0.0]);
-        assert_eq!(query.direction, [0.0, 0.0, -100.0]);
-        [(wall, 10.0), (post, 20.0)]
-            .into_iter()
-            .find(|(part, _)| !(query.skip)(*part))
-            .map(|(instance, distance)| RaycastHit {
-                instance,
-                position: [0.0, 5.0, -distance],
-                normal: [0.0, 0.0, 1.0],
-                distance,
-                material: None,
-            })
-    });
+    world
+        .runtime
+        .set_world(Rc::new(Row([(wall, 10.0), (post, 20.0)])));
     world.runtime.run_source(
         "test",
         r#"

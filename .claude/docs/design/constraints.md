@@ -12,13 +12,13 @@ An attachment may be inside another, and one in the `Terrain` is fixed to the wo
 
 ## Welded parts
 
-`crates/physics/src/assembly.rs` groups the parts that `Weld`, `Snap`, `ManualWeld`, `Glue`, `ManualGlue`, `WeldConstraint`, `RigidConstraint` and a kinematic `AnimationConstraint` join. A group is one Rapier body with a collider for each part (`PhysicsWorld::set_assembly`), so nothing can pull it apart.
+`crates/physics/src/assembly.rs` groups the parts that `Weld`, `Snap`, `ManualWeld`, `Glue`, `ManualGlue`, `WeldConstraint`, `RigidConstraint`, `Motor`, `Motor6D` and a kinematic `AnimationConstraint` join. A group is one Rapier body with a collider for each part (`PhysicsWorld::set_assembly`), so nothing can pull it apart.
 
 - The root is an anchored part if there is one, else a part with mass before a `Massless` one, then the highest `RootPriority`, then the largest.
 - Parts that join share their motion by their masses; one that leaves goes on as it was going.
 - A `WeldConstraint` holds its parts as they stood when it took hold. The other welds put the second part where their offsets say.
 - **Proposed:** two anchored parts are never of one group. What is welded to both goes with the nearer.
-- **Proposed:** setting the `CFrame` of any part of a group moves the whole group.
+- Setting the `CFrame` of any part of a group moves the whole group; setting its `Position` moves it alone.
 - A part welded to a character's limb goes where the limb goes, whether it is parented in the character, in an `Accessory` or `Tool` there, or elsewhere. It collides with nothing and is placed after the limbs are, once in each scheduler step. Every side places its own copy.
 - The side that simulates writes where a `WeldConstraint` holds its parts to the weld's `CFrame0`, the property place files keep it in, and a client goes by that: a character is never quite where the server had it when the weld took hold. The server does not read it.
 

@@ -368,3 +368,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: a character in a seat has no body: the seat's side carries it, so the driver's client and the server cannot disagree about where it is. The cost is that a vehicle does not feel its rider.
 - 2026-12-23: Proposed: what a client does with its tools, its seat's pedals and its own death it does at once on its own copy and asks of the server in one kind of message, `Ask`, which the server grants for that player's own character alone.
 - 2026-12-23: Proposed: questions only Roblox's platform can answer get the answer of a game with no friends, groups or memberships, and those about someone who is not here fail as when the platform is down, so that a script written with `pcall` goes on.
+- 2026-12-23: Queries and touches are answered from an index of parts of our own, kept by a journal of the tree, and not from the Rapier world. It holds parts that do not collide and the limbs of characters, and a query between steps sees what a script has just moved, as on Roblox.
+- 2026-12-23: Proposed: `Default` and `PreciseConvexDecomposition` meshes are cut into hulls by V-HACD, a published method that `parry` has. Both sides' packs carry meshes, since the server simulates the parts made of them.
+- 2026-12-23: Proposed: the older body movers are built, as games still use them, from the damped springs their properties describe; how near they are to Studio's is listed in to-verify.
+- 2026-12-23: The surface of an anchored part with a velocity carries what is on it. All 25 parts of the conveyors station then match Studio's record.
+- 2026-12-23: Parts a `Motor6D` holds are one body with what holds them, outside a character.

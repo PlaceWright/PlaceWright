@@ -17,7 +17,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [effects.md](design/effects.md) | Working on particles, beams, trails, fire, smoke, sparkles, explosions, local lights, post effects or clouds |
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows, or on the work a frame spreads out, in the player or the browser |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
-| [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, or ray casts |
+| [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, queries, touches, collision groups or the older movers |
 | [constraints.md](design/constraints.md) | Working on attachments, welds, constraints and movers: how they move parts, how chains hold, what is drawn, what they cost |
 | [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, or the mesh of its surface |
 | [character.md](design/character.md) | Working on the `Humanoid`, the character controller, its body, movement or states |
@@ -86,7 +86,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-cli` | core, classdata, script, place, simulation, roles, pack, assets, packager | No |
 | `placewright-http1` | Nothing | No |
 | `placewright-http` | http1, native, roles, login, `rustls`, `rustls-webpki`, `rcgen`, `ring`, `sha2`, `serde`, `serde_json` | No |
-| `placewright-simulation` | core, classdata, script, physics, character, rig, replication, pack | Yes |
+| `placewright-simulation` | core, classdata, script, physics, character, rig, replication, pack, mesh | Yes |
 | `placewright-client` | core, classdata, script, character, players, starter, transport, replication, roles, simulation, pack, sound | Yes |
 | `placewright-view` | client, render, roles, scene, script, simulation | Yes |
 | `placewright-browser` | core, client, view, render, scene, script, starter, transport, pack, rig, roles, login, sound, `wgpu`, `wasm-bindgen`, `wasm-bindgen-futures`, `js-sys`, `web-sys`, `getrandom`; for `wasm32` alone, and empty for any other target | Yes |

@@ -16,8 +16,10 @@ placewright-physics.workspace = true
 placewright-character.workspace = true
 placewright-rig.workspace = true
 placewright-replication.workspace = true
+placewright-mesh.workspace = true
 
 [dev-dependencies]
+placewright-transport.workspace = true
 placewright-testkit = { workspace = true, features = ["world"] }
 placewright-place.workspace = true
 

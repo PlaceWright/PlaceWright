@@ -33,7 +33,7 @@ impl Kept for ValueKey {
         Vec::new()
     }
 
-    fn keys(model: &DataModel, curve: InstanceId) -> Rc<Vec<Self>> {
+    fn kept(model: &DataModel, curve: InstanceId) -> Rc<Vec<Self>> {
         let kept = match model.read(curve).stored(KEYS_PROPERTY) {
             Some(Value::Other(kept)) => kept.payload.clone().downcast().ok(),
             _ => None,
@@ -67,7 +67,7 @@ impl Kept for ValueKey {
 /// The type of the values in a curve, as `typeof` names it, or `Nil` for one with no
 /// keys.
 pub(super) fn value_type(model: &DataModel, curve: InstanceId) -> Value {
-    let keys = ValueKey::keys(model, curve);
+    let keys = ValueKey::kept(model, curve);
     Value::string(keys.first().map_or("Nil", |key| key.value.type_name()))
 }
 

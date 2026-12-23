@@ -94,9 +94,10 @@ impl Kind {
     /// The sides whose pack carries an asset of this kind.
     pub fn sides(self) -> Sides {
         match self {
-            Kind::Image | Kind::Mesh | Kind::Sound | Kind::Font | Kind::PlaceView => Sides::CLIENT,
+            Kind::Image | Kind::Sound | Kind::Font | Kind::PlaceView => Sides::CLIENT,
             Kind::ServerScript | Kind::Place => Sides::SERVER,
-            Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
+            // A server draws no mesh; its parts collide as theirs.
+            Kind::Mesh | Kind::Rig | Kind::Animation | Kind::ClientScript => Sides::BOTH,
         }
     }
 

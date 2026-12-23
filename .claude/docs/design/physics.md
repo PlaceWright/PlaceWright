@@ -2,7 +2,7 @@
 
 Part of the [headless core design](../core-design.md): the Rapier world and how it keeps in step with the tree.
 
-`placewright-physics` holds the `PhysicsWorld` trait, `RapierWorld` behind it, and `Physics`, which keeps a world in step with a `DataModel`. No Rapier type crosses the trait: positions and rotations are the core's `CFrame`, vectors are `[f32; 3]`. Lengths are studs, times are seconds, up is +Y.
+`placewright-physics` holds the `PhysicsWorld` trait, `RapierWorld` behind it, and `Physics`, which keeps a world in step with a `DataModel`. No Rapier type leaves the crate: positions and rotations are the core's `CFrame`, vectors are `[f32; 3]`. Lengths are studs, times are seconds, up is +Y.
 
 A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a part, `Free(n)` for a body that belongs to no instance. A character's capsule goes by its root part.
 
@@ -15,6 +15,11 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `set_assembly(members)` | Makes one body of several parts, as [welds](constraints.md#welded-parts) do. Each part's id then names the whole body for motion, and itself for where it is |
 | `set_joint(id, JointDesc, wake)`, `remove_joint(id)` | A joint between two bodies: two frames and what each of the six axes may do |
 | `set_passing(pairs)` | The pairs of parts that pass through each other |
+| `set_groups(masks)`, `set_group(id, group)` | Which collision groups collide, and the one a body is in |
+| `share_hulls(hulls)` | The hulls of [meshes](#meshes) a part's description names |
+| `set_belt(id, linear, angular)` | Has a fixed body's surface carry what touches it |
+| `contacts(wanted)` | Which parts touched in the last step, where, how hard and over what area |
+| `is_near(id, form, within)`, `meets(id, form, direction, reach, margin)` | Whether a solid is near a body, and where one sent on its way meets it: how [queries](#queries) ask about the terrain |
 | `add_force(id, force, point, torque)` | Pushes a body in the next step only |
 | `center_of_mass`, `turned_by(id, axis)` | A body's centre of mass, and how readily it turns |
 | `remove`, `contains`, `len` | As named |
@@ -32,7 +37,20 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `ground(id, max_distance)` | The body's own shape swept straight down: what it would land on, how far below, and the normal there. A body is grounded when the distance is near zero and the normal points mostly up |
 | `sweep(id, offset, direction, max_distance, skip)` | The body's own shape, moved by `offset`, swept along `direction`, passing through every body `skip` says yes to: what it meets first |
 
-Queries see bodies where they were after the last step, and only bodies that collide. A body that does not collide still has mass and still falls.
+These see bodies where they were after the last step, and only bodies that collide; the character controller and the terrain use them. A body that does not collide still has mass and still falls. What scripts ask is answered from [the parts index](#the-parts-index).
+
+## The files
+
+| File | Holds |
+|---|---|
+| `world.rs` | The trait and what crosses it |
+| `rapier.rs`, `rapier/bounce.rs`, `rapier/surfaces.rs` | `RapierWorld`; how what struck bounces; how touching surfaces rub and carry |
+| `sync.rs` | `Physics`: keeping the world in step with the tree |
+| `solids/` | [The parts index](#the-parts-index): what a part is made of, joints, queries and touches |
+| `lookup.rs`, `parts.rs`, `answers.rs` | [Queries](#queries), what a part is a member of, and `Answers`, which gives both to scripts |
+| `shape.rs` | The solids of parts, and the hulls of [meshes](#meshes) |
+| `assembly.rs`, `constraint/`, `movers.rs` | [Welds and constraints](constraints.md), and [the older movers](#the-older-movers) |
+| `terrain/`, `buoyancy.rs` | [The terrain](#terrain) and [its water](#water) |
 
 ## The Rapier world
 
@@ -56,25 +74,70 @@ Queries see bodies where they were after the last step, and only bodies that col
 | `Shape`, and the class | The [shape](#shapes) |
 | `Anchored` | Fixed if true, dynamic if false |
 | `Massless`, `RootPriority` | What a part weighs in an assembly, and which part is its root |
-| `CanCollide` | Whether it collides |
+| `CanCollide`, `CollisionGroup` | Whether it collides, and with what |
+| `CollisionFidelity`, `MeshContent` | The [hulls](#meshes) a `MeshPart` collides as |
 | `CustomPhysicalProperties` | Density, friction, elasticity and the two weights |
-| `Material` | The same five numbers where there are no custom ones: what `PhysicalProperties.new(material)` gives in Studio, by the material's name. A material not in the table is Plastic: 0.7, 0.3, 0.5, 1 and 1 |
-| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | The velocities a part starts with. A file stores them as `Velocity` and `RotVelocity`, which are [views](values-and-class-data.md#linked-properties) of these |
+| `Material` | The same five numbers where there are no custom ones, those of the part's `MaterialVariant` first: what `PhysicalProperties.new(material)` gives in Studio, by the material's name. A material not in the table is Plastic: 0.7, 0.3, 0.5, 1 and 1 |
+| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | The velocities a part starts with. A file stores them as `Velocity` and `RotVelocity`, which are [views](values-and-class-data.md#linked-properties) of these. On an anchored part they move its surface and not the part |
 
-A part that an enabled `Motor6D` names as its `Part1`, with another part as `Part0`, is no box: it goes where its [joint](rig-and-animation.md#joints) puts it. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace` or a joint has taken hold of it. Gravity is `Workspace.Gravity`. Welds and constraints are read in the same walk; see [constraints](constraints.md). The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
+A part an enabled `Motor6D` or `Motor` holds is of one body with the other, at the place the [joint](rig-and-animation.md#joints) puts it; one held to a character's limb is no box. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace`. When only places changed the body is moved and not replaced. Gravity is `Workspace.Gravity`. Welds and constraints are read in the same walk; see [constraints](constraints.md). The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
 
-`Physics::set_claimed(parts)` names the parts something else simulates. They are no boxes and their `CFrame` is not written; the box of a part claimed now is removed at once, so the claimer may use the part's `BodyId` for a body of its own. The [character controller](character.md) claims every part of a character. Of the claimed parts only the one with the claimer's body leads what is [welded](constraints.md#welded-parts) to it, as a part a `Motor6D` holds does; any other claimed part welded to one of these follows it.
+`Physics::set_claimed(parts)` names the parts something else simulates. They are no boxes and their `CFrame` is not written; the box of a part claimed now is removed at once, so the claimer may use the part's `BodyId` for a body of its own. The [character controller](character.md) claims every part of a character. Of the claimed parts only the one with the claimer's body leads what is [welded](constraints.md#welded-parts) to it, as a limb a `Motor6D` holds does; any other claimed part welded to one of these follows it.
 
 `Physics::step(&mut DataModel, dt)` is one scheduler step of physics:
 
-1. `sync`, then [water's push](#water) on each part in it.
-2. Step the world 4 times, each by a quarter of `dt`, with the [constraints](constraints.md#a-step-of-a-constraint) worked out before each. At 60 scheduler steps a second that is 240 Hz.
+1. Turn each `Motor` with further to go, `sync`, then [water's push](#water) on each part in it.
+2. Step the world 4 times, each by a quarter of `dt`, with the [constraints](constraints.md#a-step-of-a-constraint) and [older movers](#the-older-movers) worked out before each, and what struck noted after each. At 60 scheduler steps a second that is 240 Hz.
 3. Write the transform of each unanchored part that moved to its `CFrame`, and its velocities to `AssemblyLinearVelocity` and `AssemblyAngularVelocity` when they changed. A part at rest is asleep and is not written, but for its velocities once, as zero.
-4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`. A body that is not a part is not looked at; a character's is the business of [health and death](players.md#health-and-death).
+4. Destroy each unanchored part whose centre is below `Workspace.FallenPartsDestroyHeight`, unless `FallHeightEnabled` is off, and each `Model` that leaves with no part. A body that is not a part is not looked at; a character's is the business of [health and death](players.md#health-and-death).
 
 It runs once per scheduler step, between `Stepped` and `PostSimulation`. The host hands the script runtime a function with `Runtime::set_simulation`, and the runtime calls it there with the tree and the step's length; the player gives it the physics step. A move made by the simulation is written with `DataModel::set_quietly`, which stores the value and queues no events, so `Changed` does not fire for a part that physics moves.
 
 Setting `Anchored` from a script makes the next `sync` replace the body: an anchored part stops where it is, and one let go falls from rest. A velocity a script writes to an unanchored part's `AssemblyLinearVelocity` or `AssemblyAngularVelocity`, one that is not what physics last wrote there, is given to its body.
+
+A part a script puts somewhere by its `CFrame` takes its assembly along at once: the script crate asks `PartWorld::moved_along` and writes the others quietly. By its `Position` or a turn it moves alone, and `reseat` has a `WeldConstraint` hold it where it then is; a weld with offsets puts it back.
+
+## The parts index
+
+`Solids` in `solids/` keeps every part under `Workspace` as the tree has it now: its solid, its settings and its box in a bounding volume tree (`parry`'s `Bvh`). It holds what the Rapier world does not: parts that do not collide, a character's limbs, and a client's parts between the server's words.
+
+It follows the tree by a journal of its own (`DataModel::follow`), so bringing it up to date costs by what changed and not by the size of the place, and a query between two steps sees what a script has just moved. It also keeps the joints between parts, for assemblies, `GetJoints`, `IsGrounded` and the like.
+
+A `WorldModel` a script asks about has an index of its own, let go when nobody has asked for 120 steps. Its parts are not in the world and do not move by themselves.
+
+## Queries
+
+`Physics::cast`, `cast_shape` and `overlapping` answer rays, sent shapes and overlaps, from the index for parts, the Rapier world for [the terrain](#terrain) and the grid for [its water](#water). `placewright_core::world` has the words both sides use: `Filter`, `Probe`, `Sending`, `Overlap`, `PartHit` and the trait `PartWorld`. The script crate knows no physics: the host gives it an `Answers` with `Runtime::set_world`, and without one nothing is found.
+
+- A query passes through what it starts in.
+- A ray sees a part whose `CanQuery` or `CanCollide` is on; with `RespectCanCollide`, one whose `CanCollide` is on. The group it asks as must collide with the part's.
+- A block may be sent 512 studs wide, a ball 256 in radius, and either 1024 studs far, as the public pages say; past that the call fails.
+- A shape that grows by `SizeGradient` is found by halving between where it is clear and where it meets.
+- **Proposed:** the water a sent shape meets is what is in the way of the foremost point of its middle; an overlap finds the `Terrain` where its ground is and not its water; a group nobody registered meets everything; two solids overlap once they reach 0.005 studs into each other, so that what rests on something is not in it.
+
+## Touches
+
+A part whose `Touched` or `TouchEnded` something listens to holds a `TouchTransmitter` named `TouchInterest`, and so does each limb of a character whose `Humanoid.Touched` is listened to. Only parts that hold one are looked at, so a place with no listener pays nothing.
+
+`Physics::touch` runs once a step, after the world has moved and limbs are where their joints put them, and before `PostSimulation`:
+
+- A pair counts if one of the two is listened to, both have `CanTouch`, they are not of one assembly and not both held still. With `Workspace.TouchesUseCollisionGroups` their groups must collide too.
+- It begins when the two are within 0.02 studs, 0.1 for a limb, whose capsule and not itself is what stands on the floor. It begins too when they struck and parted within the step, or when a fast part went through the other.
+- It ends when a step in which either moved finds them apart, or when one is gone.
+- Both parts are told, then the `Humanoid` of a limb.
+- **Proposed:** a client finds touches of its own among all the parts it sees move, its server's too, so a local script on a falling crate hears of it; parts a `NoCollisionConstraint` keeps apart still touch; a part listened to while it is already in contact is told of that contact.
+
+`BindToCollisionSummaries` has the contacts of its part at each of the 4 steps kept, and calls back once a scheduler step in which there were any.
+
+## Collision groups
+
+`placewright_core::collision` reads and writes `Workspace.CollisionGroupData`, the property a place file keeps them in and replication sends: up to 32 groups, each with a mask of those it collides with. The Rapier world tests the masks itself. A character's capsule is of its root part's group.
+
+## The older movers
+
+`movers.rs` pulls the assembly of the part a mover is in before each of the 4 steps, with its own `P`, `D` and most force. The pull is worked out from where the step will leave the body, so a strong one on a light part settles on its goal and does not shoot past it. A `BodyVelocity` or `BodyPosition` holds a part a little under its goal against gravity, the less the higher its `P`. The laws are those of a damped spring; the public pages give the parts and not the sums, so they are **Proposed**, `RocketPropulsion`'s above all. A mover works on the side that simulates its part.
+
+A `Motor` turns its part by at most `MaxVelocity` radians each scheduler step. `Rotate`, `RotateP` and `RotateV` are hinges, the last two driven at the speed of the face they are on.
 
 ## Terrain
 
@@ -105,7 +168,7 @@ Water is read from the live grid's liquid occupancy, never meshed. A voxel holdi
 
 ## Shapes
 
-`placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
+`placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. A `MeshPart` is a block until [its mesh](#meshes) is given. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
 
 | Shape | Solid | Collider |
 |---|---|---|
@@ -117,14 +180,14 @@ Water is read from the live grid's liquid occupancy, never meshed. A voxel holdi
 
 A body's mass is its own volume times the density, so plastic parts weigh what `GetMass` gives in Studio for every shape. Balls and cylinders roll: Rapier has no rolling resistance, so a ball on the flat rolls on until friction elsewhere stops it.
 
+### Meshes
+
+A `MeshPart` collides by its `CollisionFidelity`: `Box` as its box, `Hull` as the convex hull of its mesh, `Default` as up to 24 hulls that follow its hollows, and `PreciseConvexDecomposition` as up to 48 from a grid twice as fine. **Proposed:** the hulls are cut by `parry`'s V-HACD, a published method; Studio's own cuts are not public, so a mesh's hollows are followed about as closely and not in the same places. A hull keeps at most 96 corners. The hulls are cut once for each mesh and fidelity and stretched to each part's size. A `MeshPart`'s mass is that of its hulls.
+
+The physics reads no files. `Physics::wanted_meshes()` names the meshes parts need, and `give_mesh` takes one, or word that it cannot be had; until then the part is its box. `placewright_simulation::MeshFeed` fetches them from the pack for a host, one to a call since cutting takes a while. Both sides' packs carry meshes for this.
+
 ## Against Studio
 
 `crates/physics/tests/studio_record.rs` plays each of [the physics places](../physics-places.md) and holds every loose part to Studio's record of it, for as long as Studio's own recordings agree about that part. Each station's test names the share of its parts that must match; raise a share when physics comes nearer.
 
-## Ray casts from scripts
-
-- **`Workspace:Raycast(origin, direction, raycastParams)`** casts a ray from `origin` along `direction`, whose length is how far it reaches. It gives nil for no hit, or a read-only table with `Instance`, `Position`, `Normal`, `Distance` and `Material`.
-- **`RaycastParams.new()`** gives a table with `FilterDescendantsInstances`, empty, and `FilterType`, `Exclude`. The ray passes through the listed instances and their descendants, or with `Include` through everything else.
-- The script crate knows no physics: the host hands it a function with `Runtime::set_raycast`, and without one a ray hits nothing. The player and the command give it `Physics::cast_ray(origin, direction, skip)`, which casts among the bodies that belong to instances.
-- A ray sees what the physics world holds: the boxes that collide, the [terrain](#terrain) and [its water](#water), and a character as its capsule, reported as its root part. A ray that enters water gives the `Terrain` and `Water`. A ray that hits the terrain gives the `Terrain` as `Instance` and the hit voxel's material as `Material`; for a part, `Material` is the part's own. The host passes the terrain's material as `RaycastHit::material`.
-- The errors are `Argument 1 missing or nil` and `Unable to cast number to Vector3`.
+The tests of what scripts ask and set are in `crates/simulation/tests`: queries, touches, groups, parts, movers, meshes, characters, and a client beside its server.

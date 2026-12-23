@@ -3,7 +3,7 @@
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::vector::{cross, dot, length, sub};
 use placewright_core::value::CFrame;
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{DataModel, InstanceId};
 
 /// How far apart two boxes may be and still touch, in studs: a character stands a hair
 /// over what it stands on.
@@ -11,23 +11,6 @@ const MARGIN: f32 = 0.15;
 
 /// How far a head reaches above the root part, in studs.
 const HEAD: f32 = 1.0;
-
-/// A limb of a character came to touch another part: `Humanoid.Touched(other, limb)`
-/// fires, unless that part is of the same character. Whoever finds what touches what
-/// calls it for every limb.
-pub fn limb_touched(model: &mut DataModel, limb: InstanceId, other: InstanceId) {
-    let Ok(Some(character)) = model.parent(limb) else {
-        return;
-    };
-    let humanoid = model.find_first_child_of_class(character, humanoid::CLASS);
-    let Ok(Some(humanoid)) = humanoid else {
-        return;
-    };
-    if model.is_descendant_of(other, character) != Ok(true) {
-        let told = [other, limb].map(|part| Value::Instance(Some(part)));
-        model.fire_named(humanoid, "Touched", &told);
-    }
-}
 
 /// A box turned any way.
 #[derive(Clone, Copy, Debug)]

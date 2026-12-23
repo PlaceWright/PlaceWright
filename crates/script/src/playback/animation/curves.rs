@@ -47,7 +47,7 @@ pub(super) trait Kept: Timed + Clone + 'static {
     fn write(keys: &[Self]) -> Vec<u8>;
 
     /// The keys of a curve, in time order.
-    fn keys(model: &DataModel, curve: InstanceId) -> Rc<Vec<Self>> {
+    fn kept(model: &DataModel, curve: InstanceId) -> Rc<Vec<Self>> {
         let Some(bytes) = model.read(curve).bytes(KEYS_PROPERTY) else {
             return Rc::default();
         };
@@ -117,7 +117,7 @@ impl Kept for MarkerKey {
 
 /// The keys of a curve, in time order.
 fn keys<K: Kept>(model: &DataModel, curve: InstanceId) -> Rc<Vec<K>> {
-    K::keys(model, curve)
+    K::kept(model, curve)
 }
 
 /// Gives a curve its keys, which are in time order.

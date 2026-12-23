@@ -129,6 +129,9 @@ impl Body {
                     motion: Motion::Dynamic,
                     collides: true,
                     surface: Surface::PLASTIC,
+                    hulls: None,
+                    // The physics sync puts it in that of the root part.
+                    group: None,
                 },
             ),
             Form::Seated => {}

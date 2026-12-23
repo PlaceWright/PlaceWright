@@ -194,20 +194,34 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 224. How far the sun's rays reach for each `Spread`, and how bright they are.
 225. How high and thick the clouds are, what `Cover` and `Density` do between 0 and 1, and whether they drift in still air. The design has them 1,800 studs up and 700 deep, drifting slowly.
 226. Whether a post effect blurs a GUI in the world. The design blurs that and not the screen's.
-227. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
-228. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
-229. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
-230. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
-231. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
-232. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
-233. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
-234. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.
-235. What counts as a ladder: the space between rungs, how far one may stand ahead of another, and how near a character takes hold. The design says 0.25 to 2.5 studs, 0.5 and 0.75.
-236. How long a character lies in `FallingDown` and in `Ragdoll`, when one trips by itself, and whether `PlatformStand` tips it over. The design says 3 seconds, 1 second, never, and yes.
-237. How near `MoveTo` counts as there, and whether a `Move` ends its wait. The design says 1 stud over the ground, and no.
-238. How high a seat holds a character, and how soon one that got up may sit in it again. The design says half a stud of room for the legs, and 3 seconds.
-239. Where a dropped tool lands and how soon it can be picked up, and whether one picked up goes into an empty hand. The design says 5 studs ahead, 1 second, and yes.
-240. How `BodyTypeScale` and `BodyProportionScale` change a body. The design makes it a quarter taller, and then 0.85 times as wide.
-241. How an R15 limb shares its piece of the classic clothes template between its parts. The design goes by their heights.
-242. What `ApplyDescription` does with limb colours that were never set. The design leaves the limbs as they are.
-243. What `Running` tells on a floor that moves. The design tells the speed over that floor.
+227. What counts as a ladder: the space between rungs, how far one may stand ahead of another, and how near a character takes hold. The design says 0.25 to 2.5 studs, 0.5 and 0.75.
+228. How long a character lies in `FallingDown` and in `Ragdoll`, when one trips by itself, and whether `PlatformStand` tips it over. The design says 3 seconds, 1 second, never, and yes.
+229. How near `MoveTo` counts as there, and whether a `Move` ends its wait. The design says 1 stud over the ground, and no.
+230. How high a seat holds a character, and how soon one that got up may sit in it again. The design says half a stud of room for the legs, and 3 seconds.
+231. Where a dropped tool lands and how soon it can be picked up, and whether one picked up goes into an empty hand. The design says 5 studs ahead, 1 second, and yes.
+232. How `BodyTypeScale` and `BodyProportionScale` change a body. The design makes it a quarter taller, and then 0.85 times as wide.
+233. How an R15 limb shares its piece of the classic clothes template between its parts. The design goes by their heights.
+234. What `ApplyDescription` does with limb colours that were never set. The design leaves the limbs as they are.
+235. What `Running` tells on a floor that moves. The design tells the speed over that floor.
+236. How strongly each older mover pulls: the design has `BodyVelocity` push with `P` times the speed it is short of, `BodyPosition` with `P` times the distance less `D` times the speed, and so sag under gravity, and `BodyGyro` and `BodyAngularVelocity` the same for turning, by the assembly's own inertia.
+237. How `RocketPropulsion` steers, brakes and turns, what `CartoonFactor` does, and how near `TargetRadius` it says it is there.
+238. How fast `RotateP`, `RotateV` and `VelocityMotor` turn, and whether `Motor.MaxVelocity` counts by the step at 60 a second.
+239. How near two parts must be to touch (the design has 0.02 studs, and 0.1 for a limb), and whether a part listened to while it already rests on another is told of that.
+240. Whether a client is told of touches between two parts its server moves, and between parts a `NoCollisionConstraint` keeps apart. The design tells of both.
+241. In what order the two parts of a touch are told, whether `Humanoid.Touched` comes after its limb's own, and where in the step all of them fire. The design has them before `PostSimulation`.
+242. What a query with an unregistered `CollisionGroup` meets: everything, in the design.
+243. Whether an overlap query returns `Terrain`, and where a sent shape meets water. The design returns it where its ground is, and tests the water ahead of the shape's middle.
+244. How far a `Default` and a `PreciseConvexDecomposition` mesh is from its picture in Studio, and what such a `MeshPart` weighs there.
+245. Whether `BreakJoints` also destroys a `WeldConstraint`, and which joint `MakeJoints` makes for each pair of `SurfaceType`s. The design destroys it.
+246. Whether `BindToCollisionSummaries` calls back in a step with no contact. The design does not.
+247. What setting the velocity of a character's root part does while it stands: the design takes it off the ground when it goes up, and slows the rest at the rate it walks.
+248. What `ApplyImpulse` on one client's own character weighs: the design counts every part of its assembly.
+249. What a `TrussPart` with a missing side is solid as. The design has its whole box.
+250. Whether a marker at the start of an animation fires as the track starts, and again at each loop. The design fires it each time.
+251. What a looped animation of one keyframe does. The design holds the pose and fires no `DidLoop`.
+252. Whether `AnimationTrack:Play` on a track that plays starts it again. The design does.
+253. What a cubic curve key with no tangent does. The design takes 0 for it. Also how a `RotationCurve` eases a turn between two cubic keys.
+254. Whether `AnimationPlayed`, markers and `KeyframeReached` fire on a client for a track the server plays. The design fires them as the client's copy plays.
+255. What a joint a track has let go does in the step after: the design puts it back to rest once and then leaves it to scripts.
+256. What `Animator:ApplyJointVelocities` does to a joint that is still enabled. The design does nothing.
+257. The words of the errors of the curve methods, `GetTimeOfKeyframe` and `LoadAnimation` outside the game.

@@ -187,7 +187,7 @@ fn a_supplied_image_and_sound_reach_the_clients_pack() {
 }
 
 #[test]
-fn a_supplied_mesh_reaches_the_clients_pack_and_a_damaged_one_does_not() {
+fn a_supplied_mesh_reaches_both_packs_and_a_damaged_one_does_not() {
     let project = project_in("mesh", "");
     let good = b"version 1.00\n1\n[0,0,0][0,0,1][0,0,0][2,0,0][0,0,1][1,0,0][0,2,0][0,0,1][0,1,0]";
     supply(&project, "777", good);
@@ -200,7 +200,7 @@ fn a_supplied_mesh_reaches_the_clients_pack_and_a_damaged_one_does_not() {
     assert!(why(779).contains("only lists the images"), "{}", why(779));
     let built = build(&project).unwrap();
     assert_eq!(load(&built.client, Side::Client, "rbxassetid://777"), good);
-    assert!(built.server.index.resolve("rbxassetid://777").is_none());
+    assert_eq!(load(&built.server, Side::Server, "rbxassetid://777"), good);
     assert!(built.client.index.resolve("rbxassetid://778").is_none());
 }
 

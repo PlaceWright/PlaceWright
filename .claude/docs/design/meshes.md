@@ -49,10 +49,11 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 - **Normal.** The way images run across the surface is worked out from the image coordinates, not read from the file, whose stored tangents are not always along the image.
 - **Metal** mirrors the sky's light, sharply where smooth, and blurred into the light round it as it gets rougher.
 
+A mesh is also what its part [collides as](physics.md#meshes).
+
 ## Not drawn
 
 - Lesser levels of detail: a mesh is drawn in full however far away it is, which an integrated adapter feels.
 - `Decal`s and `Texture`s on a custom mesh.
 - `Reflectance`, and a material's pattern where an image covers it.
 - What is see-through and overlaps itself is drawn in the file's order.
-- `CollisionFidelity`: a mesh collides as its part's box.

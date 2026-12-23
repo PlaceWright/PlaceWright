@@ -250,12 +250,12 @@ const RULES: &[Rule] = &[
             },
             Allow {
                 path: "crates/script/src/playback/animation/curves.rs",
-                item: Some("fn keys"),
+                item: Some("fn kept"),
                 why: "gives back the keys last read of a curve, by their type, not a role",
             },
             Allow {
                 path: "crates/script/src/playback/animation/value_curve.rs",
-                item: Some("fn keys"),
+                item: Some("fn kept"),
                 why: "reads the keys a `ValueCurve` keeps in a `Value::Other`, not a role",
             },
         ],
