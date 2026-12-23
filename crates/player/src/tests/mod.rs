@@ -15,6 +15,7 @@ use placewright_roles::{
     Ticket, TicketIssuer, UserId,
 };
 use placewright_script::{InputEvent, Key, OutputLevel, Stores, User};
+use placewright_server::pace::Pace;
 use placewright_starter::defaults::Wanted;
 use placewright_ticket::{Clock, TicketGate, TicketSigner};
 use placewright_transport::{
@@ -22,7 +23,6 @@ use placewright_transport::{
 };
 
 use crate::client::Client;
-use crate::pace::Pace;
 use crate::server::{Door, GameServer};
 
 mod connections;

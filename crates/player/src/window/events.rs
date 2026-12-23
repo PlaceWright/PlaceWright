@@ -232,7 +232,7 @@ impl ApplicationHandler for App {
             game.camera.mouse_moved(x as f32, y as f32);
             // A mouse reports many times a frame: the movement is added up and told
             // once, with the frame.
-            if game.locked() {
+            if game.mouse.held_at().is_some() {
                 game.motion = [game.motion[0] + x as f32, game.motion[1] + y as f32];
             }
         }

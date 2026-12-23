@@ -7,45 +7,7 @@ use placewright_client::limits;
 use placewright_client::Client;
 use placewright_roles::{CoordinatorLink, GameId, PlaceId, ServerId, UserId};
 use placewright_transport::{Connection, Connector};
-
-/// The step a join is on, as the loading screen tells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// The coordinator is reached, the player logged in and the join asked.
-    Joining,
-    /// The coordinator's answer has taken over [`limits::SLOW_ANSWER`], as when it
-    /// starts a game server first.
-    StartingServer,
-    /// The game server the coordinator named is connected to.
-    Connecting,
-    /// The connection is open and the server is sending the world.
-    LoadingWorld,
-    /// The player is let in and waits for the game's own files: the engine's pack,
-    /// made as the window opens, or the clips of the game's.
-    LoadingFiles,
-    /// The world has come and the body of its terrain is being built.
-    BuildingTerrain,
-    /// The world is ready but for what the renderer readies to draw it: its
-    /// pipelines, the terrain on the device and the grass near the camera.
-    PreparingGraphics,
-}
-
-impl Step {
-    /// The words the loading screen shows, the browser's own.
-    pub fn words(self) -> &'static str {
-        match self {
-            Step::Joining => "Joining the game…",
-            Step::StartingServer => {
-                "Starting the game's server… The first player in waits a little longer."
-            }
-            Step::Connecting => "Connecting to the game server…",
-            Step::LoadingWorld => "Loading the world…",
-            Step::LoadingFiles => "Loading the game's files…",
-            Step::BuildingTerrain => "Building the terrain…",
-            Step::PreparingGraphics => "Preparing the graphics…",
-        }
-    }
-}
+use placewright_view::join::{AnswerWait, Step};
 
 /// A join that is done: the client, let in, and whose seat it holds.
 pub struct Joined {
@@ -64,8 +26,8 @@ pub enum Progress {
 }
 
 enum State {
-    /// The coordinator was asked at this time.
-    Asked(f64),
+    /// The coordinator was asked, and its answer is waited for.
+    Asked(AnswerWait),
     /// The game server is connected to, and the join sent.
     Connected {
         client: Box<Client>,
@@ -91,7 +53,7 @@ impl Join {
     ) -> Join {
         coordinator.ask_join(game, place);
         Join {
-            state: State::Asked(now),
+            state: State::Asked(AnswerWait::from(now)),
         }
     }
 
@@ -121,19 +83,9 @@ impl Join {
         now: f64,
     ) -> Result<Progress, String> {
         match &mut self.state {
-            State::Asked(asked) => {
-                let waited = now - *asked;
+            State::Asked(wait) => {
                 let Some(answer) = coordinator.poll_join() else {
-                    if waited > limits::JOIN_ANSWER_LIMIT.as_secs_f64() {
-                        return Err(limits::NO_ANSWER.to_owned());
-                    }
-                    return Ok(Progress::Going(
-                        if waited > limits::SLOW_ANSWER.as_secs_f64() {
-                            Step::StartingServer
-                        } else {
-                            Step::Joining
-                        },
-                    ));
+                    return wait.look(now, None).map(Progress::Going);
                 };
                 let (answer, user) = answer.map_err(|error| reach_words(&error))?;
                 let connection = connector

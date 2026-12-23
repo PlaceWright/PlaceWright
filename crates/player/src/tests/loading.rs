@@ -11,11 +11,12 @@ use placewright_roles::{
     CoordinatorLink, JoinAnswer, Joined as Answer, ServerAddress, Ticket, UserRecord,
 };
 use placewright_transport::{Connection, ConnectionState, LoopbackNetwork};
+use placewright_view::join::Step;
 
 use super::join::files;
 use super::quiet;
 use crate::client::Client;
-use crate::session::join::{Fault, Join, Progress, Step};
+use crate::session::join::{Fault, Join, Progress};
 use crate::session::roles::{self, Roles, ServerSetup};
 
 /// A coordinator that gives the answers it is handed, one to each ask, when they

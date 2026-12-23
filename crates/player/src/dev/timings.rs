@@ -5,6 +5,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use placewright_view::Meter;
+
 /// A frame longer than this is told of.
 pub const LONG_FRAME: Duration = Duration::from_millis(50);
 
@@ -193,6 +195,12 @@ impl Timings {
                 eprintln!("placewright-player: timings {line}");
             }
         }
+    }
+}
+
+impl Meter for Timings {
+    fn part<T>(&mut self, name: &'static str, work: impl FnOnce() -> T) -> T {
+        Timings::part(self, name, work)
     }
 }
 

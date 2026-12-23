@@ -123,7 +123,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
             let (place, save) = match (&options.place, &found) {
                 (Some(place), _) => (
                     roles::PlaceFrom::File(place.clone()),
-                    saves::place_folder(place),
+                    placewright_store::place_save_folder(place),
                 ),
                 (None, Some(found)) => {
                     let name = game_name.clone().unwrap_or_default();

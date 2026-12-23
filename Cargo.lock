@@ -3808,10 +3808,10 @@ dependencies = [
  "placewright-roles",
  "placewright-scene",
  "placewright-script",
- "placewright-simulation",
  "placewright-sound",
  "placewright-starter",
  "placewright-transport",
+ "placewright-view",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -4059,7 +4059,7 @@ dependencies = [
  "placewright-store",
  "placewright-ticket",
  "placewright-transport",
- "png",
+ "placewright-view",
  "pollster",
  "rustls",
  "serde_json",
@@ -4281,6 +4281,18 @@ dependencies = [
  "placewright-transport",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "placewright-view"
+version = "0.0.0"
+dependencies = [
+ "placewright-client",
+ "placewright-render",
+ "placewright-roles",
+ "placewright-scene",
+ "placewright-script",
+ "placewright-simulation",
 ]
 
 [[package]]

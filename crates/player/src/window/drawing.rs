@@ -1,12 +1,14 @@
 //! Draws the loading and fault screens.
 
 use placewright_render::Frame;
+use placewright_view::empty_frame;
+use placewright_view::join::Step;
 
 use super::app::App;
-use super::view::{capture, empty_frame};
+use super::view::capture;
 use crate::screens::screen::{self, Choice, Shown};
 use crate::session::game::Game;
-use crate::session::join::{Fault, Step};
+use crate::session::join::Fault;
 
 impl App {
     /// Draws the loading screen on `step`, `share` of the way along if that is
@@ -29,7 +31,7 @@ impl App {
 
     /// Draws the fault screen, over the game if there is one. Returns the player's
     /// choice, if one was made.
-    pub fn draw_failure(&mut self, fault: &Fault, game: Option<&Game>) -> Option<Choice> {
+    pub fn draw_failure(&mut self, fault: &Fault, game: Option<&mut Game>) -> Option<Choice> {
         let time = self.opened.elapsed().as_secs_f64();
         let view = self.view.as_mut()?;
         let size = view.size();
@@ -38,7 +40,7 @@ impl App {
         let choice = view.ui.draw(view.renderer.as_mut(), size, time, |ui| {
             screen::draw(ui, name, &shown, time)
         });
-        let frame = game.map_or_else(empty_frame, |game| game.picture(None, 0.0, &mut || false));
+        let frame = game.map_or_else(empty_frame, Game::still);
         view.renderer.render(&frame);
         if self.setup.hidden {
             if let Some(path) = &self.setup.screenshot {

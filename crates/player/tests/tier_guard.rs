@@ -1017,6 +1017,7 @@ fn no_tier_checks_outside_startup() {
         "crates/simulation/src/lib.rs",
         "crates/simulation/src/pace.rs",
         "crates/client/src/lib.rs",
+        "crates/view/src/world.rs",
         "crates/browser/src/lib.rs",
         "crates/server/src/main.rs",
         "crates/server/src/commands/place.rs",

@@ -3,7 +3,7 @@
 
 use placewright_render::Pointer;
 use placewright_scene::cursors::ARROW;
-use placewright_script::{InputEvent, MouseBehavior};
+use placewright_script::InputEvent;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon};
@@ -26,11 +26,10 @@ impl Game {
             match action {
                 Action::Input(InputEvent::MouseMove { delta, .. }) => {
                     // A held pointer reports movement and stays where it is.
-                    if !self.locked() {
-                        self.pointer = [self.pointer[0] + delta[0], self.pointer[1] + delta[1]];
-                    }
+                    let at = self.mouse.at();
+                    self.mouse.moved([at[0] + delta[0], at[1] + delta[1]]);
                     self.client.runtime.push_input(InputEvent::MouseMove {
-                        position: self.pointer,
+                        position: self.mouse.at(),
                         delta,
                     });
                 }
@@ -60,27 +59,22 @@ impl Game {
             self.client.runtime.mouse_icon_enabled(),
             self.client.runtime.mouse_icon(),
         );
+        let was_held_at = self.mouse.held_at();
+        let held_at = self.mouse.follow(wanted.0, view.middle());
         if wanted != self.pointer_mode {
-            let was_held_at = self.held_at;
-            self.held_at = match wanted.0 {
-                MouseBehavior::Default => None,
-                MouseBehavior::LockCenter => Some(view.middle()),
-                // Where it was when it was first held.
-                MouseBehavior::LockCurrentPosition => Some(self.held_at.unwrap_or(self.pointer)),
-            };
             // A platform that cannot hold the pointer leaves it free.
-            let _ = view.window.set_cursor_grab(match self.held_at {
+            let _ = view.window.set_cursor_grab(match held_at {
                 Some(_) => CursorGrabMode::Confined,
                 None => CursorGrabMode::None,
             });
             // A window system may keep a held, hidden pointer somewhere of its own:
             // Windows keeps it at the middle of the window. Once it is let go it is put
             // back where it was held, before it is shown.
-            if let (Some(at), None, true) = (was_held_at, self.held_at, focused) {
+            if let (Some(at), None, true) = (was_held_at, held_at, focused) {
                 view.put_pointer(at);
             }
             view.window
-                .set_cursor_visible(wanted.1 && self.held_at.is_none());
+                .set_cursor_visible(wanted.1 && held_at.is_none());
             // A name no pointer was made for shows the usual one.
             let cursor = view
                 .cursors
@@ -94,12 +88,7 @@ impl Game {
             self.pointer_image = cursor.map(|cursor| (cursor.name, cursor.hot, cursor.size));
             self.pointer_mode = wanted;
         }
-        if self.pointer_mode.0 == MouseBehavior::LockCenter {
-            // The window may have changed size.
-            self.held_at = Some(view.middle());
-        }
-        let at = self.held_at?;
-        self.pointer = at;
+        let at = held_at?;
         if focused {
             view.put_pointer(at);
         }
@@ -109,10 +98,6 @@ impl Game {
             position: [at[0] - hot[0], at[1] - hot[1]],
             size,
         })
-    }
-
-    pub fn locked(&self) -> bool {
-        self.pointer_mode.0 != MouseBehavior::Default
     }
 
     /// Takes in what the window says, as input for the game.
@@ -153,10 +138,11 @@ impl Game {
             WindowEvent::CursorMoved { position, .. } => {
                 // While the pointer is held it stays where it is held, and movement
                 // comes from the device instead.
-                if !self.locked() {
+                if self.mouse.held_at().is_none() {
                     let position = [position.x as f32, position.y as f32];
-                    let delta = [position[0] - self.pointer[0], position[1] - self.pointer[1]];
-                    self.pointer = position;
+                    let was = self.mouse.at();
+                    let delta = [position[0] - was[0], position[1] - was[1]];
+                    self.mouse.moved(position);
                     self.client
                         .runtime
                         .push_input(InputEvent::MouseMove { position, delta });

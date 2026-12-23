@@ -29,10 +29,3 @@ pub fn joined_folder(coordinator: &str) -> Result<PathBuf, String> {
         .collect();
     in_user_data(Path::new("PlaceWright").join(name))
 }
-
-/// Where a place opened from a file saves when no folder is given: the user's own
-/// application data, in `PlaceWright`, in a folder named for the place file.
-pub fn place_folder(place: &str) -> Result<PathBuf, String> {
-    let name = Path::new(place).file_stem().unwrap_or_default();
-    in_user_data(Path::new("PlaceWright").join(name))
-}

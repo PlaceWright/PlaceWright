@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use placewright_assets::{FileFetch, BUNDLE_EXTENSION};
-use placewright_pack::{Fetch, Index, Loader, Location, Saves, Side};
+use placewright_pack::ids::{self, GAME_ICON, START_PLACE};
+use placewright_pack::{Fetch, FileType, Index, Loaded, Loader, Location, Saves, Side};
 use placewright_rig::{bundled, Clip};
 use placewright_roles::BUILD_ID;
 
@@ -22,10 +23,6 @@ const START_TURN: Duration = Duration::from_millis(2);
 
 /// How long the player waits for the game's start place from its pack.
 const PLACE_WAIT: Duration = Duration::from_secs(60);
-
-/// The reference of the place a packaged game starts in: the packager makes it
-/// stand for the start place's baked place.
-pub const START_PLACE: &str = placewright_assets::content::START_PLACE;
 
 /// The place a packaged game starts in, as its pack holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,23 +131,38 @@ pub fn join_file(program: &Path) -> Result<Option<(String, String)>, String> {
     Ok(Some((field("coordinator")?, field("game-key")?)))
 }
 
-/// The index of the game's pack, as the player's side reads it: the build the game
-/// says and compares from startup on, the game's name and where it keeps saves.
-/// Waits for it, at most [`PLACE_WAIT`].
-pub fn index_of(found: &Found) -> Result<Index, String> {
-    let mut loader = found.loader(Side::Client)?;
-    let started = Instant::now();
-    while started.elapsed() < PLACE_WAIT {
-        loader.poll(started.elapsed().as_secs_f64());
-        if let Some(index) = loader.index() {
-            return Ok(index.clone());
+/// Polls `loader` until `take` makes something of what came, for at most `limit` from
+/// now; `started` is where the loader's clock starts. `None` if the time ran out, and an
+/// error if the pack cannot be read.
+fn wait_for<T>(
+    loader: &mut Loader,
+    started: Instant,
+    limit: Duration,
+    mut take: impl FnMut(&Loader, Vec<Loaded>) -> Option<T>,
+) -> Result<Option<T>, String> {
+    let until = started.elapsed() + limit;
+    while started.elapsed() < until {
+        let came = loader.poll(started.elapsed().as_secs_f64());
+        if let Some(taken) = take(loader, came) {
+            return Ok(Some(taken));
         }
         if let Some(error) = loader.failure() {
             return Err(format!("cannot read the game's files: {error}"));
         }
         std::thread::sleep(START_TURN);
     }
-    Err("the game's files did not load in time".to_owned())
+    Ok(None)
+}
+
+/// The index of the game's pack, as the player's side reads it: the build the game
+/// says and compares from startup on, the game's name and where it keeps saves.
+/// Waits for it, at most [`PLACE_WAIT`].
+pub fn index_of(found: &Found) -> Result<Index, String> {
+    let mut loader = found.loader(Side::Client)?;
+    wait_for(&mut loader, Instant::now(), PLACE_WAIT, |loader, _| {
+        loader.index().cloned()
+    })?
+    .ok_or_else(|| "the game's files did not load in time".to_owned())
 }
 
 /// Where a packaged game keeps a player's saves when no folder is given: where its
@@ -192,21 +204,18 @@ pub fn missing(program: &Path) -> String {
 pub fn start_place(found: &Found) -> Result<StartPlace, String> {
     let mut loader = found.loader(Side::Server)?;
     loader.request(START_PLACE);
-    let started = Instant::now();
-    while started.elapsed() < PLACE_WAIT {
-        if let Some(loaded) = loader.poll(started.elapsed().as_secs_f64()).pop() {
-            let bytes = loaded
-                .result
-                .map_err(|error| format!("cannot read the game's start place: {error}"))?;
+    let (place, game) = wait_for(
+        &mut loader,
+        Instant::now(),
+        PLACE_WAIT,
+        |loader, mut came| {
             let game = loader.index().and_then(|index| index.game.clone());
-            return Ok(StartPlace { bytes, game });
-        }
-        if let Some(error) = loader.failure() {
-            return Err(format!("cannot read the game's files: {error}"));
-        }
-        std::thread::sleep(START_TURN);
-    }
-    Err("the game's start place did not load in time".to_owned())
+            came.pop().map(|loaded| (loaded.result, game))
+        },
+    )?
+    .ok_or("the game's start place did not load in time")?;
+    let bytes = place.map_err(|error| format!("cannot read the game's start place: {error}"))?;
+    Ok(StartPlace { bytes, game })
 }
 
 /// A pack's files, each its path in the pack and its bytes.
@@ -290,9 +299,8 @@ fn clip_texts(loader: &mut Loader, started: Instant) -> Result<Vec<(String, Stri
         loader.request(id);
     }
     let mut clips = Vec::new();
-    let until = started.elapsed() + START_WAIT;
-    while loader.pending() > 0 && started.elapsed() < until {
-        for loaded in loader.poll(started.elapsed().as_secs_f64()) {
+    wait_for(loader, started, START_WAIT, |loader, came| {
+        for loaded in came {
             let clip = loaded
                 .result
                 .map_err(|error| error.to_string())
@@ -307,41 +315,25 @@ fn clip_texts(loader: &mut Loader, started: Instant) -> Result<Vec<(String, Stri
                 ),
             }
         }
-        if let Some(error) = loader.failure() {
-            return Err(format!("cannot read the game's files: {error}"));
-        }
-        std::thread::sleep(START_TURN);
-    }
+        (loader.pending() == 0).then_some(())
+    })?;
     Ok(clips)
 }
-
-/// The id of the game's icon in its pack, where the packager puts a project's
-/// `game.icon`.
-pub const GAME_ICON: &str = "placewright://game/icon";
 
 /// The game's icon from its pack, as RGBA pixels with its side, for the window. `None`
 /// if the pack holds none or it cannot be read; waits at most [`START_WAIT`].
 pub fn icon(loader: &mut Loader, started: Instant) -> Option<(Vec<u8>, u32, u32)> {
     loader.request(GAME_ICON);
-    let until = started.elapsed() + START_WAIT;
-    while started.elapsed() < until && loader.failure().is_none() {
-        if let Some(loaded) = loader.poll(started.elapsed().as_secs_f64()).pop() {
-            let image = loaded
-                .result
-                .ok()
-                .and_then(|bytes| placewright_pack::image::decode_png(&bytes).ok())?;
-            return Some((image.rgba, image.width, image.height));
-        }
-        std::thread::sleep(START_TURN);
-    }
-    None
+    let icon = wait_for(loader, started, START_WAIT, |_, mut came| came.pop());
+    let png = icon.ok()??.result.ok()?;
+    let image = placewright_pack::image::decode_png(&png).ok()?;
+    Some((image.rgba, image.width, image.height))
 }
 
 /// Adds every file of an assets folder that the engine can use, under the ways a
 /// place writes its id: a file named for an asset id that is a PNG or JPEG image, a
 /// mesh or a WAV sound. Any other is left out, as the packager would leave it.
 fn add_loose(builder: &mut placewright_pack::PackBuilder, folder: &Path) -> Result<(), String> {
-    use placewright_pack::Kind;
     let Ok(read) = std::fs::read_dir(folder) else {
         return Ok(());
     };
@@ -357,16 +349,10 @@ fn add_loose(builder: &mut placewright_pack::PackBuilder, folder: &Path) -> Resu
         };
         let bytes = std::fs::read(&path)
             .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-        let kind = if bytes.starts_with(b"\x89PNG") || bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-            Kind::Image
-        } else if bytes.starts_with(b"version ") {
-            Kind::Mesh
-        } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE") {
-            Kind::Sound
-        } else {
+        let Ok(kind) = FileType::of(&bytes).packed_as() else {
             continue;
         };
-        let ours = format!("placewright://assets/{id}");
+        let ours = ids::asset(id);
         builder.add(&ours, kind, bytes);
         for reference in [
             format!("rbxassetid://{id}"),
@@ -436,8 +422,6 @@ mod tests {
 
     #[test]
     fn the_window_takes_the_games_icon_from_its_pack() {
-        // Where the packager puts it.
-        assert_eq!(GAME_ICON, placewright_packager::icon::ICON_ID);
         let rgba = [10, 20, 30, 255].repeat(16 * 16);
         let png = placewright_pack::image::encode_png(16, 16, &rgba).unwrap();
         let started = Instant::now();

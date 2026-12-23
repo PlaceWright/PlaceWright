@@ -11,18 +11,15 @@
 use placewright_client::Client;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_pack::ids::START_VIEW;
 use placewright_pack::{Loader, Location, Side};
-use placewright_render::Renderer;
 use placewright_rig::{bundled, Rig};
 use placewright_roles::BUILD_ID;
 use placewright_scene::images::ImageFeed;
 use placewright_transport::{frame_len, Channel, Connection};
+use placewright_view::WorldView;
 
 use crate::fetch::PageFetch;
-
-/// The reference of the place shown: the view of the pack's start place, whatever its
-/// id, as `placewright_assets::content::START_VIEW` names it.
-const PLACE_VIEW: &str = "placewright://places/start/view";
 
 /// Where the camera looks from and at, from the top of the spawn location.
 const EYE: [f32; 3] = [0.0, 7.0, 13.0];
@@ -41,10 +38,7 @@ enum Stage {
         rig: Vec<u8>,
     },
     /// Shown; the images fill in as they come.
-    Showing {
-        feed: ImageFeed,
-        images: usize,
-    },
+    Showing,
     Failed,
 }
 
@@ -72,7 +66,7 @@ impl PackScene {
     /// Starts fetching from the client pack at `url`, a folder or a `.pwpack` file.
     pub fn open(url: &str) -> PackScene {
         let mut loader = loader(url);
-        loader.request(PLACE_VIEW);
+        loader.request(START_VIEW);
         loader.request(bundled::DEFAULT_RIG);
         PackScene {
             stage: Stage::Fetching {
@@ -85,12 +79,13 @@ impl PackScene {
     }
 
     /// Before the client's frame: takes what came, and sends the place's view to the
-    /// client from the far end of its connection, or builds the rig once it is in.
-    /// Returns what to log.
+    /// client from the far end of its connection, or builds the rig once it is in and
+    /// gives `world` the pack's images. Returns what to log.
     pub fn before(
         &mut self,
         now: f64,
         client: &Client,
+        world: &mut WorldView,
         far: &mut dyn Connection,
     ) -> Result<Vec<String>, String> {
         let mut said = Vec::new();
@@ -104,7 +99,7 @@ impl PackScene {
                     let bytes = loaded
                         .result
                         .map_err(|error| format!("cannot load `{}`: {error}", loaded.id))?;
-                    if loaded.id == PLACE_VIEW {
+                    if loaded.id == START_VIEW {
                         view = Some(bytes);
                     } else {
                         rig = Some(bytes);
@@ -131,47 +126,26 @@ impl PackScene {
                 let text = String::from_utf8(rig).map_err(|_| "the rig is not text")?;
                 let rig = Rig::parse(&text).map_err(|error| format!("the rig: {error}"))?;
                 stand(&mut client.runtime.model().borrow_mut(), &rig)?;
-                self.stage = Stage::Showing {
-                    feed: ImageFeed::new(loader),
-                    images: 0,
-                };
+                world.images = Some(ImageFeed::new(loader));
+                self.stage = Stage::Showing;
             }
             other => self.stage = other,
         }
         Ok(said)
     }
 
-    /// The images, once the place shows.
-    pub fn feed(&mut self) -> Option<&mut ImageFeed> {
-        match &mut self.stage {
-            Stage::Showing { feed, .. } => Some(feed),
-            _ => None,
+    /// After the client's picture is made: whether every image it names has been given
+    /// to the renderer. Returns what to log, once they have.
+    pub fn after(&mut self, world: &WorldView) -> Option<String> {
+        let images = world.images_given();
+        let showing = matches!(self.stage, Stage::Showing);
+        if self.complete || !showing || world.images_left() > 0 || images == 0 {
+            return None;
         }
-    }
-
-    /// After the client's frame: asks for the images the picture names and gives the
-    /// renderer those that came. Returns what to warn of and what to log.
-    pub fn images(
-        &mut self,
-        now: f64,
-        frame: &placewright_render::Frame,
-        renderer: &mut dyn Renderer,
-    ) -> (Vec<String>, Vec<String>) {
-        let Stage::Showing { feed, images } = &mut self.stage else {
-            return (Vec::new(), Vec::new());
-        };
-        feed.want_frame(frame);
-        let warnings = feed.poll(now);
-        *images += feed.ready();
-        feed.deliver(renderer);
-        let mut said = Vec::new();
-        if feed.pending() == 0 && !self.complete && *images > 0 {
-            self.complete = true;
-            said.push(format!(
-                "placewright-browser: drew the place from the pack with {images} images"
-            ));
-        }
-        (warnings, said)
+        self.complete = true;
+        Some(format!(
+            "placewright-browser: drew the place from the pack with {images} images"
+        ))
     }
 
     /// Whether the place, the rig and every image they name are in.

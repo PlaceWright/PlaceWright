@@ -2,15 +2,12 @@
 
 use std::sync::Arc;
 
-use placewright_render::{Color, Frame, Image, Renderer};
+use placewright_pack::image::{encode_png_with, Effort};
+use placewright_render::{Frame, Image, Renderer};
 use winit::dpi::PhysicalPosition;
 use winit::window::{CustomCursor, Window};
 
 use crate::screens::ui::Ui;
-
-/// What the window shows until there is a sky to draw, and behind the loading
-/// screen.
-pub const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
 /// The window and what draws to it. The renderer is declared first so that it is
 /// dropped before the window it draws to.
@@ -54,24 +51,6 @@ pub struct Cursor {
     pub size: [f32; 2],
 }
 
-/// What the window shows behind the loading screen.
-pub fn empty_frame() -> Frame {
-    Frame {
-        clear: BACKGROUND,
-        camera: Default::default(),
-        lighting: Default::default(),
-        blocks: Vec::new(),
-        highlights: Vec::new(),
-        terrain: None,
-        time: 0.0,
-        vignette: None,
-        effects: None,
-        post: Default::default(),
-        gui: Vec::new(),
-        pointer: None,
-    }
-}
-
 /// Draws `frame` off screen, with the overlay, and writes it to `path`.
 pub fn capture(renderer: &mut dyn Renderer, frame: &Frame, path: &str) -> Result<(), String> {
     renderer
@@ -83,17 +62,7 @@ pub fn capture(renderer: &mut dyn Renderer, frame: &Frame, path: &str) -> Result
 
 /// Writes a picture as a PNG file.
 fn save_png(path: &str, picture: &Image) -> Result<(), String> {
-    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
-    let mut encoder = png::Encoder::new(
-        std::io::BufWriter::new(file),
-        picture.width(),
-        picture.height(),
-    );
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
-    writer
-        .write_image_data(picture.rgba())
-        .map_err(|error| error.to_string())?;
-    writer.finish().map_err(|error| error.to_string())
+    let (width, height) = (picture.width(), picture.height());
+    let png = encode_png_with(width, height, picture.rgba(), Effort::Quick)?;
+    std::fs::write(path, png).map_err(|error| error.to_string())
 }

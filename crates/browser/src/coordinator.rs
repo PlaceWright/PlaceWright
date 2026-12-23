@@ -9,13 +9,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+use placewright_login::wire::JOIN_PATH;
 use placewright_login::GuestKey;
 use placewright_roles::{CoordinatorLink, GameId, Joined, PlaceId, ServerId, UserId};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-
-/// The coordinator's join path, as `placewright_http::api::JOIN` names it.
-const JOIN: &str = "/v1/join";
 
 /// A coordinator reached through the page's `fetch`.
 pub struct FetchCoordinator {
@@ -60,7 +58,7 @@ impl FetchCoordinator {
 
 impl CoordinatorLink for FetchCoordinator {
     fn ask_join(&mut self, game: GameId, place: PlaceId) {
-        let url = format!("{}{JOIN}", self.base);
+        let url = format!("{}{JOIN_PATH}", self.base);
         let key = Rc::clone(&self.key);
         let answers = Rc::clone(&self.answers);
         let reached = Rc::clone(&self.reached);

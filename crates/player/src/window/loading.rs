@@ -1,27 +1,23 @@
 //! From the join to the game: the join taken step by step, the game's files awaited,
 //! and the game started.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
-use placewright_scene::{EffectsCache, TerrainCache};
 use placewright_script::{MouseBehavior, Outcome};
 use placewright_starter::defaults::Wanted;
 use placewright_transport::Connection;
+use placewright_view::join::Step;
+use placewright_view::{empty_frame, Loading, Mouse, WorldView};
 
 use super::app::{App, Coming, Phase};
-use super::view::empty_frame;
 use crate::client::{Client, FontFeed, Sounds};
 use crate::dev::fly_camera::FlyCamera;
 use crate::machine::{audio, graphics};
-use crate::pace::Pace;
 use crate::session::game::Game;
-use crate::session::join::{Join, Joined, Progress, Step};
+use crate::session::join::{Join, Joined, Progress};
 use crate::session::roles;
-use crate::session::work::Work;
 
 /// Where the free camera starts: above the ground, back from the
 /// middle and looking at it.
@@ -159,37 +155,26 @@ impl App {
                 runtime.set_viewport_size([width as f32, height as f32]);
             }
         }
-        let mut terrain = TerrainCache::new();
-        terrain.set_detail(&self.detail);
-        let mut effects = EffectsCache::new();
-        effects.set_detail(&self.detail);
+        let mut world = WorldView::new(Some(images));
+        world.set_detail(&self.detail);
+        let let_in = self.client_started.elapsed().as_secs_f64();
         Ok(Game {
             client,
             server,
             user,
-            images,
-            gui: GuiPainter::new(),
-            terrain: RefCell::new(terrain),
-            effects: RefCell::new(effects),
+            world,
             started: self.client_started,
-            pace: Pace::default(),
             // The client's own camera starts with nothing to look at, so the free one
             // starts above the middle of the place.
             camera: FlyCamera::looking_at(START.0, START.1),
             fly,
             replay: self.setup.replay.take(),
-            last_frame: None,
-            pointer: [0.0, 0.0],
+            mouse: Mouse::default(),
             // Not what a runtime starts with, so the first frame sets the pointer up.
             pointer_mode: (MouseBehavior::Default, false, String::new()),
-            held_at: None,
             motion: [0.0, 0.0],
             pointer_image: None,
-            let_in: Instant::now(),
-            terrain_most: 0,
-            graphics_left: 1,
-            graphics_most: 0,
-            turn: Work::Graphics,
+            loading: Loading::new(let_in),
             warmed: false,
             shown: false,
             held: false,

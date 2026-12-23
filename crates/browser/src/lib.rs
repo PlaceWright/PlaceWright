@@ -34,33 +34,24 @@ use coordinator::FetchCoordinator;
 use placewright_client::{limits, Client, FontFeed, Sounds};
 use placewright_core::Value;
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
-use placewright_render::{Automatic, Color, Frame, FrameTimes, Presented, Renderer, WgpuRenderer};
-use placewright_roles::{CoordinatorLink, GameId, PlaceId};
-use placewright_scene::gui::GuiPainter;
+use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
+use placewright_roles::CoordinatorLink;
 use placewright_scene::images::ImageFeed;
-use placewright_scene::{EffectsCache, TerrainCache};
 use placewright_script::{Outcome, OutputLevel};
-use placewright_simulation::pace::Pace;
 use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
+use placewright_view::join::{AnswerWait, Step, GAME, PLACE};
+use placewright_view::work::Budget;
+use placewright_view::{Loading, Mouse, Shot, WorldView};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
-use input::Pointer;
 use scene::PackScene;
 use storage::LocalKeyStore;
 
-/// The game and place a join asks for: a place that was never published has the game
-/// id and the place id 0, as the native player's does.
-const GAME: GameId = GameId(0);
-const PLACE: PlaceId = PlaceId(0);
-
 /// How often a join looks for the coordinator's answer; how long it waits is
-/// `placewright_client::limits`, shared with the native player.
+/// [`AnswerWait`]'s, shared with the native player.
 const ANSWER_LOOK_MS: i32 = 20;
-
-/// What the canvas shows where there is no sky, as in the native player.
-const BACKGROUND: Color = Color::new(0.45, 0.62, 0.84);
 
 /// A script compiled in, run once the client is up: it shows that Luau runs, and that
 /// the frames step its scheduler.
@@ -86,7 +77,9 @@ pub struct BrowserClient {
     /// which player is the client's.
     scripts_started: bool,
     renderer: WgpuRenderer,
-    pace: Pace,
+    /// What is kept between frames to run and draw them, with the images the picture
+    /// names, from the client pack.
+    world: WorldView,
     /// The page's clock at the last frame, in seconds.
     last_frame: Option<f64>,
     frames: u32,
@@ -95,17 +88,8 @@ pub struct BrowserClient {
     far_end: Option<FarEnd>,
     /// The static scene from a pack, if the page named one and no coordinator.
     scene: Option<PackScene>,
-    /// When joined, the images the picture names, from the client pack.
-    images: Option<ImageFeed>,
-    /// The interface as it was last painted.
-    gui: GuiPainter,
-    /// How many images the feed has given the renderer.
-    images_given: usize,
-    /// How many pieces of what the last frame needed the renderer had still to ready.
-    graphics_waiting: usize,
-    /// The terrain's mesh, kept while the terrain stays the same.
-    terrain: TerrainCache,
-    effects: EffectsCache,
+    /// The wait for the world to be ready to be shown, from when the player is let in.
+    loading: Option<Loading>,
     /// Picks how much detail is drawn, by how long frames take.
     quality: Automatic,
     /// Whether a picture has been whole, from when frames are told to what picks it:
@@ -115,8 +99,10 @@ pub struct BrowserClient {
     user: Option<i64>,
     /// The canvas's size in pixels.
     size: [u32; 2],
-    /// Where the pointer is and what scripts asked of it.
-    pointer: Pointer,
+    /// Where the pointer is reported to be, and where scripts hold it.
+    mouse: Mouse,
+    /// Where the page last saw the pointer, to take movement from.
+    pointer_seen: Option<[f32; 2]>,
     /// The page's audio, started at the first key or button.
     audio: audio::PageAudio,
 }
@@ -130,9 +116,10 @@ fn page_clock() -> Result<impl Fn() -> f64, JsError> {
     Ok(move || performance.now() / 1000.0)
 }
 
-/// How long a frame may spend on the work spread over frames, in seconds: building
-/// the terrain's body, meshing the terrain, decoding images and giving them to the
-/// renderer, in that order. The rest waits for the next frame.
+/// How long a frame may spend on the work spread over frames, in seconds, under the
+/// loading screen and in play alike: building the terrain's body, meshing the terrain,
+/// decoding images and giving them to the renderer, and readying the graphics. The
+/// kinds take turns at it, and the rest waits for the next frame.
 const WORK_BUDGET: f64 = 0.008;
 
 /// Where the client's output goes: the console. A script's error is a console error.
@@ -171,9 +158,6 @@ fn guest_key() -> Result<GuestKey, JsError> {
     GuestKey::load_or_make(store.as_mut(), random).map_err(|error| JsError::new(&error))
 }
 
-/// Tells the page how the join goes, if it asked: `step` is `waiting` once the
-/// coordinator has been reached, `slow` once its answer is taking long, as when it
-/// starts a game server, and `answered` once it has given one.
 /// How long the page waits for its client pack's index before it joins.
 const INDEX_WAIT_MS: i32 = 30_000;
 
@@ -200,9 +184,19 @@ async fn game_build(pack: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn tell(progress: Option<&js_sys::Function>, step: &str) {
+/// Tells the page how the join goes, if it asked: a name for the moment, and the words
+/// its loading screen shows. It is `waiting` once the coordinator has been reached,
+/// `slow` once its answer is taking long, as when it starts a game server, and
+/// `answered` once it has given one.
+fn tell(progress: Option<&js_sys::Function>, step: Step) {
+    let name = match step {
+        Step::Joining => "waiting",
+        Step::StartingServer => "slow",
+        _ => "answered",
+    };
     if let Some(progress) = progress {
-        let _ = progress.call1(&JsValue::NULL, &JsValue::from_str(step));
+        let words = JsValue::from_str(step.words());
+        let _ = progress.call2(&JsValue::NULL, &JsValue::from_str(name), &words);
     }
 }
 
@@ -244,40 +238,33 @@ pub async fn start(
                 }
             }
             let mut link = FetchCoordinator::new(&coordinator, guest_key()?);
+            let clock = page_clock()?;
+            let asked = clock();
+            let wait = AnswerWait::from(asked);
             link.ask_join(GAME, PLACE);
-            let limit = |limit: std::time::Duration| limit.as_millis() as i32;
-            let (mut waited, mut told) = (0, "");
+            let mut told = None;
             let (answer, user) = loop {
                 if let Some(joined) = link.poll_join() {
                     break joined.map_err(|error| JsError::new(&error))?;
                 }
-                if !link.reached() && waited > limit(limits::REACH_LIMIT) {
-                    let why = format!(
-                        "{} did not answer within {} seconds",
-                        link.address(),
-                        limits::REACH_LIMIT.as_secs()
-                    );
-                    return Err(JsError::new(&limits::cannot_reach(&why)));
-                }
-                if waited > limit(limits::JOIN_ANSWER_LIMIT) {
-                    return Err(JsError::new(limits::NO_ANSWER));
-                }
-                let step = match (link.reached(), waited > limit(limits::SLOW_ANSWER)) {
-                    (false, _) => "",
-                    (true, false) => "waiting",
-                    (true, true) => "slow",
-                };
-                if step != told {
+                let unreached = (!link.reached()).then(|| link.address());
+                let step = wait
+                    .look(clock(), unreached.as_deref())
+                    .map_err(|error| JsError::new(&error))?;
+                // The page says it is joining until the coordinator is reached.
+                if unreached.is_none() && told != Some(step) {
                     tell(progress.as_ref(), step);
-                    told = step;
+                    told = Some(step);
                 }
                 coordinator::sleep(ANSWER_LOOK_MS).await;
-                waited += ANSWER_LOOK_MS;
             };
-            tell(progress.as_ref(), "answered");
+            tell(progress.as_ref(), Step::Connecting);
             log(&format!(
-                "placewright-browser: user {} given a ticket to game server {} at {} after {} ms",
-                user.user, answer.server, answer.address.0, waited
+                "placewright-browser: user {} given a ticket to game server {} at {} after {:.0} ms",
+                user.user,
+                answer.server,
+                answer.address.0,
+                (clock() - asked) * 1000.0
             ));
             user_id = Some(user.user.0);
             let connection = placewright_transport::web::WebTransportConnector::new()
@@ -331,22 +318,18 @@ pub async fn start(
         client: Some(client),
         scripts_started: false,
         renderer,
-        pace: Pace::default(),
+        world: WorldView::new(images),
         last_frame: None,
         frames: 0,
         far_end,
         scene,
-        images,
-        gui: GuiPainter::new(),
-        images_given: 0,
-        graphics_waiting: 0,
-        terrain: TerrainCache::new(),
-        effects: EffectsCache::new(),
+        loading: None,
         quality: Automatic::new(),
         ready: false,
         user: user_id,
         size: [width, height],
-        pointer: Pointer::default(),
+        mouse: Mouse::default(),
+        pointer_seen: None,
         audio,
     })
 }
@@ -357,152 +340,98 @@ impl BrowserClient {
     /// the client's frame, then the picture of its tree.
     pub fn frame(&mut self, now: f64) -> Result<(), JsError> {
         let now = now / 1000.0;
-        let began = page_clock().ok().map(|clock| clock());
+        let clock = page_clock()?;
+        let began = clock();
         let interval = now - self.last_frame.replace(now).unwrap_or(now);
-        let passed = interval.clamp(0.0, 0.25);
-        let steps = self.pace.steps_due(now);
-        let into_next = self.pace.into_next();
+        let error = |error: String| JsError::new(&error);
         let Some(client) = &mut self.client else {
             return Ok(());
         };
-        client.set_into_next(into_next);
         let far = self
             .far_end
             .as_mut()
             .and_then(|(_, far)| far.as_deref_mut());
         if let (Some(scene), Some(far)) = (self.scene.as_mut(), far) {
             for line in scene
-                .before(now, client, far)
-                .map_err(|error| JsError::new(&error))?
+                .before(now, client, &mut self.world, far)
+                .map_err(error)?
             {
                 log(&line);
             }
         }
-        // A large terrain takes seconds to build and mesh, and images to decode: a
-        // little each frame, while the budget lasts. With no clock, nothing is spread.
-        let clock = page_clock().ok();
-        let until = clock.as_ref().map(|clock| clock() + WORK_BUDGET);
-        let mut more = || match (&clock, until) {
-            (Some(clock), Some(until)) => clock() < until,
-            _ => true,
-        };
-        client.build_terrain(&mut more);
-        client
-            .frame(steps, passed)
-            .map_err(|error| JsError::new(&error))?;
+        let budget = Budget::of(&clock, WORK_BUDGET);
+        self.world
+            .step(client, now, &budget, &mut ())
+            .map_err(error)?;
         self.hold_pointer();
         let Some(client) = &mut self.client else {
             return Ok(());
         };
         if !self.scripts_started && client.local_player().is_some() {
             self.scripts_started = true;
+            self.loading = Some(Loading::new(now));
             log(&format!(
                 "placewright-browser: joined the game server, {} instances replicated",
                 client.replicated()
             ));
             // The player's own scripts run once the server has said which player is
             // the client's, as in the native player.
-            client
-                .start_scripts(Wanted {
-                    control: true,
-                    camera: true,
-                    animate: true,
-                    sounds: true,
-                })
-                .map_err(|error| JsError::new(&error))?;
+            client.start_scripts(Wanted::ALL).map_err(error)?;
         }
-        let mut frame = {
-            let asked = client.take_effect_commands();
-            let model = client.runtime.model().borrow();
-            let (blocks, highlights) = placewright_scene::blocks_and_highlights(&model);
-            let camera = placewright_scene::camera(&model).unwrap_or_default();
-            Frame {
-                clear: BACKGROUND,
-                effects: self.effects.read(&model, &camera, passed, &asked),
-                camera,
-                lighting: placewright_scene::lighting(&model),
-                blocks,
-                highlights,
-                terrain: self.terrain.read_within(&model, &mut more),
-                time: client.runtime.time(),
-                vignette: placewright_scene::death_vignette(client.dying()),
-                post: placewright_scene::post(&model, client.runtime.time()),
-                gui: Vec::new(),
-                pointer: None,
-            }
+        let shot = Shot {
+            camera: placewright_scene::camera(&client.runtime.model().borrow()).unwrap_or_default(),
+            // The page shows the system's pointer.
+            pointer: None,
         };
-        // The interface's images come from the pack, with the rest of the picture's.
-        let feed = match self.images.as_mut() {
-            Some(feed) => Some(feed),
-            None => self.scene.as_mut().and_then(PackScene::feed),
-        };
-        if let Some(feed) = feed {
-            let mut gui = client.runtime.gui();
-            frame.gui = self.gui.paint(&mut gui, feed, &frame.lighting);
-            self.gui.deliver(&mut self.renderer);
+        let picture = self
+            .world
+            .picture(client, &mut self.renderer, shot, &budget, &mut ())
+            .map_err(error)?;
+        for line in picture.warnings {
+            console(OutputLevel::Warn, &format!("placewright-browser: {line}"));
         }
-        if let Some(scene) = self.scene.as_mut() {
-            let (warnings, said) = scene.images(now, &frame, &mut self.renderer);
-            for line in warnings {
-                web_sys::console::warn_1(&JsValue::from_str(&format!(
-                    "placewright-browser: {line}"
-                )));
-            }
-            for line in said {
-                log(&line);
-            }
+        if let Some(line) = self
+            .scene
+            .as_mut()
+            .and_then(|scene| scene.after(&self.world))
+        {
+            log(&line);
         }
-        if let Some(feed) = self.images.as_mut() {
-            feed.want_frame(&frame);
-            // A piece at least each frame, so images come however busy the rest is.
-            let mut first = true;
-            let mut decode = || std::mem::take(&mut first) || more();
-            for line in feed.poll_within(now, &mut decode) {
-                web_sys::console::warn_1(&JsValue::from_str(&format!(
-                    "placewright-browser: {line}"
-                )));
-            }
-            let ready = feed.ready();
-            let mut first = true;
-            let mut give = || std::mem::take(&mut first) || more();
-            feed.deliver_within(&mut self.renderer, &mut give);
-            self.images_given += ready - feed.ready();
-        }
-        // What the frame needs is readied under the same budget, a piece at least each
-        // frame, so the graphics keep coming while the rest is busy.
-        let mut first = true;
-        self.graphics_waiting = self
-            .renderer
-            .prepare(&frame, &mut || std::mem::take(&mut first) || more())
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let presented = self.renderer.render(&frame);
+        let presented = self.renderer.render(&picture.frame);
         self.frames += 1;
-        let work = clock
-            .as_ref()
-            .zip(began)
-            .map_or(0.0, |(clock, began)| clock() - began);
-        self.ready |=
-            self.renderer.whole() && self.graphics_waiting == 0 && self.terrain.waiting() == 0;
-        let change = (self.ready && presented == Presented::Yes).then(|| {
-            self.quality.frame(FrameTimes {
-                interval,
-                work,
-                device: self.renderer.device_time(),
-            })
-        });
-        if let Some(change) = change.flatten() {
-            let detail = change.to.detail();
-            self.renderer.set_detail(detail);
-            self.terrain.set_detail(&detail);
-            self.effects.set_detail(&detail);
-            log(&format!(
-                "placewright-browser: quality level {} to {}: a frame took {:.1} ms to draw",
-                change.from.number(),
-                change.to.number(),
-                change.took * 1000.0
-            ));
+        let work = clock() - began;
+        self.ready |= self.renderer.whole()
+            && self.world.graphics_left() == 0
+            && self.world.terrain_left(client) == 0;
+        if self.ready && presented == Presented::Yes {
+            let picked =
+                self.world
+                    .pick_detail(&mut self.quality, &mut self.renderer, interval, work);
+            if let Some((_, words)) = picked {
+                log(&format!("placewright-browser: {words}"));
+            }
         }
         Ok(())
+    }
+
+    /// When joined, what the loading screen says after the last frame, as JSON:
+    /// `{"words": "Building the terrain…", "share": 0.5}`, with a `null` share where how
+    /// far along it is is not known; or nothing once a whole frame of the world has
+    /// been drawn.
+    pub fn loading(&mut self) -> Option<String> {
+        let now = self.last_frame.unwrap_or(0.0);
+        let client = self.client.as_ref()?;
+        let (step, share) = match &mut self.loading {
+            None if client.connected() => (Step::LoadingWorld, None),
+            None => (Step::Connecting, None),
+            Some(loading) => match loading.look(client, &self.world, now) {
+                Some(waits) => waits,
+                None if !self.renderer.whole() => (Step::PreparingGraphics, None),
+                None => return None,
+            },
+        };
+        let share = share.map_or("null".to_owned(), |share| share.to_string());
+        Some(format!(r#"{{"words":{:?},"share":{share}}}"#, step.words()))
     }
 
     /// Takes the canvas's new size in pixels.
@@ -549,30 +478,29 @@ impl BrowserClient {
         self.client.as_ref().map_or(0, Client::replicated)
     }
 
-    /// When joined with a pack, how many images have been given to the renderer.
+    /// With a pack, how many images have been given to the renderer.
     pub fn images(&self) -> usize {
-        self.images_given
+        self.world.images_given()
     }
 
-    /// When joined with a pack, how many images the picture names that have not yet
+    /// With a pack, how many images the picture names that have not yet
     /// been given to the renderer.
     pub fn images_pending(&self) -> usize {
-        self.images
-            .as_ref()
-            .map_or(0, |feed| feed.pending() + feed.ready())
+        self.world.images_left()
     }
 
     /// How many pieces of what the picture needs the renderer has still to ready: its
     /// pipelines, the terrain's chunks on the device and the grass near the camera.
     pub fn graphics_waiting(&self) -> usize {
-        self.graphics_waiting
+        self.world.graphics_left()
     }
 
     /// How many chunks of the terrain wait to be meshed or to have their body built:
     /// the world is not ready to be shown until none do.
     pub fn terrain_waiting(&self) -> usize {
-        let body = self.client.as_ref().map_or(0, Client::terrain_waiting);
-        body + self.terrain.waiting()
+        self.client
+            .as_ref()
+            .map_or(0, |client| self.world.terrain_left(client))
     }
 
     /// Leaves the game: closes the connection to the game server, which tells the

@@ -126,17 +126,11 @@ impl Picture {
 }
 
 fn read(path: &Path) -> Picture {
-    let file =
-        std::fs::File::open(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
-        .read_info()
-        .unwrap();
-    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut rgba).unwrap();
-    assert_eq!(info.color_type, png::ColorType::Rgba);
+    let png = std::fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let image = placewright_pack::image::decode_png(&png).unwrap();
     Picture {
-        width: info.width,
-        height: info.height,
-        rgba,
+        width: image.width,
+        height: image.height,
+        rgba: image.rgba,
     }
 }

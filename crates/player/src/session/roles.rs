@@ -28,7 +28,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use placewright_http::{
     trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
@@ -37,12 +37,12 @@ use placewright_identity::GuestIdentity;
 use placewright_quic::{QuicConfig, QuicConnector, QuicListener, ServerIdentity};
 use placewright_roles::{
     Coordinator, CoordinatorLink, GameId, InProcessCoordinator, InProcessLauncher, InProcessLink,
-    InProcessMemoryHub, InProcessMessageHub, Joined, LocalIdentity, Login, PlaceId, RunningServer,
-    ServerAddress, ServerId, ServerNotice, ServerSpec, UserId,
+    InProcessMemoryHub, InProcessMessageHub, Joined, LaunchError, LocalIdentity, Login, PlaceId,
+    RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec, UserId,
 };
 use placewright_script::{Outcome, OutputLevel, Stores};
 use placewright_store::{SqliteDataStore, SqliteUserRecords};
-use placewright_ticket::{Clock, TicketGate, TicketSigner};
+use placewright_ticket::{unix_ms, wall_clock, TicketGate, TicketSigner};
 use placewright_transport::{Connector, Listener, LoopbackNetwork};
 
 use crate::face::{Asked, Face};
@@ -50,10 +50,7 @@ use crate::hearing::Hearing;
 use crate::host::{Served, ServerThread};
 use crate::server::{Door, GameServer};
 
-/// The game a place opened from a file belongs to. A place that was never published
-/// has the game id and the place id 0.
-pub const GAME: GameId = GameId(0);
-pub const PLACE: PlaceId = PlaceId(0);
+pub use placewright_view::join::{GAME, PLACE};
 
 /// The most players one game server takes when friends join: a party on one
 /// network.
@@ -91,23 +88,10 @@ pub struct ServerSetup {
 }
 
 pub struct Roles {
-    /// The client's way to the coordinator.
     /// The client's way to the coordinator, logged in as the player.
     pub coordinator: Box<dyn CoordinatorLink>,
     /// Reaches the address a join is answered with.
     pub connector: Box<dyn Connector>,
-}
-
-/// Milliseconds since the Unix epoch.
-fn unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as u64)
-}
-
-/// The machine's clock, as tickets read it: milliseconds since the Unix epoch.
-fn wall_clock() -> Clock {
-    Box::new(unix_ms)
 }
 
 /// The memory store and messaging the game servers of this process share.
@@ -151,10 +135,9 @@ fn single_player_link(
     network: &LoopbackNetwork,
 ) -> Result<Box<dyn CoordinatorLink>, String> {
     let (tell, notices) = mpsc::channel();
-    let hubs = Hubs::new();
+    let servers = Servers::new(setup, save, tell);
     let launcher = {
         let network = network.clone();
-        let save = save.to_owned();
         InProcessLauncher::new(move |spec| {
             let address = ServerAddress(format!("local:{}", spec.server));
             // The address is taken here, so a client can connect the moment the
@@ -162,20 +145,7 @@ fn single_player_link(
             let listener = network
                 .listen(&address.0)
                 .map_err(|error| format!("cannot listen at `{address}`: {error}"))?;
-            let start = {
-                let (spec, setup, save, tell, hubs) = (
-                    spec.clone(),
-                    setup.clone(),
-                    save.clone(),
-                    tell.clone(),
-                    hubs.clone(),
-                );
-                move || start_server(&spec, &setup, listener, &save, &hubs, tell)
-            };
-            Ok(Box::new(LocalServer {
-                thread: ServerThread::spawn(address, start)?,
-                failed: Arc::clone(&setup.failed),
-            }) as Box<dyn RunningServer>)
+            servers.launch(spec, address, listener)
         })
     };
     let signer = TicketSigner::generate(wall_clock())?;
@@ -427,31 +397,15 @@ fn coordinate(
     ready: &mpsc::Sender<Result<(), String>>,
 ) -> Result<(), String> {
     let (tell, notices) = mpsc::channel();
-    let hubs = Hubs::new();
-    let launcher = {
-        let save: PathBuf = save.to_owned();
-        InProcessLauncher::new(move |spec| {
-            let identity = ServerIdentity::generate()?;
-            let at = SocketAddr::new(ip, 0).to_string();
-            let listener = QuicListener::bind(&at, &identity, QuicConfig::default())
-                .map_err(|error| format!("cannot listen at {at}: {error}"))?;
-            let address = ServerAddress(listener.address_for(&ip.to_string()));
-            let start = {
-                let (spec, setup, save, tell, hubs) = (
-                    spec.clone(),
-                    setup.clone(),
-                    save.clone(),
-                    tell.clone(),
-                    hubs.clone(),
-                );
-                move || start_server(&spec, &setup, listener, &save, &hubs, tell)
-            };
-            Ok(Box::new(LocalServer {
-                thread: ServerThread::spawn(address, start)?,
-                failed: Arc::clone(&setup.failed),
-            }))
-        })
-    };
+    let servers = Servers::new(setup, save, tell);
+    let launcher = InProcessLauncher::new(move |spec| {
+        let identity = ServerIdentity::generate()?;
+        let at = SocketAddr::new(ip, 0).to_string();
+        let listener = QuicListener::bind(&at, &identity, QuicConfig::default())
+            .map_err(|error| format!("cannot listen at {at}: {error}"))?;
+        let address = ServerAddress(listener.address_for(&ip.to_string()));
+        servers.launch(spec, address, listener)
+    });
     let signer = TicketSigner::generate(wall_clock())?;
     let mut coordinator = InProcessCoordinator::new(Box::new(signer));
     coordinator.add_launcher(Box::new(launcher));
@@ -482,6 +436,48 @@ fn coordinate(
     face.stop();
     drop(coordinator);
     Ok(())
+}
+
+/// What every game server a launcher of this process starts is given.
+struct Servers {
+    setup: ServerSetup,
+    save: PathBuf,
+    hubs: Hubs,
+    /// Tells the coordinator who has left.
+    tell: mpsc::Sender<ServerNotice>,
+}
+
+impl Servers {
+    fn new(setup: ServerSetup, save: &Path, tell: mpsc::Sender<ServerNotice>) -> Servers {
+        Servers {
+            setup,
+            save: save.to_owned(),
+            hubs: Hubs::new(),
+            tell,
+        }
+    }
+
+    /// Starts the game server `spec` asks for on a thread of its own, taking clients
+    /// from `listener`, which they reach at `address`.
+    fn launch(
+        &self,
+        spec: &ServerSpec,
+        address: ServerAddress,
+        listener: impl Listener + Send + 'static,
+    ) -> Result<Box<dyn RunningServer>, LaunchError> {
+        let (spec, setup, save, hubs, tell) = (
+            spec.clone(),
+            self.setup.clone(),
+            self.save.clone(),
+            self.hubs.clone(),
+            self.tell.clone(),
+        );
+        let start = move || start_server(&spec, &setup, listener, &save, &hubs, tell);
+        Ok(Box::new(LocalServer {
+            thread: ServerThread::spawn(address, start)?,
+            failed: Arc::clone(&self.setup.failed),
+        }))
+    }
 }
 
 /// What the launcher holds of a game server: its thread. A server that fails marks

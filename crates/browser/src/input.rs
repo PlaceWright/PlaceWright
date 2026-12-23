@@ -11,7 +11,7 @@
 //! the delta. The page asks for pointer lock while it is held; if the browser does
 //! not grant it, the pointer still moves, and its movement is reported all the same.
 
-use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
+use placewright_script::{InputEvent, Key, MouseButton};
 use wasm_bindgen::prelude::*;
 
 use crate::BrowserClient;
@@ -20,20 +20,6 @@ use crate::BrowserClient;
 /// or pages.
 const PIXELS_PER_NOTCH: f64 = 100.0;
 const LINES_PER_NOTCH: f64 = 3.0;
-
-/// Where the pointer is and what scripts asked of it.
-#[derive(Debug, Default)]
-pub struct Pointer {
-    /// Where the pointer is reported to be: where it was last seen, or where it is
-    /// held.
-    at: [f32; 2],
-    /// Where the page last saw it, to take movement from.
-    seen: Option<[f32; 2]>,
-    /// Where it is held while scripts ask for it to be.
-    held_at: Option<[f32; 2]>,
-    /// What scripts last asked.
-    behavior: MouseBehavior,
-}
 
 impl BrowserClient {
     fn push(&mut self, event: InputEvent) {
@@ -45,23 +31,9 @@ impl BrowserClient {
     /// Holds or frees the pointer as scripts last asked, after a frame.
     pub(crate) fn hold_pointer(&mut self) {
         let Some(client) = &self.client else { return };
-        let behavior = client.runtime.mouse_behavior();
-        let pointer = &mut self.pointer;
-        pointer.held_at = match behavior {
-            MouseBehavior::Default => None,
-            MouseBehavior::LockCenter => {
-                Some([self.size[0] as f32 / 2.0, self.size[1] as f32 / 2.0])
-            }
-            // Where it was when it was first held.
-            MouseBehavior::LockCurrentPosition => match pointer.behavior {
-                MouseBehavior::LockCurrentPosition => pointer.held_at.or(Some(pointer.at)),
-                _ => Some(pointer.at),
-            },
-        };
-        pointer.behavior = behavior;
-        if let Some(at) = pointer.held_at {
-            pointer.at = at;
-        }
+        let [width, height] = self.size.map(|side| side as f32);
+        let middle = [width / 2.0, height / 2.0];
+        self.mouse.follow(client.runtime.mouse_behavior(), middle);
     }
 }
 
@@ -113,18 +85,15 @@ impl BrowserClient {
     /// and `dy` the event's movement, both in the canvas's pixels. `locked` says the
     /// page has pointer lock, when only the movement means anything.
     pub fn pointer_moved(&mut self, x: f32, y: f32, dx: f32, dy: f32, locked: bool) {
-        let pointer = &mut self.pointer;
-        let delta = match (locked, pointer.seen) {
+        let delta = match (locked, self.pointer_seen) {
             (true, _) => [dx, dy],
             (false, Some(seen)) => [x - seen[0], y - seen[1]],
             (false, None) => [0.0, 0.0],
         };
         // Under pointer lock the position stands still, so it is seen afresh after.
-        pointer.seen = (!locked).then_some([x, y]);
-        if pointer.held_at.is_none() {
-            pointer.at = [x, y];
-        }
-        let position = pointer.at;
+        self.pointer_seen = (!locked).then_some([x, y]);
+        self.mouse.moved([x, y]);
+        let position = self.mouse.at();
         self.push(InputEvent::MouseMove { position, delta });
     }
 
@@ -145,7 +114,7 @@ impl BrowserClient {
     /// held.
     pub fn focus(&mut self, gained: bool) {
         if !gained {
-            self.pointer.seen = None;
+            self.pointer_seen = None;
         }
         self.push(if gained {
             InputEvent::FocusGained
@@ -157,7 +126,7 @@ impl BrowserClient {
     /// Whether scripts ask for the pointer to be held, so the page asks for pointer
     /// lock.
     pub fn pointer_held(&self) -> bool {
-        self.pointer.held_at.is_some()
+        self.mouse.held_at().is_some()
     }
 
     /// Whether the page shows the pointer: scripts have not hidden it and it is not
@@ -166,6 +135,6 @@ impl BrowserClient {
         self.client
             .as_ref()
             .is_some_and(|client| client.runtime.mouse_icon_enabled())
-            && self.pointer.held_at.is_none()
+            && self.mouse.held_at().is_none()
     }
 }

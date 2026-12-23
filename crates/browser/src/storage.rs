@@ -7,6 +7,7 @@
 //! user; a key is written only where none is.
 
 use placewright_login::{KeyStore, SEED_LEN};
+use placewright_roles::hex;
 use web_sys::Storage;
 
 /// The item's name in the origin's storage.
@@ -60,8 +61,7 @@ impl KeyStore for LocalKeyStore {
 }
 
 fn format(seed: &[u8; SEED_LEN]) -> String {
-    let digits: String = seed.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{FORM}\n{digits}\n")
+    format!("{FORM}\n{}\n", hex::encode(seed))
 }
 
 fn parse(text: &str) -> Result<[u8; SEED_LEN], String> {
@@ -82,17 +82,8 @@ fn parse(text: &str) -> Result<[u8; SEED_LEN], String> {
         _ => return Err(unreadable()),
     }
     let digits = lines.next().ok_or_else(unreadable)?;
-    if lines.next() != Some("")
-        || lines.next().is_some()
-        || digits.len() != SEED_LEN * 2
-        || !digits.bytes().all(|digit| digit.is_ascii_hexdigit())
-    {
+    if lines.next() != Some("") || lines.next().is_some() {
         return Err(unreadable());
     }
-    let mut seed = [0; SEED_LEN];
-    for (byte, pair) in seed.iter_mut().zip(digits.as_bytes().chunks(2)) {
-        let pair = std::str::from_utf8(pair).map_err(|_| unreadable())?;
-        *byte = u8::from_str_radix(pair, 16).map_err(|_| unreadable())?;
-    }
-    Ok(seed)
+    hex::decode_array(digits).ok_or_else(unreadable)
 }

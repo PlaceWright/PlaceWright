@@ -39,6 +39,7 @@ placewright-server = { path = "crates/server" }
 placewright-http = { path = "crates/http" }
 placewright-simulation = { path = "crates/simulation" }
 placewright-client = { path = "crates/client" }
+placewright-view = { path = "crates/view" }
 placewright-pack = { path = "crates/pack" }
 placewright-assets = { path = "crates/assets" }
 placewright-packager = { path = "crates/packager" }

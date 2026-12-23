@@ -9,16 +9,18 @@ use placewright_render::{Automatic, Detail};
 use placewright_rig::Clip;
 use placewright_roles::CoordinatorLink;
 use placewright_transport::Connector;
+use placewright_view::empty_frame;
+use placewright_view::join::Step;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
-use super::view::{empty_frame, View};
+use super::view::View;
 use crate::dev::replay::Replay;
 use crate::dev::timings::{self, Timings};
 use crate::machine::graphics;
 use crate::screens::screen::Choice;
 use crate::session::game::Game;
-use crate::session::join::{Fault, Join, Joined, Step};
+use crate::session::join::{Fault, Join, Joined};
 use crate::session::leave::leave;
 use crate::session::{pack, roles};
 
@@ -162,18 +164,25 @@ impl App {
             Phase::Joining(join) => self.joining(join),
             Phase::Entering(joined) => self.entering(joined),
             Phase::Playing(game) => self.playing(game, event_loop),
-            Phase::Failed { words, fault, game } => {
-                let choice = self.draw_failure(&fault, game.as_deref());
+            Phase::Failed {
+                words,
+                fault,
+                mut game,
+            } => {
+                let choice = self.draw_failure(&fault, game.as_deref_mut());
                 self.chosen(choice, words, fault, game, event_loop)
             }
         };
         // A run with no one to see the window ends at a fault, with its picture
         // taken if one was asked for.
         if self.setup.hidden && matches!(self.phase, Phase::Failed { .. }) {
-            if let Phase::Failed { words, fault, game } =
-                std::mem::replace(&mut self.phase, Phase::Opening)
+            if let Phase::Failed {
+                words,
+                fault,
+                mut game,
+            } = std::mem::replace(&mut self.phase, Phase::Opening)
             {
-                self.draw_failure(&fault, game.as_deref());
+                self.draw_failure(&fault, game.as_deref_mut());
                 self.end_failed(words.clone(), false, event_loop);
                 self.phase = Phase::Failed { words, fault, game };
             }

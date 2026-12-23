@@ -3,18 +3,25 @@
 
 use std::time::Instant;
 
-use placewright_render::{FrameTimes, Presented};
+use placewright_render::Presented;
+use placewright_view::empty_frame;
+use placewright_view::join::Step;
+use placewright_view::work::Budget;
 use winit::event_loop::ActiveEventLoop;
 
 use super::app::{App, Phase};
-use super::view::{capture, empty_frame};
+use super::view::capture;
 use crate::session::game::Game;
-use crate::session::join::Step;
-use crate::session::work::{Budget, LOADING_WORK, PLAYING_WORK};
 
-/// How long the loading screen waits for the images the world names before it shows
-/// the world without them, from when the player is let in.
-const IMAGE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long a frame under the loading screen may spend on the work spread over
+/// frames, in seconds: building the terrain's body, meshing it, decoding images and
+/// giving them to the renderer, and readying the graphics. A frame overruns it by one
+/// piece of work at most.
+const LOADING_WORK: f64 = 0.030;
+
+/// The same, once the world is shown, for what still comes, so the game keeps its
+/// pace.
+const PLAYING_WORK: f64 = 0.004;
 
 impl App {
     /// One frame of the game, under the loading screen until the world can be seen.
@@ -28,11 +35,13 @@ impl App {
         } else {
             (Vec::new(), false)
         };
-        let budget = Budget::of(if game.shown {
+        let clock = || began.elapsed().as_secs_f64();
+        let length = if game.shown {
             PLAYING_WORK
         } else {
             LOADING_WORK
-        });
+        };
+        let budget = Budget::of(&clock, length);
         // Whether the client held its steps as the frame began: the first steps
         // after the terrain is built, which make the physics take in its body, are
         // run in a frame of their own before the world is drawn.
@@ -50,16 +59,11 @@ impl App {
             Err(words) => return self.failed(words, Some(game)),
         };
         if !game.shown {
-            // The screen goes once a whole frame of the world can be presented: the
-            // player is let in, the world has come, and so have its images, or they
-            // have been waited for long enough, and the terrain's body is built, so
-            // the world can move. Natively every frame is whole.
-            let images_left = game.images.pending() + game.images.ready();
-            let images = images_left == 0 || game.let_in.elapsed() > IMAGE_WAIT;
-            let meshed = game.terrain.borrow().waiting() == 0;
-            let ground = !held && !game.client.holds_steps() && meshed;
-            let graphics = game.graphics_left == 0;
-            let ready = game.client.replicated() > 0 && images && ground && graphics;
+            // The screen goes once a whole frame of the world can be presented.
+            // Natively every frame is whole.
+            let now = game.started.elapsed().as_secs_f64();
+            let waits = game.loading.look(&game.client, &game.world, now);
+            let ready = waits.is_none();
             if ready && game.warmed {
                 self.take_loading_screenshot(&frame);
                 game.shown = true;
@@ -68,24 +72,7 @@ impl App {
                     view.renderer.set_overlay(Default::default());
                 }
             } else {
-                let asked = game.images.asked();
-                let (step, share) = if ready {
-                    (Step::LoadingWorld, Some(1.0))
-                } else if !images && asked > 0 {
-                    let share = 1.0 - images_left as f32 / asked as f32;
-                    (Step::LoadingWorld, Some(share))
-                } else if !ground {
-                    let waiting = game.client.terrain_waiting() + game.terrain.borrow().waiting();
-                    game.terrain_most = game.terrain_most.max(waiting);
-                    let share = 1.0 - waiting as f32 / game.terrain_most.max(1) as f32;
-                    (Step::BuildingTerrain, Some(share))
-                } else if !graphics {
-                    game.graphics_most = game.graphics_most.max(game.graphics_left);
-                    let share = 1.0 - game.graphics_left as f32 / game.graphics_most as f32;
-                    (Step::PreparingGraphics, Some(share))
-                } else {
-                    (Step::LoadingWorld, None)
-                };
+                let (step, share) = waits.unwrap_or((Step::LoadingWorld, Some(1.0)));
                 // The world is drawn behind the screen once, when it is ready, so
                 // that what the renderer makes of it the first time it is drawn is
                 // made before it is shown; until then the screen covers nothing, as
@@ -132,7 +119,7 @@ impl App {
             }
         }
         if presented == Presented::Yes {
-            self.pick_detail(&game, worked);
+            self.pick_detail(&mut game, worked);
         }
         if close {
             event_loop.exit();
@@ -143,7 +130,7 @@ impl App {
     /// Tells what picks the level, if it is not fixed, of a frame of play now shown,
     /// for which the player `worked` so long before drawing it, and has the renderer
     /// and the terrain draw as it says.
-    fn pick_detail(&mut self, game: &Game, worked: std::time::Duration) {
+    fn pick_detail(&mut self, game: &mut Game, worked: std::time::Duration) {
         let (Some(automatic), Some(view)) = (self.automatic.as_mut(), self.view.as_mut()) else {
             return;
         };
@@ -151,22 +138,15 @@ impl App {
         let Some(last) = self.last_shown.replace(now) else {
             return;
         };
-        let change = automatic.frame(FrameTimes {
-            interval: (now - last).as_secs_f64(),
-            work: worked.as_secs_f64(),
-            device: view.renderer.device_time(),
-        });
-        if let Some(change) = change {
-            self.detail = change.to.detail();
-            view.renderer.set_detail(self.detail);
-            game.terrain.borrow_mut().set_detail(&self.detail);
-            game.effects.borrow_mut().set_detail(&self.detail);
-            self.timings.mark(&format!(
-                "quality level {} to {}: a frame took {:.1} ms to draw",
-                change.from.number(),
-                change.to.number(),
-                change.took * 1000.0
-            ));
+        let picked = game.world.pick_detail(
+            automatic,
+            view.renderer.as_mut(),
+            (now - last).as_secs_f64(),
+            worked.as_secs_f64(),
+        );
+        if let Some((detail, words)) = picked {
+            self.detail = detail;
+            self.timings.mark(&words);
         }
     }
 }

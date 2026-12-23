@@ -98,14 +98,9 @@
     loading.failed(status.error, status.loaded ? "Disconnected" : undefined);
   };
   // What the join says of itself while the coordinator is asked.
-  const joinSteps = {
-    waiting: "Joining the game…",
-    slow: "Starting the game's server… The first player in waits a little longer.",
-    answered: "Connecting to the game server…",
-  };
-  const progress = (step) => {
+  const progress = (step, words) => {
     mark(step);
-    if (joinSteps[step]) loading.say(joinSteps[step]);
+    loading.say(words);
   };
   // The module, fetched with its progress shown. The whole of it is held before it is
   // compiled, which costs a little against compiling as it arrives.
@@ -212,7 +207,6 @@
     loading.say(coordinator === undefined ? "Starting…" : "Joining the game…");
     const client = await start(canvas, pack, coordinator, progress);
     mark("started");
-    if (coordinator !== undefined) loading.say("Connecting to the game server…");
     status.leave = () => client.leave();
     status.characters = () => JSON.parse(client.characters());
     status.camera = () => JSON.parse(client.camera());
@@ -252,27 +246,15 @@
             }
             loading.done();
           } else if (coordinator !== undefined) {
-            if (status.connected && status.timings.connected === undefined) {
-              mark("connected");
-              loading.say("Loading the world…");
-            }
+            if (status.connected) mark("connected");
             if (status.joined) mark("letIn");
-            const images = pack === undefined || (status.images > 0 && status.imagesPending === 0);
-            if (status.joined && status.replicated > 0) {
-              // An image that never comes does not hold the game back for ever.
-              status.joinedMs ??= performance.now();
-              if (!(images || performance.now() - status.joinedMs > 15000)) {
-                const all = status.images + status.imagesPending;
-                loading.say("Loading the world…", all > 0 ? status.images / all : undefined);
-              } else if (status.terrainWaiting > 0) {
-                // Measured against the most chunks seen waiting at once.
-                status.terrainMost = Math.max(status.terrainMost ?? 0, status.terrainWaiting);
-                loading.say("Building the terrain…", 1 - status.terrainWaiting / status.terrainMost);
-              } else if (status.whole && status.graphicsWaiting === 0) {
-                status.drawnAt = status.frames;
-              } else {
-                loading.say("Preparing the graphics…");
-              }
+            // The client says what it waits for, as the native player's does.
+            const waits = client.loading();
+            if (waits === undefined) {
+              status.drawnAt = status.frames;
+            } else {
+              const { words, share } = JSON.parse(waits);
+              loading.say(words, share ?? undefined);
             }
           } else if (pack === undefined) {
             status.drawnAt = status.frames;

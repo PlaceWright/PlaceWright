@@ -8,7 +8,25 @@ Part of the [headless core design](../core-design.md): what the [player](renderi
 
 The join is `join::Join`, polled once a frame on the window's thread. Nothing in it waits: every coordinator link answers on a thread of its own, the one a game played here runs on included, so its game server reads its place there; a connector's connection opens on its own, and the client is polled as it is in a game. Once the player is let in, the game starts as soon as the content thread is done, and the screen says `Loading the game's files…` until it is.
 
-Nothing the window's thread does from then until the world is shown is long. The client's frames run under the screen, and the work that grows with the place is spread over them, under a budget of the player's clock, `LOADING_WORK`, 30 ms a frame. There are four kinds of it, done in this order in a frame: building the [body of the terrain](client-and-server.md#one-frame-of-both-sides), during which the client runs no steps; meshing the terrain for the renderer, nearest the camera first ([`TerrainCache::read_within`](rendering.md#the-scene)); decoding images and handing them to the renderer (`ImageFeed::poll_within` and `deliver_within`); and readying the picture on the graphics device, [`Renderer::prepare`](rendering.md#the-renderers-start): the pipelines the threads have made taken in, the terrain's chunks put on the device and the grass near the camera sown. Those with work take turns at the budget, a frame each (`Work`); a kind later in the frame has what the one whose turn it is leaves once that one has nothing left. The kind whose turn it is does one piece even when the budget is spent. Once the world is shown the budget is `PLAYING_WORK`, 4 ms, so the terrain a place streams in during play is built and meshed a little each frame. The world is drawn behind the screen only once, when it is ready to be shown, so the first frame of it is short; until then the screen covers nothing. The window stays responsive throughout, and closing it drops the join, which drops its connection and ends the run cleanly. A failure before there can be a window, such as no graphics adapter or a missing pack, is still shown in the message box of `notice.rs` when the game was started from its icon.
+Nothing the window's thread does from then until the world is shown is long: the client's frames run under the screen, with the [work that grows with the place](#work-spread-over-frames) spread over them. The world is drawn behind the screen only once, when it is ready to be shown, so the first frame of it is short; until then the screen covers nothing. The window stays responsive throughout, and closing it drops the join, which drops its connection and ends the run cleanly. A failure before there can be a window, such as no graphics adapter or a missing pack, is still shown in the message box of `notice.rs` when the game was started from its icon.
+
+## Work spread over frames
+
+`placewright-view` holds what the player and the browser client do alike in a frame. `WorldView::step` runs the client's frame with the steps that are due, and `WorldView::picture` makes the picture of its tree and gives the renderer what it needs; between the two the host sets its camera and its pointer. The work in them that grows with the place has a budget, `Budget`, on the host's clock. There are four kinds of it (`Work`), done in this order in a frame:
+
+1. Building the [body of the terrain](client-and-server.md#one-frame-of-both-sides), during which the client runs no steps.
+2. Meshing the terrain for the renderer, nearest the camera first ([`TerrainCache::read_within`](rendering.md#the-scene)).
+3. Decoding images and handing them to the renderer (`ImageFeed::poll_within` and `deliver_within`).
+4. Readying the picture on the graphics device, [`Renderer::prepare`](rendering.md#the-renderers-start): the pipelines the threads have made taken in, the terrain's chunks put on the device and the grass near the camera sown.
+
+Those with work take turns at the budget, a frame each. A kind later in the frame has what the one whose turn it is leaves, once that one has nothing left. The kind whose turn it is does one piece even when the budget is spent.
+
+| Host | Under the loading screen | In play |
+|---|---|---|
+| The player | 30 ms (`LOADING_WORK`) | 4 ms (`PLAYING_WORK`), so the terrain a place streams in is built and meshed a little each frame |
+| The browser client | 8 ms (`WORK_BUDGET`) | The same |
+
+`Loading`, there too, says after each frame what the world still waits for, as a step of the screen and the share of it done, or that it can be shown.
 
 ## What it shows
 
