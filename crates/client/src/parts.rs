@@ -27,6 +27,8 @@ struct Told {
 #[derive(Default)]
 pub(crate) struct Parts {
     groups: BTreeMap<u32, Group>,
+    /// The parts of every group.
+    own: HashSet<NetId>,
     told: HashMap<NetId, Told>,
     /// The characters among them, which are no player's: the root part and the
     /// `Humanoid` of each.
@@ -34,11 +36,22 @@ pub(crate) struct Parts {
     sequence: u32,
 }
 
+impl Parts {
+    /// Whether the client simulates a part.
+    pub(crate) fn owns(&self, part: NetId) -> bool {
+        self.own.contains(&part)
+    }
+}
+
 impl Client {
     /// The server gave the client a group of parts, or gave it anew.
     pub(crate) fn own(&mut self, group: u32, epoch: u32, parts: Vec<NetId>) {
-        for part in &parts {
-            self.parts.told.remove(part);
+        {
+            let mut model = self.runtime.model().borrow_mut();
+            for part in &parts {
+                self.parts.told.remove(part);
+                self.smooth.arrive(&mut model, &self.mirror, *part);
+            }
         }
         self.parts.groups.insert(group, Group { epoch, parts });
         self.follow_the_rest();
@@ -58,7 +71,8 @@ impl Client {
     /// server puts it.
     fn follow_the_rest(&mut self) {
         let parts = self.parts.groups.values().flat_map(|group| &group.parts);
-        let own: BTreeSet<InstanceId> = parts
+        self.parts.own = parts.copied().collect();
+        let own: BTreeSet<InstanceId> = (self.parts.own.iter())
             .filter_map(|part| self.mirror.instance(*part))
             .collect();
         let model = self.runtime.model().borrow();

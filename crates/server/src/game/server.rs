@@ -9,7 +9,7 @@ use placewright_character::Follower;
 use placewright_core::ownership::Ownership;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
-    close, ClientView, MovementLimits, Replicator, ToClient, ToServer, Verdict,
+    close, Change, ClientView, MovementLimits, Replicator, ToClient, ToServer, Verdict,
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
@@ -559,6 +559,13 @@ impl GameServer {
                 self.replicator
                     .changes(&model, &mut self.clients[index].view)
             };
+            let places = |change: &Change| {
+                matches!(change, Change::Set { property, .. }
+                    if matches!(&**property, "CFrame" | "AssemblyLinearVelocity"))
+            };
+            if changes.iter().any(places) {
+                self.send_to(index, &ToClient::Clock { time: now });
+            }
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);
             }

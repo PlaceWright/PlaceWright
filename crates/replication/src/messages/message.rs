@@ -82,6 +82,10 @@ pub enum ToClient {
     /// How long a message takes to this client and back, in seconds, as the server
     /// measured it.
     Ping { seconds: f32 },
+    /// When the server had things as the list of changes that comes next says, by its
+    /// clock: sent before a list that says where parts are, which the client shows a
+    /// moment later and between one list and the next.
+    Clock { time: f64 },
     /// The client simulates these loose parts from now on, and says where they are under
     /// this group and epoch. The same group again, under a higher epoch, is given anew:
     /// its parts are where the changes before this put them.
@@ -227,6 +231,7 @@ const SERVER_REMOTE: u8 = 8;
 const PING: u8 = 9;
 const OWN: u8 = 10;
 const DISOWN: u8 = 11;
+const CLOCK: u8 = 12;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -315,6 +320,7 @@ impl Message for ToClient {
             ToClient::Terrain { .. } => TERRAIN,
             ToClient::Remote(_) => SERVER_REMOTE,
             ToClient::Ping { .. } => PING,
+            ToClient::Clock { .. } => CLOCK,
             ToClient::Own { .. } => OWN,
             ToClient::Disown { .. } => DISOWN,
         }
@@ -361,6 +367,7 @@ impl Message for ToClient {
             }
             ToClient::Remote(remote) => remote.write(out),
             ToClient::Ping { seconds } => out.f32(*seconds),
+            ToClient::Clock { time } => out.f64(*time),
             ToClient::Own {
                 group,
                 epoch,
@@ -422,6 +429,9 @@ impl Message for ToClient {
             SERVER_REMOTE => ToClient::Remote(WireRemote::read(payload)?),
             PING => ToClient::Ping {
                 seconds: payload.f32()?,
+            },
+            CLOCK => ToClient::Clock {
+                time: payload.f64()?,
             },
             OWN => ToClient::Own {
                 group: payload.u32()?,

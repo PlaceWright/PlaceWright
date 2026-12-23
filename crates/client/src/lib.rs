@@ -38,6 +38,7 @@ mod fonts;
 pub mod limits;
 mod parts;
 mod remotes;
+mod smooth;
 pub mod sound;
 
 pub use fonts::FontFeed;
@@ -72,6 +73,8 @@ pub struct Client {
     told_tracks: Option<(NetId, Vec<TrackReport>)>,
     /// The loose parts it simulates.
     parts: parts::Parts,
+    /// The loose parts another side moves that are on their way.
+    smooth: smooth::Smooth,
     /// The movements of the other players' characters, by root part.
     remotes: HashMap<NetId, Interpolator>,
     /// The other players' characters: the signals of their `Humanoid`s fire here from
@@ -192,6 +195,7 @@ impl Client {
             told_floors: HashMap::new(),
             told_tracks: None,
             parts: parts::Parts::default(),
+            smooth: smooth::Smooth::default(),
             remotes: HashMap::new(),
             followers: Follower::new(),
             clock,
@@ -553,7 +557,7 @@ impl Client {
                 Ok(ToClient::Changes { changes, last }) => {
                     self.waiting.extend(changes);
                     if last {
-                        let later = self.apply();
+                        let later = self.apply(now);
                         if !later.is_empty() {
                             // The scripts hear of the new players before their
                             // characters, as on Roblox, where a character is added
@@ -627,6 +631,7 @@ impl Client {
                     parts,
                 }) => self.own(group, epoch, parts),
                 Ok(ToClient::Disown { group }) => self.disown(group),
+                Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
                 Ok(ToClient::Ping { seconds }) => {
                     if let Some(player) = self.player {
                         self.runtime.set_ping(player, f64::from(seconds));
@@ -636,6 +641,10 @@ impl Client {
             }
         }
         applied |= self.pose_remotes(now);
+        {
+            let mut model = self.runtime.model().borrow_mut();
+            applied |= self.smooth.pose(&mut model, &self.mirror, now);
+        }
         if applied {
             self.runtime.deliver();
         }
@@ -651,6 +660,7 @@ impl Client {
                         | close::SHUT_DOWN
                         | close::JOINED_ELSEWHERE
                         | close::KICKED
+                        | close::FULL
                 ) =>
             {
                 Err(info.reason.clone())
@@ -753,7 +763,7 @@ impl Client {
     /// characters that the tree itself does not. The character of a player made in
     /// this list is not announced: it is returned, with what `Character` read before,
     /// for the caller to announce once `PlayerAdded` has been heard.
-    fn apply(&mut self) -> Vec<(InstanceId, Value)> {
+    fn apply(&mut self, now: f64) -> Vec<(InstanceId, Value)> {
         let mut model = self.runtime.model().borrow_mut();
         let mut made = std::collections::HashSet::new();
         let mut later = Vec::new();
@@ -763,6 +773,11 @@ impl Client {
                     remote::removing(&mut model, instance);
                 }
             }
+            let owned = |part| self.parts.owns(part);
+            let kept = (self.smooth).keep(&mut model, &self.mirror, &made, owned, change);
+            let Some(change) = kept else {
+                continue;
+            };
             match self.mirror.apply(&mut model, change) {
                 Ok(Applied::Parented { id, parent }) => remote::parented(&mut model, id, parent),
                 Ok(Applied::Set { id, property, old }) => {
@@ -779,6 +794,7 @@ impl Client {
                 Err(error) => self.warn(&error.to_string()),
             }
         }
+        self.smooth.finish(&mut model, &self.mirror, now);
         later
     }
 
