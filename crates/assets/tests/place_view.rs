@@ -6,7 +6,7 @@ use std::rc::Rc;
 use placewright_assets::content;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{Kind, Side, Sides};
-use placewright_replication::{snapshot, Mirror};
+use placewright_replication::snapshot;
 
 fn model() -> DataModel {
     DataModel::new(Rc::new(placewright_classdata::class_db()))
@@ -32,11 +32,7 @@ fn find(model: &DataModel, path: &[&str]) -> Option<InstanceId> {
 }
 
 fn shown(bytes: &[u8]) -> DataModel {
-    let mut client = model();
-    let mut mirror = Mirror::new();
-    mirror.set_other_coder(placewright_classdata::wire::decode_other);
-    snapshot::apply(bytes, &mut client, &mut mirror).unwrap();
-    client
+    content::read_place(bytes, &Rc::new(placewright_classdata::class_db())).unwrap()
 }
 
 #[test]

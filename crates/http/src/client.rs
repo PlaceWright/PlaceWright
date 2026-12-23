@@ -2,15 +2,15 @@
 //! that trusts the game key, and the [`CoordinatorLink`] that asks through it on a
 //! thread of its own.
 //!
-//! It speaks only what the coordinator answers with: one request to a connection,
-//! closed after the answer; a body sized by `Content-Length`, sent in chunks, or
-//! ended by the close. It is not a general HTTP client.
+//! It speaks only what the coordinator answers with, through `placewright_http1`: one
+//! request to a connection, closed after the answer. It is not a general HTTP client.
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
+use placewright_http1::Answer;
 use placewright_login::GuestKey;
 use placewright_roles::{CoordinatorLink, GameId, Joined, PlaceId, ServerId, UserId};
 use rustls::pki_types::ServerName;
@@ -25,7 +25,7 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// The most bytes of an answer's head, and of its body.
 const MOST_HEAD: usize = 16 * 1024;
-const MOST_BODY: usize = 1024 * 1024;
+const MOST_BODY: u64 = 1024 * 1024;
 
 /// Where a coordinator is: `https://<host>[:<port>]`, or `http://` for one on this
 /// machine. The host is a name, an IPv4 address or an IPv6 address in brackets.
@@ -54,27 +54,13 @@ impl CoordinatorUrl {
         if authority.contains('/') {
             return Err(wrong("it must have no path"));
         }
-        let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
-            let (host, after) = bracketed.split_once(']').ok_or_else(|| wrong("no `]`"))?;
-            host.parse::<std::net::Ipv6Addr>()
-                .map_err(|_| wrong("not an IPv6 address in the brackets"))?;
-            (host, after.strip_prefix(':'))
-        } else {
-            match authority.rsplit_once(':') {
-                Some((host, port)) => (host, Some(port)),
-                None => (authority, None),
-            }
-        };
+        let (host, port) = placewright_http1::split_authority(authority).map_err(wrong)?;
         let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == ':';
         if host.is_empty() || !host.chars().all(valid) {
             return Err(wrong("the host is not a name or an address"));
         }
         let port = match port {
-            Some(port) => port
-                .parse::<u16>()
-                .ok()
-                .filter(|&port| port != 0)
-                .ok_or_else(|| wrong("the port is not a number from 1 to 65535"))?,
+            Some(port) => placewright_http1::read_port(port).map_err(wrong)?,
             None if secure => 443,
             None => 80,
         };
@@ -102,11 +88,7 @@ impl CoordinatorUrl {
 
     /// The `Host` header's value.
     pub(crate) fn authority(&self) -> String {
-        if self.host.contains(':') {
-            format!("[{}]:{}", self.host, self.port)
-        } else {
-            format!("{}:{}", self.host, self.port)
-        }
+        placewright_http1::authority(&self.host, self.port)
     }
 }
 
@@ -157,7 +139,12 @@ impl HttpsClient {
         body: Option<&[u8]>,
     ) -> Result<(u16, Vec<u8>), String> {
         let stream = self.connect()?;
-        let head = request_head(method, &self.url.authority(), path, body);
+        let mut headers = Vec::new();
+        if let Some(body) = body {
+            headers.push(("Content-Type", "application/octet-stream".to_owned()));
+            headers.push(("Content-Length", body.len().to_string()));
+        }
+        let head = placewright_http1::request_head(method, &self.url.authority(), path, &headers);
         match &self.tls {
             None => exchange(stream, &head, body),
             Some(config) => {
@@ -172,24 +159,13 @@ impl HttpsClient {
     }
 
     fn connect(&self) -> Result<TcpStream, String> {
-        let addresses = (self.url.host.as_str(), self.url.port)
-            .to_socket_addrs()
-            .map_err(|error| format!("cannot find `{}`: {error}", self.url.host))?;
-        let mut last = format!("`{}` has no address", self.url.host);
-        for address in addresses {
-            match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-                Ok(stream) => {
-                    let set = stream
-                        .set_read_timeout(Some(ANSWER_TIMEOUT))
-                        .and_then(|()| stream.set_write_timeout(Some(ANSWER_TIMEOUT)))
-                        .and_then(|()| stream.set_nodelay(true));
-                    set.map_err(|error| error.to_string())?;
-                    return Ok(stream);
-                }
-                Err(error) => last = format!("cannot connect to {}: {error}", self.url),
-            }
-        }
-        Err(last)
+        placewright_http1::connect(
+            &self.url.host,
+            self.url.port,
+            &self.url,
+            CONNECT_TIMEOUT,
+            ANSWER_TIMEOUT,
+        )
     }
 
     /// Sends a frame of `placewright_login::wire` to the coordinator, and returns
@@ -219,19 +195,6 @@ impl HttpsClient {
     }
 }
 
-fn request_head(method: &str, authority: &str, path: &str, body: Option<&[u8]>) -> String {
-    let mut head =
-        format!("{method} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n");
-    if let Some(body) = body {
-        head.push_str(&format!(
-            "Content-Type: application/octet-stream\r\nContent-Length: {}\r\n",
-            body.len()
-        ));
-    }
-    head.push_str("\r\n");
-    head
-}
-
 /// Sends a request on a stream and reads the answer.
 fn exchange(
     mut stream: impl Read + Write,
@@ -244,7 +207,10 @@ fn exchange(
         .write_all(&request)
         .and_then(|()| stream.flush())
         .map_err(|error| send_failed(&error))?;
-    read_answer(&mut stream)
+    let answer = Answer::read_head(stream, MOST_HEAD).map_err(|error| error.to_string())?;
+    let status = answer.status;
+    let body = answer.body(MOST_BODY).map_err(|error| error.to_string())?;
+    Ok((status, body))
 }
 
 /// Words for a request that could not be sent. The TLS handshake runs on the first
@@ -261,129 +227,6 @@ fn send_failed(error: &std::io::Error) -> String {
         Some(tls) => format!("the secure connection failed: {tls}"),
         None => format!("cannot send the request: {error}"),
     }
-}
-
-/// Reads an answer: the status line, the headers and the body.
-fn read_answer(stream: &mut impl Read) -> Result<(u16, Vec<u8>), String> {
-    let mut buffer = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let mut ended = false;
-    let head_end = loop {
-        if let Some(at) = find(&buffer, b"\r\n\r\n") {
-            break at;
-        }
-        if buffer.len() > MOST_HEAD {
-            return Err("the answer's head is too long".to_owned());
-        }
-        let read = read_some(stream, &mut chunk)?;
-        if read == 0 {
-            return Err("the connection closed before an answer".to_owned());
-        }
-        buffer.extend_from_slice(&chunk[..read]);
-    };
-    let head = std::str::from_utf8(&buffer[..head_end])
-        .map_err(|_| "the answer's head is not text".to_owned())?
-        .to_owned();
-    let mut rest = buffer[head_end + 4..].to_vec();
-    let mut lines = head.split("\r\n");
-    let status_line = lines.next().unwrap_or_default();
-    let status = status_line
-        .strip_prefix("HTTP/1.")
-        .and_then(|rest| rest.get(2..5))
-        .and_then(|code| code.parse::<u16>().ok())
-        .ok_or_else(|| format!("not an HTTP answer: `{status_line}`"))?;
-    let mut length = None;
-    let mut chunked = false;
-    for line in lines {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let value = value.trim();
-        if name.eq_ignore_ascii_case("content-length") {
-            length = Some(
-                value
-                    .parse::<usize>()
-                    .map_err(|_| format!("a bad Content-Length: `{value}`"))?,
-            );
-        } else if name.eq_ignore_ascii_case("transfer-encoding") {
-            chunked = value.eq_ignore_ascii_case("chunked");
-        }
-    }
-    let mut more = |rest: &mut Vec<u8>, ended: &mut bool| -> Result<(), String> {
-        if rest.len() > MOST_BODY + MOST_HEAD {
-            return Err("the answer is too long".to_owned());
-        }
-        let read = read_some(stream, &mut chunk)?;
-        if read == 0 {
-            *ended = true;
-        }
-        rest.extend_from_slice(&chunk[..read]);
-        Ok(())
-    };
-    let body = if chunked {
-        let mut body = Vec::new();
-        loop {
-            let Some(line_end) = find(&rest, b"\r\n") else {
-                if ended {
-                    return Err("the answer ended in the middle of a chunk".to_owned());
-                }
-                more(&mut rest, &mut ended)?;
-                continue;
-            };
-            let size_text = std::str::from_utf8(&rest[..line_end]).unwrap_or_default();
-            let size_text = size_text.split(';').next().unwrap_or_default().trim();
-            let size = usize::from_str_radix(size_text, 16)
-                .map_err(|_| format!("a bad chunk size: `{size_text}`"))?;
-            if size == 0 {
-                break body;
-            }
-            if body.len() + size > MOST_BODY {
-                return Err("the answer is too long".to_owned());
-            }
-            while rest.len() < line_end + 2 + size + 2 {
-                if ended {
-                    return Err("the answer ended in the middle of a chunk".to_owned());
-                }
-                more(&mut rest, &mut ended)?;
-            }
-            body.extend_from_slice(&rest[line_end + 2..line_end + 2 + size]);
-            rest.drain(..line_end + 2 + size + 2);
-        }
-    } else if let Some(length) = length {
-        if length > MOST_BODY {
-            return Err("the answer is too long".to_owned());
-        }
-        while rest.len() < length {
-            if ended {
-                return Err("the answer ended before its length".to_owned());
-            }
-            more(&mut rest, &mut ended)?;
-        }
-        rest.truncate(length);
-        rest
-    } else {
-        while !ended {
-            more(&mut rest, &mut ended)?;
-        }
-        rest
-    };
-    Ok((status, body))
-}
-
-/// Reads what has arrived. A TLS connection that ends without saying so ends the
-/// same as one that does: the length of the body is what is checked.
-fn read_some(stream: &mut impl Read, chunk: &mut [u8]) -> Result<usize, String> {
-    match stream.read(chunk) {
-        Ok(read) => Ok(read),
-        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(0),
-        Err(error) => Err(format!("cannot read the answer: {error}")),
-    }
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 /// The coordinator's API, asked on a thread of its own: an ask returns at once and
@@ -461,26 +304,6 @@ mod tests {
         assert!(CoordinatorUrl::parse("https://example.org:0").is_err());
         assert!(CoordinatorUrl::parse("https://example.org/v1").is_err());
         assert!(CoordinatorUrl::parse("https://").is_err());
-    }
-
-    #[test]
-    fn answers_are_read_by_length_by_chunks_and_to_the_close() {
-        let by_length = b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello and more";
-        assert_eq!(
-            read_answer(&mut &by_length[..]),
-            Ok((200, b"hello".to_vec()))
-        );
-        let chunked =
-            b"HTTP/1.1 404 Not Found\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x\r\nde\r\n0\r\n\r\n";
-        assert_eq!(read_answer(&mut &chunked[..]), Ok((404, b"abcde".to_vec())));
-        let to_close = b"HTTP/1.0 503 Busy\r\n\r\nlater";
-        assert_eq!(
-            read_answer(&mut &to_close[..]),
-            Ok((503, b"later".to_vec()))
-        );
-        let short = b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhi";
-        assert!(read_answer(&mut &short[..]).is_err());
-        assert!(read_answer(&mut &b"SSH-2.0\r\n\r\n"[..]).is_err());
-        assert!(read_answer(&mut &b""[..]).is_err());
+        assert!(CoordinatorUrl::parse("https://[::1]9").is_err());
     }
 }

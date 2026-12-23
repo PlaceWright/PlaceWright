@@ -1,0 +1,11 @@
+[package]
+name = "placewright-http1"
+description = "The client's end of HTTP/1.1, as little as our own fetches need: connecting, a request's head, and reading an answer."
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

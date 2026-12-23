@@ -128,7 +128,7 @@ pub enum FetchError { NotFound, Status(u16), Truncated { expected: u64, got: u64
 | Host | Fetch | Where |
 |---|---|---|
 | Native, files | `FileFetch`: reads in order on one thread of its own, so a slow disk holds no frame | `placewright-assets` |
-| Native, HTTP | `HttpFetch`: plain HTTP/1.1, one thread a fetch, `Range` for a span, a body sized by `Content-Length`, chunked or ended by the close; connect limit 10 s, read limit 20 s | `placewright-assets` |
+| Native, HTTP | `HttpFetch`: plain HTTP/1.1, one thread a fetch, `Range` for a span, a body sized by `Content-Length`, chunked or ended by the close, at most 4 GiB of it; every address of the host is tried, each for 10 s at most; read limit 20 s | `placewright-assets` |
 | In memory | `MemoryFetch`: answers within the call | `placewright-pack` |
 | Browser | The page's `fetch`, in the browser client's crate | The browser client |
 

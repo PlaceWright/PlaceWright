@@ -255,34 +255,27 @@ pub fn read(path: &Path) -> Result<Project, ProjectError> {
         ),
     })?;
     let project = parse(path, &text)?;
-    if let Some(icon) = project.icon_path() {
-        if !icon.is_file() {
-            return Err(ProjectError {
-                file: path.to_owned(),
-                line: icon_line(&text),
-                message: format!(
-                    "the icon `{}` is not there (looked for {}). Give its path from the folder \
-                     the project file is in",
-                    project.icon.as_deref().unwrap_or(Path::new("")).display(),
-                    icon.display()
-                ),
-            });
+    let there = |what: &str, given: &Path, file: &Path, line: Option<usize>| {
+        if file.is_file() {
+            return Ok(());
         }
+        Err(ProjectError {
+            file: path.to_owned(),
+            line,
+            message: format!(
+                "the {what} `{}` is not there (looked for {}). Give its path from the folder \
+                 the project file is in",
+                given.display(),
+                file.display()
+            ),
+        })
+    };
+    if let (Some(given), Some(icon)) = (&project.icon, project.icon_path()) {
+        there("icon", given, &icon, icon_line(&text))?;
     }
     for (entry, line) in project.places.iter().zip(place_lines(&text)) {
         let file = project.place_path(entry);
-        if !file.is_file() {
-            return Err(ProjectError {
-                file: path.to_owned(),
-                line,
-                message: format!(
-                    "the place file `{}` is not there (looked for {}). Give its path from \
-                     the folder the project file is in",
-                    entry.file.display(),
-                    file.display()
-                ),
-            });
-        }
+        there("place file", &entry.file, &file, line)?;
     }
     Ok(project)
 }

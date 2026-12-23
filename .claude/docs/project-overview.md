@@ -302,6 +302,7 @@ One Cargo workspace. Crates are named `placewright-` plus their job and live in 
 | `placewright-ticket` | Join tickets: the coordinator's signer and the game server's check | No |
 | `placewright-login` | A client's guest key and its proof, and the messages of login and join between a client and its coordinator | Yes |
 | `placewright-identity` | The identity role for guests: challenges, the check of a guest's proof, and the user records | No |
+| `placewright-http1` | The client's end of HTTP/1.1, as little as our own fetches need and with no TLS: connecting, a request's head, and reading an answer within limits. `placewright-http` and `placewright-assets` speak through it | No |
 | `placewright-http` | The coordinator's HTTP API: its paths, the game key that secures it, and a client's end of it, the `HttpsCoordinator` link | No |
 | `placewright-packager` | The [packager](packager.md): reads and checks a project file, reports what a place holds, and bakes a game's packs, as functions the command and the wizard both call | No |
 | `placewright-download` | [Fetches the developer's own assets](packager.md#downloading-assets) with their API keys, and keeps them in a cache for all their projects | No |

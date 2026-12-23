@@ -84,10 +84,7 @@ impl AgentSecret {
         if path.exists() {
             return Ok((AgentSecret::read(path)?, false));
         }
-        let mut bytes = [0; SECRET_LEN];
-        SystemRandom::new()
-            .fill(&mut bytes)
-            .map_err(|_| "cannot draw an agents' secret from the system".to_owned())?;
+        let bytes = random_bytes(SECRET_LEN)?;
         if let Some(folder) = path.parent().filter(|f| !f.as_os_str().is_empty()) {
             make_folder(folder)?;
         }
@@ -298,6 +295,12 @@ impl AgentClient {
         }
     }
 
+    /// Posts a body as JSON.
+    fn post_json(&self, path: &str, body: &impl Serialize) -> Result<Vec<u8>, AgentError> {
+        let body = serde_json::to_vec(body).map_err(|e| AgentError::Unreachable(e.to_string()))?;
+        self.post(path, &body)
+    }
+
     /// Asks for a challenge and joins with its proof.
     pub fn join(
         &self,
@@ -322,8 +325,7 @@ impl AgentClient {
             ports,
             host,
         };
-        let body = serde_json::to_vec(&join).map_err(odd)?;
-        let answer = self.post(JOIN, &body)?;
+        let answer = self.post_json(JOIN, &join)?;
         serde_json::from_slice(&answer).map_err(odd)
     }
 
@@ -334,8 +336,7 @@ impl AgentClient {
             token: token.to_owned(),
             taken_through,
         };
-        let body = serde_json::to_vec(&ask).map_err(|e| AgentError::Unreachable(e.to_string()))?;
-        let answer = self.post(ORDERS, &body)?;
+        let answer = self.post_json(ORDERS, &ask)?;
         let orders: Orders = serde_json::from_slice(&answer).map_err(|error| {
             AgentError::Unreachable(format!("the coordinator's orders do not read: {error}"))
         })?;
@@ -344,8 +345,7 @@ impl AgentClient {
 
     /// Tells the coordinator its news.
     pub fn tell(&self, news: &News) -> Result<(), AgentError> {
-        let body = serde_json::to_vec(news).map_err(|e| AgentError::Unreachable(e.to_string()))?;
-        self.post(NEWS, &body).map(drop)
+        self.post_json(NEWS, news).map(drop)
     }
 }
 

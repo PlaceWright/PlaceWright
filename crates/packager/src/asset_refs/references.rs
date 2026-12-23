@@ -8,8 +8,9 @@
 use std::fmt;
 
 use placewright_assets::content::REPLACEMENTS;
+use placewright_core::value::asset::{after, id_digits};
 
-use crate::asset_refs::ids::{self, Sure};
+pub use placewright_core::value::asset::{asset_id, is_reference, reference_to};
 
 /// What stands for a reference in a pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,66 +54,8 @@ impl fmt::Display for AssetKind {
     }
 }
 
-/// The beginnings of a reference to an asset, compared without case.
-const SCHEMES: [&str; 4] = ["rbxassetid://", "rbxasset://", "rbxthumb://", "rbxhttp://"];
-
 /// The fonts Studio ships, which a place names by path.
 const FONTS: &str = "rbxasset://fonts/";
-
-/// `text` after `prefix`, compared without case.
-fn after<'t>(text: &'t str, prefix: &str) -> Option<&'t str> {
-    let head = text.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix)
-        .then(|| &text[prefix.len()..])
-}
-
-/// The path and query of a URL on `roblox.com` or a host under it that names an
-/// asset, as `www.roblox.com/asset/?id=1` and `assetdelivery.roblox.com/v1/asset?id=1`.
-fn asset_url(text: &str) -> Option<&str> {
-    let rest = after(text, "https://").or_else(|| after(text, "http://"))?;
-    let slash = rest.find('/')?;
-    let host = rest[..slash].to_ascii_lowercase();
-    let path = &rest[slash..];
-    let theirs = host == "roblox.com" || host.ends_with(".roblox.com");
-    let names_asset = path
-        .split(['?', '#'])
-        .next()?
-        .split('/')
-        .any(|part| part.eq_ignore_ascii_case("asset"));
-    (theirs && names_asset).then_some(path)
-}
-
-/// Whether a text is a reference to an asset.
-pub fn is_reference(text: &str) -> bool {
-    let text = text.trim();
-    SCHEMES.iter().any(|scheme| after(text, scheme).is_some()) || asset_url(text).is_some()
-}
-
-/// The digits a text starts with, if any.
-fn leading_digits(text: &str) -> Option<&str> {
-    let end = text
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(text.len());
-    (end > 0).then(|| &text[..end])
-}
-
-/// The digits of the id a reference names.
-fn id_digits(text: &str) -> Option<&str> {
-    if let Some(rest) = after(text, "rbxassetid://") {
-        return leading_digits(rest);
-    }
-    let (_, query) = asset_url(text)?.split_once('?')?;
-    query
-        .split(['&', '#'])
-        .find_map(|pair| leading_digits(after(pair, "id=")?))
-}
-
-/// The asset id a reference names. `None` for one that names no id: a file Studio
-/// ships, or a thumbnail, which is a picture of an asset and not the asset; and for a
-/// number that [cannot be one](ids::check).
-pub fn asset_id(reference: &str) -> Option<u64> {
-    ids::check(id_digits(reference.trim())?, Sure::Meant).ok()
-}
 
 /// The digits of the id in a reference or in the address of an asset's page, as
 /// `create.roblox.com/store/asset/123/A-Name`.
@@ -165,11 +108,6 @@ pub(crate) fn format_mark(text: &str) -> Option<usize> {
     rest[options..]
         .starts_with(['d', 'i', 'u', 's', 'f', 'g', '*'])
         .then_some(options + 2)
-}
-
-/// The reference an id is written as.
-pub fn reference_to(id: u64) -> String {
-    format!("rbxassetid://{id}")
 }
 
 /// What stands for a reference.
@@ -235,30 +173,6 @@ mod tests {
         assert!(!is_reference("https://example.com/?at=roblox.com/asset"));
         assert!(!is_reference("https://notroblox.com/asset/?id=1"));
         assert!(!is_reference("é"));
-    }
-
-    #[test]
-    fn the_ways_of_writing_an_id_name_one_asset() {
-        for text in [
-            "rbxassetid://123",
-            " rbxassetid://0123 ",
-            "http://www.roblox.com/asset/?id=123",
-            "https://roblox.com/asset?version=2&ID=123",
-            "https://assetdelivery.roblox.com/v1/asset/?id=123&x=1",
-        ] {
-            assert_eq!(asset_id(text), Some(123), "{text}");
-        }
-        for text in [
-            "rbxassetid://",
-            "rbxassetid://0",
-            "rbxassetid://1000000000000000",
-            "rbxasset://textures/a.png",
-            "rbxthumb://type=Asset&id=123&w=150&h=150",
-            "https://example.com/asset/?id=123",
-            "123",
-        ] {
-            assert_eq!(asset_id(text), None, "{text}");
-        }
     }
 
     #[test]

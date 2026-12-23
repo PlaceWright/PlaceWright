@@ -1,13 +1,17 @@
 //! The loader over files and over HTTP from a static server on 127.0.0.1 gives the
 //! same results, failures included.
 
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use placewright_assets::serve::{Faults, StaticServer};
-use placewright_assets::{content, write_bundle, write_folder, FileFetch, HttpFetch};
+use placewright_assets::{content, get, write_bundle, write_folder, FileFetch, HttpFetch};
 use placewright_pack::{
-    image, Fetch, LoadError, Loaded, Loader, Location, Pack, Side, Sides, INDEX_PATH,
+    image, Fetch, FetchError, LoadError, Loaded, Loader, Location, Pack, Side, Sides, Span,
+    INDEX_PATH,
 };
 
 const BUILD: &str = "test-build";
@@ -305,4 +309,65 @@ fn the_built_in_pack_holds_the_textures_the_sky_and_the_rig_for_a_client() {
     for item in loaded {
         assert!(item.result.is_ok(), "{item:?}");
     }
+}
+
+/// Answers one request on `listener` with `answer`, and gives the request's head.
+fn answer_once(listener: TcpListener, answer: &'static [u8]) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut head = String::new();
+        let mut lines = BufReader::new(&stream);
+        while !head.ends_with("\r\n\r\n") {
+            assert!(lines.read_line(&mut head).unwrap() > 0, "{head}");
+        }
+        (&stream).write_all(answer).unwrap();
+        head
+    })
+}
+
+#[test]
+fn a_host_is_reached_at_whichever_of_its_addresses_answers() {
+    let folder = scratch("addresses");
+    std::fs::write(folder.join("file"), b"0123456789").unwrap();
+    // The server listens on 127.0.0.1 alone, and `localhost` may be `::1` first.
+    let server = StaticServer::start(&folder, 0).unwrap();
+    let url = format!("http://localhost:{}/file", server.port());
+    assert_eq!(get(&url, None), Ok(b"0123456789".to_vec()));
+    let middle = Span::At { start: 2, len: 3 };
+    assert_eq!(get(&url, Some(middle)), Ok(b"234".to_vec()));
+    assert_eq!(get(&url, Some(Span::Last { len: 2 })), Ok(b"89".to_vec()));
+}
+
+#[test]
+fn a_host_is_reached_by_an_ipv6_address_in_brackets() {
+    let Ok(listener) = TcpListener::bind(("::1", 0)) else {
+        eprintln!("skipped: this machine has no IPv6");
+        return;
+    };
+    let port = listener.local_addr().unwrap().port();
+    let asked = answer_once(listener, b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+    let url = format!("http://[::1]:{port}/a/b");
+    assert_eq!(get(&url, None), Ok(b"hi".to_vec()));
+    let head = asked.join().unwrap();
+    assert!(head.starts_with("GET /a/b HTTP/1.1\r\n"), "{head}");
+    assert!(
+        head.contains(&format!("\r\nHost: [::1]:{port}\r\n")),
+        "{head}"
+    );
+}
+
+#[test]
+fn a_host_that_says_it_will_send_too_much_is_refused() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let asked = answer_once(
+        listener,
+        b"HTTP/1.1 200 OK\r\nContent-Length: 4294967297\r\n\r\nhi",
+    );
+    let answer = get(&url, None);
+    assert!(
+        matches!(&answer, Err(FetchError::Failed(why)) if why.contains("too long")),
+        "{answer:?}"
+    );
+    asked.join().unwrap();
 }
