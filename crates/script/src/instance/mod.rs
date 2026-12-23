@@ -146,7 +146,10 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
         "AncestryChanged" => Signal::AncestryChanged,
         "Destroying" => Signal::Destroying,
         _ => {
-            let all = SERVICE_SIGNALS.iter().chain(crate::interface::gui::SIGNALS);
+            let all = SERVICE_SIGNALS
+                .iter()
+                .chain(crate::interface::gui::SIGNALS)
+                .chain(&crate::remote::SIGNALS);
             let fires = all.into_iter().any(|(class, names)| {
                 names.contains(&name) && model.is_a(id, class).unwrap_or(false)
             });
@@ -352,6 +355,9 @@ pub(crate) fn register(
                     }
                 }
             }
+            if let Some(why) = crate::remote::unreadable(&model, id, &key) {
+                return fail(why);
+            }
             if let Some(signal) = signal_named(&model, id, &key) {
                 if key == crate::instance::attributes::CHANGED {
                     drop(model);
@@ -378,6 +384,9 @@ pub(crate) fn register(
                 return fail("attempt to index a value that is not an Instance");
             };
             let key = key_text(args.get(1));
+            if let Some(set) = crate::remote::set_callback(&s, id, &key, args.get(2)) {
+                return set;
+            }
             let (expected, classes) = {
                 let model = s.model.borrow();
                 if !model.contains(id) {

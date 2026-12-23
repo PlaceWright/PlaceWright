@@ -135,6 +135,12 @@ pub trait Connection {
     /// The other end's address, as the transport writes it.
     fn remote_address(&self) -> &str;
 
+    /// How long a message takes to the other end and back, in seconds, as the transport
+    /// last measured it. `None` if it measures nothing.
+    fn round_trip(&self) -> Option<f64> {
+        None
+    }
+
     /// Whether the connection has closed, from either end.
     fn is_closed(&self) -> bool {
         matches!(self.state(), ConnectionState::Closed(_))

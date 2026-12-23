@@ -298,6 +298,7 @@ fn a_player_who_leaves_takes_the_character_along() {
     let (player, character) = (world.player(), world.character().unwrap());
     let mut server = placewright_players::Server::new();
     // A server of its own can remove only a player it added.
+    server.player_leaving(&mut world.model.borrow_mut(), player, Value::Nil);
     server.remove_player(&mut world.model.borrow_mut(), player);
     assert!(!world.model.borrow().is_destroyed(character).unwrap());
     let other = placewright_players::User {
@@ -317,6 +318,7 @@ fn a_player_who_leaves_takes_the_character_along() {
         print(#players:GetPlayers(), players.LocalPlayer.Name, workspace.Guest.Humanoid.DisplayName)
         "#,
     );
+    server.player_leaving(&mut world.model.borrow_mut(), guest, Value::Nil);
     server.remove_player(&mut world.model.borrow_mut(), guest);
     world.steps(1);
     assert_eq!(world.printed(), ["2 Player A guest", "leaving Guest"]);

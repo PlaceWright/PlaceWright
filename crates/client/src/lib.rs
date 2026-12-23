@@ -35,6 +35,8 @@ use placewright_transport::close as transport_close;
 
 mod fonts;
 pub mod limits;
+mod parts;
+mod remotes;
 pub mod sound;
 
 pub use fonts::FontFeed;
@@ -67,6 +69,8 @@ pub struct Client {
     told_floor: Option<(NetId, u32)>,
     /// The tracks last told, with the `Animator` they play on.
     told_tracks: Option<(NetId, Vec<TrackReport>)>,
+    /// The loose parts it simulates.
+    parts: parts::Parts,
     /// The movements of the other players' characters, by root part.
     remotes: HashMap<NetId, Interpolator>,
     /// The other players' characters: the signals of their `Humanoid`s fire here from
@@ -160,6 +164,7 @@ impl Client {
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         // The tree is the server's to decide; this side follows it.
         runtime.follow_server();
+        runtime.carry_remotes();
         // A client moves its own player's character and no other, and leaves loose
         // parts to the server.
         let (entered, world) = simulation::attach_client(&runtime, |model, character| {
@@ -181,6 +186,7 @@ impl Client {
             told_movement: None,
             told_floor: None,
             told_tracks: None,
+            parts: parts::Parts::default(),
             remotes: HashMap::new(),
             followers: Follower::new(),
             clock,
@@ -250,13 +256,14 @@ impl Client {
         self.show_between();
         self.load_fonts();
         self.runtime.render_step(passed);
+        self.send_remotes()?;
         self.play_sounds();
         self.dead_for = match (self.is_dead(), self.dead_for) {
             (true, Some(seconds)) => Some(seconds + passed),
             (true, None) => Some(0.0),
             (false, _) => None,
         };
-        Ok(())
+        self.leave_if_kicked()
     }
 
     /// Builds the body of the terrain the server has sent so far, which the steps
@@ -319,6 +326,19 @@ impl Client {
         for warning in warnings {
             self.warn(&warning);
         }
+    }
+
+    /// Whether the game has the default loading screen taken away before the world is
+    /// ready: a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`, or there is
+    /// something in `ReplicatedFirst` and the player was let in more than
+    /// [`limits::OWN_SCREEN_AFTER`] ago, `waited` being how long.
+    pub fn removes_loading_screen(&self, waited: f64) -> bool {
+        self.runtime.loading_screen_removed()
+            || waited > limits::OWN_SCREEN_AFTER && {
+                let model = self.runtime.model().borrow();
+                let first = model.service("ReplicatedFirst");
+                first.is_some_and(|first| model.children(first).is_ok_and(|c| !c.is_empty()))
+            }
     }
 
     /// Whether a font the interface needs has not come yet.
@@ -592,6 +612,21 @@ impl Client {
                         self.warn("terrain from the server was dropped");
                     }
                 }
+                Ok(ToClient::Remote(call)) => {
+                    self.remote_arrived(call);
+                    applied = true;
+                }
+                Ok(ToClient::Own {
+                    group,
+                    epoch,
+                    parts,
+                }) => self.own(group, epoch, parts),
+                Ok(ToClient::Disown { group }) => self.disown(group),
+                Ok(ToClient::Ping { seconds }) => {
+                    if let Some(player) = self.player {
+                        self.runtime.set_ping(player, f64::from(seconds));
+                    }
+                }
                 Err(error) => self.warn(&format!("a message was dropped: {error}")),
             }
         }
@@ -607,7 +642,10 @@ impl Client {
             ConnectionState::Closed(info)
                 if matches!(
                     info.code,
-                    close::BUILD_MISMATCH | close::SHUT_DOWN | close::JOINED_ELSEWHERE
+                    close::BUILD_MISMATCH
+                        | close::SHUT_DOWN
+                        | close::JOINED_ELSEWHERE
+                        | close::KICKED
                 ) =>
             {
                 Err(info.reason.clone())
@@ -766,6 +804,9 @@ impl Client {
     ///   jumped, reliably, when there is something to say;
     /// - the tracks playing on its `Animator`, reliably, when one starts, stops or
     ///   changes.
+    ///
+    /// Where the loose parts it simulates are goes after it, and then what its scripts used
+    /// of remotes.
     pub fn send(&mut self) -> Result<(), String> {
         let entered = std::mem::take(&mut *self.entered.borrow_mut());
         let said = self.read_own_character();
@@ -839,7 +880,8 @@ impl Client {
                 self.told_tracks = Some((animator, tracks));
             }
         }
-        Ok(())
+        self.send_parts()?;
+        self.send_remotes()
     }
 
     /// Reads what there is to say of the client's own living character.

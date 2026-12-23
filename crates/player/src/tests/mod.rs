@@ -27,6 +27,7 @@ use placewright_transport::{
 use crate::client::Client;
 use crate::server::{Door, GameServer};
 
+mod changes;
 mod costs;
 mod frames;
 mod friends;
@@ -37,8 +38,10 @@ mod loading;
 mod network;
 mod options;
 mod others;
+mod owners;
 mod packaged;
 mod parts;
+mod remotes;
 mod replicated;
 mod servers;
 mod sound;

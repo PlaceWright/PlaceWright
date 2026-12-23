@@ -38,6 +38,8 @@ pub(crate) struct Shared {
     /// Over WebTransport, why the other end said it was closing, from its close record
     /// or its session's close.
     peer_close: Option<CloseInfo>,
+    /// The connection once it is open, for its round trip.
+    open: Option<quinn::Connection>,
 }
 
 pub(crate) type SharedRef = Arc<Mutex<Shared>>;
@@ -50,6 +52,7 @@ impl Shared {
             unreliable: VecDeque::new(),
             path_max_datagram: None,
             peer_close: None,
+            open: None,
         }))
     }
 }
@@ -261,6 +264,11 @@ impl Connection for QuicConnection {
     fn remote_address(&self) -> &str {
         &self.remote
     }
+
+    fn round_trip(&self) -> Option<f64> {
+        let shared = lock(&self.shared);
+        shared.open.as_ref().map(|open| open.rtt().as_secs_f64())
+    }
 }
 
 impl Drop for QuicConnection {
@@ -368,7 +376,11 @@ pub(crate) async fn run(
     linger: Duration,
 ) {
     let connection = link.quic().clone();
-    lock(&shared).path_max_datagram = connection.max_datagram_size();
+    {
+        let mut shared = lock(&shared);
+        shared.path_max_datagram = connection.max_datagram_size();
+        shared.open = Some(connection.clone());
+    }
     let (finished, mut peer_finished) = oneshot::channel();
     let reader = tokio::spawn(read_stream(
         recv,
@@ -433,6 +445,7 @@ pub(crate) async fn run(
         (Link::Quic(_), None) => close_info(&error),
         (Link::WebTransport(_), None) => web_close_info(&error),
     };
+    lock(&shared).open = None;
     set_closed(&shared, why);
     datagrams.abort();
     writer.abort();

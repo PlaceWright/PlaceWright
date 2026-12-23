@@ -22,6 +22,9 @@ pub struct Loading {
 
 /// What a world still waits for.
 struct Waits {
+    /// Whether the game shows a screen of its own, or none, and waits only for a
+    /// renderer that can draw.
+    removed: bool,
     /// Whether the server has told of nothing yet.
     empty: bool,
     images: usize,
@@ -48,7 +51,8 @@ impl Loading {
     /// is done, if that is known; or `None` once the world can be shown. It can once
     /// the world has come, and so have its images, or they have been waited for long
     /// enough, the terrain is meshed and its body built, so the world can move, and
-    /// the renderer has nothing left to ready.
+    /// the renderer has nothing left to ready. A game that removes the screen waits for
+    /// the renderer alone.
     pub fn look(
         &mut self,
         client: &Client,
@@ -57,6 +61,7 @@ impl Loading {
     ) -> Option<(Step, Option<f32>)> {
         self.step(
             Waits {
+                removed: client.removes_loading_screen(now - self.let_in),
                 empty: client.replicated() == 0,
                 images: view.images_left(),
                 images_asked: view.images.as_ref().map_or(0, |images| images.asked()),
@@ -70,6 +75,9 @@ impl Loading {
 
     fn step(&mut self, waits: Waits, now: f64) -> Option<(Step, Option<f32>)> {
         let done = |left: usize, of: usize| Some(1.0 - left as f32 / of.max(1) as f32);
+        if waits.removed && waits.graphics == 0 && !waits.empty {
+            return None;
+        }
         let images = waits.images > 0 && now - self.let_in <= IMAGE_WAIT;
         Some(if images && waits.images_asked > 0 {
             (Step::LoadingWorld, done(waits.images, waits.images_asked))
@@ -98,6 +106,7 @@ mod tests {
     use super::*;
 
     const READY: Waits = Waits {
+        removed: false,
         empty: false,
         images: 0,
         images_asked: 8,
@@ -137,5 +146,13 @@ mod tests {
         );
         assert_eq!(at(graphics(1), 11.0), Some((Step::PreparingGraphics, half)));
         assert_eq!(at(READY, 11.0), None);
+        // A game that removed the screen is shown while its images still come.
+        let removed = |graphics: usize| Waits {
+            removed: true,
+            graphics,
+            ..images()
+        };
+        assert!(at(removed(1), 11.0).is_some());
+        assert_eq!(at(removed(0), 11.0), None);
     }
 }

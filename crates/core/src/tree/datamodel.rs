@@ -892,7 +892,18 @@ impl DataModel {
 
     fn queue_changed(&mut self, id: InstanceId, property: &str) {
         let name: Rc<str> = property.into();
-        self.queue(id, &Signal::Changed, &[Value::String(name.clone())]);
+        // A value object says only that its value changed, and to what. Attributes have
+        // signals of their own.
+        let says = if self.is_a(id, "ValueBase") == Ok(true) {
+            (property == "Value")
+                .then(|| self.get(id, property).ok())
+                .flatten()
+        } else {
+            (property != "Attributes").then(|| Value::String(name.clone()))
+        };
+        if let Some(says) = says {
+            self.queue(id, &Signal::Changed, &[says]);
+        }
         self.queue(id, &Signal::PropertyChanged(name), &[]);
     }
 
@@ -1130,6 +1141,12 @@ impl DataModel {
     /// Whether the connection is still connected.
     pub fn is_connected(&self, connection: ConnectionId) -> bool {
         self.connections.contains_key(&connection)
+    }
+
+    /// Whether anything is connected to the signal.
+    pub fn has_connections(&self, id: InstanceId, signal: &Signal) -> bool {
+        self.inst(id)
+            .is_ok_and(|instance| instance.connections.iter().any(|c| c.signal == *signal))
     }
 
     /// Queues one call for each listener connected to the signal at this moment, in

@@ -27,15 +27,19 @@ mod messages;
 mod server_end;
 
 pub use client_end::{client, interpolate};
+pub use messages::remote::{
+    too_large_for_a_datagram, WireRemote, MOST_FROM_CLIENT, MOST_FROM_SERVER, MOST_UNRELIABLE,
+};
 pub use messages::{close, message, snapshot, terrain, wire};
-pub use server_end::{remote, server};
+pub use server_end::{ownership, remote, server};
 
 pub use client_end::client::{Applied, ApplyError, Mirror};
 pub use client_end::interpolate::Interpolator;
 pub use messages::message::{
-    Change, Movement, RemoteMovement, ToClient, ToServer, TrackReport, MAX_CHANGES, MAX_STATES,
-    MAX_TRACKS,
+    Change, Movement, PartReport, RemoteMovement, ToClient, ToServer, TrackReport, MAX_CHANGES,
+    MAX_REPORTS, MAX_STATES, MAX_TRACKS,
 };
 pub use messages::wire::{DecodeOther, EncodeOther, NetId, WireValue};
+pub use server_end::ownership::PartLimits;
 pub use server_end::remote::tracks_differ;
 pub use server_end::server::{ClientView, MovementLimits, Replicator, Skip, Verdict};

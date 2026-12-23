@@ -11,7 +11,8 @@ fn loose_parts_are_the_servers_and_the_client_follows_them() {
     place
         .set(block, "Size", Value::Vector3([2.0, 2.0, 2.0]))
         .unwrap();
-    let high = Value::CFrame(CFrame::from_position([10.0, 20.0, 0.0]));
+    // Further from the player than what a client is given to simulate.
+    let high = Value::CFrame(CFrame::from_position([90.0, 20.0, 0.0]));
     place.set(block, "CFrame", high).unwrap();
     place.set_parent(block, Some(workspace)).unwrap();
     let mut pair = Pair::over(place, |connection| Box::new(connection));
@@ -75,10 +76,15 @@ fn a_player_walks_a_loose_ball_along_and_the_client_sees_it_roll() {
     pair.client.runtime.push_input(InputEvent::KeyDown(Key::W));
     for _ in 0..150 {
         pair.frames(1);
-        // The client's copy is where the server last said.
         let theirs = place_of(&pair.server.runtime().model().borrow());
         let ours = place_of(&pair.client.runtime.model().borrow());
-        assert_eq!(ours, theirs);
+        // The ball is this player's to simulate: the server has it where the client
+        // had it a moment ago.
+        let apart = [0, 1, 2].map(|axis| ours.position[axis] - theirs.position[axis]);
+        assert!(
+            placewright_core::constraint::length(apart) < 1.5,
+            "{ours:?} {theirs:?}"
+        );
     }
     pair.client.runtime.push_input(InputEvent::KeyUp(Key::W));
     let server = pair.server.runtime().model();

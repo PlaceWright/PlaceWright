@@ -24,6 +24,8 @@ const RUN_CONTEXT_CLIENT: u32 = 2;
 #[derive(Default)]
 pub(crate) struct ClientState {
     player: Cell<Option<InstanceId>>,
+    /// Whether scripts that arrive are looked at.
+    listening: Cell<bool>,
     started: RefCell<HashSet<InstanceId>>,
 }
 
@@ -120,11 +122,18 @@ fn listener(shared: &Rc<Shared>, action: fn(&Shared, &Lua, InstanceId)) -> Liste
     })
 }
 
-/// Makes `player` the local player: starts the client scripts that are in its
-/// containers now, and from then on each one that arrives there. Returns how many
-/// were started now.
+/// Makes `player` the local player and starts the client scripts of `ReplicatedFirst`,
+/// which run before the game counts as loaded. Returns how many.
+pub(crate) fn start_first(shared: &Shared, lua: &Lua, player: InstanceId) -> usize {
+    shared.client.player.set(Some(player));
+    let first = shared.model.borrow().service("ReplicatedFirst");
+    first.map_or(0, |first| scan(shared, lua, first))
+}
+
+/// Starts the client scripts that are in the local player's containers now, and from
+/// then on each one that arrives there. Returns how many were started now.
 pub(crate) fn start(shared: &Rc<Shared>, lua: &Lua, player: InstanceId) -> usize {
-    if shared.client.player.replace(Some(player)).is_none() {
+    if !shared.client.listening.replace(true) {
         let mut model = shared.model.borrow_mut();
         let root = model.root();
         // A script that arrives anywhere is looked at once.

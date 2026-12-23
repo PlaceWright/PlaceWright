@@ -53,12 +53,14 @@ pub fn property_set(model: &mut DataModel, id: InstanceId, property: &str, old: 
 }
 
 /// An instance is about to be removed. A `Player` under `Players` fires
-/// `PlayerRemoving(player)`.
+/// `PlayerRemoving(player, reason)`; the server does not say why, so it is `Unknown`.
 pub fn removing(model: &mut DataModel, id: InstanceId) {
     let players = model.service(PLAYERS);
     if is_player(model, id) && players.is_some() && model.parent(id) == Ok(players) {
         if let Some(players) = players {
-            model.fire_named(players, "PlayerRemoving", &[Value::Instance(Some(id))]);
+            let why = Value::enum_item("PlayerExitReason", 0);
+            let leaving = Value::Instance(Some(id));
+            model.fire_named(players, "PlayerRemoving", &[leaving, why]);
         }
     }
 }

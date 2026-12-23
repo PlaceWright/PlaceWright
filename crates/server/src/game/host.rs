@@ -21,10 +21,21 @@ use crate::game::server::{Door, GameServer};
 const SHORTEST_WAIT: f64 = 0.001;
 const LONGEST_WAIT: f64 = 0.05;
 
+/// How long scripts have for what they bound with `BindToClose`, as Roblox documents.
+pub const CLOSE_TIME: Duration = Duration::from_secs(30);
+
 /// What a server thread runs, a turn at a time.
 pub trait Turns {
     /// One turn. Returns how long, in seconds, until the next is wanted.
     fn turn(&mut self) -> f64;
+
+    /// Told once that it is to stop.
+    fn close(&mut self) {}
+
+    /// Whether it wants more turns before it stops.
+    fn is_closing(&self) -> bool {
+        false
+    }
 }
 
 /// A game server, as its thread runs it. The server holds its own handles on the
@@ -66,14 +77,31 @@ impl Turns for Served {
         self.server.pump(self.started.elapsed().as_secs_f64());
         self.server.until_next_step()
     }
+
+    fn close(&mut self) {
+        self.server.close();
+    }
+
+    fn is_closing(&self) -> bool {
+        self.server.is_closing()
+    }
 }
 
 /// Gives `turns` a turn whenever one is wanted, sleeping between two, until `stop`
-/// says to. `stop` is asked before every turn.
+/// says to, and then for as long as `turns` is closing, up to [`CLOSE_TIME`]. `stop` is
+/// asked before every turn.
 pub fn serve<T: Turns>(turns: &mut T, mut stop: impl FnMut(&T) -> bool) {
-    while !stop(turns) {
+    let turn = |turns: &mut T| {
         let wait = turns.turn().clamp(SHORTEST_WAIT, LONGEST_WAIT);
         std::thread::sleep(Duration::from_secs_f64(wait));
+    };
+    while !stop(turns) {
+        turn(turns);
+    }
+    turns.close();
+    let asked = Instant::now();
+    while turns.is_closing() && asked.elapsed() < CLOSE_TIME {
+        turn(turns);
     }
 }
 

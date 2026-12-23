@@ -48,3 +48,7 @@ pub const NOT_LET_IN: &str = "The game server did not let you in in time. Try ag
 pub fn lost(why: &str) -> String {
     format!("Lost the connection to the game: {why}. Join again to keep playing.")
 }
+
+/// How many seconds after the player is let in the default loading screen goes from a
+/// game with something in `ReplicatedFirst`. **Proposed:** Roblox documents a few seconds.
+pub const OWN_SCREEN_AFTER: f64 = 5.0;

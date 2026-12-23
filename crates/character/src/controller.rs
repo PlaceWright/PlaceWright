@@ -433,7 +433,7 @@ impl Characters {
             keep
         });
         self.hold(model, physics.world_mut(), &others);
-        push_loose(model, physics, &others, dt as f32);
+        push_loose(model, physics, found.iter().chain(&others), dt as f32);
 
         let gravity = gravity(model);
         let tick = Tick {
@@ -622,10 +622,10 @@ impl Characters {
     }
 }
 
-/// How far ahead of a character another side moves a loose part is pushed, in studs,
-/// and how many seconds of its walking speed are added to that. The character stops
-/// against where its own side last saw the part, which is behind where this side has
-/// it by the time the word took to cross.
+/// How far ahead of a character a loose part is pushed, in studs, and how many seconds
+/// of its walking speed are added to that. A character another side moves stops against
+/// where that side last saw the part, which is behind where this side has it by the
+/// time the word took to cross.
 const PUSH_REACH: f32 = 0.25;
 const PUSH_LEAD: f32 = 0.05;
 
@@ -641,20 +641,21 @@ const PUSH_AHEAD: f32 = 1.5;
 /// walk, and leaves a much larger one where it is.
 pub const PUSH_FORCE: f32 = 20000.0;
 
-/// Pushes the loose parts each living character another side moves walks into.
+/// Pushes the loose parts this side moves that a living character walks into, whichever
+/// side moves the character.
 ///
-/// Such a character is a fixed capsule here, put where its own side says, and that
-/// side holds the loose parts still where this side last told it: its character
-/// stops against them and never presses into them. So the push is this side's: a
-/// moving part just ahead of the capsule, along the way the character walks, is
-/// brought towards a little more than its walking speed by at most [`PUSH_FORCE`].
-fn push_loose<W: PhysicsWorld>(
+/// One another side moves is a fixed capsule here, put where its own side says, and
+/// that side holds this side's parts still: its character stops against them and never
+/// presses into them. One this side moves would climb a low part rather than press on
+/// it. So a moving part just ahead of the capsule, along the way the character walks,
+/// is brought towards a little more than its walking speed by at most [`PUSH_FORCE`].
+fn push_loose<'a, W: PhysicsWorld>(
     model: &DataModel,
     physics: &mut Physics<W>,
-    others: &[(InstanceId, InstanceId, InstanceId)],
+    characters: impl Iterator<Item = &'a (InstanceId, InstanceId, InstanceId)>,
     dt: f32,
 ) {
-    for (humanoid, character, root) in others {
+    for (humanoid, character, root) in characters {
         if humanoid::state(model, *humanoid) == HumanoidState::Dead {
             continue;
         }

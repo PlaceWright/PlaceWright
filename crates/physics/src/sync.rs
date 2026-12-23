@@ -70,6 +70,32 @@ pub struct PartHit {
 const LINEAR_VELOCITY: &str = "AssemblyLinearVelocity";
 const ANGULAR_VELOCITY: &str = "AssemblyAngularVelocity";
 
+/// The unanchored parts another side simulates.
+#[derive(Debug, Default)]
+enum Followed {
+    #[default]
+    None,
+    /// A client's: all but those its server gave it.
+    AllBut(BTreeSet<InstanceId>),
+    /// A server's: those it gave to clients.
+    Only(BTreeSet<InstanceId>),
+}
+
+impl Followed {
+    fn has(&self, id: InstanceId) -> bool {
+        match self {
+            Followed::None => false,
+            Followed::AllBut(own) => !own.contains(&id),
+            Followed::Only(given) => given.contains(&id),
+        }
+    }
+
+    /// Whether every part but its own is another side's to move, as a client's are.
+    fn leaves_the_rest(&self) -> bool {
+        matches!(self, Followed::AllBut(_))
+    }
+}
+
 /// What was last mirrored of one part.
 struct Tracked {
     desc: BoxDesc,
@@ -162,8 +188,8 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     /// Each part as last read, with the revision of its settings then and the step that
     /// last saw it.
     known: BTreeMap<InstanceId, (u64, Part, u64)>,
-    /// Whether unanchored parts are held where the tree puts them.
-    follows: bool,
+    /// The unanchored parts held where the tree puts them.
+    follows: Followed,
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
     host_builds_terrain: bool,
     pass: u64,
@@ -206,7 +232,7 @@ impl<W: PhysicsWorld> Physics<W> {
             hanging: Vec::new(),
             constraints: Constraints::default(),
             known: BTreeMap::new(),
-            follows: false,
+            follows: Followed::None,
             host_builds_terrain: false,
             pass: 0,
             substeps: SUBSTEPS,
@@ -304,7 +330,27 @@ impl<W: PhysicsWorld> Physics<W> {
     /// its `CFrame` changes, never written back and never destroyed for falling. A
     /// character still stands on one and is blocked by it, but cannot push it.
     pub fn follow_unanchored(&mut self) {
-        self.follows = true;
+        self.follow_all_but(BTreeSet::new());
+    }
+
+    /// As [`follow_unanchored`](Self::follow_unanchored), but for the parts the game
+    /// server gave this client to simulate. Those move as a server's do, welded and
+    /// constrained to each other alone, but are not destroyed for falling.
+    pub fn follow_all_but(&mut self, own: BTreeSet<InstanceId>) {
+        self.follows = Followed::AllBut(own);
+    }
+
+    /// Leaves these unanchored parts to the clients that simulate them, as a game server
+    /// does: each stays where the tree puts it, and takes what is welded to it along. One
+    /// that falls out of the world is destroyed as any other.
+    pub fn follow_only(&mut self, given: BTreeSet<InstanceId>) {
+        self.follows = Followed::Only(given);
+    }
+
+    /// The part whose body a part is in, itself for one on its own; `None` for one with
+    /// no body.
+    pub fn body_of(&self, id: InstanceId) -> Option<InstanceId> {
+        self.tracked.get(&id).map(|tracked| tracked.root)
     }
 
     /// Leaves the building of the terrain's body to the host, which calls
@@ -438,7 +484,7 @@ impl<W: PhysicsWorld> Physics<W> {
                 .partition(|id| self.world.contains(BodyId::Instance(**id)));
             led.extend::<BTreeSet<InstanceId>>(moved);
             // Neither is one welded to such a part.
-            let welds = self.welds.read(model, &all, self.follows);
+            let welds = self.welds.read(model, &all, self.follows.leaves_the_rest());
             self.hanging = if welds.is_empty() {
                 Vec::new()
             } else {
@@ -452,21 +498,32 @@ impl<W: PhysicsWorld> Physics<W> {
                 if led.contains(id) {
                     continue;
                 }
-                let Some(mut part) = self.read_part(model, *id) else {
+                let Some(part) = self.read_part(model, *id) else {
                     continue;
                 };
-                if self.follows {
-                    part.desc.motion = Motion::Fixed;
-                }
                 parts.insert(*id, part);
                 order.push(*id);
             }
-            // Where the server puts each part, a client leaves it: it welds nothing.
-            let groups = if welds.is_empty() || self.follows {
+            // Where the server puts each part, a client leaves it: it welds only its own.
+            let welds: Vec<_> = if self.follows.leaves_the_rest() {
+                let own =
+                    |weld: &assembly::Weld| !weld.parts.iter().any(|id| self.follows.has(*id));
+                welds.into_iter().filter(own).collect()
+            } else {
+                welds
+            };
+            let groups = if welds.is_empty() {
                 Vec::new()
             } else {
                 assembly::group(&parts, &welds)
             };
+            // Once they are grouped: what another side simulates is one body as here, and
+            // stands where that side has it.
+            for (id, part) in &mut parts {
+                if self.follows.has(*id) {
+                    part.desc.motion = Motion::Fixed;
+                }
+            }
             let grouped: BTreeSet<InstanceId> = groups
                 .iter()
                 .flat_map(|group| group.members.iter().map(|(id, _)| *id))
@@ -904,6 +961,7 @@ impl<W: PhysicsWorld> Physics<W> {
             height.map(|height| height as f32)
         });
         let mut fallen = Vec::new();
+        let leaves_the_rest = self.follows.leaves_the_rest();
         for (id, tracked) in &mut self.tracked {
             let now = if tracked.desc.motion == Motion::Dynamic {
                 let Some(now) = self.world.transform(BodyId::Instance(*id)) else {
@@ -912,11 +970,17 @@ impl<W: PhysicsWorld> Physics<W> {
                 if !now.position.iter().all(|n| n.is_finite()) {
                     continue;
                 }
-                if floor.is_some_and(|floor| now.position[1] < floor) {
+                if !leaves_the_rest && floor.is_some_and(|floor| now.position[1] < floor) {
                     fallen.push(*id);
                     continue;
                 }
                 now
+            } else if self.follows.has(*id)
+                && !leaves_the_rest
+                && floor.is_some_and(|floor| tracked.desc.cframe.position[1] < floor)
+            {
+                fallen.push(*id);
+                continue;
             } else if tracked.placed != tracked.desc.cframe {
                 // Welded to an anchored part, and put in its place.
                 tracked.desc.cframe

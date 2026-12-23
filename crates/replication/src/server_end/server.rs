@@ -17,6 +17,7 @@ use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 use crate::messages::message::{Change, Movement, ToClient};
 use crate::messages::terrain::{self, Streaming, TerrainSends, Unwritten, ViewTerrain};
 use crate::messages::wire::{EncodeOther, NetId, WireValue};
+use crate::server_end::ownership::{Owned, MOVED};
 use crate::server_end::remote::{Streams, ViewStreams};
 
 /// The services a client is never told of.
@@ -156,6 +157,8 @@ pub struct ClientView {
     refused: bool,
     /// What it was told of the characters it does not own.
     pub(crate) streams: ViewStreams,
+    /// The loose parts it simulates.
+    pub(crate) owned: Owned,
     /// What it holds of the terrain while the place streams.
     terrain: ViewTerrain,
     /// Whether this view is of the whole tree, as the server itself holds it: every
@@ -634,6 +637,13 @@ impl Replicator {
                 return None;
             }
         }
+        // Nor where the loose parts are that it simulates, but for what the server did.
+        if !fresh && MOVED.contains(&property) && view.simulates(id) {
+            let again = view.owned.again.remove(&(id, Rc::from(property)));
+            if !again {
+                return None;
+            }
+        }
         // The state of another player's living character crosses with its stream.
         if !fresh && property == humanoid::STATE {
             let owner = self.streams.humanoids.get(&id);
@@ -724,12 +734,12 @@ impl ClientView {
     }
 
     /// The wire name the client knows an instance by, if it has it.
-    pub(crate) fn net(&self, id: InstanceId) -> Option<NetId> {
+    pub fn name(&self, id: InstanceId) -> Option<NetId> {
         self.told.get(&id).map(|told| told.net)
     }
 
     /// Notes that a property of an instance the client has was set.
-    fn note_set(&mut self, id: InstanceId, property: &Rc<str>) {
+    pub(crate) fn note_set(&mut self, id: InstanceId, property: &Rc<str>) {
         if self.told.contains_key(&id) && self.sets_seen.insert((id, property.clone())) {
             self.sets.push((id, property.clone()));
         }

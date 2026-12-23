@@ -44,7 +44,7 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `GetVelocityAtPosition` | Not built |
 | `GetTouchingParts`, `GetConnectedParts`, `GetJoints`, `GetRootPart` | Not built |
 | `CanCollideWith` | Not built |
-| `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto` | Not built |
+| `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto`, `CanSetNetworkOwnership` | Built |
 | `Model:BreakJoints`, `Model:GetBoundingBox`, `Model:PivotTo`, `Model:MoveTo` | Not built |
 
 ## Shapes
@@ -118,6 +118,6 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | Feature | Status | Note |
 |---|---|---|
 | A character against the world | Partial | One capsule; see [the character](../design/character.md). Its rig's parts collide with nothing |
-| A character pushing loose parts | Partial | Only along the way it walks and only the first part met, by the server's rule |
+| A character pushing loose parts | Partial | Pushed only along the way it walks, and only the first part met; one another side simulates moves after the time the word takes to cross |
 | A character carried by a moving floor | Not built | |
-| Network ownership of loose parts | Not built | The server moves every loose part; a client holds each where the server puts it |
+| Network ownership of loose parts | Built | See [replication](replication.md#network-ownership) |

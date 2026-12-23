@@ -23,3 +23,6 @@ pub const SHUT_DOWN: u32 = 9;
 /// The user joined the same server again from elsewhere, which took this connection's
 /// place.
 pub const JOINED_ELSEWHERE: u32 = 10;
+/// A script of the game disconnected the player. The reason is the script's, or our own
+/// words if it gave none.
+pub const KICKED: u32 = 11;

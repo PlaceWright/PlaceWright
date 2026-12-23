@@ -15,6 +15,7 @@ use placewright_http::{CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, PUBL
 use placewright_replication::close;
 use placewright_roles::{JoinAnswer, UserRecord, BUILD_ID};
 use placewright_testkit::process::{build_folder, folder, free_ports, kill, Process, PATIENCE};
+use placewright_testkit::remotes;
 
 use super::*;
 use crate::session::roles::{self, Roles};
@@ -461,4 +462,39 @@ fn a_port_from_the_range_is_bound_again_at_once_when_its_server_has_stopped() {
     let bob = join(&run, "Bob");
     assert_eq!(bob.answer.server, ServerId(2), "a new server");
     assert!(bob.answer.address.0.starts_with(&at), "{:?}", bob.answer);
+}
+
+/// Every kind of remote, a loose part given to the player and a kick, between the server's
+/// process and a client over QUIC.
+#[test]
+fn remotes_and_a_players_parts_cross_between_two_processes() {
+    let folder = folder(build_folder(), "test-files/network", "remotes");
+    std::fs::write(folder.join("place.rbxlx"), remotes::place()).unwrap();
+    let run = Run::start_in(&folder, &[]);
+    let mut ada = join(&run, "Ada");
+    let started = Instant::now();
+    while !run.process.said().contains(remotes::CHECKS[5]) {
+        play(&mut [&mut ada], 0.05);
+        assert!(started.elapsed() < PATIENCE, "{}", run.process.said());
+    }
+    let said = run.process.said();
+    for check in remotes::CHECKS {
+        assert!(said.contains(check), "no `{check}` in {said}");
+    }
+
+    ada.client.runtime.run_source("kick", remotes::KICK_ME);
+    let why = loop {
+        let client = &mut ada.client;
+        client.runtime.step(Pace::step_length());
+        if let Err(why) = client.receive().and_then(|()| client.send()) {
+            break why;
+        }
+        assert!(started.elapsed() < PATIENCE, "{}", run.process.said());
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(why.contains(remotes::KICKED_WITH), "{why}");
+    run.process
+        .wait_for("check: gone Enum.PlayerExitReason.CreatorKick");
+    // The empty server is stopped, and its scripts have the time to save.
+    run.process.wait_for(remotes::CLOSED);
 }

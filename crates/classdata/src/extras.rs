@@ -116,6 +116,8 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
             "PlaybackState",
             Value::enum_item("PlaybackState", 0),
         );
+    // The reference pages give this as true, and every saved place has it so.
+    builder.add_default("SoundService", "RespectFilteringEnabled", Value::Bool(true));
     // A new terrain's colours are Studio's. The database's default colours are a
     // little off them: grass 106, 127, 63 where Studio gives 111, 126, 62. Its material
     // slots are none stored, which are the defaults in `MaterialColors`' colours, so a

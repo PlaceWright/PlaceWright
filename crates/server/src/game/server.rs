@@ -12,7 +12,8 @@ use placewright_replication::{
 };
 use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
 use placewright_script::{
-    Outcome, OutputSink, Runtime, Stores, TrackMirror, User, DEFAULT_SCRIPT_TIMEOUT,
+    CloseReason, ExitReason, Outcome, OutputSink, Runtime, SoundPlayed, Stores, TrackMirror, User,
+    DEFAULT_SCRIPT_TIMEOUT,
 };
 use placewright_starter::defaults::{self, Wanted};
 use placewright_starter::starter;
@@ -21,15 +22,30 @@ use placewright_transport::{Channel, Connection, Listener, MessageConnection};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::game::ownership::Owners;
+use crate::game::remotes::Calls;
 use crate::pace::Pace;
 use crate::simulation::{self, tracks};
 
 /// One connected client.
-struct Remote {
+pub(super) struct Remote {
     connection: Box<dyn Connection>,
-    view: ClientView,
+    pub(super) view: ClientView,
     /// The user its ticket admitted, once it has joined.
-    user: Option<UserId>,
+    pub(super) user: Option<UserId>,
+    /// Whether its player has left while the connection closes.
+    left: bool,
+    /// The remotes it used that the scripts have not heard of yet.
+    pub(super) calls: Calls,
+    /// The server's time when its round trip was last measured.
+    measured: Option<f64>,
+}
+
+impl Remote {
+    /// Its player, while that is in the game.
+    pub(super) fn here(&self) -> Option<InstanceId> {
+        self.view.player().filter(|_| !self.left)
+    }
 }
 
 /// Who a game server lets in, and where it says who has left.
@@ -53,17 +69,21 @@ fn close_code(refusal: Refusal) -> u32 {
 }
 
 pub struct GameServer {
-    runtime: Runtime,
+    pub(super) runtime: Runtime,
     listener: Box<dyn Listener>,
     door: Door,
-    clients: Vec<Remote>,
-    replicator: Replicator,
+    pub(super) clients: Vec<Remote>,
+    /// Whether the server is to stop.
+    closing: bool,
+    pub(super) replicator: Replicator,
     pace: Pace,
     /// The players' characters, which their clients move: the signals of their
     /// `Humanoid`s fire here from what the clients say.
     followers: Follower,
     /// How far a client may say its character went.
     limits: MovementLimits,
+    /// The loose parts the clients simulate.
+    pub(super) owners: Owners,
 }
 
 /// What a client is told when its server stops.
@@ -75,18 +95,27 @@ pub const JOINED_ELSEWHERE_REASON: &str =
     "You joined this game again from another window or device, so this one was \
      disconnected. Join again here to play from this one instead.";
 
+/// What a player is told whom a script disconnected without a word.
+pub const KICKED_REASON: &str = "The game disconnected you.";
+
+/// How often each client's round trip is measured, in seconds.
+const MEASURE_EVERY: f64 = 1.0;
+
 impl Drop for GameServer {
-    /// A server that stops tells each client why as it closes the connection.
+    /// A server that stops tells each client why as it closes the connection, and its
+    /// scripts that each player leaves.
     fn drop(&mut self) {
-        for client in &mut self.clients {
-            if !client.connection.is_closed() {
-                client.connection.close(close::SHUT_DOWN, SHUT_DOWN_REASON);
+        for index in 0..self.clients.len() {
+            let connection = &mut self.clients[index].connection;
+            if !connection.is_closed() {
+                connection.close(close::SHUT_DOWN, SHUT_DOWN_REASON);
             }
+            self.leave(index, ExitReason::Unknown);
         }
     }
 }
 
-fn warn(text: &str) {
+pub(super) fn warn(text: &str) {
     eprintln!("warning: game server: {text}");
 }
 
@@ -118,9 +147,10 @@ impl GameServer {
         runtime.set_clock(clock);
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         runtime.set_stores(stores);
+        runtime.carry_remotes();
         // A player's character is moved by that player's client. The server moves
         // the characters nobody else does.
-        simulation::attach(&runtime, |model, character| {
+        let world = simulation::attach(&runtime, |model, character| {
             simulation::player_of(model, character).is_none()
         });
         runtime.start_scripts();
@@ -129,10 +159,12 @@ impl GameServer {
             listener,
             door,
             clients: Vec::new(),
+            closing: false,
             replicator,
             pace: Pace::default(),
             followers: Follower::new(),
             limits: MovementLimits::default(),
+            owners: Owners::new(world),
         })
     }
 
@@ -163,18 +195,44 @@ impl GameServer {
     pub fn pump_steps(&mut self, steps: u32) {
         self.receive();
         for _ in 0..steps {
+            self.decide_owners();
             simulation::step(&self.runtime, &|_| true);
         }
         self.send();
     }
 
+    /// The server is to stop: lets nobody else in, and runs what its scripts bound with
+    /// `BindToClose` while the players are still here. It is given turns until
+    /// [`is_closing`](Self::is_closing) says no.
+    pub fn close(&mut self) {
+        self.closing = true;
+        let empty = self.clients.iter().all(|client| client.here().is_none());
+        self.runtime.close(if empty {
+            CloseReason::ServerEmpty
+        } else {
+            CloseReason::DeveloperShutdown
+        });
+    }
+
+    /// Whether a script still does what it bound to the server's end.
+    pub fn is_closing(&self) -> bool {
+        self.runtime.closing()
+    }
+
     /// Accepts new connections and takes every message that has arrived.
     pub fn receive(&mut self) {
-        while let Some(connection) = self.listener.accept() {
+        while let Some(mut connection) = self.listener.accept() {
+            if self.closing {
+                connection.close(close::SHUT_DOWN, SHUT_DOWN_REASON);
+                continue;
+            }
             self.clients.push(Remote {
                 connection,
                 view: ClientView::new(),
                 user: None,
+                left: false,
+                calls: Calls::default(),
+                measured: None,
             });
         }
         let mut index = 0;
@@ -201,11 +259,10 @@ impl GameServer {
                     }
                 }
             }
+            self.run_remotes(index);
             if self.clients[index].connection.is_closed() {
+                self.leave(index, ExitReason::Unknown);
                 let gone = self.clients.remove(index);
-                if let Some(player) = gone.view.player() {
-                    self.runtime.remove_player(player);
-                }
                 if let Some(user) = gone.user {
                     (self.door.notices)(&ServerNotice::Left {
                         game: self.door.gate.game(),
@@ -254,9 +311,7 @@ impl GameServer {
                     replaced
                         .connection
                         .close(close::JOINED_ELSEWHERE, JOINED_ELSEWHERE_REASON);
-                    if let Some(player) = replaced.view.player() {
-                        self.runtime.remove_player(player);
-                    }
+                    self.leave(other, ExitReason::Unknown);
                 }
                 let user = User {
                     name: seat.name,
@@ -279,6 +334,12 @@ impl GameServer {
                         eprintln!("game server: user {} joined", seat.user);
                         self.clients[index].view.set_player(player);
                         self.clients[index].user = Some(seat.user);
+                        // One that `PlayerAdded` turned away is told nothing of the
+                        // place.
+                        self.kick();
+                        if self.clients[index].here().is_none() {
+                            return;
+                        }
                         // Everything the client is told of the tree, the new player
                         // and its character included, and then which player is the
                         // client's. The others hear of the new player now too.
@@ -293,6 +354,22 @@ impl GameServer {
                     }
                 }
             }
+            ToServer::Parts { sequence, parts } => self.parts_arrived(index, sequence, &parts),
+            ToServer::Sound {
+                sound,
+                playing,
+                from_start,
+            } => {
+                let sound = self.replicator.instance(sound);
+                if let Some(sound) = sound.filter(|id| self.clients[index].view.knows(*id)) {
+                    self.runtime.play_for_client(SoundPlayed {
+                        sound,
+                        playing,
+                        from_start,
+                    });
+                }
+            }
+            ToServer::Remote(call) => self.remote_arrived(index, call),
             ToServer::Moved(movement) => {
                 let Some(part) = self.replicator.instance(movement.root) else {
                     return;
@@ -349,7 +426,43 @@ impl GameServer {
         }
     }
 
-    fn send_to(&mut self, index: usize, message: &ToClient) {
+    /// The player of a client leaves, if it has not already.
+    fn leave(&mut self, index: usize, reason: ExitReason) {
+        if let Some(player) = self.clients[index].here() {
+            self.clients[index].left = true;
+            self.runtime.remove_player(player, reason);
+        }
+    }
+
+    /// Disconnects the players the scripts kicked, each with the script's words.
+    fn kick(&mut self) {
+        for (player, message) in self.runtime.take_kicked() {
+            let Some(index) = (self.clients.iter()).position(|c| c.here() == Some(player)) else {
+                continue;
+            };
+            let reason = message.unwrap_or_else(|| KICKED_REASON.to_owned());
+            let connection = &mut self.clients[index].connection;
+            connection.close(close::KICKED, &reason);
+            self.leave(index, ExitReason::CreatorKick);
+        }
+    }
+
+    /// Measures how long a message takes to a client and back, and tells its scripts and
+    /// ours.
+    fn measure(&mut self, index: usize, player: InstanceId, now: f64) {
+        let client = &mut self.clients[index];
+        if client.measured.is_some_and(|at| now - at < MEASURE_EVERY) {
+            return;
+        }
+        client.measured = Some(now);
+        if let Some(seconds) = client.connection.round_trip() {
+            self.runtime.set_ping(player, seconds);
+            let seconds = seconds as f32;
+            self.send_to(index, &ToClient::Ping { seconds });
+        }
+    }
+
+    pub(super) fn send_to(&mut self, index: usize, message: &ToClient) {
         let connection = &mut self.clients[index].connection;
         let sent = match message.channel() {
             Channel::Unreliable => connection.send_datagram_message(message).map(drop),
@@ -365,6 +478,7 @@ impl GameServer {
     /// Tells each client that has joined what changed since it was last told, and
     /// one that has been told nothing everything.
     pub fn send(&mut self) {
+        self.check_owners();
         {
             let mut model = self.runtime.model().borrow_mut();
             let views = self.clients.iter_mut().map(|client| &mut client.view);
@@ -382,7 +496,7 @@ impl GameServer {
         self.replicator.terrain(&self.runtime.model().borrow());
         let now = self.runtime.time();
         for index in 0..self.clients.len() {
-            let Some(player) = self.clients[index].view.player() else {
+            let Some(player) = self.clients[index].here() else {
                 continue;
             };
             // The points a script asked to have streamed round this player.
@@ -406,6 +520,9 @@ impl GameServer {
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);
             }
+            for message in self.replicator.owned(&mut self.clients[index].view) {
+                self.send_to(index, &message);
+            }
             let terrain = {
                 let model = self.runtime.model().borrow();
                 self.replicator
@@ -423,7 +540,11 @@ impl GameServer {
                 self.send_to(index, &message);
             }
             self.correct(index);
+            self.measure(index, player, now);
         }
+        // What the scripts fired comes after the changes they made before it.
+        self.send_remotes();
+        self.kick();
         self.followers.forget_gone(&self.runtime.model().borrow());
     }
 

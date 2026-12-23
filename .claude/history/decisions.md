@@ -360,3 +360,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: blur and colour correction are kept at every quality level, since games use them to tell a player something; bloom, depth of field and the sun's rays go below level 4.
 - 2026-12-23: Each kind of work spread over frames does one piece in its turn even when the frame's time is spent. A place that took longer than the budget each frame never loaded its images.
 - 2026-12-23: The player and the browser client run and draw their frames through one crate, `placewright-view`. The browser takes the player's turns at the work spread over frames, in place of a fixed order in which building the terrain could hold the rest back, and keeps its 8 ms.
+- 2026-12-23: Proposed: remotes are built. The rates of 500 requests a second are Roblox's own; the size of a call, how much may wait and how deep tables go are limits of ours, since a remote is another machine's word.
+- 2026-12-23: Proposed: loose parts are simulated by the client of the nearest player, whole mechanisms at a time, as Roblox's network ownership has it. The server checks how far an owner says a part went, which Roblox does not, because a part put anywhere is the plainest way to cheat.
+- 2026-12-23: `PlayerRemoving` runs its listeners before the player's instances are destroyed, on every way out, a stopping server included. Before, a listener found nothing under the player to save.
+- 2026-12-23: `Changed` on a value object passes its new value, as Roblox documents, and does not fire for attributes.
+- 2026-12-23: A game server asked to stop waits up to 30 seconds for what its scripts bound with `BindToClose`, as Roblox does, so the coordinator gives it 40 seconds before it kills it, not 10.

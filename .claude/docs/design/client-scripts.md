@@ -8,7 +8,7 @@ A client script is a `LocalScript`, or a `Script` whose `RunContext` is Client. 
 
 An enabled client script runs when it is under the local player's `PlayerScripts`, `PlayerGui` or `Backpack`, under `Player.Character`, or under `ReplicatedFirst`, however deep.
 
-- `start_client_scripts` starts the ones already there: those in `ReplicatedFirst`, then the player's, then the character's. A resumption point follows.
+- `start_client_scripts` starts the ones already there: those in `ReplicatedFirst`; then, once `game.Loaded` has [fired](remotes.md#loading), the player's and the character's. A resumption point follows each.
 - From then on one starts when it arrives. The runtime listens to `DescendantAdded` on the root, and to the player's `CharacterAdded` and the change of its `Character`, which finds the scripts of a character that was in the tree before the player named it. So a script starts at the resumption point that delivers its arrival, or at once in immediate mode.
 - Each starts once, in its own thread, with `script` set and its full name as chunk name, as a server script does.
 - Server scripts start as before, with `start_scripts`. A `LocalScript` anywhere else, such as `Workspace` or `StarterPlayerScripts` itself, does not run.

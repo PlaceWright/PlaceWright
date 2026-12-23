@@ -27,11 +27,11 @@ Every game needs these.
 | Physics | Partial | Loose parts fall, slide, roll and bounce close to Studio, and move as welds and constraints join them. No collision groups or touch events | [physics](physics.md) |
 | Characters | Partial | A `Humanoid` walks, jumps, falls and dies, on our default rig or a `StarterCharacter`. It swims in terrain water. No climbing, sitting, `MoveTo`, avatars or accessories | [character](../design/character.md) |
 | Animation | Partial | `Animator:LoadAnimation`, tracks with weight, speed, priority and fades, keyframe animations. No markers or keyframe signals, no curve animations, no animation by asset id | [rig-and-animation](../design/rig-and-animation.md) |
-| Players | Partial | Joining, spawn locations, `CharacterAdded` and its kin, health, death, respawning, the starter scripts and `StarterGui`. No `Kick`, teams, `StarterPack` or loading of an appearance | [players](../design/players.md) |
+| Players | Partial | Joining, spawn locations, `CharacterAdded` and its kin, health, death, respawning, the starter scripts and `StarterGui`, `Kick`. No teams, `StarterPack` or loading of an appearance | [players](../design/players.md) |
 | Input | Partial | Keyboard, mouse and typed text through `UserInputService`, with what the interface takes marked, and the default keyboard controls. No touch, gamepad, `ContextActionService`, input actions or `Mouse` object | [input-and-camera](../design/input-and-camera.md) |
 | Camera | Partial | The camera's properties and the default follow camera. No screen and world point methods, and only the `Custom` camera type | [input-and-camera](../design/input-and-camera.md) |
-| Replication | Partial | The server's tree reaches every client; a client owns its character; other characters are smoothed. No ownership of loose parts, and nothing a client makes reaches the server | [client-and-server](../design/client-and-server.md), [characters-over-the-wire](../design/characters-over-the-wire.md) |
-| Remote events and functions | Not built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | |
+| Replication | Built | What the server makes, changes, moves and destroys reaches every client it should. A client owns its character and the loose parts near it, and what else it changes stays its own, as Roblox designs it | [replication](replication.md) |
+| Remote events and functions | Built | `RemoteEvent`, `UnreliableRemoteEvent`, `RemoteFunction`, `BindableEvent` and `BindableFunction` | [remotes](remotes.md) |
 | Lighting and sky | Partial | One sun with shadows, ambient light, the sky and its images, `PointLight`, `SpotLight` and `SurfaceLight`, every post effect, clouds, and an atmosphere's density and colour. No older fog, and none of an atmosphere's haze, glare, decay or offset | [rendering](../design/rendering.md), [effects](effects.md) |
 
 ## Common
