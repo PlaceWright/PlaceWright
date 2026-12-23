@@ -10,8 +10,9 @@ use std::rc::Rc;
 
 use wgpu::util::DeviceExt;
 
+use crate::device::faults::{shader, Faults};
 use crate::device::later::{Later, Runner};
-use crate::device::wgpu_renderer::{shader, Faults};
+use crate::device::make::{bytes, image_entry, sampler_entry};
 use crate::frame::plan::srgb_to_linear;
 use crate::lighting::shadow::{self, Cascade, Cast, CASCADES};
 use crate::models::model::MODEL_VERTEX_BYTES;
@@ -184,19 +185,6 @@ pub(crate) struct ModelPainter {
     items: Vec<Item>,
     next_mesh: u32,
     frame: u64,
-}
-
-fn image_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
-        },
-        count: None,
-    }
 }
 
 fn instance_buffer(device: &wgpu::Device, room: usize) -> wgpu::Buffer {
@@ -436,12 +424,7 @@ impl ModelPainter {
             image_entry(1),
             image_entry(2),
             image_entry(3),
-            wgpu::BindGroupLayoutEntry {
-                binding: 4,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
+            sampler_entry(4),
         ];
         let map_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("model images"),
@@ -796,11 +779,7 @@ impl ModelPainter {
             self.instances = instance_buffer(device, self.room);
         }
         if !items.is_empty() {
-            let bytes: Vec<u8> = items
-                .iter()
-                .flat_map(|item| &item.instance)
-                .flat_map(|n| n.to_le_bytes())
-                .collect();
+            let bytes = bytes(items.iter().flat_map(|item| &item.instance));
             queue.write_buffer(&self.instances, 0, &bytes);
         }
         self.items = items;

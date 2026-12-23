@@ -4,6 +4,11 @@
 
 use std::collections::HashMap;
 
+use crate::device::faults::{shader, Faults};
+use crate::device::make::{
+    bind_image, bind_whole, bytes, image_entry, picture_pass, sampler_entry, texture_of,
+    uniform_buffer, uniform_entry,
+};
 use crate::Image;
 
 /// What is drawn over every frame until it is replaced. The default draws nothing.
@@ -66,55 +71,17 @@ impl OverlayPainter {
     pub(crate) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
-        faults: &crate::device::wgpu_renderer::Faults,
+        faults: &Faults,
     ) -> OverlayPainter {
-        let screen = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("overlay screen"),
-            size: 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let screen = uniform_buffer(device, "overlay screen", 16);
         let screen_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("overlay screen"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
-        let screen_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("overlay screen"),
-            layout: &screen_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: screen.as_entire_binding(),
-            }],
-        });
+        let screen_group = bind_whole(device, "overlay screen", &screen_layout, &screen);
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("overlay image"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &[image_entry(0), sampler_entry(1)],
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("overlay"),
@@ -122,7 +89,7 @@ impl OverlayPainter {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let shader = crate::device::wgpu_renderer::shader(device, "overlay", SOURCE, faults);
+        let shader = shader(device, "overlay", SOURCE, faults);
         const VERTEX: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -184,37 +151,17 @@ impl OverlayPainter {
         image: &Image,
     ) {
         if at.is_none() {
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("overlay image"),
-                size: wgpu::Extent3d {
-                    width: image.width(),
-                    height: image.height(),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
+            let texture = texture_of(
+                device,
+                "overlay image",
+                [image.width(), image.height()],
                 // sRGB as it is: the shader multiplies colours as they are given.
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
+                wgpu::TextureFormat::Rgba8Unorm,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            );
             let view = texture.create_view(&Default::default());
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("overlay image"),
-                layout: &self.image_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
+            let (layout, sampler) = (&self.image_layout, &self.sampler);
+            let group = bind_image(device, "overlay image", layout, &view, sampler);
             self.images.insert(id, Held { texture, group });
         }
         let Some(held) = self.images.get(&id) else {
@@ -329,30 +276,15 @@ impl OverlayPainter {
         }
         queue.write_buffer(vertex_buffer, 0, &vertices);
         queue.write_buffer(index_buffer, 0, &indices);
-        let screen: Vec<u8> = [
+        let screen = bytes(&[
             size[0] as f32,
             size[1] as f32,
             if encodes { 1.0 } else { 0.0 },
             0.0,
-        ]
-        .iter()
-        .flat_map(|value| value.to_le_bytes())
-        .collect();
+        ]);
         queue.write_buffer(&self.screen, 0, &screen);
 
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("overlay"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        let mut pass = picture_pass(encoder, "overlay", target, wgpu::LoadOp::Load, None);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.screen_group, &[]);
         pass.set_vertex_buffer(0, vertex_buffer.slice(..));

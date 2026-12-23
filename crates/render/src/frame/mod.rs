@@ -1,6 +1,7 @@
 //! The data that describes one picture.
 
 pub(crate) mod frame_timer;
+pub(crate) mod globals;
 pub(crate) mod plan;
 pub mod quality;
 pub(crate) mod stamps;

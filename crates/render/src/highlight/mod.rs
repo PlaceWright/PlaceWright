@@ -8,13 +8,15 @@
 
 use std::ops::Range;
 
+use crate::device::faults::{shader, Faults};
 use crate::device::later::{Later, Runner};
-use crate::device::wgpu_renderer::{
-    block_buffers, instance_buffer, is_srgb, shader, Faults, SAMPLES,
-};
+use crate::device::make::{bytes, picture_pass, uniform_buffer, uniform_entry};
+use crate::device::shaders::UNIFORMITY_OFF;
+use crate::device::targets::{is_srgb, SAMPLES};
 use crate::frame::plan::{srgb_to_linear, Plan, INSTANCE_FLOATS};
 use crate::math::{self, Mat4};
 use crate::models::model_painter::{self, ModelPainter, Stand};
+use crate::parts::block_pipelines::{block_buffers, instance_buffer};
 use crate::parts::mesh::meshes;
 use crate::terrain::Sides;
 use crate::{Block, Color, Frame, Highlight};
@@ -40,7 +42,7 @@ const LOOKS_FLOATS: usize = 4 + 256 * 8;
 /// The shader that numbers what is marked.
 pub(crate) fn mark_source() -> String {
     [
-        "diagnostic(off, derivative_uniformity);",
+        UNIFORMITY_OFF,
         include_str!("../frame/globals.wgsl"),
         &format!(
             "const NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst ON_TOP: u32 = {ON_TOP}u;",
@@ -382,16 +384,7 @@ impl HighlightPainter {
         let lay_layout = group(
             "highlights",
             &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
+                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
                 texture_entry(wgpu::TextureSampleType::Uint, 1),
             ],
         );
@@ -421,12 +414,7 @@ impl HighlightPainter {
             lay_layout,
             pipelines,
             targets: None,
-            looks: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("highlights"),
-                size: LOOKS_FLOATS as u64 * 4,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            looks: uniform_buffer(device, "highlights", LOOKS_FLOATS * 4),
             instances: instance_buffer(device, 16),
             room: 16,
             marks: Vec::new(),
@@ -519,8 +507,7 @@ impl HighlightPainter {
                 }
             }
         }
-        let bytes: Vec<u8> = looks.iter().flat_map(|n| n.to_le_bytes()).collect();
-        queue.write_buffer(&self.looks, 0, &bytes);
+        queue.write_buffer(&self.looks, 0, &bytes(&looks));
         &self.marks
     }
 
@@ -579,12 +566,7 @@ impl HighlightPainter {
             self.room = count.next_power_of_two();
             self.instances = instance_buffer(device, self.room);
         }
-        let bytes: Vec<u8> = plan
-            .instances
-            .iter()
-            .flat_map(|n| n.to_le_bytes())
-            .collect();
-        queue.write_buffer(&self.instances, 0, &bytes);
+        queue.write_buffer(&self.instances, 0, &bytes(&plan.instances));
         true
     }
 
@@ -701,19 +683,7 @@ impl HighlightPainter {
             models.draw_marked(&mut pass, view, &pipelines.models);
             mark(&mut pass, "highlight marks");
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("highlights"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        let mut pass = picture_pass(encoder, "highlights", color, wgpu::LoadOp::Load, None);
         mark(&mut pass, "between passes");
         pass.set_pipeline(&pipelines.lay);
         pass.set_bind_group(0, &targets.lay, &[]);

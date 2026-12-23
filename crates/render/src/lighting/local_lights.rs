@@ -7,8 +7,10 @@
 
 use std::rc::Rc;
 
+use crate::device::make::{shadow_maps_entry, uniform_buffer, uniform_entry};
 use crate::effects::{away, Effects, LightShape, LocalLight};
 use crate::frame::plan::srgb_to_linear;
+use crate::lighting::shadow_maps::{shadow_maps, ShadowMap};
 use crate::math::{self, Mat4};
 use crate::{Camera, Detail, Transform};
 
@@ -40,26 +42,8 @@ pub(crate) fn source() -> String {
 /// The entries of the globals' bind group that tell of the lights.
 pub(crate) fn entries() -> [wgpu::BindGroupLayoutEntry; 2] {
     [
-        wgpu::BindGroupLayoutEntry {
-            binding: 3,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        },
-        wgpu::BindGroupLayoutEntry {
-            binding: 4,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2Array,
-                multisampled: false,
-            },
-            count: None,
-        },
+        uniform_entry(3, wgpu::ShaderStages::VERTEX_FRAGMENT),
+        shadow_maps_entry(4),
     ]
 }
 
@@ -77,7 +61,7 @@ pub(crate) struct LocalLights {
     buffer: wgpu::Buffer,
     /// All the maps at once, to be bound, and each to be drawn into.
     pub all: wgpu::TextureView,
-    pub layers: Vec<(wgpu::TextureView, wgpu::Buffer, wgpu::BindGroup)>,
+    pub layers: Vec<ShadowMap>,
     /// What each map was last drawn from.
     drawn: [Option<u64>; LAYERS],
     /// Whether the shaders were last told of no light.
@@ -86,65 +70,13 @@ pub(crate) struct LocalLights {
 }
 
 impl LocalLights {
-    pub fn new(
-        device: &wgpu::Device,
-        shadow: &wgpu::BindGroupLayout,
-        depth: wgpu::TextureFormat,
-    ) -> LocalLights {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("light shadow maps"),
-            size: wgpu::Extent3d {
-                width: SIDE,
-                height: SIDE,
-                depth_or_array_layers: LAYERS as u32,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: depth,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let layers = (0..LAYERS as u32)
-            .map(|layer| {
-                let view = texture.create_view(&wgpu::TextureViewDescriptor {
-                    label: Some("light shadow map"),
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: layer,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                });
-                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("light shadow map"),
-                    size: 64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("light shadow map"),
-                    layout: shadow,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    }],
-                });
-                (view, buffer, group)
-            })
-            .collect();
+    pub fn new(device: &wgpu::Device, shadow: &wgpu::BindGroupLayout) -> LocalLights {
+        let size = [SIDE, LAYERS as u32];
+        let (all, layers) = shadow_maps(device, "light shadow maps", size, shadow);
         LocalLights {
             // Made of zeros, which is no lights.
-            buffer: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("lights"),
-                size: BYTES as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            all: texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("light shadow maps"),
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            }),
+            buffer: uniform_buffer(device, "lights", BYTES),
+            all,
             layers,
             drawn: [None; LAYERS],
             dark: true,
