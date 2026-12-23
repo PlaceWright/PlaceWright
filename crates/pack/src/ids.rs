@@ -30,3 +30,8 @@ pub fn place_view(place: u64) -> String {
 pub fn asset(id: u64) -> String {
     format!("{SCHEME}assets/{id}")
 }
+
+/// The content id of the mesh a union was made into, by the hash of the mesh.
+pub fn union(hash: &crate::Hash) -> String {
+    format!("{SCHEME}unions/{hash}")
+}

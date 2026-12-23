@@ -30,6 +30,8 @@ Any other version, and Draco's EdgeBreaker, metadata and octahedral normals, are
 
 What is over it is a `Skin`. A `SurfaceAppearance` in the part gives it, with its colour, normal, roughness and metalness images, `AlphaMode` and `Color`; without one, the part's `TextureContent` does, laid over the part's colour. A mesh with neither is drawn in the part's colour and material.
 
+A part of any other shape is drawn as a mesh made here (`scene/src/parts/made.rs`, its name begins `made:`) where a block cannot show what it asks: a truss, the ramps of a `SpecialMesh`, a `MaterialVariant`, and a decal with maps or hard pixels.
+
 ## Loading
 
 The `ImageFeed` asks for each mesh and image as a picture first names it, and has it read and decoded on the host's `Runner` where there is one, half the machine's threads at most, so the window's thread does not wait. A browser decodes on the page's thread, under its budget, so a place of many large images takes far longer there: the meshes place about 15 seconds, where the native player takes 3. An image wanted as two things is fetched once.
@@ -41,7 +43,9 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 
 ## Drawing
 
-- `ModelPainter` keeps one vertex and index buffer for each mesh and one copy of each image, whatever the number of parts that show them. Parts alike are drawn as instances in one call. A bent mesh is made once for each pose, on the processor, and kept 120 frames after it was last drawn.
+- `ModelPainter` keeps one vertex and index buffer for each mesh and one copy of each image, whatever the number of parts that show them. Parts alike are drawn as instances in one call.
+- **Bending** is done in the vertex shader (`bend.wgsl`): each frame's bones go to the device in one storage buffer, and a mesh's weights are held beside it. A device whose vertex shader can read no storage buffer has the mesh bent on the processor, once for each pose, and kept 120 frames after it was last drawn. `Attached::bent_on_processor` asks for that, and a test holds the two to the same picture.
+- **Images on faces.** A `Decal` or `Texture` is the mesh drawn once more under its image, laid flat along the face's axis over the box of the mesh as it was made, on every point turned towards that face. So one on a creature moves with its skin.
 - A part outside the view is not drawn, nor into a shadow map it cannot cast into.
 - A pipeline is made when a frame first wants it, through the [runner](rendering.md#the-renderers-start).
 - A mesh is shaded by the same source as a block (`shade.wgsl`), so the two look alike in one light, haze and shadow.
@@ -51,10 +55,29 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 
 A mesh is also what its part [collides as](physics.md#meshes).
 
+## Unions
+
+**Proposed**, all of this section.
+
+`placewright_place::make_unions` makes each union of a place into a mesh file as the place is loaded, by the packager and by a host that plays a place file with no pack. It names the mesh `placewright://unions/<hash>` in the union's `Content`, a stored property that reaches the clients, and clears the stored bytes that are then of no use. From there a union is a `MeshPart`: the scene draws it, and [the physics](physics.md#meshes) collides with it.
+
+**Where the shape comes from.** No official page describes how a union is stored. What is public:
+
+- A union keeps the mesh Studio made (`MeshData`, `MeshData2`) scrambled. The layout is known only from [community code](https://github.com/krakow10/rbx_mesh), repeated in [a forum post](https://devforum.roblox.com/t/research-on-csg/3554504), and neither says how it was found. It may be from reverse engineering, so it is not read.
+- What it collides as (`PhysicsData`) is [described in part](https://devforum.roblox.com/t/some-info-on-sharedstrings-for-custom-collision-data-meshparts-unions-etc/294588) on the forum, where staff warn that it changes. It is not read.
+- The parts it was made of (`ChildData`, `ChildData2`) are a plain binary model file, as [a study of saved files](https://devforum.roblox.com/t/solid-modeling-serialization-format-unofficial-spec/4510356) found by saving places and looking, and as [the public format](https://dom.rojo.space/binary) reads. Its author states that method, so it is within the clean-room rule.
+
+So the parts are read and put together again. `placewright_mesh::Solid` is a solid of flat faces with a colour each: a part's shape, or a closed mesh. `join` unites, cuts or crosses two of them by trees of planes, a method long published, and `into_mesh` closes the gaps where a corner of one face lies on the edge of another. A ball has 32 sides round, as has a cylinder.
+
+- A negative is a `NegateOperation`, or a part tagged `rbxNegated`. All the others are united first, or crossed for an `IntersectOperation`, and then the negatives are cut out.
+- A union whose parts are in an asset (`Content` names it) has them from the project's assets, as `<id>.rbxm`.
+- A solid that is not within 3% or 0.05 studs of the `InitialSize` the file states is thrown away, so a misread is a box and a warning and never a wrong shape.
+- A union that cannot be made keeps its box. The packager's report and the hosts' warnings name it and say why. The honest way out for the developer is to export the union as a mesh from Studio and use a `MeshPart`.
+- Without `UsePartColor` each face has the colour of the part it is from (`Shade::Paint`), the negative's on a cut; with it the part's own (`Shade::None`). `SmoothingAngle` smooths the edges under that angle, in the mesh the [feed](#loading) makes as `<mesh>#smooth=<degrees>`.
+- A mesh has at most 60,000 faces.
+
 ## Not drawn
 
 - Lesser levels of detail: a mesh is drawn in full however far away it is, which an integrated adapter feels.
-- Animations of bones are not played: a creature stands as the place stores it.
-- `Decal`s and `Texture`s on a custom mesh.
-- `Reflectance`, and a material's pattern where an image covers it.
+- A material's pattern where an image covers it.
 - What is see-through and overlaps itself is drawn in the file's order.

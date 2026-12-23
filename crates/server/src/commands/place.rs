@@ -249,9 +249,11 @@ pub fn run(options: &Options) -> Result<(), String> {
         let model = pack::start_place(path.as_ref(), &classes)?;
         (model, pack::loader(path.as_ref()))
     } else {
-        let model = placewright_place::load(&files::read(path)?, &classes)
-            .map_err(|error| format!("cannot load `{path}`: {error}"))?;
-        (model, loose::meshes(path, BUILD_ID)?)
+        let (model, _, unions) = loose::open(path, &classes)?;
+        for (name, why) in &unions.boxes {
+            eprintln!("placewright-server: warning: {name} collides as its box: {why}");
+        }
+        (model, loose::meshes(path, &unions, BUILD_ID)?)
     };
 
     let save = match &options.save {

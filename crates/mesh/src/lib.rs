@@ -1,5 +1,6 @@
 //! Reads mesh files, the format every custom mesh of a game is delivered in, into
-//! plain vertices and triangles, and puts a skinned mesh in a pose.
+//! plain vertices and triangles, and puts a skinned mesh in a pose. It also makes meshes
+//! of our own: a [`Solid`] joined and cut of others, which is what a union is.
 //!
 //! The bytes are laid out as the public community write-up describes them,
 //! <https://devforum.roblox.com/t/roblox-filemesh-format-specification/326114>, and as
@@ -11,12 +12,16 @@
 //! This crate is client-safe: no files, threads or clocks.
 
 mod bytes;
+mod csg;
 mod draco;
 mod pose;
 mod read;
+mod smooth;
+mod write;
 
 use std::fmt;
 
+pub use csg::{Join, Solid};
 pub use pose::{Frame, Pose};
 pub use read::read;
 

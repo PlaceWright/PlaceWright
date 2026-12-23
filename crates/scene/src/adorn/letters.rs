@@ -48,7 +48,7 @@ impl Letters {
     /// Lays out a label of lines `size` pixels high. Also gives the label's own size. A
     /// label whose font has not come has no letters yet.
     pub fn lay(&mut self, fonts: &mut Fonts, text: &str, size: f32) -> (Vec<Laid>, [f32; 2]) {
-        if !(size > 0.0) {
+        if size.is_nan() || size <= 0.0 {
             return Default::default();
         }
         let face = Face::from_legacy(FONT).unwrap_or_else(|| Face::new(FONT, 400, false));

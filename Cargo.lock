@@ -3969,7 +3969,9 @@ dependencies = [
 name = "placewright-native"
 version = "0.0.0"
 dependencies = [
+ "placewright-core",
  "placewright-pack",
+ "placewright-place",
  "placewright-roles",
 ]
 
@@ -4037,6 +4039,8 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-mesh",
+ "placewright-pack",
  "placewright-rig",
  "placewright-testkit",
  "rbx_binary",
@@ -4294,6 +4298,10 @@ dependencies = [
  "placewright-place",
  "placewright-script",
  "placewright-transport",
+ "rbx_binary",
+ "rbx_dom_weak",
+ "rbx_reflection_database",
+ "rbx_types",
 ]
 
 [[package]]

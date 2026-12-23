@@ -168,7 +168,7 @@ Water is read from the live grid's liquid occupancy, never meshed. A voxel holdi
 
 ## Shapes
 
-`placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. A `MeshPart` is a block until [its mesh](#meshes) is given. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
+`placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. A `MeshPart` and a union are blocks until [their mesh](#meshes) is given. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
 
 | Shape | Solid | Collider |
 |---|---|---|
@@ -182,9 +182,9 @@ A body's mass is its own volume times the density, so plastic parts weigh what `
 
 ### Meshes
 
-A `MeshPart` collides by its `CollisionFidelity`: `Box` as its box, `Hull` as the convex hull of its mesh, `Default` as up to 24 hulls that follow its hollows, and `PreciseConvexDecomposition` as up to 48 from a grid twice as fine. **Proposed:** the hulls are cut by `parry`'s V-HACD, a published method; Studio's own cuts are not public, so a mesh's hollows are followed about as closely and not in the same places. A hull keeps at most 96 corners. The hulls are cut once for each mesh and fidelity and stretched to each part's size. A `MeshPart`'s mass is that of its hulls.
+A `MeshPart` collides by its `CollisionFidelity`: `Box` as its box, `Hull` as the convex hull of its mesh, `Default` as up to 24 hulls that follow its hollows, and `PreciseConvexDecomposition` as up to 48 from a grid twice as fine. **Proposed:** the hulls are cut by `parry`'s V-HACD, a published method; Studio's own cuts are not public, so a mesh's hollows are followed about as closely and not in the same places. A hull keeps at most 96 corners. The hulls are cut once for each mesh and fidelity and stretched to each part's size. A `MeshPart`'s mass is that of its hulls. A union is the same, by the mesh it was [made into](meshes.md#unions).
 
-The physics reads no files. `Physics::wanted_meshes()` names the meshes parts need, and `give_mesh` takes one, or word that it cannot be had; until then the part is its box. `placewright_simulation::MeshFeed` fetches them from the pack for a host, one to a call since cutting takes a while. The client, the game server and `placewright-cli run` each run one, over their own pack, or over the `assets` folder beside a place file played with no pack. Both sides' packs carry meshes for this.
+The physics reads no files. `Physics::wanted_meshes()` names the meshes parts need, and `give_mesh` takes one, or word that it cannot be had; until then the part is its box. `placewright_simulation::MeshFeed` fetches them from the pack for a host, one to a call since cutting takes a while. The client, the game server and `placewright-cli run` each run one, over their own pack, or over the `assets` folder beside a place file played with no pack and the unions of that place. Both sides' packs carry meshes for this.
 
 ## Against Studio
 

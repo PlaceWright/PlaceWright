@@ -202,7 +202,7 @@ fn surface(of: Reader<'_>) -> Look {
 impl Reading<'_> {
     fn add(&mut self, solid: Solid, at: &CFrame, look: Look) {
         // A place that is no number fails this too.
-        if solid.0.is_empty() || !(look.transparency < 1.0) {
+        if solid.0.is_empty() || !seen(look.transparency) {
             return;
         }
         let corners = solid.0.into_iter().map(|(corner, normal, uv)| {
@@ -511,7 +511,7 @@ fn wires(reading: &mut Reading<'_>, of: Reader<'_>, at: &CFrame, look: Look) {
     let mut all = lines(&look);
     let all_wires = reading.wires;
     for mark in all_wires.get(&of.id).into_iter().flatten() {
-        if !(mark.transparency < 1.0) {
+        if !seen(mark.transparency) {
             continue;
         }
         let [r, g, b] = mark.color;
@@ -534,4 +534,9 @@ fn wires(reading: &mut Reading<'_>, of: Reader<'_>, at: &CFrame, look: Look) {
         }
     }
     reading.push(all);
+}
+
+/// Whether anything of so transparent a thing is to be seen. One that is no number is not.
+fn seen(transparency: f32) -> bool {
+    transparency < 1.0
 }

@@ -79,7 +79,7 @@ impl Adorn {
         color: Color,
         transparency: f32,
     ) {
-        if !(pixels > 0.0) || from == to {
+        if pixels.is_nan() || pixels <= 0.0 || from == to {
             return;
         }
         // Across is told from each end towards the other, so the sides swap.

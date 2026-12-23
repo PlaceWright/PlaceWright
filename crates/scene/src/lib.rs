@@ -184,8 +184,12 @@ fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block
     let kind = mesh.and_then(|mesh| mesh_type(model, mesh));
     let kind = kind.as_deref().unwrap_or_default();
     let file = mesh.filter(|_| kind == "FileMesh");
+    // A union shows the colours of the parts it is made of, unless told to show its own.
+    let mut own_color = true;
     if is("MeshPart") {
         custom = models::of_mesh_part(model, id);
+    } else if let Some((mesh, one_color)) = models::of_union(model, id) {
+        (custom, own_color) = (Some(mesh), one_color);
     } else if let Some(file) = file.and_then(|mesh| models::of_file_mesh(model, mesh)) {
         custom = Some(file);
         size = [1.0; 3];
@@ -253,7 +257,11 @@ fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block
         size,
         shape,
         bevel,
-        color: color(model.read(id), "Color", Color::WHITE),
+        color: if own_color {
+            color(model.read(id), "Color", Color::WHITE)
+        } else {
+            Color::WHITE
+        },
         transparency: transparency(model, id),
         cast_shadow: model.read(id).flag("CastShadow", true),
         material,

@@ -517,9 +517,11 @@ fn player_exe(project: &Project, player: &Path, built: &Built) -> Result<Vec<u8>
 }
 
 /// What a build made, in the words `placewright build` prints: each asset that is
-/// missing or whose file is not used, each output made and each skipped, one a line.
+/// missing or whose file is not used, each union left a box, each output made and each
+/// skipped, one a line.
 pub fn report(built: &Built, written: &Written) -> Vec<String> {
     let mut lines = crate::asset_refs::assets::report(&built.assets);
+    lines.extend(built.boxes.iter().cloned());
     for (path, what) in &written.made {
         lines.push(format!("made {}: {what}", path.display()));
     }

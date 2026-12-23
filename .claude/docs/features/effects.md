@@ -15,10 +15,9 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `PointLight`, `SpotLight`, `SurfaceLight` | Built | |
 | `BlurEffect`, `BloomEffect`, `DepthOfFieldEffect`, `SunRaysEffect` | Built | |
 | `ColorCorrectionEffect` | Built | But for a colour table, which no public page describes |
-| `ColorGradingEffect` | Partial | The retro tones are a guess |
+| `ColorGradingEffect` | Built | The retro tones are a guess |
 | `Clouds` | Partial | Cast no shadow and do not show in water |
-| `Atmosphere` | Partial | `Density` and `Color` alone |
-| `Highlight` | Not built | |
+| `Atmosphere` | Built | In [lighting](lighting.md) |
 
 `Enabled`, `Color` and every other property below is read each time a script changes it, unless its line says otherwise.
 
@@ -94,7 +93,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 
 | Property | Status | Note |
 |---|---|---|
-| `Color`, `Brightness`, `Enabled`, `Range` | Built | `Range` is held to 60 |
+| `Color`, `Brightness`, `Enabled`, `Range` | Built | `Range` is held to 120 |
 | `Shadows` | Built | From quality level 3, for the lights that show most |
 | `SpotLight.Face`, `SpotLight.Angle` | Built | |
 | `SurfaceLight.Face`, `SurfaceLight.Angle` | Built | |
@@ -113,12 +112,10 @@ Under `Lighting` or the current `Camera`.
 | `SunRaysEffect`: `Intensity`, `Spread` | Built | |
 | `ColorCorrectionEffect`: `Brightness`, `Contrast`, `Saturation`, `TintColor` | Built | Every one there is, one after another |
 | `ColorCorrectionEffect`: `ColorLutContent`, `ColorLutIntensity` | Not built | In the reflection data and on no public page |
-| `ColorGradingEffect.TonemapperPreset` | Partial | Under `Lighting`; `Retro` is a plain cut at white |
+| `ColorGradingEffect.TonemapperPreset` | Built | Under `Lighting`; the last one counts. `Retro` is a plain cut at white |
 
-## `Clouds` and `Atmosphere`
+## `Clouds`
 
 | Property | Status | Note |
 |---|---|---|
-| `Clouds`: `Cover`, `Density`, `Color`, `Enabled` | Built | Under `Terrain`. They drift with `GlobalWind` |
-| `Atmosphere.Density`, `Atmosphere.Color` | Built | |
-| `Atmosphere`: `Offset`, `Haze`, `Glare`, `Decay`, `StartDistance` | Not built | |
+| `Clouds`: `Cover`, `Density`, `Color`, `Enabled` | Built | Under `Terrain`. They drift with `GlobalWind`, and an `Atmosphere` hazes them |

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-use crate::parts::made;
+use crate::parts::{made, models};
 use placewright_pack::{image, Loaded, Loader};
 use placewright_render::{
     Block, Frame, Image, Lighting, MapKind, ModelMap, ModelMesh, Renderer, Runner, Terrain,
@@ -22,6 +22,8 @@ enum Use {
     /// An image on a face, in the sky or of the ground.
     Image,
     Mesh,
+    /// A mesh with its faces smoothed where they meet within this many degrees.
+    Smoothed(u8),
     /// An image over a custom mesh.
     Map(MapKind),
 }
@@ -33,11 +35,9 @@ enum Made {
     Map(MapKind, Option<ModelMap>),
 }
 
-/// What became of one thing that came: what was made of it, and what went wrong.
-type Done = (Vec<Made>, Option<String>);
-
-/// What a runner hands back: which thing, and what became of it.
-type Back = (String, Done);
+/// What became of one thing that came: what was made of it, each under its name, and what
+/// went wrong.
+type Done = (Vec<(String, Made)>, Option<String>);
 
 /// Feeds a renderer the images and meshes its pictures name.
 ///
@@ -58,7 +58,7 @@ pub struct ImageFeed {
     runner: Option<(Runner, usize)>,
     /// How many are being decoded there, and what they are handed back through.
     away: usize,
-    back: (Sender<Back>, Receiver<Back>),
+    back: (Sender<Done>, Receiver<Done>),
     ready: VecDeque<(String, Made)>,
     /// The width and height of each image that has come.
     sizes: HashMap<Rc<str>, [u32; 2]>,
@@ -75,15 +75,24 @@ fn make(id: &str, result: Result<Vec<u8>, String>, uses: &[Use]) -> Done {
     let mut told = |what: &str, why: String| {
         wrong.get_or_insert_with(|| format!("cannot load the {what} `{id}`: {why}"));
     };
-    if uses.contains(&Use::Mesh) {
-        let read = result.clone().and_then(|bytes| {
-            placewright_mesh::read(&bytes)
-                .map(ModelMesh::new)
-                .map_err(|why| why.to_string())
-        });
-        made.push(Made::Mesh(read.map_err(|why| told("mesh", why)).ok()));
+    let shape = |used: &Use| matches!(used, Use::Mesh | Use::Smoothed(_));
+    if uses.iter().any(shape) {
+        let read = result
+            .clone()
+            .and_then(|bytes| placewright_mesh::read(&bytes).map_err(|why| why.to_string()));
+        let read = read.map_err(|why| told("mesh", why)).ok();
+        for used in uses.iter().filter(|used| shape(used)) {
+            let (name, mesh) = match (used, &read) {
+                (Use::Smoothed(degrees), mesh) => (
+                    models::smoothed_name(id, *degrees),
+                    mesh.as_ref().map(|mesh| mesh.smoothed(f32::from(*degrees))),
+                ),
+                (_, mesh) => (id.to_owned(), mesh.clone()),
+            };
+            made.push((name, Made::Mesh(mesh.map(ModelMesh::new))));
+        }
     }
-    if uses.iter().any(|used| *used != Use::Mesh) {
+    if !uses.iter().all(shape) {
         let decoded = result
             .and_then(|bytes| image::decode(&bytes))
             .and_then(|image| {
@@ -94,10 +103,12 @@ fn make(id: &str, result: Result<Vec<u8>, String>, uses: &[Use]) -> Done {
             .ok();
         for used in uses {
             match (*used, &decoded) {
-                (Use::Image, Some(image)) => made.push(Made::Image(image.clone())),
+                (Use::Image, Some(image)) => {
+                    made.push((id.to_owned(), Made::Image(image.clone())));
+                }
                 (Use::Map(kind), image) => {
                     let map = image.clone().map(|image| ModelMap::new(kind, image));
-                    made.push(Made::Map(kind, map));
+                    made.push((id.to_owned(), Made::Map(kind, map)));
                 }
                 _ => {}
             }
@@ -140,8 +151,12 @@ impl ImageFeed {
             self.ready.push_back((name.to_string(), mesh));
             return;
         }
-        self.uses.entry(name.clone()).or_default().push(used);
-        self.loader.request(name);
+        let (of, used) = match models::of_smoothed(name).filter(|_| used == Use::Mesh) {
+            Some((mesh, degrees)) => (mesh.into(), Use::Smoothed(degrees)),
+            None => (name.clone(), used),
+        };
+        self.uses.entry(Rc::clone(&of)).or_default().push(used);
+        self.loader.request(&of);
     }
 
     /// Asks for every image the blocks and the lighting name that has not been
@@ -246,9 +261,9 @@ impl ImageFeed {
             self.arrived.extend(self.loader.poll(now));
         }
         let mut warnings = Vec::new();
-        while let Ok((name, done)) = self.back.1.try_recv() {
+        while let Ok(done) = self.back.1.try_recv() {
             self.away -= 1;
-            self.keep(name, done, &mut warnings);
+            self.keep(done, &mut warnings);
         }
         let room = |away: usize, runner: &Option<(Runner, usize)>| {
             runner.as_ref().is_none_or(|(_, at_once)| away < *at_once)
@@ -265,7 +280,7 @@ impl ImageFeed {
             match &self.runner {
                 None => {
                     let done = make(&id, result, &uses);
-                    self.keep(id, done, &mut warnings);
+                    self.keep(done, &mut warnings);
                 }
                 Some((run, _)) => {
                     let back = self.back.0.clone();
@@ -279,7 +294,7 @@ impl ImageFeed {
                                 make(&id, Err("it could not be read".to_owned()), &uses)
                             });
                         // The feed is gone if its game has been left.
-                        let _ = back.send((id, done));
+                        let _ = back.send(done);
                     }));
                 }
             }
@@ -287,16 +302,15 @@ impl ImageFeed {
         warnings
     }
 
-    fn keep(&mut self, name: String, (made, wrong): Done, warnings: &mut Vec<String>) {
+    fn keep(&mut self, (made, wrong): Done, warnings: &mut Vec<String>) {
         warnings.extend(wrong);
-        for thing in &made {
+        for (name, thing) in &made {
             if let Made::Image(image) = thing {
                 let size = [image.width(), image.height()];
                 self.sizes.insert(name.as_str().into(), size);
             }
         }
-        self.ready
-            .extend(made.into_iter().map(|made| (name.clone(), made)));
+        self.ready.extend(made);
     }
 
     /// Gives the renderer everything that has come.

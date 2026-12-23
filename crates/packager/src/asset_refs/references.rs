@@ -37,6 +37,8 @@ pub enum AssetKind {
     Model,
     /// A published module, as `require` with an id loads.
     Module,
+    /// The parts a union is made of, which the packager makes its mesh of.
+    Union,
 }
 
 impl fmt::Display for AssetKind {
@@ -50,6 +52,7 @@ impl fmt::Display for AssetKind {
             AssetKind::Video => "video",
             AssetKind::Model => "model",
             AssetKind::Module => "module",
+            AssetKind::Union => "union",
         })
     }
 }
@@ -118,10 +121,21 @@ pub fn resolve(reference: &str) -> Resolution {
     Resolution::Unresolved
 }
 
+/// The classes of a union, whose `Content` names the asset that holds its parts.
+const UNIONS: [&str; 4] = [
+    "UnionOperation",
+    "NegateOperation",
+    "IntersectOperation",
+    "PartOperation",
+];
+
 /// What kind of asset a property holds, where its name says: `class` is its
 /// instance's, when that is known. A property that takes `Content` is known by the
 /// name of the older one it replaced: `TextureContent` as `Texture`.
 pub fn kind_of(class: Option<&str>, property: &str) -> Option<AssetKind> {
+    if property == "Content" && class.is_some_and(|class| UNIONS.contains(&class)) {
+        return Some(AssetKind::Union);
+    }
     let name = property.strip_suffix("Content").unwrap_or(property);
     Some(match name {
         "SoundId" | "Audio" => AssetKind::Sound,
@@ -135,9 +149,7 @@ pub fn kind_of(class: Option<&str>, property: &str) -> Option<AssetKind> {
         "Video" => AssetKind::Video,
         "AssetId" => match class? {
             "AudioPlayer" => AssetKind::Sound,
-            "UnionOperation" | "NegateOperation" | "IntersectOperation" | "PartOperation" => {
-                AssetKind::Mesh
-            }
+            class if UNIONS.contains(&class) => AssetKind::Union,
             _ => return None,
         },
         _ if ["Skybox", "SunTexture", "MoonTexture"]

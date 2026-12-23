@@ -9,7 +9,8 @@ use placewright_assets::content;
 use placewright_core::{DataModel, Value};
 use placewright_pack::{Hash, Index, Kind, Pack, Side, Sides};
 
-use crate::asset_refs::assets::{self, Asset, Seen};
+use crate::asset_refs::assets::{self, Asset, Files, Seen};
+use crate::asset_refs::references;
 use crate::project::Project;
 use crate::report::{self, PlaceReport};
 use crate::shipping::icon;
@@ -42,6 +43,8 @@ pub struct Built {
     pub places: Vec<PlaceReport>,
     /// The assets the places name and the files the project has for them.
     pub assets: Vec<Asset>,
+    /// The unions left as their boxes: each one's place and full name, and why.
+    pub boxes: Vec<String>,
     /// The game's icon as the packs hold it, a PNG, if the project gives one.
     pub icon: Option<Vec<u8>>,
 }
@@ -78,6 +81,9 @@ pub fn build(
         None => None,
     };
 
+    let mut seen = Seen::default();
+    let files = Files::read(&project.assets_folder(), &mut seen)?;
+    let mut boxes = Vec::new();
     let mut places = Vec::new();
     for entry in &project.places {
         let path = project.place_path(entry);
@@ -88,6 +94,20 @@ pub fn build(
         ));
         let (mut model, report) = report::inspect(&path)?;
         say(&format!("baking place {}", entry.id));
+        let unions = placewright_place::make_unions(&mut model, &|reference| {
+            let id = references::asset_id(reference)?;
+            let file = files.by_id.get(&id)?.first()?;
+            std::fs::read(&file.path).ok()
+        });
+        for (id, mesh) in unions.meshes {
+            builder.add(&id, Kind::Mesh, mesh);
+        }
+        boxes.extend(unions.boxes.into_iter().map(|(name, why)| {
+            format!(
+                "place {}: {name} is drawn and collides as its box: {why}",
+                entry.id
+            )
+        }));
         compile_scripts(&mut model).map_err(|error| format!("{}: {error}", path.display()))?;
         content::add_place(&mut builder, entry.id, &mut model)?;
         content::add_place_view(&mut builder, entry.id, &mut model)?;
@@ -95,7 +115,7 @@ pub fn build(
     }
 
     say("the project's own assets");
-    let (assets, _) = assets::of_project(project, &places, &mut Seen::default())?;
+    let (assets, _) = assets::of_project(project, &places, &mut seen)?;
     assets::pack(&mut builder, &assets)?;
 
     content::set_start(&mut builder, project.start_place().id);
@@ -127,6 +147,7 @@ pub fn build(
         server,
         places,
         assets,
+        boxes,
         icon,
     })
 }

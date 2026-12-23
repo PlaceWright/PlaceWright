@@ -30,7 +30,12 @@ fn kinds_of(file_type: FileType) -> &'static [AssetKind] {
         }
         FileType::Wav | FileType::Ogg | FileType::Mp3 | FileType::Flac => &[AssetKind::Sound],
         FileType::Mesh | FileType::Fbx => &[AssetKind::Mesh],
-        FileType::Model => &[AssetKind::Model, AssetKind::Module, AssetKind::Animation],
+        FileType::Model => &[
+            AssetKind::Model,
+            AssetKind::Module,
+            AssetKind::Animation,
+            AssetKind::Union,
+        ],
         FileType::Font => &[AssetKind::Font],
         FileType::Video => &[AssetKind::Video],
         FileType::TexturePack | FileType::Page | FileType::Unknown => &[],
@@ -314,7 +319,8 @@ impl Asset {
         !self.added && !self.uses.is_empty() && self.uses.iter().all(|found| found.possible)
     }
 
-    /// The kind of pack asset its file becomes, or why it becomes none.
+    /// The kind of pack asset its file becomes, or why it becomes none. `None` is one with
+    /// no file, or whose file a union is made of, which goes in the pack as a mesh.
     pub fn packed(&self) -> Option<Result<Kind, String>> {
         let Status::Supplied(file) = &self.status else {
             return None;
@@ -329,6 +335,9 @@ impl Asset {
                 self.kinds_text(),
                 file.file_type
             )));
+        }
+        if file.file_type == FileType::Model && self.kinds.contains(&AssetKind::Union) {
+            return None;
         }
         Some(file.packed.clone())
     }

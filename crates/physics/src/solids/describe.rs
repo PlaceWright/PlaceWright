@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use placewright_core::part::PartShape;
 use placewright_core::value::CustomPhysicalProperties;
-use placewright_core::{collision, material as variants, DataModel, InstanceId, Value};
+use placewright_core::{collision, material as variants, union, DataModel, InstanceId, Value};
 
 use super::{Mesh, Solids, PART_CLASS, TERRAIN_CLASS};
 use crate::assembly::Part;
@@ -20,6 +20,9 @@ const FIDELITY_PRECISE: u32 = 3;
 /// The mesh a part is made from.
 pub(super) fn mesh_of(model: &DataModel, id: InstanceId) -> Option<Rc<str>> {
     let part = model.read(id);
+    if part.is(union::CLASS) {
+        return part.content(union::MESH);
+    }
     if !part.is("MeshPart") {
         return None;
     }

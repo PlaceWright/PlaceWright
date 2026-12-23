@@ -14,7 +14,7 @@ use crate::models::bend::{pose_of, tell, BONE_FLOATS};
 use crate::models::held::hold_mesh;
 use crate::models::model_painter::{shows_pattern, wanted, Look, ModelPainter, Stand};
 use crate::models::model_pipelines::{instance_buffer, Pass, Variant, INSTANCE_FLOATS};
-use crate::{AlphaMode, Block, Color, Fit, Lay, MapKind, Material, Model, ModelMesh, Skin};
+use crate::{AlphaMode, Block, Color, Fit, Lay, MapKind, Material, Model, ModelMesh, Shade, Skin};
 
 /// The flags told to the shader beside the material, which takes the low six bits.
 const HAS_COLOR: u32 = 1 << 6;
@@ -46,6 +46,11 @@ const ORGANIC: u32 = 1 << 16;
 /// Whether the images' pixels keep their edges.
 const PIXELATED: u32 = 1 << 17;
 
+/// Whether the vertices' colours are what the mesh is painted, and whether they are
+/// passed over.
+const PAINTED: u32 = 1 << 18;
+const UNSHADED: u32 = 1 << 19;
+
 /// The flags as WGSL.
 pub(crate) fn shader_constants() -> String {
     [
@@ -61,6 +66,8 @@ pub(crate) fn shader_constants() -> String {
         ("LAY_TILED", LAY_TILED),
         ("ORGANIC", ORGANIC),
         ("PIXELATED", PIXELATED),
+        ("PAINTED", PAINTED),
+        ("UNSHADED", UNSHADED),
     ]
     .map(|(name, number)| format!("const {name}: u32 = {number}u;\n"))
     .concat()
@@ -360,6 +367,12 @@ impl ModelPainter {
         } else {
             0
         };
+        let pattern = pattern
+            | match model.shade {
+                Shade::Times => 0,
+                Shade::Paint => PAINTED,
+                Shade::None => UNSHADED,
+            };
         let (look, flags) = self.look(device, wanted(model, block));
         if visible > 0.0 {
             let mut own = Item {

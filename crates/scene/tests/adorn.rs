@@ -1,4 +1,5 @@
 //! Adornments, from the tree to what is drawn.
+#![allow(clippy::disallowed_methods)] // A test reads the fonts from disk.
 
 use std::rc::Rc;
 

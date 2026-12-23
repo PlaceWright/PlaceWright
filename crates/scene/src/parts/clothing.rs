@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use placewright_core::value::asset::reference_to;
 use placewright_core::{DataModel, InstanceId};
-use placewright_render::{Color, Face, Fit, Model, Placing, Surface, Tiling};
+use placewright_render::{Color, Face, Fit, Model, Placing, Shade, Surface, Tiling};
 
 use crate::parts::models::painted;
 
@@ -242,6 +242,7 @@ pub(crate) fn body_mesh(model: &DataModel, part: InstanceId) -> Option<Box<Model
         fit: Fit::Times,
         pose: Vec::new(),
         double_sided: false,
+        shade: Shade::default(),
         skin: image.map(|image| painted(image, Color::WHITE)),
     }))
 }

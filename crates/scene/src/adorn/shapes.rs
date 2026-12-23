@@ -50,7 +50,11 @@ impl Solid {
             let down = TAU / 2.0 * ring as f32 / rings as f32;
             let round = TAU * (step % ROUND) as f32 / ROUND as f32;
             // Sines of half a turn are not quite 0, and the poles must be one point.
-            let wide = if ring % rings == 0 { 0.0 } else { down.sin() };
+            let wide = if ring.is_multiple_of(rings) {
+                0.0
+            } else {
+                down.sin()
+            };
             [wide * round.cos(), down.cos(), -wide * round.sin()]
         };
         for ring in 0..rings {

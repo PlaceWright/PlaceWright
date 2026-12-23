@@ -1,0 +1,315 @@
+//! Custom meshes and adornments drawn on a device and read back pixel by pixel. Skipped
+//! where there is no graphics adapter.
+#![cfg(not(target_arch = "wasm32"))]
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+mod support;
+
+use std::rc::Rc;
+
+use placewright_mesh::{Bone, Frame as Rest, Mesh, Vertex};
+use placewright_render::{
+    Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fit, Frame, Gpu, Graphics, Image,
+    Instance, Lighting, MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer,
+    Shade, Shape, Surface, Tiling, Transform, WgpuRenderer,
+};
+use support::{close, near, renderer, rgb};
+
+const SIZE: u32 = 400;
+const RED: Color = Color::new(1.0, 0.0, 0.0);
+const GREEN: Color = Color::new(0.0, 1.0, 0.0);
+
+/// A mesh in a box this large, its middle five studs before the camera. A stud there is
+/// 40 pixels.
+fn block(mesh: &str, size: [f32; 3]) -> Block {
+    Block {
+        transform: Transform {
+            position: [0.0, 0.0, -5.0],
+            ..Transform::IDENTITY
+        },
+        size,
+        shape: Shape::Block,
+        bevel: 0.0,
+        color: Color::new(0.5, 0.5, 0.5),
+        transparency: 0.0,
+        cast_shadow: true,
+        material: Material::SmoothPlastic,
+        reflectance: 0.0,
+        finish: Default::default(),
+        surfaces: Vec::new(),
+        model: Some(Box::new(Model {
+            mesh: mesh.into(),
+            fit: Fit::Fill,
+            pose: Vec::new(),
+            double_sided: false,
+            skin: None,
+            shade: Shade::Times,
+        })),
+    }
+}
+
+fn frame(blocks: Vec<Block>, adorns: Vec<Adorn>) -> Frame {
+    Frame {
+        clear: Color::new(0.0, 0.0, 0.0),
+        camera: Camera {
+            transform: Transform::IDENTITY,
+            field_of_view: 90.0,
+        },
+        lighting: Lighting::default(),
+        blocks,
+        highlights: Vec::new(),
+        terrain: None,
+        time: 0.0,
+        vignette: None,
+        gui: Vec::new(),
+        pointer: None,
+        effects: None,
+        adorns,
+        post: Default::default(),
+    }
+}
+
+/// A flat upright strip two studs wide and four high, facing the camera, in eight rows,
+/// its upper half held by a second bone.
+fn strip() -> Mesh {
+    let mut mesh = Mesh::default();
+    let rest = |y: f32| Rest {
+        rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        position: [0.0, y, 0.0],
+    };
+    let bone = |name: &str, parent, y| Bone {
+        name: name.into(),
+        parent,
+        rest: rest(y),
+    };
+    mesh.bones = vec![bone("Low", None, -2.0), bone("High", Some(0), 0.0)];
+    for row in 0..=8u32 {
+        let y = row as f32 / 2.0 - 2.0;
+        let share = (y + 0.5).clamp(0.0, 1.0);
+        for x in [-1.0, 1.0] {
+            mesh.vertices.push(Vertex {
+                position: [x, y, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [(x + 1.0) / 2.0, 0.5 - y / 4.0],
+                color: [255; 4],
+            });
+            mesh.weights
+                .push([(0, 1.0 - share), (1, share), (0, 0.0), (0, 0.0)]);
+        }
+        if row > 0 {
+            let n = row * 2;
+            mesh.triangles
+                .extend([[n - 2, n - 1, n + 1], [n - 2, n + 1, n]]);
+        }
+    }
+    mesh
+}
+
+fn on_processor() -> Option<WgpuRenderer> {
+    let graphics = pollster::block_on(Graphics::request_timed(&Instance::new(), Gpu::Best)).ok()?;
+    let attached = graphics.off_screen(SIZE, SIZE, true).bent_on_processor();
+    Some(WgpuRenderer::attached(attached))
+}
+
+fn draw(renderer: &mut WgpuRenderer, frame: &Frame) -> Image {
+    renderer.capture(frame).unwrap()
+}
+
+/// How many pixels of two pictures differ.
+fn differs(a: &Image, b: &Image) -> usize {
+    let all = (0..SIZE).flat_map(|y| (0..SIZE).map(move |x| (x, y)));
+    all.filter(|(x, y)| !near(rgb(a, *x, *y), rgb(b, *x, *y), 4))
+        .count()
+}
+
+#[test]
+fn a_mesh_bends_alike_on_the_device_and_on_the_processor() {
+    let (Some(mut device), Some(mut processor)) = (renderer(SIZE, SIZE, true), on_processor())
+    else {
+        return;
+    };
+    // The upper bone leans a quarter turn over to the right.
+    let (sin, cos) = (-0.8_f32).sin_cos();
+    let leaning = Transform {
+        position: [0.0, 0.0, 0.0],
+        rotation: [[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]],
+    };
+    let low = Transform {
+        position: [0.0, -2.0, 0.0],
+        ..Transform::IDENTITY
+    };
+    let mut bent = block("strip", [2.0, 4.0, 1.0]);
+    let model = bent.model.as_mut().unwrap();
+    model.pose = vec![(Rc::from("Low"), low), (Rc::from("High"), leaning)];
+    model.double_sided = true;
+    let mut straight = bent.clone();
+    straight.model.as_mut().unwrap().pose[1].1 = Transform::IDENTITY;
+    let mut draws = |of: &Block| {
+        [&mut device, &mut processor].map(|renderer| {
+            renderer.set_mesh("strip", Some(ModelMesh::new(strip())));
+            draw(renderer, &frame(vec![of.clone()], Vec::new()))
+        })
+    };
+    let [a, b] = draws(&bent);
+    assert!(differs(&a, &b) < 60, "{} pixels differ", differs(&a, &b));
+    let [c, d] = draws(&straight);
+    assert!(differs(&c, &d) < 60, "{} pixels differ", differs(&c, &d));
+    assert!(differs(&a, &c) > 2000, "it does not bend");
+}
+
+fn image_of(color: [u8; 4]) -> Image {
+    Image::new(4, 4, color.repeat(16)).unwrap()
+}
+
+#[test]
+fn a_decal_lies_on_the_side_of_a_mesh_its_face_names() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    let solid = placewright_mesh::Solid::ball().into_mesh();
+    renderer.set_mesh("ball", Some(ModelMesh::new(solid)));
+    let red = ModelMap::new(MapKind::Over, image_of([255, 0, 0, 255]));
+    renderer.set_map("red", MapKind::Over, Some(red));
+    let mut ball = block("ball", [4.0; 3]);
+    let bare = draw(&mut renderer, &frame(vec![ball.clone()], Vec::new()));
+    let decal = |face| Surface {
+        face,
+        image: "red".into(),
+        tiling: Tiling::Stretch,
+        tint: Color::WHITE,
+        transparency: 0.0,
+        placing: Placing::default(),
+        order: 1,
+        maps: None,
+        pixelated: false,
+    };
+    ball.surfaces = vec![decal(Face::Back)];
+    let front = draw(&mut renderer, &frame(vec![ball.clone()], Vec::new()));
+    let [r, g, b] = rgb(&front, 200, 200);
+    assert!(r > 60 && g < r / 3 && b < r / 3, "{:?}", [r, g, b]);
+    ball.surfaces = vec![decal(Face::Front)];
+    let behind = draw(&mut renderer, &frame(vec![ball], Vec::new()));
+    close(rgb(&behind, 200, 200), rgb(&bare, 200, 200), 3);
+}
+
+#[test]
+fn a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    let solid = placewright_mesh::Solid::block().colored([0, 200, 0]);
+    renderer.set_mesh("box", Some(ModelMesh::new(solid.into_mesh())));
+    let mut shown = |shade, color| {
+        let mut part = block("box", [4.0, 4.0, 1.0]);
+        part.color = color;
+        part.model.as_mut().unwrap().shade = shade;
+        rgb(
+            &draw(&mut renderer, &frame(vec![part], Vec::new())),
+            200,
+            200,
+        )
+    };
+    let [r, g, b] = shown(Shade::Paint, Color::WHITE);
+    assert!(g > 60 && r < g / 3 && b < g / 3, "{:?}", [r, g, b]);
+    let [r, g, b] = shown(Shade::None, RED);
+    assert!(r > 60 && g < r / 3 && b < r / 3, "{:?}", [r, g, b]);
+}
+
+/// A square two studs wide facing the camera, `away` before it.
+fn square(at: [f32; 2], away: f32, color: Color, depth: AdornDepth) -> Adorn {
+    let corner = |x: f32, y: f32| {
+        AdornCorner::new([at[0] + x, at[1] + y, -away], [0.0, 0.0, 1.0], color, 0.0)
+    };
+    let (a, b) = (corner(-1.0, -1.0), corner(1.0, -1.0));
+    let (c, d) = (corner(1.0, 1.0), corner(-1.0, 1.0));
+    Adorn {
+        corners: vec![a, b, c, a, c, d],
+        image: None,
+        lit: false,
+        depth,
+    }
+}
+
+#[test]
+fn adornments_are_hidden_or_not_as_they_ask() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    renderer.set_mesh(
+        "box",
+        Some(ModelMesh::new(placewright_mesh::Solid::block().into_mesh())),
+    );
+    let wall = block("box", [8.0, 8.0, 1.0]);
+    let bare = draw(&mut renderer, &frame(vec![wall.clone()], Vec::new()));
+    let own = rgb(&bare, 200, 200);
+    let mut shown = |adorns: Vec<Adorn>| {
+        let image = draw(&mut renderer, &frame(vec![wall.clone()], adorns));
+        rgb(&image, 200, 200)
+    };
+    let one = |away, depth| vec![square([0.0; 2], away, RED, depth)];
+    // Before the wall it shows as it is, in any light.
+    assert_eq!(shown(one(3.0, AdornDepth::Hidden)), [255, 0, 0]);
+    assert_eq!(shown(one(8.0, AdornDepth::Hidden)), own);
+    assert_eq!(shown(one(8.0, AdornDepth::OnTop(0))), [255, 0, 0]);
+    let [r, g, _] = shown(one(8.0, AdornDepth::Through));
+    assert!(r > own[0] && r < 255 && g < own[1] && g > 0, "{r} {g}");
+    // The higher number is over the lower, though it is farther.
+    let two = vec![
+        square([0.0; 2], 6.0, GREEN, AdornDepth::OnTop(2)),
+        square([0.0; 2], 3.0, RED, AdornDepth::OnTop(1)),
+    ];
+    assert_eq!(shown(two), [0, 255, 0]);
+    // A line is as wide in pixels as it says.
+    let mut line = Adorn {
+        depth: AdornDepth::OnTop(0),
+        ..Adorn::default()
+    };
+    line.line([0.0, -3.0, -20.0], [0.0, 3.0, -20.0], 9.0, RED, 0.0);
+    let image = draw(&mut renderer, &frame(Vec::new(), vec![line]));
+    let wide = (0..SIZE).filter(|x| rgb(&image, *x, 200) == [255, 0, 0]);
+    assert!((8..=10).contains(&wide.count()));
+}
+
+#[test]
+fn a_pixelated_image_keeps_its_pixels_and_a_glowing_one_gives_light() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    let solid = placewright_mesh::Solid::block().into_mesh();
+    renderer.set_mesh("box", Some(ModelMesh::new(solid)));
+    let pixels = [[255, 0, 0, 255], [0, 255, 0, 255]].concat();
+    let two = Image::new(2, 1, pixels).unwrap();
+    let two = ModelMap::new(MapKind::Over, two);
+    renderer.set_map("two", MapKind::Over, Some(two));
+    let white = ModelMap::new(MapKind::Grey, image_of([255; 4]));
+    renderer.set_map("glow", MapKind::Grey, Some(white));
+    let mut mixed = |pixelated: bool, light: f32| {
+        let mut part = block("box", [4.0, 4.0, 1.0]);
+        part.surfaces = vec![Surface {
+            face: Face::Back,
+            image: "two".into(),
+            tiling: Tiling::Stretch,
+            tint: Color::WHITE,
+            transparency: 0.0,
+            placing: Placing::default(),
+            order: 1,
+            maps: (light > 0.0).then(|| {
+                Box::new(Maps {
+                    glow: Some("glow".into()),
+                    light: [light; 3],
+                    ..Maps::default()
+                })
+            }),
+            pixelated,
+        }];
+        let image = draw(&mut renderer, &frame(vec![part], Vec::new()));
+        let row: Vec<_> = (125..275).map(|x| rgb(&image, x, 200)).collect();
+        let both = row.iter().filter(|[r, g, _]| *r > 60 && *g > 60);
+        (both.count(), row[30])
+    };
+    let (smooth, plain) = mixed(false, 0.0);
+    let (hard, _) = mixed(true, 0.0);
+    assert!(smooth > 10 && hard <= 2, "{smooth} {hard}");
+    let (_, glowing) = mixed(false, 2.0);
+    assert!(glowing[0] > plain[0] + 40, "{glowing:?} {plain:?}");
+}

@@ -66,7 +66,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `TrussPart` | Built | Collides as its box |
 | `MeshPart` | Partial | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes). The physics takes the mesh; no host hands it one yet, so in play it is still its box |
 | A part with a `SpecialMesh` | Built | Collides as the part, whatever it shows, as on Roblox |
-| `UnionOperation` and other solid modelling | Partial | Collides as its box: its geometry is in a form no public page describes |
+| `UnionOperation` and other solid modelling | Built | Collides as its `CollisionFidelity` says, once it is [made a mesh](../design/meshes.md#unions); one that cannot be is its box |
 | `Terrain` | Built | A mesh of its surface for each chunk, rebuilt only where the terrain changed; see [terrain](terrain.md#collision) |
 
 ## Behaviour against Studio

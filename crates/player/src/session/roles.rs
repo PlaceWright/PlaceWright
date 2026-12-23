@@ -30,7 +30,6 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use placewright_assets::disk;
 use placewright_http::{
     trust, CoordinatorUrl, GameKey, GamePublicKey, HttpsClient, HttpsCoordinator, JoinCode, KeyPin,
 };
@@ -529,11 +528,13 @@ fn start_server(
     let classes = Rc::new(placewright_classdata::class_db());
     // The place, and the meshes its parts collide as.
     let (model, meshes) = match &setup.place {
-        PlaceFrom::File(path) => (
-            placewright_place::load(&disk::read(path)?, &classes)
-                .map_err(|error| format!("cannot load `{path}`: {error}"))?,
-            Some(loose::meshes(path, BUILD_ID)?),
-        ),
+        PlaceFrom::File(path) => {
+            let (model, _, unions) = loose::open(path, &classes)?;
+            for (name, why) in &unions.boxes {
+                eprintln!("placewright-player: warning: {name} is drawn as its box: {why}");
+            }
+            (model, Some(loose::meshes(path, &unions, BUILD_ID)?))
+        }
         #[cfg(test)]
         PlaceFrom::Baked { name, bytes } => (
             placewright_assets::content::read_place(bytes, &classes)

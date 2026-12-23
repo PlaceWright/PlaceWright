@@ -6,6 +6,7 @@
 //!   Behind the feature `world`.
 //! - [`process`]: a folder of a test's own, and a program run beside the test.
 //! - [`remotes`]: a place whose scripts use every kind of remote.
+//! - [`unions`]: unions as a place file keeps them.
 //! - [`links`]: connections that lose, count or end what they carry.
 
 pub mod links;
@@ -13,6 +14,7 @@ pub mod meshes;
 pub mod places;
 pub mod process;
 pub mod remotes;
+pub mod unions;
 #[cfg(feature = "world")]
 pub mod world;
 

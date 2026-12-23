@@ -6,10 +6,13 @@
 //! database, never one found on the machine.
 
 mod animation;
+mod unions;
 
 pub use animation::{
     animation_flag, read_animation, read_animation_with_report, AnimationError, AnimationReport,
 };
+
+pub use unions::{make_unions, may_hold_unions, Unions};
 
 use std::collections::HashMap;
 use std::fmt;
@@ -161,16 +164,27 @@ pub fn load_with_report(bytes: &[u8], classes: &Rc<ClassDb>) -> Result<(DataMode
         format,
         skipped: Vec::new(),
     };
-    let created = create_instances(&dom, classes, &mut model, &mut report)?;
+    let created = create_instances(&dom, None, &mut model, &mut report)?;
+    set_all(&dom, &created, &mut model)?;
+    Ok((model, report))
+}
+
+/// Sets the properties of every instance created from a file.
+fn set_all(
+    dom: &WeakDom,
+    created: &[(Ref, InstanceId)],
+    model: &mut DataModel,
+) -> Result<(), Error> {
+    let classes = model.class_db().clone();
     let ids: HashMap<Ref, InstanceId> = created.iter().copied().collect();
-    for (referent, id) in &created {
+    for (referent, id) in created {
         if let Some(instance) = dom.get_by_ref(*referent) {
-            set_properties(instance, *id, classes, &ids, &mut model)?;
+            set_properties(instance, *id, &classes, &ids, model)?;
         }
     }
     // Nothing is connected yet, but leave no events behind for the first listener.
     model.take_pending();
-    Ok((model, report))
+    Ok(())
 }
 
 /// Reads the file into the reader's own tree, or says why not.
@@ -281,13 +295,15 @@ fn check_binary_framing(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Creates every instance that is kept, parents before children and in file order,
-/// and returns each file reference with the instance made for it.
+/// and returns each file reference with the instance made for it. The file's top level
+/// is of services, or goes `under` an instance if one is given.
 fn create_instances(
     dom: &WeakDom,
-    classes: &ClassDb,
+    under: Option<InstanceId>,
     model: &mut DataModel,
     report: &mut Report,
 ) -> Result<Vec<(Ref, InstanceId)>, Error> {
+    let classes = &model.class_db().clone();
     let mut skip = |instance: &Instance, reason| {
         report.skipped.push(Skipped {
             class: instance.class.to_string(),
@@ -296,14 +312,14 @@ fn create_instances(
         });
     };
     let mut created = Vec::new();
-    // Instances still to make, each with its parent; `None` marks the top level. A
+    // Instances still to make, each with its parent; `None` marks a service. A
     // stack, not recursion, so that a deep file cannot overflow ours.
     let mut pending: Vec<(Ref, Option<InstanceId>)> = dom
         .root()
         .children()
         .iter()
         .rev()
-        .map(|child| (*child, None))
+        .map(|child| (*child, under))
         .collect();
     while let Some((referent, parent)) = pending.pop() {
         let Some(instance) = dom.get_by_ref(referent) else {

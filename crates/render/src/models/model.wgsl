@@ -246,7 +246,14 @@ fn drawn(in: ModelOut, front: bool, at: Laid, texel: vec4<f32>, cut: bool, cut_a
         normal = normalize(normal - 2.0 * max(dot(normal, out_of), 0.0) * out_of);
     }
 
-    let own = in.color.rgb;
+    var own = in.color.rgb;
+    var shade = in.shade.rgb;
+    if has(in.look, PAINTED) {
+        own *= decode_srgb(shade);
+    }
+    if has(in.look, PAINTED | UNSHADED) {
+        shade = vec3<f32>(1.0);
+    }
     let kind = in.look & 63u;
     let shine = shine(kind);
     var stuff: Stuff;
@@ -317,7 +324,7 @@ fn drawn(in: ModelOut, front: bool, at: Laid, texel: vec4<f32>, cut: bool, cut_a
     if cut {
         stuff.alpha = cut_alpha;
     }
-    stuff.albedo *= in.shade.rgb;
+    stuff.albedo *= shade;
 
     if has(in.look, HAS_NORMAL) {
         let tip = image_at(normal_map, at).rg * 2.0 - 1.0;

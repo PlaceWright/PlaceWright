@@ -51,10 +51,10 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 47. Which part is the root of an assembly. Roblox chooses by rules of its own; the design takes the part that joints hang from and no joint holds.
 48. `CanCollide` and `Massless` on the parts of a default character. The design sets `CanCollide` false on all and `Massless` true on all but the root.
 49. Every lighting constant and the tone curve. They are fitted to Studio's picture of the Baseplate at three times of day with its own `Lighting` values, so how the picture follows `Brightness`, `ExposureCompensation`, `EnvironmentDiffuseScale`, `EnvironmentSpecularScale` and `ShadowSoftness` at other values is a guess. The two environment scales are not used.
-50. How `Ambient` and `OutdoorAmbient` combine. The Baseplate has them equal; the design takes the larger everywhere, indoors or out.
-51. How `ColorShift_Top` tints the light. The design multiplies the light by one plus it. `ColorShift_Bottom` is not used.
+50. How `Ambient` and `OutdoorAmbient` combine, and what counts as indoors. The design takes the larger outdoors and `Ambient` alone under a roof, within 160 studs of the camera, with an edge a few studs soft.
+51. How `ColorShift_Top` and `ColorShift_Bottom` tint the light. The design multiplies the sun's light by one plus the first, and lights what faces away from it by the second, a quarter as strong as the sun.
 52. How the light and the sky change as the sun rises and sets, and how strong moonlight and its shadows are. The design is fitted at 06:30 and midnight only.
-53. How `Atmosphere` thins the view. The design is a plain exponential in `Density`, fitted to the Baseplate's ground towards the horizon.
+53. How `Atmosphere` thins the view, and how strong `Haze`, `Glare`, `Decay` and `Offset` are. The design is a plain exponential in `Density`, fitted to the Baseplate's ground towards the horizon; the other four follow the words of their pages and are fitted to nothing.
 54. Which way round the six `Sky` images lie. The design is in [light, shadow and sky](rendering.md#light-shadow-and-sky); the Baseplate's sky is the same all the way round and cannot tell.
 55. How the sun and moon images are blended with the sky. The design adds them, so black adds nothing.
 56. When `CharacterAdded` fires. Public documentation says both that it fires before the character is parented to `Workspace` and, for `LoadCharacterAsync`, that `Character` is set, `CharacterAdded` fires and then `Changed` fires. The design parents the character, sets `Character`, which queues `Changed`, and then fires `CharacterAdded`.
@@ -247,3 +247,14 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 277. Whether a server's `ApplyImpulse` reaches a part a script gave to a player. The reference page says no, and yes for one that is a player's only for being near; the design does the same.
 278. On which side `ReachedTarget` of a `BodyPosition` or a `RocketPropulsion` fires when a client moves the part. The design fires it on the side that moves it.
 279. How far in the past Studio's client shows the parts another side moves. The design shows them 0.1 seconds ago, as it does characters.
+280. The older fog: whether it is a straight line between `FogStart` and `FogEnd`, and what it does to the sky. The design says a line, and covers the sky by it.
+281. How wide shadows' edges are under the older `Technology` items and a `LightingStyle` of `Soft`. The design has 6 studs.
+282. Which way `Rotation` turns a `Decal`, and whether `UVOffset` and `UVScale` are taken before or after it.
+283. How a `Decal` lies on a `MeshPart`, and on a `SpecialMesh` of a file. The design lays it flat along the face's axis over the box of the mesh.
+284. How `Reflectance` looks on each material, and how clear the edge of `Glass` is.
+285. How thick a truss's posts, rungs and supports are, in each `Style`, and how a truss lying down is built.
+286. What the `Prism`, `Pyramid`, `ParallelRamp` and `RightAngleRamp` of a `SpecialMesh` look like, or whether they show at all.
+287. How large the pin of a `Hinge` and a `Motor` surface is, its colour, and on which classes and materials it shows.
+288. The sizes and shades of the [adornments](rendering.md#adornments): where `LineThickness` lies, how large a `SelectionSphere` and `Handles` are, which way a cone, a pyramid, a line and an image point, and how strong `XRay` is.
+289. A real union: that `ChildData2` or `ChildData` holds its parts as the study says, for a union, a negative, an intersection and a union of unions, in places saved by old and new Studios; that they stand about the union's own middle; that the box they make is `InitialSize`; and which colour a cut face has. The design leaves one that does not come out at the stated size as its box.
+290. What `UsePartColor` does to the parts inside a union of unions, and how `SmoothingAngle` treats an edge at just that angle.

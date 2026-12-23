@@ -10,7 +10,7 @@ use placewright_roles::BUILD_ID;
 use placewright_script::{terminal_output, Outcome, Runtime, DEFAULT_SCRIPT_TIMEOUT};
 use placewright_simulation::{self as simulation, MeshFeed};
 
-use crate::{flags, load_place, note_skipped, read_file, CliError};
+use crate::{flags, note_skipped, read_file, CliError};
 
 /// Steps run when `--steps` is not given: one simulated second.
 const DEFAULT_STEPS: u64 = 60;
@@ -73,8 +73,12 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
         clips.push((id, clip));
     }
 
-    let (model, report) = load_place(place)?;
+    let classes = Rc::new(placewright_classdata::class_db());
+    let (model, report, unions) = loose::open(place, &classes).map_err(CliError::failed)?;
     note_skipped(&report);
+    for (name, why) in &unions.boxes {
+        eprintln!("placewright: warning: {name} collides as its box: {why}");
+    }
 
     let failed = Rc::new(Cell::new(false));
     let sink = {
@@ -92,7 +96,7 @@ pub(crate) fn command(args: &[String]) -> Result<(), CliError> {
     // No other side moves any of the characters.
     let world = simulation::attach(&runtime, |_, _| true);
     // The meshes parts collide as, from the assets folder beside the place.
-    let meshes = loose::meshes(place, BUILD_ID).map_err(CliError::failed)?;
+    let meshes = loose::meshes(place, &unions, BUILD_ID).map_err(CliError::failed)?;
     let mut meshes = MeshFeed::new(meshes);
 
     runtime.start_scripts();

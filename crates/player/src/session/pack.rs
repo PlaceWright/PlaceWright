@@ -3,6 +3,7 @@
 //! where a packaged game finds its pack.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -238,16 +239,19 @@ impl Content {
     /// Reads the content of the pack found, or makes the engine's own pack if there
     /// is none. Takes a while: the engine's pack compresses its images.
     ///
-    /// `loose` is the assets folder beside a place played with no pack: its files
-    /// go in the engine's pack, so the place's own images and meshes are drawn.
-    pub fn read(found: Option<&Found>, loose: Option<&Path>) -> Result<Content, String> {
+    /// `place` is a place file played with no pack: its unions' meshes and the files of
+    /// the assets folder beside it go in the engine's pack, so they are drawn.
+    pub fn read(found: Option<&Found>, place: Option<&Path>) -> Result<Content, String> {
         let started = Instant::now();
         let built_in = match found {
             Some(_) => None,
             None => Some(Arc::new(placewright_assets::built_in_files(
                 BUILD_ID,
                 Side::Client,
-                |builder| loose.map_or(Ok(()), |folder| loose::add(builder, folder, |_| true)),
+                |builder| {
+                    let classes = Rc::new(placewright_classdata::class_db());
+                    place.map_or(Ok(()), |place| loose::add_place(builder, place, &classes))
+                },
             )?)),
         };
         let mut content = Content {

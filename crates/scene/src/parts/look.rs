@@ -14,11 +14,14 @@ use placewright_render::{
 
 use crate::{color, transparency};
 
+/// The look of each variant, by its base material and its name.
+type Found = HashMap<(u32, Rc<str>), Option<Skin>>;
+
 /// The variants of materials the parts of one picture are made of, each looked for once.
 #[derive(Default)]
 pub(crate) struct Variants {
     /// By the number of the base material and the name a part gives, empty for none.
-    found: RefCell<HashMap<(u32, Rc<str>), Option<Skin>>>,
+    found: RefCell<Found>,
 }
 
 impl Variants {

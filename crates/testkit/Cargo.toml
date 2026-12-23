@@ -18,6 +18,10 @@ placewright-core.workspace = true
 placewright-classdata.workspace = true
 placewright-place.workspace = true
 placewright-transport.workspace = true
+rbx_types.workspace = true
+rbx_dom_weak.workspace = true
+rbx_binary.workspace = true
+rbx_reflection_database.workspace = true
 placewright-script = { workspace = true, optional = true }
 placewright-physics = { workspace = true, optional = true }
 placewright-character = { workspace = true, optional = true }

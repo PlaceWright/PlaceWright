@@ -12,6 +12,7 @@ use placewright_pack::{Kind, Pack, Side};
 use placewright_packager::{project, Resolution};
 use placewright_script::User;
 use placewright_testkit::places::{baseplate_file, classes, BASEPLATE_VARIABLE};
+use placewright_testkit::unions;
 use placewright_testkit::world::World;
 
 /// A place with a script of each kind, a module, a part that falls, a default
@@ -366,4 +367,34 @@ fn a_script_that_does_not_compile_stops_the_build_and_is_named() {
         error.contains("StarterPlayer.StarterPlayerScripts.Hello does not compile"),
         "{error}"
     );
+}
+
+#[test]
+fn a_union_becomes_a_mesh_on_both_sides_and_one_that_cannot_is_told_of() {
+    let dir = folder("place-unions");
+    let place = dir.join("Test.rbxl");
+    std::fs::write(&place, unions::place()).unwrap();
+    let project = project_for(&place, "unions");
+    let assets = project.assets_folder();
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("777.rbxm"), unions::asset()).unwrap();
+    let built = bake(&project);
+    assert_eq!(built.boxes.len(), 1, "{:?}", built.boxes);
+    assert!(built.boxes[0].starts_with("place 7: Workspace.Lost is drawn"));
+    let start = "placewright://unions/";
+    let named = |pack: &Pack| -> Vec<String> {
+        let ids = pack.index.assets.keys().filter(|id| id.starts_with(start));
+        ids.cloned().collect()
+    };
+    // The two are of the same parts, so they are one mesh.
+    let ids = named(&built.game);
+    assert_eq!(ids.len(), 1);
+    for (pack, side) in [(&built.client, Side::Client), (&built.server, Side::Server)] {
+        assert_eq!(named(pack), ids);
+        assert!(!load(pack, side, &ids[0]).is_empty());
+    }
+    // The file of parts itself goes to nobody, and is not called one nobody uses.
+    assert!(built.game.index.resolve("rbxassetid://777").is_none());
+    let said = placewright_packager::assets::report(&built.assets).join("\n");
+    assert!(!said.contains("777"), "{said}");
 }

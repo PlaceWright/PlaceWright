@@ -1,9 +1,14 @@
-//! The assets folder beside a place played with no pack: files named for the asset ids
-//! the place asks for, taken as the packager would take them.
+//! A place played with no pack: the place file, and the assets folder beside it, whose
+//! files are named for the asset ids the place asks for, taken as the packager would take
+//! them.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
+use placewright_core::value::asset::asset_id;
+use placewright_core::{ClassDb, DataModel};
 use placewright_pack::{ids, FileType, Kind, Loader, Location, MemoryFetch, PackBuilder, Side};
+use placewright_place::{load_with_report, make_unions, may_hold_unions, Report, Unions};
 
 use crate::files;
 
@@ -54,11 +59,57 @@ pub fn add(
     Ok(())
 }
 
-/// A loader over the meshes beside a place file, for a host whose parts collide as them
-/// and which draws none.
-pub fn meshes(place: impl AsRef<Path>, build: &str) -> Result<Loader, String> {
+/// A place file as a tree, its unions made into meshes, with what the reader left out.
+pub fn open(
+    place: impl AsRef<Path>,
+    classes: &Rc<ClassDb>,
+) -> Result<(DataModel, Report, Unions), String> {
+    let place = place.as_ref();
+    let (mut model, report) = load_with_report(&files::read(place)?, classes)
+        .map_err(|error| format!("cannot load `{}`: {error}", place.display()))?;
+    let unions = make_unions(&mut model, &|reference| asset(&folder(place), reference));
+    Ok((model, report, unions))
+}
+
+/// The bytes of an asset in an assets folder, by the reference a place has to it.
+fn asset(folder: &Path, reference: &str) -> Option<Vec<u8>> {
+    let id = asset_id(reference)?;
+    let mut read = std::fs::read_dir(folder).ok()?.flatten();
+    let named = |path: &PathBuf| {
+        let stem = path.file_stem().and_then(|stem| stem.to_str());
+        stem.and_then(|stem| stem.parse().ok()) == Some(id)
+    };
+    let path = read.find_map(|item| Some(item.path()).filter(named))?;
+    files::read(path).ok()
+}
+
+/// Adds the meshes a place's unions were made into.
+pub fn add_unions(builder: &mut PackBuilder, unions: &Unions) {
+    for (id, mesh) in &unions.meshes {
+        builder.add(id, Kind::Mesh, mesh.clone());
+    }
+}
+
+/// Adds what a place file played with no pack shows beside the engine's own: the meshes
+/// of its unions, and the assets folder beside it.
+pub fn add_place(
+    builder: &mut PackBuilder,
+    place: &Path,
+    classes: &Rc<ClassDb>,
+) -> Result<(), String> {
+    // The place is read again only for its unions, of which most places have none.
+    if may_hold_unions(&files::read(place)?) {
+        add_unions(builder, &open(place, classes)?.2);
+    }
+    add(builder, &folder(place), |_| true)
+}
+
+/// A loader over the meshes beside a place file and those of its unions, for a host whose
+/// parts collide as them and which draws none.
+pub fn meshes(place: impl AsRef<Path>, unions: &Unions, build: &str) -> Result<Loader, String> {
     let mut builder = PackBuilder::new();
     builder.store_plain();
+    add_unions(&mut builder, unions);
     add(&mut builder, &folder(place), |kind| kind == Kind::Mesh)?;
     let pack = builder
         .build(build, Side::Server.into())
@@ -106,6 +157,6 @@ mod tests {
         assert!(meshes.resolve("rbxassetid://42").is_none());
         // No folder is no assets, and no fault.
         add(&mut PackBuilder::new(), &folder, |_| true).unwrap();
-        assert!(super::meshes(&place, "test").is_ok());
+        assert!(super::meshes(&place, &Unions::default(), "test").is_ok());
     }
 }

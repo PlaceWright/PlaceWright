@@ -499,6 +499,19 @@ pub struct Model {
     pub double_sided: bool,
     /// The images on it. Without them it is drawn as the block's material.
     pub skin: Option<Skin>,
+    pub shade: Shade,
+}
+
+/// What the colours of a custom mesh's vertices are to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shade {
+    /// They darken what is drawn.
+    #[default]
+    Times,
+    /// They are what it is painted, and multiply the block's colour alone.
+    Paint,
+    /// Nothing.
+    None,
 }
 
 /// How large a custom mesh is drawn.

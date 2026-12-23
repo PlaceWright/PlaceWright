@@ -3,8 +3,8 @@
 
 use std::rc::Rc;
 
-use placewright_core::{DataModel, InstanceId};
-use placewright_render::{AlphaMode, Color, Fit, Lay, Maps, Model, Skin, Transform};
+use placewright_core::{union, DataModel, InstanceId};
+use placewright_render::{AlphaMode, Color, Fit, Lay, Maps, Model, Shade, Skin, Transform};
 
 use crate::parts::look;
 use crate::{color, placed, transform};
@@ -33,7 +33,49 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
         pose,
         double_sided: model.read(id).flag("DoubleSided", false),
         skin,
+        shade: Shade::default(),
     }))
+}
+
+/// The mesh a union was made into as its place was loaded, if it was, with whether it
+/// shows its own `Color` and not those of the parts it is made of.
+pub(crate) fn of_union(model: &DataModel, id: InstanceId) -> Option<(Box<Model>, bool)> {
+    let of = model.read(id);
+    let mesh = of.content(union::MESH)?;
+    let one_color = of.flag("UsePartColor", false);
+    let custom = Model {
+        mesh: smoothed(&mesh, of.number("SmoothingAngle", 0.0)),
+        fit: Fit::Fill,
+        pose: Vec::new(),
+        double_sided: false,
+        shade: if one_color { Shade::None } else { Shade::Paint },
+        skin: None,
+    };
+    Some((Box::new(custom), one_color))
+}
+
+/// Between the name of a mesh and the angle its faces are smoothed within, in degrees.
+const SMOOTH: &str = "#smooth=";
+
+/// The name of a mesh with its faces smoothed where they meet within an angle: a
+/// picture names it, and the [feed](crate::images::ImageFeed) makes it of the mesh.
+fn smoothed(mesh: &Rc<str>, degrees: f32) -> Rc<str> {
+    let degrees = degrees.clamp(0.0, 180.0).round() as u8;
+    if degrees == 0 {
+        return mesh.clone();
+    }
+    smoothed_name(mesh, degrees).into()
+}
+
+/// The mesh a [smoothed] name is made of, and the angle.
+pub(crate) fn of_smoothed(name: &str) -> Option<(&str, u8)> {
+    let (mesh, degrees) = name.rsplit_once(SMOOTH)?;
+    Some((mesh, degrees.parse().ok()?))
+}
+
+/// The name of a mesh smoothed within an angle.
+pub(crate) fn smoothed_name(mesh: &str, degrees: u8) -> String {
+    format!("{mesh}{SMOOTH}{degrees}")
 }
 
 /// The custom mesh a `FileMesh`, or a `SpecialMesh` whose `MeshType` is that, names, if
@@ -46,6 +88,7 @@ pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Mo
         fit: Fit::Times,
         pose: Vec::new(),
         double_sided: false,
+        shade: Shade::default(),
         skin: model
             .read(mesh)
             .content("TextureContent")
@@ -73,6 +116,7 @@ pub(crate) fn of_made(mesh: Rc<str>) -> Box<Model> {
         fit: Fit::Fill,
         pose: Vec::new(),
         double_sided: false,
+        shade: Shade::default(),
         skin: None,
     })
 }
