@@ -1,4 +1,4 @@
-//! A part a `Motor6D` holds to another is no body of its own.
+//! A part a `Motor6D` holds to another moves as one body with it.
 
 use std::rc::Rc;
 
@@ -15,7 +15,7 @@ fn part(model: &mut DataModel, parent: InstanceId, height: f32) -> InstanceId {
 }
 
 #[test]
-fn only_the_part_a_joint_hangs_from_is_simulated() {
+fn a_part_a_motor_holds_moves_as_one_body_with_the_first() {
     let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
     let workspace = model.create_service("Workspace").unwrap();
     let root = part(&mut model, workspace, 100.0);
@@ -33,21 +33,23 @@ fn only_the_part_a_joint_hangs_from_is_simulated() {
     for _ in 0..30 {
         physics.step(&mut model, 1.0 / 60.0);
     }
-    assert!(physics.tracks(root) && !physics.tracks(held));
     let height = |model: &DataModel, id| match model.get(id, "CFrame").unwrap() {
         Value::CFrame(cframe) => cframe.position[1],
         other => panic!("{other:?}"),
     };
-    assert!(height(&model, root) < 99.0, "the root falls");
-    assert_eq!(
-        height(&model, held),
-        103.0,
-        "the held part is left to its joint"
+    let fallen = height(&model, root);
+    assert!(fallen < 99.0, "the first falls");
+    assert!(
+        (height(&model, held) - fallen - 3.0).abs() < 1e-3,
+        "and carries the held one"
     );
 
-    // A joint that is switched off holds nothing: the part is a body again.
+    // A joint that is switched off holds nothing: a push on one leaves the other.
     model.set(joint, "Enabled", Value::Bool(false)).unwrap();
-    physics.step(&mut model, 1.0 / 60.0);
-    assert!(physics.tracks(held));
-    assert!(height(&model, held) < 103.0);
+    let up = Value::Vector3([0.0, 60.0, 0.0]);
+    model.set(held, "AssemblyLinearVelocity", up).unwrap();
+    for _ in 0..30 {
+        physics.step(&mut model, 1.0 / 60.0);
+    }
+    assert!(height(&model, held) > height(&model, root) + 20.0);
 }

@@ -239,8 +239,8 @@ pub(crate) struct Shared {
     simulation: RefCell<Option<Simulation>>,
     /// The server's side of the players: joining, spawning, health and respawning.
     pub(crate) players: RefCell<placewright_players::Server>,
-    /// The host's ray cast, behind `Workspace:Raycast`.
-    pub(crate) raycast: crate::world::raycast::RaycastState,
+    /// The host's simulated world, behind what scripts ask of parts.
+    pub(crate) world: crate::world::host::WorldState,
     /// The local player, if the host named one, and its client scripts.
     pub(crate) client: crate::runtime::client::ClientState,
     /// The data store, the memory store and messaging, if the host gave them.
@@ -556,7 +556,7 @@ impl Runtime {
             animation: crate::playback::animation::AnimationState::new()?,
             simulation: RefCell::new(None),
             players: RefCell::new(placewright_players::Server::new()),
-            raycast: crate::world::raycast::RaycastState::default(),
+            world: crate::world::host::WorldState::default(),
             client: crate::runtime::client::ClientState::default(),
             stores: crate::stores::StoreState::default(),
             sound: crate::playback::sound::SoundState::default(),
@@ -592,7 +592,7 @@ impl Runtime {
         crate::interface::gui::register(&lua, &shared, &raw)?;
         crate::instance::instance_methods::register(&lua, &shared, &raw)?;
         crate::instance::attributes::register(&lua, &shared, &raw)?;
-        crate::world::raycast::register(&lua, &shared, &raw, &libraries)?;
+        crate::world::params::register(&lua, &shared, &raw, &libraries)?;
         crate::world::terrain::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
@@ -606,6 +606,12 @@ impl Runtime {
         sandbox::register_os(&lua, &shared, &libraries)?;
         crate::runtime::require::register(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
+        crate::world::queries::register(&lua, &shared, &raw)?;
+        crate::world::groups::register(&lua, &shared, &raw)?;
+        crate::world::parts::register(&lua, &shared, &raw)?;
+        crate::world::joining::register(&lua, &shared, &raw)?;
+        crate::world::movers::register(&lua, &shared, &raw)?;
+        crate::world::contacts::register(&lua, &shared, &raw)?;
         raw.raw_set(
             "print",
             output_function(&lua, &shared, "print", OutputLevel::Print)?,
@@ -742,15 +748,11 @@ impl Runtime {
         self.shared.stores.set(stores);
     }
 
-    /// Gives the runtime the host's ray cast, which answers `Workspace:Raycast`.
-    /// Without one a ray hits nothing. It is called while the tree is borrowed for
-    /// reading, so it must not change the tree.
-    pub fn set_raycast(
-        &self,
-        cast: impl Fn(&crate::world::raycast::RaycastQuery) -> Option<crate::world::raycast::RaycastHit>
-            + 'static,
-    ) {
-        self.shared.raycast.set(Box::new(cast));
+    /// Gives the runtime the host's simulated world, which answers what scripts ask of
+    /// parts: `Workspace:Raycast` and the other queries, a part's assembly and its
+    /// mass. Without one nothing is anywhere.
+    pub fn set_world(&self, world: Rc<dyn placewright_core::world::PartWorld>) {
+        self.shared.world.set(world);
     }
 
     /// The player this `DataModel` is played by joins: a `Player` under `Players`,
@@ -1092,6 +1094,9 @@ impl StepHost<Task> for StepDriver<'_> {
                 let simulation = self.shared.simulation.borrow_mut().take();
                 if let Some(mut simulation) = simulation {
                     simulation(&self.shared.model, seconds);
+                    if let Some(lua) = self.shared.lua.try_upgrade() {
+                        crate::world::contacts::step(self.shared, &lua, now - seconds);
+                    }
                     signal::flush_if_immediate(self.shared);
                     self.shared
                         .simulation

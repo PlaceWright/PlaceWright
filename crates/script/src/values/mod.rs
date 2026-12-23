@@ -162,6 +162,9 @@ pub(crate) fn script_type_name(value: &LuaValue) -> String {
         if let Ok(value) = data.borrow::<ValueData>() {
             return value.0.type_name().to_owned();
         }
+        if let Some(name) = crate::world::params::type_name(data) {
+            return name.to_owned();
+        }
         if data.is::<SignalRef>() {
             return "RBXScriptSignal".to_owned();
         }

@@ -65,6 +65,9 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     ("Player", crate::characters::players::PLAYER_SIGNALS),
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
+    ("BasePart", &placewright_core::touch::SIGNALS),
+    ("BodyPosition", &["ReachedTarget"]),
+    ("RocketPropulsion", &["ReachedTarget"]),
     ("Instance", &[crate::instance::attributes::CHANGED]),
 ];
 
@@ -274,7 +277,7 @@ fn property_value(
     from_lua(value).or_else(|_| wrong())
 }
 
-fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
+pub(crate) fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
     let table = lua.create_table_with_capacity(ids.len(), 0)?;
     for id in ids {
         table.raw_push(shared.instance(lua, *id)?)?;
@@ -318,7 +321,9 @@ pub(crate) fn register(
                 return s.to_lua(lua, &crate::world::terrain::max_extents());
             }
             if scriptable(&model, id, &key).is_some() {
-                let mut value = match constraint::worked_out(&model, id, &key) {
+                let worked_out = constraint::worked_out(&model, id, &key)
+                    .or_else(|| crate::world::parts::worked_out(&s, id, &key));
+                let mut value = match worked_out {
                     Some(value) => value,
                     None => or_fail(model.get(id, &key))?,
                 };
@@ -403,7 +408,9 @@ pub(crate) fn register(
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
                 None => (key, value),
             };
-            or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            if !crate::world::parts::set(&s, id, &key, &value)? {
+                or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            }
             flush_if_immediate(&s);
             Ok(())
         })?,

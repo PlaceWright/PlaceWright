@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::humanoid::{self, HumanoidState, CLASS, ROOT_PART_NAME};
-use placewright_core::value::vector::{length, scale};
+use placewright_core::value::vector::{length, scale, sub};
 use placewright_core::value::CFrame;
 use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -179,6 +179,9 @@ struct Body {
     state: HumanoidState,
     /// The `CFrame` last written to the root part. Any other value is a script's.
     written: Option<CFrame>,
+    /// The velocity last written to the root part. Any other value is a script's, or
+    /// what a push it gave the character comes to.
+    told: Option<[f32; 3]>,
     /// The speed `Running` last reported.
     reported_speed: f32,
     /// Whether the body's gravity is off, as it is while the height is held.
@@ -581,6 +584,7 @@ impl Characters {
                 tilt: 0.0,
                 state: humanoid::state(model, humanoid),
                 written: Some(cframe),
+                told: None,
                 reported_speed: 0.0,
                 weightless: false,
                 entered: Vec::new(),
@@ -616,6 +620,7 @@ impl Characters {
                 if velocity.iter().all(|n| n.is_finite()) {
                     let value = Value::Vector3(velocity);
                     let _ = model.set_quietly(body.root, humanoid::ROOT_VELOCITY, value);
+                    body.told = Some(velocity);
                 }
             }
         }
@@ -824,6 +829,34 @@ fn enter(model: &mut DataModel, humanoid: InstanceId, body: &mut Body, state: Hu
     crate::follow::announce(model, humanoid, old, state);
 }
 
+/// Gives the body of a character the velocity a script set on its root part, or pushed
+/// it to. True if that sends it up: it leaves the ground.
+fn take_push<W: PhysicsWorld>(model: &DataModel, world: &mut W, body: &mut Body) -> bool {
+    let Some(now) = model.read(body.root).finite_vector(humanoid::ROOT_VELOCITY) else {
+        return false;
+    };
+    let last = body.told.replace(now).unwrap_or([0.0; 3]);
+    if now == last {
+        return false;
+    }
+    world.set_linear_velocity(BodyId::Instance(body.root), now);
+    now[1] > last[1].max(0.0) + RISING_SPEED
+}
+
+/// How the floor moves where a character stands on it: the speed of a loose part, and
+/// that of the surface of an anchored one that has a velocity.
+fn floor_velocity<W: PhysicsWorld>(world: &W, body: &Body, floor: &Floor) -> [f32; 3] {
+    let shape = &body.shape;
+    let under = world.transform(BodyId::Instance(body.root)).map(|now| {
+        let [x, y, z] = now.position;
+        [x, y - shape.height / 2.0 - shape.float - floor.above, z]
+    });
+    under
+        .and_then(|point| world.point_velocity(floor.body, point))
+        .filter(|velocity| velocity.iter().all(|n| n.is_finite()))
+        .unwrap_or_default()
+}
+
 /// One step of one character, before the world moves.
 fn drive_one<W: PhysicsWorld>(
     model: &mut DataModel,
@@ -834,6 +867,7 @@ fn drive_one<W: PhysicsWorld>(
 ) {
     let (gravity, dt) = (tick.gravity, tick.dt);
     let id = BodyId::Instance(body.root);
+    let thrown = take_push(model, world, body);
     let Some(velocity) = world.linear_velocity(id) else {
         return;
     };
@@ -920,8 +954,9 @@ fn drive_one<W: PhysicsWorld>(
     } else {
         LAND_DISTANCE.max(-velocity[1] * dt)
     };
-    let rising =
-        (in_air && velocity[1] > RISING_SPEED) || (left_water && velocity[1] > LEAPING_SPEED);
+    let rising = thrown
+        || (in_air && velocity[1] > RISING_SPEED)
+        || (left_water && velocity[1] > LEAPING_SPEED);
     let floor = if rising || jump {
         None
     } else {
@@ -962,6 +997,7 @@ fn drive_one<W: PhysicsWorld>(
         }
     }
     let standing = floor.filter(|_| !jump);
+    let carried = standing.map_or([0.0; 3], |floor| floor_velocity(world, body, &floor));
 
     // The way to walk: along the ground, and no longer than 1.
     let [wx, _, wz] = humanoid::walk_direction(model, humanoid);
@@ -990,7 +1026,10 @@ fn drive_one<W: PhysicsWorld>(
 
     // The horizontal velocity moves towards the walk at a steady rate.
     let speed = model.read(humanoid).number("WalkSpeed", 16.0).max(0.0);
-    let (tx, tz) = (direction[0] * speed, direction[2] * speed);
+    let (tx, tz) = (
+        direction[0] * speed + carried[0],
+        direction[2] * speed + carried[2],
+    );
     let rate = if standing.is_some() {
         GROUND_ACCELERATION
     } else {
@@ -1012,10 +1051,10 @@ fn drive_one<W: PhysicsWorld>(
         // Along the floor, where it is a floor and not the corner of a step...
         let [nx, ny, nz] = floor.normal;
         let along = if ny >= STEER_NORMAL {
-            -(nx * vx + nz * vz) / ny
+            -(nx * (vx - carried[0]) + nz * (vz - carried[2])) / ny
         } else {
             0.0
-        };
+        } + carried[1];
         // ...and towards the standing height: at once when it lands, which ends the
         // fall there, and at the gain's rate from then on.
         let landing = before == HumanoidState::Freefall;
@@ -1053,7 +1092,8 @@ fn drive_one<W: PhysicsWorld>(
     // `Running` tells the speed over the ground when it changes.
     if body.state == HumanoidState::Running {
         let entered = before != HumanoidState::Running;
-        if let Some(now) = running_due(velocity, body.reported_speed, entered) {
+        let over = sub(velocity, carried);
+        if let Some(now) = running_due(over, body.reported_speed, entered) {
             body.reported_speed = now;
             model.fire_named(humanoid, "Running", &[Value::Number(f64::from(now))]);
         }

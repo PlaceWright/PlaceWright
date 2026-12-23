@@ -1,32 +1,31 @@
 //! The physics interface over Rapier. No Rapier type leaves this module.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
-use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::workspace::DEFAULT_GRAVITY;
 use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     ActiveHooks, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
-    ContactModificationContext, GenericJoint, ImpulseJointHandle, JointAxesMask, JointLimits,
-    JointMotor, LockedAxes, MassProperties, MotorModel, PairContacts, PairFilterContext,
-    PhysicsHooks, QueryFilter, Ray, RigidBody, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
+    ContactModificationContext, GenericJoint, Group, ImpulseJointHandle, InteractionGroups,
+    InteractionTestMode, JointAxesMask, JointLimits, JointMotor, LockedAxes, MassProperties,
+    MotorModel, PairContacts, PairFilterContext, PhysicsHooks, QueryFilter, Ray, RigidBody,
+    RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
 use crate::constraint::chains;
+use crate::shape::{solid, Hulls, MIN_HALF_EXTENT};
+use crate::solids::query::{shares_space, sweep_onto, Swept};
 use crate::world::{
-    BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
-    Motion, PhysicsWorld, RayHit, Surface,
+    BodyId, BoxDesc, CapsuleDesc, Contact, Form, GroundHit, JointAxis, JointDesc, JointId,
+    MemberDesc, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
 };
 
 /// Studs in a metre, from the published size of a stud (0.28 m). The engine's
 /// tolerances are stated in metres and scale by this.
 const STUDS_PER_METRE: f32 = 1.0 / 0.28;
-
-/// The smallest half extent a shape is given, in studs. Keeps a zero or negative size
-/// from making a degenerate shape.
-const MIN_HALF_EXTENT: f32 = 0.0005;
 
 /// How far above itself, in studs, a body's downward sweep starts.
 const GROUND_LIFT: f32 = 0.1;
@@ -50,6 +49,10 @@ struct Entry {
     /// The colliders of a body made of surfaces of triangles, such as terrain, by
     /// piece.
     pieces: BTreeMap<[i32; 3], Vec<ColliderHandle>>,
+    /// Its collision group.
+    group: Option<u8>,
+    /// What a part was made from, and how its collider is turned in it.
+    made: Option<(MemberDesc, Pose)>,
 }
 
 /// A push held at every step: a force through a part's position, a turn about it, and
@@ -96,6 +99,12 @@ pub struct RapierWorld {
     was_forced: Vec<RigidBodyHandle>,
     /// Whether bodies came or went since the joints were last looked over.
     bodies_changed: bool,
+    /// The hulls of parts made from meshes.
+    hulls: Rc<Hulls>,
+    /// Which collision groups each collides with.
+    groups: [u32; 32],
+    /// How the surfaces of fixed bodies move.
+    belts: BTreeMap<BodyId, [Vector; 2]>,
 }
 
 impl Default for RapierWorld {
@@ -134,6 +143,9 @@ impl RapierWorld {
             forces: BTreeMap::new(),
             was_forced: Vec::new(),
             bodies_changed: false,
+            hulls: Rc::default(),
+            groups: [u32::MAX; 32],
+            belts: BTreeMap::new(),
         }
     }
 
@@ -155,6 +167,8 @@ impl RapierWorld {
                 push: None,
                 collider: Some(collider),
                 pieces: BTreeMap::new(),
+                group: None,
+                made: None,
             },
         );
     }
@@ -402,12 +416,133 @@ impl RapierWorld {
         self.by_collider.get(&collider.into_raw_parts()).copied()
     }
 
-    /// The filter every query uses: only bodies that collide, less the one ignored.
+    /// The filter every query uses: only bodies that collide, less the one ignored and
+    /// those its collision group passes through.
     fn filter(&self, ignore: Option<BodyId>) -> QueryFilter<'_> {
         let filter = QueryFilter::default().exclude_sensors();
         match ignore.and_then(|id| self.bodies.get(&id)) {
-            Some(entry) => filter.exclude_rigid_body(entry.body),
+            Some(entry) => filter
+                .exclude_rigid_body(entry.body)
+                .groups(self.interaction(entry.group)),
             None => filter,
+        }
+    }
+
+    /// A collision group as the engine has it: what it is, and what it meets.
+    fn interaction(&self, group: Option<u8>) -> InteractionGroups {
+        let (is, meets) = match group {
+            Some(number) => (1 << (number & 31), self.groups[usize::from(number & 31)]),
+            None => (u32::MAX, u32::MAX),
+        };
+        InteractionGroups::new(
+            Group::from_bits_retain(is),
+            Group::from_bits_retain(meets),
+            InteractionTestMode::And,
+        )
+    }
+
+    /// Every collider of a body.
+    fn colliders_of(&self, id: BodyId) -> Vec<ColliderHandle> {
+        let entry = self.bodies.get(&id);
+        entry.map_or_else(Vec::new, |entry| {
+            let pieces = entry.pieces.values().flatten().copied();
+            entry.collider.into_iter().chain(pieces).collect()
+        })
+    }
+
+    /// Moves a body whose parts are the ones asked for and differ in where they are
+    /// alone, in place of making it again. False if they differ in more.
+    fn move_assembly(&mut self, members: &[MemberDesc]) -> bool {
+        let handle = members.first().and_then(|first| self.bodies.get(&first.id));
+        let Some(handle) = handle.map(|first| first.body) else {
+            return false;
+        };
+        let same = |(at, member): (usize, &MemberDesc)| {
+            let Some(entry) = self.bodies.get(&member.id) else {
+                return false;
+            };
+            let Some((mut made, _)) = entry.made else {
+                return false;
+            };
+            made.desc.cframe = member.desc.cframe;
+            entry.body == handle
+                && made == *member
+                && valid(&member.desc.cframe)
+                && (at > 0 || entry.offset == Pose::IDENTITY)
+        };
+        let whole = self.world.bodies.get(handle);
+        if !whole.is_some_and(|body| body.colliders().len() == members.len())
+            || !members.iter().enumerate().all(same)
+        {
+            return false;
+        }
+        for member in members {
+            self.wake_touching(member.id);
+        }
+        let origin = pose(&members[0].desc.cframe);
+        let mut reshaped = false;
+        for member in &members[1..] {
+            let offset = origin.inverse() * pose(&member.desc.cframe);
+            let Some(entry) = self.bodies.get_mut(&member.id) else {
+                continue;
+            };
+            entry.offset = offset;
+            let turned = entry.made.map_or(Pose::IDENTITY, |(_, turned)| turned);
+            let collider = entry.collider;
+            if let Some(collider) = collider.and_then(|id| self.world.colliders.get_mut(id)) {
+                collider.set_position_wrt_parent(offset * turned);
+                reshaped = true;
+            }
+        }
+        let RapierWorld { world, .. } = self;
+        if let Some(body) = world.bodies.get_mut(handle) {
+            body.set_position(origin, true);
+            if reshaped {
+                body.recompute_mass_properties_from_colliders(&world.colliders);
+            }
+        }
+        // A joint is held to frames on the body itself.
+        if reshaped {
+            let of_it = |id: BodyId| members.iter().any(|member| member.id == id);
+            let joints = self.joints.iter();
+            let held: Vec<JointId> = joints
+                .filter(|(_, joint)| {
+                    of_it(joint.desc.second) || joint.desc.first.is_some_and(of_it)
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            for id in held {
+                self.renew(id, false);
+            }
+        }
+        true
+    }
+
+    /// Wakes every body that touches a part.
+    fn wake_touching(&mut self, id: BodyId) {
+        for handle in self.colliders_of(id) {
+            let touching: Vec<RigidBodyHandle> = self
+                .world
+                .contact_pairs_with(handle)
+                .flat_map(|pair| [pair.collider1, pair.collider2])
+                .filter_map(|collider| self.world.colliders.get(collider)?.parent())
+                .collect();
+            for body in touching {
+                self.world.wake_up(body, true);
+            }
+        }
+    }
+
+    /// Gives a body's colliders its collision group.
+    fn regroup(&mut self, id: BodyId) {
+        let group = self.bodies.get(&id).and_then(|entry| entry.group);
+        let groups = self.interaction(group);
+        for handle in self.colliders_of(id) {
+            if let Some(collider) = self.world.colliders.get_mut(handle) {
+                if collider.collision_groups() != groups {
+                    collider.set_collision_groups(groups);
+                }
+            }
         }
     }
 }
@@ -658,11 +793,11 @@ fn nearest_within(struck: &[Vector], centre: Option<Vector>, normal: Vector) -> 
     (best.1, false)
 }
 
-fn vector(v: [f32; 3]) -> Vector {
+pub(crate) fn vector(v: [f32; 3]) -> Vector {
     Vector::new(v[0], v[1], v[2])
 }
 
-fn array(v: Vector) -> [f32; 3] {
+pub(crate) fn array(v: Vector) -> [f32; 3] {
     [v.x, v.y, v.z]
 }
 
@@ -670,7 +805,7 @@ fn finite(v: [f32; 3]) -> bool {
     v.iter().all(|n| n.is_finite())
 }
 
-fn pose(cframe: &CFrame) -> Pose {
+pub(crate) fn pose(cframe: &CFrame) -> Pose {
     let r = &cframe.rotation;
     // Ours is row-major, the engine's is built from columns.
     let matrix = Matrix::from_cols(
@@ -684,7 +819,7 @@ fn pose(cframe: &CFrame) -> Pose {
     )
 }
 
-fn cframe(pose: &Pose) -> CFrame {
+pub(crate) fn cframe(pose: &Pose) -> CFrame {
     let m = Matrix::from_quat(pose.rotation);
     CFrame {
         position: array(pose.translation),
@@ -698,42 +833,6 @@ fn cframe(pose: &Pose) -> CFrame {
 
 fn valid(cframe: &CFrame) -> bool {
     finite(cframe.position) && cframe.rotation.iter().all(|row| finite(*row))
-}
-
-/// The collider of a part's solid, from its half extents.
-fn solid(shape: PartShape, [x, y, z]: [f32; 3]) -> ColliderBuilder {
-    let hull = |points: &[[f32; 3]]| {
-        let points: Vec<Vector> = points
-            .iter()
-            .map(|p| Vector::new(p[0] * x, p[1] * y, p[2] * z))
-            .collect();
-        ColliderBuilder::convex_hull(&points).unwrap_or_else(|| ColliderBuilder::cuboid(x, y, z))
-    };
-    match shape {
-        PartShape::Block => ColliderBuilder::cuboid(x, y, z),
-        PartShape::Ball => ColliderBuilder::ball(x),
-        // The engine's cylinder is round about its Y axis; a part's is about X.
-        PartShape::Cylinder => ColliderBuilder::cylinder(x, y).rotation(Vector::new(
-            0.0,
-            0.0,
-            std::f32::consts::FRAC_PI_2,
-        )),
-        PartShape::Wedge => hull(&[
-            [-1.0, -1.0, -1.0],
-            [1.0, -1.0, -1.0],
-            [-1.0, -1.0, 1.0],
-            [1.0, -1.0, 1.0],
-            [-1.0, 1.0, 1.0],
-            [1.0, 1.0, 1.0],
-        ]),
-        PartShape::CornerWedge => hull(&[
-            [-1.0, -1.0, -1.0],
-            [1.0, -1.0, -1.0],
-            [-1.0, -1.0, 1.0],
-            [1.0, -1.0, 1.0],
-            [1.0, 1.0, -1.0],
-        ]),
-    }
 }
 
 /// The collider with the surface's density and friction. It carries the surface's
@@ -762,6 +861,35 @@ fn with_surface(collider: ColliderBuilder, surface: &Surface) -> ColliderBuilder
     } else {
         collider.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
     }
+}
+
+/// Whether a collider asks for [`Weighted`] whatever it touches, as
+/// [`with_surface`] has it.
+fn needs_weighing(collider: &Collider) -> bool {
+    unpack(collider.user_data)[0] != 1.0 || collider.shape().as_cylinder().is_some()
+}
+
+/// How the engine counts the speed of a surface that moves: the second body is
+/// carried along against it.
+const BELT_SIGN: f32 = 1.0;
+
+/// The area of the outline of some points in one plane, about their middle.
+fn area_of(points: &[Vector], middle: Vector, normal: Vector) -> f32 {
+    let Some(first) = points.iter().find_map(|p| (*p - middle).try_normalize()) else {
+        return 0.0;
+    };
+    let second = normal.cross(first);
+    let mut around: Vec<(f32, Vector)> = points
+        .iter()
+        .map(|p| {
+            let out = *p - middle;
+            (out.dot(second).atan2(out.dot(first)), out)
+        })
+        .collect();
+    around.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let next = around.iter().cycle().skip(1);
+    let doubled: Vector = around.iter().zip(next).map(|(a, b)| a.1.cross(b.1)).sum();
+    doubled.length() / 2.0
 }
 
 /// A collider's friction weight, elasticity weight and elasticity, as the number it
@@ -825,6 +953,20 @@ fn elasticity(one: &Collider, two: &Collider) -> f32 {
 struct Weighted<'a> {
     by_collider: &'a BTreeMap<(u32, u32), BodyId>,
     passing: &'a BTreeSet<(BodyId, BodyId)>,
+    /// How the surfaces of fixed bodies move, about their centres.
+    belts: &'a BTreeMap<BodyId, [Vector; 2]>,
+}
+
+impl Weighted<'_> {
+    /// How fast a collider's surface moves at a point, if it is a belt's.
+    fn belt(&self, handle: ColliderHandle, collider: &Collider) -> Option<[Vector; 3]> {
+        if self.belts.is_empty() {
+            return None;
+        }
+        let id = self.by_collider.get(&handle.into_raw_parts())?;
+        let [linear, angular] = *self.belts.get(id)?;
+        Some([linear, angular, collider.position().translation])
+    }
 }
 
 impl PhysicsHooks for Weighted<'_> {
@@ -849,6 +991,10 @@ impl PhysicsHooks for Weighted<'_> {
             return;
         };
         let friction = friction(one, two);
+        let belts = [
+            self.belt(context.collider1, one),
+            self.belt(context.collider2, two),
+        ];
         let sides = [
             Round::of(one).map(|round| (round, 1.0)),
             Round::of(two).map(|round| (round, -1.0)),
@@ -858,6 +1004,16 @@ impl PhysicsHooks for Weighted<'_> {
             for (second, side) in sides.into_iter().enumerate() {
                 if let Some((round, sign)) = side {
                     under_axis(&round, *manifold.normal * sign, second, manifold);
+                }
+            }
+            for (belt, sign) in belts.into_iter().zip([1.0, -1.0]) {
+                let Some([linear, angular, centre]) = belt else {
+                    continue;
+                };
+                for contact in manifold.solver_contacts.iter_mut() {
+                    let at = (contact.anchor1 + contact.anchor2) * 0.5;
+                    let moves = linear + angular.cross(at - centre);
+                    contact.tangent_velocity += moves * sign * BELT_SIGN;
                 }
             }
         }
@@ -944,6 +1100,9 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn set_assembly(&mut self, members: &[MemberDesc]) {
+        if self.move_assembly(members) {
+            return;
+        }
         // How each part that moved was moving, about its own centre.
         let moving: Vec<Option<[Vector; 2]>> = members
             .iter()
@@ -968,13 +1127,6 @@ impl PhysicsWorld for RapierWorld {
             Motion::Dynamic => RigidBodyBuilder::dynamic(),
         };
         let handle = self.world.insert_body(body.pose(origin));
-        let half = |n: f32| {
-            if n.is_finite() {
-                (n * 0.5).max(MIN_HALF_EXTENT)
-            } else {
-                MIN_HALF_EXTENT
-            }
-        };
         let mut masses = Vec::with_capacity(members.len());
         for member in members {
             let desc = &member.desc;
@@ -982,9 +1134,12 @@ impl PhysicsWorld for RapierWorld {
                 masses.push(0.0);
                 continue;
             }
-            let [x, y, z] = desc.shape.extent(desc.size).map(half);
-            let mut collider = with_surface(solid(desc.shape, [x, y, z]), &desc.surface)
+            let hulls = desc.hulls.map(|id| (&*self.hulls, id));
+            let (shape, turned) = solid(desc.shape, desc.size, hulls);
+            let mut collider = with_surface(ColliderBuilder::new(shape), &desc.surface)
+                .position(turned)
                 .sensor(!desc.collides)
+                .collision_groups(self.interaction(desc.group))
                 .build();
             let offset = if member.id == first.id {
                 Pose::IDENTITY
@@ -1000,6 +1155,10 @@ impl PhysicsWorld for RapierWorld {
             masses.push(collider.mass());
             let collider = self.world.insert_collider(collider, Some(handle));
             self.enter(member.id, handle, offset, collider);
+            if let Some(entry) = self.bodies.get_mut(&member.id) {
+                entry.group = desc.group;
+                entry.made = Some((*member, turned));
+            }
         }
         if first.desc.motion == Motion::Fixed || moving.iter().all(Option::is_none) {
             return;
@@ -1104,6 +1263,120 @@ impl PhysicsWorld for RapierWorld {
             }
             self.wake(id);
         }
+    }
+
+    fn share_hulls(&mut self, hulls: Rc<Hulls>) {
+        self.hulls = hulls;
+    }
+
+    fn set_groups(&mut self, masks: [u32; 32]) {
+        if self.groups == masks {
+            return;
+        }
+        self.groups = masks;
+        let grouped = self
+            .bodies
+            .iter()
+            .filter(|(_, entry)| entry.group.is_some());
+        let grouped: Vec<BodyId> = grouped.map(|(id, _)| *id).collect();
+        for id in grouped {
+            self.regroup(id);
+            self.wake(id);
+        }
+    }
+
+    fn set_group(&mut self, id: BodyId, group: Option<u8>) {
+        let Some(entry) = self.bodies.get_mut(&id) else {
+            return;
+        };
+        if entry.group != group {
+            entry.group = group;
+            self.regroup(id);
+            self.wake(id);
+        }
+    }
+
+    fn set_belt(&mut self, id: BodyId, linear: [f32; 3], angular: [f32; 3]) {
+        let belt = [vector(linear), vector(angular)];
+        let moves = finite(linear) && finite(angular) && belt != [Vector::ZERO; 2];
+        let before = if moves && self.bodies.contains_key(&id) {
+            self.belts.insert(id, belt)
+        } else {
+            self.belts.remove(&id)
+        };
+        if before == moves.then_some(belt) {
+            return;
+        }
+        // What rests on it is to notice.
+        self.wake_touching(id);
+        for handle in self.colliders_of(id) {
+            if let Some(collider) = self.world.colliders.get_mut(handle) {
+                let mut hooks = collider.active_hooks();
+                hooks.set(
+                    ActiveHooks::MODIFY_SOLVER_CONTACTS,
+                    moves || needs_weighing(collider),
+                );
+                collider.set_active_hooks(hooks);
+            }
+        }
+    }
+
+    fn point_velocity(&self, id: BodyId, point: [f32; 3]) -> Option<[f32; 3]> {
+        let entry = self.bodies.get(&id)?;
+        let body = self.world.bodies.get(entry.body)?;
+        let point = vector(point);
+        if let Some([linear, angular]) = self.belts.get(&id) {
+            let centre = body.position() * entry.offset.translation;
+            return Some(array(*linear + angular.cross(point - centre)));
+        }
+        Some(array(body.velocity_at_point(point)))
+    }
+
+    fn contacts(&self, wanted: &dyn Fn(BodyId) -> bool) -> Vec<Contact> {
+        let mut found = Vec::new();
+        for pair in self.world.contact_pairs() {
+            let PairContacts::Rigid(contacts) = &pair.contacts else {
+                continue;
+            };
+            let (Some(first), Some(second)) =
+                (self.id_of(pair.collider1), self.id_of(pair.collider2))
+            else {
+                continue;
+            };
+            if !wanted(first) && !wanted(second) {
+                continue;
+            }
+            let Some(one) = self.world.colliders.get(pair.collider1) else {
+                continue;
+            };
+            for manifold in &contacts.manifolds {
+                let place = match manifold.subshape_pos1() {
+                    Some(sub) => *one.position() * *sub,
+                    None => *one.position(),
+                };
+                let touching: Vec<Vector> = manifold
+                    .points
+                    .iter()
+                    .filter(|point| point.data.impulse > 0.0 || point.dist <= 0.0)
+                    .map(|point| place * point.local_p1)
+                    .collect();
+                if touching.is_empty() {
+                    continue;
+                }
+                let normal = manifold.data.normal;
+                let point = touching.iter().copied().sum::<Vector>() / touching.len() as f32;
+                let velocity = self.was_moving(manifold.data.rigid_body2, point)
+                    - self.was_moving(manifold.data.rigid_body1, point);
+                found.push(Contact {
+                    bodies: [first, second],
+                    point: array(point),
+                    normal: array(normal),
+                    velocity: array(velocity),
+                    area: area_of(&touching, point, normal),
+                });
+            }
+        }
+        found
     }
 
     fn add_force(
@@ -1261,6 +1534,8 @@ impl PhysicsWorld for RapierWorld {
                         push: None,
                         collider: None,
                         pieces: BTreeMap::new(),
+                        group: None,
+                        made: None,
                     },
                 );
                 body
@@ -1290,6 +1565,7 @@ impl PhysicsWorld for RapierWorld {
             self.world.remove_collider(collider);
         }
         self.pushed.remove(&id);
+        self.belts.remove(&id);
         self.bodies_changed = true;
         // The body stays for as long as another part is welded into it.
         let empty = self
@@ -1351,6 +1627,7 @@ impl PhysicsWorld for RapierWorld {
         let hooks = Weighted {
             by_collider: &self.by_collider,
             passing: &self.passing,
+            belts: &self.belts,
         };
         self.world.step_with_events(&hooks, &());
         self.settle_joints();
@@ -1615,6 +1892,53 @@ impl PhysicsWorld for RapierWorld {
             body: self.id_of(hit_collider)?,
             distance: hit.time_of_impact,
             normal: array(hit.normal1),
+        })
+    }
+
+    fn is_near(&self, id: BodyId, form: &Form, within: f32) -> bool {
+        self.colliders_of(id).into_iter().any(|handle| {
+            self.world.colliders.get(handle).is_some_and(|collider| {
+                shares_space(
+                    &*form.shape,
+                    &form.at,
+                    collider.shape(),
+                    collider.position(),
+                    within,
+                )
+            })
+        })
+    }
+
+    fn meets(
+        &self,
+        id: BodyId,
+        form: &Form,
+        direction: [f32; 3],
+        reach: f32,
+        margin: f32,
+    ) -> Option<RayHit> {
+        let swept = Swept {
+            shape: &*form.shape,
+            at: form.at,
+            way: vector(direction),
+            reach,
+            margin,
+        };
+        let mut best: Option<(f32, Vector, Vector)> = None;
+        for handle in self.colliders_of(id) {
+            let Some(collider) = self.world.colliders.get(handle) else {
+                continue;
+            };
+            let short = best.map_or(reach, |best| best.0);
+            let hit = sweep_onto(&swept, collider.shape(), collider.position(), short);
+            best = hit.or(best);
+        }
+        let (distance, point, normal) = best?;
+        Some(RayHit {
+            body: id,
+            distance,
+            point: array(point),
+            normal: array(normal),
         })
     }
 }
