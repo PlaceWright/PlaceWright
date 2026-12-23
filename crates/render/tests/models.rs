@@ -9,9 +9,9 @@ use std::rc::Rc;
 
 use placewright_mesh::{Bone, Frame as Rest, Mesh, Vertex};
 use placewright_render::{
-    Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fit, Frame, Gpu, Graphics, Image,
-    Instance, Lighting, MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer,
-    Shade, Shape, Surface, Tiling, Transform, WgpuRenderer,
+    Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fit, Frame, Image, Lighting,
+    MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer, Shade, Shape, Surface,
+    Tiling, Transform, WgpuRenderer,
 };
 use support::{close, near, renderer, rgb};
 
@@ -107,8 +107,9 @@ fn strip() -> Mesh {
 }
 
 fn on_processor() -> Option<WgpuRenderer> {
-    let graphics = pollster::block_on(Graphics::request_timed(&Instance::new(), Gpu::Best)).ok()?;
-    let attached = graphics.off_screen(SIZE, SIZE, true).bent_on_processor();
+    let attached = support::graphics()?
+        .off_screen(SIZE, SIZE, true)
+        .bent_on_processor();
     Some(WgpuRenderer::attached(attached))
 }
 
