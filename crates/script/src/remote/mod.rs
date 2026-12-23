@@ -310,7 +310,7 @@ pub(crate) fn receive(shared: &Rc<Shared>, message: RemoteMessage, from: Option<
             let reliable = reliable && !is_unreliable(shared, remote);
             let arguments = Arguments::Remote { player: from, args };
             let signal = Signal::named(handler);
-            let listened = shared.model.borrow().has_connections(remote, &signal);
+            let listened = shared.model.borrow().is_listened(remote, &signal);
             let mut waiting = shared.remote.waiting.borrow_mut();
             // What waits comes first.
             let behind = waiting.get(&remote).is_some_and(|queue| !queue.is_empty());
@@ -417,7 +417,7 @@ pub(crate) fn connected(shared: &Rc<Shared>, id: InstanceId, signal: &Signal) {
     }
     let signal = Signal::named(name.clone());
     let task = Task::Host(Box::new(move |shared: &Rc<Shared>| loop {
-        if !shared.model.borrow().has_connections(id, &signal) {
+        if !shared.model.borrow().is_listened(id, &signal) {
             return;
         }
         let next = {

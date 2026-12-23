@@ -8,6 +8,7 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::input::{InputEvent, Key, MouseButton};
 use placewright_core::value::vector::length;
+use placewright_core::world::Filter;
 use placewright_core::{InstanceId, Signal, Value};
 use placewright_gui::{Camera, Carries, Fire, Gui, Held, Response, Turn, View, INSET};
 use placewright_text::{Face, Request};
@@ -16,7 +17,6 @@ use crate::runtime::call::Args;
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
 use crate::values::from_lua;
-use crate::world::raycast::RaycastQuery;
 
 /// The signals of GUI objects, by class.
 pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
@@ -148,16 +148,13 @@ pub(crate) fn refresh(shared: &Shared) {
     }
 }
 
-/// How far along a ray the world stands in the pointer's way.
+/// How far along a ray the world stands in the pointer's way. The tree is on loan to
+/// the interface while it asks.
 fn blocked(shared: &Shared, from: [f32; 3], direction: [f32; 3]) -> Option<f32> {
     let length = length(direction);
-    let query = RaycastQuery {
-        origin: from,
-        direction: direction.map(|n| n * REACH / length.max(f32::MIN_POSITIVE)),
-        skip: &|_| false,
-        ignore_water: true,
-    };
-    let hit = shared.raycast.cast(&query)?;
+    let direction = direction.map(|n| n * REACH / length.max(f32::MIN_POSITIVE));
+    let world = shared.world.host()?;
+    let hit = world.cast_as_last_seen(from, direction, &Filter::past(&|_| false, true))?;
     Some(hit.distance / length)
 }
 

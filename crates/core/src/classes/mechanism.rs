@@ -18,31 +18,73 @@ pub struct Mechanism {
     pub anchored: bool,
 }
 
-/// The parts an enabled instance holds together as one body, or as two if `welds` is
-/// false.
-struct Link {
-    parts: [InstanceId; 2],
-    welds: bool,
+/// The classes whose joints hold two parts as one. An `AnimationConstraint` does only
+/// while it is kinematic.
+const RIGID: [&str; 10] = [
+    "Weld",
+    "Snap",
+    "ManualWeld",
+    "Glue",
+    "ManualGlue",
+    "Motor",
+    "Motor6D",
+    "WeldConstraint",
+    "RigidConstraint",
+    "AnimationConstraint",
+];
+
+/// The class that only lets two parts pass through each other.
+pub const PARTS_ONLY: &str = "NoCollisionConstraint";
+
+/// What a joint or a constraint is between.
+#[derive(Clone, Copy, Debug)]
+pub struct Link {
+    /// Its `Part0` and `Part1`, or what its attachments are in; `None` for the world.
+    pub parts: [Option<InstanceId>; 2],
+    /// Whether it holds them as one.
+    pub rigid: bool,
 }
 
-fn link(model: &DataModel, id: InstanceId) -> Option<Link> {
-    let is = |class: &str| model.is_a(id, class) == Ok(true);
-    let of_parts = is("JointInstance") || is("WeldConstraint");
-    if !(of_parts || is("Constraint")) || !model.read(id).flag("Enabled", true) {
+/// What an instance of a joint's or a constraint's class is between. `None` for one that
+/// is off, names fewer parts than it needs, or one twice.
+pub fn link(model: &DataModel, id: InstanceId) -> Option<Link> {
+    let read = model.read(id);
+    let parts = if read.is(constraint::CLASS) {
+        match constraint::attachments(model, id) {
+            Some(both) => {
+                let [one, two] = both.map(|one| constraint::seat(model, one));
+                [one?.0, two?.0]
+            }
+            None if constraint::works_alone(model, id) => {
+                let one = read.instance("Attachment0")?;
+                [None, constraint::seat(model, one)?.0]
+            }
+            None => return None,
+        }
+    } else {
+        let part = |name: &str| read.instance_of(name, "BasePart");
+        [Some(part("Part0")?), Some(part("Part1")?)]
+    };
+    if parts[0] == parts[1] || !read.flag("Enabled", true) {
         return None;
     }
-    let (parts, welds) = if of_parts {
-        let part = |name: &str| model.read(id).instance_of(name, "BasePart");
-        // What holds a character in a seat holds two bodies together.
-        let seats = is("Weld") && model.name(id).is_ok_and(|name| *name == *SEAT_WELD);
-        ([part("Part0")?, part("Part1")?], !seats)
-    } else {
-        let [one, two] = constraint::attachments(model, id)?;
-        let on = |attachment| constraint::seat(model, attachment)?.0;
-        let welds = is("RigidConstraint") || is("AnimationConstraint");
-        ([on(one)?, on(two)?], welds)
-    };
-    (parts[0] != parts[1]).then_some(Link { parts, welds })
+    let class = model.class_name(id).ok()?;
+    let rigid = RIGID.contains(&&*class)
+        && (&*class != "AnimationConstraint" || read.flag("IsKinematic", false));
+    Some(Link { parts, rigid })
+}
+
+/// The two parts a link moves together under one owner, and whether as one body. What
+/// holds a character in a seat holds two bodies.
+fn ties(model: &DataModel, id: InstanceId) -> Option<([InstanceId; 2], bool)> {
+    let is = |class: &str| model.is_a(id, class) == Ok(true);
+    let one = is("JointInstance") || is("WeldConstraint") || is(constraint::CLASS);
+    if !one || is(PARTS_ONLY) {
+        return None;
+    }
+    let link = link(model, id)?;
+    let seats = is("Weld") && model.name(id).is_ok_and(|name| *name == *SEAT_WELD);
+    Some(([link.parts[0]?, link.parts[1]?], link.rigid && !seats))
 }
 
 /// Sets of parts that are joined two at a time.
@@ -79,16 +121,13 @@ pub fn mechanisms(model: &DataModel) -> Vec<Mechanism> {
                 index.insert(id, parts.len());
                 parts.push(id);
             }
-        } else if let Some(link) = link(model, id) {
+        } else if let Some(link) = ties(model, id) {
             links.push(link);
         }
     }
     let links: Vec<([usize; 2], bool)> = links
         .iter()
-        .filter_map(|link| {
-            let [one, two] = link.parts;
-            Some(([*index.get(&one)?, *index.get(&two)?], link.welds))
-        })
+        .filter_map(|([one, two], welds)| Some(([*index.get(one)?, *index.get(two)?], *welds)))
         .collect();
 
     let mut assemblies = Sets((0..parts.len()).collect());

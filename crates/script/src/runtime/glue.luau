@@ -145,6 +145,28 @@ local value_meta = {
 	end,
 }
 
+local object_index, object_newindex = raw.object_index, raw.object_newindex
+local object_methods = {}
+for name, f in raw.object_methods do
+	object_methods[name] = wrap(f)
+end
+
+local object_meta = {
+	__index = function(self, key)
+		local ok, found, is_method = object_index(self, key)
+		if not ok then
+			error(found, 2)
+		end
+		if is_method then
+			return object_methods[key]
+		end
+		return found
+	end,
+	__newindex = function(self, key, value)
+		check(object_newindex(self, key, value))
+	end,
+}
+
 local enum_index = raw.enum_index
 local enum_meta = {
 	__index = function(self, key)
@@ -191,6 +213,7 @@ return {
 		signal = signal_meta,
 		connection = connection_meta,
 		value = value_meta,
+		object = object_meta,
 		enum = enum_meta,
 	},
 }

@@ -17,6 +17,7 @@ use placewright_core::{DataModel, InstanceId};
 
 use crate::world::{BodyId, JointDesc, JointId, Motion, PhysicsWorld};
 use solve::Slot;
+pub(crate) use solve::{arc, turn_between};
 use spec::{Asked, End, Spec};
 
 /// The most joints one constraint makes.
@@ -70,7 +71,7 @@ impl Constraints {
                 continue;
             };
             if &*class == "NoCollisionConstraint" {
-                passing.extend(pair(model, *id));
+                passing.extend(pair(model, world, claimed, *id));
                 continue;
             }
             if !spec::CLASSES.contains(&&*class) {
@@ -194,13 +195,38 @@ impl Constraints {
 }
 
 /// The two parts of an enabled `NoCollisionConstraint`.
-fn pair(model: &DataModel, id: InstanceId) -> Option<(BodyId, BodyId)> {
+fn pair(
+    model: &DataModel,
+    world: &impl PhysicsWorld,
+    claimed: &BTreeSet<InstanceId>,
+    id: InstanceId,
+) -> Option<(BodyId, BodyId)> {
     let read = model.read(id);
     if !read.flag("Enabled", true) {
         return None;
     }
-    let part = |name: &str| read.instance(name).map(BodyId::Instance);
+    let part = |name: &str| body_of(model, world, claimed, read.instance(name)?);
     Some((part("Part0")?, part("Part1")?))
+}
+
+/// The body a part is in. A character is one body, its root part's, which stands
+/// upright however the part is turned.
+pub(crate) fn body_of(
+    model: &DataModel,
+    world: &impl PhysicsWorld,
+    claimed: &BTreeSet<InstanceId>,
+    part: InstanceId,
+) -> Option<BodyId> {
+    let own = BodyId::Instance(part);
+    if !claimed.contains(&part) || world.contains(own) {
+        return world.contains(own).then_some(own);
+    }
+    let siblings = model.children(model.parent(part).ok()??).ok()?;
+    siblings
+        .into_iter()
+        .filter(|sibling| claimed.contains(sibling))
+        .map(BodyId::Instance)
+        .find(|body| world.contains(*body))
 }
 
 /// What an attachment is held by: the body of its part, or the world for one in the
@@ -215,21 +241,13 @@ fn seat(
     let Some(part) = part else {
         return Some(End { body: None, local });
     };
+    let body = body_of(model, world, claimed, part)?;
     if !claimed.contains(&part) {
-        let body = BodyId::Instance(part);
-        return world.contains(body).then_some(End {
+        return Some(End {
             body: Some(body),
             local,
         });
     }
-    // A character is one body, its root part's, which stands upright however the
-    // part is turned.
-    let siblings = model.children(model.parent(part).ok()??).ok()?;
-    let body = std::iter::once(part)
-        .chain(siblings)
-        .filter(|sibling| claimed.contains(sibling))
-        .map(BodyId::Instance)
-        .find(|body| world.contains(*body))?;
     let at = model.read(part).cframe("CFrame")?;
     Some(End {
         body: Some(body),

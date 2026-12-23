@@ -64,7 +64,7 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Member | Status | Note |
 |---|---|---|
 | `EquipTool`, `UnequipTools` | Built | [Tools](players.md#tools) |
-| `Touched` | Not built | Can be connected. `placewright_players::limb_touched` fires it, for the touch events to call |
+| `Touched` | Built | See [touches](physics.md#touches) |
 
 ## Humanoid: looks
 

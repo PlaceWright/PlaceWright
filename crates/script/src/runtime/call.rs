@@ -291,7 +291,8 @@ where
 /// What a method of one class does, given the instance it was called on.
 pub(crate) type Method = fn(&Lua, &Shared, InstanceId, &Args) -> mlua::Result<MultiValue>;
 
-/// Adds methods only instances of `class` have to the method table the glue wraps.
+/// Adds methods only instances of `class` have to the method table the glue wraps. One
+/// another class has by the same name stays that class's.
 pub(crate) fn add_methods(
     lua: &Lua,
     shared: &Rc<Shared>,
@@ -305,6 +306,20 @@ pub(crate) fn add_methods(
         let function = guard(lua, name, move |lua, args| {
             method(lua, &s, args.this_of(&s, class)?, &args)
         })?;
+        let function = match methods.raw_get::<Option<Function>>(name)? {
+            None => function,
+            Some(others) => {
+                let s = shared.clone();
+                lua.create_function(move |_, args: MultiValue| {
+                    let own = args.front().and_then(instance_of).is_some_and(|id| {
+                        let model = s.model.borrow();
+                        model.is_a(id, class) == Ok(true)
+                    });
+                    let method = if own { &function } else { &others };
+                    method.call::<MultiValue>(args)
+                })?
+            }
+        };
         methods.raw_set(name, function)?;
     }
     Ok(())

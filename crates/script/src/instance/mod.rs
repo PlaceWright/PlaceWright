@@ -58,6 +58,9 @@ const SERVICE_SIGNALS: &[(&str, &[&str])] = &[
     ),
     crate::playback::tween::SIGNALS,
     crate::playback::effects::SIGNALS,
+    ("BasePart", &placewright_core::touch::SIGNALS),
+    ("BodyPosition", &["ReachedTarget"]),
+    ("RocketPropulsion", &["ReachedTarget"]),
     ("Instance", &[crate::instance::attributes::CHANGED]),
 ];
 
@@ -153,6 +156,14 @@ fn signal_named(model: &DataModel, id: InstanceId, name: &str) -> Option<Signal>
             Signal::named(name)
         }
     })
+}
+
+/// The name of what a script asks for, in place of an older name of it.
+fn newer_name(s: &Shared, id: InstanceId, key: String) -> String {
+    match placewright_core::older_names::newer_name(&s.model.borrow(), id, &key) {
+        Some(newer) => newer.to_owned(),
+        None => key,
+    }
 }
 
 /// A property as the file or a script set it, whether or not the class data knows it,
@@ -271,7 +282,7 @@ fn property_value(
     from_lua(value).or_else(|_| wrong())
 }
 
-fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
+pub(crate) fn instances(lua: &Lua, shared: &Shared, ids: &[InstanceId]) -> mlua::Result<Table> {
     let table = lua.create_table_with_capacity(ids.len(), 0)?;
     for id in ids {
         table.raw_push(shared.instance(lua, *id)?)?;
@@ -301,7 +312,7 @@ pub(crate) fn register(
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
-            let key = key_text(args.get(1));
+            let key = newer_name(&s, id, key_text(args.get(1)));
             if crate::interface::gui::is_worked_out(&key) {
                 crate::interface::gui::refresh(&s);
             }
@@ -315,9 +326,10 @@ pub(crate) fn register(
                 return s.to_lua(lua, &crate::world::terrain::max_extents());
             }
             if scriptable(&model, id, &key).is_some() {
-                let mut value = match constraint::worked_out(&model, id, &key)
+                let worked_out = constraint::worked_out(&model, id, &key)
                     .or_else(|| crate::characters::worked_out(&model, id, &key))
-                {
+                    .or_else(|| crate::world::parts::worked_out(&s, id, &key));
+                let mut value = match worked_out {
                     Some(value) => value,
                     None => or_fail(model.get(id, &key))?,
                 };
@@ -379,7 +391,7 @@ pub(crate) fn register(
             let Some(id) = instance_of(args.get(0)) else {
                 return fail("attempt to index a value that is not an Instance");
             };
-            let key = key_text(args.get(1));
+            let key = newer_name(&s, id, key_text(args.get(1)));
             if let Some(set) = crate::remote::set_callback(&s, id, &key, args.get(2)) {
                 return set;
             }
@@ -408,7 +420,9 @@ pub(crate) fn register(
                 Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
                 None => (key, value),
             };
-            or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            if !crate::world::parts::set(&s, id, &key, &value)? {
+                or_fail(s.model.borrow_mut().set(id, &key, value))?;
+            }
             crate::characters::was_set(&s, id, &key);
             flush_if_immediate(&s);
             Ok(())

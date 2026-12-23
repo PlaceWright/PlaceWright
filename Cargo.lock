@@ -4225,12 +4225,15 @@ dependencies = [
  "placewright-character",
  "placewright-classdata",
  "placewright-core",
+ "placewright-mesh",
+ "placewright-pack",
  "placewright-physics",
  "placewright-place",
  "placewright-replication",
  "placewright-rig",
  "placewright-script",
  "placewright-testkit",
+ "placewright-transport",
 ]
 
 [[package]]

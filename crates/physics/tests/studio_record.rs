@@ -53,14 +53,14 @@ station! {
     slide_to_a_stop: "20-slide-to-a-stop", 88;
     spin: "21-spin", 86;
     collisions: "22-collisions", 30;
-    conveyors_and_turntables: "24-conveyors-and-turntables", 14;
+    conveyors_and_turntables: "24-conveyors-and-turntables", 98;
     dominoes: "25-dominoes", 59;
     seesaws: "26-seesaws", 90;
     piles_and_a_pegboard: "27-piles-and-a-pegboard", 98;
     stairs: "28-stairs", 90;
     half_pipes: "29-half-pipes", 98;
     welded_assemblies: "30-welded-assemblies", 70;
-    flags_and_odd_starts: "31-flags-and-odd-starts", 66;
+    flags_and_odd_starts: "31-flags-and-odd-starts", 72;
     constraints: "32-constraints", 93;
 }
 

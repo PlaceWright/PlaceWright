@@ -13,8 +13,8 @@ mod tree;
 pub mod value;
 
 pub use classes::{
-    constraint, effects, humanoid, material, mechanism, ownership, part, remote, streaming,
-    workspace,
+    collision, constraint, effects, humanoid, material, mechanism, mover, older_names, ownership,
+    part, remote, streaming, touch, workspace, world,
 };
 pub use motion::{easing, tween};
 pub use tree::{classdb, datamodel};
@@ -24,6 +24,6 @@ pub use tree::classdb::{
 };
 pub use tree::classdb::{PropertyInfo, PropertyLink, PropertySpread, PropertyTags, PropertyView};
 pub use tree::datamodel::{flush, flush_with_limit, ConnectionId, DataModel, Error, InstanceId};
-pub use tree::datamodel::{Listener, PendingCall, Signal, TreeChange, FLUSH_DEPTH_LIMIT};
+pub use tree::datamodel::{Follower, Listener, PendingCall, Signal, TreeChange, FLUSH_DEPTH_LIMIT};
 pub use tree::read::Reader;
 pub use value::{Value, ValueType};
