@@ -67,14 +67,14 @@ pub struct Pose {
 }
 
 impl Mesh {
-    /// The mesh with its vertices moved to where `pose` puts its bones, still at its
-    /// own scale. A bone the pose does not name keeps its place on its parent.
-    pub fn posed(&self, pose: &Pose) -> Mesh {
+    /// For each bone, what takes a point of the mesh from where it rests to where `pose`
+    /// has the bone, still at the mesh's own scale. A bone the pose does not name keeps
+    /// its place on its parent.
+    pub fn moved(&self, pose: &Pose) -> Vec<Frame> {
         let mut named: HashMap<&str, &Frame> = HashMap::new();
         for (name, frame) in &pose.bones {
             named.entry(name).or_insert(frame);
         }
-        // What takes a point from where it rests to where its bone has it now.
         let mut moved: Vec<Frame> = Vec::with_capacity(self.bones.len());
         for bone in &self.bones {
             let found = named.get(bone.name.as_str()).map(|now| {
@@ -89,6 +89,12 @@ impl Mesh {
             let from_parent = bone.parent.and_then(|parent| moved.get(parent).copied());
             moved.push(found.or(from_parent).unwrap_or(Frame::IDENTITY));
         }
+        moved
+    }
+
+    /// The mesh with its vertices [moved](Self::moved) to where `pose` puts its bones.
+    pub fn posed(&self, pose: &Pose) -> Mesh {
+        let moved = self.moved(pose);
         let mut out = self.clone();
         for (vertex, weights) in out.vertices.iter_mut().zip(&self.weights) {
             let (mut position, mut normal) = ([0.0; 3], [0.0; 3]);

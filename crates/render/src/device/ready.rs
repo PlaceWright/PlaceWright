@@ -124,6 +124,7 @@ impl WgpuRenderer {
         self.make_pipelines(terrain.is_some(), &mut || true);
         self.models.prepare_all(&self.device, &frame.blocks);
         self.highlights.prepare_all(frame);
+        self.adorns.ready_all(&frame.adorns);
         self.terrain
             .upload(&self.device, &self.queue, terrain, &mut || true);
         let (eye, reach) = (frame.camera.transform.position, self.grass_reach());

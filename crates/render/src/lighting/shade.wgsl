@@ -1,7 +1,8 @@
 // How a face of a block or of a custom mesh is lit, once what it is made of is worked
 // out.
 //
-// `globals.wgsl`, `material.wgsl`, `lit.wgsl` and `local_lights.wgsl` are put before this file.
+// `globals.wgsl`, `sky_images.wgsl`, `material.wgsl`, `lit.wgsl` and `local_lights.wgsl`
+// are put before this file.
 
 struct VertexOut {
     @invariant @builtin(position) clip: vec4<f32>,
@@ -21,8 +22,9 @@ struct VertexOut {
     @location(9) @interpolate(flat) axis_z: vec3<f32>,
     // x: the block's material. y: the finish of this face. z: which face it is.
     @location(10) @interpolate(flat) look: vec3<u32>,
-    // Half the block's length along each of its axes, in studs.
-    @location(11) @interpolate(flat) half_size: vec3<f32>,
+    // xyz: half the block's length along each of its axes, in studs. w: how much of the
+    // sky's images it mirrors.
+    @location(11) @interpolate(flat) half_size: vec4<f32>,
 }
 
 // How high plastic's grain stands at a point, in studs along the block's axes: small
@@ -135,7 +137,7 @@ fn made(in: VertexOut, flat_normal: vec3<f32>, fine: f32) -> Made {
         if shown > 0.0 {
             // Studs are counted from a corner of the face: the left as it is seen from
             // outside, but the right on the top face; and the bottom.
-            let half_size = vec2<f32>(dot(in.half_size, abs(across)), dot(in.half_size, abs(up)));
+            let half_size = vec2<f32>(dot(in.half_size.xyz, abs(across)), dot(in.half_size.xyz, abs(up)));
             var from_corner = at + half_size;
             if face == 1u {
                 from_corner.x = half_size.x - at.x;
@@ -178,6 +180,8 @@ struct Stuff {
     blur: f32,
     // How squarely it is seen, from just over 0 to 1.
     seen: f32,
+    // For a force field, how much an image has it show wherever it is seen from.
+    field: f32,
 }
 
 // The colour a point of a face shows on the target, and how visible it is.
@@ -200,7 +204,7 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
         // its edges, where it is seen at a glance.
         var color = albedo * NEON_LIGHT;
         if kind == M_FORCEFIELD {
-            alpha *= clamp(0.05 + 0.7 * pow(1.0 - seen, 3.0), 0.0, 1.0);
+            alpha *= clamp(max(0.05 + 0.7 * pow(1.0 - seen, 3.0), stuff.field), 0.0, 1.0);
         }
         color = tonemap(mix(haze, color, clear) * globals.eye.w);
         return vec4<f32>(to_target(color), alpha);
@@ -273,7 +277,25 @@ fn lit(in: VertexOut, stuff: Stuff) -> vec4<f32> {
     color += albedo * (1.0 - stuff.metal) * local_lit.light
         + local_lit.glint * mix(vec3<f32>(1.0), albedo * 12.0, stuff.metal);
 
+    // A glass pane seen at a glance shows more of what it mirrors than of what is
+    // behind it.
+    if kind == M_GLASS && alpha < 1.0 {
+        alpha = mix(alpha, 1.0, GLASS_EDGE * glance);
+    }
+    // What mirrors the sky does so whatever may be seen through it.
+    let mirrors = in.half_size.w;
+    if mirrors > 0.0 {
+        let whole = mix(alpha, 1.0, mirrors);
+        color = mix(color, sky_seen(towards, MIRROR_BLUR), mirrors / whole);
+        alpha = whole;
+    }
+
     color = mix(haze, color, clear);
     color = tonemap(color * globals.eye.w);
     return vec4<f32>(to_target(color), alpha);
 }
+
+// How much less is seen through glass at the shallowest glance.
+const GLASS_EDGE: f32 = 0.6;
+// How many halvings the sky's images are blurred by in what mirrors them.
+const MIRROR_BLUR: f32 = 1.0;

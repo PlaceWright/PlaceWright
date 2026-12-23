@@ -9,7 +9,7 @@ pub(crate) mod stamps;
 use std::rc::Rc;
 
 use crate::frame::plan::srgb_to_linear;
-use crate::{Effects, GuiLayer, MapKind, Post, Terrain};
+use crate::{Adorn, Effects, GuiLayer, MapKind, Post, Terrain};
 
 /// A colour with red, green and blue from 0 to 1, in sRGB as a script would write it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,6 +215,84 @@ pub struct Surface {
     pub tint: Color,
     /// 0 shows the image as it is, 1 hides it.
     pub transparency: f32,
+    pub placing: Placing,
+    /// Of the images on one face, those with a lower number lie under the others, and
+    /// of those with the same the first.
+    pub order: i32,
+    /// The images that say more than its colour. Only a block with a [`Model`] shows
+    /// them, and only on it is an image `pixelated`.
+    pub maps: Option<Box<Maps>>,
+    /// Whether its pixels keep their edges when it is drawn larger than it is.
+    pub pixelated: bool,
+}
+
+/// How an image is moved on its face, after its [`Tiling`]: turned about the middle of
+/// the face or tile, then made so many times as fine, then moved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placing {
+    /// Clockwise, in degrees.
+    pub turn: f32,
+    pub scale: [f32; 2],
+    pub offset: [f32; 2],
+}
+
+impl Default for Placing {
+    fn default() -> Placing {
+        Placing {
+            turn: 0.0,
+            scale: [1.0; 2],
+            offset: [0.0; 2],
+        }
+    }
+}
+
+/// The images that say how a surface takes the light, each by the name it was given to
+/// the renderer under.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Maps {
+    pub normal: Option<Rc<str>>,
+    pub roughness: Option<Rc<str>>,
+    pub metalness: Option<Rc<str>>,
+    /// How much of `light` each place gives off by itself.
+    pub glow: Option<Rc<str>>,
+    /// The light, against the light of day: linear red, green and blue.
+    pub light: [f32; 3],
+}
+
+impl Maps {
+    /// The images it names, each with what it is held as.
+    fn named(&self) -> [Option<(&Rc<str>, MapKind)>; 4] {
+        [
+            (&self.normal, MapKind::Normal),
+            (&self.roughness, MapKind::Grey),
+            (&self.metalness, MapKind::Grey),
+            (&self.glow, MapKind::Grey),
+        ]
+        .map(|(name, kind)| Some((name.as_ref()?, kind)))
+    }
+}
+
+impl Surface {
+    /// The images it names, each with what it is held as where it lies on a [`Model`].
+    pub fn maps(&self) -> [Option<(&Rc<str>, MapKind)>; 5] {
+        let named = self.maps.as_deref().map_or([None; 4], Maps::named);
+        let [normal, rough, metal, glow] = named;
+        let color = Some((&self.image, MapKind::Over));
+        [color, normal, rough, metal, glow]
+    }
+
+    /// The surface as what covers a mesh.
+    pub(crate) fn skin(&self, alpha: AlphaMode) -> Skin {
+        Skin {
+            color: Some(self.image.clone()),
+            maps: self.maps.as_deref().cloned().unwrap_or_default(),
+            alpha,
+            tint: self.tint,
+            shines_as_material: self.maps.is_none(),
+            lay: Lay::Own,
+            pixelated: self.pixelated,
+        }
+    }
 }
 
 /// What a block is made of, which sets the pattern, the relief and the shine of its
@@ -397,6 +475,8 @@ pub struct Block {
     /// Whether it keeps the sun off what lies behind it. Only a solid block does.
     pub cast_shadow: bool,
     pub material: Material,
+    /// How much of the sky's images it mirrors in place of its own look, 0 to 1.
+    pub reflectance: f32,
     /// What is moulded into each face, in the order of [`Face::ALL`].
     pub finish: [Finish; 6],
     pub surfaces: Vec<Surface>,
@@ -404,8 +484,8 @@ pub struct Block {
     pub model: Option<Box<Model>>,
 }
 
-/// A custom mesh drawn in place of a block, with none of the block's finish and
-/// surfaces. It is drawn once the renderer has been given it; a block whose mesh cannot
+/// A custom mesh drawn in place of a block, with none of the block's finish. The block's
+/// surfaces lie on it, each on what of it is turned towards the surface's face. It is drawn once the renderer has been given it; a block whose mesh cannot
 /// be had is drawn as the block it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
@@ -434,15 +514,32 @@ pub enum Fit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skin {
     pub color: Option<Rc<str>>,
-    pub normal: Option<Rc<str>>,
-    pub roughness: Option<Rc<str>>,
-    pub metalness: Option<Rc<str>>,
+    pub maps: Maps,
     pub alpha: AlphaMode,
     /// Multiplies the colour image.
     pub tint: Color,
     /// Whether the surface shines as the block's material does where no image says
     /// otherwise, and not as plain plastic.
     pub shines_as_material: bool,
+    pub lay: Lay,
+    /// Whether the images' pixels keep their edges when they are drawn larger than they
+    /// are.
+    pub pixelated: bool,
+}
+
+/// Where the images on a mesh lie.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Lay {
+    /// Where the mesh itself says.
+    #[default]
+    Own,
+    /// Repeated over each side, a copy so many studs wide and high whatever the size of
+    /// the block, as a material is.
+    Tiled {
+        studs: f32,
+        /// Whether the copies are mixed so that the eye finds no repeat.
+        organic: bool,
+    },
 }
 
 /// What the alpha of a mesh's colour image says.
@@ -461,20 +558,16 @@ pub enum AlphaMode {
 
 impl Skin {
     /// The images it names, each with what it is held as.
-    pub fn maps(&self, transparency: f32) -> [Option<(&Rc<str>, MapKind)>; 4] {
+    pub fn maps(&self, transparency: f32) -> [Option<(&Rc<str>, MapKind)>; 5] {
         let color = match self.alpha {
             AlphaMode::Overlay => MapKind::Over,
             AlphaMode::Transparency if transparency > 0.0 => MapKind::Over,
             AlphaMode::Transparency => MapKind::Cut,
             AlphaMode::TintMask | AlphaMode::Opaque => MapKind::Color,
         };
-        [
-            (&self.color, color),
-            (&self.normal, MapKind::Normal),
-            (&self.roughness, MapKind::Grey),
-            (&self.metalness, MapKind::Grey),
-        ]
-        .map(|(name, kind)| Some((name.as_ref()?, kind)))
+        let [normal, rough, metal, glow] = self.maps.named();
+        let color = self.color.as_ref().map(|name| (name, color));
+        [color, normal, rough, metal, glow]
     }
 }
 
@@ -617,6 +710,8 @@ pub struct Frame {
     pub effects: Option<Rc<Effects>>,
     /// What is done to the picture once the world is drawn, and the clouds in its sky.
     pub post: Post,
+    /// The adornments over the world.
+    pub adorns: Vec<Adorn>,
     /// The interfaces, in the order drawn: those over the picture above the vignette
     /// and beneath the pointer, those in the world among what can be seen through.
     pub gui: Vec<GuiLayer>,

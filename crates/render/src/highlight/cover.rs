@@ -167,6 +167,7 @@ mod tests {
             transparency: 0.0,
             cast_shadow: true,
             material: Material::Plastic,
+            reflectance: 0.0,
             finish: [Finish::Smooth; 6],
             surfaces: Vec::new(),
             model: None,

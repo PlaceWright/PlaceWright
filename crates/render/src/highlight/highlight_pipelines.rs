@@ -19,9 +19,10 @@ pub(super) fn pipelines(
     device: &wgpu::Device,
     layouts: &[wgpu::PipelineLayout; 3],
     flat: wgpu::TextureFormat,
+    bends: bool,
     faults: &Faults,
 ) -> Pipelines {
-    let marking = shader(device, "highlight mark", &mark_source(), faults);
+    let marking = shader(device, "highlight mark", &mark_source(bends), faults);
     let laying = shader(device, "highlight", HIGHLIGHT_SOURCE, faults);
     let [block_layout, model_layout, lay_layout] = layouts;
     let mark = |layout, entry: &str, fragment: &str, buffers: &[_], both: bool| {

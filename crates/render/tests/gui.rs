@@ -34,6 +34,7 @@ fn frame(gui: Vec<GuiLayer>) -> Frame {
         time: 0.0,
         vignette: None,
         effects: None,
+        adorns: Vec::new(),
         post: Default::default(),
         gui,
         pointer: None,
@@ -474,6 +475,7 @@ fn block(distance: f32) -> Block {
         transparency: 0.0,
         cast_shadow: false,
         material: Material::SmoothPlastic,
+        reflectance: 0.0,
         finish: Default::default(),
         surfaces: Vec::new(),
     }

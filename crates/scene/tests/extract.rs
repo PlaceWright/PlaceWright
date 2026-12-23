@@ -344,7 +344,7 @@ fn a_decal_is_stretched_and_a_texture_repeats() {
 }
 
 #[test]
-fn a_part_holding_a_head_or_torso_mesh_is_drawn_as_that_shape() {
+fn a_part_holding_a_mesh_is_drawn_as_its_shape() {
     let (mut model, workspace) = model();
     let mesh_type = |model: &DataModel, name: &str| {
         let item = model.class_db().enum_item("MeshType", name).unwrap();
@@ -379,13 +379,12 @@ fn a_part_holding_a_head_or_torso_mesh_is_drawn_as_that_shape() {
 
     let blocks = blocks(&model);
     let shapes: Vec<Shape> = blocks.iter().map(|block| block.shape).collect();
-    // Only a mesh of type `Head` or `Torso` changes how a part is drawn.
     assert_eq!(
         shapes,
         [
             Shape::Block,
             Shape::Head,
-            Shape::Block,
+            Shape::Ball,
             Shape::Head,
             Shape::Bevelled,
             Shape::Bevelled
@@ -431,7 +430,7 @@ fn a_mesh_part_is_drawn_as_the_mesh_it_names() {
     let skin = drawn.skin.as_ref().unwrap();
     assert_eq!(skin.color.as_deref(), Some("paint"));
     assert_eq!(skin.alpha, AlphaMode::Overlay);
-    assert!(skin.shines_as_material && skin.normal.is_none());
+    assert!(skin.shines_as_material && skin.maps.normal.is_none());
 
     // A surface appearance stands in for the part's own image, even with no colour.
     let look = child(&mut model, "SurfaceAppearance", part);
@@ -456,9 +455,9 @@ fn a_mesh_part_is_drawn_as_the_mesh_it_names() {
         let skin = list[1].model.as_ref().unwrap().skin.clone().unwrap();
         assert_eq!(skin.alpha, wanted);
         assert_eq!(skin.color, None);
-        assert_eq!(skin.normal.as_deref(), Some("normal"));
-        assert_eq!(skin.roughness.as_deref(), Some("rough"));
-        assert_eq!(skin.metalness.as_deref(), Some("metal"));
+        assert_eq!(skin.maps.normal.as_deref(), Some("normal"));
+        assert_eq!(skin.maps.roughness.as_deref(), Some("rough"));
+        assert_eq!(skin.maps.metalness.as_deref(), Some("metal"));
         assert_eq!(skin.tint, Color::new(0.5, 1.0, 0.25));
         assert!(!skin.shines_as_material);
     }

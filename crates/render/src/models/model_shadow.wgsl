@@ -1,6 +1,6 @@
 // The depth of each custom mesh as the sun sees it: one shadow map.
 //
-// `model_place.wgsl` is put before this file.
+// `bend.wgsl` and `model_place.wgsl` are put before this file.
 
 @group(0) @binding(0) var<uniform> to_map: mat4x4<f32>;
 @group(1) @binding(0) var color_map: texture_2d<f32>;
@@ -14,6 +14,7 @@ struct ShadowIn {
     @location(6) axis_y: vec4<f32>,
     @location(7) axis_z: vec4<f32>,
     @location(8) place: vec4<f32>,
+    @location(14) more: vec4<f32>,
 }
 
 struct ShadowOut {
@@ -22,8 +23,10 @@ struct ShadowOut {
 }
 
 @vertex
-fn vertex(in: ShadowIn) -> ShadowOut {
-    let world = model_world(in.position, in.axis_x, in.axis_y, in.axis_z, in.place);
+fn vertex(in: ShadowIn, @builtin(vertex_index) corner: u32) -> ShadowOut {
+    let none = vec3<f32>(0.0);
+    let at = bent(in.position, none, none, corner, in.more.y).position;
+    let world = model_world(at, in.axis_x, in.axis_y, in.axis_z, in.place);
     return ShadowOut(to_map * vec4<f32>(world, 1.0), in.uv);
 }
 

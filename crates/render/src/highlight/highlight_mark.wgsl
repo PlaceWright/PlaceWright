@@ -1,7 +1,7 @@
 // Which highlight each sample of the picture shows, if any: every highlighted block and
 // custom mesh is drawn again, as its highlight's number.
 //
-// `globals.wgsl`, `block_place.wgsl` and `model_place.wgsl` are put before this file, with
+// `globals.wgsl`, `bend.wgsl`, `block_place.wgsl` and `model_place.wgsl` are put before this file, with
 // `NEAR`, `FAR`, `ON_TOP` and `model_plan::shader_constants`.
 
 @group(1) @binding(0) var color_map: texture_2d<f32>;
@@ -49,16 +49,19 @@ struct ModelIn {
     @location(8) place: vec4<f32>,
     // w: the mark.
     @location(10) tint: vec4<f32>,
+    @location(14) more: vec4<f32>,
 }
 
 @vertex
-fn model(in: ModelIn) -> Marked {
-    let world = model_world(in.position, in.axis_x, in.axis_y, in.axis_z, in.place);
+fn model(in: ModelIn, @builtin(vertex_index) corner: u32) -> Marked {
+    let none = vec3<f32>(0.0);
+    let at = bent(in.position, none, none, corner, in.more.y).position;
+    let world = model_world(at, in.axis_x, in.axis_y, in.axis_z, in.place);
     var out = marked(world, u32(in.tint.w + 0.5));
     out.uv = in.uv;
     let look = u32(in.place.w + 0.5);
     // An alpha mode of 1 is `Transparency`.
-    if (look & HAS_COLOR) != 0u && (look / ALPHA_MODE) == 1u {
+    if (look & HAS_COLOR) != 0u && ((look / ALPHA_MODE) & 3u) == 1u {
         out.mark.y = 1u;
     }
     return out;

@@ -25,31 +25,6 @@ fn hash(cell: vec3<f32>) -> vec3<f32> {
     return fract((p.xxy + p.yxx) * p.zyx);
 }
 
-// Which side of the cube round the eye a direction falls in, in z, and where in it, in
-// x and y from 0 to 1.
-fn sky_cell(direction: vec3<f32>) -> vec3<f32> {
-    let x = vec3<f32>(1.0, 0.0, 0.0);
-    let y = vec3<f32>(0.0, 1.0, 0.0);
-    let z = vec3<f32>(0.0, 0.0, 1.0);
-    let size = abs(direction);
-    if size.x >= size.y && size.x >= size.z {
-        if direction.x > 0.0 {
-            return vec3<f32>(face_uv(direction, x, z, -y), 0.0);
-        }
-        return vec3<f32>(face_uv(direction, -x, -z, -y), 3.0);
-    }
-    if size.y >= size.z {
-        if direction.y > 0.0 {
-            return vec3<f32>(face_uv(direction, y, x, -z), 1.0);
-        }
-        return vec3<f32>(face_uv(direction, -y, x, z), 4.0);
-    }
-    if direction.z > 0.0 {
-        return vec3<f32>(face_uv(direction, z, -x, -y), 2.0);
-    }
-    return vec3<f32>(face_uv(direction, -z, x, -y), 5.0);
-}
-
 // The light of the stars in a direction: the sky is cut into cells, and a share of
 // them hold one star each.
 fn stars(face: f32, uv: vec2<f32>) -> f32 {
@@ -83,12 +58,12 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     let uv_front = face_uv(turned, -z, x, -y);
     // Every image is read, so that each is read as smoothly as the picture needs; the
     // one the direction falls in is kept.
-    let right = textureSample(face_right, sky_sampler, uv_right).rgb;
-    let up = textureSample(face_up, sky_sampler, uv_up).rgb;
-    let back = textureSample(face_back, sky_sampler, uv_back).rgb;
-    let left = textureSample(face_left, sky_sampler, uv_left).rgb;
-    let down = textureSample(face_down, sky_sampler, uv_down).rgb;
-    let front = textureSample(face_front, sky_sampler, uv_front).rgb;
+    let right = textureSample(sky_right, sky_sampler, uv_right).rgb;
+    let up = textureSample(sky_up, sky_sampler, uv_up).rgb;
+    let back = textureSample(sky_back, sky_sampler, uv_back).rgb;
+    let left = textureSample(sky_left, sky_sampler, uv_left).rgb;
+    let down = textureSample(sky_down, sky_sampler, uv_down).rgb;
+    let front = textureSample(sky_front, sky_sampler, uv_front).rgb;
     let sun_at = body_uv(direction, globals.sun);
     let moon_at = body_uv(direction, globals.moon);
     let sun = textureSample(sun_image, sky_sampler, sun_at.xy).rgb * sun_at.z;

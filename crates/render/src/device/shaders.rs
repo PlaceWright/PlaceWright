@@ -48,6 +48,7 @@ fn shaded_source(patterned: bool) -> String {
     [
         UNIFORMITY_OFF,
         SHARED_SOURCE[0],
+        SHARED_SOURCE[1],
         &told,
         &crate::parts::material::shader_constants(),
         include_str!("../parts/material.wgsl"),
@@ -60,14 +61,29 @@ fn shaded_source(patterned: bool) -> String {
 }
 
 /// The shader that draws custom meshes, with what it shares put first; with the
-/// materials' patterns or without them.
-pub(super) fn model_source(patterned: bool) -> String {
+/// materials' patterns or without them, and where the device `bends` meshes with that.
+pub(super) fn model_source(patterned: bool, bends: bool) -> String {
     let mut source = shaded_source(patterned);
     source.push_str(&model_plan::shader_constants());
+    source.push_str(&bend_source(bends, PICTURE_BEND));
     source.push_str(include_str!("../models/model_place.wgsl"));
     source.push('\n');
     source.push_str(include_str!("../models/model.wgsl"));
     source
+}
+
+/// Which bind group bends meshes: in the passes that draw the picture and the marks of
+/// highlights, and in those that draw shadow maps.
+pub(crate) const PICTURE_BEND: u32 = 3;
+pub(crate) const SHADOW_BEND: u32 = 2;
+
+/// What bends a custom mesh, from the bind group `at`, or what stands in its place.
+fn bend_source(bends: bool, at: u32) -> String {
+    if bends {
+        include_str!("../models/bend.wgsl").replace("@group(BEND)", &format!("@group({at})"))
+    } else {
+        include_str!("../models/no_bend.wgsl").to_owned()
+    }
 }
 
 /// The shader that draws terrain's ground and water, with what it shares put first.
@@ -104,6 +120,18 @@ pub(super) fn effect_source() -> String {
         include_str!("../lighting/lit.wgsl"),
         &local_lights::source(),
         include_str!("../effects/effects.wgsl"),
+    ]
+    .join("\n")
+}
+
+/// The shader that draws adornments, with what it shares put first.
+pub(super) fn adorn_source() -> String {
+    [
+        UNIFORMITY_OFF,
+        SHARED_SOURCE[0],
+        &shadow_constants(),
+        include_str!("../lighting/lit.wgsl"),
+        include_str!("../adorn/adorn.wgsl"),
     ]
     .join("\n")
 }
@@ -167,11 +195,14 @@ pub(crate) const SHADOW_SOURCE: &str = concat!(
 /// The shader that draws the terrain's ground into a shadow map.
 pub(super) const TERRAIN_SHADOW_SOURCE: &str = include_str!("../terrain/terrain_shadow.wgsl");
 /// The shader that draws custom meshes into a shadow map.
-pub(super) const MODEL_SHADOW_SOURCE: &str = concat!(
-    include_str!("../models/model_place.wgsl"),
-    "\n",
-    include_str!("../models/model_shadow.wgsl")
-);
+pub(super) fn model_shadow_source(bends: bool) -> String {
+    [
+        &bend_source(bends, SHADOW_BEND),
+        include_str!("../models/model_place.wgsl"),
+        include_str!("../models/model_shadow.wgsl"),
+    ]
+    .join("\n")
+}
 pub(super) const POINTER_SOURCE: &str = concat!(
     include_str!("../frame/srgb.wgsl"),
     "\n",
@@ -191,7 +222,7 @@ pub(crate) const GUI_SOURCE: &str = concat!(
 );
 
 /// The shader that numbers what highlights mark.
-pub(crate) fn mark_source() -> String {
+pub(crate) fn mark_source(bends: bool) -> String {
     let told = format!(
         "const NEAR: f32 = {:?};\nconst FAR: f32 = {:?};\nconst ON_TOP: u32 = {ON_TOP}u;",
         math::NEAR,
@@ -202,6 +233,7 @@ pub(crate) fn mark_source() -> String {
         SHARED_SOURCE[0],
         &told,
         &model_plan::shader_constants(),
+        &bend_source(bends, PICTURE_BEND),
         include_str!("../parts/block_place.wgsl"),
         include_str!("../models/model_place.wgsl"),
         include_str!("../highlight/highlight_mark.wgsl"),
@@ -243,9 +275,12 @@ mod tests {
     fn every_shader_is_valid() {
         check("block", &block_source(true));
         check("plain block", &block_source(false));
-        check("model", &model_source(true));
-        check("plain model", &model_source(false));
-        check("model shadow", MODEL_SHADOW_SOURCE);
+        for bends in [true, false] {
+            check("model", &model_source(true, bends));
+            check("plain model", &model_source(false, bends));
+            check("model shadow", &model_shadow_source(bends));
+            check("highlight mark", &mark_source(bends));
+        }
         check("sky", &sky_source());
         check("shadow", SHADOW_SOURCE);
         check("terrain", &terrain_source());
@@ -254,12 +289,12 @@ mod tests {
         check("stretch", STRETCH_SOURCE);
         check("vignette", VIGNETTE_SOURCE);
         check("effects", &effect_source());
+        check("adornments", &adorn_source());
         check("post", &post_source());
         check("clouds", &clouds_source());
         check("overlay", OVERLAY_SOURCE);
         check("gui", GUI_SOURCE);
         check("highlight", HIGHLIGHT_SOURCE);
-        check("highlight mark", &mark_source());
     }
 
     #[test]

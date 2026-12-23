@@ -27,13 +27,14 @@ use std::rc::Rc;
 use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::workspace::current_camera;
-use placewright_core::{DataModel, InstanceId, Reader, Value};
+use placewright_core::{DataModel, InstanceId, Reader};
 use placewright_render::{
-    Block, Camera, Color, Face, Finish, Highlight, Material, Model, Shape, Surface, Tiling,
-    Transform, Vignette,
+    Block, Camera, Color, Finish, Highlight, Material, Shape, Surface, Transform, Vignette,
 };
 
-use parts::{clothing, constraints, highlights, models};
+use parts::look::{self, Variants};
+pub use parts::look::{face_of, finish_named};
+use parts::{clothing, constraints, highlights, made, models};
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///
@@ -60,16 +61,20 @@ pub fn blocks_and_highlights(model: &DataModel) -> (Vec<Block>, Vec<Highlight>) 
         return Default::default();
     };
     let mut blocks = Vec::new();
+    let mut pins = Vec::new();
+    let variants = Variants::default();
     let mut highlights = highlights::Highlights::read(model);
     let all = model.descendants(workspace).unwrap_or_default();
     for &id in &all {
-        if let Some(part) = block(model, id) {
+        if let Some(part) = block(model, id, &variants) {
             highlights.note(model, id, blocks.len());
+            look::pins(model, id, &part, &mut pins);
             blocks.push(part);
         } else {
             blocks.extend(force_field(model, id));
         }
     }
+    blocks.append(&mut pins);
     for id in all {
         constraints::draw(model, id, &mut blocks);
     }
@@ -129,6 +134,7 @@ fn force_field(model: &DataModel, id: InstanceId) -> Option<Block> {
         transparency: 0.0,
         cast_shadow: false,
         material: Material::ForceField,
+        reflectance: 0.0,
         finish: [Finish::Smooth; 6],
         surfaces: Vec::new(),
         model: None,
@@ -146,7 +152,7 @@ pub fn camera(model: &DataModel) -> Option<Camera> {
     })
 }
 
-fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
+fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block> {
     let is = |class: &str| model.is_a(id, class).unwrap_or(false);
     if !is("BasePart") || is("Terrain") {
         return None;
@@ -165,41 +171,81 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
     };
     let mut bevel = 0.0;
     let mut custom = None;
+    // A mesh in the part draws it another way, moved and made larger as it says.
+    let mut scale = [1.0; 3];
+    let mut offset = [0.0; 3];
+    let mesh = data_mesh(model, id);
+    if let (Some(mesh), false) = (mesh, is("MeshPart")) {
+        scale = model.read(mesh).vector("Scale").unwrap_or(scale);
+        offset = model.read(mesh).vector("Offset").unwrap_or(offset);
+    }
+    let kind = mesh.and_then(|mesh| mesh_type(model, mesh));
+    let kind = kind.as_deref().unwrap_or_default();
+    let file = mesh.filter(|_| kind == "FileMesh");
     if is("MeshPart") {
         custom = models::of_mesh_part(model, id);
-    } else if let Some((mesh, file)) = file_mesh(model, id) {
+    } else if let Some(file) = file.and_then(|mesh| models::of_file_mesh(model, mesh)) {
         custom = Some(file);
-        if let Some(scale) = model.read(mesh).vector("Scale") {
-            size = scale;
-        }
-        if let Some(offset) = model.read(mesh).vector("Offset") {
-            transform.position = transform.point_to_world(offset);
-        }
+        size = [1.0; 3];
     } else if let Some(body) = clothing::body_mesh(model, id) {
         custom = Some(body);
-        size = [1.0; 3];
-    } else if let Some((mesh, shaped)) = shaping_mesh(model, id) {
+        (size, scale, offset) = ([1.0; 3], [1.0; 3], [0.0; 3]);
+    } else if is("TrussPart") {
+        let style = model.read(id).item("Style", 0);
+        custom = Some(models::of_made(made::of_truss(whole, style)));
+        (scale, offset) = ([1.0; 3], [0.0; 3]);
+    } else if mesh.is_some() {
         // A mesh fills the part's whole box, whatever the part's own shape.
+        let upright = kind == UPRIGHT;
+        shape = match kind {
+            "Head" => Shape::Head,
+            "Torso" => Shape::Bevelled,
+            "Sphere" => Shape::Ball,
+            "Cylinder" | UPRIGHT => Shape::Cylinder,
+            "Wedge" => Shape::Wedge,
+            "CornerWedge" => Shape::CornerWedge,
+            "Brick" => Shape::Block,
+            _ => shape,
+        };
+        custom = made::of_ramp(kind).map(models::of_made);
         size = whole;
-        shape = shaped;
-        if let Some(scale) = model.read(mesh).vector("Scale") {
-            size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
-        }
-        if let Some(offset) = model.read(mesh).vector("Offset") {
+        if upright {
+            // As wide as its narrower side, and stood on its end.
+            let wide = whole[0].min(whole[2]);
+            (size, scale) = ([whole[1], wide, wide], [scale[1], scale[0], scale[2]]);
             transform.position = transform.point_to_world(offset);
+            offset = [0.0; 3];
+            transform.rotation = transform.rotation.map(|[x, y, z]| [y, -x, z]);
         }
-        if shape == Shape::Bevelled {
-            let shortest = size.iter().fold(f32::INFINITY, |a, b| a.min(b.abs()));
-            bevel = BEVEL.min(shortest * BEVEL_SHARE);
-        }
+    }
+    size = [size[0] * scale[0], size[1] * scale[1], size[2] * scale[2]];
+    if offset != [0.0; 3] {
+        transform.position = transform.point_to_world(offset);
+    }
+    if shape == Shape::Bevelled {
+        let shortest = size.iter().fold(f32::INFINITY, |a, b| a.min(b.abs()));
+        bevel = BEVEL.min(shortest * BEVEL_SHARE);
     }
     let mut surfaces = if custom.is_none() {
         clothing::surfaces(model, id, size)
     } else {
         Vec::new()
     };
-    let decals = model.children(id).unwrap_or_default().into_iter();
-    surfaces.extend(decals.filter_map(|child| surface(model, child)));
+    // A truss shows no images.
+    if !is("TrussPart") {
+        let decals = model.children(id).unwrap_or_default().into_iter();
+        surfaces.extend(decals.filter_map(|child| look::surface(model, child)));
+    }
+    // What only a mesh shows makes a mesh of a part's own shape.
+    let variant = variants.of(model, id);
+    let rich = |surface: &Surface| surface.maps.is_some() || surface.pixelated;
+    if custom.is_none() && (variant.is_some() || surfaces.iter().any(rich)) {
+        custom = Some(models::of_made(made::of_shape(shape)));
+    }
+    if let (Some(custom), Some(variant)) = (&mut custom, variant) {
+        // An image of the mesh's own stays over its material.
+        custom.skin.get_or_insert(variant);
+    }
     Some(Block {
         transform,
         size,
@@ -209,10 +255,11 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
         transparency: transparency(model, id),
         cast_shadow: model.read(id).flag("CastShadow", true),
         material,
+        reflectance: model.read(id).number("Reflectance", 0.0),
         finish: if matches!(shape, Shape::Ball | Shape::Cylinder) {
             [Finish::Smooth; 6]
         } else {
-            finish(model, id, material)
+            look::finish(model, id, material)
         },
         surfaces,
         model: custom,
@@ -224,27 +271,29 @@ fn block(model: &DataModel, id: InstanceId) -> Option<Block> {
 pub const BEVEL: f32 = 0.08;
 const BEVEL_SHARE: f32 = 0.2;
 
-/// The part's first `SpecialMesh` child and the shape it gives the part: a head for
-/// a `MeshType` of `Head`, a bevelled block for `Torso`.
-fn shaping_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Shape)> {
-    match special_mesh(model, id)? {
-        (mesh, kind) if &*kind == "Head" => Some((mesh, Shape::Head)),
-        (mesh, kind) if &*kind == "Torso" => Some((mesh, Shape::Bevelled)),
-        _ => None,
+/// The part's first child that draws it as a mesh.
+fn data_mesh(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
+    let children = model.children(id).ok()?.into_iter();
+    let mut meshes = children.filter(|child| model.is_a(*child, "DataModelMesh") == Ok(true));
+    meshes.next()
+}
+
+/// What stands for the `MeshType` of a `CylinderMesh`, whose axis is the part's Y.
+const UPRIGHT: &str = "Upright";
+
+/// The name of a mesh's `MeshType`, or of what its class has it be.
+fn mesh_type(model: &DataModel, mesh: InstanceId) -> Option<Rc<str>> {
+    let of = model.read(mesh);
+    if of.is("SpecialMesh") {
+        return of.item_name("MeshType");
     }
-}
-
-/// The part's first `SpecialMesh` child, if it draws a mesh file, with what it draws.
-fn file_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Box<Model>)> {
-    let (mesh, kind) = special_mesh(model, id)?;
-    (&*kind == "FileMesh").then_some(())?;
-    Some((mesh, models::of_file_mesh(model, mesh)?))
-}
-
-/// The part's first `SpecialMesh` child and the name of its `MeshType`.
-fn special_mesh(model: &DataModel, id: InstanceId) -> Option<(InstanceId, Rc<str>)> {
-    let mesh = model.find_first_child_of_class(id, "SpecialMesh").ok()??;
-    Some((mesh, model.read(mesh).item_name("MeshType")?))
+    let kinds = [
+        ("BlockMesh", "Brick"),
+        ("CylinderMesh", UPRIGHT),
+        ("FileMesh", "FileMesh"),
+    ];
+    let kind = kinds.into_iter().find(|(class, _)| of.is(class))?;
+    Some(kind.1.into())
 }
 
 /// What a part is made of: the item of the `Material` enum its `Material` names. A
@@ -253,79 +302,6 @@ fn material(model: &DataModel, id: InstanceId) -> Material {
     let name = model.read(id).item_name("Material");
     name.and_then(|name| Material::named(&name))
         .unwrap_or_default()
-}
-
-/// The properties that hold a part's surface types, in the order of [`Face::ALL`].
-const SURFACE_PROPERTIES: [&str; 6] = [
-    "RightSurface",
-    "TopSurface",
-    "BackSurface",
-    "LeftSurface",
-    "BottomSurface",
-    "FrontSurface",
-];
-
-/// What is moulded into each face of a part. Only plastic shows its surface types, as
-/// in Studio; on every other material the faces are smooth.
-fn finish(model: &DataModel, id: InstanceId, material: Material) -> [Finish; 6] {
-    let mut finish = [Finish::Smooth; 6];
-    if material != Material::Plastic {
-        return finish;
-    }
-    for (face, property) in SURFACE_PROPERTIES.into_iter().enumerate() {
-        if let Some(name) = model.read(id).item_name(property) {
-            finish[face] = finish_named(&name);
-        }
-    }
-    finish
-}
-
-/// The finish an item of the `SurfaceType` enum draws as. Glue and weld look alike.
-/// The hinge and the two motors show a pin, which is not drawn.
-pub fn finish_named(surface_type: &str) -> Finish {
-    match surface_type {
-        "Studs" => Finish::Studs,
-        "Inlet" => Finish::Inlets,
-        "Universal" => Finish::Universal,
-        "Glue" | "Weld" => Finish::Grooves,
-        _ => Finish::Smooth,
-    }
-}
-
-fn surface(model: &DataModel, id: InstanceId) -> Option<Surface> {
-    let is = |class: &str| model.is_a(id, class).unwrap_or(false);
-    // A `Texture` is a `Decal` that repeats.
-    if !is("Decal") {
-        return None;
-    }
-    let Value::Content(Some(image)) = model.get(id, "TextureContent").ok()? else {
-        return None;
-    };
-    let Value::Enum(face) = model.get(id, "Face").ok()? else {
-        return None;
-    };
-    let tiling = if is("Texture") {
-        let of = model.read(id);
-        let studs = |name: &str| of.any_number(name).map(|n| n as f32);
-        Tiling::Repeat {
-            studs_per_tile: [studs("StudsPerTileU")?, studs("StudsPerTileV")?],
-            offset_studs: ["OffsetStudsU", "OffsetStudsV"].map(|name| of.number(name, 0.0)),
-        }
-    } else {
-        Tiling::Stretch
-    };
-    Some(Surface {
-        face: face_of(face.value)?,
-        image,
-        tiling,
-        tint: color(model.read(id), "Color3", Color::WHITE),
-        transparency: transparency(model, id),
-    })
-}
-
-/// The face an item of the `NormalId` enum names, by its number.
-pub fn face_of(normal_id: u32) -> Option<Face> {
-    Face::ALL.get(normal_id as usize).copied()
 }
 
 /// How see-through a part or a decal is drawn: its `Transparency`, and over that its

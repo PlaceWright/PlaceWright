@@ -13,7 +13,7 @@ use std::rc::Rc;
 use crate::models::model_painter::Stand;
 use crate::parts::material::has_pattern;
 use crate::parts::mesh::meshes;
-use crate::{Block, Color, Face, Frame, Material, Shape, Surface, Tiling, Transform};
+use crate::{Block, Color, Face, Frame, Material, Placing, Shape, Surface, Tiling, Transform};
 
 /// Floats in one corner of the mesh: a position and a normal.
 pub(crate) const VERTEX_FLOATS: usize = 6;
@@ -62,6 +62,32 @@ pub(crate) fn block_mesh() -> Vec<f32> {
 /// bottom; a repeated image carries on past 1.
 ///
 /// `None` if the face has no area or the tile no size.
+pub fn placed_rows(
+    face: Face,
+    size: [f32; 3],
+    tiling: Tiling,
+    placing: &Placing,
+) -> Option<[[f32; 4]; 2]> {
+    let [across, down] = uv_rows(face, size, tiling)?;
+    if *placing == Placing::default() {
+        return Some([across, down]);
+    }
+    // An image turned clockwise is read from where the point was before the turn.
+    let (sin, cos) = placing.turn.to_radians().sin_cos();
+    let turned = [[cos, sin], [-sin, cos]];
+    let mut out = [[0.0_f32; 4]; 2];
+    for (which, [a, b]) in turned.into_iter().enumerate() {
+        for i in 0..4 {
+            out[which][i] = (a * across[i] + b * down[i]) * placing.scale[which];
+        }
+        let middle = 0.5 - 0.5 * (a + b);
+        out[which][3] += middle * placing.scale[which] + placing.offset[which];
+    }
+    let known = out.iter().flatten().all(|n| n.is_finite());
+    known.then_some(out)
+}
+
+/// [`placed_rows`] of an image that is not moved.
 pub fn uv_rows(face: Face, size: [f32; 3], tiling: Tiling) -> Option<[[f32; 4]; 2]> {
     let row = |axis: [f32; 3], which: usize| {
         // How far the face runs along this axis.
@@ -194,7 +220,9 @@ impl Plan {
             Shape::Bevelled => block.bevel.clamp(0.0, shortest / 2.0),
             _ => 0.0,
         };
-        self.instances.extend_from_slice(&[round, 0.0, 0.0, 0.0]);
+        let mirrors = block.reflectance.clamp(0.0, 1.0);
+        self.instances
+            .extend_from_slice(&[round, 0.0, mirrors, 0.0]);
     }
 
     pub(crate) fn push_block(&mut self, block: &Block) {
@@ -214,16 +242,45 @@ fn alpha(transparency: f32) -> Option<f32> {
     (alpha > 0.0).then_some(alpha.min(1.0))
 }
 
-/// The surfaces of a block that can be drawn, each with where its image falls.
-fn drawable<'a>(
+/// A surface that can be drawn.
+pub(crate) struct Laid<'a> {
+    pub surface: &'a Surface,
+    /// How visible it is.
+    pub alpha: f32,
+    /// Where its image falls.
+    pub uv: [[f32; 4]; 2],
+    /// How many others lie under it on its face.
+    pub above: u32,
+}
+
+/// The surfaces of a block that can be drawn, those that lie under others first. `size`
+/// is what their faces are of.
+pub(crate) fn drawable<'a>(
     block: &'a Block,
-    has_image: &'a dyn Fn(&str) -> bool,
-) -> impl Iterator<Item = (&'a Surface, f32, [[f32; 4]; 2])> + 'a {
-    block.surfaces.iter().filter_map(move |surface| {
-        let alpha = alpha(surface.transparency)?;
-        let uv = uv_rows(surface.face, block.size, surface.tiling)?;
-        has_image(&surface.image).then_some((surface, alpha, uv))
-    })
+    size: [f32; 3],
+    has_image: &dyn Fn(&'a Surface) -> bool,
+) -> Vec<Laid<'a>> {
+    let mut laid: Vec<Laid> = block
+        .surfaces
+        .iter()
+        .filter_map(|surface| {
+            Some(Laid {
+                surface,
+                alpha: alpha(surface.transparency)?,
+                uv: placed_rows(surface.face, size, surface.tiling, &surface.placing)?,
+                above: 0,
+            })
+        })
+        .filter(|laid| has_image(laid.surface))
+        .collect();
+    laid.sort_by_key(|laid| laid.surface.order);
+    let mut on = [0; 6];
+    for laid in &mut laid {
+        let under = &mut on[laid.surface.face.index()];
+        laid.above = *under;
+        *under += 1;
+    }
+    laid
 }
 
 /// Whether a frame has a block to draw with a pattern, which needs the patterned
@@ -286,21 +343,25 @@ pub(crate) fn plan(
     }
     plan.casters = 0..solid.iter().filter(|block| block.cast_shadow).count() as u32;
 
-    type Group<'a> = Vec<(&'a Block, &'a Surface, f32, [[f32; 4]; 2])>;
-    let mut groups: BTreeMap<(Rc<str>, Shape, Face), Group> = BTreeMap::new();
-    for block in &solid {
-        for (surface, alpha, uv) in drawable(block, has_image) {
+    let has = |surface: &Surface| has_image(&surface.image);
+    type Group<'a> = Vec<(&'a Block, Laid<'a>)>;
+    let mut groups: BTreeMap<(u32, Rc<str>, Shape, Face), Group> = BTreeMap::new();
+    for block in solid.iter().copied() {
+        for laid in drawable(block, block.size, &has) {
+            let surface = laid.surface;
             groups
-                .entry((surface.image.clone(), block.shape, surface.face))
+                .entry((laid.above, surface.image.clone(), block.shape, surface.face))
                 .or_default()
-                .push((block, surface, alpha, uv));
+                .push((block, laid));
         }
     }
-    for ((image, shape, face), group) in groups {
+    for ((above, image, shape, face), group) in groups {
         let start = plan.count();
-        let patterned = group.iter().any(|(block, ..)| has_pattern(block.material));
-        for (block, surface, alpha, uv) in group {
-            plan.push(block, surface.tint, alpha, uv, Some(block.color));
+        let patterned = group.iter().any(|(block, _)| has_pattern(block.material));
+        for (block, laid) in group {
+            // What lies on another image is mixed into that and not into the block.
+            let under = (above == 0).then_some(block.color);
+            plan.push(block, laid.surface.tint, laid.alpha, laid.uv, under);
         }
         plan.draws.push(Draw {
             image: Some(image),
@@ -322,7 +383,8 @@ pub(crate) fn plan(
         clear.into_iter().map(|b| (distance(b), b, None)).collect();
     clear.extend(frame.blocks.iter().enumerate().filter_map(|(at, block)| {
         let seen_through = block.transparency > 0.0 || block.material == Material::ForceField;
-        (seen_through && alpha(block.transparency).is_some() && stand(block) == Stand::Model)
+        let shown = alpha(block.transparency).is_some() || !block.surfaces.is_empty();
+        (seen_through && shown && stand(block) == Stand::Model)
             .then(|| (distance(block), block, Some(at)))
     }));
     clear.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -351,9 +413,10 @@ pub(crate) fn plan(
                 model: None,
             });
         }
-        for (surface, alpha, uv) in drawable(block, has_image) {
+        for laid in drawable(block, block.size, &has) {
+            let surface = laid.surface;
             let start = plan.count();
-            plan.push(block, surface.tint, alpha, uv, None);
+            plan.push(block, surface.tint, laid.alpha, laid.uv, None);
             plan.draws.push(Draw {
                 image: Some(surface.image.clone()),
                 vertices: meshes.face(block.shape, surface.face),
@@ -387,6 +450,7 @@ mod tests {
             transparency,
             cast_shadow: true,
             material: Material::Plastic,
+            reflectance: 0.0,
             finish: [Finish::Smooth; 6],
             surfaces,
             model: None,
@@ -400,6 +464,10 @@ mod tests {
             tiling: Tiling::Stretch,
             tint: Color::WHITE,
             transparency: 0.0,
+            placing: Placing::default(),
+            order: 0,
+            maps: None,
+            pixelated: false,
         }
     }
 
@@ -412,6 +480,7 @@ mod tests {
             highlights: Vec::new(),
             vignette: None,
             effects: None,
+            adorns: Vec::new(),
             post: Default::default(),
             gui: Vec::new(),
             pointer: None,

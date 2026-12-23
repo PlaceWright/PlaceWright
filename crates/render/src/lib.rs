@@ -9,6 +9,7 @@
 //! This crate is client-safe: it does not open windows, read files or keep time. The
 //! host makes the window or canvas and hands it over as a surface target.
 
+mod adorn;
 mod device;
 mod effects;
 mod frame;
@@ -26,6 +27,7 @@ mod terrain;
 pub use frame::quality;
 pub use lighting::shadow;
 
+pub use adorn::{Adorn, AdornCorner, AdornDepth};
 pub use device::graphics::{Attached, Gpu, Graphics, Instance, Present, WindowSurface};
 pub use device::later::{Job, Runner};
 pub use device::wgpu_renderer::WgpuRenderer;
@@ -35,8 +37,9 @@ pub use effects::{
 pub use frame::plan::uv_rows;
 pub use frame::quality::{Automatic, Detail, FrameTimes, Level, Quality};
 pub use frame::{
-    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Fog, Frame, Highlight,
-    Lighting, Material, Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
+    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Fog, Frame, Highlight, Lay,
+    Lighting, Maps, Material, Model, Placing, Pointer, Shape, Skin, Sky, Surface, Tiling,
+    Transform, Vignette,
 };
 pub use gui::overlay::{Overlay, OverlayMesh, OverlayVertex};
 pub use gui::{
@@ -47,6 +50,7 @@ pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;
 pub use models::model::ModelMesh;
 pub use models::model_map::{MapKind, ModelMap};
+pub use parts::mesh::shape_mesh;
 pub use post::{Bloom, Clouds, Focus, Post, SunRays, NO_GRADE};
 pub use terrain::grass::Grass;
 pub use terrain::{

@@ -32,6 +32,7 @@ fn block(at: [f32; 2], away: f32, size: [f32; 2]) -> Block {
         transparency: 0.0,
         cast_shadow: false,
         material: Material::SmoothPlastic,
+        reflectance: 0.0,
         finish: Default::default(),
         surfaces: Vec::new(),
         model: None,
@@ -66,6 +67,7 @@ fn draw(renderer: &mut WgpuRenderer, blocks: &[Block], highlights: &[Highlight])
         gui: Vec::new(),
         pointer: None,
         effects: None,
+        adorns: Vec::new(),
         post: Default::default(),
     };
     renderer.capture(&frame).unwrap()

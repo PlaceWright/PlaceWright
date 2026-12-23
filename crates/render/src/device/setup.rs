@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use wgpu::util::DeviceExt;
 
+use crate::adorn::{self, AdornPainter};
 use crate::device::faults::{catch_errors, shader};
 use crate::device::graphics::Attached;
 use crate::device::images::{hold, SKY_IMAGES};
@@ -16,8 +17,8 @@ use crate::device::make::{
 use crate::device::over::{over_pipeline, POINTER_FLOATS};
 use crate::device::pipeline::full_screen;
 use crate::device::shaders::{
-    block_source, clouds_source, effect_source, model_source, post_source, sky_source,
-    terrain_source, MODEL_SHADOW_SOURCE, POINTER_SOURCE, STRETCH_SOURCE, TERRAIN_SHADOW_SOURCE,
+    adorn_source, block_source, clouds_source, effect_source, model_shadow_source, model_source,
+    post_source, sky_source, terrain_source, POINTER_SOURCE, STRETCH_SOURCE, TERRAIN_SHADOW_SOURCE,
     VIGNETTE_SOURCE,
 };
 use crate::device::targets;
@@ -52,6 +53,7 @@ impl WgpuRenderer {
             config,
             flat,
             description,
+            bends,
         } = attached;
         // From here an error of the device is kept to be told, not a panic of
         // whichever thread made it.
@@ -275,8 +277,9 @@ impl WgpuRenderer {
                 sky: &sky_layout,
                 shadow: &shadow_layout,
                 sampler: &sampler,
-                sources: [false, true].map(model_source),
-                shadow_source: MODEL_SHADOW_SOURCE,
+                sources: [false, true].map(|patterned| model_source(patterned, bends)),
+                shadow_source: model_shadow_source(bends),
+                bends,
                 faults: &faults,
             },
         );
@@ -287,7 +290,7 @@ impl WgpuRenderer {
                 flat,
                 globals: &globals_layout,
                 image: &image_layout,
-                maps: models.map_layout(),
+                maps: models.layouts(),
                 faults: &faults,
             },
         );
@@ -299,6 +302,17 @@ impl WgpuRenderer {
                 globals: &globals_layout,
                 image: &image_layout,
                 source: effect_source(),
+                faults: &faults,
+            },
+        );
+
+        let adorns = AdornPainter::new(
+            &device,
+            adorn::Setup {
+                format: config.format,
+                globals: &globals_layout,
+                image: &image_layout,
+                source: adorn_source(),
                 faults: &faults,
             },
         );
@@ -342,6 +356,7 @@ impl WgpuRenderer {
             models,
             highlights,
             effects,
+            adorns,
             post,
             local_lights,
             shadow,

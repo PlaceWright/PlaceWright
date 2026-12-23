@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
+use crate::parts::made;
 use placewright_pack::{image, Loaded, Loader};
 use placewright_render::{
     Block, Frame, Image, Lighting, MapKind, ModelMap, ModelMesh, Renderer, Runner, Terrain,
@@ -134,6 +135,11 @@ impl ImageFeed {
             return;
         }
         self.asked.insert(key);
+        if let Some(mesh) = made::mesh(name).filter(|_| used == Use::Mesh) {
+            let mesh = Made::Mesh(Some(ModelMesh::new(mesh)));
+            self.ready.push_back((name.to_string(), mesh));
+            return;
+        }
         self.uses.entry(name.clone()).or_default().push(used);
         self.loader.request(name);
     }
@@ -188,7 +194,8 @@ impl ImageFeed {
                 .skin
                 .iter()
                 .flat_map(|skin| skin.maps(block.transparency));
-            for (name, kind) in maps.flatten() {
+            let over = block.surfaces.iter().flat_map(|surface| surface.maps());
+            for (name, kind) in maps.chain(over).flatten() {
                 self.ask(name, Use::Map(kind));
             }
         }

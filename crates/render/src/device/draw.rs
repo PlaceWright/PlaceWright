@@ -143,6 +143,13 @@ impl WgpuRenderer {
         whole &= self
             .effects
             .prepare(&self.device, &self.queue, effects, eye);
+        whole &= self.adorns.prepare(
+            &self.device,
+            &self.queue,
+            &frame.adorns,
+            eye,
+            self.config.height,
+        );
         let light_maps = self.local_lights.send(
             &self.queue,
             effects,

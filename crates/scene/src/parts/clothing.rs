@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use placewright_core::value::asset::reference_to;
 use placewright_core::{DataModel, InstanceId};
-use placewright_render::{Color, Face, Fit, Model, Surface, Tiling};
+use placewright_render::{Color, Face, Fit, Model, Placing, Surface, Tiling};
 
 use crate::parts::models::painted;
 
@@ -191,6 +191,11 @@ pub(crate) fn surfaces(model: &DataModel, part: InstanceId, size: [f32; 3]) -> V
                 tiling,
                 tint,
                 transparency: model.read(part).number("Transparency", 0.0),
+                placing: Placing::default(),
+                // Under any decal of the part's own.
+                order: i32::MIN,
+                maps: None,
+                pixelated: false,
             });
         };
         if *class == "ShirtGraphic" {

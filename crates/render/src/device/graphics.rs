@@ -152,6 +152,7 @@ impl Graphics {
             },
             flat,
             description: format!("{} ({:?}), off screen", info.name, info.backend),
+            bends: flags.contains(wgpu::DownlevelFlags::VERTEX_STORAGE),
         }
     }
 }
@@ -165,9 +166,19 @@ pub struct Attached {
     pub(super) config: wgpu::SurfaceConfiguration,
     pub(super) flat: wgpu::TextureFormat,
     pub(super) description: String,
+    /// Whether its vertex shaders read storage, which bends meshes.
+    pub(super) bends: bool,
 }
 
 impl Attached {
+    /// The same with meshes bent on the processor, as they are for a device that cannot.
+    pub fn bent_on_processor(self) -> Attached {
+        Attached {
+            bends: false,
+            ..self
+        }
+    }
+
     pub(super) fn new(
         surface: wgpu::Surface<'static>,
         adapter: &wgpu::Adapter,
@@ -201,6 +212,7 @@ impl Attached {
             config,
             flat,
             description,
+            bends: flags.contains(wgpu::DownlevelFlags::VERTEX_STORAGE),
         })
     }
 }

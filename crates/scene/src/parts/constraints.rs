@@ -118,6 +118,7 @@ fn piece(at: &CFrame, size: [f32; 3], shape: Shape, color: Color) -> Block {
         transparency: 0.0,
         cast_shadow: true,
         material: Material::SmoothPlastic,
+        reflectance: 0.0,
         finish: [Finish::Smooth; 6],
         surfaces: Vec::new(),
         model: None,

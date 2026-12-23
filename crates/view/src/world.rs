@@ -308,6 +308,7 @@ pub fn empty_frame() -> Frame {
         time: 0.0,
         vignette: None,
         effects: None,
+        adorns: Vec::new(),
         post: Post::default(),
         gui: Vec::new(),
         pointer: None,

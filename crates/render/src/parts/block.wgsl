@@ -54,7 +54,10 @@ fn vertex(in: VertexIn, instance: InstanceIn) -> VertexOut {
     }
     out.local = vec4<f32>(local, f32(kind == M_PLASTIC));
     out.look = vec3<u32>(kind, (packed >> (6u + 3u * face)) & 7u, face);
-    out.half_size = 0.5 * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w);
+    out.half_size = vec4<f32>(
+        0.5 * vec3<f32>(instance.axis_x.w, instance.axis_y.w, instance.axis_z.w),
+        instance.round.z,
+    );
     out.axis_x = instance.axis_x.xyz;
     out.axis_y = instance.axis_y.xyz;
     out.axis_z = instance.axis_z.xyz;
@@ -94,6 +97,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     stuff.mirror = shine.mirror;
     stuff.metal = shine.metal;
     stuff.blur = 0.0;
+    stuff.field = 0.0;
     stuff.seen = max(dot(normal, normalize(globals.eye.xyz - in.world)), 0.0001);
     return lit(in, stuff);
 }

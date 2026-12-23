@@ -171,7 +171,7 @@ impl WgpuRenderer {
         whole
     }
 
-    /// Draws what is last in the world's last pass: the interfaces in the world, the
+    /// Draws what is last in the world's last pass: the adornments, the interfaces in the world, the
     /// vignette and the pointer. Says whether each was drawn that was wanted.
     fn draw_last(
         &self,
@@ -179,6 +179,12 @@ impl WgpuRenderer {
         world: &World<'_>,
         mark: &mut Mark<'_>,
     ) -> bool {
+        let image = |name: Option<&str>| match name {
+            Some(name) => self.images.get(name).map(|held| &held.group),
+            None => Some(&self.white.group),
+        };
+        self.adorns.draw(pass, &image);
+        mark(pass, "adornments");
         self.gui.draw_world(pass, &world.frame.gui);
         mark(pass, "gui");
         let whole = self.draw_over(pass, world.frame, world.encodes, world.pointer);

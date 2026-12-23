@@ -16,6 +16,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use std::ops::Range;
 use std::sync::OnceLock;
 
+use placewright_mesh::{Mesh, Vertex};
+
 use crate::frame::plan::{block_mesh, FACE_VERTICES, VERTEX_FLOATS};
 use crate::math::unit;
 use crate::{Face, Shape};
@@ -75,6 +77,33 @@ impl Meshes {
             Shape::Bevelled => self.bevelled_faces[face.index()].clone(),
             _ => self.solid(shape).2[face.index()].clone(),
         }
+    }
+}
+
+/// The mesh of a shape that fills the unit cube, for what is drawn over it that a block
+/// does not show. It has no place in any image. A bevelled block's has square edges.
+pub fn shape_mesh(shape: Shape) -> Mesh {
+    let meshes = meshes();
+    let range = meshes.whole(shape);
+    let vertices: Vec<Vertex> = meshes
+        .vertices
+        .chunks_exact(VERTEX_FLOATS)
+        .skip(range.start as usize)
+        .take(range.len())
+        .map(|corner| Vertex {
+            position: [corner[0], corner[1], corner[2]],
+            normal: [corner[3], corner[4], corner[5]],
+            uv: [0.0; 2],
+            color: [255; 4],
+        })
+        .collect();
+    let count = vertices.len() as u32 / 3;
+    Mesh {
+        vertices,
+        triangles: (0..count)
+            .map(|i| [0, 1, 2].map(|corner| 3 * i + corner))
+            .collect(),
+        ..Default::default()
     }
 }
 

@@ -23,7 +23,8 @@ struct InstanceIn {
     // For an image on a solid block: the block's own linear colour, and 1.
     @location(9) under: vec4<f32>,
     // x: the radius the block's edges are rounded with, in studs. y: the mark of the
-    // highlight it is drawn again for, in `highlight_mark.wgsl` alone.
+    // highlight it is drawn again for, in `highlight_mark.wgsl` alone. z: how much of the sky it
+    // mirrors.
     @location(10) round: vec4<f32>,
 }
 

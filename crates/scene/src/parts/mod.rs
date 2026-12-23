@@ -3,4 +3,6 @@
 pub(crate) mod clothing;
 pub(crate) mod constraints;
 pub(crate) mod highlights;
+pub(crate) mod look;
+pub(crate) mod made;
 pub(crate) mod models;

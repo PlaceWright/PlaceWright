@@ -3,6 +3,7 @@
 use wgpu::util::DeviceExt;
 
 use crate::device::make::{layers_of, write_patch};
+use crate::models::bend::Bend;
 use crate::{ModelMap, ModelMesh};
 
 pub(super) struct HeldMesh {
@@ -13,9 +14,24 @@ pub(super) struct HeldMesh {
     pub(super) low: [f32; 3],
     pub(super) high: [f32; 3],
     pub(super) bends: Option<Box<placewright_mesh::Mesh>>,
+    pub(super) bend: Option<HeldBend>,
 }
 
-pub(super) fn hold_mesh(device: &wgpu::Device, id: u32, mesh: ModelMesh) -> Option<HeldMesh> {
+/// What the device bends a mesh by.
+pub(super) struct HeldBend {
+    pub(super) bend: Bend,
+    pub(super) shares: wgpu::Buffer,
+    /// What is bound to bend it, and for which of the bones' buffers.
+    pub(super) bound: Option<(u64, wgpu::BindGroup)>,
+}
+
+/// `bends` is whether the device bends it.
+pub(super) fn hold_mesh(
+    device: &wgpu::Device,
+    id: u32,
+    mesh: ModelMesh,
+    bends: bool,
+) -> Option<HeldMesh> {
     if mesh.indices.is_empty() {
         return None;
     }
@@ -35,6 +51,14 @@ pub(super) fn hold_mesh(device: &wgpu::Device, id: u32, mesh: ModelMesh) -> Opti
         low: mesh.low,
         high: mesh.high,
         bends: mesh.bends,
+        bend: mesh.bend.filter(|_| bends).map(|bend| HeldBend {
+            shares: buffer("shares", &bend.shares, wgpu::BufferUsages::STORAGE),
+            bend: Bend {
+                shares: Vec::new(),
+                ..bend
+            },
+            bound: None,
+        }),
     })
 }
 

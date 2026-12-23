@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use crate::adorn::AdornPainter;
 use crate::device::faults::{fault_of, Faults};
 use crate::device::graphics::{device_for, Attached, Gpu, Present};
 use crate::device::images::{hold, BoundSky, Held};
@@ -78,6 +79,7 @@ pub struct WgpuRenderer {
     pub(super) highlights: HighlightPainter,
     /// Draws particles, beams and trails.
     pub(super) effects: EffectPainter,
+    pub(super) adorns: AdornPainter,
     pub(super) post: PostPainter,
     /// The lights in the world.
     pub(super) local_lights: LocalLights,
@@ -171,6 +173,7 @@ impl WgpuRenderer {
             ("model", self.models.failed()),
             ("highlight", self.highlights.failed()),
             ("effects", self.effects.failed()),
+            ("adornments", self.adorns.failed()),
             ("post", self.post.failed()),
             ("overlay", self.overlay.failed()),
         ];
@@ -310,7 +313,8 @@ impl Renderer for WgpuRenderer {
             .models
             .prepare(&self.device, &frame.blocks, self.away.as_ref(), more);
         let highlights = self.highlights.prepare(frame, self.away.as_ref(), more);
-        let pipelines = self.pipelines_waiting(terrain.is_some()) + models + highlights;
+        let adorns = self.adorns.ready(&frame.adorns, self.away.as_ref(), more);
+        let pipelines = self.pipelines_waiting(terrain.is_some()) + models + highlights + adorns;
         if let Some(fault) = self.fault() {
             return Err(RenderError::Graphics(fault));
         }

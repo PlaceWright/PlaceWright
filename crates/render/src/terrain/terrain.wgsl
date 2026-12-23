@@ -529,45 +529,6 @@ fn mirrored(start: vec3<f32>, way: vec3<f32>, level: f32, side: f32) -> vec4<f32
     return vec4<f32>(0.0);
 }
 
-// The sky's images as seen along a direction, a little blurred, as the time of day
-// leaves them: what still water mirrors.
-fn sky_seen(way: vec3<f32>) -> vec3<f32> {
-    let direction = sky_turned(way);
-    let x = vec3<f32>(1.0, 0.0, 0.0);
-    let y = vec3<f32>(0.0, 1.0, 0.0);
-    let z = vec3<f32>(0.0, 0.0, 1.0);
-    let size = abs(direction);
-    let blur = 2.0;
-    var color: vec3<f32>;
-    var has: f32;
-    if size.x >= size.y && size.x >= size.z {
-        if direction.x > 0.0 {
-            color = textureSampleLevel(face_right, sky_sampler, face_uv(direction, x, z, -y), blur).rgb;
-            has = globals.sky_faces_plus.x;
-        } else {
-            color = textureSampleLevel(face_left, sky_sampler, face_uv(direction, -x, -z, -y), blur).rgb;
-            has = globals.sky_faces_minus.x;
-        }
-    } else if size.y >= size.z {
-        if direction.y > 0.0 {
-            color = textureSampleLevel(face_up, sky_sampler, face_uv(direction, y, x, -z), blur).rgb;
-            has = globals.sky_faces_plus.y;
-        } else {
-            color = textureSampleLevel(face_down, sky_sampler, face_uv(direction, -y, x, z), blur).rgb;
-            has = globals.sky_faces_minus.y;
-        }
-    } else {
-        if direction.z > 0.0 {
-            color = textureSampleLevel(face_back, sky_sampler, face_uv(direction, z, -x, -y), blur).rgb;
-            has = globals.sky_faces_plus.z;
-        } else {
-            color = textureSampleLevel(face_front, sky_sampler, face_uv(direction, -z, x, -y), blur).rgb;
-            has = globals.sky_faces_minus.z;
-        }
-    }
-    return sky_through_haze(sky_shown(color, has) * globals.eye.w, way) / globals.eye.w;
-}
-
 // The ripples: for each of their images, how many studs one tile of it spans, which way
 // it is turned, in radians, and how steep its slopes are spread, along each side. The
 // first image's waves pass a point once in the ripples' loop, the second's twice, and
@@ -727,7 +688,7 @@ fn water(in: CornerOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         }
         var round = found.rgb;
         if found.a < 1.0 {
-            let sky = sky_seen(towards) * mix(SHADE_MIRRORS, 1.0, lit.share) * globals.eye.w;
+            let sky = sky_seen(towards, 2.0) * mix(SHADE_MIRRORS, 1.0, lit.share) * globals.eye.w;
             round = mix(sky, found.rgb, found.a);
         }
         light += untonemap(round) * mirror;

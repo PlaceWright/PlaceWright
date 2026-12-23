@@ -4,8 +4,9 @@
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId};
-use placewright_render::{AlphaMode, Color, Fit, Model, Skin, Transform};
+use placewright_render::{AlphaMode, Color, Fit, Lay, Maps, Model, Skin, Transform};
 
+use crate::parts::look;
 use crate::{color, placed, transform};
 
 /// The custom mesh a `MeshPart` names, if it names one. A `SurfaceAppearance` in the
@@ -35,8 +36,8 @@ pub(crate) fn of_mesh_part(model: &DataModel, id: InstanceId) -> Option<Box<Mode
     }))
 }
 
-/// The custom mesh a `SpecialMesh` whose `MeshType` is `FileMesh` names, if it names
-/// one. It is drawn at its own size times the `Scale`, whatever the part's size.
+/// The custom mesh a `FileMesh`, or a `SpecialMesh` whose `MeshType` is that, names, if
+/// it names one. It is drawn at its own size times the `Scale`, whatever the part's size.
 pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Model>> {
     let [r, g, b] = model.read(mesh).vector("VertexColor").unwrap_or([1.0; 3]);
     let tint = Color::new(r, g, b);
@@ -56,21 +57,30 @@ pub(crate) fn of_file_mesh(model: &DataModel, mesh: InstanceId) -> Option<Box<Mo
 pub(crate) fn painted(image: Rc<str>, tint: Color) -> Skin {
     Skin {
         color: Some(image),
-        normal: None,
-        roughness: None,
-        metalness: None,
+        maps: Maps::default(),
         alpha: AlphaMode::Overlay,
         tint,
         shines_as_material: true,
+        lay: Lay::Own,
+        pixelated: false,
     }
+}
+
+/// A mesh [made here](crate::parts::made), as large as its part.
+pub(crate) fn of_made(mesh: Rc<str>) -> Box<Model> {
+    Box::new(Model {
+        mesh,
+        fit: Fit::Fill,
+        pose: Vec::new(),
+        double_sided: false,
+        skin: None,
+    })
 }
 
 fn surface_appearance(model: &DataModel, id: InstanceId) -> Skin {
     Skin {
         color: model.read(id).content("ColorMapContent"),
-        normal: model.read(id).content("NormalMapContent"),
-        roughness: model.read(id).content("RoughnessMapContent"),
-        metalness: model.read(id).content("MetalnessMapContent"),
+        maps: look::maps(model.read(id)),
         alpha: match model.read(id).item_name("AlphaMode").as_deref() {
             Some("Transparency") => AlphaMode::Transparency,
             Some("TintMask") => AlphaMode::TintMask,
@@ -79,6 +89,8 @@ fn surface_appearance(model: &DataModel, id: InstanceId) -> Skin {
         },
         tint: color(model.read(id), "Color", Color::WHITE),
         shines_as_material: false,
+        lay: Lay::Own,
+        pixelated: look::pixelated(model.read(id)),
     }
 }
 

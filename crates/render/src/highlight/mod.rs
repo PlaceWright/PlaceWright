@@ -57,7 +57,8 @@ pub(crate) struct Setup<'a> {
     pub flat: wgpu::TextureFormat,
     pub globals: &'a wgpu::BindGroupLayout,
     pub image: &'a wgpu::BindGroupLayout,
-    pub maps: &'a wgpu::BindGroupLayout,
+    /// The layout of a mesh's images, and of what bends one if the device does.
+    pub maps: (&'a wgpu::BindGroupLayout, Option<&'a wgpu::BindGroupLayout>),
     pub faults: &'a Faults,
 }
 
@@ -97,9 +98,13 @@ impl HighlightPainter {
             samples_entry(1, wgpu::TextureSampleType::Uint),
         ];
         let lay_layout = group_layout(device, "highlights", &lay_entries);
+        let (maps, bend) = setup.maps;
+        let mut models = vec![setup.globals, maps, &scene_layout];
+        models.extend(bend);
+        let bends = bend.is_some();
         let layouts = [
             &[setup.globals, setup.image, &scene_layout][..],
-            &[setup.globals, setup.maps, &scene_layout],
+            &models,
             &[&lay_layout],
         ]
         .map(|groups| pipeline_layout(device, "highlight", groups));
@@ -107,7 +112,7 @@ impl HighlightPainter {
             let (device, faults) = (device.clone(), std::sync::Arc::clone(setup.faults));
             let flat = setup.flat;
             Later::new(Box::new(move || {
-                pipelines(&device, &layouts, flat, &faults)
+                pipelines(&device, &layouts, flat, bends, &faults)
             }))
         };
         HighlightPainter {

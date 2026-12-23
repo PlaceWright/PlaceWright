@@ -8,8 +8,8 @@ use crate::device::pipeline::{
 };
 use crate::models::model::MODEL_VERTEX_BYTES;
 
-/// Floats in one instance: six groups of four.
-pub(super) const INSTANCE_FLOATS: usize = 24;
+/// Floats in one instance: ten groups of four.
+pub(super) const INSTANCE_FLOATS: usize = 40;
 
 /// How a mesh is drawn, which decides its pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -17,6 +17,8 @@ pub(super) enum Pass {
     Solid,
     /// Solid where the colour image's alpha does not cut it out.
     Cut,
+    /// An image on a face of what is solid.
+    Over,
     /// Over what is there, hiding nothing.
     Clear,
 }
@@ -40,16 +42,17 @@ const CORNER: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
     0 => Float32x3, 1 => Float32x2, 2 => Snorm16x4, 3 => Snorm16x4, 4 => Unorm8x4
 ];
 
-const INSTANCE: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+const INSTANCE: [wgpu::VertexAttribute; 10] = wgpu::vertex_attr_array![
     5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4,
-    9 => Float32x4, 10 => Float32x4
+    9 => Float32x4, 10 => Float32x4, 11 => Float32x4, 12 => Float32x4,
+    13 => Float32x4, 14 => Float32x4
 ];
 
-/// The vertex buffers, each with its first so many attributes.
-fn buffers(corner: usize, instance: usize) -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+/// The vertex buffers, the first with its first so many attributes.
+fn buffers(corner: usize) -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     [
         each_corner(MODEL_VERTEX_BYTES, &CORNER[..corner]),
-        each_instance(INSTANCE_FLOATS * 4, &INSTANCE[..instance]),
+        each_instance(INSTANCE_FLOATS * 4, &INSTANCE),
     ]
 }
 
@@ -64,7 +67,7 @@ pub(super) fn instance_buffer(device: &wgpu::Device, room: usize) -> wgpu::Buffe
 
 /// The vertex buffers as the pass that marks what is highlighted reads them.
 pub(crate) fn mark_buffers() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
-    buffers(2, INSTANCE.len())
+    buffers(2)
 }
 
 impl Maker {
@@ -74,11 +77,11 @@ impl Maker {
         variant: Variant,
         shader: &wgpu::ShaderModule,
     ) -> wgpu::RenderPipeline {
-        let clear = variant.pass == Pass::Clear;
+        let clear = matches!(variant.pass, Pass::Clear | Pass::Over);
         let cut = variant.pass == Pass::Cut;
         Recipe {
             fragment: Some(if cut { "fragment_cut" } else { "fragment" }),
-            buffers: &buffers(CORNER.len(), INSTANCE.len()),
+            buffers: &buffers(CORNER.len()),
             primitive: triangles(variant.double_sided),
             depth: world_depth(!clear),
             multisample: wgpu::MultisampleState {
@@ -103,7 +106,7 @@ pub(super) fn shadow_pipelines(
     faults: &Faults,
 ) -> [[wgpu::RenderPipeline; 2]; 2] {
     let shader = shader(device, "model shadow", source, faults);
-    let buffers = buffers(2, 4);
+    let buffers = buffers(2);
     [false, true].map(|cut| {
         [false, true].map(|double_sided| {
             Recipe {

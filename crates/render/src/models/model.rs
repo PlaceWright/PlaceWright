@@ -4,6 +4,7 @@
 use placewright_mesh::{Mesh, Vertex};
 
 use crate::math::{cross, dot, length, minus};
+use crate::models::bend::Bend;
 
 /// Bytes in one corner of a mesh: its place, its place in the images, its normal, its
 /// tangent and its colour.
@@ -20,13 +21,25 @@ pub struct ModelMesh {
     pub(crate) high: [f32; 3],
     /// The mesh it was made from, if it has bones to be bent by.
     pub(crate) bends: Option<Box<Mesh>>,
+    /// What the device bends it by, if it has.
+    pub(crate) bend: Option<Bend>,
 }
 
 impl ModelMesh {
     pub fn new(mesh: Mesh) -> ModelMesh {
         let (corners, indices) = corners(&mesh);
+        let bend = (!mesh.bones.is_empty()).then(|| {
+            let from: Vec<u32> = corners.iter().map(|corner| corner.from).collect();
+            Bend::new(&mesh, &from)
+        });
         let mut vertices = Vec::with_capacity(corners.len() * MODEL_VERTEX_BYTES);
-        for (vertex, tangent, side) in &corners {
+        for Corner {
+            vertex,
+            tangent,
+            side,
+            ..
+        } in &corners
+        {
             let floats = vertex.position.iter().chain(&vertex.uv);
             vertices.extend(floats.flat_map(|n| n.to_le_bytes()));
             let [x, y, z] = vertex.normal;
@@ -44,16 +57,26 @@ impl ModelMesh {
             low,
             high,
             bends: (!mesh.bones.is_empty()).then(|| Box::new(mesh)),
+            bend,
         }
     }
 }
 
-/// Each corner with its tangent, which is the way its images' right runs, and the side
-/// of it their up is on: 1 where that is the normal crossed with the tangent, -1 where
-/// the images lie mirrored. A corner that triangles of both sides share is made two.
-/// With them, the triangles' corners.
-#[allow(clippy::type_complexity)]
-fn corners(mesh: &Mesh) -> (Vec<(Vertex, [f32; 3], f32)>, Vec<u32>) {
+/// A corner as the device is given it.
+struct Corner {
+    vertex: Vertex,
+    /// The way its images' right runs.
+    tangent: [f32; 3],
+    /// The side of that their up is on: 1 where it is the normal crossed with the
+    /// tangent, -1 where the images lie mirrored.
+    side: f32,
+    /// Which of the mesh's vertices it is.
+    from: u32,
+}
+
+/// Each corner, one that triangles of both sides share made two, and with them the
+/// triangles' corners.
+fn corners(mesh: &Mesh) -> (Vec<Corner>, Vec<u32>) {
     let count = mesh.vertices.len();
     // What the triangles round each vertex say, of each side.
     let mut sums = vec![[None::<[f32; 3]>; 2]; count];
@@ -83,11 +106,17 @@ fn corners(mesh: &Mesh) -> (Vec<(Vertex, [f32; 3], f32)>, Vec<u32>) {
     }
     let mut out = Vec::with_capacity(count);
     let mut places = vec![[0u32; 2]; count];
-    for ((vertex, sums), places) in mesh.vertices.iter().zip(&sums).zip(&mut places) {
+    let vertices = (0..).zip(&mesh.vertices);
+    for (((from, vertex), sums), places) in vertices.zip(&sums).zip(&mut places) {
         for (which, side) in [(0, 1.0), (1, -1.0)] {
             if let Some(sum) = sums[which] {
                 places[which] = out.len() as u32;
-                out.push((*vertex, square_to(vertex.normal, sum), side));
+                out.push(Corner {
+                    vertex: *vertex,
+                    tangent: square_to(vertex.normal, sum),
+                    side,
+                    from,
+                });
             }
         }
     }
@@ -149,7 +178,13 @@ mod tests {
             let (corners, indices) = corners(&square(mirrored));
             assert_eq!(corners.len(), 4);
             assert_eq!(indices, [0, 1, 2, 0, 2, 3]);
-            for (vertex, tangent, side) in corners {
+            for Corner {
+                vertex,
+                tangent,
+                side,
+                ..
+            } in corners
+            {
                 assert_eq!(tangent, [right, 0.0, 0.0]);
                 // The image's up is the world's.
                 let up = cross(vertex.normal, tangent).map(|n| n * side);
@@ -183,7 +218,10 @@ mod tests {
         for vertex in &mut mesh.vertices {
             vertex.uv = [0.0; 2];
         }
-        for (vertex, tangent, _) in corners(&mesh).0 {
+        for Corner {
+            vertex, tangent, ..
+        } in corners(&mesh).0
+        {
             assert!(dot(tangent, vertex.normal).abs() < 1e-6);
             assert!((dot(tangent, tangent) - 1.0).abs() < 1e-6);
         }

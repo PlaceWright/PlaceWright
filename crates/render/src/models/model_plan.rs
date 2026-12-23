@@ -4,14 +4,17 @@
 use std::collections::hash_map::Entry;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::rc::Rc;
 
 use crate::device::make::{bind, bytes};
+use crate::frame::plan::drawable;
 use crate::lighting::shadow::{self, Cascade, Cast};
 use crate::math;
+use crate::models::bend::{pose_of, tell, BONE_FLOATS};
 use crate::models::held::hold_mesh;
-use crate::models::model_painter::{wanted, Look, ModelPainter, Stand};
+use crate::models::model_painter::{shows_pattern, wanted, Look, ModelPainter, Stand};
 use crate::models::model_pipelines::{instance_buffer, Pass, Variant, INSTANCE_FLOATS};
-use crate::{AlphaMode, Block, Color, Fit, Material, Model, ModelMesh};
+use crate::{AlphaMode, Block, Color, Fit, Lay, MapKind, Material, Model, ModelMesh, Skin};
 
 /// The flags told to the shader beside the material, which takes the low six bits.
 const HAS_COLOR: u32 = 1 << 6;
@@ -28,6 +31,21 @@ const HAS_PATTERN: u32 = 1 << 10;
 /// What the alpha mode's number is multiplied by.
 const ALPHA_MODE: u32 = 1 << 11;
 
+const HAS_GLOW: u32 = 1 << 13;
+
+/// What the number of how the images lie is multiplied by: 0 where the mesh says.
+const LAY: u32 = 1 << 14;
+/// On one face of the part's box.
+const LAY_FACE: u32 = 1;
+/// Repeated over every side.
+const LAY_TILED: u32 = 2;
+
+/// Whether repeated images are mixed so that no repeat is seen.
+const ORGANIC: u32 = 1 << 16;
+
+/// Whether the images' pixels keep their edges.
+const PIXELATED: u32 = 1 << 17;
+
 /// The flags as WGSL.
 pub(crate) fn shader_constants() -> String {
     [
@@ -37,6 +55,12 @@ pub(crate) fn shader_constants() -> String {
         ("HAS_METAL", HAS_METAL),
         ("HAS_PATTERN", HAS_PATTERN),
         ("ALPHA_MODE", ALPHA_MODE),
+        ("HAS_GLOW", HAS_GLOW),
+        ("LAY", LAY),
+        ("LAY_FACE", LAY_FACE),
+        ("LAY_TILED", LAY_TILED),
+        ("ORGANIC", ORGANIC),
+        ("PIXELATED", PIXELATED),
     ]
     .map(|(name, number)| format!("const {name}: u32 = {number}u;\n"))
     .concat()
@@ -45,11 +69,16 @@ pub(crate) fn shader_constants() -> String {
 /// For how many frames a bent mesh that no frame draws is kept.
 const KEPT_BENT: u64 = 120;
 
-/// One part's mesh in a frame.
+/// One part's mesh in a frame, or an image on a face of it.
+#[derive(Clone)]
 pub(super) struct Item {
     pub(super) variant: Variant,
+    /// 0 for the mesh itself, then the images on its faces from the lowest up.
+    pub(super) order: u32,
     mesh: u32,
     look: u32,
+    /// A key of where its bones are, or 0.
+    pose: u64,
     /// Its place among the frame's blocks.
     pub(super) block: usize,
     /// The box round it in the world.
@@ -89,54 +118,82 @@ fn pose_key(model: &Model, stretch: [f32; 3]) -> u64 {
     hasher.finish()
 }
 
-impl ModelPainter {
-    /// The bent mesh a model with a pose draws, made if it is not there.
-    fn bend(&mut self, device: &wgpu::Device, model: &Model, stretch: [f32; 3]) -> Option<u32> {
-        let held = self.meshes.get(&model.mesh)?.as_ref()?;
-        let mesh = held.bends.as_ref()?;
-        if model.pose.is_empty() {
-            return None;
+/// Tells an instance what covers it, with the flags already known.
+fn dress(instance: &mut [f32], block: &Block, skin: Option<&Skin>, flags: u32) {
+    let material = match skin {
+        // A force field is one whatever is over it.
+        Some(skin) if !skin.shines_as_material && block.material != Material::ForceField => {
+            Material::SmoothPlastic
         }
-        let key = (held.id, pose_key(model, stretch));
-        match self.bent.entry(key) {
+        _ => block.material,
+    };
+    let mode = match skin.map(|skin| skin.alpha) {
+        None | Some(AlphaMode::Overlay) => 0,
+        Some(AlphaMode::Transparency) => 1,
+        Some(AlphaMode::TintMask) => 2,
+        Some(AlphaMode::Opaque) => 3,
+    };
+    let mut packed = material.number() | flags | (mode * ALPHA_MODE);
+    let tint = skin.map_or(Color::WHITE, |skin| skin.tint);
+    instance[20..23].copy_from_slice(&tint.linear());
+    if let Some(skin) = skin {
+        if skin.pixelated {
+            packed |= PIXELATED;
+        }
+        if let Lay::Tiled { studs, organic } = skin.lay {
+            packed |= LAY_TILED * LAY;
+            if organic {
+                packed |= ORGANIC;
+            }
+            instance[24] = if studs > 0.0 { studs } else { 1.0 };
+        }
+        instance[32..35].copy_from_slice(&skin.maps.light);
+    }
+    instance[15] = packed as f32;
+}
+
+impl ModelPainter {
+    /// The mesh a model with a pose draws, bent on the processor, made if it is not
+    /// there.
+    fn bend(
+        &mut self,
+        device: &wgpu::Device,
+        held: u32,
+        model: &Model,
+        pose: u64,
+        stretch: [f32; 3],
+    ) -> Option<(u32, [[f32; 3]; 2])> {
+        let mesh = self.meshes.get(&model.mesh)?.as_ref()?.bends.as_ref()?;
+        match self.bent.entry((held, pose)) {
             Entry::Occupied(mut found) => {
-                found.get_mut().1 = self.frame;
-                Some(found.get().0.id)
+                let (held, last) = found.get_mut();
+                *last = self.frame;
+                Some((held.id, [held.low, held.high]))
             }
             Entry::Vacant(room) => {
-                let pose = placewright_mesh::Pose {
-                    bones: model
-                        .pose
-                        .iter()
-                        .map(|(name, bone)| {
-                            let frame = placewright_mesh::Frame {
-                                position: bone.position,
-                                rotation: bone.rotation,
-                            };
-                            (name.clone(), frame)
-                        })
-                        .collect(),
-                    scale: stretch,
-                };
-                let mut bent = mesh.posed(&pose);
+                let mut bent = mesh.posed(&pose_of(model, stretch));
                 // Bent once and drawn so, it is not bent again.
                 bent.bones.clear();
                 self.next_mesh += 1;
-                let made = hold_mesh(device, self.next_mesh, ModelMesh::new(bent))?;
-                let id = made.id;
+                let made = hold_mesh(device, self.next_mesh, ModelMesh::new(bent), false)?;
+                let shown = (made.id, [made.low, made.high]);
                 room.insert((made, self.frame));
-                Some(id)
+                Some(shown)
             }
         }
     }
 
-    /// The number of the bind group of a model's images, made if it is not there, and
-    /// the flags of those there are.
-    fn look(&mut self, device: &wgpu::Device, model: &Model, block: &Block) -> (u32, u32) {
+    /// The number of the bind group of so many images, made if it is not there, and the
+    /// flags of those there are.
+    fn look(
+        &mut self,
+        device: &wgpu::Device,
+        maps: [Option<(&Rc<str>, MapKind)>; 5],
+    ) -> (u32, u32) {
         let mut flags = 0;
-        let mut look: Look = [None, None, None, None];
-        let bits = [HAS_COLOR, HAS_NORMAL, HAS_ROUGH, HAS_METAL];
-        for ((slot, map), bit) in look.iter_mut().zip(wanted(model, block)).zip(bits) {
+        let mut look: Look = [None, None, None, None, None];
+        let bits = [HAS_COLOR, HAS_NORMAL, HAS_ROUGH, HAS_METAL, HAS_GLOW];
+        for ((slot, map), bit) in look.iter_mut().zip(maps).zip(bits) {
             let Some((name, kind)) = map else {
                 continue;
             };
@@ -149,16 +206,15 @@ impl ModelPainter {
         if let Some(number) = self.looks.get(&look) {
             return (*number, flags);
         }
-        let views = [0, 1, 2, 3].map(|slot: usize| {
+        let views = [0, 1, 2, 3, 4].map(|slot: usize| {
             let held = look[slot]
                 .as_ref()
                 .and_then(|key| self.maps.get(key)?.as_ref());
             held.unwrap_or(&self.blanks[slot.min(2)])
         });
-        let resources = views
-            .map(wgpu::BindingResource::TextureView)
-            .into_iter()
-            .chain([wgpu::BindingResource::Sampler(&self.sampler)]);
+        let [color, normal, rough, metal, glow] = views.map(wgpu::BindingResource::TextureView);
+        let sampler = wgpu::BindingResource::Sampler(&self.sampler);
+        let resources = [color, normal, rough, metal, sampler, glow];
         let group = bind(device, "model images", &self.map_layout, resources);
         let number = self.groups.len() as u32;
         self.groups.push(group);
@@ -178,21 +234,22 @@ impl ModelPainter {
         self.frame += 1;
         let mut items = std::mem::take(&mut self.items);
         items.clear();
+        let mut bones = std::mem::take(&mut self.told);
+        bones.clear();
         for (index, block) in blocks.iter().enumerate() {
             let sized = block
                 .size
                 .iter()
                 .all(|side| side.is_finite() && *side > 0.0);
             if let (true, Some(model), Stand::Model) = (sized, &block.model, self.stand(block)) {
-                let mut item = self.item(device, index, block, model);
-                if let (Some(item), Some(mark)) = (&mut item, marks.get(index)) {
-                    item.mark = *mark;
-                    item.instance[23] = *mark as f32;
-                }
-                items.extend(item);
+                let mark = marks.get(index).copied().unwrap_or(0);
+                self.lay_out(device, (index, mark), block, model, &mut bones, &mut items);
             }
         }
-        items.sort_by_key(|item| (item.variant, item.mesh, item.look));
+        items.sort_by_key(|item| {
+            let variant = item.variant;
+            (variant.pass, item.order, variant, item.mesh, item.look)
+        });
         let frame = self.frame;
         self.bent.retain(|_, (_, last)| *last + KEPT_BENT > frame);
         if items.len() > self.room {
@@ -203,19 +260,30 @@ impl ModelPainter {
             let bytes = bytes(items.iter().flat_map(|item| &item.instance));
             queue.write_buffer(&self.instances, 0, &bytes);
         }
+        if let Some(held) = &mut self.bones {
+            let meshes = self.meshes.values_mut().flatten();
+            held.send(device, queue, &bones, meshes);
+        }
+        self.told = bones;
         self.items = items;
     }
 
-    fn item(
+    /// Adds what draws a block's mesh, and each image on its faces.
+    fn lay_out(
         &mut self,
         device: &wgpu::Device,
-        index: usize,
+        (index, mark): (usize, u32),
         block: &Block,
         model: &Model,
-    ) -> Option<Item> {
-        let held = self.meshes.get(&model.mesh)?.as_ref()?;
+        bones: &mut Vec<f32>,
+        items: &mut Vec<Item>,
+    ) {
+        let Some(Some(held)) = self.meshes.get(&model.mesh) else {
+            return;
+        };
         let (id, low, high) = (held.id, held.low, held.high);
         let whole = math::minus(high, low);
+        let own_middle = [0, 1, 2].map(|i| (low[i] + high[i]) / 2.0);
         let (stretch, middle) = match model.fit {
             Fit::Times => (block.size, [0.0; 3]),
             Fit::Fill => (
@@ -227,64 +295,130 @@ impl ModelPainter {
                         1.0
                     }
                 }),
-                [0, 1, 2].map(|i| (low[i] + high[i]) / 2.0),
+                own_middle,
             ),
         };
-        let mesh = self.bend(device, model, stretch);
+        let mut mesh = id;
+        let mut start = 0;
+        let mut pose = 0;
         // The box round what is drawn, in the mesh's own space.
-        let bent = mesh.and_then(|mesh| self.bent.values().find(|(held, _)| held.id == mesh));
-        let (low, high) = bent.map_or((low, high), |(held, _)| (held.low, held.high));
-        let (look, flags) = self.look(device, model, block);
-        let variant = self.variant(model, block);
-
-        let at = &block.transform;
-        let place = at.point_to_world([0, 1, 2].map(|i| -middle[i] * stretch[i]));
-        let (mut box_low, mut box_high) = (place, place);
-        for row in 0..3 {
-            for axis in 0..3 {
-                let ends =
-                    [low, high].map(|end| at.rotation[row][axis] * stretch[axis] * end[axis]);
-                box_low[row] += ends[0].min(ends[1]);
-                box_high[row] += ends[0].max(ends[1]);
+        let (mut box_low, mut box_high) = (low, high);
+        if held.bends.is_some() && !model.pose.is_empty() {
+            pose = pose_key(model, stretch);
+            let on_device = held.bend.as_ref().zip(held.bends.as_ref());
+            if let Some((bend, bones_of)) = on_device {
+                let moved = bones_of.moved(&pose_of(model, stretch));
+                start = bones.len() / BONE_FLOATS + 1;
+                tell(bones, &moved);
+                if let Some(round) = bend.bend.bounds(&moved) {
+                    (box_low, box_high) = round;
+                }
+            } else if let Some((bent, round)) = self.bend(device, id, model, pose, stretch) {
+                mesh = bent;
+                [box_low, box_high] = round;
             }
         }
 
-        let skin = model.skin.as_ref();
-        let material = match skin {
-            Some(skin) if !skin.shines_as_material => Material::SmoothPlastic,
-            _ => block.material,
-        };
-        let mode = match skin.map(|skin| skin.alpha) {
-            None | Some(AlphaMode::Overlay) => 0,
-            Some(AlphaMode::Transparency) => 1,
-            Some(AlphaMode::TintMask) => 2,
-            Some(AlphaMode::Opaque) => 3,
-        };
-        let pattern = if skin.is_none() { HAS_PATTERN } else { 0 };
-        let packed = material.number() | flags | pattern | (mode * ALPHA_MODE);
-        let color = block.color.linear();
-        let tint = skin.map_or(Color::WHITE, |skin| skin.tint).linear();
+        let at = &block.transform;
+        let place = at.point_to_world([0, 1, 2].map(|i| -middle[i] * stretch[i]));
+        let (mut world_low, mut world_high) = (place, place);
+        for row in 0..3 {
+            for axis in 0..3 {
+                let ends = [box_low, box_high]
+                    .map(|end| at.rotation[row][axis] * stretch[axis] * end[axis]);
+                world_low[row] += ends[0].min(ends[1]);
+                world_high[row] += ends[0].max(ends[1]);
+            }
+        }
         let mut instance = [0.0; INSTANCE_FLOATS];
         for axis in 0..3 {
             instance[axis * 4..axis * 4 + 3].copy_from_slice(&at.axis(axis));
             instance[axis * 4 + 3] = stretch[axis];
         }
         instance[12..15].copy_from_slice(&place);
-        instance[15] = packed as f32;
-        instance[16..19].copy_from_slice(&color);
-        instance[19] = 1.0 - block.transparency.clamp(0.0, 1.0);
-        instance[20..23].copy_from_slice(&tint);
-        Some(Item {
-            variant,
-            mesh: mesh.unwrap_or(id),
-            look,
+        instance[23] = mark as f32;
+        instance[35] = block.reflectance.clamp(0.0, 1.0);
+        instance[37] = start as f32;
+        instance[38] = 1.0;
+        let mut item = Item {
+            variant: self.variant(model, block),
+            order: 0,
+            mesh,
+            look: 0,
+            pose,
             block: index,
-            low: box_low,
-            high: box_high,
-            casts: block.cast_shadow && variant.pass != Pass::Clear,
-            mark: 0,
+            low: world_low,
+            high: world_high,
+            casts: false,
+            mark,
             instance,
-        })
+        };
+
+        let visible = 1.0 - block.transparency.clamp(0.0, 1.0);
+        let pattern = if shows_pattern(model, block) {
+            HAS_PATTERN
+        } else {
+            0
+        };
+        let (look, flags) = self.look(device, wanted(model, block));
+        if visible > 0.0 {
+            let mut own = Item {
+                look,
+                casts: block.cast_shadow && item.variant.pass != Pass::Clear,
+                ..item.clone()
+            };
+            let packed = flags | pattern;
+            dress(&mut own.instance, block, model.skin.as_ref(), packed);
+            own.instance[16..19].copy_from_slice(&block.color.linear());
+            own.instance[19] = visible;
+            items.push(own);
+        }
+
+        // The faces of the box round the mesh as it was made, which the images on them
+        // are laid over.
+        let faces = [0, 1, 2].map(|i| {
+            let side = (whole[i] * stretch[i]).abs();
+            if side > 1e-6 {
+                side
+            } else {
+                1e-6
+            }
+        });
+        let off = [0, 1, 2].map(|i| own_middle[i] * stretch[i]);
+        let solid = item.variant.pass != Pass::Clear;
+        item.variant = self.variant_over(model, block);
+        for (order, laid) in (1..).zip(drawable(block, faces, &|_| true)) {
+            // On a solid mesh of one colour the lowest is mixed into that colour, as on a
+            // block.
+            let under = solid && flags & HAS_COLOR == 0 && laid.above == 0;
+            let skin = laid.surface.skin(if under {
+                AlphaMode::Overlay
+            } else {
+                AlphaMode::Transparency
+            });
+            let (look, flags) = self.look(device, laid.surface.maps());
+            if flags & HAS_COLOR == 0 {
+                continue;
+            }
+            let mut over = Item {
+                look,
+                order,
+                ..item.clone()
+            };
+            let packed = flags | pattern | (LAY_FACE * LAY);
+            dress(&mut over.instance, block, Some(&skin), packed);
+            let color = if under { block.color } else { Color::WHITE };
+            over.instance[16..19].copy_from_slice(&color.linear());
+            over.instance[19] = if under { 1.0 } else { laid.alpha };
+            over.instance[38] = laid.alpha;
+            for (row, uv) in laid.uv.iter().enumerate() {
+                let from = 24 + row * 4;
+                over.instance[from..from + 3].copy_from_slice(&uv[..3]);
+                over.instance[from + 3] = uv[3] - math::dot([uv[0], uv[1], uv[2]], off);
+            }
+            over.instance[36] = laid.surface.face.index() as f32;
+            items.push(over);
+        }
     }
 
     /// The draws of the planned meshes that `shown` takes, those of neighbours alike
@@ -329,7 +463,7 @@ impl ModelPainter {
             let cut = (item.variant.pass == Pass::Cut).then_some(item.look);
             let placed = &item.instance[..15];
             let bits: Vec<u32> = placed.iter().map(|n| n.to_bits()).collect();
-            let key = hash((item.mesh, cut, bits));
+            let key = hash((item.mesh, item.pose, cut, bits));
             shadow::cast_into(maps, side, key, place, radius, casts);
         }
     }
@@ -346,7 +480,7 @@ impl ModelPainter {
         });
         near.fold(0, |key, item| {
             let bits: Vec<u32> = item.instance[..15].iter().map(|n| n.to_bits()).collect();
-            hash((key, item.mesh, bits))
+            hash((key, item.mesh, item.pose, bits))
         })
     }
 }
