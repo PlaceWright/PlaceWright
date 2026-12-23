@@ -214,7 +214,7 @@ fn a_push_counts_on_the_side_that_moves_the_part() {
     let push = |name: &str| {
         format!("local p = workspace.{name} p:ApplyImpulse(Vector3.new(0, 40, 0) * p.AssemblyMass)")
     };
-    let mut risen = |pair: &mut Pair, server: bool, name: &str| {
+    let risen = |pair: &mut Pair, server: bool, name: &str| {
         let source = push(name);
         if server {
             on_server(pair, &source);
