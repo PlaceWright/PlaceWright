@@ -7,13 +7,14 @@
 //! call back to the coordinator.
 //!
 //! Neither side reads the wall clock: each is handed a [`Clock`] at startup, so expiry
-//! can be tested with a clock that does not move.
+//! can be tested with a clock that does not move. A program hands in [`wall_clock`].
 //!
 //! The client links none of this. It carries a ticket as bytes it does not read.
 //!
 //! The design is in `.claude/docs/design/tickets-and-build-id.md`, "Tickets".
 
 use std::fmt;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey, SIGNATURE_LENGTH};
 use placewright_roles::{GameId, PlaceId, Seat, ServerId, Ticket, TicketIssuer, TicketKey, UserId};
@@ -31,6 +32,18 @@ pub const NONCE_LEN: usize = 16;
 /// The time, as milliseconds since the Unix epoch. Startup hands one in; a test hands
 /// in one it moves itself.
 pub type Clock = Box<dyn Fn() -> u64 + Send>;
+
+/// The milliseconds since the Unix epoch on the machine's clock, or 0 before it.
+pub fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
+/// The machine's clock, as startup hands it in.
+pub fn wall_clock() -> Clock {
+    Box::new(unix_ms)
+}
 
 /// What a ticket says, as it is signed.
 #[derive(Clone, Debug, PartialEq, Eq)]

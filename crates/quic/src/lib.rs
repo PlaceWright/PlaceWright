@@ -25,6 +25,7 @@
 //! The design is in `.claude/docs/design/quic-and-webtransport.md`.
 
 mod certificate;
+mod client;
 mod connection;
 mod driver;
 mod listener;

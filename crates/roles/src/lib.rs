@@ -6,7 +6,8 @@
 //!
 //! This crate is client-safe: it must build for WebAssembly and must not use files,
 //! threads, sockets or the wall clock. `clippy.toml` in this crate enforces that. An
-//! implementation that needs any of those lives in a crate that is not client-safe.
+//! implementation that needs any of those lives in a crate that is not client-safe;
+//! what such crates share is in [`native`], behind a feature only they turn on.
 //!
 //! - [`Coordinator`] answers a join by picking a server with room or having a
 //!   launcher start one, and keeps the registry of running servers.
@@ -24,6 +25,7 @@
 //! - [`CoordinatorLink`] is a client's way to its coordinator: asked, then polled.
 //! - [`TicketIssuer`] makes the tickets the coordinator answers a join with. A
 //!   client carries a [`Ticket`] as bytes; the game server checks it.
+//! - [`hex`] writes and reads bytes as hexadecimal digits.
 //!
 //! The interfaces are synchronous and single-threaded, like the rest of the engine:
 //! no method waits on anything, and none needs `Send`. What takes time, as a data
@@ -35,8 +37,11 @@ pub mod build;
 #[cfg(any(test, feature = "conformance"))]
 pub mod conformance;
 mod coordinator;
+pub mod hex;
 mod identity;
 mod ids;
+#[cfg(any(test, feature = "native"))]
+pub mod native;
 mod stores;
 
 pub use build::BUILD_ID;

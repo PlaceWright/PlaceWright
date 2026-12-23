@@ -9,7 +9,7 @@ use placewright_roles::ServerRecord;
 /// `POST`: a client's request to its coordinator, as the bytes of a
 /// `placewright_login::wire` frame (`application/octet-stream`); the answer is the
 /// bytes of the coordinator's frame, with status 200, a refusal among them.
-pub const JOIN: &str = "/v1/join";
+pub const JOIN: &str = placewright_login::wire::JOIN_PATH;
 /// `GET`: whether the coordinator is up, and the servers it runs. Answers 200 with a
 /// [`Health`] as JSON.
 pub const HEALTH: &str = "/v1/health";

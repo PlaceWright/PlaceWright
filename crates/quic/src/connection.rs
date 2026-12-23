@@ -2,7 +2,6 @@
 //! the endpoint's thread that move its bytes, and the native client's connector.
 
 use std::collections::VecDeque;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,6 +18,7 @@ use quinn::{ConnectionError, RecvStream, SendStream, TransportErrorCode, VarInt}
 use tokio::sync::{mpsc, oneshot};
 
 use crate::certificate::{provider, CertificateHash, PinnedCertificate};
+use crate::client::{self, resolve, Endpoint, Established};
 use crate::driver::{lock, Driver};
 use crate::{QuicConfig, ALPN, QUIC_MAX_DATAGRAM};
 
@@ -542,24 +542,8 @@ impl QuicConnector {
     /// the connect timeout closes it with [`UNREACHABLE`], and a certificate that does
     /// not match the address with [`HANDSHAKE_FAILED`].
     pub fn connect_quic(&mut self, address: &str) -> Result<QuicConnection, ConnectError> {
-        let parsed = QuicAddress::parse(address)
-            .ok_or_else(|| ConnectError::InvalidAddress(address.to_owned()))?;
-        let shared = Shared::new(ConnectionState::Connecting);
-        let (commands, to_run) = mpsc::unbounded_channel();
-        let config = self.config;
-        let text = address.to_owned();
-        let task_shared = shared.clone();
-        let fail_shared = shared.clone();
-        let driver = Driver::start(
-            move |gone| client(parsed, text, config, task_shared, to_run, gone),
-            move |why| set_closed(&fail_shared, info(Side::Local, UNREACHABLE, why)),
-        );
-        Ok(QuicConnection::new(
-            shared,
-            commands,
-            address.to_owned(),
-            Arc::new(driver),
-        ))
+        let shown = address.to_owned();
+        client::connect(address, self.config, |_| shown, establish)
     }
 }
 
@@ -570,44 +554,6 @@ impl Connector for QuicConnector {
     }
 }
 
-/// The client's thread: connects, then runs the connection, then lets the endpoint
-/// send its last packets.
-async fn client(
-    address: QuicAddress,
-    text: String,
-    config: QuicConfig,
-    shared: SharedRef,
-    commands: mpsc::UnboundedReceiver<Command>,
-    gone: oneshot::Receiver<()>,
-) {
-    let connect = tokio::time::timeout(config.connect_timeout, establish(&address, &text, &config));
-    let established = tokio::select! {
-        result = connect => result,
-        // The handle was dropped while connecting.
-        _ = gone => return,
-    };
-    let (endpoint, connection, send, recv) = match established {
-        Ok(Ok(parts)) => parts,
-        Ok(Err(why)) => return set_closed(&shared, why),
-        Err(_) => {
-            let seconds = config.connect_timeout.as_secs_f32();
-            let why = format!("nothing answered at {text} within {seconds} s");
-            return set_closed(&shared, info(Side::Local, UNREACHABLE, why));
-        }
-    };
-    set_open(&shared);
-    run(
-        Link::Quic(connection),
-        SendHalf::Quic(send),
-        RecvHalf::Quic(recv),
-        shared,
-        commands,
-        config.close_linger,
-    )
-    .await;
-    let _ = tokio::time::timeout(config.close_linger, endpoint.wait_idle()).await;
-}
-
 /// A connecting client's state turns open, unless it was closed meanwhile.
 pub(crate) fn set_open(shared: &SharedRef) {
     let mut shared = lock(shared);
@@ -615,29 +561,6 @@ pub(crate) fn set_open(shared: &SharedRef) {
         shared.state = ConnectionState::Open;
     }
 }
-
-/// The address a client's socket binds to: any, of the target's family.
-pub(crate) async fn resolve(address: &QuicAddress) -> Result<(SocketAddr, SocketAddr), CloseInfo> {
-    let unreachable = |why: String| info(Side::Local, UNREACHABLE, why);
-    let found: Vec<SocketAddr> = tokio::net::lookup_host((address.host.as_str(), address.port))
-        .await
-        .map_err(|e| unreachable(format!("cannot find {}: {e}", address.host)))?
-        .collect();
-    let target = found
-        .iter()
-        .find(|a| a.is_ipv4())
-        .or(found.first())
-        .copied()
-        .ok_or_else(|| unreachable(format!("cannot find {}", address.host)))?;
-    let local: SocketAddr = if target.is_ipv4() {
-        (Ipv4Addr::UNSPECIFIED, 0).into()
-    } else {
-        (Ipv6Addr::UNSPECIFIED, 0).into()
-    };
-    Ok((target, local))
-}
-
-type Established = (quinn::Endpoint, quinn::Connection, SendStream, RecvStream);
 
 async fn establish(
     address: &QuicAddress,
@@ -662,7 +585,12 @@ async fn establish(
     send.write_all(&PREAMBLE)
         .await
         .map_err(|e| info(Side::Local, UNREACHABLE, format!("{text}: {e}")))?;
-    Ok((endpoint, connection, send, recv))
+    Ok(Established {
+        endpoint: Endpoint::Quic(endpoint),
+        link: Link::Quic(connection),
+        send: SendHalf::Quic(send),
+        recv: RecvHalf::Quic(recv),
+    })
 }
 
 fn client_config(

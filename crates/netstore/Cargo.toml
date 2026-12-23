@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-placewright-roles.workspace = true
+placewright-roles = { workspace = true, features = ["native"] }
 sqlx = { workspace = true, features = ["postgres"] }
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
 redis.workspace = true

@@ -9,19 +9,23 @@
 //! subscribes again to every topic it had.
 
 use std::collections::BTreeMap;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread::JoinHandle;
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use placewright_roles::native::worker::RequestWorker;
 use placewright_roles::{
     check_request, GameId, Message, Messaging, MessagingError, MessagingEvent, MessagingRequest,
     RequestId, Topic,
 };
 use redis::aio::{MultiplexedConnection, PubSubSink, PubSubStream};
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
-use crate::NETWORK_TIMEOUT;
+use crate::redis_server::{connect, open_url, STOPPED};
+use crate::{not_opened, with_runtime, NETWORK_TIMEOUT};
+
+/// The name of the messaging's thread.
+const THREAD: &str = "placewright-messaging";
 
 /// How long the thread waits before connecting again after a connection drops.
 const RETRY: Duration = Duration::from_secs(1);
@@ -29,12 +33,7 @@ const RETRY: Duration = Duration::from_secs(1);
 /// One game server's messaging through a Redis server. It is `Send`. Dropping it
 /// carries out the requests already made, then closes its connections.
 pub struct RedisMessaging {
-    requests: Option<UnboundedSender<(RequestId, MessagingRequest)>>,
-    events: Receiver<MessagingEvent>,
-    thread: Option<JoinHandle<()>>,
-    /// Requests not done yet, so that each is answered if the thread is gone.
-    waiting: Vec<RequestId>,
-    last_request: u64,
+    worker: RequestWorker<MessagingRequest, MessagingEvent>,
 }
 
 impl RedisMessaging {
@@ -43,105 +42,50 @@ impl RedisMessaging {
     /// Every channel starts with `prefix`, [`DEFAULT_PREFIX`](crate::DEFAULT_PREFIX)
     /// unless the Redis server is shared with something else.
     pub fn connect(url: &str, prefix: &str) -> Result<Self, String> {
-        let client = redis::Client::open(url).map_err(|_| {
-            "the Redis URL does not read as one: it is `redis://:password@host:port`".to_owned()
-        })?;
-        let place = format!(
-            "the Redis server at {}",
-            client.get_connection_info().addr()
-        );
-        let (requests, for_thread) = unbounded_channel();
-        let (events_out, events) = mpsc::channel();
-        let (opened, was_opened) = mpsc::channel();
+        let (client, place) = open_url(url)?;
         let prefix = prefix.to_owned();
-        let thread = crate::start_thread("placewright-messaging", move |runtime| {
-            runtime.block_on(async move {
-                let publisher = match connect(&client).await {
-                    Ok(publisher) => publisher,
-                    Err(why) => {
-                        let _ = opened.send(Err(format!("cannot reach {place}: {why}")));
-                        return;
-                    }
-                };
-                let _ = opened.send(Ok(()));
-                let mut worker = Worker {
-                    client,
-                    prefix,
-                    publisher: Some(publisher),
-                    sink: None,
-                    stream: None,
-                    topics: BTreeMap::new(),
-                    events: events_out,
-                };
-                worker.run(for_thread).await;
+        // The thread waits for a request and for a message at once, so its requests come
+        // on a channel of `tokio`'s.
+        let (requests, to_do) = unbounded_channel();
+        let hand = move |request| {
+            let _ = requests.send(request);
+        };
+        let stopped = "the messaging's thread stopped";
+        let worker = RequestWorker::open_with(THREAD, stopped, hand, move |opened, events| {
+            with_runtime(THREAD, |runtime| {
+                runtime.block_on(async {
+                    let publisher = match connect(&client).await {
+                        Ok(publisher) => publisher,
+                        Err(why) => {
+                            return opened.tell(Err(format!("cannot reach {place}: {why}")));
+                        }
+                    };
+                    opened.tell(Ok(()));
+                    let mut worker = Worker {
+                        client,
+                        prefix,
+                        publisher: Some(publisher),
+                        sink: None,
+                        stream: None,
+                        topics: BTreeMap::new(),
+                        events,
+                    };
+                    worker.run(to_do).await;
+                });
             });
-        })?;
-        match was_opened.recv() {
-            Ok(result) => result?,
-            Err(_) => return Err("cannot reach the Redis server: the thread stopped".to_owned()),
-        }
-        Ok(RedisMessaging {
-            requests: Some(requests),
-            events,
-            thread: Some(thread),
-            waiting: Vec::new(),
-            last_request: 0,
         })
+        .map_err(|error| not_opened(THREAD, STOPPED.to_owned(), error))?;
+        Ok(RedisMessaging { worker })
     }
 }
 
 impl Messaging for RedisMessaging {
     fn request(&mut self, request: MessagingRequest) -> RequestId {
-        self.last_request += 1;
-        let id = RequestId(self.last_request);
-        self.waiting.push(id);
-        if let Some(requests) = &self.requests {
-            let _ = requests.send((id, request));
-        }
-        id
+        self.worker.request(request)
     }
 
     fn poll(&mut self) -> Vec<MessagingEvent> {
-        let mut events = Vec::new();
-        loop {
-            match self.events.try_recv() {
-                Ok(event) => {
-                    if let MessagingEvent::Done(id, _) = &event {
-                        self.waiting.retain(|waiting| waiting != id);
-                    }
-                    events.push(event);
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    events.extend(self.waiting.drain(..).map(|id| {
-                        let why = "the messaging's thread stopped".to_owned();
-                        MessagingEvent::Done(id, Err(MessagingError::Failed(why)))
-                    }));
-                    break;
-                }
-            }
-        }
-        events
-    }
-}
-
-impl Drop for RedisMessaging {
-    fn drop(&mut self) {
-        self.requests = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-async fn connect(client: &redis::Client) -> Result<MultiplexedConnection, String> {
-    match tokio::time::timeout(NETWORK_TIMEOUT, client.get_multiplexed_async_connection()).await {
-        Ok(Ok(connection)) => Ok(connection),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(format!(
-            "no answer within {} seconds",
-            NETWORK_TIMEOUT.as_secs()
-        )),
+        self.worker.poll()
     }
 }
 

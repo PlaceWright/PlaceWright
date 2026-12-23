@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use placewright_login::{GuestKey, KeyStore, SEED_LEN};
+use placewright_roles::hex;
 use placewright_store::{guest_key, GuestKeyFile, KEY_FILE_NAME};
 
 fn folder(name: &str) -> PathBuf {
@@ -11,10 +12,6 @@ fn folder(name: &str) -> PathBuf {
         .join(name);
     let _ = std::fs::remove_dir_all(&folder);
     folder
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Every file in a folder, so a test can see that nothing was left beside the key.
@@ -85,7 +82,7 @@ fn a_key_in_the_first_form_is_upgraded_once_and_stays_the_same_key() {
     std::fs::create_dir_all(&save).unwrap();
     let file = save.join(KEY_FILE_NAME);
     let seed: [u8; SEED_LEN] = std::array::from_fn(|i| (i * 7 + 1) as u8);
-    std::fs::write(&file, format!("{}\n", hex(&seed))).unwrap();
+    std::fs::write(&file, format!("{}\n", hex::encode(&seed))).unwrap();
     let before = GuestKey::from_seed(&seed).public();
 
     assert_eq!(guest_key(&save).unwrap().public(), before);
@@ -128,12 +125,13 @@ mod windows {
             text.starts_with("placewright guest key 1 dpapi-user\n"),
             "{text}"
         );
-        assert!(!text.contains(&hex(&seed)), "the seed in hex: {text}");
+        assert!(
+            !text.contains(&hex::encode(&seed)),
+            "the seed in hex: {text}"
+        );
         assert!(!bytes.windows(SEED_LEN).any(|run| run == seed));
         let payload = text.lines().nth(1).unwrap();
-        let unhexed: Vec<u8> = (0..payload.len() / 2)
-            .map(|i| u8::from_str_radix(&payload[i * 2..i * 2 + 2], 16).unwrap())
-            .collect();
+        let unhexed = hex::decode(payload).unwrap();
         assert!(!unhexed.windows(SEED_LEN).any(|run| run == seed));
 
         assert_eq!(GuestKeyFile::new(&file).load().unwrap(), Some(seed));
@@ -169,7 +167,7 @@ mod windows {
         std::fs::create_dir_all(&save).unwrap();
         let file = save.join(KEY_FILE_NAME);
         let seed = [9; SEED_LEN];
-        let bare = format!("{}\n", hex(&seed));
+        let bare = format!("{}\n", hex::encode(&seed));
         std::fs::write(&file, &bare).unwrap();
         let before = GuestKey::from_seed(&seed).public();
 
@@ -198,7 +196,7 @@ mod windows {
         let seed = [4; SEED_LEN];
         std::fs::write(
             &file,
-            format!("placewright guest key 1 plain\n{}\n", hex(&seed)),
+            format!("placewright guest key 1 plain\n{}\n", hex::encode(&seed)),
         )
         .unwrap();
         assert_eq!(

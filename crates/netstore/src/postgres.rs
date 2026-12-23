@@ -9,17 +9,18 @@
 //! key is there, which the primary key settles the same way. So of two checked
 //! writes from the same version, on any machines, one wins.
 
-use std::collections::VecDeque;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread::JoinHandle;
-
+use placewright_roles::native::worker::StoreWorker;
 use placewright_roles::{
     DataError, DataKey, DataReply, DataRequest, DataResult, DataStore, Entry, RequestId, Version,
 };
 use sqlx::postgres::{PgPool, PgRow};
 use sqlx::Row;
 
-use crate::migrate::{describe, open_pool, parse_url, plain};
+use crate::migrate::{describe, parse_url, plain, run_on_pool};
+use crate::not_opened;
+
+/// The name of the store's thread.
+const THREAD: &str = "placewright-postgres";
 
 /// The data store's schema, one step a version. Versions come from one sequence for
 /// every key, so a version is never given twice, even after a removal: a sequence
@@ -42,11 +43,7 @@ CREATE SEQUENCE entry_versions;
 /// URL. It is `Send`. Dropping it carries out the requests already made, then stops
 /// its thread, and waits for that.
 pub struct PostgresDataStore {
-    requests: Option<Sender<(RequestId, DataRequest)>>,
-    replies: Receiver<(RequestId, DataResult)>,
-    thread: Option<JoinHandle<()>>,
-    waiting: VecDeque<RequestId>,
-    last_request: u64,
+    worker: StoreWorker<DataRequest>,
     place: String,
 }
 
@@ -58,39 +55,17 @@ impl PostgresDataStore {
     pub fn connect(url: &str) -> Result<Self, DataError> {
         let options = parse_url(url).map_err(DataError::Failed)?;
         let place = describe(&options);
-        let (requests, for_thread) = mpsc::channel();
-        let (from_thread, replies) = mpsc::channel();
-        let (opened, was_opened) = mpsc::channel();
-        let thread = crate::start_thread("placewright-postgres", move |runtime| {
-            let pool = match runtime.block_on(open_pool(options, "data", STEPS)) {
-                Ok(pool) => pool,
-                Err(why) => {
-                    let _ = opened.send(Err(why));
-                    return;
-                }
-            };
-            let _ = opened.send(Ok(()));
-            serve(&runtime, &pool, &for_thread, &from_thread);
-            runtime.block_on(pool.close());
+        let stopped = "the store's thread stopped";
+        let worker = StoreWorker::open(THREAD, stopped, move |opened, requests| {
+            run_on_pool(THREAD, options, "data", STEPS, opened, |runtime, pool| {
+                requests.answer_each(|request| runtime.block_on(answer(pool, request)));
+            });
         })
-        .map_err(DataError::Failed)?;
-        match was_opened.recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(why)) => return Err(DataError::Failed(why)),
-            Err(_) => {
-                return Err(DataError::Failed(format!(
-                    "cannot open {place}: the store's thread stopped"
-                )))
-            }
-        }
-        Ok(PostgresDataStore {
-            requests: Some(requests),
-            replies,
-            thread: Some(thread),
-            waiting: VecDeque::new(),
-            last_request: 0,
-            place,
-        })
+        .map_err(|error| {
+            let stopped = format!("cannot open {place}: {stopped}");
+            DataError::Failed(not_opened(THREAD, stopped, error))
+        })?;
+        Ok(PostgresDataStore { worker, place })
     }
 
     /// Where the store is, without user or password.
@@ -101,66 +76,24 @@ impl PostgresDataStore {
 
 impl DataStore for PostgresDataStore {
     fn request(&mut self, request: DataRequest) -> RequestId {
-        self.last_request += 1;
-        let id = RequestId(self.last_request);
-        self.waiting.push_back(id);
-        if let Some(requests) = &self.requests {
-            let _ = requests.send((id, request));
-        }
-        id
+        self.worker.request(request)
     }
 
     fn poll(&mut self) -> Vec<(RequestId, DataResult)> {
-        let mut arrived = Vec::new();
-        loop {
-            match self.replies.try_recv() {
-                Ok((id, reply)) => {
-                    self.waiting.retain(|waiting| *waiting != id);
-                    arrived.push((id, reply));
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    arrived.extend(self.waiting.drain(..).map(|id| {
-                        let why = "the store's thread stopped".to_owned();
-                        (id, Err(DataError::Failed(why)))
-                    }));
-                    break;
-                }
-            }
-        }
-        arrived
+        self.worker.poll()
     }
 }
 
-impl Drop for PostgresDataStore {
-    fn drop(&mut self) {
-        self.requests = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-/// Carries out each request in turn until the store is dropped. A request whose
-/// connection fails is answered `Failed`; the pool makes a new connection for the
-/// next, so the store carries on once the database is back.
-fn serve(
-    runtime: &tokio::runtime::Runtime,
-    pool: &PgPool,
-    requests: &Receiver<(RequestId, DataRequest)>,
-    replies: &Sender<(RequestId, DataResult)>,
-) {
-    while let Ok((id, request)) = requests.recv() {
-        let reply = runtime.block_on(async {
-            match tokio::time::timeout(crate::NETWORK_TIMEOUT, carry_out(pool, request)).await {
-                Ok(reply) => reply,
-                Err(_) => Err(DataError::Failed(format!(
-                    "the database did not answer within {} seconds",
-                    crate::NETWORK_TIMEOUT.as_secs()
-                ))),
-            }
-        });
-        let _ = replies.send((id, reply));
+/// Carries out a request in the time it is given. One whose connection fails is
+/// answered `Failed`; the pool makes a new connection for the next, so the store
+/// carries on once the database is back.
+async fn answer(pool: &PgPool, request: DataRequest) -> DataResult {
+    match tokio::time::timeout(crate::NETWORK_TIMEOUT, carry_out(pool, request)).await {
+        Ok(reply) => reply,
+        Err(_) => Err(DataError::Failed(format!(
+            "the database did not answer within {} seconds",
+            crate::NETWORK_TIMEOUT.as_secs()
+        ))),
     }
 }
 

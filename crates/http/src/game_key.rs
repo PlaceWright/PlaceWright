@@ -4,8 +4,10 @@
 //! certificate holds the game's public key and whose handshake that key signed.
 
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use placewright_roles::hex;
+use placewright_roles::native::files::{keep_secret, make_folder};
 use rcgen::PublicKeyData;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -69,34 +71,45 @@ impl GameKey {
     /// none: the private half in [`PRIVATE_FILE`] and the public half in
     /// [`PUBLIC_FILE`]. Returns the key and whether it was made now.
     pub fn load_or_make(folder: &Path) -> Result<(GameKey, bool), String> {
-        let private = folder.join(PRIVATE_FILE);
-        let shown = |path: &PathBuf| path.display().to_string();
-        match std::fs::read_to_string(&private) {
-            Ok(text) => {
-                let key = GameKey::from_pem(&text)
-                    .map_err(|error| format!("cannot read `{}`: {error}", shown(&private)))?;
-                // The public half is written again, in case it was lost.
-                write_public(folder, key.public())?;
-                return Ok((key, false));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("cannot read `{}`: {error}", shown(&private))),
+        if let Some(key) = GameKey::read(folder)? {
+            return Ok((key, false));
         }
-        std::fs::create_dir_all(folder)
-            .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))?;
-        let key = GameKey::generate()?;
-        let pem = key.to_pem()?;
-        // `create_new`, so two starts at once cannot each keep a different key.
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&private)
-            .map_err(|error| format!("cannot write `{}`: {error}", shown(&private)))?;
-        std::io::Write::write_all(&mut file, pem.as_bytes())
-            .and_then(|()| file.sync_all())
-            .map_err(|error| format!("cannot write `{}`: {error}", shown(&private)))?;
+        make_folder(folder)?;
+        GameKey::generate()?.keep(folder)
+    }
+
+    /// The key kept in `folder`, if there is one. The public half is written again, in
+    /// case it was lost.
+    fn read(folder: &Path) -> Result<Option<GameKey>, String> {
+        let private = folder.join(PRIVATE_FILE);
+        let cannot = |error: String| format!("cannot read `{}`: {error}", private.display());
+        let text = match std::fs::read_to_string(&private) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(cannot(error.to_string())),
+        };
+        let key = GameKey::from_pem(&text).map_err(cannot)?;
         write_public(folder, key.public())?;
-        Ok((key, true))
+        Ok(Some(key))
+    }
+
+    /// Keeps this new key in `folder`. If another start kept one there first, that one
+    /// is the game's: returns it and `false`.
+    fn keep(self, folder: &Path) -> Result<(GameKey, bool), String> {
+        let private = folder.join(PRIVATE_FILE);
+        let kept = keep_secret(&private, self.to_pem()?.as_bytes())
+            .map_err(|error| format!("cannot write `{}`: {error}", private.display()))?;
+        if !kept {
+            let key = GameKey::read(folder)?.ok_or_else(|| {
+                format!(
+                    "cannot read `{}`: it vanished as it was made",
+                    private.display()
+                )
+            })?;
+            return Ok((key, false));
+        }
+        write_public(folder, self.public())?;
+        Ok((self, true))
     }
 
     /// A certificate for the coordinator, signed by the game key itself and holding
@@ -125,16 +138,9 @@ fn write_public(folder: &Path, public: &GamePublicKey) -> Result<(), String> {
 impl GamePublicKey {
     /// Reads the hex of a public key, in either case, with spaces round it allowed.
     pub fn from_hex(text: &str) -> Option<GamePublicKey> {
-        let text = text.trim();
-        if text.is_empty() || !text.len().is_multiple_of(2) || !text.is_ascii() {
-            return None;
-        }
-        let bytes = text
-            .as_bytes()
-            .chunks(2)
-            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
-        Some(GamePublicKey(bytes))
+        hex::decode(text.trim())
+            .filter(|bytes| !bytes.is_empty())
+            .map(GamePublicKey)
     }
 
     /// Reads a public key given on a command line: its hex, or a file holding it.
@@ -152,7 +158,7 @@ impl GamePublicKey {
 
 impl fmt::Display for GamePublicKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+        f.write_str(&hex::encode(&self.0))
     }
 }
 
@@ -179,5 +185,28 @@ mod tests {
         );
         assert!(GamePublicKey::from_hex("abc").is_none());
         assert!(GamePublicKey::from_hex("zz").is_none());
+        assert!(GamePublicKey::from_hex("+f").is_none());
+        assert!(GamePublicKey::from_hex(" ").is_none());
+    }
+
+    #[test]
+    fn a_key_another_start_kept_first_is_the_one_used() {
+        let folder =
+            std::env::temp_dir().join(format!("placewright-game-key-first-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let (first, made) = GameKey::generate().unwrap().keep(&folder).unwrap();
+        assert!(made);
+        // The second start looked before the first had kept its key.
+        let (second, made) = GameKey::generate().unwrap().keep(&folder).unwrap();
+        assert!(!made);
+        assert_eq!(second.public(), first.public());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let private = std::fs::metadata(folder.join(PRIVATE_FILE)).unwrap();
+            assert_eq!(private.permissions().mode() & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

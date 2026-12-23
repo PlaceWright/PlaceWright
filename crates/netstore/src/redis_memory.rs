@@ -8,10 +8,7 @@
 //! so a checked write's check and write are one step on any number of machines.
 //! Both keys of a script must be on one server: a Redis Cluster is not supported.
 
-use std::collections::VecDeque;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::thread::JoinHandle;
-
+use placewright_roles::native::worker::StoreWorker;
 use placewright_roles::{
     check_expiry, DataError, DataReply, DataResult, Entry, MemoryKey, MemoryRequest, MemoryStore,
     RequestId, Version,
@@ -19,7 +16,11 @@ use placewright_roles::{
 use redis::aio::MultiplexedConnection;
 use redis::Value;
 
-use crate::NETWORK_TIMEOUT;
+use crate::redis_server::{connect, open_url, STOPPED};
+use crate::{not_opened, with_runtime, NETWORK_TIMEOUT};
+
+/// The name of the store's thread.
+const THREAD: &str = "placewright-memory";
 
 /// Stores a value with the next version: `KEYS` the hash and the counter, `ARGV`
 /// the value and its expiry in milliseconds. Returns the version.
@@ -60,122 +61,55 @@ return {1, n}
 /// One game server's handle on a memory store in a Redis server. It is `Send`.
 /// Dropping it carries out the requests already made, then closes its connection.
 pub struct RedisMemoryStore {
-    requests: Option<Sender<(RequestId, MemoryRequest)>>,
-    replies: Receiver<(RequestId, DataResult)>,
-    thread: Option<JoinHandle<()>>,
-    waiting: VecDeque<RequestId>,
-    last_request: u64,
+    worker: StoreWorker<MemoryRequest>,
 }
 
 impl RedisMemoryStore {
     /// Connects to the Redis server at a URL and waits for that. Every key starts
     /// with `prefix`.
     pub fn connect(url: &str, prefix: &str) -> Result<Self, String> {
-        let client = redis::Client::open(url).map_err(|_| {
-            "the Redis URL does not read as one: it is `redis://:password@host:port`".to_owned()
-        })?;
-        let place = format!(
-            "the Redis server at {}",
-            client.get_connection_info().addr()
-        );
-        let (requests, for_thread) = mpsc::channel();
-        let (from_thread, replies) = mpsc::channel();
-        let (opened, was_opened) = mpsc::channel();
+        let (client, place) = open_url(url)?;
         let prefix = prefix.to_owned();
-        let thread = crate::start_thread("placewright-memory", move |runtime| {
-            let connection = runtime.block_on(connect(&client));
-            let mut connection = match connection {
-                Ok(connection) => Some(connection),
-                Err(why) => {
-                    let _ = opened.send(Err(format!("cannot reach {place}: {why}")));
-                    return;
-                }
-            };
-            let _ = opened.send(Ok(()));
-            while let Ok((id, request)) = for_thread.recv() {
-                let reply = runtime.block_on(async {
-                    if connection.is_none() {
-                        connection = Some(connect(&client).await.map_err(|why| {
-                            DataError::Failed(format!("cannot reach {place}: {why}"))
-                        })?);
-                    }
-                    let Some(live) = &mut connection else {
-                        return Err(DataError::Failed("no connection".to_owned()));
-                    };
-                    let reply = carry_out(live, &prefix, request).await;
-                    if matches!(&reply, Err(DataError::Failed(_))) {
-                        // Whatever went wrong, the next request starts afresh.
-                        connection = None;
-                    }
-                    reply
+        let stopped = "the memory store's thread stopped";
+        let worker = StoreWorker::open(THREAD, stopped, move |opened, requests| {
+            with_runtime(THREAD, |runtime| {
+                let mut connection = match runtime.block_on(connect(&client)) {
+                    Ok(connection) => Some(connection),
+                    Err(why) => return opened.tell(Err(format!("cannot reach {place}: {why}"))),
+                };
+                opened.tell(Ok(()));
+                requests.answer_each(|request| {
+                    runtime.block_on(async {
+                        if connection.is_none() {
+                            connection = Some(connect(&client).await.map_err(|why| {
+                                DataError::Failed(format!("cannot reach {place}: {why}"))
+                            })?);
+                        }
+                        let Some(live) = &mut connection else {
+                            return Err(DataError::Failed("no connection".to_owned()));
+                        };
+                        let reply = carry_out(live, &prefix, request).await;
+                        if matches!(&reply, Err(DataError::Failed(_))) {
+                            // Whatever went wrong, the next request starts afresh.
+                            connection = None;
+                        }
+                        reply
+                    })
                 });
-                let _ = from_thread.send((id, reply));
-            }
-        })?;
-        match was_opened.recv() {
-            Ok(result) => result?,
-            Err(_) => return Err("cannot reach the Redis server: the thread stopped".to_owned()),
-        }
-        Ok(RedisMemoryStore {
-            requests: Some(requests),
-            replies,
-            thread: Some(thread),
-            waiting: VecDeque::new(),
-            last_request: 0,
+            });
         })
+        .map_err(|error| not_opened(THREAD, STOPPED.to_owned(), error))?;
+        Ok(RedisMemoryStore { worker })
     }
 }
 
 impl MemoryStore for RedisMemoryStore {
     fn request(&mut self, request: MemoryRequest) -> RequestId {
-        self.last_request += 1;
-        let id = RequestId(self.last_request);
-        self.waiting.push_back(id);
-        if let Some(requests) = &self.requests {
-            let _ = requests.send((id, request));
-        }
-        id
+        self.worker.request(request)
     }
 
     fn poll(&mut self) -> Vec<(RequestId, DataResult)> {
-        let mut arrived = Vec::new();
-        loop {
-            match self.replies.try_recv() {
-                Ok((id, reply)) => {
-                    self.waiting.retain(|waiting| *waiting != id);
-                    arrived.push((id, reply));
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    arrived.extend(self.waiting.drain(..).map(|id| {
-                        let why = "the memory store's thread stopped".to_owned();
-                        (id, Err(DataError::Failed(why)))
-                    }));
-                    break;
-                }
-            }
-        }
-        arrived
-    }
-}
-
-impl Drop for RedisMemoryStore {
-    fn drop(&mut self) {
-        self.requests = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-async fn connect(client: &redis::Client) -> Result<MultiplexedConnection, String> {
-    match tokio::time::timeout(NETWORK_TIMEOUT, client.get_multiplexed_async_connection()).await {
-        Ok(Ok(connection)) => Ok(connection),
-        Ok(Err(error)) => Err(error.to_string()),
-        Err(_) => Err(format!(
-            "no answer within {} seconds",
-            NETWORK_TIMEOUT.as_secs()
-        )),
+        self.worker.poll()
     }
 }
 

@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): the role traits, their id
 
 `placewright-roles` holds four of the [roles](../project-overview.md#roles) as traits, the plain data they exchange, and an implementation of each that lives in the caller's process. It also holds [messaging and the memory store](messaging-and-memory-store.md), which stand behind two of the services. The transport is its own crate. A tier is a wiring of the roles made once at startup; code after startup holds a `dyn` role and cannot tell which implementation it has.
 
-The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe.
+The crate is client-safe and depends on nothing. An implementation that needs a file, a thread, a socket or a process lives in a crate that is not client-safe. What those crates share is in the module `native`, behind the feature `native`, which only a crate that is not client-safe turns on, so no browser build has it: `worker`, a store's or the user records' thread and the caller's side of it, and `files`, which keeps a secret in a new file. `hex`, which reads and writes hexadecimal digits, is for every crate.
 
 The traits are synchronous and single-threaded, like the rest of the engine: no method waits, and none needs `Send`. An implementation that crosses a thread or a network does its waiting behind the trait. An answer that takes time is asked for in one call and collected by a later one, as the data store's is. This keeps the interfaces, and the client, free of `tokio`.
 

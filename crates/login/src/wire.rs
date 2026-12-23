@@ -15,6 +15,9 @@ use placewright_transport::{decode, encode, FrameError, Message, Reader, Writer}
 
 use crate::GuestKey;
 
+/// The path of the coordinator's HTTP API these frames are posted to.
+pub const JOIN_PATH: &str = "/v1/join";
+
 /// The codes of a [`FromCoordinator::Refused`].
 pub mod refusal {
     /// The client is from another build, or sent what this build cannot read.

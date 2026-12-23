@@ -3,8 +3,10 @@
 //! `placewright_schema`, and a store that opens it runs the rest in one transaction.
 //! An advisory lock makes servers that start at once take turns, so a step runs once.
 
+use placewright_roles::native::worker::Opened;
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::{Connection, PgConnection, Row};
+use tokio::runtime::Runtime;
 
 use crate::NETWORK_TIMEOUT;
 
@@ -77,7 +79,7 @@ pub fn parse_url(url: &str) -> Result<PgConnectOptions, String> {
 
 /// A small pool on a database, made at once so that a database that cannot be
 /// reached is an error here, and the part's schema brought up to date.
-pub async fn open_pool(
+async fn open_pool(
     options: PgConnectOptions,
     part: &str,
     steps: &'static [&'static str],
@@ -99,6 +101,27 @@ pub async fn open_pool(
         .await
         .map_err(|error| format!("cannot set up {place}: {}", plain(&error)))?;
     Ok(pool)
+}
+
+/// The work of a Postgres store's thread, named `name`: opens the pool and says how
+/// that went, then has `serve` carry out what is asked of it, and closes the pool.
+pub fn run_on_pool(
+    name: &str,
+    options: PgConnectOptions,
+    part: &str,
+    steps: &'static [&'static str],
+    opened: &Opened,
+    serve: impl FnOnce(&Runtime, &PgPool),
+) {
+    crate::with_runtime(name, |runtime| {
+        let pool = match runtime.block_on(open_pool(options, part, steps)) {
+            Ok(pool) => pool,
+            Err(why) => return opened.tell(Err(why)),
+        };
+        opened.tell(Ok(()));
+        serve(&runtime, &pool);
+        runtime.block_on(pool.close());
+    });
 }
 
 /// An error in words. `sqlx`'s own words name no password.
