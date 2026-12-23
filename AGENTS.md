@@ -1,6 +1,6 @@
 # PlaceWright
 
-PlaceWright turns a Roblox game into a standalone game the developer owns and hosts: place files and assets go in, a single-player exe or a client exe plus self-hosted server files come out.
+PlaceWright is a Roblox-compatible game engine. It runs a Roblox game's places and scripts on its own runtime, as a standalone game the developer owns and hosts: place files and assets go in, a single-player exe or a client exe plus self-hosted server files come out.
 
 **Status: M3, the headless core, is built; M4 is under way: slices 1 to 9 are built; the feel pass and the exit test remain. M5, all roles in-process, is built. M6 is under way: slices 1 to 6 are built; slice 7 has run against a Linux virtual machine on one computer, and the exit test on separate machines remains. M7, the browser client, is built. M8 is under way: slices 1 to 7 are built; the run on a clean machine remains. M9's seven slices are built; its exit test on a clean machine remains. M10 is under way: slices 1 to 5 are built; the run on two machines remains.** The real code is the Cargo workspace in `crates/`. Work one roadmap slice at a time and do not start a later milestone until the owner asks. Run `bash scripts/check.sh` before calling a slice done.
 
@@ -37,7 +37,7 @@ Do not read `.claude/history/` unless the task is about past decisions. It is a 
 
 - **Clean room.** Work only from public documentation, the public Roblox API dump, observed behaviour and the reflection database bundled with `rbx-dom`. Never read, use or cite leaked, decompiled or reverse-engineered Roblox code.
 - **No Roblox-owned content.** Never copy Roblox's own scripts, avatars, default assets or marketplace items into this repo.
-- **No Roblox branding.** Do not use the Roblox name, logo or look in product text, and never imply affiliation.
+- **No Roblox branding.** Do not use the Roblox name, logo or look in product text, and never imply affiliation. The one use of the name allowed there is to say what PlaceWright is compatible with, as in "Roblox-compatible game engine", with "Not affiliated with Roblox Corporation" near it.
 - **What a doc states is decided.** The only exception is an item marked **Proposed**. Do not treat a proposed item as settled, and do not change a decided one without the owner.
 - **Keep docs lean.** This file and everything in `.claude/docs/` state how things are now, and nothing else. Do not write dates, who decided something, "decided" labels, change notes or what a thing used to be. If a date or a record of a change is worth keeping, put it in `.claude/history/`.
 - **Follow Roblox by default.** When a design choice is open, recommend what Roblox does, from public documentation and observed behaviour, and say so. Recommend otherwise only with a stated reason. See [the rule](.claude/docs/project-overview.md#follow-roblox-by-default); it never overrides the rules above.

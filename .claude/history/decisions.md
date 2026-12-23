@@ -390,3 +390,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: The clips of an R6 character are made from our own R15 clips by a program in the repo, not drawn again, so the two bodies move alike and nothing of Roblox's is read.
 - 2026-12-23: Proposed: animation graphs are built from the public pages on their classes and editor. What those leave open, such as how a transition is stored and the weights of a blend on a plane, is our own reading, listed in `design/rig-and-animation.md`.
 - 2026-12-23: The tracks a side reports carry their graph's parameters, which raised the wire's revision to 5.
+- 2026-12-23: PlaceWright is described first as a Roblox-compatible game engine, the README's tag line. The branding rule allows the Roblox name in product text to state compatibility, with the notice of no affiliation near it.
