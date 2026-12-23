@@ -306,14 +306,39 @@ impl Read<'_> {
     }
 }
 
-/// Reads a constraint, if it is one that moves parts, is enabled, and has the
-/// attachments it needs. `end` says what an attachment is on.
-pub(crate) fn read(
-    model: &DataModel,
-    id: InstanceId,
-    class: &str,
-    end: &dyn Fn(InstanceId) -> Option<End>,
-) -> Option<Spec> {
+/// The classes that are read here.
+pub(crate) const CLASSES: [&str; 18] = [
+    "BallSocketConstraint",
+    "HingeConstraint",
+    "PrismaticConstraint",
+    "CylindricalConstraint",
+    "UniversalConstraint",
+    "PlaneConstraint",
+    "RodConstraint",
+    "RopeConstraint",
+    "SpringConstraint",
+    "TorsionSpringConstraint",
+    "LineForce",
+    "VectorForce",
+    "Torque",
+    "AlignPosition",
+    "AlignOrientation",
+    "LinearVelocity",
+    "AngularVelocity",
+    "AnimationConstraint",
+];
+
+/// What a constraint's own properties say.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Asked {
+    kind: Kind,
+    attachments: [Option<InstanceId>; 2],
+    /// Whether it needs only the first attachment.
+    alone: bool,
+}
+
+/// Reads the properties of a constraint, if it is one that moves parts and is enabled.
+pub(crate) fn asked(model: &DataModel, id: InstanceId, class: &str) -> Option<Asked> {
     let read = Read { model, id };
     // The class first: most instances are no constraint.
     let kind = match class {
@@ -500,17 +525,28 @@ pub(crate) fn read(
         }
         _ => return None,
     };
-    if read.model.get(id, "Enabled") == Ok(Value::Bool(false)) {
+    if model.get(id, "Enabled") == Ok(Value::Bool(false)) {
         return None;
     }
     let named = |name: &str| match model.get(id, name) {
-        Ok(Value::Instance(attachment)) => attachment.and_then(end),
+        Ok(Value::Instance(attachment)) => attachment,
         _ => None,
     };
-    let first = named("Attachment0")?;
-    let second = match named("Attachment1") {
+    Some(Asked {
+        kind,
+        attachments: [named("Attachment0"), named("Attachment1")],
+        alone: constraint::works_alone(model, id),
+    })
+}
+
+/// A constraint at work, if it has the attachments it needs. `end` says what an
+/// attachment is on.
+pub(crate) fn spec(asked: &Asked, end: &dyn Fn(InstanceId) -> Option<End>) -> Option<Spec> {
+    let [first, second] = asked.attachments.map(|attachment| attachment.and_then(end));
+    let first = first?;
+    let second = match second {
         Some(second) => second,
-        None if constraint::works_alone(model, id) => End {
+        None if asked.alone => End {
             body: None,
             local: CFrame::IDENTITY,
         },
@@ -518,9 +554,8 @@ pub(crate) fn read(
     };
     // Two attachments of one part hold nothing to anything.
     let same = first.body.is_some() && first.body == second.body;
-    let needs_two = !constraint::works_alone(model, id);
-    (!(same && needs_two)).then_some(Spec {
+    (!same || asked.alone).then_some(Spec {
         ends: [first, second],
-        kind,
+        kind: asked.kind,
     })
 }

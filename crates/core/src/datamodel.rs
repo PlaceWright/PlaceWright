@@ -274,12 +274,21 @@ struct Connection {
     cutoff: Rc<Cell<u64>>,
 }
 
+/// The properties a simulation writes at every step.
+const MOTION: [&str; 3] = [
+    "CFrame",
+    "AssemblyLinearVelocity",
+    "AssemblyAngularVelocity",
+];
+
 struct Instance {
     class: Rc<str>,
     name: Rc<str>,
     parent: Option<InstanceId>,
     children: Vec<InstanceId>,
     properties: BTreeMap<Rc<str>, Value>,
+    /// How many times a property other than those of [`MOTION`] changed.
+    settings: u64,
     connections: Vec<Connection>,
     destroyed: bool,
     parent_locked: bool,
@@ -364,6 +373,7 @@ impl DataModel {
             parent: None,
             children: Vec::new(),
             properties: BTreeMap::new(),
+            settings: 0,
             connections: Vec::new(),
             destroyed: false,
             parent_locked: false,
@@ -626,6 +636,13 @@ impl DataModel {
         self.stored(instance, property)
     }
 
+    /// A number that is another each time a property of the instance changes, other than
+    /// where it is and how it moves. Whoever reads many properties at every step keeps
+    /// what it read for as long as this stays the same.
+    pub fn settings_revision(&self, id: InstanceId) -> Result<u64, Error> {
+        Ok(self.inst(id)?.settings)
+    }
+
     /// The stored value, else the class default, else nil.
     fn stored(&self, instance: &Instance, property: &str) -> Value {
         instance
@@ -818,7 +835,11 @@ impl DataModel {
                 id,
                 property: property.clone(),
             });
-            self.inst_mut(id)?.properties.insert(property, value);
+            let instance = self.inst_mut(id)?;
+            if !MOTION.contains(&&*property) {
+                instance.settings += 1;
+            }
+            instance.properties.insert(property, value);
             for name in fires {
                 self.queue_changed(id, name);
             }

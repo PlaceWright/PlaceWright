@@ -1681,3 +1681,100 @@ fn a_client_builds_its_terrain_under_a_budget_and_steps_once_it_is_built() {
     client.frame(3, 0.05).unwrap();
     assert!(client.runtime.time() > time);
 }
+
+/// The constraints place, driven by its own script: the client sees what the server's
+/// physics did with it, and reads the same measures from its constraints.
+#[test]
+fn the_client_follows_the_constraints_place() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/places/08-constraints/Constraints.rbxlx");
+    let classes = Rc::new(placewright_classdata::class_db());
+    let place = placewright_place::load(&std::fs::read(path).unwrap(), &classes).unwrap();
+    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    pair.join();
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    // Past the servo's first turn, at two seconds, and the time it takes.
+    pair.frames(200);
+    assert_eq!(pair.server_printed(), Vec::<String>::new());
+    assert_eq!(pair.printed(), Vec::<String>::new());
+    let theirs = pair.server.runtime().model().borrow();
+    let ours = pair.client.runtime.model().borrow();
+    let measure = |model: &DataModel, path: &str, property: &str| {
+        let id = find(model, &format!("Workspace.Stations.{path}")).unwrap();
+        match placewright_core::constraint::worked_out(model, id, property) {
+            Some(Value::Number(n)) => n,
+            other => panic!("{path}: {other:?}"),
+        }
+    };
+    for (path, property) in [
+        ("07 HingeConstraint: servo.Servo", "CurrentAngle"),
+        ("08 PrismaticConstraint.Slide", "CurrentPosition"),
+        ("10 SpringConstraint.Free", "CurrentLength"),
+        ("14 RodConstraint.Lean", "CurrentDistance"),
+    ] {
+        let (there, here) = (
+            measure(&theirs, path, property),
+            measure(&ours, path, property),
+        );
+        assert!((there - here).abs() < 0.01, "{path}: {there} and {here}");
+    }
+    let turned = measure(&ours, "07 HingeConstraint: servo.Servo", "CurrentAngle");
+    assert!((turned - 60.0).abs() < 1.0, "{turned}");
+    let servo = "Workspace.Stations.07 HingeConstraint: servo.Servo";
+    let target = ours.get(find(&ours, servo).unwrap(), "TargetAngle");
+    assert_eq!(target, Ok(Value::Number(60.0)));
+}
+
+/// A part welded to a character's hand goes where the hand is, on both sides.
+#[test]
+fn a_part_welded_to_a_hand_goes_with_it() {
+    let mut pair = Pair::new();
+    let player = pair.join();
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.frames(30);
+    let server_player = pair.server_player();
+    {
+        let mut model = pair.server.runtime().model().borrow_mut();
+        let hand = in_character(&model, server_player, "RightHand").expect("a hand");
+        let Ok(Value::CFrame(at)) = model.get(hand, "CFrame") else {
+            panic!("a hand has a place");
+        };
+        let workspace = model.service("Workspace").unwrap();
+        let held = model.create("Part").unwrap();
+        for (name, value) in [
+            ("Name", Value::string("Held")),
+            ("Size", Value::Vector3([0.4, 0.4, 3.0])),
+            ("CanCollide", Value::Bool(false)),
+            (
+                "CFrame",
+                Value::CFrame(at.times(&CFrame::from_position([0.0, 0.0, -1.5]))),
+            ),
+        ] {
+            model.set(held, name, value).unwrap();
+        }
+        model.set_parent(held, Some(workspace)).unwrap();
+        let weld = model.create("WeldConstraint").unwrap();
+        model
+            .set(weld, "Part0", Value::Instance(Some(hand)))
+            .unwrap();
+        model
+            .set(weld, "Part1", Value::Instance(Some(held)))
+            .unwrap();
+        model.set_parent(weld, Some(held)).unwrap();
+    }
+    pair.frames(60);
+    let apart = |model: &DataModel, player: InstanceId| {
+        let hand = in_character(model, player, "RightHand").unwrap();
+        let held = find(model, "Workspace.Held").expect("the held part");
+        let at = |id| match model.get(id, "CFrame") {
+            Ok(Value::CFrame(at)) => at,
+            _ => panic!("a part has a place"),
+        };
+        let off = at(hand).inverse().times(&at(held)).position;
+        placewright_core::constraint::length([off[0], off[1], off[2] + 1.5])
+    };
+    let there = apart(&pair.server.runtime().model().borrow(), server_player);
+    assert!(there < 0.001, "{there} studs off on the server");
+    let here = apart(&pair.client.runtime.model().borrow(), player);
+    assert!(here < 0.2, "{here} studs off on the client");
+}

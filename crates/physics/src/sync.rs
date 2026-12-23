@@ -157,6 +157,9 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     hanging: Vec<(InstanceId, InstanceId, CFrame)>,
     /// The constraints between parts.
     constraints: Constraints,
+    /// Each part as last read, with the revision of its settings then and the step that
+    /// last saw it.
+    known: BTreeMap<InstanceId, (u64, Part, u64)>,
     /// Whether unanchored parts are held where the tree puts them.
     follows: bool,
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
@@ -200,6 +203,7 @@ impl<W: PhysicsWorld> Physics<W> {
             welds: Welds::default(),
             hanging: Vec::new(),
             constraints: Constraints::default(),
+            known: BTreeMap::new(),
             follows: false,
             host_builds_terrain: false,
             pass: 0,
@@ -441,7 +445,7 @@ impl<W: PhysicsWorld> Physics<W> {
                 if led.contains(id) {
                     continue;
                 }
-                let Some(mut part) = describe(model, *id) else {
+                let Some(mut part) = self.read_part(model, *id) else {
                     continue;
                 };
                 if self.follows {
@@ -480,6 +484,7 @@ impl<W: PhysicsWorld> Physics<W> {
         self.sync_terrain(model, terrain, &mut |built| {
             !host && (new || built < TERRAIN_CHUNKS_PER_SYNC)
         });
+        self.known.retain(|_, (_, _, seen)| *seen == pass);
         let world = &mut self.world;
         self.tracked.retain(|id, tracked| {
             let keep = tracked.seen == pass;
@@ -488,6 +493,25 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             keep
         });
+    }
+
+    /// A part as the tree has it now, or nothing for an instance that is none. Only its
+    /// place is read anew if nothing else of it changed.
+    fn read_part(&mut self, model: &DataModel, id: InstanceId) -> Option<Part> {
+        let revision = model.settings_revision(id).ok()?;
+        if let Some((last, part, seen)) = self.known.get_mut(&id) {
+            if *last == revision {
+                let Value::CFrame(cframe) = model.get(id, "CFrame").ok()? else {
+                    return None;
+                };
+                *seen = self.pass;
+                part.desc.cframe = cframe;
+                return Some(*part);
+            }
+        }
+        let part = describe(model, id)?;
+        self.known.insert(id, (revision, part, self.pass));
+        Some(part)
     }
 
     /// Brings one body up to date with the tree: the parts welded into it, the root

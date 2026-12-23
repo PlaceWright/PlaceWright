@@ -12,6 +12,7 @@
 //! Lengths are studs, times are seconds. The design is in `.claude/docs/design/physics.md`.
 
 mod assembly;
+mod chains;
 mod constraint;
 mod material;
 mod rapier;

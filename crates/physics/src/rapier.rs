@@ -13,6 +13,7 @@ use rapier3d::prelude::{
     PhysicsHooks, QueryFilter, Ray, RigidBody, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
+use crate::chains;
 use crate::world::{
     BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
     Motion, PhysicsWorld, RayHit, Surface,
@@ -253,6 +254,11 @@ impl RapierWorld {
                 }
             }
         }
+        if (joint.locked_axes | joint.motor_axes).is_empty()
+            && joint.limit_axes == JointAxesMask::LIN_X
+        {
+            joint.limits[0].max += chains::BEYOND;
+        }
         Some(([first, second.body], joint))
     }
 
@@ -343,6 +349,55 @@ impl RapierWorld {
                 body.set_angular_damping(*drag);
             }
             self.was_forced.push(handle);
+        }
+        let dt = self.world.integration_parameters.dt;
+        for (handle, force, torque) in chains::pulls(
+            &self.world.bodies,
+            self.held_joints(),
+            self.world.gravity,
+            dt,
+        ) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                body.add_force(force, false);
+                if !body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
+                    body.add_torque(torque, false);
+                }
+                self.was_forced.push(handle);
+            }
+        }
+    }
+
+    /// Every joint the engine has, with its bodies.
+    fn held_joints(&self) -> impl Iterator<Item = ([RigidBodyHandle; 2], &GenericJoint)> {
+        self.joints.values().filter_map(|joint| {
+            let made = joint.made.as_ref()?;
+            let held = self.world.impulse_joints.get(made.handle)?;
+            Some((made.bodies, &held.data))
+        })
+    }
+
+    /// Takes out of the bodies' motion what would part the ends of their joints.
+    fn settle_joints(&mut self) {
+        for (handle, push, turn) in chains::mend(&self.world.bodies, self.held_joints()) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                let mass = body.mass_properties();
+                let shift = push * mass.local_mprops.inv_mass;
+                let turn = mass.effective_world_inv_inertia * turn;
+                let centre = body.center_of_mass();
+                let mut at = *body.position();
+                let rotation = Rotation::from_scaled_axis(turn);
+                at.translation = centre + shift + rotation * (at.translation - centre);
+                at.rotation = (rotation * at.rotation).normalize();
+                body.set_position(at, false);
+            }
+        }
+        for (handle, push, turn) in chains::settle(&self.world.bodies, self.held_joints()) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                body.apply_impulse(push, false);
+                if !body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
+                    body.apply_torque_impulse(turn, false);
+                }
+            }
         }
     }
 
@@ -1301,6 +1356,7 @@ impl PhysicsWorld for RapierWorld {
             passing: &self.passing,
         };
         self.world.step_with_events(&hooks, &());
+        self.settle_joints();
         self.bounce();
     }
 

@@ -16,7 +16,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::world::{BodyId, JointDesc, JointId, Motion, PhysicsWorld};
 use solve::Slot;
-use spec::{End, Spec};
+use spec::{Asked, End, Spec};
 
 /// The most joints one constraint makes.
 const MOST_JOINTS: usize = 8;
@@ -45,6 +45,9 @@ struct Active {
 #[derive(Debug, Default)]
 pub(crate) struct Constraints {
     active: BTreeMap<InstanceId, Active>,
+    /// What each constraint in the tree asks for, with the revision of its settings
+    /// that was read and the step that last saw it.
+    known: BTreeMap<InstanceId, (u64, Option<Asked>, u64)>,
     pass: u64,
 }
 
@@ -69,8 +72,17 @@ impl Constraints {
                 passing.extend(pair(model, *id));
                 continue;
             }
+            if !spec::CLASSES.contains(&&*class) {
+                continue;
+            }
             let end = |attachment| seat(model, world, claimed, attachment);
-            let Some(spec) = spec::read(model, *id, &class, &end) else {
+            let revision = model.settings_revision(*id).unwrap_or_default();
+            let known = self.known.entry(*id).or_insert((u64::MAX, None, 0));
+            if known.0 != revision {
+                *known = (revision, spec::asked(model, *id, &class), 0);
+            }
+            known.2 = self.pass;
+            let Some(spec) = known.1.and_then(|asked| spec::spec(&asked, &end)) else {
                 continue;
             };
             let moves = |end: &End| {
@@ -104,6 +116,7 @@ impl Constraints {
             }
         }
         let pass = self.pass;
+        self.known.retain(|_, (_, _, seen)| *seen == pass);
         self.active.retain(|id, active| {
             let keep = active.seen == pass;
             if !keep {
