@@ -83,17 +83,21 @@ pub struct Scan {
 /// to mean that it is not a table of ids.
 const BAD_SHARE: usize = 4;
 
+/// Whether an instance is a script of any of the three classes.
+pub fn is_script(model: &DataModel, id: InstanceId) -> bool {
+    matches!(
+        model.class_name(id).as_deref(),
+        Ok("Script" | "LocalScript" | "ModuleScript")
+    )
+}
+
 /// The assets a place's scripts name.
 pub fn scan(model: &DataModel) -> Scan {
     let all = model.descendants(model.root()).unwrap_or_default();
     let mut scripts = Vec::new();
     for &id in &all {
-        let is_script = matches!(
-            model.class_name(id).as_deref(),
-            Ok("Script" | "LocalScript" | "ModuleScript")
-        );
         let source = model.set_value(id, "Source");
-        if let (true, Ok(Some(Value::String(source)))) = (is_script, source) {
+        if let (true, Ok(Some(Value::String(source)))) = (is_script(model, id), source) {
             scripts.push(Script {
                 id,
                 name: model.full_name(id).unwrap_or_default(),

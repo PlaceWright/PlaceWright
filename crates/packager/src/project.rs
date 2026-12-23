@@ -291,10 +291,8 @@ pub fn read(path: &Path) -> Result<Project, ProjectError> {
 fn icon_line(text: &str) -> Option<usize> {
     let document = toml_edit::Document::parse(text).ok()?;
     let game = document.as_table().get("game")?.as_table_like()?;
-    let (key, item) = game.get_key_value("icon")?;
-    item.span()
-        .or_else(|| key.span())
-        .map(|span| line_of(text, span.start))
+    let path = Path::new("");
+    Checker { path, text }.value_line(game, "icon")
 }
 
 /// The line of each `[[places]]` entry, for the errors of [`read`].
@@ -377,22 +375,21 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
         "icon",
         "a square PNG image, as icon = \"icon.png\"",
     )?;
-    if icon.as_deref().is_some_and(|icon| icon.trim().is_empty()) {
-        return Err(checker.error(
-            checker.value_line(game, "icon"),
-            "game.icon is empty. Give a square PNG image, as icon = \"icon.png\", or remove it",
-        ));
-    }
+    checker.not_empty(
+        game,
+        "game",
+        "icon",
+        &icon,
+        "a square PNG image, as icon = \"icon.png\"",
+    )?;
     let saves = checker.string(game, "game", "saves", "a folder, as saves = \"save\"")?;
-    if saves
-        .as_deref()
-        .is_some_and(|saves| saves.trim().is_empty())
-    {
-        return Err(checker.error(
-            checker.value_line(game, "saves"),
-            "game.saves is empty. Give a folder, as saves = \"save\", or remove it",
-        ));
-    }
+    checker.not_empty(
+        game,
+        "game",
+        "saves",
+        &saves,
+        "a folder, as saves = \"save\"",
+    )?;
     let player_saves = checker
         .string(
             game,
@@ -489,12 +486,13 @@ pub fn parse(path: &Path, text: &str) -> Result<Project, ProjectError> {
             "folder",
             "the folder of files for the game's assets, as folder = \"assets\"",
         )?;
-        if assets.as_deref().is_some_and(|a| a.trim().is_empty()) {
-            return Err(checker.error(
-                checker.value_line(table, "folder"),
-                "assets.folder is empty. Give a folder, as folder = \"assets\", or remove it",
-            ));
-        }
+        checker.not_empty(
+            table,
+            "assets",
+            "folder",
+            &assets,
+            "a folder, as folder = \"assets\"",
+        )?;
         extra_ids = checker.ids(table, "extra-ids")?;
         skipped_ids = checker.ids(table, "skipped-ids")?;
     }
@@ -759,38 +757,13 @@ impl Project {
         if let Some(game) = game.as_table_like_mut() {
             put(game, "name", false, self.name.as_str().into());
             put(game, "id", self.game_id == 0, (self.game_id as i64).into());
-            let key = self.key.to_string_lossy().replace('\\', "/");
+            let key = path_text(&self.key);
             put(game, "key", key == DEFAULT_KEY_FOLDER, key.as_str().into());
-            match &self.icon {
-                Some(icon) => {
-                    let icon = icon.to_string_lossy().replace('\\', "/");
-                    put(game, "icon", false, icon.as_str().into());
-                }
-                None => {
-                    game.remove("icon");
-                }
-            }
-            match &self.saves {
-                Some(saves) => put(game, "saves", false, saves.as_str().into()),
-                None => {
-                    game.remove("saves");
-                }
-            }
-            match &self.player_saves {
-                Some(saves) => {
-                    let text = player_saves_text(saves);
-                    put(game, "player-saves", false, text.as_str().into());
-                }
-                None => {
-                    game.remove("player-saves");
-                }
-            }
-            match &self.version {
-                Some(version) => put(game, "version", false, version.as_str().into()),
-                None => {
-                    game.remove("version");
-                }
-            }
+            put_text(game, "icon", self.icon.as_deref().map(path_text).as_deref());
+            put_text(game, "saves", self.saves.as_deref());
+            let player_saves = self.player_saves.as_ref().map(player_saves_text);
+            put_text(game, "player-saves", player_saves.as_deref());
+            put_text(game, "version", self.version.as_deref());
         }
         let places = root
             .entry("places")
@@ -805,7 +778,7 @@ impl Project {
             let one = self.places.len() == 1;
             for (table, place) in places.iter_mut().zip(&self.places) {
                 put(table, "id", false, (place.id as i64).into());
-                let file = place.file.to_string_lossy().replace('\\', "/");
+                let file = path_text(&place.file);
                 put(table, "file", false, file.as_str().into());
                 put(table, "start", !place.start || one, place.start.into());
                 let most = place.max_players;
@@ -833,33 +806,15 @@ impl Project {
                 for (field, on, default) in flags {
                     put(outputs, field, on == default, on.into());
                 }
-                match &self.coordinator {
-                    Some(address) => {
-                        put(outputs, "coordinator", false, address.as_str().into());
-                    }
-                    None => {
-                        outputs.remove("coordinator");
-                    }
-                }
+                put_text(outputs, "coordinator", self.coordinator.as_deref());
                 let hosting = self.hosting;
                 let default = hosting == Hosting::Run;
                 put(outputs, "hosting", default, hosting.text().into());
-                match &self.coordinator_for_hosts {
-                    Some(address) => {
-                        put(
-                            outputs,
-                            "coordinator-for-hosts",
-                            false,
-                            address.as_str().into(),
-                        );
-                    }
-                    None => {
-                        outputs.remove("coordinator-for-hosts");
-                    }
-                }
+                let for_hosts = self.coordinator_for_hosts.as_deref();
+                put_text(outputs, "coordinator-for-hosts", for_hosts);
             }
         }
-        let assets = self.assets.to_string_lossy().replace('\\', "/");
+        let assets = path_text(&self.assets);
         let listed = !self.extra_ids.is_empty() || !self.skipped_ids.is_empty();
         if root.contains_key("assets") || assets != DEFAULT_ASSETS || listed {
             let table = root.entry("assets").or_insert_with(toml_edit::table);
@@ -892,6 +847,21 @@ fn put(table: &mut dyn TableLike, field: &str, default: bool, mut value: toml_ed
             table.insert(field, Item::Value(value));
         }
     }
+}
+
+/// Sets a field that has no default to a text, or takes it out when there is none.
+fn put_text(table: &mut dyn TableLike, field: &str, text: Option<&str>) {
+    match text {
+        Some(text) => put(table, field, false, text.into()),
+        None => {
+            table.remove(field);
+        }
+    }
+}
+
+/// A path as a project file writes it, its parts apart by `/` on every system.
+fn path_text(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// Sets a list of ids. One that has not changed is left as it is written; an empty one
@@ -1027,6 +997,24 @@ impl Checker<'_> {
                     ),
                 )
             }),
+        }
+    }
+
+    /// Refuses a field that is given and empty; `give` says what to give.
+    fn not_empty(
+        &self,
+        table: &dyn TableLike,
+        within: &str,
+        field: &str,
+        value: &Option<String>,
+        give: &str,
+    ) -> Result<(), ProjectError> {
+        match value {
+            Some(value) if value.trim().is_empty() => Err(self.error(
+                self.value_line(table, field),
+                &format!("{within}.{field} is empty. Give {give}, or remove it"),
+            )),
+            _ => Ok(()),
         }
     }
 

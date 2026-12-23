@@ -152,12 +152,27 @@ impl Sides {
         }
     }
 
+    /// Whether these sides include any of the others.
+    pub fn meet(self, other: Sides) -> bool {
+        self.client && other.client || self.server && other.server
+    }
+
     fn names(self) -> Vec<&'static str> {
         [Side::Client, Side::Server]
             .into_iter()
             .filter(|side| self.has(*side))
             .map(Side::name)
             .collect()
+    }
+}
+
+impl From<Side> for Sides {
+    /// The one side alone.
+    fn from(side: Side) -> Sides {
+        match side {
+            Side::Client => Sides::CLIENT,
+            Side::Server => Sides::SERVER,
+        }
     }
 }
 
@@ -300,10 +315,7 @@ impl Index {
         let pack = self.sides.names().join(" and ");
         self.assets
             .iter()
-            .filter(|(_, asset)| {
-                let carried = asset.kind.sides();
-                !(carried.client && self.sides.client || carried.server && self.sides.server)
-            })
+            .filter(|(_, asset)| !asset.kind.sides().meet(self.sides))
             .map(|(id, asset)| {
                 format!(
                     "{id} is a {} asset, which a {pack} pack does not carry",
@@ -484,10 +496,7 @@ impl Index {
         let named: BTreeSet<Hash> = assets.values().map(|asset| asset.piece).collect();
         Index {
             build: self.build.clone(),
-            sides: match side {
-                Side::Client => Sides::CLIENT,
-                Side::Server => Sides::SERVER,
-            },
+            sides: side.into(),
             game: self.game.clone(),
             saves: match side {
                 Side::Client => self.saves.clone(),

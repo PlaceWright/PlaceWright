@@ -35,6 +35,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use placewright_assets::disk;
 use placewright_http::{GameKey, PRIVATE_FILE, PUBLIC_FILE};
 use placewright_pack::Pack;
 
@@ -195,7 +196,7 @@ pub fn write(
             runtimes.folder.join(platform).display()
         )
     };
-    make_folder(out)?;
+    disk::make_folder(out)?;
 
     if outputs.standalone {
         match &player {
@@ -231,22 +232,17 @@ pub fn write(
             Some(player) => {
                 let folder = out.join("client");
                 fresh_folder(&folder)?;
-                let exe = folder.join(format!("{name}.exe"));
-                write_file(&exe, &player_exe(project, player, built)?)?;
-                let pack = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
-                placewright_assets::write_bundle(&built.client, &pack)?;
+                exe_and_pack(project, built, player, &built.client, &folder)?;
                 let public = key.as_ref().map(|(key, _)| key.public().to_string());
                 let join = join_file(coordinator, public.as_deref().unwrap_or_default());
-                write_file(&folder.join(JOIN_FILE), join.as_bytes())?;
+                disk::write(&folder.join(JOIN_FILE), join.as_bytes())?;
                 written.made.push((
                     folder.clone(),
                     format!("the client, build {}", built.client.index.build),
                 ));
                 let zip = out.join(format!("{name} client.zip"));
-                zip_folder(&folder, name, &zip)?;
-                written
-                    .made
-                    .push((zip, "the client's folder, zipped, for players".into()));
+                let what = "the client's folder, zipped, for players";
+                zip_folder(&folder, name, zip, what, &mut written)?;
             }
         }
     }
@@ -310,7 +306,7 @@ fn server_folder(
     placewright_assets::write_folder(&built.server, &folder.join(SERVER_PACK))?;
     if let Some(from) = key {
         let to = folder.join(KEY_FOLDER);
-        make_folder(&to)?;
+        disk::make_folder(&to)?;
         for file in halves {
             copy(&from.join(file), &to.join(file))?;
         }
@@ -376,22 +372,19 @@ fn run_folder(
     server_folder(&folder, programs, built, key, &[PRIVATE_FILE, PUBLIC_FILE])?;
     let browser = browser_files(project, built, runtimes, &folder, written)?;
     let config = server_config(project, &built.server, browser);
-    write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
     let build = &built.server.index.build;
-    write_file(
+    disk::write(
         &folder.join(README),
         server_readme(project, build, programs).as_bytes(),
     )?;
     written
         .made
         .push((folder.clone(), format!("the server, build {build}")));
-    let zip = out.join(format!("{name} server.zip"));
-    zip_folder(&folder, &format!("{name} server"), &zip)?;
-    written.made.push((
-        zip,
-        "the server's folder, zipped, for the host: it holds the game key".into(),
-    ));
-    Ok(())
+    let prefix = format!("{name} server");
+    let zip = out.join(format!("{prefix}.zip"));
+    let what = "the server's folder, zipped, for the host: it holds the game key";
+    zip_folder(&folder, &prefix, zip, what, written)
 }
 
 /// The server for many machines: a folder for the coordinator's machine, which runs
@@ -421,8 +414,8 @@ fn agents_folders(
     server_folder(&folder, programs, built, key, &[PRIVATE_FILE, PUBLIC_FILE])?;
     let browser = browser_files(project, built, runtimes, &folder, written)?;
     let config = coordinator_config(project, &built.server, browser);
-    write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    write_file(
+    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    disk::write(
         &folder.join(README),
         coordinator_readme(project, build, programs).as_bytes(),
     )?;
@@ -430,18 +423,16 @@ fn agents_folders(
         folder.clone(),
         format!("the coordinator, for its machine, build {build}"),
     ));
-    let zip = out.join(format!("{name} coordinator.zip"));
-    zip_folder(&folder, &format!("{name} coordinator"), &zip)?;
-    written.made.push((
-        zip,
-        "the coordinator's folder, zipped, for its machine: it holds the game key".into(),
-    ));
+    let prefix = format!("{name} coordinator");
+    let zip = out.join(format!("{prefix}.zip"));
+    let what = "the coordinator's folder, zipped, for its machine: it holds the game key";
+    zip_folder(&folder, &prefix, zip, what, written)?;
 
     let folder = root.join(HOST_FOLDER);
     server_folder(&folder, programs, built, key, &[PUBLIC_FILE])?;
     let config = host_config(project, &built.server);
-    write_file(&folder.join(SERVER_CONFIG), config.as_bytes())?;
-    write_file(
+    disk::write(&folder.join(SERVER_CONFIG), config.as_bytes())?;
+    disk::write(
         &folder.join(README),
         host_readme(project, build, programs).as_bytes(),
     )?;
@@ -449,13 +440,10 @@ fn agents_folders(
         folder.clone(),
         format!("the host, for each machine that runs game servers, build {build}"),
     ));
-    let zip = out.join(format!("{name} host.zip"));
-    zip_folder(&folder, &format!("{name} host"), &zip)?;
-    written.made.push((
-        zip,
-        "the host's folder, zipped, for each host machine: the game key's public half alone".into(),
-    ));
-    Ok(())
+    let prefix = format!("{name} host");
+    let zip = out.join(format!("{prefix}.zip"));
+    let what = "the host's folder, zipped, for each host machine: the game key's public half alone";
+    zip_folder(&folder, &prefix, zip, what, written)
 }
 
 /// The single-player game: the player renamed with the pack beside it and the
@@ -471,12 +459,12 @@ fn standalone(
     let name = &project.name;
     let folder = out.join(STANDALONE_FOLDER);
     fresh_folder(&folder)?;
-    let exe = folder.join(format!("{name}.exe"));
     let build = &built.game.index.build;
     if project.outputs.attach {
+        let exe = folder.join(format!("{name}.exe"));
         let mut bytes = player_exe(project, player, built)?;
         bytes.extend_from_slice(&built.game.bundle());
-        write_file(&exe, &bytes)?;
+        disk::write(&exe, &bytes)?;
         written.made.push((
             exe.clone(),
             format!("the single-player game, its pack attached, build {build}"),
@@ -489,19 +477,29 @@ fn standalone(
         }
         return Ok(());
     }
-    write_file(&exe, &player_exe(project, player, built)?)?;
-    let pack = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
-    placewright_assets::write_bundle(&built.game, &pack)?;
+    exe_and_pack(project, built, player, &built.game, &folder)?;
     written.made.push((
         folder.clone(),
         format!("the single-player game, build {build}"),
     ));
     let zip = out.join(format!("{name}.zip"));
-    zip_folder(&folder, name, &zip)?;
-    written
-        .made
-        .push((zip, "the single-player game's folder, zipped".into()));
-    Ok(())
+    let what = "the single-player game's folder, zipped";
+    zip_folder(&folder, name, zip, what, written)
+}
+
+/// The player renamed for the game and `pack` beside it, in `folder`.
+fn exe_and_pack(
+    project: &Project,
+    built: &Built,
+    player: &Path,
+    pack: &Pack,
+    folder: &Path,
+) -> Result<(), String> {
+    let name = &project.name;
+    let exe = folder.join(format!("{name}.exe"));
+    disk::write(&exe, &player_exe(project, player, built)?)?;
+    let file = folder.join(format!("{name}.{}", placewright_assets::BUNDLE_EXTENSION));
+    placewright_assets::write_bundle(pack, &file)
 }
 
 /// The player runtime's bytes as a game's exe holds them: with the game's icon, if
@@ -509,8 +507,7 @@ fn standalone(
 /// Windows exe, as the tests' few bytes, is kept as it is, unless there is an icon
 /// to give it, which it cannot take.
 fn player_exe(project: &Project, player: &Path, built: &Built) -> Result<Vec<u8>, String> {
-    let mut bytes = std::fs::read(player)
-        .map_err(|error| format!("cannot read `{}`: {error}", player.display()))?;
+    let mut bytes = disk::read(player)?;
     if let Some(png) = &built.icon {
         bytes = icon::set_exe_icon(&bytes, png)
             .map_err(|why| format!("cannot give `{}` the game's icon: {why}", player.display()))?;
@@ -606,7 +603,7 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
         plain,
         here,
     } = joined(project);
-    let all = if here { "127.0.0.1" } else { "0.0.0.0" };
+    let all = every_address(here);
     let mut text = format!(
         "# The server of {}, build {}. `placewright-server` in this folder, double-clicked\n\
          # or run with no arguments, serves it as `run`. Paths are from this file's folder.\n\
@@ -617,7 +614,6 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
         text,
         "command = \"run\"              # what placewright-server does with no arguments"
     );
-    let most = project.start_place().max_players;
     let _ = writeln!(
         text,
         "pack = \"{SERVER_PACK}\"            # the server pack"
@@ -629,65 +625,81 @@ pub fn server_config(project: &Project, server: &Pack, browser: bool) -> String 
     let _ = writeln!(
         text,
         "save = \"{}\"                 # the game's saved data and its players",
-        project.saves_folder().replace('\\', "/")
+        saves_text(project)
     );
     let _ = writeln!(
         text,
         "listen = \"{all}:{port}\"       # the coordinator's address and port, TCP"
     );
+    let host = format!("server-host = \"{host}\"   # the host players reach game servers by");
+    game_server_settings(&mut text, port, here, &host);
+    joining_settings(&mut text, project, plain, browser);
+    text
+}
+
+/// The settings of the game servers a machine runs: the address and ports they
+/// listen on, and the line `host` for where players reach them, or on this machine
+/// alone, one to fill in.
+fn game_server_settings(text: &mut String, port: u16, here: bool, host: &str) {
+    let all = every_address(here);
+    let host = if here {
+        "# server-host = \"<host>\"     # the host players reach game servers by"
+    } else {
+        host
+    };
     let _ = writeln!(
         text,
-        "server-bind = \"{all}\"        # the address game servers listen on, UDP"
-    );
-    let _ = writeln!(
-        text,
-        "# server-ports = \"{}-{}\"   # the game servers' UDP ports; the system chooses without",
+        "server-bind = \"{all}\"        # the address game servers listen on, UDP\n\
+         # server-ports = \"{}-{}\"   # the game servers' UDP ports; the system chooses without\n\
+         {host}",
         port + 1,
         port + 20
     );
-    if here {
-        let _ = writeln!(
-            text,
-            "# server-host = \"<host>\"     # the host players reach game servers by"
-        );
-    } else {
-        let _ = writeln!(
-            text,
-            "server-host = \"{host}\"   # the host players reach game servers by"
-        );
-    }
+}
+
+/// The settings of a machine players join at: how many a game server takes, the
+/// servers kept, plain HTTP or a certificate, and the browser client's files.
+fn joining_settings(text: &mut String, project: &Project, plain: bool, browser: bool) {
+    let most = project.start_place().max_players;
     let _ = writeln!(
         text,
-        "max-players = {most}              # the most players one game server takes"
+        "max-players = {most}              # the most players one game server takes\n\
+         keep-empty-servers = false\n\
+         ready-server = false           # keep one game server started before anyone joins\n\
+         # allow-origin = [\"https://play.example.com\"]   # pages elsewhere that may call the API"
     );
-    let _ = writeln!(text, "keep-empty-servers = false");
-    let _ = writeln!(
-        text,
-        "ready-server = false           # keep one game server started before anyone joins"
-    );
-    let _ = writeln!(
-        text,
-        "# allow-origin = [\"https://play.example.com\"]   # pages elsewhere that may call the API"
-    );
-    if plain {
-        let _ = writeln!(
+    let _ = if plain {
+        writeln!(
             text,
             "plain-http = true              # for a proxy on this machine, or for development"
-        );
+        )
     } else {
-        let _ = writeln!(
+        writeln!(
             text,
-            "# certificate = \"cert.pem\"      # a public authority's certificate, for browsers"
-        );
-        let _ = writeln!(text, "# private-key = \"key.pem\"");
-    }
+            "# certificate = \"cert.pem\"      # a public authority's certificate, for browsers\n\
+             # private-key = \"key.pem\""
+        )
+    };
     if browser {
         let _ = writeln!(
             text,
             "web-root = \"{WEB_FOLDER}\"               # the browser client's files"
         );
     }
-    text
+}
+
+/// The address to listen on for every machine, or for this one alone.
+fn every_address(here: bool) -> &'static str {
+    if here {
+        "127.0.0.1"
+    } else {
+        "0.0.0.0"
+    }
+}
+
+/// The server's saves folder as its settings write it.
+fn saves_text(project: &Project) -> String {
+    project.saves_folder().replace('\\', "/")
 }
 
 /// Where players join, as the server's configs are made from it.
@@ -733,8 +745,8 @@ pub fn coordinator_config(project: &Project, server: &Pack, browser: bool) -> St
     let Joined {
         port, plain, here, ..
     } = joined(project);
-    let all = if here { "127.0.0.1" } else { "0.0.0.0" };
-    let saves = project.saves_folder().replace('\\', "/");
+    let all = every_address(here);
+    let saves = saves_text(project);
     let mut text = format!(
         "# The coordinator of {}, build {}. `placewright-server` in this folder, double-clicked\n\
          # or run with no arguments, serves it as `coordinator`; the game servers run on the\n\
@@ -742,7 +754,6 @@ pub fn coordinator_config(project: &Project, server: &Pack, browser: bool) -> St
          # replaces its field.\n\n",
         project.name, server.index.build
     );
-    let most = project.start_place().max_players;
     let lines = [
         "command = \"coordinator\"      # what placewright-server does with no arguments"
             .to_owned(),
@@ -754,34 +765,11 @@ pub fn coordinator_config(project: &Project, server: &Pack, browser: bool) -> St
              host machine by hand"
         ),
         format!("listen = \"{all}:{port}\"       # where players and host machines join, TCP"),
-        format!("max-players = {most}              # the most players one game server takes"),
-        "keep-empty-servers = false".to_owned(),
-        "ready-server = false           # keep one game server started before anyone joins"
-            .to_owned(),
-        "# allow-origin = [\"https://play.example.com\"]   # pages elsewhere that may call the API"
-            .to_owned(),
     ];
     for line in lines {
         let _ = writeln!(text, "{line}");
     }
-    if plain {
-        let _ = writeln!(
-            text,
-            "plain-http = true              # for a proxy on this machine, or for development"
-        );
-    } else {
-        let _ = writeln!(
-            text,
-            "# certificate = \"cert.pem\"      # a public authority's certificate, for browsers"
-        );
-        let _ = writeln!(text, "# private-key = \"key.pem\"");
-    }
-    if browser {
-        let _ = writeln!(
-            text,
-            "web-root = \"{WEB_FOLDER}\"               # the browser client's files"
-        );
-    }
+    joining_settings(&mut text, project, plain, browser);
     text
 }
 
@@ -791,9 +779,8 @@ pub fn coordinator_config(project: &Project, server: &Pack, browser: bool) -> St
 /// it is left to fill in.
 pub fn host_config(project: &Project, server: &Pack) -> String {
     let Joined { port, here, .. } = joined(project);
-    let all = if here { "127.0.0.1" } else { "0.0.0.0" };
     let coordinator = project.hosts_join().unwrap_or_default();
-    let saves = project.saves_folder().replace('\\', "/");
+    let saves = saves_text(project);
     let mut text = format!(
         "# A host machine of {}, build {}. `placewright-server` in this folder, double-clicked\n\
          # or run with no arguments, joins the coordinator as `agent` and runs the game\n\
@@ -815,28 +802,14 @@ pub fn host_config(project: &Project, server: &Pack) -> String {
             "agent-secret = \"{AGENT_SECRET}\"   # a copy of the coordinator's \
              {saves}/{AGENT_SECRET}, put here by hand"
         ),
-        format!("server-bind = \"{all}\"        # the address game servers listen on, UDP"),
-        format!(
-            "# server-ports = \"{}-{}\"   # the game servers' UDP ports; the system chooses without",
-            port + 1,
-            port + 20
-        ),
     ];
     for line in lines {
         let _ = writeln!(text, "{line}");
     }
-    if here {
-        let _ = writeln!(
-            text,
-            "# server-host = \"<host>\"     # the host players reach game servers by"
-        );
-    } else {
-        let _ = writeln!(
-            text,
-            "# server-host = \"<this machine's host>\"   # fill in: the host or address players \
-             reach this machine by"
-        );
-    }
+    let fill_in =
+        "# server-host = \"<this machine's host>\"   # fill in: the host or address players \
+         reach this machine by";
+    game_server_settings(&mut text, port, here, fill_in);
     let _ = writeln!(
         text,
         "# max-servers = 20             # the most game servers this machine runs at once; \
@@ -927,7 +900,7 @@ fn server_readme(project: &Project, build: &str, programs: &Programs) -> String 
 /// How to start the coordinator's folder of a server for many machines.
 fn coordinator_readme(project: &Project, build: &str, programs: &Programs) -> String {
     let Joined { port, .. } = joined(project);
-    let saves = project.saves_folder().replace('\\', "/");
+    let saves = saves_text(project);
     format!(
         "{name}: the coordinator, build {build}\n\
          \n\
@@ -948,7 +921,7 @@ fn coordinator_readme(project: &Project, build: &str, programs: &Programs) -> St
 /// How to start a host machine's folder of a server for many machines.
 fn host_readme(project: &Project, build: &str, programs: &Programs) -> String {
     let coordinator = project.hosts_join().unwrap_or_default();
-    let saves = project.saves_folder().replace('\\', "/");
+    let saves = saves_text(project);
     format!(
         "{name}: a host machine, build {build}\n\
          \n\
@@ -971,15 +944,18 @@ fn host_readme(project: &Project, build: &str, programs: &Programs) -> String {
 }
 
 /// Zips `folder` into `zip`, its files under `prefix`. A Linux program keeps its
-/// mode, so it runs where the zip is unpacked.
-fn zip_folder(folder: &Path, prefix: &str, zip: &Path) -> Result<(), String> {
+/// mode, so it runs where the zip is unpacked. `what` says what the zip is.
+fn zip_folder(
+    folder: &Path,
+    prefix: &str,
+    zip: PathBuf,
+    what: &str,
+    written: &mut Written,
+) -> Result<(), String> {
     let bytes = zip::write(&zip::entries(folder, prefix)?)?;
-    write_file(zip, &bytes)
-}
-
-fn make_folder(folder: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(folder)
-        .map_err(|error| format!("cannot make `{}`: {error}", folder.display()))
+    disk::write(&zip, &bytes)?;
+    written.made.push((zip, what.into()));
+    Ok(())
 }
 
 /// Makes `folder` empty, so that nothing of an earlier build is left in it.
@@ -988,7 +964,7 @@ fn fresh_folder(folder: &Path) -> Result<(), String> {
         std::fs::remove_dir_all(folder)
             .map_err(|error| format!("cannot clear `{}`: {error}", folder.display()))?;
     }
-    make_folder(folder)
+    disk::make_folder(folder)
 }
 
 fn copy(from: &Path, to: &Path) -> Result<(), String> {
@@ -1002,11 +978,10 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
-    make_folder(to)?;
-    let read = std::fs::read_dir(from)
-        .map_err(|error| format!("cannot read `{}`: {error}", from.display()))?;
-    for item in read {
-        let item = item.map_err(|error| format!("cannot read `{}`: {error}", from.display()))?;
+    disk::make_folder(to)?;
+    let failed = |error| disk::cannot_read(from, &error);
+    for item in std::fs::read_dir(from).map_err(failed)? {
+        let item = item.map_err(failed)?;
         let path = item.path();
         let target = to.join(item.file_name());
         if path.is_dir() {
@@ -1016,11 +991,6 @@ fn copy_folder(from: &Path, to: &Path) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes)
-        .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
 }
 
 #[cfg(test)]

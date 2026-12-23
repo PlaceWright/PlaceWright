@@ -145,49 +145,32 @@ fn describe(
 ) -> PlaceReport {
     let root = model.root();
     let all = model.descendants(root).unwrap_or_default();
+    let class_of = |id: InstanceId| {
+        let class = model.class_name(id).map(|c| c.to_string());
+        class.unwrap_or_default()
+    };
     let named = |id: InstanceId| {
         let name = model.name(id).map(|n| n.to_string()).unwrap_or_default();
-        let class = model
-            .class_name(id)
-            .map(|c| c.to_string())
-            .unwrap_or_default();
-        format!("{name} ({class})")
+        format!("{name} ({})", class_of(id))
     };
     let services = model
         .children(root)
         .unwrap_or_default()
         .into_iter()
         .map(|service| {
-            let name = model
-                .class_name(service)
-                .map(|c| c.to_string())
-                .unwrap_or_default();
             let under = model
                 .children(service)
                 .unwrap_or_default()
                 .into_iter()
                 .map(named)
                 .collect();
-            (name, under)
+            (class_of(service), under)
         })
         .collect();
     let scripts = all
         .iter()
-        .filter(|&&id| {
-            matches!(
-                model.class_name(id).as_deref(),
-                Ok("Script" | "LocalScript" | "ModuleScript")
-            )
-        })
-        .map(|&id| {
-            (
-                model.full_name(id).unwrap_or_default(),
-                model
-                    .class_name(id)
-                    .map(|c| c.to_string())
-                    .unwrap_or_default(),
-            )
-        })
+        .filter(|&&id| scripts::is_script(model, id))
+        .map(|&id| (model.full_name(id).unwrap_or_default(), class_of(id)))
         .collect();
     let (uses, made, refused) = find_uses(model);
     PlaceReport {
@@ -250,7 +233,7 @@ fn find_uses(model: &DataModel) -> (Vec<Use>, Vec<MadeId>, Vec<String>) {
     for id in model.descendants(model.root()).unwrap_or_default() {
         let class = model.class_name(id).ok();
         let class = class.as_deref();
-        let is_script = matches!(class, Some("Script" | "LocalScript" | "ModuleScript"));
+        let is_script = scripts::is_script(model, id);
         for (property, value) in model.properties(id).into_iter().flatten() {
             let text: &str = match value {
                 Value::String(text) | Value::Content(Some(text)) => text,

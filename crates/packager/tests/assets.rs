@@ -2,9 +2,12 @@
 //! the files supplied for it, and those reaching the packs. Every id and file is made
 //! up.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
-use placewright_pack::{image, Kind, Loader, Location, MemoryFetch, Pack};
+use common::{load, BUILD};
+use placewright_pack::{image, Kind, Side};
 use placewright_packager::assets::{self, Asset, FileType, Key, Seen, Status};
 use placewright_packager::{inspect, project, AssetKind, Project};
 
@@ -46,11 +49,7 @@ decal.Texture = "rbxassetid://" .. pick(score)]]></ProtectedString>
 
 /// A project of one place, in a folder of its own under the build folder.
 fn project_in(name: &str, more: &str) -> Project {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("assets")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).unwrap();
+    let folder = common::folder("assets", name);
     std::fs::write(folder.join("Test.rbxlx"), PLACE).unwrap();
     let file = folder.join(project::FILE_NAME);
     let text =
@@ -91,16 +90,8 @@ fn supply(project: &Project, name: &str, bytes: &[u8]) -> PathBuf {
     folder.join(name)
 }
 
-fn load(pack: &Pack, id: &str) -> Vec<u8> {
-    let mut fetch = MemoryFetch::new();
-    fetch.insert_folder("pack", pack.folder());
-    let mut loader = Loader::new(Box::new(fetch), Location::Folder("pack".into()));
-    loader.request(id);
-    loader.poll(0.0).remove(0).result.unwrap()
-}
-
 fn build(project: &Project) -> Result<placewright_packager::Built, String> {
-    placewright_packager::build(project, "test-build", &mut |_| {})
+    placewright_packager::build(project, BUILD, &mut |_| {})
 }
 
 #[test]
@@ -169,9 +160,13 @@ fn a_supplied_image_and_sound_reach_the_clients_pack() {
     let built = build(&project).unwrap();
     // Under every way the place writes it, and the way a script may make it.
     for reference in ["http://www.roblox.com/asset/?id=501", "rbxassetid://501"] {
-        assert_eq!(load(&built.client, reference), png(), "{reference}");
+        assert_eq!(
+            load(&built.client, Side::Client, reference),
+            png(),
+            "{reference}"
+        );
     }
-    assert_eq!(load(&built.client, "rbxassetid://502"), wav());
+    assert_eq!(load(&built.client, Side::Client, "rbxassetid://502"), wav());
     assert!(built.server.index.resolve("rbxassetid://501").is_none());
     assert!(built.client.index.resolve("rbxassetid://503").is_none());
     let lines = assets::report(&built.assets);
@@ -203,7 +198,7 @@ fn a_supplied_mesh_reaches_the_clients_pack_and_a_damaged_one_does_not() {
     assert!(why(778).contains("cut short"), "{}", why(778));
     assert!(why(779).contains("only lists the images"), "{}", why(779));
     let built = build(&project).unwrap();
-    assert_eq!(load(&built.client, "rbxassetid://777"), good);
+    assert_eq!(load(&built.client, Side::Client, "rbxassetid://777"), good);
     assert!(built.server.index.resolve("rbxassetid://777").is_none());
     assert!(built.client.index.resolve("rbxassetid://778").is_none());
 }
@@ -313,7 +308,7 @@ fn ids_added_by_hand_are_listed_and_packed_like_any_other() {
 
     supply(&project, "777.png", &png());
     let built = build(&project).unwrap();
-    assert_eq!(load(&built.client, "rbxassetid://777"), png());
+    assert_eq!(load(&built.client, Side::Client, "rbxassetid://777"), png());
 
     // Written back, what has not changed is as it was.
     let text = project.to_toml();

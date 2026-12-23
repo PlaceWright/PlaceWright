@@ -17,7 +17,9 @@
 pub mod bundle;
 mod encoding;
 mod fetch;
+mod file_type;
 mod hash;
+pub mod ids;
 pub mod image;
 mod index;
 mod loader;
@@ -25,6 +27,7 @@ mod memory;
 mod write;
 
 pub use fetch::{Answer, Fetch, FetchError, Reply, Span};
+pub use file_type::FileType;
 pub use hash::Hash;
 pub use index::{Asset, Encoding, Index, IndexError, Kind, Piece, Saves, Side, Sides, VERSION};
 pub use loader::{

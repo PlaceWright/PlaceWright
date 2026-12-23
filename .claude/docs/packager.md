@@ -202,7 +202,7 @@ A number that fails is reported with why, as `not taken as an asset id: Workspac
 
 **The assets folder** is the whole record of what is supplied: `assets` beside the project file, or `assets.folder`. A file is an asset's when its name, less one extension, is the id: `123456.png`, `123456.ogg`, `123456`. Nothing is written in the project file for it, so files can be put there by hand, by the [wizard](wizard.md) or by [downloading](#downloading-assets), and all are used alike.
 
-- The type is told from the file's first bytes, whatever its extension.
+- The type is told from the file's first bytes, whatever its extension, by `placewright_pack::FileType`.
 - Two files for one id stop the build, which names both.
 - A file taken over by another, attached or downloaded, is kept beside it as `<name>.replaced`, which is not read.
 - A file whose id no place names is packed too.

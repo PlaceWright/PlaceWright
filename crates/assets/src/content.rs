@@ -29,29 +29,15 @@ pub const SUN: &str = "placewright://sky/sun";
 /// The moon.
 pub const MOON: &str = "placewright://sky/moon";
 
-/// The content id of a baked place: the whole place as its game server holds it.
-pub fn place_id(place: u64) -> String {
-    format!("placewright://places/{place}")
-}
-
-/// The reference a pack's start place is read under, whatever its id: an alias of
-/// [`place_id`] of the place players start in.
-pub const START_PLACE: &str = "placewright://places/start";
-
-/// The reference the start place's view is read under: an alias of its
-/// [`place_view_id`].
-pub const START_VIEW: &str = "placewright://places/start/view";
+pub use placewright_pack::ids::{
+    place as place_id, place_view as place_view_id, START_PLACE, START_VIEW,
+};
 
 /// Makes `place` the start place: [`START_PLACE`] and [`START_VIEW`] stand for its
 /// baked place and its view. Add both first.
 pub fn set_start(pack: &mut PackBuilder, place: u64) {
     pack.alias(START_PLACE, &place_id(place));
     pack.alias(START_VIEW, &place_view_id(place));
-}
-
-/// The content id of a place as a client is first told of it.
-pub fn place_view_id(place: u64) -> String {
-    format!("placewright://places/{place}/view")
 }
 
 /// Each default a place may name that the engine has an original of: the reference
@@ -79,79 +65,58 @@ pub struct TerrainImages {
     pub roughness: &'static [u8],
 }
 
+/// The images of each name in a folder of `assets/terrain`: `<file>.png`,
+/// `<file>-normal.png` and `<file>-roughness.png`.
+macro_rules! terrain_images {
+    ($folder:literal, $($name:literal: $file:literal,)*) => {
+        [$(TerrainImages {
+            name: $name,
+            colour: include_bytes!(concat!($folder, $file, ".png")),
+            normal: include_bytes!(concat!($folder, $file, "-normal.png")),
+            roughness: include_bytes!(concat!($folder, $file, "-roughness.png")),
+        },)*]
+    };
+}
+
 /// The images of each terrain material. Each goes in the pack as it is, under
 /// [`terrain::image_id`], [`terrain::normal_id`] and [`terrain::roughness_id`].
-pub const TERRAIN_IMAGES: [TerrainImages; 21] = {
-    macro_rules! image {
-        ($name:literal, $file:literal) => {
-            TerrainImages {
-                name: $name,
-                colour: include_bytes!(concat!("../../../assets/terrain/", $file, ".png")),
-                normal: include_bytes!(concat!("../../../assets/terrain/", $file, "-normal.png")),
-                roughness: include_bytes!(concat!(
-                    "../../../assets/terrain/",
-                    $file,
-                    "-roughness.png"
-                )),
-            }
-        };
-    }
-    [
-        image!("Grass", "grass"),
-        image!("Slate", "slate"),
-        image!("Concrete", "concrete"),
-        image!("Brick", "brick"),
-        image!("Sand", "sand"),
-        image!("WoodPlanks", "woodplanks"),
-        image!("Rock", "rock"),
-        image!("Glacier", "glacier"),
-        image!("Snow", "snow"),
-        image!("Sandstone", "sandstone"),
-        image!("Mud", "mud"),
-        image!("Basalt", "basalt"),
-        image!("Ground", "ground"),
-        image!("CrackedLava", "crackedlava"),
-        image!("Asphalt", "asphalt"),
-        image!("Cobblestone", "cobblestone"),
-        image!("Ice", "ice"),
-        image!("LeafyGrass", "leafygrass"),
-        image!("Salt", "salt"),
-        image!("Limestone", "limestone"),
-        image!("Pavement", "pavement"),
-    ]
-};
+pub const TERRAIN_IMAGES: [TerrainImages; 21] = terrain_images![
+    "../../../assets/terrain/",
+    "Grass": "grass",
+    "Slate": "slate",
+    "Concrete": "concrete",
+    "Brick": "brick",
+    "Sand": "sand",
+    "WoodPlanks": "woodplanks",
+    "Rock": "rock",
+    "Glacier": "glacier",
+    "Snow": "snow",
+    "Sandstone": "sandstone",
+    "Mud": "mud",
+    "Basalt": "basalt",
+    "Ground": "ground",
+    "CrackedLava": "crackedlava",
+    "Asphalt": "asphalt",
+    "Cobblestone": "cobblestone",
+    "Ice": "ice",
+    "LeafyGrass": "leafygrass",
+    "Salt": "salt",
+    "Limestone": "limestone",
+    "Pavement": "pavement",
+];
 
 /// The images some terrain materials show on their steep faces, as `assets/terrain/sides`
 /// holds them, each under its name in [`terrain::side_names`].
-pub const TERRAIN_SIDES: [TerrainImages; 7] = {
-    macro_rules! image {
-        ($name:literal, $file:literal) => {
-            TerrainImages {
-                name: $name,
-                colour: include_bytes!(concat!("../../../assets/terrain/sides/", $file, ".png")),
-                normal: include_bytes!(concat!(
-                    "../../../assets/terrain/sides/",
-                    $file,
-                    "-normal.png"
-                )),
-                roughness: include_bytes!(concat!(
-                    "../../../assets/terrain/sides/",
-                    $file,
-                    "-roughness.png"
-                )),
-            }
-        };
-    }
-    [
-        image!("grass-side", "grass"),
-        image!("sand-side", "sand"),
-        image!("glacier-side", "glacier"),
-        image!("sandstone-side", "sandstone"),
-        image!("asphalt-side", "asphalt"),
-        image!("ice-side", "ice"),
-        image!("pavement-side", "pavement"),
-    ]
-};
+pub const TERRAIN_SIDES: [TerrainImages; 7] = terrain_images![
+    "../../../assets/terrain/sides/",
+    "grass-side": "grass",
+    "sand-side": "sand",
+    "glacier-side": "glacier",
+    "sandstone-side": "sandstone",
+    "asphalt-side": "asphalt",
+    "ice-side": "ice",
+    "pavement-side": "pavement",
+];
 
 /// The bytes of each of [`placewright_text::FONT_FILES`], in its order, as
 /// `assets/fonts` holds them.

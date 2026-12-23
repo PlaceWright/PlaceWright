@@ -5,13 +5,14 @@
 //! carries one build id, and a changed place another; the game key is made once and
 //! kept.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::{bake, BUILD};
 use placewright_pack::Index;
 use placewright_packager::outputs::{self, Runtimes};
-use placewright_packager::{project, Built};
-
-const BUILD: &str = "test-build";
+use placewright_packager::project;
 
 fn place(colour: &str) -> String {
     format!(
@@ -32,12 +33,7 @@ fn place(colour: &str) -> String {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join("outputs")
-        .join(name);
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).unwrap();
-    path
+    common::folder("outputs", name)
 }
 
 /// Runtimes made up of a few bytes each: which ones are there is what matters.
@@ -80,10 +76,6 @@ fn project(dir: &Path, outputs: &str, colour: &str) -> project::Project {
     )
     .unwrap();
     project::read(&file).unwrap()
-}
-
-fn bake(project: &project::Project) -> Built {
-    placewright_packager::build(project, BUILD, &mut |_| {}).unwrap()
 }
 
 fn index(path: &Path) -> Index {

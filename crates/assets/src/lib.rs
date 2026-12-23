@@ -6,19 +6,21 @@
 //! - [`open`] picks the fetch and location a pack's address names, and [`built_in`]
 //!   makes the engine's own pack in memory.
 //! - [`write_folder`] and [`write_bundle`] put a pack on disk.
+//! - [`disk`] reads and writes files, saying what failed in words.
 //! - [`serve::StaticServer`] serves a folder on this machine, for development and
 //!   tests.
 //!
 //! This crate touches only the pack files and folders it is given.
 
 pub mod content;
+pub mod disk;
 mod file;
 mod http;
 pub mod serve;
 
 use std::path::Path;
 
-use placewright_pack::{Fetch, Loader, Location, MemoryFetch, Pack, Side, Sides};
+use placewright_pack::{Fetch, Loader, Location, MemoryFetch, Pack, Side};
 
 pub use file::FileFetch;
 pub use http::{get, HttpFetch, CONNECT_TIMEOUT, READ_TIMEOUT};
@@ -83,15 +85,11 @@ pub fn built_in_files(
     side: Side,
     add: impl FnOnce(&mut placewright_pack::PackBuilder) -> Result<(), String>,
 ) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let sides = match side {
-        Side::Client => Sides::CLIENT,
-        Side::Server => Sides::SERVER,
-    };
     let mut builder = content::engine_with(placewright_pack::image::Effort::Quick)?;
     builder.store_plain();
     add(&mut builder)?;
     let pack = builder
-        .build(build, sides)
+        .build(build, side.into())
         .map_err(|error| error.to_string())?;
     Ok(pack.folder())
 }
@@ -111,14 +109,12 @@ pub fn write_folder(pack: &Pack, folder: &Path) -> Result<(), String> {
     for (path, bytes) in pack.folder() {
         let file = folder.join(&path);
         if let Some(parent) = file.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("cannot make `{}`: {error}", parent.display()))?;
+            disk::make_folder(parent)?;
         }
         if path.starts_with("pieces/") && file.is_file() {
             continue;
         }
-        std::fs::write(&file, bytes)
-            .map_err(|error| format!("cannot write `{}`: {error}", file.display()))?;
+        disk::write(&file, &bytes)?;
     }
     Ok(())
 }
@@ -129,9 +125,7 @@ pub fn write_bundle(pack: &Pack, file: &Path) -> Result<(), String> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot make `{}`: {error}", parent.display()))?;
+        disk::make_folder(parent)?;
     }
-    std::fs::write(file, pack.bundle())
-        .map_err(|error| format!("cannot write `{}`: {error}", file.display()))
+    disk::write(file, &pack.bundle())
 }
