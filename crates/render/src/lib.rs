@@ -13,6 +13,7 @@ mod frame;
 mod frame_timer;
 mod grass;
 mod gui;
+mod highlight;
 mod image;
 mod later;
 mod light;
@@ -35,14 +36,15 @@ mod warm;
 mod wgpu_renderer;
 
 pub use frame::{
-    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Frame, Lighting, Material,
-    Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
+    AlphaMode, Atmosphere, Block, Camera, Color, Face, Finish, Fit, Frame, Highlight, Lighting,
+    Material, Model, Pointer, Shape, Skin, Sky, Surface, Tiling, Transform, Vignette,
 };
 pub use grass::Grass;
 pub use gui::{
     GuiGradient, GuiGradientTile, GuiGroup, GuiJoin, GuiLayer, GuiPaint, GuiPlace, GuiQuad,
     GuiShapes,
 };
+pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;
 pub use later::{Job, Runner};
 pub use model::ModelMesh;

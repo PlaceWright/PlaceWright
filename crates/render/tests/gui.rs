@@ -39,6 +39,7 @@ fn frame(gui: Vec<GuiLayer>) -> Frame {
         },
         lighting: Lighting::default(),
         blocks: Vec::new(),
+        highlights: Vec::new(),
         terrain: None,
         time: 0.0,
         vignette: None,
