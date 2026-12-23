@@ -462,6 +462,15 @@ zNLfaoZA///+//PAj5CH]]></BinaryString>
 				<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 				<UniqueId name="UniqueId">04d61ec7d254a4860b38053c000003f8</UniqueId>
 			</Properties>
+			<Item class="Clouds" referent="RBX09000000000000000000000000000908">
+				<Properties>
+					<bool name="Enabled">false</bool>
+					<float name="Cover">0.6</float>
+					<float name="Density">0.7</float>
+					<Color3 name="Color"><R>1</R><G>1</G><B>1</B></Color3>
+					<string name="Name">DemoClouds</string>
+				</Properties>
+			</Item>
 		</Item>
 		<Item class="SpawnLocation" referent="RBX58F5D5FB0209478E80F80281CDECA6C1">
 			<Properties>
@@ -29383,6 +29392,53 @@ end)
 ]]></ProtectedString>
 				</Properties>
 			</Item>
+			<Item class="LocalScript" referent="RBX09000000000000000000000000000909">
+				<Properties>
+					<bool name="Disabled">false</bool>
+					<token name="RunContext">0</token>
+					<ProtectedString name="Source"><![CDATA[-- P steps through the post effects and the clouds, one at a time, and then none. Workspace's
+-- attribute EffectsPost is the name of the one shown.
+local lighting = game:GetService("Lighting")
+local input = game:GetService("UserInputService")
+local NAMES = {
+	"DemoBlur", "DemoBloom", "DemoFocus", "DemoSunRays", "DemoGrey", "DemoWarm", "DemoRetro", "DemoClouds",
+}
+
+local function find(name)
+	return lighting:FindFirstChild(name) or workspace.Terrain:FindFirstChild(name)
+end
+
+local function show()
+	local wanted = workspace:GetAttribute("EffectsPost")
+	for _, name in NAMES do
+		local effect = find(name)
+		if effect then
+			effect.Enabled = name == wanted
+		end
+	end
+	-- Two effects of one kind would both be on.
+	for _, name in { "Bloom", "SunRays" } do
+		local own = lighting:FindFirstChild(name)
+		if own then
+			own.Enabled = wanted ~= "Demo" .. name
+		end
+	end
+end
+
+workspace:GetAttributeChangedSignal("EffectsPost"):Connect(show)
+show()
+
+input.InputBegan:Connect(function(key, taken)
+	if taken or key.KeyCode ~= Enum.KeyCode.P then
+		return
+	end
+	local at = table.find(NAMES, workspace:GetAttribute("EffectsPost")) or 0
+	workspace:SetAttribute("EffectsPost", NAMES[at + 1] or "")
+end)
+]]></ProtectedString>
+					<string name="Name">PostEffects</string>
+				</Properties>
+			</Item>
 			<Item class="LocalScript" referent="RBX09000000000000000000000000000869">
 				<Properties>
 					<bool name="Disabled">false</bool>
@@ -30719,6 +30775,67 @@ WF9PcmlnaW5hbFRlY2hub2xvZ3lPbkZpbGVMb2FkBAMAAAA=]]></BinaryString>
 				<int64 name="SourceAssetId">-1</int64>
 				<SharedString name="Tags">yuZpQdnvvUBOTYh1jqZ2cA==</SharedString>
 				<UniqueId name="UniqueId">04d61ec7d254a4860b38053c0000040a</UniqueId>
+			</Properties>
+		</Item>
+		<Item class="BlurEffect" referent="RBX09000000000000000000000000000901">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<float name="Size">16</float>
+				<string name="Name">DemoBlur</string>
+			</Properties>
+		</Item>
+		<Item class="BloomEffect" referent="RBX09000000000000000000000000000902">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<float name="Intensity">1.5</float>
+				<float name="Size">40</float>
+				<float name="Threshold">0.8</float>
+				<string name="Name">DemoBloom</string>
+			</Properties>
+		</Item>
+		<Item class="DepthOfFieldEffect" referent="RBX09000000000000000000000000000903">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<float name="FocusDistance">28</float>
+				<float name="InFocusRadius">6</float>
+				<float name="NearIntensity">1</float>
+				<float name="FarIntensity">1</float>
+				<string name="Name">DemoFocus</string>
+			</Properties>
+		</Item>
+		<Item class="SunRaysEffect" referent="RBX09000000000000000000000000000904">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<float name="Intensity">0.4</float>
+				<float name="Spread">1</float>
+				<string name="Name">DemoSunRays</string>
+			</Properties>
+		</Item>
+		<Item class="ColorCorrectionEffect" referent="RBX09000000000000000000000000000905">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<float name="Brightness">0</float>
+				<float name="Contrast">0.2</float>
+				<float name="Saturation">-1</float>
+				<Color3 name="TintColor"><R>1</R><G>1</G><B>1</B></Color3>
+				<string name="Name">DemoGrey</string>
+			</Properties>
+		</Item>
+		<Item class="ColorCorrectionEffect" referent="RBX09000000000000000000000000000906">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<float name="Brightness">0.05</float>
+				<float name="Contrast">0.1</float>
+				<float name="Saturation">0.4</float>
+				<Color3 name="TintColor"><R>1</R><G>0.85</G><B>0.65</B></Color3>
+				<string name="Name">DemoWarm</string>
+			</Properties>
+		</Item>
+		<Item class="ColorGradingEffect" referent="RBX09000000000000000000000000000907">
+			<Properties>
+				<bool name="Enabled">false</bool>
+				<token name="TonemapperPreset">1</token>
+				<string name="Name">DemoRetro</string>
 			</Properties>
 		</Item>
 	</Item>

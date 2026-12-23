@@ -85,7 +85,7 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `AlignPosition`, `AlignOrientation`, `LinearVelocity`, `AngularVelocity`, `VectorForce`, `Torque`, `LineForce` | Not built | |
 | `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyForce` and the other older movers | Not built | |
 | `NoCollisionConstraint` | Not built | |
-| `Explosion` | Not built | |
+| `Explosion` | Partial | Throws parts, breaks joints and fires `Hit`; leaves no crater. See [effects](effects.md#explosion) |
 
 ## Queries and events
 

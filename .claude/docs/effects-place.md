@@ -1,12 +1,14 @@
 # The effects place
 
-`fixtures/places/09-effects/Effects.rbxlx` is the Baseplate, wider and at 20:00, with the main properties of `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles`, `Explosion` and the three lights shown one at a time, and seven scenes that put them together. `placewright.toml` beside it names the place, and `assets/` holds its images, all our own. There is no record of what Studio shows yet; [what to compare](#what-to-compare-with-studio) lists what one should settle.
+`fixtures/places/09-effects/Effects.rbxlx` is the Baseplate, wider and at 20:00, with the main properties of `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles`, `Explosion` and the three lights shown one at a time, and seven scenes that put them together. `placewright.toml` beside it names the place, and `assets/` holds its images, all our own. [Effects](design/effects.md) is how they are drawn. There is no record of what Studio shows yet; [what to compare](#what-to-compare-with-studio) lists what one should settle.
 
 ## The rows
 
 Each row is a Folder in Workspace, a line of stations along X with a wall behind it, seen from +Z. A station is a Folder in the row, with its name and what it sets on a label. Within a row, a station differs from `Base` in what its label says; `ClassDefault` sets nothing but what the class cannot do without. In `Legacy`, `Lights` and `Explosions` the first station of each class is the default.
 
 The keys 1 to 9 and 0 put the character in front of a row, and pressed again at its next part. N makes it night and M day; both set Workspace's attribute `EffectsTime`, the hour, which any script may set.
+
+P steps through the post effects and the clouds, one at a time over whatever is in view, and then none; Workspace's attribute `EffectsPost` is the name of the one shown: `DemoBlur`, `DemoBloom`, `DemoFocus`, `DemoSunRays`, `DemoGrey` and `DemoWarm` (two `ColorCorrectionEffect`s), `DemoRetro` (a `ColorGradingEffect`) under Lighting, or `DemoClouds` under Terrain. `DemoSunRays` shows by day, looking at the sun. The Baseplate's own `Bloom` and `SunRays` are on but while the demo of the same kind is.
 
 A camera frames one part of a row, 8 stations or fewer, at 1600 by 900 from (X, 7, Z + 28) looking at (X, 8.5, Z), with X one of the centres below. The camera for `Explosions` is at (X, 12, Z + 38), looking at (X, 6, Z).
 
