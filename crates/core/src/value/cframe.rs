@@ -16,6 +16,53 @@ const NO_DIRECTION: f64 = 1e-12;
 /// Past this sine, an angle counts as a quarter turn and the other two share an axis.
 const GIMBAL_LOCK: f64 = 0.999_999;
 
+/// The order the three turns of a rotation are written in, by the number of
+/// `Enum.RotationOrder`. `Xyz` is the turn about X times the one about Y times the one
+/// about Z.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RotationOrder {
+    /// X, Y, Z.
+    #[default]
+    Xyz,
+    /// X, Z, Y.
+    Xzy,
+    /// Y, Z, X.
+    Yzx,
+    /// Y, X, Z.
+    Yxz,
+    /// Z, X, Y.
+    Zxy,
+    /// Z, Y, X.
+    Zyx,
+}
+
+impl RotationOrder {
+    /// The order with that number in `Enum.RotationOrder`.
+    pub fn from_number(number: u32) -> Option<Self> {
+        Some(match number {
+            0 => Self::Xyz,
+            1 => Self::Xzy,
+            2 => Self::Yzx,
+            3 => Self::Yxz,
+            4 => Self::Zxy,
+            5 => Self::Zyx,
+            _ => return None,
+        })
+    }
+
+    /// The axes in order, 0 for X, 1 for Y and 2 for Z.
+    fn axes(self) -> [usize; 3] {
+        match self {
+            Self::Xyz => [0, 1, 2],
+            Self::Xzy => [0, 2, 1],
+            Self::Yzx => [1, 2, 0],
+            Self::Yxz => [1, 0, 2],
+            Self::Zxy => [2, 0, 1],
+            Self::Zyx => [2, 1, 0],
+        }
+    }
+}
+
 fn wide(v: [f32; 3]) -> Vec3 {
     v.map(f64::from)
 }
@@ -327,6 +374,82 @@ impl CFrame {
         } else {
             [x, (-m[2][0]).atan2(m[0][0]), 0.0]
         }
+    }
+
+    /// A rotation from angles in radians, turned in that order. No translation.
+    pub fn from_euler(angles: [f64; 3], order: RotationOrder) -> CFrame {
+        let [first, second, third] = order.axes();
+        let turn = |axis: usize| about(axis, angles[axis]);
+        let rest = matrix_times(turn(second), turn(third));
+        frame([0.0; 3], matrix_times(turn(first), rest))
+    }
+
+    /// The angles in radians that [`from_euler`](Self::from_euler) takes in that order
+    /// to give this rotation. When the middle turn is a quarter turn the whole of the
+    /// shared turn is given to the first axis of the order.
+    pub fn to_euler(&self, order: RotationOrder) -> [f64; 3] {
+        let m = self.wide_rotation();
+        let [i, j, k] = order.axes();
+        // 1 for an order that runs round X, Y, Z, and -1 for one that runs the other way.
+        let way = if (i + 1) % 3 == j { 1.0 } else { -1.0 };
+        let sine = way * m[i][k];
+        let mut angles = [0.0; 3];
+        angles[j] = sine.clamp(-1.0, 1.0).asin();
+        if sine.abs() < GIMBAL_LOCK {
+            angles[i] = (-way * m[j][k]).atan2(m[k][k]);
+            angles[k] = (-way * m[i][j]).atan2(m[i][i]);
+        } else {
+            angles[i] = (way * m[k][j]).atan2(m[j][j]);
+        }
+        angles
+    }
+
+    /// The axis of the rotation, of unit length, and the angle about it in radians,
+    /// from 0 to π. No rotation has the X axis.
+    pub fn to_axis_angle(&self) -> ([f32; 3], f64) {
+        let [x, y, z, w] = self.to_quaternion();
+        let (axis, w) = if w < 0.0 {
+            ([-x, -y, -z], -w)
+        } else {
+            ([x, y, z], w)
+        };
+        let sine = dot(axis, axis).sqrt();
+        if sine < 1e-9 {
+            return ([1.0, 0.0, 0.0], 0.0);
+        }
+        (narrow(axis.map(|n| n / sine)), 2.0 * sine.atan2(w))
+    }
+
+    /// The angle in radians, from 0 to π, of the turn from this rotation to another.
+    pub fn angle_to(&self, other: &CFrame) -> f64 {
+        self.inverse().times(other).to_axis_angle().1
+    }
+
+    /// The shortest rotation that turns the direction `from` to the direction `to`.
+    /// Neither need be of unit length. Between opposite directions it is a half turn
+    /// about an axis across them. No translation.
+    pub fn between_directions(from: [f32; 3], to: [f32; 3]) -> CFrame {
+        let (from, to) = (unit(wide(from)), unit(wide(to)));
+        let axis = cross(from, to);
+        let cosine = dot(from, to);
+        if cosine < -1.0 + 1e-9 {
+            let mut across = cross([1.0, 0.0, 0.0], from);
+            if dot(across, across) < NO_DIRECTION {
+                across = cross([0.0, 1.0, 0.0], from);
+            }
+            return Self::from_axis_angle(narrow(across), std::f64::consts::PI);
+        }
+        Self::from_quaternion([0.0; 3], [axis[0], axis[1], axis[2], 1.0 + cosine])
+    }
+
+    /// The frame with its directions made of unit length and square to each other: the
+    /// right direction is kept, and the up direction as near as that allows.
+    pub fn orthonormalized(&self) -> CFrame {
+        let columns = transpose(self.wide_rotation());
+        let right = unit(columns[0]);
+        let back = unit(cross(right, columns[1]));
+        let up = cross(back, right);
+        frame(wide(self.position), transpose([right, up, back]))
     }
 
     /// A rotation of `angle` radians about `axis`, which need not be of unit length.

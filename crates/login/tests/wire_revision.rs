@@ -22,7 +22,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("1", 3_060_815_319);
+const RECORDED: (&str, u32) = ("2", 3_060_815_319);
 
 fn track() -> TrackReport {
     TrackReport {

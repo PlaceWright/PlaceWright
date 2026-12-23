@@ -1,4 +1,4 @@
-//! `Workspace:Raycast` and `RaycastParams`, over a ray cast the host supplies.
+//! `Workspace:Raycast`, over a ray cast the host supplies.
 //!
 //! This crate knows no physics. The host hands the runtime a function that casts a
 //! ray through whatever it simulates; without one a ray hits nothing.
@@ -7,16 +7,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_core::{DataModel, InstanceId, Value};
+use placewright_core::{InstanceId, Value};
 
-use crate::runtime::call::{cannot_cast, guard, instance_of};
+use crate::runtime::call::guard;
 use crate::runtime::Shared;
-use crate::values::from_lua;
+use crate::values::query_params::{Kind, QueryParams};
 
 const CLASS: &str = "Workspace";
-const FILTER_ENUM: &str = "RaycastFilterType";
-/// The number of `RaycastFilterType.Include`.
-const INCLUDE: u32 = 1;
 
 /// The methods this module adds, and the class each belongs to.
 pub(crate) const METHODS: [(&str, &str); 1] = [("Raycast", CLASS)];
@@ -70,45 +67,12 @@ impl RaycastState {
     }
 }
 
-/// The instances a `RaycastParams` lists and whether they are the only ones to hit.
-fn filter_of(params: &LuaValue) -> mlua::Result<(Vec<InstanceId>, bool)> {
-    let table = match params {
-        LuaValue::Nil => return Ok((Vec::new(), false)),
-        LuaValue::Table(table) => table,
-        other => return cannot_cast(other, "RaycastParams"),
-    };
-    let mut listed = Vec::new();
-    if let LuaValue::Table(instances) = table.raw_get::<LuaValue>("FilterDescendantsInstances")? {
-        for value in instances.sequence_values::<LuaValue>() {
-            if let Some(id) = instance_of(&value?) {
-                listed.push(id);
-            }
-        }
-    }
-    let include = match from_lua(&table.raw_get::<LuaValue>("FilterType")?) {
-        Ok(Value::Enum(item)) => &*item.enum_name == FILTER_ENUM && item.value == INCLUDE,
-        _ => false,
-    };
-    Ok((listed, include))
-}
-
-fn is_listed(model: &DataModel, listed: &[InstanceId], id: InstanceId) -> bool {
-    listed
-        .iter()
-        .any(|&entry| entry == id || model.is_descendant_of(id, entry).unwrap_or(false))
-}
-
 fn vector(lua: &Lua, shared: &Shared, v: [f32; 3]) -> mlua::Result<LuaValue> {
     shared.to_lua(lua, &Value::Vector3(v))
 }
 
-/// Adds `Workspace:Raycast` to the method table and `RaycastParams` to the libraries.
-pub(crate) fn register(
-    lua: &Lua,
-    shared: &Rc<Shared>,
-    raw: &Table,
-    libraries: &Table,
-) -> mlua::Result<()> {
+/// Adds `Workspace:Raycast` to the method table.
+pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
     let methods: Table = raw.raw_get("methods")?;
 
     let s = shared.clone();
@@ -117,25 +81,19 @@ pub(crate) fn register(
         guard(lua, "Raycast", move |lua, args| {
             args.this_of(&s, CLASS)?;
             let (origin, direction) = (args.cast_vector3(1)?, args.cast_vector3(2)?);
-            let (listed, include) = filter_of(args.get(3))?;
-            let ignore_water = match args.get(3) {
-                LuaValue::Table(params) => {
-                    matches!(params.raw_get("IgnoreWater")?, LuaValue::Boolean(true))
-                }
-                _ => false,
-            };
+            let params = QueryParams::of(args.get(3), Kind::Raycast)?;
             let hit = {
                 let caster = s.raycast.caster.borrow();
                 let Some(caster) = caster.as_ref() else {
                     return Ok(LuaValue::Nil);
                 };
                 let model = s.model.borrow();
-                let skip = |part: InstanceId| is_listed(&model, &listed, part) != include;
+                let skip = |part: InstanceId| params.skips(&model, part);
                 caster(&RaycastQuery {
                     origin,
                     direction,
                     skip: &skip,
-                    ignore_water,
+                    ignore_water: params.ignore_water,
                 })
             };
             let Some(hit) = hit else {
@@ -156,20 +114,5 @@ pub(crate) fn register(
             result.set_readonly(true);
             Ok(LuaValue::Table(result))
         })?,
-    )?;
-
-    let s = shared.clone();
-    let new = guard(lua, "new", move |lua, _| {
-        let params = lua.create_table()?;
-        params.raw_set("FilterDescendantsInstances", lua.create_table()?)?;
-        params.raw_set("IgnoreWater", false)?;
-        params.raw_set(
-            "FilterType",
-            s.to_lua(lua, &Value::enum_item(FILTER_ENUM, 0))?,
-        )?;
-        Ok(params)
-    })?;
-    let library = lua.create_table()?;
-    library.raw_set("new", new)?;
-    libraries.raw_set("RaycastParams", library)
+    )
 }

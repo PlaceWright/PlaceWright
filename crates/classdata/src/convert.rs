@@ -58,15 +58,12 @@ fn type_name(ty: VariantType) -> String {
 /// [`convert`] does this for every type the core has no variant for; the place loader
 /// does it for every property the database does not know.
 pub fn opaque(variant: &Variant) -> Value {
-    Value::Other(OtherValue {
-        type_name: type_name(variant.ty()).into(),
-        payload: Rc::new(variant.clone()),
-    })
+    Value::Other(OtherValue::new(type_name(variant.ty()), variant.clone()))
 }
 
 /// The `rbx_types` value kept inside a `Value::Other` made by [`convert`].
 pub fn other_variant(value: &OtherValue) -> Option<&Variant> {
-    value.payload.downcast_ref::<Variant>()
+    value.payload::<Variant>()
 }
 
 pub(crate) fn v3(v: rbx_types::Vector3) -> [f32; 3] {
@@ -95,8 +92,7 @@ fn udim(u: rbx_types::UDim) -> UDim {
 ///   instances, as for class defaults.
 ///
 /// 32-bit floats are widened exactly, so 0.8 reads as 0.800000011920929, as it does to
-/// a script. Byte colours become floats, each channel divided by 255. A custom physical
-/// material loses its acoustic absorption, which the core does not hold. Every type the
+/// a script. Byte colours become floats, each channel divided by 255. Every type the
 /// core has no variant for is kept whole as `Other`; see [`other_variant`].
 pub fn convert(
     variant: &Variant,
@@ -188,6 +184,7 @@ pub fn convert(
                 elasticity: custom.elasticity(),
                 friction_weight: custom.friction_weight(),
                 elasticity_weight: custom.elasticity_weight(),
+                acoustic_absorption: custom.acoustic_absorption(),
             }),
         }),
         _ => opaque(variant),

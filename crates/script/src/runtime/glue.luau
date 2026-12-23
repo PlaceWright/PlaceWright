@@ -8,7 +8,8 @@
 
 local raw = ...
 local yield = coroutine.yield
-local error, tostring = error, tostring
+local error, tostring, pcall = error, tostring, pcall
+local getmetatable = getmetatable
 
 -- Called by a closure that a script called: level 3 is the script.
 local function check(ok, ...)
@@ -145,21 +146,84 @@ local value_meta = {
 	end,
 }
 
+-- Luau adds, scales and compares vectors itself.
+local vector_meta = {
+	__index = value_meta.__index,
+	__newindex = value_meta.__newindex,
+	__tostring = raw.vector_text,
+	__type = "Vector3",
+	__metatable = "The metatable is locked",
+}
+
+local function wrap_all(functions)
+	local made = {}
+	for name, f in functions do
+		made[name] = wrap(f)
+	end
+	return made
+end
+
 local enum_index = raw.enum_index
+local enum_methods = wrap_all(raw.enum_methods)
 local enum_meta = {
 	__index = function(self, key)
+		local method = enum_methods[key]
+		if method then
+			return method
+		end
 		return check(enum_index(self, key))
+	end,
+}
+
+-- Objects that are not of the tree
+
+local random_methods = wrap_all(raw.random_methods)
+local random_meta = {
+	__index = function(_, key)
+		local method = random_methods[key]
+		if method then
+			return method
+		end
+		error(tostring(key) .. " is not a valid member of Random", 2)
+	end,
+	__newindex = function(_, key)
+		error(tostring(key) .. " cannot be assigned to", 2)
+	end,
+}
+
+local params_index, params_newindex = raw.params_index, raw.params_newindex
+local add_to_filter = wrap(raw.params_add)
+local params_meta = {
+	__index = function(self, key)
+		if key == "AddToFilter" then
+			return add_to_filter
+		end
+		return check(params_index(self, key))
+	end,
+	__newindex = function(self, key, value)
+		check(params_newindex(self, key, value))
 	end,
 }
 
 -- Globals
 
+local LOCKED = "The metatable is locked"
 local task_wait, legacy_wait = raw.task_wait, raw.legacy_wait
 local globals = {
 	print = wrap(raw.print),
 	warn = wrap(raw.warn),
 	require = wrap(raw.require),
 	typeof = raw.typeof,
+	-- The host's own types have a metatable that scripts may not see.
+	getmetatable = function(...)
+		local ok, meta = pcall(getmetatable, ...)
+		if not ok then
+			error(meta, 2)
+		elseif meta == false then
+			return LOCKED
+		end
+		return meta
+	end,
 	wait = function(seconds)
 		check(legacy_wait(seconds))
 		return yield()
@@ -176,11 +240,7 @@ local globals = {
 	},
 }
 for library, functions in raw.libraries do
-	local made = {}
-	for name, f in functions do
-		made[name] = wrap(f)
-	end
-	globals[library] = made
+	globals[library] = wrap_all(functions)
 end
 
 return {
@@ -192,5 +252,8 @@ return {
 		connection = connection_meta,
 		value = value_meta,
 		enum = enum_meta,
+		vector = vector_meta,
+		random = random_meta,
+		params = params_meta,
 	},
 }

@@ -14,6 +14,7 @@ use rbx_types::{
 };
 
 use crate::convert::{opaque, other_variant, v3};
+use crate::records::Record;
 
 /// The type names [`encode_other`] writes and [`decode_other`] reads.
 pub const ENCODED: [&str; 24] = [
@@ -43,7 +44,7 @@ pub const ENCODED: [&str; 24] = [
     "Vector3int16",
 ];
 
-fn floats(out: &mut Vec<u8>, values: &[f32]) {
+pub(crate) fn floats(out: &mut Vec<u8>, values: &[f32]) {
     for value in values {
         out.extend(value.to_le_bytes());
     }
@@ -55,9 +56,12 @@ fn shorts(out: &mut Vec<u8>, values: &[i16]) {
     }
 }
 
-/// The bytes of a value the core does not decode, or `None` for one that is not an
-/// `rbx_types` value or is of a type not in [`ENCODED`].
+/// The bytes of a value the core does not decode, or `None` for one that is neither a
+/// [`Record`] nor an `rbx_types` value of a type in [`ENCODED`].
 pub fn encode_other(value: &OtherValue) -> Option<Vec<u8>> {
+    if let Some(record) = value.payload::<Record>() {
+        return record.encode();
+    }
     let mut out = Vec::new();
     match other_variant(value)? {
         Variant::AssetContentMap(map) => {
@@ -131,13 +135,21 @@ pub fn encode_other(value: &OtherValue) -> Option<Vec<u8>> {
 }
 
 /// Reads fixed-size fields off the front of the bytes.
-struct Fields<'a>(&'a [u8]);
+pub(crate) struct Fields<'a>(pub(crate) &'a [u8]);
 
 impl Fields<'_> {
-    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+    pub(crate) fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
         let (head, rest) = self.0.split_first_chunk::<N>()?;
         self.0 = rest;
         Some(*head)
+    }
+
+    pub(crate) fn floats<const N: usize>(&mut self) -> Option<[f32; N]> {
+        let mut out = [0.0; N];
+        for value in &mut out {
+            *value = self.f32()?;
+        }
+        Some(out)
     }
 
     /// Bytes with their length, a `u32`, before them.
@@ -182,9 +194,12 @@ fn asset_content_map(fields: &mut Fields<'_>) -> Option<AssetContentMap> {
 }
 
 /// The value of that type name from the bytes [`encode_other`] wrote: a
-/// `Value::Other` holding the same `rbx_types` value. `None` for a type not in
-/// [`ENCODED`] or for bytes that do not fit it.
+/// `Value::Other` holding the same `rbx_types` value or [`Record`]. `None` for any
+/// other type or for bytes that do not fit it.
 pub fn decode_other(type_name: &str, bytes: &[u8]) -> Option<Value> {
+    if let Some(record) = Record::decode(type_name, bytes) {
+        return Some(record.into());
+    }
     let mut fields = Fields(bytes);
     let variant = match type_name {
         "AssetContentMap" => Variant::AssetContentMap(asset_content_map(&mut fields)?),

@@ -1,16 +1,10 @@
 //! Value type names, equality and conversions.
 
-use std::any::Any;
-use std::rc::Rc;
-
 use placewright_core::value::OtherValue;
 use placewright_core::{Value, ValueType};
 
-fn other(payload: Rc<dyn Any>) -> Value {
-    Value::Other(OtherValue {
-        type_name: "Ray".into(),
-        payload,
-    })
+fn other<T: PartialEq + 'static>(payload: T) -> Value {
+    Value::Other(OtherValue::new("Ray", payload))
 }
 
 #[test]
@@ -23,7 +17,7 @@ fn type_names_are_the_script_facing_ones() {
     assert_eq!(Value::Vector3([0.0; 3]).type_name(), "Vector3");
     assert_eq!(Value::Instance(None).type_name(), "Instance");
     assert_eq!(Value::enum_item("Material", 256).type_name(), "EnumItem");
-    assert_eq!(other(Rc::new(1u8)).type_name(), "Ray");
+    assert_eq!(other(1u8).type_name(), "Ray");
 }
 
 #[test]
@@ -38,9 +32,9 @@ fn values_compare_with_eq() {
         Value::enum_item("Material", 1),
         Value::enum_item("Shape", 1)
     );
-    let payload: Rc<dyn Any> = Rc::new(5u32);
-    assert_eq!(other(payload.clone()), other(payload.clone()));
-    assert_ne!(other(payload), other(Rc::new(5u32)));
+    assert_eq!(other(5u32), other(5u32));
+    assert_ne!(other(5u32), other(6u32));
+    assert_ne!(other(5u32), other(5u8));
 }
 
 #[test]

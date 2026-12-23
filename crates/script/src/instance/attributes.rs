@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
-use placewright_classdata::convert;
+use placewright_classdata::{convert, opaque};
 use placewright_core::value::{FontStyle, UDim};
 use placewright_core::{DataModel, InstanceId, Listener, Signal, Value};
 use rbx_types::{Attributes, BinaryString, ColorSequence, ColorSequenceKeypoint, EnumItem};
@@ -19,7 +19,7 @@ use rbx_types::{NumberRange, NumberSequence, NumberSequenceKeypoint, Variant};
 use crate::runtime::call::{fail, guard, or_fail};
 use crate::runtime::signal::{flush_if_immediate, SignalRef};
 use crate::runtime::Shared;
-use crate::values::region::{other, variant};
+use crate::values::region::variant;
 use crate::values::{from_lua, script_type_name};
 
 /// The property the attributes are kept in.
@@ -198,7 +198,7 @@ fn set(shared: &Shared, id: InstanceId, name: &str, value: &LuaValue) -> mlua::R
     if let Some(told) = shared.attributes.told.borrow_mut().get_mut(&id) {
         *told = attributes.clone();
     }
-    let value = other(Variant::Attributes(attributes));
+    let value = opaque(&Variant::Attributes(attributes));
     or_fail(model.set_unchecked_quietly(id, PROPERTY, value))?;
     tell(&mut model, id, name);
     Ok(())

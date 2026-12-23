@@ -1,8 +1,8 @@
 //! The Luau state scripts run in, and what is kept out of it.
 //!
 //! Scripts get Luau's own safe libraries and nothing of the host. `loadstring` and the
-//! file-based `require` that `mlua` adds are removed, the `os` library reads the
-//! scheduler's time and never the machine's, and chunks are loaded as text only.
+//! file-based `require` that `mlua` adds are removed, the `os` library tells the time the
+//! host gives (see [`super::clock`]), and chunks are loaded as text only.
 //! Once the globals are in place the state is put in Luau's sandbox mode, which makes
 //! the global table and every library read-only; each chunk then runs in its own
 //! environment table that reads through to those globals.
@@ -50,8 +50,7 @@ pub(crate) fn new_state() -> mlua::Result<Lua> {
     Ok(lua)
 }
 
-/// Replaces the `os` library with one that reads simulated time: `clock` and `time`
-/// give the scheduler's seconds, and `date` formats in UTC.
+/// Replaces the `os` library with one that reads the runtime's clock.
 pub(crate) fn register_os(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> mlua::Result<()> {
     let original: Table = lua.globals().raw_get("os")?;
     let os = lua.create_table()?;
@@ -59,7 +58,7 @@ pub(crate) fn register_os(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> 
     let s = shared.clone();
     os.raw_set(
         "clock",
-        guard(lua, "clock", move |_, _| Ok(s.scheduler.borrow().time()))?,
+        guard(lua, "clock", move |_, _| Ok(s.precise_time()))?,
     )?;
 
     let s = shared.clone();
@@ -69,7 +68,7 @@ pub(crate) fn register_os(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> 
         guard(lua, "time", move |_, args| {
             if args.get(0).is_nil() {
                 Ok(Variadic::from_iter([LuaValue::Number(
-                    s.scheduler.borrow().time().floor(),
+                    s.unix_time().floor(),
                 )]))
             } else {
                 time.call::<Variadic<LuaValue>>(args.get(0))
@@ -87,11 +86,15 @@ pub(crate) fn register_os(lua: &Lua, shared: &Rc<Shared>, libraries: &Table) -> 
             } else {
                 args.string(0)?
             };
-            let format = match format.strip_prefix('!') {
-                Some(_) => format,
-                None => format!("!{format}"),
+            let seconds = args.number_or(1, s.unix_time().floor())?;
+            // Luau's own function is always asked for the date in UTC: a local date is
+            // the UTC date of a moment as far ahead as local time is.
+            let (format, seconds) = if format.starts_with('!') {
+                (format, seconds)
+            } else {
+                let ahead = s.clock.local_offset(seconds);
+                (format!("!{format}"), seconds + ahead)
             };
-            let seconds = args.number_or(1, s.scheduler.borrow().time().floor())?;
             date.call::<Variadic<LuaValue>>((format, seconds))
         })?,
     )?;

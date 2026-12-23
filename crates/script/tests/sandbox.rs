@@ -103,7 +103,7 @@ fn the_shared_globals_and_libraries_are_read_only() {
         lines,
         [
             "The metatable is locked false cannot change a protected metatable",
-            "false false false false",
+            "The metatable is locked The metatable is locked The metatable is locked The metatable is locked",
             "false invalid argument #1 to 'setmetatable' (table expected, got Instance)",
             "checked",
         ]

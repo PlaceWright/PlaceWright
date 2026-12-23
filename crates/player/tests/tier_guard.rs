@@ -204,9 +204,9 @@ const RULES: &[Rule] = &[
                   role goes in this rule's allow-list, with the reason",
         allow: &[
             Allow {
-                path: "crates/classdata/src/convert.rs",
+                path: "crates/core/src/value/mod.rs",
                 item: None,
-                why: "reads the place reader's value kept in a `Value::Other`, not a role",
+                why: "reads the value of any type kept in an `OtherValue`, not a role",
             },
             Allow {
                 path: "crates/place/src/lib.rs",

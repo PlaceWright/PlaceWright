@@ -180,6 +180,7 @@ fn every_kind_of_value_crosses_unchanged() {
             elasticity: 0.5,
             friction_weight: 1.0,
             elasticity_weight: 2.0,
+            acoustic_absorption: 0.25,
         })),
     ];
     let mut changes: Vec<Change> = values
@@ -201,10 +202,7 @@ fn every_kind_of_value_crosses_unchanged() {
 
     // A value the core does not decode cannot cross without a coder, nor with one
     // that does not know what is in it.
-    let opaque = Value::Other(OtherValue {
-        type_name: Rc::from("BrickColor"),
-        payload: Rc::new(194u16),
-    });
+    let opaque = Value::Other(OtherValue::new("BrickColor", 194u16));
     assert_eq!(WireValue::from_value(&opaque, |_| None, None), None);
     let coder = Some(placewright_classdata::wire::encode_other as EncodeOther);
     assert_eq!(WireValue::from_value(&opaque, |_| None, coder), None);

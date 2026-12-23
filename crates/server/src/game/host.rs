@@ -4,14 +4,16 @@
 //! ever crosses to another thread: only what the start function captures does, which
 //! must be `Send`. The launcher holds the thread as a [`RunningServer`].
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use placewright_core::DataModel;
 use placewright_roles::{RunningServer, ServerAddress};
-use placewright_script::{Outcome, OutputSink, Stores};
+use placewright_script::{Outcome, OutputSink, Runtime, Stores};
 use placewright_transport::Listener;
 
 use crate::game::server::{Door, GameServer};
@@ -20,6 +22,18 @@ use crate::game::server::{Door, GameServer};
 /// also bounds how long a stop takes to be seen.
 const SHORTEST_WAIT: f64 = 0.001;
 const LONGEST_WAIT: f64 = 0.05;
+
+/// Gives a runtime the machine's time of day and a seed of its own for what is random,
+/// as a game that is really played has them.
+pub fn give_real_time(runtime: &Runtime) {
+    runtime.set_wall_clock(|| {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0.0, |since| since.as_secs_f64())
+    });
+    // The standard library's hashers are seeded by the system.
+    runtime.set_random_seed(RandomState::new().build_hasher().finish());
+}
 
 /// What a server thread runs, a turn at a time.
 pub trait Turns {
@@ -49,7 +63,8 @@ impl Served {
     ) -> Result<Served, String> {
         let started = Instant::now();
         let clock = move || started.elapsed().as_secs_f64();
-        let server = GameServer::start(model, listener, door, stores, sink, clock)?;
+        let server =
+            GameServer::start_prepared(model, listener, door, stores, sink, clock, give_real_time)?;
         for (name, source) in scripts {
             if server.run_source(name, source) == Outcome::Failed {
                 failed();

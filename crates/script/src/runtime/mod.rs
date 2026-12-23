@@ -2,6 +2,7 @@
 
 pub(crate) mod call;
 pub(crate) mod client;
+pub(crate) mod clock;
 pub(crate) mod require;
 pub(crate) mod sandbox;
 pub(crate) mod signal;
@@ -211,9 +212,11 @@ pub(crate) struct Shared {
     sink: Box<dyn OutputSink>,
     pub(crate) lua: WeakLua,
     /// The global table scripts read through. Read-only once the state is sealed.
-    base_env: Table,
+    pub(crate) base_env: Table,
     pub(crate) tostring: Function,
     pub(crate) close: Function,
+    /// Luau's own `os` library, which scripts do not get.
+    machine_os: Table,
     /// The instance methods made by the glue.
     pub(crate) methods: OnceCell<Table>,
     /// Instance userdata by number, held weakly.
@@ -257,6 +260,10 @@ pub(crate) struct Shared {
     pub(crate) gui: crate::interface::gui::GuiState,
     /// What `Debris` is to destroy.
     pub(crate) debris: crate::instance::instance_methods::DebrisState,
+    /// The host's clock and time zone, if it gave them.
+    pub(crate) clock: clock::Clock,
+    /// What is drawn from when a script gives no seed.
+    pub(crate) random: Cell<crate::values::random::Generator>,
 }
 
 /// What the host runs to simulate one step: the tree and the step's length.
@@ -542,6 +549,7 @@ impl Runtime {
             base_env: globals.clone(),
             tostring: globals.raw_get("tostring")?,
             close: coroutine.raw_get("close")?,
+            machine_os: globals.raw_get("os")?,
             methods: OnceCell::new(),
             instance_cache: cache,
             enum_cache: lua.create_table()?,
@@ -565,6 +573,8 @@ impl Runtime {
             attributes: crate::instance::attributes::AttributeState::default(),
             debris: crate::instance::instance_methods::DebrisState::default(),
             gui: crate::interface::gui::GuiState::default(),
+            clock: clock::Clock::default(),
+            random: Cell::new(crate::values::random::Generator::new(0)),
         });
         lua.set_app_data(shared.clone());
         let s = shared.clone();
@@ -592,11 +602,16 @@ impl Runtime {
         crate::interface::gui::register(&lua, &shared, &raw)?;
         crate::instance::instance_methods::register(&lua, &shared, &raw)?;
         crate::instance::attributes::register(&lua, &shared, &raw)?;
-        crate::world::raycast::register(&lua, &shared, &raw, &libraries)?;
+        crate::world::raycast::register(&lua, &shared, &raw)?;
         crate::world::terrain::register(&lua, &shared, &raw)?;
         crate::playback::effects::register(&lua, &shared, &raw)?;
         crate::world::materials::register(&lua, &shared, &raw)?;
         crate::values::region::register(&lua, &shared, &libraries)?;
+        crate::values::small_types::register(&lua, &shared, &libraries)?;
+        crate::values::records::register(&lua, &shared, &libraries)?;
+        crate::values::date_time::register(&lua, &shared, &libraries)?;
+        crate::values::random::register(&lua, &shared, &raw, &libraries)?;
+        crate::values::query_params::register(&lua, &shared, &raw, &libraries)?;
         crate::values::value_methods::register(&lua, &shared, &raw)?;
         signal::register(&lua, &shared, &raw)?;
         task::register(&lua, &shared, &raw)?;
@@ -622,6 +637,8 @@ impl Runtime {
             .set_mode(ChunkMode::Text)
             .call(raw)?;
         lua.set_named_registry_value(crate::META_KEY, glue.raw_get::<Table>("meta")?)?;
+        let vector: Table = glue.raw_get::<Table>("meta")?.raw_get("vector")?;
+        lua.set_type_metatable::<mlua::Vector>(Some(vector));
         let _ = shared.methods.set(glue.raw_get("methods")?);
         for pair in glue
             .raw_get::<Table>("globals")?
@@ -655,6 +672,33 @@ impl Runtime {
     /// [`set_script_timeout`](Self::set_script_timeout) changes it.
     pub fn set_clock(&self, clock: impl Fn() -> f64 + 'static) {
         *self.shared.watchdog.clock.borrow_mut() = Some(Rc::new(clock));
+    }
+
+    /// Gives the runtime the time of day: seconds since the start of 1970, UTC. From
+    /// then on `os.time`, `os.date`, `tick` and `DateTime.now` tell it, `os.clock` reads
+    /// the clock of [`set_clock`](Self::set_clock), and local time is that of the
+    /// machine's time zone. A runtime given none tells its simulated seconds, from zero,
+    /// so that a run is the same each time.
+    pub fn set_wall_clock(&self, now: impl Fn() -> f64 + 'static) {
+        self.shared.clock.set(Rc::new(now));
+        if let Ok(offset) = clock::machine_offset(&self.shared.machine_os) {
+            self.shared.clock.set_offset(offset);
+        }
+    }
+
+    /// Gives the runtime the player's time zone, where the machine's cannot be asked, as
+    /// in a browser: how many seconds local time is ahead of UTC at a moment, given in
+    /// seconds since 1970. Call it after [`set_wall_clock`](Self::set_wall_clock).
+    pub fn set_local_offset(&self, offset: impl Fn(f64) -> f64 + 'static) {
+        self.shared.clock.set_offset(Rc::new(offset));
+    }
+
+    /// Seeds what is random without a seed of the script's own: `math.random`,
+    /// `Random.new()`, `BrickColor.random` and the choice of a spawn. Without it they
+    /// follow a fixed sequence.
+    pub fn set_random_seed(&self, seed: u64) {
+        // Fails only if `math.randomseed` were gone, and scripts cannot remove it.
+        let _ = crate::values::random::seed(&self.shared, seed);
     }
 
     /// Sets how many seconds script code may run without yielding. Zero, a negative
