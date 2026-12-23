@@ -2,7 +2,9 @@
 
 **A Roblox-compatible game engine.**
 
-PlaceWright loads your place files (`.rbxl` or `.rbxlx`, saved from Studio) and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host. It builds a single-player game for Windows, or a client for players plus server files you run on your own machines, and a browser client served by that server.
+PlaceWright loads your place files (`.rbxl` or `.rbxlx`, saved from Studio or built with Rojo) and runs their Luau scripts unchanged on an engine of its own, written in Rust. What comes out is a standalone game that you own and host. It builds a single-player game for Windows, or a client for players plus server files you run on your own machines, and a browser client served by that server.
+
+Keep the tools you already use: Studio, Rojo, roblox-ts or your own editor. If it builds to a place file, PlaceWright can load it.
 
 Not affiliated with Roblox Corporation.
 
