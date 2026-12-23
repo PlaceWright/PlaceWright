@@ -1,5 +1,7 @@
 //! The physics interface. Nothing here names the engine behind it.
 
+use std::collections::BTreeSet;
+
 use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::InstanceId;
@@ -80,6 +82,74 @@ pub struct BoxDesc {
     pub collides: bool,
     /// What it is made of.
     pub surface: Surface,
+}
+
+/// One part of a body made of several, held together: parts welded to each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MemberDesc {
+    /// Names the part. Every query and push takes it as it takes a lone body's.
+    pub id: BodyId,
+    /// The part. The first of a body says whether the whole body moves.
+    pub desc: BoxDesc,
+    /// Whether it adds nothing to the body's mass.
+    pub massless: bool,
+}
+
+/// Names one joint of a world: the instance it comes from, and which of that
+/// instance's joints it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct JointId(pub InstanceId, pub u8);
+
+/// What a joint does along or about one axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum JointAxis {
+    /// Nothing.
+    Free,
+    /// Holds the two frames together.
+    Locked,
+    /// Keeps how far the second frame is from the first within bounds.
+    Limited {
+        /// The least it may be.
+        min: f32,
+        /// The most.
+        max: f32,
+    },
+    /// Pushes the second frame to move at a speed as seen from the first.
+    Driven {
+        /// The speed, in studs or radians a second.
+        velocity: f32,
+        /// The most it may push with.
+        max_force: f32,
+        /// The least and most it may be moved to.
+        limits: Option<[f32; 2]>,
+    },
+    /// Pulls the two frames together as a damped spring does, whatever the masses.
+    Sprung {
+        /// How fast it would swing with no damping, in radians a second.
+        frequency: f32,
+        /// The damping: 1 comes to rest soonest without passing the goal.
+        ratio: f32,
+        /// The most it may pull with.
+        max_force: f32,
+    },
+}
+
+/// A joint between two bodies: a frame on each, and what holds between the frames
+/// along and about the axes of the first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JointDesc {
+    /// The first body; `None` for the world itself, which never moves.
+    pub first: Option<BodyId>,
+    /// The second.
+    pub second: BodyId,
+    /// The frame on the first, as that part sees it, or in world space.
+    pub first_frame: CFrame,
+    /// The frame on the second, as that part sees it.
+    pub second_frame: CFrame,
+    /// Along X, Y and Z.
+    pub linear: [JointAxis; 3],
+    /// About X, Y and Z.
+    pub angular: [JointAxis; 3],
 }
 
 /// An upright capsule that cannot tip over: the body of a character.
@@ -170,6 +240,37 @@ pub trait PhysicsWorld {
     /// Adds a box, or replaces the body of that id with it. A body that was moving and
     /// stays [`Motion::Dynamic`] keeps its velocity. Bodies resting on it are woken.
     fn set_box(&mut self, id: BodyId, desc: &BoxDesc);
+
+    /// Makes one body of several parts, in place of the bodies those ids had. Each part
+    /// is where its own `cframe` says and moves with the first. The motion the parts
+    /// had is kept, as a whole: parts that join share it by their masses, and one that
+    /// leaves goes on as it was going. [`set_box`](Self::set_box) is this with one part.
+    fn set_assembly(&mut self, members: &[MemberDesc]);
+
+    /// Adds a joint, or gives one of that id a new description. One whose bodies are not
+    /// both there, are one body, or neither move, holds nothing until that changes. A
+    /// body asleep is woken by it only if `wake`.
+    fn set_joint(&mut self, id: JointId, desc: &JointDesc, wake: bool);
+
+    /// Removes a joint and wakes its bodies. False if there was none of that id.
+    fn remove_joint(&mut self, id: JointId) -> bool;
+
+    /// The pairs of parts that pass through each other. Replaces the pairs given
+    /// before.
+    fn set_passing(&mut self, pairs: BTreeSet<(BodyId, BodyId)>);
+
+    /// Pushes a moving body in the next step only: `force` through `point`, in world
+    /// space, and `torque`. What is added between steps adds up. A body asleep is not
+    /// woken by it. False if there is none, or it is fixed.
+    fn add_force(&mut self, id: BodyId, force: [f32; 3], point: [f32; 3], torque: [f32; 3])
+        -> bool;
+
+    /// The centre of mass of the whole body a part is of.
+    fn center_of_mass(&self, id: BodyId) -> Option<[f32; 3]>;
+
+    /// How readily a body turns: the turning speed a torque of `axis` would add each
+    /// second. Zero for a fixed one.
+    fn turned_by(&self, id: BodyId, axis: [f32; 3]) -> [f32; 3];
 
     /// Adds a capsule, or replaces the body of that id with it, at rest.
     fn set_capsule(&mut self, id: BodyId, desc: &CapsuleDesc);

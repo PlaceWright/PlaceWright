@@ -7,21 +7,28 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
+use placewright_core::constraint;
 use placewright_core::{DataModel, Error as TreeError, InstanceId, Value};
 
 use crate::call::{fail, guard, Args};
 use crate::runtime::Shared;
 use crate::signal::flush_if_immediate;
 use crate::task::Task;
+use crate::values::from_lua;
 
 /// The methods only some classes have.
-pub(crate) const METHODS: [(&str, &str); 6] = [
+pub(crate) const METHODS: [(&str, &str); 11] = [
     ("AddItem", "Debris"),
     ("addItem", "Debris"),
     ("IsClient", "RunService"),
     ("IsServer", "RunService"),
     ("IsStudio", "RunService"),
     ("IsRunning", "RunService"),
+    ("GetConstraints", constraint::ATTACHMENT),
+    ("GetAxis", constraint::ATTACHMENT),
+    ("SetAxis", constraint::ATTACHMENT),
+    ("GetSecondaryAxis", constraint::ATTACHMENT),
+    ("SetSecondaryAxis", constraint::ATTACHMENT),
 ];
 
 /// Seconds an item given to `Debris` lasts unless the script says otherwise.
@@ -125,6 +132,37 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
     })?;
     changes("AddItem", |s, _, args| add_debris(s, args))?;
     changes("addItem", |s, _, args| add_debris(s, args))?;
+
+    // The older way to an attachment's axes.
+    for (name, property) in [("SetAxis", "Axis"), ("SetSecondaryAxis", "SecondaryAxis")] {
+        let s = shared.clone();
+        let function = guard(lua, name, move |_, args| {
+            let id = args.this()?;
+            let axis = from_lua(args.get(1)).or_else(|_| args.bad(1, "Vector3"))?;
+            tree(s.model.borrow_mut().set(id, property, axis))?;
+            flush_if_immediate(&s);
+            Ok(())
+        })?;
+        methods.raw_set(name, function)?;
+    }
+    for (name, property) in [("GetAxis", "Axis"), ("GetSecondaryAxis", "SecondaryAxis")] {
+        let s = shared.clone();
+        let function = guard(lua, name, move |lua, args| {
+            let axis = tree(s.model.borrow().get(args.this()?, property))?;
+            s.to_lua(lua, &axis)
+        })?;
+        methods.raw_set(name, function)?;
+    }
+    let s = shared.clone();
+    let function = guard(lua, "GetConstraints", move |lua, args| {
+        let found = constraint::constraints_of(&s.model.borrow(), args.this()?);
+        let table = lua.create_table_with_capacity(found.len(), 0)?;
+        for id in found {
+            table.raw_push(s.instance(lua, id)?)?;
+        }
+        Ok(table)
+    })?;
+    methods.raw_set("GetConstraints", function)?;
 
     type Find = fn(&Shared, InstanceId, &Args) -> mlua::Result<Option<InstanceId>>;
     let finds: [(&'static str, Find); 5] = [

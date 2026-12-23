@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use crate::runtime::Code;
 use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
+use placewright_core::constraint;
 use placewright_core::{ClassDb, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
@@ -299,7 +300,10 @@ pub(crate) fn register(
                 return s.to_lua(lua, &crate::terrain::max_extents());
             }
             if scriptable(&model, id, &key).is_some() {
-                let mut value = tree(model.get(id, &key))?;
+                let mut value = match constraint::worked_out(&model, id, &key) {
+                    Some(value) => value,
+                    None => tree(model.get(id, &key))?,
+                };
                 // A file does not store `Workspace.Terrain`: it is the workspace's
                 // one `Terrain`, wherever that is among its children.
                 if key == "Terrain"
@@ -374,6 +378,12 @@ pub(crate) fn register(
             }
             // The tree is not borrowed here: a conversion may write to the output.
             let value = property_value(lua, &s, &classes, &key, &expected, given)?;
+            // An attachment set by where it is in the world moves in its part.
+            let placed = constraint::placed(&s.model.borrow(), id, &key, &value);
+            let (key, value) = match placed {
+                Some(frame) => ("CFrame".to_owned(), Value::CFrame(frame)),
+                None => (key, value),
+            };
             tree(s.model.borrow_mut().set(id, &key, value))?;
             flush_if_immediate(&s);
             Ok(())

@@ -4,6 +4,9 @@
 //!   the `Content` property files store in its place. These come from the database's
 //!   migrations.
 //! - **Part placement.** `Position`, `Orientation` and `Rotation` are views of `CFrame`.
+//! - **Attachments.** The same three of an attachment, with `Axis` and `SecondaryAxis`,
+//!   and an `AlignOrientation`'s `PrimaryAxis` and `SecondaryAxis`.
+//! - **Friction.** A ball socket's `MaxFrictionTorque` is stored under another name.
 //! - **Velocities.** `Velocity` and `RotVelocity`, the names files store, are views of
 //!   `AssemblyLinearVelocity` and `AssemblyAngularVelocity`.
 //! - **Time of day.** `ClockTime` is a view of `TimeOfDay`, the one files store.
@@ -17,6 +20,7 @@
 
 use std::collections::BTreeSet;
 
+use placewright_core::constraint;
 use placewright_core::value::CFrame;
 use placewright_core::{ClassDbBuilder, PropertyLink, Value};
 use rbx_reflection::{PropertyKind, PropertySerialization};
@@ -37,6 +41,36 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
             .with_view("Orientation", orientation, set_orientation)
             .with_view("Rotation", rotation, set_rotation)
             .with_fires(["CFrame", "Position", "Orientation", "Rotation"]),
+    );
+    builder.add_link(
+        constraint::ATTACHMENT,
+        PropertyLink::new("CFrame")
+            .with_view("Position", position, set_position)
+            .with_view("Orientation", orientation, set_orientation)
+            .with_view("Rotation", rotation, set_rotation)
+            .with_view("Axis", axis, set_axis)
+            .with_view("SecondaryAxis", secondary_axis, set_secondary_axis)
+            .with_fires([
+                "CFrame",
+                "Position",
+                "Orientation",
+                "Rotation",
+                "Axis",
+                "SecondaryAxis",
+            ]),
+    );
+    builder.add_link(
+        "AlignOrientation",
+        PropertyLink::new("CFrame")
+            .with_view("PrimaryAxis", axis, set_axis)
+            .with_view("SecondaryAxis", secondary_axis, set_secondary_axis)
+            .with_fires(["CFrame", "PrimaryAxis", "SecondaryAxis"]),
+    );
+    builder.add_link(
+        "BallSocketConstraint",
+        PropertyLink::new("MaxFrictionTorque")
+            .with_view("MaxFrictionTorqueXml", same, set_same_number)
+            .with_fires(["MaxFrictionTorque"]),
     );
     // A file stores a part's velocities under their older names.
     builder.add_link(
@@ -186,6 +220,37 @@ fn set_rotation(cframe: &Value, degrees: Value) -> Option<Value> {
     };
     let turned = CFrame::from_euler_xyz(degrees);
     Some(Value::CFrame(frame(cframe).with_rotation_of(turned)))
+}
+
+fn axis(cframe: &Value) -> Value {
+    Value::Vector3(frame(cframe).right_vector())
+}
+
+fn set_axis(cframe: &Value, axis: Value) -> Option<Value> {
+    let Value::Vector3(axis) = axis else {
+        return None;
+    };
+    let now = frame(cframe);
+    let up = now.up_vector();
+    Some(Value::CFrame(constraint::with_axes(&now, axis, up)))
+}
+
+fn secondary_axis(cframe: &Value) -> Value {
+    Value::Vector3(frame(cframe).up_vector())
+}
+
+fn set_secondary_axis(cframe: &Value, axis: Value) -> Option<Value> {
+    let Value::Vector3(axis) = axis else {
+        return None;
+    };
+    Some(Value::CFrame(constraint::with_secondary(
+        &frame(cframe),
+        axis,
+    )))
+}
+
+fn set_same_number(_: &Value, value: Value) -> Option<Value> {
+    matches!(value, Value::Number(_)).then_some(value)
 }
 
 // ----- Velocities -----

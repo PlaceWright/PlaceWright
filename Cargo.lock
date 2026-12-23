@@ -4198,6 +4198,7 @@ dependencies = [
  "placewright-core",
  "placewright-physics",
  "placewright-place",
+ "placewright-rig",
  "placewright-script",
 ]
 

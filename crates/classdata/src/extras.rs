@@ -75,6 +75,27 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     builder
         .add_default("Motor6D", "Transform", Value::CFrame(CFrame::IDENTITY))
         .add_default("Animation", "AnimationId", Value::string(""));
+    let weld = "WeldConstraint";
+    builder
+        .add_default(weld, "Enabled", Value::Bool(true))
+        .add_default(weld, "Part0", Value::Instance(None))
+        .add_default(weld, "Part1", Value::Instance(None))
+        .add_default(
+            "BallSocketConstraint",
+            "MaxFrictionTorque",
+            Value::Number(0.0),
+        )
+        .add_default(
+            "AlignOrientation",
+            "LookAtPosition",
+            Value::Vector3([0.0; 3]),
+        )
+        .add_default(
+            "AnimationConstraint",
+            "Transform",
+            Value::CFrame(CFrame::IDENTITY),
+        )
+        .add_default("Bone", "Transform", Value::CFrame(CFrame::IDENTITY));
     // The database lacks the property, and does not say that only `TweenService:Create`
     // makes a tween.
     let mut tween_info = PropertyInfo::new("TweenInfo", ValueType::Other("TweenInfo".into()));

@@ -8,6 +8,7 @@
 mod cframe;
 pub mod classdb;
 mod clone;
+pub mod constraint;
 pub mod datamodel;
 pub mod easing;
 pub mod humanoid;

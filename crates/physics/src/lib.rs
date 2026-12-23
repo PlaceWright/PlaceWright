@@ -11,6 +11,8 @@
 //!
 //! Lengths are studs, times are seconds. The design is in `.claude/docs/design/physics.md`.
 
+mod assembly;
+mod constraint;
 mod material;
 mod rapier;
 mod sync;
@@ -23,5 +25,6 @@ pub use sync::{PartHit, Physics, SUBSTEPS, TERRAIN_CHUNKS_PER_SYNC, WATER_DENSIT
 pub use terrain::TerrainMaterials;
 pub use water::TerrainWater;
 pub use world::{
-    BodyId, BoxDesc, CapsuleDesc, GroundHit, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
+    BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
+    Motion, PhysicsWorld, RayHit, Surface,
 };

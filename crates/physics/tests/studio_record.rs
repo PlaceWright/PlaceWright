@@ -59,9 +59,9 @@ station! {
     piles_and_a_pegboard: "27-piles-and-a-pegboard", 98;
     stairs: "28-stairs", 90;
     half_pipes: "29-half-pipes", 98;
-    welded_assemblies: "30-welded-assemblies", 18;
+    welded_assemblies: "30-welded-assemblies", 70;
     flags_and_odd_starts: "31-flags-and-odd-starts", 66;
-    constraints: "32-constraints", 3;
+    constraints: "32-constraints", 93;
 }
 
 /// Prints every station's score. With `STATION` set to the start of a file name it

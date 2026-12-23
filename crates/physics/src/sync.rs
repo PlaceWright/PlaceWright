@@ -5,14 +5,17 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
 use placewright_core::part::PartShape;
+use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_terrain::{Live, Material, Mesher, CHUNK_STUDS};
 
+use crate::assembly::{self, Part, Welds};
+use crate::constraint::Constraints;
 use crate::material;
 use crate::rapier::RapierWorld;
 use crate::terrain::{self, TerrainMaterials};
 use crate::water::{self, TerrainWater, WaterChunks};
-use crate::world::{BodyId, BoxDesc, Motion, PhysicsWorld, Surface};
+use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld, Surface};
 
 /// The density of terrain water, in the units of a material's density: a part less
 /// dense floats in it, and one more dense sinks.
@@ -68,6 +71,15 @@ const ANGULAR_VELOCITY: &str = "AssemblyAngularVelocity";
 /// What was last mirrored of one part.
 struct Tracked {
     desc: BoxDesc,
+    massless: bool,
+    /// The part whose body this one is in, itself for one on its own, and where it is
+    /// from that part.
+    root: InstanceId,
+    offset: CFrame,
+    /// For a root, how many parts its body has.
+    members: usize,
+    /// The `CFrame` last read from the tree or written to it: any other is a script's.
+    placed: CFrame,
     /// The sync pass that last saw the part.
     seen: u64,
     /// The velocities last read from the tree or written to it: any other value
@@ -138,6 +150,13 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     water_reads: u64,
     /// Parts something else simulates.
     claimed: BTreeSet<InstanceId>,
+    /// The welds between parts.
+    welds: Welds,
+    /// Parts welded to one something else moves, in an order they can be placed in:
+    /// the part each hangs from, itself, and where it is from that.
+    hanging: Vec<(InstanceId, InstanceId, CFrame)>,
+    /// The constraints between parts.
+    constraints: Constraints,
     /// Whether unanchored parts are held where the tree puts them.
     follows: bool,
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
@@ -178,6 +197,9 @@ impl<W: PhysicsWorld> Physics<W> {
             water_points: 0,
             water_reads: 0,
             claimed: BTreeSet::new(),
+            welds: Welds::default(),
+            hanging: Vec::new(),
+            constraints: Constraints::default(),
             follows: false,
             host_builds_terrain: false,
             pass: 0,
@@ -402,66 +424,52 @@ impl<W: PhysicsWorld> Physics<W> {
             let all = model.descendants(workspace).unwrap_or_default();
             // A part a joint holds to another goes where that one goes: whoever
             // places jointed parts moves it, and it is no box of its own.
-            let held: BTreeSet<InstanceId> =
+            let mut led: BTreeSet<InstanceId> =
                 all.iter().filter_map(|id| held_part(model, *id)).collect();
-            for id in all {
-                if self.claimed.contains(&id) || held.contains(&id) {
+            led.extend(&self.claimed);
+            // Neither is one welded to such a part.
+            let welds = self.welds.read(model, &all);
+            self.hanging = if welds.is_empty() {
+                Vec::new()
+            } else {
+                assembly::followers(&led, &welds)
+            };
+            led.extend(self.hanging.iter().map(|(_, part, _)| *part));
+            let mut parts = BTreeMap::new();
+            let mut order = Vec::new();
+            for id in &all {
+                if led.contains(id) {
                     continue;
                 }
-                let Some(mut desc) = describe(model, id) else {
+                let Some(mut part) = describe(model, *id) else {
                     continue;
                 };
                 if self.follows {
-                    desc.motion = Motion::Fixed;
+                    part.desc.motion = Motion::Fixed;
                 }
-                let tracked = match self.tracked.get_mut(&id) {
-                    Some(tracked) => {
-                        tracked.seen = pass;
-                        if tracked.desc != desc {
-                            tracked.desc = desc;
-                            self.world.set_box(id.into(), &desc);
-                        }
-                        tracked
-                    }
-                    None => {
-                        self.world.set_box(id.into(), &desc);
-                        self.tracked.entry(id).or_insert(Tracked {
-                            desc,
-                            seen: pass,
-                            linear: None,
-                            angular: None,
-                        })
-                    }
-                };
-                // A velocity a script set is the body's from now on. One that was
-                // never read is taken only if it is not zero, so a part at rest that
-                // is replaced keeps what it was doing.
-                if desc.motion == Motion::Dynamic {
-                    let body = BodyId::Instance(id);
-                    let read = |name: &str| match model.get(id, name) {
-                        Ok(Value::Vector3(v)) if v.iter().all(|n| n.is_finite()) => Some(v),
-                        _ => None,
-                    };
-                    if let Some(linear) = read(LINEAR_VELOCITY) {
-                        if tracked
-                            .linear
-                            .map_or(linear != [0.0; 3], |last| last != linear)
-                        {
-                            self.world.set_linear_velocity(body, linear);
-                        }
-                        tracked.linear = Some(linear);
-                    }
-                    if let Some(angular) = read(ANGULAR_VELOCITY) {
-                        if tracked
-                            .angular
-                            .map_or(angular != [0.0; 3], |last| last != angular)
-                        {
-                            self.world.set_angular_velocity(body, angular);
-                        }
-                        tracked.angular = Some(angular);
-                    }
+                parts.insert(*id, part);
+                order.push(*id);
+            }
+            // Where the server puts each part, a client leaves it: it welds nothing.
+            let groups = if welds.is_empty() || self.follows {
+                Vec::new()
+            } else {
+                assembly::group(&parts, &welds)
+            };
+            let grouped: BTreeSet<InstanceId> = groups
+                .iter()
+                .flat_map(|group| group.members.iter().map(|(id, _)| *id))
+                .collect();
+            for group in &groups {
+                self.mirror(model, &parts, &group.members);
+            }
+            for id in order {
+                if !grouped.contains(&id) {
+                    self.mirror(model, &parts, &[(id, CFrame::IDENTITY)]);
                 }
             }
+            self.constraints
+                .read(model, &all, &mut self.world, &self.claimed);
         }
         let terrain = terrain_of(model);
         // Once the body is there, a sync builds at most so many chunks again; a body
@@ -480,6 +488,140 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             keep
         });
+    }
+
+    /// Brings one body up to date with the tree: the parts welded into it, the root
+    /// first, each with where it is from the root.
+    fn mirror(
+        &mut self,
+        model: &DataModel,
+        parts: &BTreeMap<InstanceId, Part>,
+        members: &[(InstanceId, CFrame)],
+    ) {
+        let root = members[0].0;
+        let lone = members.len() == 1;
+        // A part a script moved takes the whole body along.
+        let moved = members.iter().find_map(|(id, offset)| {
+            let last = self.tracked.get(id)?;
+            let now = parts[id].desc.cframe;
+            (last.placed != now).then(|| {
+                if lone {
+                    now
+                } else {
+                    now.times(&offset.inverse())
+                }
+            })
+        });
+        let known = self.tracked.get(&root);
+        let origin = moved
+            .or_else(|| known.map(|root| root.desc.cframe))
+            .unwrap_or(parts[&root].desc.cframe);
+        let mut changed = moved.is_some() || known.is_none_or(|root| root.members != members.len());
+        let motion = parts[&root].desc.motion;
+        let mut wanted = Vec::with_capacity(members.len());
+        for (id, offset) in members {
+            let part = &parts[id];
+            let last = self.tracked.get(id);
+            let same_place = last.is_some_and(|last| last.root == root && last.offset == *offset);
+            let cframe = match last {
+                Some(last) if moved.is_none() && same_place => last.desc.cframe,
+                _ if lone => origin,
+                _ => origin.times(offset),
+            };
+            let desc = BoxDesc {
+                cframe,
+                motion,
+                ..part.desc
+            };
+            let massless = part.massless && *id != root;
+            changed |= !same_place
+                || last.is_none_or(|last| last.desc != desc || last.massless != massless);
+            wanted.push(MemberDesc {
+                id: (*id).into(),
+                desc,
+                massless,
+            });
+        }
+        if changed {
+            self.world.set_assembly(&wanted);
+        }
+        let pass = self.pass;
+        for ((id, offset), wanted) in members.iter().zip(&wanted) {
+            let placed = parts[id].desc.cframe;
+            let tracked = self.tracked.entry(*id).or_insert(Tracked {
+                desc: wanted.desc,
+                massless: wanted.massless,
+                root,
+                offset: *offset,
+                members: 0,
+                placed,
+                seen: pass,
+                linear: None,
+                angular: None,
+            });
+            tracked.desc = wanted.desc;
+            tracked.massless = wanted.massless;
+            tracked.root = root;
+            tracked.offset = *offset;
+            tracked.members = if *id == root { members.len() } else { 0 };
+            tracked.placed = placed;
+            tracked.seen = pass;
+        }
+        if motion != Motion::Dynamic {
+            return;
+        }
+        // A velocity a script set is the body's from now on. One that was never read is
+        // taken only if it is not zero, so a part at rest that is replaced keeps what it
+        // was doing. The root's own counts before the others'.
+        for (id, _) in members.iter().rev() {
+            let Some(tracked) = self.tracked.get_mut(id) else {
+                continue;
+            };
+            let body = BodyId::Instance(*id);
+            let read = |name: &str| match model.get(*id, name) {
+                Ok(Value::Vector3(v)) if v.iter().all(|n| n.is_finite()) => Some(v),
+                _ => None,
+            };
+            if let Some(linear) = read(LINEAR_VELOCITY) {
+                if tracked
+                    .linear
+                    .map_or(linear != [0.0; 3], |last| last != linear)
+                {
+                    self.world.set_linear_velocity(body, linear);
+                }
+                tracked.linear = Some(linear);
+            }
+            if let Some(angular) = read(ANGULAR_VELOCITY) {
+                if tracked
+                    .angular
+                    .map_or(angular != [0.0; 3], |last| last != angular)
+                {
+                    self.world.set_angular_velocity(body, angular);
+                }
+                tracked.angular = Some(angular);
+            }
+        }
+    }
+
+    /// Whether any part is welded to one something else moves.
+    pub fn hangs(&self) -> bool {
+        !self.hanging.is_empty()
+    }
+
+    /// Puts each part welded to one something else moves where that one now is. The
+    /// host calls it once whatever moves those parts has; [`step`](Self::step) does it
+    /// too.
+    pub fn place_hanging(&self, model: &mut DataModel) {
+        for (leader, part, offset) in &self.hanging {
+            let Ok(Value::CFrame(at)) = model.get(*leader, "CFrame") else {
+                continue;
+            };
+            let place = Value::CFrame(at.times(offset));
+            if model.get(*part, "CFrame").as_ref() != Ok(&place) {
+                // Fails only for a part already gone, which needs nothing more.
+                let _ = model.set_quietly(*part, "CFrame", place);
+            }
+        }
     }
 
     /// Gives the terrain the body of its live grid, after handing the grid the bytes
@@ -718,6 +860,7 @@ impl<W: PhysicsWorld> Physics<W> {
         self.buoy();
         let part = (dt / f64::from(self.substeps)) as f32;
         for _ in 0..self.substeps {
+            self.constraints.solve(&mut self.world, part);
             self.world.step(part);
         }
         let floor = model
@@ -729,23 +872,31 @@ impl<W: PhysicsWorld> Physics<W> {
             });
         let mut fallen = Vec::new();
         for (id, tracked) in &mut self.tracked {
-            if tracked.desc.motion != Motion::Dynamic {
-                continue;
-            }
-            let Some(now) = self.world.transform(BodyId::Instance(*id)) else {
+            let now = if tracked.desc.motion == Motion::Dynamic {
+                let Some(now) = self.world.transform(BodyId::Instance(*id)) else {
+                    continue;
+                };
+                if !now.position.iter().all(|n| n.is_finite()) {
+                    continue;
+                }
+                if floor.is_some_and(|floor| now.position[1] < floor) {
+                    fallen.push(*id);
+                    continue;
+                }
+                now
+            } else if tracked.placed != tracked.desc.cframe {
+                // Welded to an anchored part, and put in its place.
+                tracked.desc.cframe
+            } else {
                 continue;
             };
-            if !now.position.iter().all(|n| n.is_finite()) {
-                continue;
-            }
-            if floor.is_some_and(|floor| now.position[1] < floor) {
-                fallen.push(*id);
-                continue;
-            }
-            if now != tracked.desc.cframe
-                && model.set_quietly(*id, "CFrame", Value::CFrame(now)).is_ok()
+            if now != tracked.placed && model.set_quietly(*id, "CFrame", Value::CFrame(now)).is_ok()
             {
-                tracked.desc.cframe = now;
+                tracked.placed = now;
+            }
+            tracked.desc.cframe = now;
+            if tracked.desc.motion != Motion::Dynamic {
+                continue;
             }
             // The velocities, for scripts to read: written when they change, so a
             // part that has come to rest is written once more, with none.
@@ -777,6 +928,7 @@ impl<W: PhysicsWorld> Physics<W> {
             // Fails only for an instance already gone, which needs nothing more.
             let _ = model.destroy(id);
         }
+        self.place_hanging(model);
     }
 }
 
@@ -808,8 +960,8 @@ fn held_part(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
     (part0 != part1).then_some(part1)
 }
 
-/// The box of a part, or nothing for an instance that is not a simulated part.
-fn describe(model: &DataModel, id: InstanceId) -> Option<BoxDesc> {
+/// A part, or nothing for an instance that is not a simulated part.
+fn describe(model: &DataModel, id: InstanceId) -> Option<Part> {
     if !model.is_a(id, PART_CLASS).ok()? || model.is_a(id, TERRAIN_CLASS).ok()? {
         return None;
     }
@@ -839,7 +991,7 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<BoxDesc> {
             _ => Surface::PLASTIC,
         },
     };
-    Some(BoxDesc {
+    let desc = BoxDesc {
         cframe,
         size,
         shape: PartShape::of(model, id),
@@ -850,6 +1002,15 @@ fn describe(model: &DataModel, id: InstanceId) -> Option<BoxDesc> {
         },
         collides: flag("CanCollide", true),
         surface,
+    };
+    Some(Part {
+        desc,
+        massless: flag("Massless", false),
+        priority: match model.get(id, "RootPriority") {
+            Ok(Value::Number(priority)) => priority as i32,
+            Ok(Value::Int(priority)) => priority as i32,
+            _ => 0,
+        },
     })
 }
 

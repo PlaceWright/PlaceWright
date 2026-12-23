@@ -1,0 +1,228 @@
+//! Which parts are welded into one body, and where each is in it.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use placewright_core::constraint;
+use placewright_core::value::CFrame;
+use placewright_core::{DataModel, InstanceId, Value};
+
+use crate::world::{BoxDesc, Motion};
+
+/// A part as the tree has it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Part {
+    pub(crate) desc: BoxDesc,
+    pub(crate) massless: bool,
+    pub(crate) priority: i32,
+}
+
+/// One weld: the second part is where the first's frame times `offset` says.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Weld {
+    pub(crate) parts: [InstanceId; 2],
+    pub(crate) offset: CFrame,
+}
+
+/// Parts that move as one: the root, and each other part with where it is from it.
+#[derive(Clone, Debug)]
+pub(crate) struct Assembly {
+    pub(crate) members: Vec<(InstanceId, CFrame)>,
+}
+
+/// Reads the welds of a tree. A `WeldConstraint` holds its parts as they were when it
+/// took hold, which is kept here for as long as it holds.
+#[derive(Debug, Default)]
+pub(crate) struct Welds {
+    held: BTreeMap<InstanceId, Weld>,
+}
+
+fn two_parts(model: &DataModel, id: InstanceId) -> Option<[InstanceId; 2]> {
+    let part = |name: &str| match model.get(id, name) {
+        Ok(Value::Instance(Some(part))) if model.is_a(part, "BasePart") == Ok(true) => Some(part),
+        _ => None,
+    };
+    let parts = [part("Part0")?, part("Part1")?];
+    (parts[0] != parts[1]).then_some(parts)
+}
+
+fn cframe(model: &DataModel, id: InstanceId, name: &str) -> CFrame {
+    match model.get(id, name) {
+        Ok(Value::CFrame(frame)) => frame,
+        _ => CFrame::IDENTITY,
+    }
+}
+
+impl Welds {
+    /// The enabled welds among those instances, in their order.
+    pub(crate) fn read(&mut self, model: &DataModel, all: &[InstanceId]) -> Vec<Weld> {
+        let mut welds = Vec::new();
+        let mut held = BTreeMap::new();
+        for id in all {
+            let Ok(class) = model.class_name(*id) else {
+                continue;
+            };
+            let kind = match &*class {
+                "WeldConstraint"
+                | "Weld"
+                | "Snap"
+                | "ManualWeld"
+                | "Glue"
+                | "ManualGlue"
+                | "RigidConstraint"
+                | "AnimationConstraint" => &*class,
+                _ => continue,
+            };
+            if model.get(*id, "Enabled") == Ok(Value::Bool(false)) {
+                continue;
+            }
+            let weld = match kind {
+                "WeldConstraint" => {
+                    let Some(parts) = two_parts(model, *id) else {
+                        continue;
+                    };
+                    let last = self.held.get(id).filter(|weld| weld.parts == parts);
+                    let weld = last.copied().unwrap_or_else(|| Weld {
+                        parts,
+                        offset: cframe(model, parts[0], "CFrame")
+                            .inverse()
+                            .times(&cframe(model, parts[1], "CFrame")),
+                    });
+                    held.insert(*id, weld);
+                    weld
+                }
+                "RigidConstraint" | "AnimationConstraint" => {
+                    let animated = kind == "AnimationConstraint";
+                    if animated && model.get(*id, "IsKinematic") != Ok(Value::Bool(true)) {
+                        continue;
+                    }
+                    let seats = constraint::attachments(model, *id)
+                        .map(|both| both.map(|one| constraint::seat(model, one)));
+                    let Some([Some((Some(one), first)), Some((Some(two), second))]) = seats else {
+                        continue;
+                    };
+                    if one == two {
+                        continue;
+                    }
+                    let first = if animated {
+                        first.times(&cframe(model, *id, "Transform"))
+                    } else {
+                        first
+                    };
+                    Weld {
+                        parts: [one, two],
+                        offset: first.times(&second.inverse()),
+                    }
+                }
+                _ => {
+                    let Some(parts) = two_parts(model, *id) else {
+                        continue;
+                    };
+                    Weld {
+                        parts,
+                        offset: cframe(model, *id, "C0").times(&cframe(model, *id, "C1").inverse()),
+                    }
+                }
+            };
+            welds.push(weld);
+        }
+        self.held = held;
+        welds
+    }
+}
+
+/// The parts welds hold, straight or through others, to one of `leaders`, which
+/// something else moves, with the part each hangs from and where it is from that.
+/// The order is one they can be placed in.
+pub(crate) fn followers(
+    leaders: &BTreeSet<InstanceId>,
+    welds: &[Weld],
+) -> Vec<(InstanceId, InstanceId, CFrame)> {
+    let mut found = Vec::new();
+    let mut reached = leaders.clone();
+    let touching = by_part(welds);
+    let mut todo: VecDeque<InstanceId> = leaders
+        .iter()
+        .filter(|leader| touching.contains_key(leader))
+        .copied()
+        .collect();
+    while let Some(from) = todo.pop_front() {
+        for (to, offset) in touching.get(&from).map(Vec::as_slice).unwrap_or_default() {
+            if reached.insert(*to) {
+                found.push((from, *to, *offset));
+                todo.push_back(*to);
+            }
+        }
+    }
+    found
+}
+
+/// The parts each part is welded to, with where they are from it.
+fn by_part(welds: &[Weld]) -> BTreeMap<InstanceId, Vec<(InstanceId, CFrame)>> {
+    let mut touching: BTreeMap<InstanceId, Vec<(InstanceId, CFrame)>> = BTreeMap::new();
+    for Weld {
+        parts: [one, two],
+        offset,
+    } in welds
+    {
+        touching.entry(*one).or_default().push((*two, *offset));
+        touching
+            .entry(*two)
+            .or_default()
+            .push((*one, offset.inverse()));
+    }
+    touching
+}
+
+/// Groups welded parts. An anchored part is always a root, so two of them are never of
+/// one assembly and what is welded to both goes with the nearer. Otherwise the root is
+/// a part with mass before one without, then the one of the highest `RootPriority`,
+/// then the largest. A part welded to nothing is in no group.
+pub(crate) fn group(parts: &BTreeMap<InstanceId, Part>, welds: &[Weld]) -> Vec<Assembly> {
+    let mut touching = by_part(welds);
+    touching.retain(|part, _| parts.contains_key(part));
+    let mut order: Vec<InstanceId> = touching.keys().copied().collect();
+    let rank = |id: &InstanceId| {
+        let part = &parts[id];
+        let size = part.desc.size;
+        (
+            part.desc.motion != Motion::Fixed,
+            part.massless,
+            std::cmp::Reverse(part.priority),
+            std::cmp::Reverse((size[0] * size[1] * size[2] * 1000.0) as i64),
+        )
+    };
+    order.sort_by_key(rank);
+    let mut reached: BTreeSet<InstanceId> = BTreeSet::new();
+    let mut groups = Vec::new();
+    // Every anchored part spreads at once; then each root that is left on its own.
+    let anchored = order
+        .iter()
+        .take_while(|id| parts[id].desc.motion == Motion::Fixed)
+        .count();
+    let (fixed, loose) = order.split_at(anchored);
+    let mut spread = |roots: &[InstanceId]| {
+        let mut todo = VecDeque::new();
+        for root in roots {
+            if reached.insert(*root) {
+                todo.push_back((groups.len(), *root, CFrame::IDENTITY));
+                groups.push(Assembly {
+                    members: vec![(*root, CFrame::IDENTITY)],
+                });
+            }
+        }
+        while let Some((group, from, at)) = todo.pop_front() {
+            for (to, offset) in &touching[&from] {
+                if parts.contains_key(to) && reached.insert(*to) {
+                    let place = at.times(offset);
+                    groups[group].members.push((*to, place));
+                    todo.push_back((group, *to, place));
+                }
+            }
+        }
+    };
+    spread(fixed);
+    for root in loose {
+        spread(std::slice::from_ref(root));
+    }
+    groups
+}

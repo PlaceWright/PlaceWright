@@ -12,6 +12,7 @@ placewright-core.workspace = true
 placewright-script.workspace = true
 placewright-physics.workspace = true
 placewright-character.workspace = true
+placewright-rig.workspace = true
 
 [dev-dependencies]
 placewright-classdata.workspace = true

@@ -1,6 +1,6 @@
 //! The physics interface over Rapier. No Rapier type leaves this module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
@@ -8,12 +8,14 @@ use rapier3d::math::{Matrix, Pose, Rotation, Vector};
 use rapier3d::parry::query::ShapeCastOptions;
 use rapier3d::prelude::{
     ActiveHooks, CoefficientCombineRule, Collider, ColliderBuilder, ColliderHandle,
-    ContactModificationContext, LockedAxes, MassProperties, PairContacts, PairFilterContext,
-    PhysicsHooks, QueryFilter, Ray, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
+    ContactModificationContext, GenericJoint, ImpulseJointHandle, JointAxesMask, JointLimits,
+    JointMotor, LockedAxes, MassProperties, MotorModel, PairContacts, PairFilterContext,
+    PhysicsHooks, QueryFilter, Ray, RigidBody, RigidBodyBuilder, RigidBodyHandle, SolverFlags,
 };
 
 use crate::world::{
-    BodyId, BoxDesc, CapsuleDesc, GroundHit, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
+    BodyId, BoxDesc, CapsuleDesc, GroundHit, JointAxis, JointDesc, JointId, MemberDesc, MeshDesc,
+    Motion, PhysicsWorld, RayHit, Surface,
 };
 
 /// Studs in a metre, from the published size of a stud (0.28 m). The engine's
@@ -39,12 +41,37 @@ const MOST_BESIDE: usize = 8;
 const DEFAULT_GRAVITY: f32 = 196.2;
 
 struct Entry {
+    /// The body, shared by every part welded into it.
     body: RigidBodyHandle,
+    /// Where the part is, seen from the body.
+    offset: Pose,
+    /// The steady push on the part, if there is one.
+    push: Option<Push>,
     /// The collider of a body of one shape; none for one made of pieces.
     collider: Option<ColliderHandle>,
     /// The colliders of a body made of surfaces of triangles, such as terrain, by
     /// piece.
     pieces: BTreeMap<[i32; 3], Vec<ColliderHandle>>,
+}
+
+/// A push held at every step: a force through a part's position, a turn about it, and
+/// how fast the velocities fall away.
+#[derive(Clone, Copy)]
+struct Push {
+    force: Vector,
+    torque: Vector,
+    drag: f32,
+}
+
+/// A joint asked for, and the engine's own if both bodies are there.
+struct Joint {
+    desc: JointDesc,
+    made: Option<Made>,
+}
+
+struct Made {
+    handle: ImpulseJointHandle,
+    bodies: [RigidBodyHandle; 2],
 }
 
 /// A [`PhysicsWorld`] simulated by Rapier.
@@ -55,6 +82,22 @@ pub struct RapierWorld {
     /// Each body's linear and angular velocity as the step began, by the index of
     /// its handle. Kept between steps only to save making it again.
     before: Vec<[Vector; 2]>,
+    joints: BTreeMap<JointId, Joint>,
+    /// What a joint to the world itself is fixed to.
+    ground: RigidBodyHandle,
+    /// Pairs of parts that pass through each other, each both ways round.
+    passing: BTreeSet<(BodyId, BodyId)>,
+    /// The parts in those pairs.
+    passers: BTreeSet<BodyId>,
+    /// The parts with a steady push.
+    pushed: BTreeSet<BodyId>,
+    /// The force and torque about its centre of mass each body is given in the next
+    /// step alone.
+    forces: BTreeMap<(u32, u32), (RigidBodyHandle, Vector, Vector)>,
+    /// The bodies the last step pushed.
+    was_forced: Vec<RigidBodyHandle>,
+    /// Whether bodies came or went since the joints were last looked over.
+    bodies_changed: bool,
 }
 
 impl Default for RapierWorld {
@@ -76,26 +119,231 @@ impl RapierWorld {
     pub fn new() -> Self {
         let mut world = rapier3d::pipeline::PhysicsWorld::new();
         world.integration_parameters.length_unit = STUDS_PER_METRE;
+        // Long chains of joints settle on their forces over several steps.
+        world.integration_parameters.warmstart_joints = true;
         world.gravity = Vector::new(0.0, -DEFAULT_GRAVITY, 0.0);
+        let ground = world.insert_body(RigidBodyBuilder::fixed());
         RapierWorld {
             world,
             bodies: BTreeMap::new(),
             by_collider: BTreeMap::new(),
             before: Vec::new(),
+            joints: BTreeMap::new(),
+            ground,
+            passing: BTreeSet::new(),
+            passers: BTreeSet::new(),
+            pushed: BTreeSet::new(),
+            forces: BTreeMap::new(),
+            was_forced: Vec::new(),
+            bodies_changed: false,
         }
     }
 
     fn insert(&mut self, id: BodyId, body: RigidBodyBuilder, collider: Collider) {
         let (body, collider) = self.world.insert(body, collider);
+        self.enter(id, body, Pose::IDENTITY, collider);
+    }
+
+    /// Notes a part's place in a body.
+    fn enter(&mut self, id: BodyId, body: RigidBodyHandle, offset: Pose, collider: ColliderHandle) {
         self.by_collider.insert(collider.into_raw_parts(), id);
+        self.bodies_changed = true;
+        self.hook_passing(id, collider);
         self.bodies.insert(
             id,
             Entry {
                 body,
+                offset,
+                push: None,
                 collider: Some(collider),
                 pieces: BTreeMap::new(),
             },
         );
+    }
+
+    /// Has the engine ask about each contact of a part that passes through another.
+    fn hook_passing(&mut self, id: BodyId, collider: ColliderHandle) {
+        let passes = self.passers.contains(&id);
+        if let Some(collider) = self.world.colliders.get_mut(collider) {
+            let hooks = collider.active_hooks();
+            let mut wanted = hooks;
+            wanted.set(ActiveHooks::FILTER_CONTACT_PAIRS, passes);
+            if wanted != hooks {
+                collider.set_active_hooks(wanted);
+            }
+        }
+    }
+
+    fn body_of(&self, id: BodyId) -> Option<&RigidBody> {
+        self.world.bodies.get(self.bodies.get(&id)?.body)
+    }
+
+    fn body_of_mut(&mut self, id: BodyId) -> Option<&mut RigidBody> {
+        self.world.bodies.get_mut(self.bodies.get(&id)?.body)
+    }
+
+    /// The engine's own joint for a description, if its bodies are there, are two, and
+    /// one of them moves.
+    fn joined(&self, desc: &JointDesc) -> Option<([RigidBodyHandle; 2], GenericJoint)> {
+        let second = self.bodies.get(&desc.second)?;
+        let (first, offset) = match desc.first {
+            Some(first) => {
+                let first = self.bodies.get(&first)?;
+                (first.body, first.offset)
+            }
+            None => (self.ground, Pose::IDENTITY),
+        };
+        let moves = |handle: RigidBodyHandle| {
+            self.world
+                .bodies
+                .get(handle)
+                .is_some_and(|body| body.is_dynamic())
+        };
+        if first == second.body || !(moves(first) || moves(second.body)) {
+            return None;
+        }
+        if !valid(&desc.first_frame) || !valid(&desc.second_frame) {
+            return None;
+        }
+        let mut joint = GenericJoint {
+            local_frame1: offset * pose(&desc.first_frame),
+            local_frame2: second.offset * pose(&desc.second_frame),
+            ..GenericJoint::default()
+        };
+        for (at, axis) in desc.linear.iter().chain(&desc.angular).enumerate() {
+            let bit = JointAxesMask::from_bits_truncate(1 << at);
+            let limit = |joint: &mut GenericJoint, min: f32, max: f32| {
+                joint.limit_axes |= bit;
+                joint.limits[at] = JointLimits::from([min.max(-f32::MAX), max.min(f32::MAX)]);
+            };
+            match *axis {
+                JointAxis::Free => {}
+                JointAxis::Locked => joint.locked_axes |= bit,
+                JointAxis::Limited { min, max } => limit(&mut joint, min, max),
+                JointAxis::Driven {
+                    velocity,
+                    max_force,
+                    limits,
+                } => {
+                    joint.motor_axes |= bit;
+                    joint.motors[at] = JointMotor {
+                        target_vel: velocity,
+                        damping: DRIVEN_DAMPING,
+                        max_force: max_force.clamp(0.0, f32::MAX),
+                        model: MotorModel::ForceBased,
+                        ..JointMotor::default()
+                    };
+                    if let Some([min, max]) = limits {
+                        limit(&mut joint, min, max);
+                    }
+                }
+                JointAxis::Sprung {
+                    frequency,
+                    ratio,
+                    max_force,
+                } => {
+                    joint.motor_axes |= bit;
+                    joint.motors[at] = JointMotor {
+                        stiffness: frequency * frequency,
+                        damping: 2.0 * ratio * frequency,
+                        max_force: max_force.clamp(0.0, f32::MAX),
+                        model: MotorModel::AccelerationBased,
+                        ..JointMotor::default()
+                    };
+                }
+            }
+        }
+        Some(([first, second.body], joint))
+    }
+
+    /// Makes, changes or drops the engine's joint to match what was asked for.
+    fn renew(&mut self, id: JointId, wake: bool) {
+        let Some(asked) = self.joints.get(&id) else {
+            return;
+        };
+        let wanted = self.joined(&asked.desc);
+        let made = asked.made.as_ref().map(|made| (made.handle, made.bodies));
+        let joints = &mut self.world.impulse_joints;
+        let made = match (wanted, made) {
+            (Some((bodies, mut joint)), Some((handle, old))) if bodies == old => {
+                if let Some(held) = joints.get_mut(handle, wake) {
+                    // What each axis pushed with last is where the next step starts from.
+                    for at in 0..joint.motors.len() {
+                        joint.motors[at].impulse = held.data.motors[at].impulse;
+                        joint.limits[at].impulse = held.data.limits[at].impulse;
+                    }
+                    held.data = joint;
+                    return;
+                }
+                Some((bodies, joint))
+            }
+            (wanted, Some((handle, _))) => {
+                joints.remove(handle, true);
+                wanted
+            }
+            (wanted, None) => wanted,
+        };
+        let made = made.map(|(bodies, joint)| Made {
+            handle: self.world.insert_impulse_joint(bodies[0], bodies[1], joint),
+            bodies,
+        });
+        if let Some(asked) = self.joints.get_mut(&id) {
+            asked.made = made;
+        }
+    }
+
+    /// Gives every body the pushes held on its parts and the forces of the next step.
+    fn apply_forces(&mut self) {
+        for handle in std::mem::take(&mut self.was_forced) {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                body.reset_forces(false);
+                body.reset_torques(false);
+                body.set_linear_damping(0.0);
+                body.set_angular_damping(0.0);
+            }
+        }
+        let mut drags: BTreeMap<(u32, u32), f32> = BTreeMap::new();
+        for id in &self.pushed {
+            let Some(entry) = self.bodies.get(id) else {
+                continue;
+            };
+            let (Some(push), Some(body)) = (entry.push, self.world.bodies.get(entry.body)) else {
+                continue;
+            };
+            // The engine pushes through the centre of mass: the turn a force through
+            // the part gives about it is added.
+            let at = body.position() * entry.offset.translation;
+            let torque = push.torque + (at - body.center_of_mass()).cross(push.force);
+            let key = entry.body.into_raw_parts();
+            let sum = self
+                .forces
+                .entry(key)
+                .or_insert((entry.body, Vector::ZERO, Vector::ZERO));
+            sum.1 += push.force;
+            sum.2 += torque;
+            // Each part slows its share of the body.
+            let own = entry
+                .collider
+                .and_then(|collider| self.world.colliders.get(collider))
+                .map_or(0.0, |collider| collider.mass());
+            *drags.entry(key).or_insert(0.0) += push.drag * own / body.mass().max(f32::EPSILON);
+        }
+        for (key, (handle, force, torque)) in std::mem::take(&mut self.forces) {
+            let Some(body) = self.world.bodies.get_mut(handle) else {
+                continue;
+            };
+            body.add_force(force, false);
+            if !body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
+                body.add_torque(torque, false);
+            }
+            // The engine takes damping out each step without overshooting, however
+            // large.
+            if let Some(drag) = drags.get(&key) {
+                body.set_linear_damping(*drag);
+                body.set_angular_damping(*drag);
+            }
+            self.was_forced.push(handle);
+        }
     }
 
     fn id_of(&self, collider: ColliderHandle) -> Option<BodyId> {
@@ -111,6 +359,9 @@ impl RapierWorld {
         }
     }
 }
+
+/// The damping of a motor that is to reach its speed at once, if its force allows.
+const DRIVEN_DAMPING: f32 = 1.0e12;
 
 /// The speed, in studs a second, two surfaces must close at to bounce apart. Below
 /// it they have met to rest.
@@ -517,11 +768,21 @@ fn elasticity(one: &Collider, two: &Collider) -> f32 {
 /// Gives each touching pair the mean of the two frictions, each counted by its
 /// weight, and puts a cylinder's contacts [under its axis](under_axis). A pair with a
 /// capsule keeps the lower friction.
-struct Weighted;
+///
+/// Pairs told to pass through each other have no contact at all.
+struct Weighted<'a> {
+    by_collider: &'a BTreeMap<(u32, u32), BodyId>,
+    passing: &'a BTreeSet<(BodyId, BodyId)>,
+}
 
-impl PhysicsHooks for Weighted {
-    fn filter_contact_pair(&self, _: &PairFilterContext) -> Option<SolverFlags> {
-        Some(SolverFlags::default())
+impl PhysicsHooks for Weighted<'_> {
+    fn filter_contact_pair(&self, pair: &PairFilterContext) -> Option<SolverFlags> {
+        let id = |collider: ColliderHandle| self.by_collider.get(&collider.into_raw_parts());
+        let passes = match (id(pair.collider1), id(pair.collider2)) {
+            (Some(one), Some(two)) => self.passing.contains(&(*one, *two)),
+            _ => false,
+        };
+        (!passes).then(SolverFlags::default)
     }
 
     fn filter_intersection_pair(&self, _: &PairFilterContext) -> bool {
@@ -623,16 +884,38 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn set_box(&mut self, id: BodyId, desc: &BoxDesc) {
-        let velocities = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get(entry.body))
-            .filter(|body| body.is_dynamic())
-            .map(|body| (body.linvel(), body.angvel()));
-        self.remove(id);
-        if !valid(&desc.cframe) {
-            return;
+        self.set_assembly(&[MemberDesc {
+            id,
+            desc: *desc,
+            massless: false,
+        }]);
+    }
+
+    fn set_assembly(&mut self, members: &[MemberDesc]) {
+        // How each part that moved was moving, about its own centre.
+        let moving: Vec<Option<[Vector; 2]>> = members
+            .iter()
+            .map(|member| {
+                let entry = self.bodies.get(&member.id)?;
+                let body = self.world.bodies.get(entry.body)?;
+                body.is_dynamic().then(|| {
+                    let at = body.position() * entry.offset.translation;
+                    [body.velocity_at_point(at), body.angvel()]
+                })
+            })
+            .collect();
+        for member in members {
+            self.remove(member.id);
         }
+        let Some(first) = members.first().filter(|first| valid(&first.desc.cframe)) else {
+            return;
+        };
+        let origin = pose(&first.desc.cframe);
+        let body = match first.desc.motion {
+            Motion::Fixed => RigidBodyBuilder::fixed(),
+            Motion::Dynamic => RigidBodyBuilder::dynamic(),
+        };
+        let handle = self.world.insert_body(body.pose(origin));
         let half = |n: f32| {
             if n.is_finite() {
                 (n * 0.5).max(MIN_HALF_EXTENT)
@@ -640,19 +923,180 @@ impl PhysicsWorld for RapierWorld {
                 MIN_HALF_EXTENT
             }
         };
-        let [x, y, z] = desc.shape.extent(desc.size).map(half);
-        let collider = with_surface(solid(desc.shape, [x, y, z]), &desc.surface)
-            .sensor(!desc.collides)
-            .build();
-        let mut body = match desc.motion {
-            Motion::Fixed => RigidBodyBuilder::fixed(),
-            Motion::Dynamic => RigidBodyBuilder::dynamic(),
+        let mut masses = Vec::with_capacity(members.len());
+        for member in members {
+            let desc = &member.desc;
+            if !valid(&desc.cframe) {
+                masses.push(0.0);
+                continue;
+            }
+            let [x, y, z] = desc.shape.extent(desc.size).map(half);
+            let mut collider = with_surface(solid(desc.shape, [x, y, z]), &desc.surface)
+                .sensor(!desc.collides)
+                .build();
+            let offset = if member.id == first.id {
+                Pose::IDENTITY
+            } else {
+                origin.inverse() * pose(&desc.cframe)
+            };
+            // A cylinder's collider has a turn of its own.
+            let own = *collider.position();
+            collider.set_position(offset * own);
+            if member.massless {
+                collider.set_density(0.0);
+            }
+            masses.push(collider.mass());
+            let collider = self.world.insert_collider(collider, Some(handle));
+            self.enter(member.id, handle, offset, collider);
         }
-        .pose(pose(&desc.cframe));
-        if let (Motion::Dynamic, Some((linear, angular))) = (desc.motion, velocities) {
-            body = body.linvel(linear).angvel(angular);
+        if first.desc.motion == Motion::Fixed || moving.iter().all(Option::is_none) {
+            return;
         }
-        self.insert(id, body, collider);
+        let RapierWorld { world, .. } = self;
+        let Some(body) = world.bodies.get_mut(handle) else {
+            return;
+        };
+        body.recompute_mass_properties_from_colliders(&world.colliders);
+        if let [Some([linear, angular])] = moving[..] {
+            body.set_linvel(linear, true);
+            body.set_angvel(angular, true);
+            return;
+        }
+        // The parts' momentum becomes the whole's. A part that did not move before
+        // brings none.
+        let total: f32 = masses.iter().sum();
+        let centre = body.center_of_mass();
+        let mut linear = Vector::ZERO;
+        for (mass, moved) in masses.iter().zip(&moving) {
+            linear += moved.map_or(Vector::ZERO, |[linear, _]| linear) * *mass;
+        }
+        linear /= total.max(f32::EPSILON);
+        let mut turning = Vector::ZERO;
+        let mut same = moving[0].map(|[_, angular]| angular);
+        for ((member, mass), moved) in members.iter().zip(&masses).zip(&moving) {
+            let [velocity, angular] = moved.unwrap_or([Vector::ZERO; 2]);
+            if same.is_some_and(|same| (same - angular).length() > 1e-3) {
+                same = None;
+            }
+            let lever = vector(member.desc.cframe.position) - centre;
+            turning += lever.cross(velocity - linear) * *mass;
+            // Its own turning, about its centre, as a box's.
+            let r = pose(&member.desc.cframe).rotation;
+            let [x, y, z] = member.desc.shape.extent(member.desc.size);
+            let own = r.inverse() * angular;
+            turning +=
+                r * Vector::new(
+                    own.x * (y * y + z * z),
+                    own.y * (x * x + z * z),
+                    own.z * (x * x + y * y),
+                ) * (*mass / 12.0);
+        }
+        let inverse = body.mass_properties().effective_world_inv_inertia;
+        body.set_linvel(linear, true);
+        // Parts that already moved as one go on so.
+        body.set_angvel(same.unwrap_or(inverse * turning), true);
+    }
+
+    fn set_joint(&mut self, id: JointId, desc: &JointDesc, wake: bool) {
+        match self.joints.get_mut(&id) {
+            Some(joint) if joint.desc == *desc => {
+                if wake {
+                    self.wake(desc.second);
+                    if let Some(first) = desc.first {
+                        self.wake(first);
+                    }
+                }
+                return;
+            }
+            Some(joint) => joint.desc = *desc,
+            None => {
+                self.joints.insert(
+                    id,
+                    Joint {
+                        desc: *desc,
+                        made: None,
+                    },
+                );
+            }
+        }
+        self.renew(id, wake);
+    }
+
+    fn remove_joint(&mut self, id: JointId) -> bool {
+        let Some(joint) = self.joints.remove(&id) else {
+            return false;
+        };
+        if let Some(made) = joint.made {
+            self.world.impulse_joints.remove(made.handle, true);
+        }
+        true
+    }
+
+    fn set_passing(&mut self, pairs: BTreeSet<(BodyId, BodyId)>) {
+        let both: BTreeSet<(BodyId, BodyId)> = pairs
+            .into_iter()
+            .flat_map(|(one, two)| [(one, two), (two, one)])
+            .collect();
+        if both == self.passing {
+            return;
+        }
+        let old = std::mem::replace(&mut self.passing, both);
+        let changed: BTreeSet<BodyId> = old
+            .symmetric_difference(&self.passing)
+            .map(|(one, _)| *one)
+            .collect();
+        self.passers = self.passing.iter().map(|(one, _)| *one).collect();
+        for id in changed {
+            if let Some(collider) = self.bodies.get(&id).and_then(|entry| entry.collider) {
+                self.hook_passing(id, collider);
+            }
+            self.wake(id);
+        }
+    }
+
+    fn add_force(
+        &mut self,
+        id: BodyId,
+        force: [f32; 3],
+        point: [f32; 3],
+        torque: [f32; 3],
+    ) -> bool {
+        if !finite(force) || !finite(point) || !finite(torque) {
+            return false;
+        }
+        let Some(handle) = self.bodies.get(&id).map(|entry| entry.body) else {
+            return false;
+        };
+        let Some(body) = self
+            .world
+            .bodies
+            .get(handle)
+            .filter(|body| body.is_dynamic())
+        else {
+            return false;
+        };
+        let force = vector(force);
+        let torque = vector(torque) + (vector(point) - body.center_of_mass()).cross(force);
+        let sum = self.forces.entry(handle.into_raw_parts()).or_insert((
+            handle,
+            Vector::ZERO,
+            Vector::ZERO,
+        ));
+        sum.1 += force;
+        sum.2 += torque;
+        true
+    }
+
+    fn center_of_mass(&self, id: BodyId) -> Option<[f32; 3]> {
+        Some(array(self.body_of(id)?.center_of_mass()))
+    }
+
+    fn turned_by(&self, id: BodyId, axis: [f32; 3]) -> [f32; 3] {
+        self.body_of(id)
+            .filter(|body| body.is_dynamic())
+            .map_or([0.0; 3], |body| {
+                array(body.mass_properties().effective_world_inv_inertia * vector(axis))
+            })
     }
 
     fn set_capsule(&mut self, id: BodyId, desc: &CapsuleDesc) {
@@ -761,6 +1205,8 @@ impl PhysicsWorld for RapierWorld {
                     id,
                     Entry {
                         body,
+                        offset: Pose::IDENTITY,
+                        push: None,
                         collider: None,
                         pieces: BTreeMap::new(),
                     },
@@ -791,7 +1237,17 @@ impl PhysicsWorld for RapierWorld {
             self.by_collider.remove(&collider.into_raw_parts());
             self.world.remove_collider(collider);
         }
-        self.world.remove_body(entry.body);
+        self.pushed.remove(&id);
+        self.bodies_changed = true;
+        // The body stays for as long as another part is welded into it.
+        let empty = self
+            .world
+            .bodies
+            .get(entry.body)
+            .is_some_and(|body| body.colliders().is_empty());
+        if empty {
+            self.world.remove_body(entry.body);
+        }
         true
     }
 
@@ -808,6 +1264,30 @@ impl PhysicsWorld for RapierWorld {
             return;
         }
         self.world.integration_parameters.dt = dt;
+        // A body made anew has lost its joints.
+        if std::mem::take(&mut self.bodies_changed) {
+            let lost: Vec<JointId> = self
+                .joints
+                .iter()
+                .filter(|(_, joint)| match &joint.made {
+                    None => true,
+                    Some(made) => {
+                        self.world.impulse_joints.get(made.handle).is_none()
+                            || self.bodies.get(&joint.desc.second).map(|entry| entry.body)
+                                != Some(made.bodies[1])
+                            || joint.desc.first.is_some_and(|first| {
+                                self.bodies.get(&first).map(|entry| entry.body)
+                                    != Some(made.bodies[0])
+                            })
+                    }
+                })
+                .map(|(id, _)| *id)
+                .collect();
+            for id in lost {
+                self.renew(id, true);
+            }
+        }
+        self.apply_forces();
         self.before.clear();
         for (handle, body) in self.world.bodies.iter() {
             let index = handle.into_raw_parts().0 as usize;
@@ -816,37 +1296,42 @@ impl PhysicsWorld for RapierWorld {
             }
             self.before[index] = [body.linvel(), body.angvel()];
         }
-        self.world.step_with_events(&Weighted, &());
+        let hooks = Weighted {
+            by_collider: &self.by_collider,
+            passing: &self.passing,
+        };
+        self.world.step_with_events(&hooks, &());
         self.bounce();
     }
 
     fn transform(&self, id: BodyId) -> Option<CFrame> {
-        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
-        Some(cframe(body.position()))
+        let entry = self.bodies.get(&id)?;
+        let body = self.world.bodies.get(entry.body)?;
+        Some(cframe(&(body.position() * entry.offset)))
     }
 
     fn set_transform(&mut self, id: BodyId, cframe: CFrame) -> bool {
         if !valid(&cframe) {
             return false;
         }
-        let Some(body) = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get_mut(entry.body))
-        else {
+        let Some(offset) = self.bodies.get(&id).map(|entry| entry.offset) else {
             return false;
         };
+        let Some(body) = self.body_of_mut(id) else {
+            return false;
+        };
+        let place = pose(&cframe) * offset.inverse();
         if body.is_kinematic() {
             // Moved over the step, so what it meets is pushed as by a moving body.
-            body.set_next_kinematic_position(pose(&cframe));
+            body.set_next_kinematic_position(place);
         } else {
-            body.set_position(pose(&cframe), true);
+            body.set_position(place, true);
         }
         true
     }
 
     fn linear_velocity(&self, id: BodyId) -> Option<[f32; 3]> {
-        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        let body = self.body_of(id)?;
         Some(array(body.linvel()))
     }
 
@@ -854,11 +1339,7 @@ impl PhysicsWorld for RapierWorld {
         if !finite(velocity) {
             return false;
         }
-        let Some(body) = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get_mut(entry.body))
-        else {
+        let Some(body) = self.body_of_mut(id) else {
             return false;
         };
         if !body.is_dynamic() {
@@ -869,7 +1350,7 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn angular_velocity(&self, id: BodyId) -> Option<[f32; 3]> {
-        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        let body = self.body_of(id)?;
         Some(array(body.angvel()))
     }
 
@@ -877,11 +1358,7 @@ impl PhysicsWorld for RapierWorld {
         if !finite(velocity) {
             return false;
         }
-        let Some(body) = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get_mut(entry.body))
-        else {
+        let Some(body) = self.body_of_mut(id) else {
             return false;
         };
         if !body.is_dynamic() || body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
@@ -892,7 +1369,7 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn motion(&self, id: BodyId) -> Option<Motion> {
-        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        let body = self.body_of(id)?;
         Some(if body.is_dynamic() {
             Motion::Dynamic
         } else {
@@ -901,7 +1378,7 @@ impl PhysicsWorld for RapierWorld {
     }
 
     fn mass(&self, id: BodyId) -> Option<f32> {
-        let body = self.world.bodies.get(self.bodies.get(&id)?.body)?;
+        let body = self.body_of(id)?;
         body.is_dynamic().then(|| body.mass())
     }
 
@@ -909,11 +1386,7 @@ impl PhysicsWorld for RapierWorld {
         if !scale.is_finite() {
             return false;
         }
-        let Some(body) = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get_mut(entry.body))
-        else {
+        let Some(body) = self.body_of_mut(id) else {
             return false;
         };
         if !body.is_dynamic() {
@@ -929,40 +1402,31 @@ impl PhysicsWorld for RapierWorld {
         if !finite(force) || !finite(torque) || !drag.is_finite() {
             return false;
         }
-        let Some(body) = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get_mut(entry.body))
-        else {
+        let Some(body) = self.body_of_mut(id) else {
             return false;
         };
         if !body.is_dynamic() {
             return false;
         }
-        // Rapier pushes through the centre of mass: the turn a force through the
-        // position gives about it is added.
-        let force = vector(force);
-        let lever = body.translation() - body.center_of_mass();
-        let torque = vector(torque) + lever.cross(force);
-        body.reset_forces(false);
-        body.reset_torques(false);
-        body.add_force(force, false);
-        if !body.locked_axes().contains(LockedAxes::ROTATION_LOCKED) {
-            body.add_torque(torque, false);
+        let push = Push {
+            force: vector(force),
+            torque: vector(torque),
+            drag: drag.max(0.0),
+        };
+        let none = push.force == Vector::ZERO && push.torque == Vector::ZERO && push.drag == 0.0;
+        if none {
+            self.pushed.remove(&id);
+        } else {
+            self.pushed.insert(id);
         }
-        // Rapier takes damping out each step without overshooting, however large.
-        let drag = drag.max(0.0);
-        body.set_linear_damping(drag);
-        body.set_angular_damping(drag);
+        if let Some(entry) = self.bodies.get_mut(&id) {
+            entry.push = (!none).then_some(push);
+        }
         true
     }
 
     fn wake(&mut self, id: BodyId) {
-        if let Some(body) = self
-            .bodies
-            .get(&id)
-            .and_then(|entry| self.world.bodies.get_mut(entry.body))
-        {
+        if let Some(body) = self.body_of_mut(id) {
             body.wake_up(true);
         }
     }

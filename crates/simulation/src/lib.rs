@@ -54,6 +54,12 @@ fn attach_with(
     let world = Rc::clone(&physics);
     runtime.set_simulation(move |model, dt| {
         characters.step(&mut model.borrow_mut(), &mut world.borrow_mut(), dt);
+        if world.borrow().hangs() {
+            // What is welded to a limb goes where its joints have put it by now.
+            let model = &mut model.borrow_mut();
+            placewright_rig::assemble(model);
+            world.borrow().place_hanging(model);
+        }
         let states = characters.take_entered();
         if let Some(entered) = &entered {
             entered.borrow_mut().extend(states);
