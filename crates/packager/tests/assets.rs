@@ -295,6 +295,24 @@ fn files_that_cannot_be_used_say_why() {
 }
 
 #[test]
+fn an_mp3_file_is_packed_as_a_sound_and_a_flac_file_is_not() {
+    const DEATH_MP3: &[u8] = include_bytes!("../../sound/tests/death.mp3");
+    let project = project_in("mp3", "");
+    supply(&project, "502.mp3", DEATH_MP3);
+    let built = build(&project).unwrap();
+    assert_eq!(
+        load(&built.client, Side::Client, "rbxassetid://502"),
+        DEATH_MP3
+    );
+
+    let project = project_in("flac", "");
+    supply(&project, "502.flac", b"fLaC");
+    let list = look(&project);
+    let why = find(&list, 502).packed().unwrap().unwrap_err();
+    assert!(why.contains("WAV, Ogg and MP3 sounds alone"), "{why}");
+}
+
+#[test]
 fn a_file_attached_is_copied_under_its_id_and_the_old_one_kept_aside() {
     let project = project_in("attach", "");
     let folder = project.assets_folder();

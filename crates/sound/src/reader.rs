@@ -1,5 +1,6 @@
 //! Reading a sound file of any type the engine plays.
 
+use crate::mp3::{self, Mp3};
 use crate::ogg::Ogg;
 use crate::{wav, Clip};
 
@@ -9,6 +10,7 @@ pub struct Reader(Kind);
 enum Kind {
     Wav(Vec<u8>),
     Ogg(Box<Ogg>),
+    Mp3(Box<Mp3>),
 }
 
 impl std::fmt::Debug for Reader {
@@ -22,6 +24,8 @@ impl Reader {
     pub fn open(bytes: Vec<u8>) -> Result<Reader, String> {
         Ok(Reader(if bytes.starts_with(b"OggS") {
             Kind::Ogg(Box::new(Ogg::open(bytes)?))
+        } else if mp3::is(&bytes) {
+            Kind::Mp3(Box::new(Mp3::open(bytes)))
         } else {
             Kind::Wav(bytes)
         }))
@@ -32,6 +36,7 @@ impl Reader {
         match &mut self.0 {
             Kind::Wav(bytes) => wav::read(bytes).map(Some),
             Kind::Ogg(ogg) => ogg.step(),
+            Kind::Mp3(mp3) => mp3.step(),
         }
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "placewright-sound"
-description = "Sounds as plain samples: reading WAV and Ogg files, the commands that play them, the output they are heard through and a mixer."
+description = "Sounds as plain samples: reading WAV, Ogg and MP3 files, the commands that play them, the output they are heard through and a mixer."
 version.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 # Reads Ogg Vorbis, in Rust alone, so for the browser too.
 lewton = "0.10.2"
+# Reads MP3, in Rust alone too. Its default features add only file reading, SIMD and
+# the older layers of MPEG audio.
+nanomp3 = { version = "0.2.0", default-features = false }
 
 [lints]
 workspace = true

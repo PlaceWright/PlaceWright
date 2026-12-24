@@ -59,7 +59,9 @@ pub trait Output {
 
 ## Clips in a pack
 
-A `sound` asset is a WAV file (PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats) or an Ogg Vorbis file, in any number of channels, at any rate. `lewton`, which is Rust and builds for the browser, decodes the Ogg. MP3 and FLAC are not read. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about a third of a second, made with a sound-effect model and trimmed. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
+A `sound` asset is a WAV file (PCM samples of 8, 16, 24 or 32 bits, or 32-bit floats) or an Ogg Vorbis file, in any number of channels, at any rate, or an MP3 file of one or two channels. `lewton` decodes the Ogg and `nanomp3` the MP3; both are Rust and build for the browser. FLAC is not read, nor is a file whose rate or channels change part way. An Ogg or an MP3 file is read a stretch at each turn, so a long one holds up no frame. The engine's own is `placewright://sounds/death`, from `assets/sounds/death.wav`: mono, 16-bit, 44.1 kHz, about a third of a second, made with a sound-effect model and trimmed. No sound is made in code. `placewright_sound::DEATH_WAV` compiles it in, and `placewright_assets::content::engine` adds it to the engine's pack.
+
+**MP3.** An encoder pads a sound with silence at both ends. When the file's first frame is an Xing or Info frame that gives the padding, as LAME and FFmpeg write it, exactly that much is left out, so a loop has no gap; without it, all that decodes is played. ID3v2 tags before the sound, and ID3v1 and APE tags after it, are passed over. A damaged frame plays as silence. `nanomp3` 0.2.0 panics on a frame at 8 kHz whose short blocks are mixed with long ones, which only a damaged file is likely to hold, so `mp3.rs` clears the bit that says so before the decoder sees it.
 
 ## The death sound
 
