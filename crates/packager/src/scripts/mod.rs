@@ -1,4 +1,5 @@
 //! Finds the assets a place's scripts name, by reading their source. Nothing is run.
+//! The ids of places they name are found from the same reading, by [`crate::place_ids`].
 //!
 //! - A reference written out in a string, as `"rbxassetid://123"`, is sure.
 //! - Where a reference's id is joined to it, as `"rbxassetid://" .. id`, what the id can
@@ -22,6 +23,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::asset_refs::ids::{self, Refusal, Sure};
 use crate::asset_refs::references::{self, AssetKind};
+use crate::place_ids::Evidence;
 use crate::scripts::follow::{loaded_by, At, Env, Follower, Origin, Script, Val, Why};
 use crate::scripts::luau::{Node, Source};
 
@@ -91,8 +93,8 @@ pub fn is_script(model: &DataModel, id: InstanceId) -> bool {
     )
 }
 
-/// The assets a place's scripts name.
-pub fn scan(model: &DataModel) -> Scan {
+/// The assets a place's scripts name, and what they say of the ids of places.
+pub fn scan(model: &DataModel) -> (Scan, Evidence) {
     let all = model.descendants(model.root()).unwrap_or_default();
     let mut scripts = Vec::new();
     for &id in &all {
@@ -119,7 +121,12 @@ pub fn scan(model: &DataModel) -> Scan {
     scanner.texts();
     scanner.named_like_assets();
     scanner.objects(&all);
-    let mut scan = scanner.scan;
+    let Scanner {
+        mut follow,
+        mut scan,
+        ..
+    } = scanner;
+    let places = crate::place_ids::scan(&mut follow, &all);
     // One way of using a number may refuse it and another take it.
     let taken: HashSet<_> = scan.found.iter().map(|found| found.spot.clone()).collect();
     scan.refused.retain(|refused| {
@@ -136,7 +143,7 @@ pub fn scan(model: &DataModel) -> Scan {
     scan.made
         .sort_by_key(|made| (order.get(&made.script).copied(), made.line));
     scan.made.dedup();
-    scan
+    (scan, places)
 }
 
 struct Scanner<'t> {
@@ -861,7 +868,7 @@ const OTHER_IDS: [&str; 21] = [
 
 /// The words of a name, each lower case and without an `s` at its end: `SoundIDs` is
 /// `sound` and `id`.
-fn words_of(name: &str) -> Vec<String> {
+pub(crate) fn words_of(name: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     let letters: Vec<char> = name.chars().collect();
     let mut goes_on = false;

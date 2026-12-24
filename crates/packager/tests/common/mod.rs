@@ -2,6 +2,8 @@
 
 #![allow(dead_code)]
 
+pub mod tree;
+
 use std::path::PathBuf;
 
 use placewright_pack::{Loader, Location, MemoryFetch, Pack, Side};
