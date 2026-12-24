@@ -150,7 +150,10 @@ pub(crate) fn mouse_icon_enabled(shared: &Shared) -> bool {
 pub(crate) fn mouse_icon(shared: &Shared) -> String {
     let model = shared.model.borrow();
     let asked = model.service(SERVICE).map_or_else(String::new, |service| {
-        model.read(service).content_id("MouseIcon").to_string()
+        model
+            .read(service)
+            .content_id("MouseIconContent")
+            .to_string()
     });
     if asked.is_empty() && !crate::interface::gui::is_on_button(shared) {
         return super::mouse::icon(shared, &model).unwrap_or_default();

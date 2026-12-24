@@ -201,7 +201,7 @@ pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
         )
         .add_default("TextBox", "CursorPosition", Value::Int(-1))
         .add_default("TextBox", "SelectionStart", Value::Int(-1))
-        .add_default(service, "MouseIcon", Value::string(""))
+        .add_default(service, "MouseIconContent", Value::Content(None))
         .add_default(service, "ModalEnabled", Value::Bool(false))
         .add_default("Mouse", "Icon", Value::string(""))
         .add_default("GuiService", "AutoSelectGuiEnabled", Value::Bool(true))

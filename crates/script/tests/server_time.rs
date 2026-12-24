@@ -87,3 +87,20 @@ fn a_face_is_at_rest_until_it_is_moved() {
     assert!(printed[2].starts_with("false"), "{printed:?}");
     assert_eq!(printed[3], "false");
 }
+
+#[test]
+fn the_pointers_image_has_two_spellings() {
+    let world = World::real();
+    let printed = world.printed(
+        r#"
+        local input = game:GetService("UserInputService")
+        print(input.MouseIcon == "", input.MouseIconContent == Content.none)
+        input.MouseIconContent = Content.fromUri("rbxassetid://5")
+        print(input.MouseIcon)
+        input.MouseIcon = "rbxassetid://6"
+        print(input.MouseIconContent.Uri)
+        "#,
+    );
+    assert_eq!(printed, ["true true", "rbxassetid://5", "rbxassetid://6"]);
+    assert_eq!(world.runtime.mouse_icon(), "rbxassetid://6");
+}

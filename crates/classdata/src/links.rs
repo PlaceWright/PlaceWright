@@ -193,6 +193,13 @@ fn add_content_links(builder: &mut ClassDbBuilder) {
             builder.add_link(class.name, link);
         }
     }
+    // The database does not say that the older of the two is a view of the newer.
+    builder.add_link(
+        "UserInputService",
+        PropertyLink::new("MouseIconContent")
+            .with_view("MouseIcon", content_id, set_content_id)
+            .with_fires(["MouseIconContent", "MouseIcon"]),
+    );
 }
 
 // ----- Content ids -----
