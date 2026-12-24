@@ -4,6 +4,7 @@
 use placewright_render::Pointer;
 use placewright_scene::cursors::ARROW;
 use placewright_script::{InputEvent, MouseBehavior, MouseButton as Button};
+use placewright_view::Display;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, CursorIcon};
@@ -57,7 +58,7 @@ impl Game {
                     // A held pointer reports movement and stays where it is.
                     let at = self.mouse.at();
                     self.mouse.moved([at[0] + delta[0], at[1] + delta[1]]);
-                    ui.pointer_moved(self.mouse.at());
+                    ui.pointer_moved_to_point(self.mouse.at());
                     let position = self.mouse.at();
                     self.hear(menu, InputEvent::MouseMove { position, delta });
                 }
@@ -109,7 +110,7 @@ impl Game {
         let drawn = if free {
             None
         } else {
-            self.world.pointer(&self.client, &self.mouse)
+            self.world.pointer(&self.client, &self.mouse, view.display)
         };
         let wanted = (behavior, shown && drawn.is_none(), icon);
         if wanted != self.pointer_mode {
@@ -144,8 +145,9 @@ impl Game {
         drawn
     }
 
-    /// Takes in what the window says, as input for the game.
-    pub fn window_event(&mut self, event: &WindowEvent, menu: &mut Option<Menu>) {
+    /// Takes in what the window says, as input for the game, which counts in its own
+    /// pixels.
+    pub fn window_event(&mut self, event: &WindowEvent, menu: &mut Option<Menu>, display: Display) {
         match event {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(key) = event.physical_key {
@@ -189,7 +191,7 @@ impl Game {
                 // While the pointer is held it stays where it is held, and movement
                 // comes from the device instead.
                 if self.mouse.held_at().is_none() {
-                    let position = [position.x as f32, position.y as f32];
+                    let position = display.to_game([position.x as f32, position.y as f32]);
                     let was = self.mouse.at();
                     let delta = [position[0] - was[0], position[1] - was[1]];
                     self.mouse.moved(position);
@@ -202,7 +204,8 @@ impl Game {
                     InputEvent::Touch {
                         id: touch.id,
                         phase: input::phase(touch.phase),
-                        position: [touch.location.x as f32, touch.location.y as f32],
+                        position: display
+                            .to_game([touch.location.x as f32, touch.location.y as f32]),
                     },
                 );
             }

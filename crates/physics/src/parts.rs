@@ -121,6 +121,13 @@ impl<W: PhysicsWorld> Physics<W> {
         }))
     }
 
+    /// Whether a part is joined to an anchored one, straight or through others, so as to
+    /// go where that goes.
+    pub fn is_joined_to_anchored(&mut self, model: &DataModel, part: InstanceId) -> bool {
+        self.solids.refresh(model);
+        self.solids.joints(model).is_held(part)
+    }
+
     /// Whether something anchored holds a part where it is.
     pub fn is_grounded(&mut self, model: &DataModel, part: InstanceId) -> bool {
         self.solids.refresh(model);

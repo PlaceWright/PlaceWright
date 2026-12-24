@@ -63,8 +63,9 @@
   #core-menu-state::after { content: "\203a"; color: #b8bac2; }
   #core-menu .choices { display: flex; gap: 16px; margin-top: 24px; }
   #core-menu .choices button { flex: 1; height: 60px; font-size: 20px; border: 1px solid #555760; }
+  /* In the game's top bar, which is 58 pixels high; `menu.rs` has how much it takes. */
   #core-menu-button {
-    position: fixed; padding: 0; border: 0; border-radius: 50%; background: rgba(18, 18, 22, 0.92);
+    position: fixed; left: 12px; top: 7px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: rgba(18, 18, 22, 0.92);
     display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation;
   }
   #core-menu-button:hover { background: rgba(51, 51, 55, 0.92); }
@@ -258,7 +259,6 @@
     const tick = (now) => {
       try {
         if (fit()) client.resize(canvas.width, canvas.height);
-        menu.settle();
         input.before();
         client.frame(now);
         if (client.travelled()) {

@@ -42,6 +42,7 @@ mod sending;
 mod smooth;
 pub mod sound;
 mod teleports;
+mod turns;
 
 pub use fonts::FontFeed;
 pub use placewright_simulation::MeshFeed;
@@ -258,6 +259,10 @@ impl Client {
         };
         let talked = self.receive();
         for left in (0..steps).rev() {
+            if left + 1 < steps {
+                self.between.forget_told();
+                self.advance_turns();
+            }
             if left == 0 {
                 self.runtime.model().borrow_mut().record_places();
             }

@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): the menu drawn over a gam
 
 ## What it shows
 
-A round dark button with the PlaceWright mark in white is at the top left, 44 pixels wide in the [top bar](gui.md). It is measured in the picture's pixels, as the game's interface is, so it is always inside the bar. A click on it, or Escape, opens the menu in the middle of the dimmed game: a **Settings** tab, a **Fullscreen** row that says On or Off and is pressed to change it, **Leave** and **Resume**. Escape, Resume or the button closes it. Leave ends the run as closing the window does, so the seat is given up, and asks nothing first.
+A round dark button with the PlaceWright mark in white is at the top left, 44 pixels wide in the [top bar](gui.md). It is measured in the game's pixels, as the game's interface is, so it is always inside the bar. A click on it, or Escape, opens the menu in the middle of the dimmed game: a **Settings** tab, a **Fullscreen** row that says On or Off and is pressed to change it, **Leave** and **Resume**. Escape, Resume or the button closes it. Leave ends the run as closing the window does, so the seat is given up, and asks nothing first.
 
 It is laid out and styled as Roblox's own core menu is, so players know it. Nothing of Roblox's is in it: no name, logo, icon or image. The mark is drawn from the three pieces of `branding/placewright.svg`.
 
@@ -24,9 +24,9 @@ A packaged game starts as its [`options.fullscreen`](../packager.md#the-project-
 
 ## In a browser
 
-The page has the menu once a game is joined, and not in the static scene of a pack. It is elements of the page over the canvas, laid out as the native player draws it, and tells the module when it opens (`menu`), when the page fills the screen (`fullscreen`) and how much of the top bar the button takes (`take_of_bar`), which passes it to the runtime as the native player does. `options.hide-core-menu` leaves it out, and `options.fullscreen` says how the game starts; a pack that holds no game, as in development, starts in the page. What differs:
+The page has the menu once a game is joined, and not in the static scene of a pack. It is elements of the page over the canvas, laid out as the native player draws it, and tells the module when it opens (`menu`) and when the page fills the screen (`fullscreen`), which tells the runtime as the native player does. `options.hide-core-menu` leaves it out, and `options.fullscreen` says how the game starts; a pack that holds no game, as in development, starts in the page. What differs:
 
-- **The button** is 44 of the canvas's pixels wide, and no less than 36 of the page's where the main pointer is a finger. On a phone it is then lower than the top bar, and the menu names no keys.
+- **By touch** the menu names no keys.
 - **Fullscreen** may be asked for only as the player presses something, so a game that starts fullscreen fills the screen at the first click, tap or key. Where a page may not fill the screen at all, as on an iPhone, the menu has no Fullscreen row. The browser's own fullscreen counts as on, and only the browser can leave it.
 - **Escape** is kept by the browser to free a held pointer and to leave fullscreen, and the page is not told of it. So the menu opens when the pointer or fullscreen goes without the page having asked. Where the browser already lets the page have Escape (the `keyboard-lock` permission) it is locked in fullscreen and reaches the page; the page never has the player asked for it.
 - **F11** is the page's in a window. In fullscreen a browser may keep it, and the menu then opens as for Escape.
@@ -35,7 +35,7 @@ The page has the menu once a game is joined, and not in the static scene of a pa
 
 `tests/browser/menu.mjs` plays it in Chrome, but for a teleport, a browser that lets the page have Escape, and the keys a browser keeps, which DevTools cannot press.
 
-**Proposed:** F11; no question before leaving; the start in a window for `--host` and `--size`; the menu's sizes and colours; in a browser, the button's least size, fullscreen at the first press, the menu that opens for an Escape the browser kept, and the words after leaving.
+**Proposed:** F11; no question before leaving; the start in a window for `--host` and `--size`; the menu's sizes and colours; in a browser, fullscreen at the first press, the menu that opens for an Escape the browser kept, and the words after leaving.
 
 ## Not built
 

@@ -57,6 +57,8 @@ pub struct Setup {
     pub fullscreen: bool,
     /// The window's size in pixels, if not the usual one.
     pub size: Option<(u32, u32)>,
+    /// The display's scale, if not what the system says.
+    pub scale: Option<f64>,
     /// Recorded input to deliver to the first game, if a file of it was given.
     pub replay: Option<Replay>,
     pub screenshot: Option<String>,

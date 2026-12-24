@@ -14,7 +14,7 @@
 use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
 use wasm_bindgen::prelude::*;
 
-use crate::BrowserClient;
+use crate::{page_display, BrowserClient};
 
 /// What a page scrolls for one notch of the wheel, by its `deltaMode`: pixels, lines
 /// or pages.
@@ -35,8 +35,8 @@ impl BrowserClient {
     /// pressed with a free pointer, whatever the game made of it.
     pub(crate) fn hold_pointer(&mut self) {
         let Some(client) = &self.client else { return };
-        let [width, height] = self.size.map(|side| side as f32);
-        let middle = [width / 2.0, height / 2.0];
+        let size = page_display().to_game(self.size.map(|side| side as f32));
+        let middle = size.map(|side| side / 2.0);
         let behavior = if self.window.menu_open {
             MouseBehavior::Default
         } else {
@@ -105,6 +105,8 @@ impl BrowserClient {
         };
         // Under pointer lock the position stands still, so it is seen afresh after.
         self.pointer_seen = (!locked).then_some([x, y]);
+        let display = page_display();
+        let (delta, [x, y]) = (display.to_game(delta), display.to_game([x, y]));
         self.mouse.moved([x, y]);
         let position = self.mouse.at();
         self.push(InputEvent::MouseMove { position, delta });

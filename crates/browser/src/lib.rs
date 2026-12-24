@@ -44,7 +44,7 @@ use placewright_starter::defaults::Wanted;
 use placewright_transport::{Connection, Connector, Listener};
 use placewright_view::join::{AnswerWait, Step, Target};
 use placewright_view::work::Budget;
-use placewright_view::{Loading, Mouse, Shot, WorldView};
+use placewright_view::{Display, Loading, Mouse, Shot, WorldView};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -245,6 +245,12 @@ fn connect(
         .map_err(|error| JsError::new(&limits::cannot_connect(&error.to_string())))
 }
 
+/// How many of the canvas's pixels one of the page's is.
+pub(crate) fn page_display() -> Display {
+    let scale = web_sys::window().map_or(1.0, |window| window.device_pixel_ratio());
+    Display::new(scale)
+}
+
 /// A client on a connection, its content from the client pack at `pack` and its sounds,
 /// if they are heard, on `audio`.
 fn client_of(
@@ -256,9 +262,7 @@ fn client_of(
     let mut client =
         Client::new(connection, console, page_clock()?).map_err(|error| JsError::new(&error))?;
     give_page_time(&client.runtime)?;
-    client
-        .runtime
-        .set_viewport_size([width as f32, height as f32]);
+    page_display().tell(&client.runtime, [width, height]);
     if let Some(pack) = pack {
         if let Some(audio) = audio {
             client.set_sounds(Sounds::new(scene::loader(pack), Box::new(audio.clone())));
@@ -380,6 +384,8 @@ pub async fn start(
     if client.runtime.run_source("Greeting", GREETING) == Outcome::Failed {
         return Err(JsError::new("the greeting script failed"));
     }
+    let window = menu::PageWindow::new(options, joining);
+    window.tell(&client.runtime);
     let (scene, images) = match (joining, pack.as_deref()) {
         (true, Some(pack)) => (None, Some(ImageFeed::new(scene::loader(pack)))),
         (false, Some(pack)) => (Some(PackScene::open(pack)), None),
@@ -407,7 +413,7 @@ pub async fn start(
         pointer_seen: None,
         pointer_drawn: false,
         devices: devices::PageDevices::default(),
-        window: menu::PageWindow::new(options, joining),
+        window,
         audio,
     })
 }
@@ -471,7 +477,7 @@ impl BrowserClient {
                 .pointer_seen
                 .or(self.mouse.held_at())
                 .filter(|_| !self.window.menu_open)
-                .and_then(|_| self.world.pointer(client, &self.mouse)),
+                .and_then(|_| self.world.pointer(client, &self.mouse, page_display())),
         };
         self.pointer_drawn = shot.pointer.is_some();
         let picture = self
@@ -543,9 +549,7 @@ impl BrowserClient {
         self.renderer.resize(width, height);
         self.size = [width, height];
         if let Some(client) = &self.client {
-            client
-                .runtime
-                .set_viewport_size([width as f32, height as f32]);
+            page_display().tell(&client.runtime, self.size);
         }
     }
 
@@ -690,7 +694,8 @@ impl BrowserClient {
         client
             .join_from(departure)
             .map_err(|error| JsError::new(&error))?;
-        self.window.tell_new(&client.runtime);
+        self.window.menu_open = false;
+        self.window.tell(&client.runtime);
         self.client = Some(client);
         self.world = WorldView::new(pack.map(|pack| ImageFeed::new(scene::loader(pack))));
         self.scripts_started = false;

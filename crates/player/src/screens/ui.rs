@@ -31,6 +31,16 @@ impl Ui {
         }
     }
 
+    /// A point of layout is this many of the window's pixels from now on.
+    pub fn set_scale(&mut self, scale: f32) {
+        self.scale = scale.max(0.5);
+    }
+
+    /// The pointer is at a place in the layout, in points, which are the game's pixels.
+    pub fn pointer_moved_to_point(&mut self, at: [f32; 2]) {
+        self.pointer_moved(at.map(|n| n * self.scale));
+    }
+
     /// The pointer is at a place in the picture, in pixels.
     pub fn pointer_moved(&mut self, at: [f32; 2]) {
         self.pointer = Some(at.into());
@@ -65,12 +75,9 @@ impl Ui {
         self.events.clear();
     }
 
-    /// Takes in what the window says of the pointer and of its own scale.
+    /// Takes in what the window says of the pointer.
     pub fn window_event(&mut self, event: &WindowEvent) {
         match event {
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                self.scale = (*scale_factor as f32).max(0.5);
-            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer_moved([position.x as f32, position.y as f32]);
             }

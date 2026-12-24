@@ -23,16 +23,16 @@ pub enum Choice {
     Fullscreen,
 }
 
-/// The button's corner and its side, in the picture's pixels and not in points, so that
-/// it is in the top bar, which is 58 pixels high, on every screen.
+/// The button's corner and its side, in points, which are the game's pixels: it is in
+/// the top bar, which is 58 of them high.
 const BUTTON_AT: [f32; 2] = [12.0, 7.0];
 const BUTTON_SIDE: f32 = 44.0;
 
 /// How much of the top bar the button takes, from the left, in pixels.
 pub const TAKEN_OF_BAR: f32 = BUTTON_AT[0] + BUTTON_SIDE + 8.0;
 
-/// The mark's height on the button, in pixels.
-const MARK_HIGH: usize = 26;
+/// The mark's height on the button, in points.
+const MARK_HIGH: f32 = 26.0;
 
 /// The menu's size, in points, where the window has room for it.
 const SIZE: Vec2 = Vec2::new(640.0, 200.0);
@@ -53,7 +53,8 @@ pub struct Menu {
     escape_is_ours: Option<bool>,
     /// The fingers that came down on the menu.
     fingers: Vec<u64>,
-    mark: Option<egui::TextureHandle>,
+    /// The mark, with how many of the picture's pixels high it is drawn.
+    mark: Option<(usize, egui::TextureHandle)>,
 }
 
 impl Menu {
@@ -75,7 +76,7 @@ impl Menu {
 
     /// Whether an event is the menu's and not the game's to hear: Escape, what is done on
     /// the button, and, while the menu is open, all but what lets go. `pointer` is where
-    /// the mouse is, in pixels; while the player is `typing` in the game, Escape ends
+    /// the mouse is, in points; while the player is `typing` in the game, Escape ends
     /// that and does not open the menu.
     pub fn takes(&mut self, event: &InputEvent, pointer: [f32; 2], typing: bool) -> bool {
         match *event {
@@ -210,29 +211,29 @@ impl Menu {
     fn button(&mut self, ui: &mut egui::Ui) -> bool {
         let pixel = 1.0 / ui.ctx().pixels_per_point();
         let [left, top] = BUTTON_AT;
-        let rect = Rect::from_min_size(
-            Pos2::new(left, top) * pixel,
-            Vec2::splat(BUTTON_SIDE) * pixel,
-        );
+        let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(BUTTON_SIDE));
         let (clicked, lit) = pressable(ui, rect, "core-menu-button");
-        let mark = self.mark.get_or_insert_with(|| {
-            let image = mark();
+        // A pixel of the mark is a pixel of the picture, so its edges stay sharp.
+        let high = (MARK_HIGH / pixel).round() as usize;
+        if self.mark.as_ref().is_none_or(|(drawn, _)| *drawn != high) {
             let options = egui::TextureOptions::LINEAR;
-            ui.ctx().load_texture("core-menu-mark", image, options)
-        });
+            let name = "core-menu-mark";
+            let mark = ui.ctx().load_texture(name, mark(high), options);
+            self.mark = Some((high, mark));
+        }
+        let Some((_, mark)) = &self.mark else {
+            return clicked;
+        };
         let painter = ui.painter();
         let fill = over(BUTTON_FILL, lit);
         painter.circle_filled(rect.center(), rect.width() / 2.0, fill);
-        // A pixel of the mark is a pixel of the picture, so its edges stay sharp.
-        let [wide, high] = mark.resolution().map(|side| side as f32);
-        let corner = [
-            left + ((BUTTON_SIDE - wide) / 2.0).round(),
-            top + ((BUTTON_SIDE - high) / 2.0).round(),
-        ];
-        let at = Rect::from_min_size(
-            Pos2::new(corner[0], corner[1]) * pixel,
-            Vec2::new(wide, high) * pixel,
+        let [wide, high] = mark.resolution().map(|side| side as f32 * pixel);
+        let whole = |n: f32| (n / pixel).round() * pixel;
+        let corner = Pos2::new(
+            whole(left + (BUTTON_SIDE - wide) / 2.0),
+            whole(top + (BUTTON_SIDE - high) / 2.0),
         );
+        let at = Rect::from_min_size(corner, Vec2::new(wide, high));
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         painter.image(mark.id(), at, uv, Color32::WHITE);
         clicked
@@ -296,13 +297,13 @@ const PIECES: [&[[f32; 2]]; 3] = [
     ],
 ];
 
-/// The mark in white, each pixel as clear as the share of it outside the pieces.
-fn mark() -> egui::ColorImage {
+/// The mark in white, `high` pixels high, each pixel as clear as the share of it outside the pieces.
+fn mark(high: usize) -> egui::ColorImage {
     const FROM: [f32; 2] = [19.0, 5.0];
     const TO: [f32; 2] = [83.0, 97.0];
     /// How many places of a pixel are looked at, across and down.
     const LOOKS: usize = 8;
-    let unit = (TO[1] - FROM[1]) / MARK_HIGH as f32;
+    let unit = (TO[1] - FROM[1]) / high as f32;
     let wide = ((TO[0] - FROM[0]) / unit).ceil() as usize;
     let along = |pixel: usize, look: usize| pixel as f32 + (look as f32 + 0.5) / LOOKS as f32;
     let share = |x: usize, y: usize| {
@@ -315,10 +316,10 @@ fn mark() -> egui::ColorImage {
         });
         inside.count() as f32 / (LOOKS * LOOKS) as f32
     };
-    let pixels = (0..wide * MARK_HIGH)
+    let pixels = (0..wide * high)
         .map(|i| Color32::from_white_alpha((share(i % wide, i / wide) * 255.0).round() as u8))
         .collect();
-    egui::ColorImage::new([wide, MARK_HIGH], pixels)
+    egui::ColorImage::new([wide, high], pixels)
 }
 
 /// Whether a shape holds a place: a line from it to the right crosses the shape's edge an
@@ -440,9 +441,9 @@ mod tests {
 
     #[test]
     fn the_mark_is_white_and_has_the_logos_pieces() {
-        let image = mark();
+        let image = mark(26);
         let [wide, _] = image.resolution();
-        assert_eq!(image.resolution(), [19, MARK_HIGH]);
+        assert_eq!(image.resolution(), [19, 26]);
         let at = |x: usize, y: usize| image.pixels()[y * wide + x].a();
         // The stem, the hollow of the bowl, and beside the foot.
         assert_eq!((at(3, 16), at(11, 12), at(15, 24)), (255, 0, 0));

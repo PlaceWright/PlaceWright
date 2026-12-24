@@ -17,6 +17,10 @@ pub(crate) const NO_GAME: GameOptions = GameOptions {
     fullscreen: false,
 };
 
+/// How much of the top bar the menu's button takes, from the left, in the game's pixels:
+/// it is 44 wide and 12 from the corner, as the page's style has it, with 8 after it.
+const TAKEN_OF_BAR: f32 = 64.0;
+
 /// What the developer of a pack's game chose of its window.
 pub(crate) fn options_of(index: &Index) -> GameOptions {
     match index.start_place() {
@@ -32,8 +36,6 @@ pub(crate) struct PageWindow {
     joining: bool,
     pub(crate) menu_open: bool,
     fullscreen: bool,
-    /// How much of the top bar the menu's button takes, in the canvas's pixels.
-    taken_of_bar: f32,
 }
 
 impl PageWindow {
@@ -43,15 +45,19 @@ impl PageWindow {
             joining,
             menu_open: false,
             fullscreen: false,
-            taken_of_bar: 0.0,
         }
     }
 
-    /// Tells the runtime of the server a player is teleported to how the page is. The
-    /// menu closes on the way.
-    pub(crate) fn tell_new(&mut self, runtime: &Runtime) {
-        self.menu_open = false;
-        runtime.take_of_bar(self.taken_of_bar);
+    fn has_menu(&self) -> bool {
+        self.joining && !self.options.hide_core_menu
+    }
+
+    /// Tells a new runtime, the first or that of a server a player is teleported to, how
+    /// the page is, before any script of the game's runs.
+    pub(crate) fn tell(&self, runtime: &Runtime) {
+        if self.has_menu() {
+            runtime.take_of_bar(TAKEN_OF_BAR);
+        }
         if self.fullscreen {
             runtime.push_input(InputEvent::Fullscreen(true));
         }
@@ -63,7 +69,7 @@ impl BrowserClient {
     /// Whether the page is to have the core menu: a game was joined, whose developer has
     /// not hidden it.
     pub fn has_menu(&self) -> bool {
-        self.window.joining && !self.window.options.hide_core_menu
+        self.window.has_menu()
     }
 
     /// Whether the developer has the game fill the screen, which a page may do only once
@@ -83,15 +89,6 @@ impl BrowserClient {
     pub fn fullscreen(&mut self, is: bool) {
         if std::mem::replace(&mut self.window.fullscreen, is) != is {
             self.push(InputEvent::Fullscreen(is));
-        }
-    }
-
-    /// How much of the top bar the menu's button takes, from the left, in the canvas's
-    /// pixels.
-    pub fn take_of_bar(&mut self, pixels: f32) {
-        self.window.taken_of_bar = pixels;
-        if let Some(client) = &self.client {
-            client.runtime.take_of_bar(pixels);
         }
     }
 }

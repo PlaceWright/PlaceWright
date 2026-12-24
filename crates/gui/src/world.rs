@@ -13,7 +13,7 @@ use crate::INSET;
 /// What the player sees through: the window, and the camera if there is one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
-    /// The window's size in pixels.
+    /// The window's size in the interface's pixels.
     pub size: [f32; 2],
     pub camera: Option<Camera>,
 }
@@ -141,6 +141,7 @@ pub(crate) fn locate(
     id: InstanceId,
     layer: &Layer,
     view: &View,
+    display: f32,
     local_player: Option<InstanceId>,
 ) -> Located {
     let found = match &layer.kind {
@@ -152,7 +153,7 @@ pub(crate) fn locate(
         }
         _ if !layer.enabled => None,
         LayerKind::Surface { .. } => surface(model, id, layer, view),
-        LayerKind::Billboard { .. } => billboard(model, id, layer, view, local_player),
+        LayerKind::Billboard { .. } => billboard(model, id, layer, view, display, local_player),
     };
     found.unwrap_or((layer.size, Where::Nowhere, 0.0))
 }
@@ -230,6 +231,7 @@ fn billboard(
     id: InstanceId,
     layer: &Layer,
     view: &View,
+    display: f32,
     local_player: Option<InstanceId>,
 ) -> Option<Located> {
     let LayerKind::Billboard {
@@ -290,9 +292,10 @@ fn billboard(
         view.size[1] / 2.0 - to[1] / step[1],
     ];
     let corner = [
-        (middle[0] + (size_offset[0] - 0.5) * pixels[0]).round(),
-        (middle[1] - (size_offset[1] + 0.5) * pixels[1]).round(),
-    ];
+        middle[0] + (size_offset[0] - 0.5) * pixels[0],
+        middle[1] - (size_offset[1] + 0.5) * pixels[1],
+    ]
+    .map(|n| (n * display).round() / display);
     if layer.on_top {
         return Some((pixels, Where::Screen { offset: corner }, distance));
     }

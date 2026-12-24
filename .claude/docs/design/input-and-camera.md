@@ -20,7 +20,7 @@ The host tells the runtime what the keyboard, the mouse and the window did, and 
 
 `Text` is a letter as the keyboard layout makes it, for [text boxes](gui.md#typing) alone; it comes after the `KeyDown` of its key and fires nothing on `UserInputService`.
 
-Positions are pixels from the top left of the viewport, Y downwards. The wheel is positive away from the user, one per notch.
+Positions are the game's pixels, which the [display's scale](gui.md#layers) makes larger, from the top left of the viewport, Y downwards. The wheel is positive away from the user, one per notch.
 
 On the script crate's `Runtime`:
 

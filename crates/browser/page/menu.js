@@ -1,15 +1,6 @@
 // The core menu over the game, and whether the page fills the screen. Both look and work
 // as the native player's do, as far as a browser lets a page.
 
-// The button at the top left, in the canvas's pixels as the game's interface is, so that it
-// is in the top bar on every display: where it begins, its side, and the room after it.
-const LEFT = 12;
-const TOP = 7;
-const SIDE = 44;
-const AFTER = 8;
-// The least a finger can press, in the page's pixels, where a display's are very small.
-const FINGER = 36;
-
 /** Whether the page fills the screen. F11 goes in and out of it, on the loading screen
  * too. `heard` is told when it changes, and whether the page asked for that. */
 export function fillScreen(heard) {
@@ -106,7 +97,7 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
     box.remove();
     client.fullscreen(screen.is());
     return {
-      isOpen: () => false, takes: () => false, open() {}, close() {}, gone() {}, settle() {},
+      isOpen: () => false, takes: () => false, open() {}, close() {}, gone() {},
       filled: (is) => client.fullscreen(is),
     };
   }
@@ -143,7 +134,6 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
     // The page is not zoomed under the game.
     over.addEventListener("wheel", (event) => event.preventDefault(), { passive: false });
   }
-  let sized = "";
   return {
     isOpen: () => isOpen,
     /** Whether a key's event is the menu's and not the game's. */
@@ -179,18 +169,5 @@ export function coreMenu(canvas, client, screen, { playing, leave }) {
       box.remove();
     },
     filled,
-    /** Before a frame: the button as large as the display has it. */
-    settle() {
-      const scale = window.devicePixelRatio || 1;
-      const touch = window.matchMedia("(pointer: coarse)").matches;
-      const now = `${scale} ${touch}`;
-      if (now === sized) return;
-      sized = now;
-      const side = Math.max(SIDE / scale, touch ? FINGER : 0);
-      button.style.left = `${LEFT / scale}px`;
-      button.style.top = `${TOP / scale}px`;
-      button.style.width = button.style.height = `${side}px`;
-      client.take_of_bar(LEFT + side * scale + AFTER);
-    },
   };
 }

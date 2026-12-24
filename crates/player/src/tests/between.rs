@@ -359,3 +359,102 @@ fn what_the_server_moves_is_even_and_not_shown_behind_its_place() {
         }
     }
 }
+
+/// An anchored part the server moves, whose words come between the client's steps: it
+/// goes evenly with who stands on it, while a script finds it where the word put it.
+#[test]
+fn an_anchored_part_the_server_moves_is_even_with_who_stands_on_it() {
+    let mut pair = pair();
+    pair.server.run_source("make", PLATFORM);
+    pair.server.run_source(
+        "move",
+        r#"
+        local platform = workspace.Platform
+        platform.CFrame = CFrame.new(0, 0.5, 40)
+        local rail = Instance.new("Part")
+        rail.Name, rail.Anchored = "Rail", true
+        rail.CFrame = platform.CFrame * CFrame.new(3, 2, 1)
+        rail.Parent = workspace
+        local load = Instance.new("Part")
+        load.Name, load.CFrame = "Load", platform.CFrame * CFrame.new(-3, 2, 1)
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1, weld.Parent = platform, load, load
+        load.Parent = workspace
+        task.wait(1.5)
+        game:GetService("RunService").Heartbeat:Connect(function()
+            platform.CFrame += Vector3.new(0, 0.2, 0)
+            rail.CFrame += Vector3.new(0, 0.2, 0)
+        end)
+        "#,
+    );
+    pair.frames(5);
+    pair.run(
+        r#"
+        workspace.Ada.HumanoidRootPart.CFrame = CFrame.new(0, 4, 40)
+        local platform = workspace.Platform
+        local heard, at = 0, nil
+        platform:GetPropertyChangedSignal("CFrame"):Connect(function()
+            heard += 1
+            at = platform.Position.Y
+        end)
+        game:GetService("RunService").Stepped:Connect(function()
+            if at and platform.Position.Y ~= at then print("astray", platform.Position.Y, at) end
+            if heard > 1 then print("heard", heard) end
+            heard = 0
+        end)
+        "#,
+    );
+    let paths = ["Ada.HumanoidRootPart", "Platform", "Rail", "Load"];
+    let mut last: Option<[f32; 4]> = None;
+    for frame in 0..800 {
+        // Every fifth turn is late: the next takes both steps, and has one word for them.
+        let turns = match (frame % 4, frame / 4 % 5) {
+            (2, 3) => 0,
+            (2, 4) => 2,
+            (2, _) => 1,
+            _ => 0,
+        };
+        pair.server.pump_steps(turns);
+        pair.shown(u32::from(frame % 4 == 0), f64::from(frame % 4) / 4.0);
+        if frame < 600 {
+            continue;
+        }
+        let now = paths.map(|path| pair.at(path).position[1]);
+        assert!(now[0] > 4.0, "it carries her: {now:?}");
+        if let Some(last) = last.replace(now) {
+            for (at, path) in paths.iter().enumerate() {
+                let went = now[at] - last[at];
+                assert!((went - 0.05).abs() < 0.01, "{frame}: {path} went {went}");
+            }
+        }
+    }
+    assert_eq!(pair.printed(), Vec::<String>::new());
+}
+
+/// It is not seen on its way to a place far off, nor from where it was kept.
+#[test]
+fn an_anchored_part_the_server_puts_far_away_is_shown_there() {
+    let mut pair = pair();
+    pair.server.run_source("make", PLATFORM);
+    pair.server.run_source(
+        "keep",
+        r#"
+        local kept = workspace.Platform:Clone()
+        kept.Name, kept.Parent = "Kept", game:GetService("ReplicatedStorage")
+        "#,
+    );
+    pair.frames(5);
+    pair.server.run_source(
+        "put",
+        r#"
+        workspace.Platform.Position = Vector3.new(20, 90, 0)
+        local kept = game:GetService("ReplicatedStorage").Kept
+        kept.Parent = workspace
+        kept.Position = Vector3.new(25, 0.5, 0)
+        "#,
+    );
+    pair.server.pump_steps(1);
+    pair.shown(1, 0.3);
+    assert_eq!(pair.at("Platform").position, [20.0, 90.0, 0.0]);
+    assert_eq!(pair.at("Kept").position, [25.0, 0.5, 0.0]);
+}

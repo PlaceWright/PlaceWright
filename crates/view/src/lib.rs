@@ -9,12 +9,14 @@
 //!
 //! This crate is client-safe: no files, threads or clocks.
 
+mod display;
 pub mod join;
 mod loading;
 mod mouse;
 pub mod work;
 mod world;
 
+pub use display::Display;
 pub use loading::Loading;
 pub use mouse::Mouse;
 pub use world::{camera, empty_frame, Meter, Picture, Shot, WorldView};

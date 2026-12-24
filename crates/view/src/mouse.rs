@@ -2,7 +2,8 @@
 
 use placewright_script::MouseBehavior;
 
-/// The pointer as the game is told of it, in pixels from the picture's top left. The
+/// The pointer as the game is told of it, in the game's pixels from the picture's top
+/// left. The
 /// host carries out the hold: what it does to the real pointer is its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Mouse {

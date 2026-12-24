@@ -85,7 +85,7 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
     return;
   }
 
-  // The button is 44 of the canvas's pixels wide, 12 from its left, with 8 after it.
+  // The button is 44 pixels wide, 12 from the left, with 8 after it.
   await said("bar 64");
   await expect("in a window at first", `!${filled}`);
   await screenshot("closed.png");
@@ -173,11 +173,11 @@ async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, 
   await loaded();
   await expect("joined again", "window.placewright.joined && document.getElementById('core-menu-button')");
 
-  // On a phone, by touch: a button large enough for a finger, and the menu within the page.
+  // On a phone, by touch: the button in the top bar, and the menu within the page.
   await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 3, mobile: true });
   const button = "document.getElementById('core-menu-button').getBoundingClientRect()";
-  await expect("a button for a finger", `${button}.width === 36`);
+  await expect("the button in the top bar", `${button}.width === 44 && ${button}.bottom < 58`);
   await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 20, y: 20, id: 0 }] });
   await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await said("opened true");

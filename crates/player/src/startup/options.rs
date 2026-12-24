@@ -6,6 +6,7 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                           [--server-script <file.luau>]... [--frames N]
                           [--screenshot <file.png>] [--input <file>] [--fly]
                           [--hidden] [--size <width>x<height>]
+                          [--scale <number>]
                           [--fullscreen | --windowed] [--gpu best|low|software]
                           [--quality auto|1..10]
                           [--save <folder>]
@@ -69,6 +70,9 @@ pub const USAGE: &str = "usage: placewright-player <place> [--script <file.luau>
                        10, so a picture taken is the same on any machine
   --size <w>x<h>       open the window this many pixels wide and high, so a
                        screenshot has a known size (default: 1280x720)
+  --scale <number>     show the interface this many times as large, as a display
+                       set to that scale does: 1.5 is 150% (default: the
+                       display's own, or 1 with --hidden)
   --fullscreen         open filling the screen
   --windowed           open in a window. Without either a packaged game opens as
                        its developer chose, and anything else in a window, as does
@@ -124,6 +128,8 @@ pub struct Options {
     pub fullscreen: Option<bool>,
     /// The window's size in pixels, if not the usual one.
     pub size: Option<(u32, u32)>,
+    /// The display's scale, if not what the system says.
+    pub scale: Option<f64>,
     /// Which graphics adapter draws.
     pub gpu: Gpu,
     /// How much detail is drawn.
@@ -153,6 +159,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     let mut hidden = false;
     let mut unpaced = false;
     let mut size = None;
+    let mut scale = None;
     let mut fullscreen = None;
     let mut gpu = Gpu::Best;
     let mut quality = None;
@@ -204,6 +211,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                         .ok_or("`--quality` needs `auto` or a level from 1 to 10")?
                         .parse()?,
                 );
+            }
+            "--scale" => {
+                const WORDS: &str = "`--scale` needs a number from 0.5 to 8, such as 1.5";
+                let given = rest.next().and_then(|given| given.parse::<f64>().ok());
+                scale = Some(given.filter(|n| (0.5..=8.0).contains(n)).ok_or(WORDS)?);
             }
             "--size" => {
                 let given = rest
@@ -291,6 +303,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         unpaced,
         fullscreen,
         size,
+        scale,
         gpu,
         // A run no one sees is a check, whose pictures are the same on any machine.
         quality: quality.unwrap_or(if hidden {

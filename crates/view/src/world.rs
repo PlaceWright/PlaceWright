@@ -13,6 +13,7 @@ use placewright_scene::images::ImageFeed;
 use placewright_scene::{Adornments, EffectsCache, TerrainCache};
 use placewright_simulation::pace::Pace;
 
+use crate::display::Display;
 use crate::loading::IMAGE_WAIT;
 use crate::mouse::Mouse;
 use crate::work::{Budget, Work};
@@ -164,8 +165,9 @@ impl WorldView {
     /// its own size; or one of ours where the pointer is held. The arrow does not show
     /// while the pointer is held at the middle, as in first person: only an image a
     /// script chose does. `None` where scripts hid it too. The system's pointer stands
-    /// in for an image until it has come.
-    pub fn pointer(&mut self, client: &Client, mouse: &Mouse) -> Option<Pointer> {
+    /// in for an image until it has come. An image of the game's is as large as its
+    /// pixels are in the interface; ours is as large as the system's shows it.
+    pub fn pointer(&mut self, client: &Client, mouse: &Mouse, display: Display) -> Option<Pointer> {
         if !client.runtime.mouse_icon_enabled() {
             return None;
         }
@@ -179,8 +181,8 @@ impl WorldView {
                 .as_mut()
                 .and_then(|images| images.size_of(&name));
             if let Some(size) = size {
-                let size = size.map(|side| side as f32);
-                let at = mouse.at();
+                let size = display.to_picture(size.map(|side| side as f32));
+                let at = display.to_picture(mouse.at());
                 return Some(Pointer {
                     image: name,
                     position: [at[0] - size[0] / 2.0, at[1] - size[1] / 2.0],
@@ -188,7 +190,7 @@ impl WorldView {
                 });
             }
         }
-        let at = mouse.held_at()?;
+        let at = display.to_picture(mouse.held_at()?);
         let arrow = || ours(ARROW).filter(|_| !mouse.centred());
         let (name, image, hot) = named.or_else(arrow)?;
         Some(Pointer {

@@ -12,13 +12,14 @@ use placewright_simulation::tracks;
 use placewright_transport::close as transport_close;
 use placewright_transport::{Channel, ConnectionState, MessageConnection};
 
+use crate::smooth::Hearing;
 use crate::{limits, Client};
 
 impl Client {
     /// Takes everything the server has sent and applies it to the tree, then lets
     /// the scripts hear of it. Fails once the connection has closed.
     pub fn receive(&mut self) -> Result<(), String> {
-        let mut applied = false;
+        let mut applied = self.advance_turns();
         // What others move is where it is at this frame, not at its last step.
         let now = self.runtime.time() + self.past_steps;
         while let Some(message) = self
@@ -33,7 +34,9 @@ impl Client {
                 Ok(ToClient::Changes { changes, last }) => {
                     self.waiting.extend(changes);
                     if last {
+                        self.runtime.model().borrow_mut().record_places();
                         let later = self.apply(now);
+                        self.take_told();
                         if !later.is_empty() {
                             // The scripts hear of the new players before their
                             // characters, as on Roblox, where a character is added
@@ -269,6 +272,7 @@ impl Client {
     fn apply(&mut self, now: f64) -> Vec<(InstanceId, Value)> {
         let mut model = self.runtime.model().borrow_mut();
         let mut made = std::collections::HashSet::new();
+        let step = self.runtime.step_count();
         let mut later = Vec::new();
         for change in std::mem::take(&mut self.waiting) {
             if let Change::Remove { id } = &change {
@@ -276,8 +280,13 @@ impl Client {
                     remote::removing(&mut model, instance);
                 }
             }
-            let owned = |part| self.parts.owns(part);
-            let kept = (self.smooth).keep(&mut model, &self.mirror, &made, owned, change);
+            let hearing = Hearing {
+                made: &made,
+                owned: &|part| self.parts.owns(part),
+                held: &|model, part| self.world.borrow_mut().is_joined_to_anchored(model, part),
+                step,
+            };
+            let kept = (self.smooth).keep(&mut model, &self.mirror, &hearing, change);
             let Some(change) = kept else {
                 continue;
             };

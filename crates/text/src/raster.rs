@@ -40,6 +40,20 @@ impl GlyphKey {
         }
     }
 
+    /// The same glyph drawn `by` times as large, its pen `x` pixels to the right of
+    /// where it is laid out from. Also gives the whole pixel its pen is then at. What it
+    /// is grown by stays as it is.
+    pub fn scaled(self, by: f32, x: f32) -> (GlyphKey, f32) {
+        let quarters = ((x + f32::from(self.step) / STEPS) * by * STEPS).round();
+        let whole = (quarters / STEPS).floor();
+        let key = GlyphKey {
+            em: (self.em as f32 * by).round() as u32,
+            step: (quarters - whole * STEPS) as u8,
+            ..self
+        };
+        (key, whole)
+    }
+
     pub(crate) fn em_of(pixels: f32) -> u32 {
         (pixels.clamp(0.0, MAX_EM) * 64.0).round() as u32
     }
