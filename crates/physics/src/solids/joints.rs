@@ -171,7 +171,8 @@ pub(crate) struct Together {
 impl Solids {
     /// The assembly a part is in: those rigidly joined to it, and which of them
     /// stands for all. An anchored part is of no other's assembly. A root part of
-    /// `leads`, a character's, comes before every other part that is not anchored.
+    /// `leads`, a character's, comes before every other part that is not anchored, but
+    /// for the seat it sits in.
     pub(crate) fn assembly(
         &mut self,
         model: &DataModel,
@@ -188,11 +189,14 @@ impl Solids {
         }
         let mut parts = BTreeMap::new();
         let mut welds = Vec::new();
+        let sits = joined
+            .iter()
+            .any(|id| self.part(*id).is_some_and(|part| part.seat));
         for id in &joined {
             let Some(mut part) = self.part(*id).copied() else {
                 continue;
             };
-            if leads.contains(id) {
+            if leads.contains(id) && !sits {
                 part.massless = false;
                 part.priority = i32::MAX;
             }

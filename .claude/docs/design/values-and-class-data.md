@@ -50,8 +50,8 @@ The core only runs links; it names no class. The classdata crate registers them:
 |---|---|---|---|
 | `BasePart` | `CFrame` | `Position`, `Orientation`, `Rotation` | `CFrame`, `Position`, `Orientation`, `Rotation` |
 | `Attachment` | `CFrame` | `Position`, `Orientation`, `Rotation`, `Axis`, `SecondaryAxis` | `CFrame`, then the views |
-| `BasePart` | `AssemblyLinearVelocity` | `Velocity`, the name files store | `AssemblyLinearVelocity`, `Velocity` |
-| `BasePart` | `AssemblyAngularVelocity` | `RotVelocity`, the name files store | `AssemblyAngularVelocity`, `RotVelocity` |
+| `BasePart` | `AssemblyLinearVelocity` | `Velocity`, the name files store; a script's is [of one place](physics.md#keeping-it-in-step-with-the-tree) | `AssemblyLinearVelocity`, `Velocity` |
+| `BasePart` | `AssemblyAngularVelocity` | `RotVelocity`, the name files store; the same | `AssemblyAngularVelocity`, `RotVelocity` |
 | `Lighting` | `TimeOfDay` | `ClockTime` | `TimeOfDay`, `ClockTime` |
 | `BasePart` | `Color` | `BrickColor`, the palette colour nearest it | `Color`, `BrickColor` |
 | `TextLabel`, `TextButton`, `TextBox` | `FontFace` | `Font`, the item with that face, or `Unknown` | `FontFace`, `Font` |

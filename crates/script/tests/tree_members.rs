@@ -76,6 +76,13 @@ fn older_names_and_ways_still_work() {
         print(pcall(folder.FindFirstDescendant, folder, "x"))
         part.Name = string.rep("n", 150)
         print(#part.Name)
+        local connection = part.changed:connect(function() end)
+        print(connection.connected)
+        connection:disconnect()
+        print(connection.Connected, typeof(part.Changed.wait))
+        local sound = Instance.new("Sound")
+        sound.Pitch = 1.5
+        print(sound.PlaybackSpeed, sound.Pitch)
         "#,
     );
     let expected = [
@@ -85,6 +92,9 @@ fn older_names_and_ways_still_work() {
         "nil nil",
         "false FindFirstDescendant is disabled. Use FindFirstChild(name, true) instead",
         "100",
+        "true",
+        "false function",
+        "1.5 1.5",
     ];
     assert_eq!(printed, expected);
 }

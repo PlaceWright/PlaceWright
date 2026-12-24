@@ -7,6 +7,7 @@ use placewright_core::part::PartShape;
 use placewright_core::value::CFrame;
 use placewright_core::InstanceId;
 
+use crate::bulk::Bulk;
 use crate::shape::{HullId, Hulls};
 
 /// Names one body of a world. The caller chooses it.
@@ -88,6 +89,9 @@ pub struct BoxDesc {
     /// The hulls a block is made of in place of its box, for a part made from a mesh:
     /// of those the world [was given](PhysicsWorld::share_hulls).
     pub hulls: Option<HullId>,
+    /// What a part made from a mesh weighs, where its file says so. One that does not
+    /// weighs what its mesh encloses.
+    pub bulk: Option<Bulk>,
     /// The number of its collision group; none for one that collides with all.
     pub group: Option<u8>,
 }

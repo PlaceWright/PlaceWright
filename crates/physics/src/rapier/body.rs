@@ -118,6 +118,10 @@ impl RapierWorld {
             } else {
                 origin.inverse() * pose(&desc.cframe)
             };
+            let density = collider.density();
+            if let Some(bulk) = self.hulls.mass(desc, density) {
+                collider.set_mass_properties(bulk);
+            }
             // A cylinder's collider has a turn of its own.
             let own = *collider.position();
             collider.set_position(offset * own);

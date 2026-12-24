@@ -6,12 +6,30 @@ use placewright_mesh::Mesh;
 
 use crate::{Options, Outcome};
 
+/// What a file says a mesh weighs, which goes where the mesh does.
+const WEIGHT: [&str; 4] = [
+    "UnscaledCofm",
+    "UnscaledVolInertiaDiags",
+    "UnscaledVolInertiaOffDiags",
+    "UnscaledVolume",
+];
+
 fn copy(model: &mut DataModel, from: InstanceId, to: InstanceId, names: &[&str]) {
+    // Both are of the class that has them.
     for name in names {
         if let Some(value) = model.read(from).value(name) {
-            // Both are of the class that has them.
             let _ = model.set_unchecked(to, name, value);
         }
+    }
+    for name in WEIGHT {
+        let _ = match model.read(from).stored(name) {
+            Some(value) => model.set_unchecked(to, name, value),
+            // As Studio writes one it has not worked out.
+            None if name == "UnscaledVolume" => {
+                model.set_unchecked(to, name, Value::Number(f64::NAN))
+            }
+            None => Ok(()),
+        };
     }
 }
 

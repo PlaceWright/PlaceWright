@@ -172,7 +172,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 202. How a trail's image lies: the design has its left at the head and its top at `Attachment0`, and `Static` marks each piece with the distance gone when it was laid.
 203. What a beam's `Static` mode and `SetTextureOffset` do together with `TextureSpeed`.
 204. What `Drag` does by time. The design halves a particle's speed every 1/`Drag` seconds, towards the wind's where `WindAffectsDrag` is on.
-205. How `Squash` changes a particle's sides (the design multiplies one and divides the other by 1 plus its size), and how a picture lies in each velocity `Orientation`.
 206. Which axes `SpreadAngle`'s X and Y turn about for each `EmissionDirection`: X and Z for up and down, X and Y for front and back, Y and Z for left and right in the design.
 207. Where each `Shape` and `ShapeStyle` gives off particles and which way they go. The design has spheres and cylinders give them off outwards, boxes and discs along `EmissionDirection`, a cylinder's axis along it, a box's `Surface` its one face on that side, and `ShapePartial` narrow the end on that side.
 208. What order a `Random` flipbook's frames come in, and whether `PingPong` shows its end frames twice. The design does not.
@@ -203,7 +202,6 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 233. How an R15 limb shares its piece of the classic clothes template between its parts. The design goes by their heights.
 234. What `ApplyDescription` does with limb colours that were never set. The design leaves the limbs as they are.
 235. What `Running` tells on a floor that moves. The design tells the speed over that floor.
-236. How strongly each older mover pulls: the design has `BodyVelocity` push with `P` times the speed it is short of, `BodyPosition` with `P` times the distance less `D` times the speed, and so sag under gravity, and `BodyGyro` and `BodyAngularVelocity` the same for turning, by the assembly's own inertia.
 237. How `RocketPropulsion` steers, brakes and turns, what `CartoonFactor` does, and how near `TargetRadius` it says it is there.
 238. How fast `RotateP`, `RotateV` and `VelocityMotor` turn, and whether `Motor.MaxVelocity` counts by the step at 60 a second.
 239. How near two parts must be to touch (the design has 0.02 studs, and 0.1 for a limb), and whether a part listened to while it already rests on another is told of that.

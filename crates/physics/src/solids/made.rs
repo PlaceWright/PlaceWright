@@ -7,7 +7,6 @@ use placewright_core::made::{split, Made, SCHEME};
 use placewright_core::DataModel;
 use placewright_mesh::Mesh as MeshFile;
 
-use super::describe::FIDELITY_BOX;
 use super::{Mesh, Solids};
 use crate::shape::{Fit, HullId, MeshShape};
 
@@ -29,8 +28,7 @@ impl Solids {
         self.drops = made.drops();
         let hulls = &self.hulls;
         self.meshes.retain(|(content, _), mesh| {
-            // A box's name ends in what says so.
-            let name = content.split_once('#').map_or(&**content, |(name, _)| name);
+            let (name, _) = split(content);
             let stays = !name.starts_with(SCHEME) || made.has(name);
             if let (false, Mesh::Told(Some(id))) = (stays, &*mesh) {
                 hulls.forget(*id);
@@ -39,47 +37,26 @@ impl Solids {
         });
     }
 
-    /// The hulls of a part whose mesh the game made, `Some(None)` for one that collides as
-    /// its own box. `None` for a mesh of the game's pack.
+    /// The hulls of a part whose mesh the game made, `Some(None)` for one with none.
+    /// `None` for a mesh of the game's pack.
     pub(super) fn made_hulls(
         &mut self,
         model: &DataModel,
         content: &Rc<str>,
-        fit: Option<Fit>,
+        fit: Fit,
     ) -> Option<Option<HullId>> {
         let (_, middle) = split(content);
-        let is_box = fit.is_none();
-        if is_box && middle == [0.0; 3] {
-            return None;
-        }
         let made = Made::of(model);
         let bytes = made.file(content)?;
-        let key: Rc<str> = if is_box {
-            format!("{content}#{FIDELITY_BOX}").into()
-        } else {
-            Rc::clone(content)
-        };
-        let key = (key, fit.unwrap_or(Fit::Hull));
+        let key = (Rc::clone(content), fit);
         if let Some(Mesh::Told(hulls)) = self.meshes.get(&key) {
             return Some(*hulls);
         }
         let hulls = placewright_mesh::read(&bytes).ok().and_then(|mesh| {
-            let corners: Vec<[f32; 3]> = if is_box {
-                let (low, high) = mesh.bounds();
-                let corner = |n: usize| {
-                    [0, 1, 2].map(|axis| {
-                        if n >> axis & 1 == 1 {
-                            high[axis]
-                        } else {
-                            low[axis]
-                        }
-                    })
-                };
-                (0..8).map(corner).collect()
-            } else {
-                mesh.vertices.iter().map(|vertex| vertex.position).collect()
-            };
-            let fit = if is_convex(&mesh) { Fit::Hull } else { key.1 };
+            let corners: Vec<[f32; 3]> =
+                mesh.vertices.iter().map(|vertex| vertex.position).collect();
+            let hollow = fit == Fit::Box || !is_convex(&mesh);
+            let fit = if hollow { fit } else { Fit::Hull };
             let shape = MeshShape {
                 corners: &corners,
                 triangles: &mesh.triangles,

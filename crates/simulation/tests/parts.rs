@@ -245,3 +245,35 @@ fn older_names_of_properties_are_the_newer_ones() {
         0,
     );
 }
+
+/// The numbers are Studio's.
+#[test]
+fn the_older_velocities_are_of_a_place_and_not_of_the_whole() {
+    passes(
+        r#"
+        local big = part { Position = Vector3.new(0, 90, 0), Size = Vector3.one * 4 }
+        local small = part { Position = Vector3.new(10, 90, 0), Size = Vector3.one }
+        local weld = Instance.new("WeldConstraint")
+        weld.Part0, weld.Part1 = big, small
+        weld.Parent = big
+        big.AssemblyAngularVelocity = Vector3.new(0, 2, 0)
+        near("at the part", small.Velocity, Vector3.new(0, 0, -19.6923), 1e-3)
+        near("of the whole", small.AssemblyLinearVelocity, Vector3.zero, 1e-3)
+        small.Velocity = Vector3.new(0, 0, 5)
+        near("the root's", big.Velocity, Vector3.new(0, 0, 5), 1e-3)
+        near("where it is set", small.Velocity, Vector3.new(0, 0, -15), 1e-3)
+        near("the middle's", big.AssemblyLinearVelocity, Vector3.new(0, 0, 4.6923), 1e-3)
+        near("as it turned", big.RotVelocity, Vector3.new(0, 2, 0), 1e-3)
+        small.Velocity = Vector3.new(0, 0, 0)
+        small.RotVelocity = Vector3.new(0, 3, 0)
+        near("round the root", big.Velocity, Vector3.zero, 1e-3)
+        near("so the middle moves", big.AssemblyLinearVelocity, Vector3.new(0, 0, -0.46154), 1e-3)
+        near("turned", big.AssemblyAngularVelocity, Vector3.new(0, 3, 0), 1e-3)
+        local away = Instance.new("Part")
+        away.Velocity = Vector3.new(1, 2, 3)
+        near("outside the world", away.AssemblyLinearVelocity, Vector3.new(1, 2, 3))
+        print("done")
+        "#,
+        0,
+    );
+}

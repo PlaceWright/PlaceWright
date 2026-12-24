@@ -1,9 +1,10 @@
 //! The older movers, `BodyVelocity` and its kin, and the joints that turn.
 //!
 //! Each mover pulls the assembly of the part it is in towards a goal with a power, a
-//! damping and a cap, which are its own numbers. The pull is worked out from where the
-//! step will leave the body and not from where it is, so a strong one on a light part
-//! settles on its goal in place of shooting past it.
+//! damping and a cap, which are its own numbers. The power is for each unit of mass, as
+//! measured in Studio, so a heavy body is held as a light one is, and only the cap is a
+//! force. The pull is worked out from where the step will leave the body and not from
+//! where it is, so a strong one settles on its goal in place of shooting past it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -30,7 +31,6 @@ type Triple = [f32; 3];
 enum Asks {
     Velocity {
         goal: Triple,
-        power: f32,
         most: Triple,
     },
     Position {
@@ -47,7 +47,6 @@ enum Asks {
     },
     Spin {
         goal: Triple,
-        power: f32,
         most: Triple,
     },
     Force(Triple),
@@ -102,7 +101,6 @@ fn asks(model: &DataModel, id: InstanceId, class: &str) -> Option<Asks> {
     Some(match class {
         "BodyVelocity" => Asks::Velocity {
             goal: triple("Velocity"),
-            power: number("P"),
             most: cap("MaxForce"),
         },
         "BodyPosition" => Asks::Position {
@@ -119,7 +117,6 @@ fn asks(model: &DataModel, id: InstanceId, class: &str) -> Option<Asks> {
         },
         "BodyAngularVelocity" => Asks::Spin {
             goal: triple("AngularVelocity"),
-            power: number("P"),
             most: cap("MaxTorque"),
         },
         "BodyForce" => Asks::Force(triple("Force")),
@@ -420,11 +417,14 @@ fn push(asks: &Asks, body: BodyId, world: &impl PhysicsWorld, dt: f32) -> Option
         let yields = turns(body, world);
         each(|i| pull(off[i], spin[i], 0.0, yields[i], by, dt), most)
     };
+    // What a force leaves a body of this mass at the end of the step, whatever it weighs,
+    // with what holds it up against gravity.
+    let lifted = |gains: f32, axis: usize| mass * (gains - falls[axis]);
     Some(match *asks {
-        Asks::Velocity { goal, power, most } => through(each(
-            |i| pull(0.0, speed[i] - goal[i], falls[i], yields, [0.0, power], dt),
-            most,
-        )),
+        // The goal is met in one step where the cap allows, whatever `P` is.
+        Asks::Velocity { goal, most } => {
+            through(each(|i| lifted((goal[i] - speed[i]) / dt, i), most))
+        }
         Asks::Position {
             goal,
             power,
@@ -434,7 +434,7 @@ fn push(asks: &Asks, body: BodyId, world: &impl PhysicsWorld, dt: f32) -> Option
             let off = sub(goal, at.position);
             let by = [power, damping];
             through(each(
-                |i| pull(off[i], speed[i], falls[i], yields, by, dt),
+                |i| lifted(pull(off[i], speed[i], 0.0, 1.0, by, dt), i),
                 most,
             ))
         }
@@ -443,13 +443,22 @@ fn push(asks: &Asks, body: BodyId, world: &impl PhysicsWorld, dt: f32) -> Option
             power,
             damping,
             most,
-        } => about(turning(turn_between(&at, &goal), [power, damping], most)),
-        Asks::Spin { goal, power, most } => {
+        } => {
+            let turn = turn_between(&at, &goal);
+            let angle = length(turn);
+            // It pulls by the sine of how far it is turned, as if of every body's
+            // inertia, and with a quarter of its numbers.
+            let off = scale(turn, angle.sin().max(0.0) / angle.max(f32::EPSILON));
+            let by = [power / 4.0, damping / 4.0];
             let yields = turns(body, world);
             about(each(
-                |i| pull(0.0, spin[i] - goal[i], 0.0, yields[i], [0.0, power], dt),
+                |i| pull(off[i], spin[i], 0.0, 1.0, by, dt) / yields[i],
                 most,
             ))
+        }
+        Asks::Spin { goal, most } => {
+            let yields = turns(body, world);
+            about(each(|i| (goal[i] - spin[i]) / (dt * yields[i]), most))
         }
         Asks::Force(force) => through(force),
         Asks::Thrust(force, location) => Push {

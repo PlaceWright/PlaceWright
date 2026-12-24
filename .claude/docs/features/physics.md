@@ -33,7 +33,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `CustomPhysicalProperties` | Built | Density, friction, elasticity and both weights |
 | `CurrentPhysicalProperties` | Built | |
 | `Massless`, `RootPriority` | Built | |
-| `Mass`, `CenterOfMass` | Built | |
+| `Mass`, `CenterOfMass` | Built | A mesh's or a union's by [what it encloses](../design/physics.md#meshes) |
 | `AssemblyMass`, `AssemblyCenterOfMass`, `AssemblyRootPart` | Built | |
 | `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | Built | The whole assembly's, from whichever part. On an anchored part they move its surface, as a conveyor or turntable |
 | `ResizeIncrement`, `ResizeableFaces`, `ExtentsCFrame`, `ExtentsSize` | Built | |
@@ -118,7 +118,7 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `NoCollisionConstraint` | Built | |
 | `SoftlockServoUponReachingTarget`, `SoftlockAngularServoUponReachingTarget`, `GetDebugAppliedForce`, `GetDebugAppliedTorque` | Not built | Deprecated, and no public page says what they do. The first two are held |
 | `Visible` on a constraint or attachment | Built | Drawn in [a look of our own](../design/constraints.md#what-is-drawn) |
-| `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyAngularVelocity`, `BodyForce`, `BodyThrust` | Built | Every property under both its names, `GetLastForce`, `lastForce`, `ReachedTarget` |
+| `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyAngularVelocity`, `BodyForce`, `BodyThrust` | Built | Move a part as [Studio's do](../design/physics.md#the-older-movers). Every property under both its names, `GetLastForce`, `lastForce`, `ReachedTarget` |
 | `RocketPropulsion` | Built | `Fire`, `Abort`, `ReachedTarget` and every property |
 | `Explosion` | Built | Throws parts, breaks joints, fires `Hit` and digs a crater in terrain. See [effects](effects.md#explosion) |
 

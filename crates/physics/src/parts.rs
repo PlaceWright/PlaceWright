@@ -317,6 +317,13 @@ impl Solid {
     pub(crate) fn mass(&self) -> MassProperties {
         let density = self.part.desc.surface.density;
         let density = if density.is_finite() { density } else { 0.0 };
-        self.shape.mass_properties(density.max(0.0001))
+        let density = density.max(0.0001);
+        match self.bulk {
+            Some(mut bulk) => {
+                bulk.set_mass(bulk.mass() * density, true);
+                bulk
+            }
+            None => self.shape.mass_properties(density),
+        }
     }
 }

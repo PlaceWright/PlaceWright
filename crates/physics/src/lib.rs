@@ -14,6 +14,7 @@
 mod air;
 mod answers;
 mod assembly;
+mod bulk;
 mod buoyancy;
 mod constraint;
 mod controllers;
@@ -35,6 +36,7 @@ mod vehicles;
 mod world;
 
 pub use answers::Answers;
+pub use bulk::Bulk;
 pub use buoyancy::{WATER_DENSITY, WATER_DRAG};
 pub use ladder::{climbable, Rung, RUNG_GAP};
 pub use load::Load;

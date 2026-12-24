@@ -164,6 +164,7 @@ impl Body {
                     collides: true,
                     surface: Surface::PLASTIC,
                     hulls: None,
+                    bulk: None,
                     // The physics sync puts it in that of the root part.
                     group: None,
                 },

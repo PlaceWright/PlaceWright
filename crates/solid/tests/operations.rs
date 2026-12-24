@@ -368,7 +368,14 @@ fn geometry_is_given_to_another() {
     let old = world.join(one, &[], Join::Union, centred()).unwrap()[0];
     let new = world.join(one, &[two], Join::Union, centred()).unwrap()[0];
     world.set(old, "Name", Value::string("Wall"));
+    world.set(new, "UnscaledVolume", Value::Number(90.0));
+    let weight = |world: &World| world.model.read(old).any_number("UnscaledVolume");
     substitute_geometry(&mut world.model, old, new).unwrap();
+    assert_eq!(weight(&world), Some(90.0));
+    // What the file said of the solid it had is not true of the one it is given.
+    let other = world.join(one, &[two], Join::Union, centred()).unwrap()[0];
+    substitute_geometry(&mut world.model, old, other).unwrap();
+    assert!(weight(&world).unwrap().is_nan());
     near(world.volume(old), 96.0);
     assert_eq!(world.size(old), [6.0, 4.0, 4.0]);
     assert_eq!(world.position(old), [0.0; 3]);

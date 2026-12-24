@@ -14,6 +14,8 @@ pub(crate) struct Part {
     pub(crate) desc: BoxDesc,
     pub(crate) massless: bool,
     pub(crate) priority: i32,
+    /// Whether it is a seat, which stands for an assembly before a larger part.
+    pub(crate) seat: bool,
     /// Whether queries see it while it does not collide.
     pub(crate) queries: bool,
     /// Whether touches of it are told.
@@ -261,7 +263,7 @@ fn by_part(welds: &[Weld]) -> BTreeMap<InstanceId, Vec<(InstanceId, CFrame)>> {
 /// Groups welded parts. An anchored part is always a root, so two of them are never of
 /// one assembly and what is welded to both goes with the nearer. Otherwise the root is
 /// a part with mass before one without, then the one of the highest `RootPriority`,
-/// then the largest. A part welded to nothing is in no group.
+/// then a seat, then the largest. A part welded to nothing is in no group.
 pub(crate) fn group(parts: &BTreeMap<InstanceId, Part>, welds: &[Weld]) -> Vec<Assembly> {
     let mut touching = by_part(welds);
     touching.retain(|part, _| parts.contains_key(part));
@@ -273,6 +275,7 @@ pub(crate) fn group(parts: &BTreeMap<InstanceId, Part>, welds: &[Weld]) -> Vec<A
             part.desc.motion != Motion::Fixed,
             part.massless,
             std::cmp::Reverse(part.priority),
+            !part.seat,
             std::cmp::Reverse((size[0] * size[1] * size[2] * 1000.0) as i64),
         )
     };

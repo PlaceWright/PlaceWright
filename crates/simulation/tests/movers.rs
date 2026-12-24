@@ -88,3 +88,73 @@ fn a_motor_turns_what_it_holds() {
         70,
     );
 }
+
+/// The numbers are Studio's: each mover was given to a small block and a large one, which
+/// went the same way.
+#[test]
+fn the_older_movers_move_a_heavy_part_as_a_light_one() {
+    passes(
+        r#"
+        local all = Vector3.one * math.huge
+        for n, size in { 2, 6 } do
+            local function mover(z, class, props)
+                local held = part { Size = Vector3.one * size, Position = Vector3.new(n * 20, 100, z) }
+                local made = Instance.new(class)
+                for key, value in props do made[key] = value end
+                made.Parent = held
+                return held
+            end
+            local held = mover(0, "BodyPosition", { Position = Vector3.new(n * 20, 110, 0), MaxForce = all, P = 100, D = 10 })
+            local stopped = mover(20, "BodyVelocity", { Velocity = Vector3.new(0, 0, 40), MaxForce = all, P = 2 })
+            local spun = mover(40, "BodyAngularVelocity", { AngularVelocity = Vector3.new(0, 10, 0), MaxTorque = all, P = 2 })
+            local turned = mover(60, "BodyGyro", { CFrame = CFrame.Angles(0, math.rad(10), 0), MaxTorque = all, P = 20, D = 4 })
+            local weak = mover(80, "BodyVelocity", { Velocity = Vector3.zero, MaxForce = Vector3.new(1, 0, 1) * size ^ 3 * 0.7 * 98.1 })
+            weak.AssemblyLinearVelocity = Vector3.new(0, 0, 60)
+            local highest, widest = 0, 0
+            task.spawn(function()
+                for _ = 1, 110 do
+                    game:GetService("RunService").Heartbeat:Wait()
+                    highest = math.max(highest, held.Position.Y)
+                    widest = math.max(widest, math.deg(select(2, turned.CFrame:ToOrientation())))
+                end
+            end)
+            task.wait(0.3)
+            near("stopping", weak.AssemblyLinearVelocity.Z, 60 - 98.1 * 0.3, 2)
+            near("at speed", stopped.AssemblyLinearVelocity, Vector3.new(0, 0, 40), 0.1)
+            near("spinning", spun.AssemblyAngularVelocity, Vector3.new(0, 10, 0), 0.1)
+            task.wait(1.7)
+            near("past its goal", highest, 111.5, 0.1)
+            near("held", held.Position.Y, 110, 0.05)
+            near("turned past", widest, 14.7, 0.5)
+            near("stopped", weak.AssemblyLinearVelocity.Z, 0, 0.01)
+        end
+        print("done")
+        "#,
+        300,
+    );
+}
+
+#[test]
+fn a_seat_stands_for_what_it_is_part_of() {
+    passes(
+        r#"
+        local function root(class, of)
+            local small = Instance.new(class)
+            small.Position = Vector3.new(0, 80, 0)
+            local large = part { Size = Vector3.one * 8, Position = Vector3.new(0, 86, 0) }
+            for key, value in of do large[key] = value end
+            local weld = Instance.new("WeldConstraint")
+            weld.Part0, weld.Part1 = small, large
+            weld.Parent = small
+            small.Parent = workspace
+            return large.AssemblyRootPart == small
+        end
+        check("a seat", root("Seat", {}), true)
+        check("a vehicle's", root("VehicleSeat", {}), true)
+        check("not a part", root("WedgePart", {}), false)
+        check("not over a priority", root("Seat", { RootPriority = 1 }), false)
+        print("done")
+        "#,
+        10,
+    );
+}

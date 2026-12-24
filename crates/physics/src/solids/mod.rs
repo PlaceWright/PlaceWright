@@ -24,6 +24,7 @@ use rapier3d::math::{Pose, Vector};
 use rapier3d::parry::bounding_volume::Aabb;
 use rapier3d::parry::partitioning::Bvh;
 use rapier3d::parry::shape::SharedShape;
+use rapier3d::prelude::MassProperties;
 
 use crate::assembly::Part;
 use crate::rapier::pose;
@@ -48,6 +49,8 @@ pub(crate) struct Solid {
     pub(crate) id: InstanceId,
     pub(crate) part: Part,
     pub(crate) shape: SharedShape,
+    /// What a part made from a mesh weighs at a density of 1.
+    pub(crate) bulk: Option<MassProperties>,
     /// How the shape is turned in the part.
     pub(crate) turned: Pose,
     /// Where the shape is.
@@ -57,13 +60,15 @@ pub(crate) struct Solid {
 impl Solid {
     fn new(id: InstanceId, part: Part, hulls: &Hulls) -> Solid {
         let desc = &part.desc;
-        let hulls = desc.hulls.map(|id| (hulls, id));
-        let (shape, turned) = shape::solid(desc.shape, desc.size, hulls);
+        let made_of = desc.hulls.map(|id| (hulls, id));
+        let (shape, turned) = shape::solid(desc.shape, desc.size, made_of);
+        let bulk = hulls.mass(desc, 1.0);
         let at = pose(&part.desc.cframe) * turned;
         Solid {
             id,
             part,
             shape,
+            bulk,
             turned,
             at,
         }

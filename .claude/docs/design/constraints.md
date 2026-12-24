@@ -14,7 +14,7 @@ An attachment may be inside another, and one in the `Terrain` is fixed to the wo
 
 `crates/physics/src/assembly.rs` groups the parts that `Weld`, `Snap`, `ManualWeld`, `Glue`, `ManualGlue`, `WeldConstraint`, `RigidConstraint`, `Motor`, `Motor6D` and a kinematic `AnimationConstraint` join. A group is one Rapier body with a collider for each part (`PhysicsWorld::set_assembly`), so nothing can pull it apart.
 
-- The root is an anchored part if there is one, else a part with mass before a `Massless` one, then the highest `RootPriority`, then the largest.
+- The root is an anchored part if there is one, else a part with mass before a `Massless` one, then the highest `RootPriority`, then a `Seat` or `VehicleSeat`, then the largest.
 - Parts that join share their motion by their masses; one that leaves goes on as it was going.
 - A `WeldConstraint` holds its parts as they stood when it took hold. The other welds put the second part where their offsets say.
 - **Proposed:** two anchored parts are never of one group. What is welded to both goes with the nearer.

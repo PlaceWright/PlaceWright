@@ -66,6 +66,17 @@ fn position(model: &DataModel, part: InstanceId) -> [f32; 3] {
     at.map_or([0.0; 3], |at| at.position)
 }
 
+/// How an assembly moves and turns, as its root part tells.
+fn moving(model: &DataModel, root: InstanceId) -> [[f32; 3]; 2] {
+    ["AssemblyLinearVelocity", "AssemblyAngularVelocity"]
+        .map(|name| model.read(root).finite_vector(name).unwrap_or_default())
+}
+
+/// How fast a turn takes a point round the centre of mass.
+fn carried(spin: [f32; 3], point: [f32; 3], center: [f32; 3]) -> [f32; 3] {
+    cross(spin, sub(point, center))
+}
+
 // ----- Properties -----
 
 /// A property of a part or a joint that is worked out when it is read, and not kept.
@@ -124,7 +135,15 @@ pub(crate) fn worked_out(s: &Shared, id: InstanceId, key: &str) -> Option<Value>
             None => position(&model, id),
         }),
         "AssemblyRootPart" => Value::Instance(assembly().map(|assembly| assembly.root)),
-        "AssemblyLinearVelocity" | "AssemblyAngularVelocity" | "Velocity" | "RotVelocity" => {
+        "Velocity" => {
+            let assembly = assembly()?;
+            let [linear, spin] = moving(&model, assembly.root);
+            Value::Vector3(add(
+                linear,
+                carried(spin, position(&model, id), assembly.center),
+            ))
+        }
+        "AssemblyLinearVelocity" | "AssemblyAngularVelocity" | "RotVelocity" => {
             // Every part of an assembly says how the whole of it moves.
             let root = assembly()?.root;
             if root == id {
@@ -182,7 +201,9 @@ fn increment(model: &DataModel, part: InstanceId) -> i32 {
 /// Sets a property of a part that is of more than the part: true if it did.
 ///
 /// A part put somewhere by its `CFrame` takes its assembly along, and by its `Position`
-/// or its turn alone goes on its own. A velocity is the whole assembly's.
+/// or its turn alone goes on its own. A velocity is the whole assembly's: of its centre of
+/// mass by the newer names, and of its root part's middle by the older ones, whichever part
+/// is told.
 pub(crate) fn set(s: &Shared, id: InstanceId, key: &str, value: &Value) -> mlua::Result<bool> {
     const KEYS: [&str; 10] = [
         "CFrame",
@@ -234,11 +255,26 @@ pub(crate) fn set(s: &Shared, id: InstanceId, key: &str, value: &Value) -> mlua:
         (_, Value::Vector3(_)) => {
             let assembly = ask(s, |world, model| world.assembly(model, id)).flatten();
             let mut model = s.model.borrow_mut();
-            or_fail(model.set(id, key, value.clone()))?;
+            let mut told = vec![(key, value.clone())];
+            if let (Some(assembly), Value::Vector3(to)) = (&assembly, value) {
+                let root = position(&model, assembly.root);
+                let [linear, spin] = moving(&model, assembly.root);
+                let about = |spin| carried(spin, root, assembly.center);
+                match key {
+                    "Velocity" => told[0].1 = Value::Vector3(sub(*to, about(spin))),
+                    "RotVelocity" if root != assembly.center => {
+                        let linear = add(linear, sub(about(spin), about(*to)));
+                        told.push(("Velocity", Value::Vector3(linear)));
+                    }
+                    _ => {}
+                }
+            }
             let members = assembly.map(|assembly| assembly.members);
-            for part in members.unwrap_or_default() {
-                if part != id {
-                    or_fail(model.set_quietly(part, key, value.clone()))?;
+            let others: Vec<InstanceId> = members.unwrap_or_default();
+            for (key, value) in told {
+                or_fail(model.set(id, key, value.clone()))?;
+                for part in others.iter().filter(|part| **part != id) {
+                    or_fail(model.set_quietly(*part, key, value.clone()))?;
                 }
             }
         }

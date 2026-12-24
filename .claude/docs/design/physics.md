@@ -88,7 +88,7 @@ These see bodies where they were after the last step, and only bodies that colli
 | `CollisionFidelity`, `MeshContent` | The [hulls](#meshes) a `MeshPart` collides as |
 | `CustomPhysicalProperties` | Density, friction, elasticity and the two weights |
 | `Material` | The same five numbers where there are no custom ones, those of the part's `MaterialVariant` first: what `PhysicalProperties.new(material)` gives in Studio, by the material's name. A material not in the table is Plastic: 0.7, 0.3, 0.5, 1 and 1 |
-| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | The velocities a part starts with. A file stores them as `Velocity` and `RotVelocity`, which are [views](values-and-class-data.md#linked-properties) of these. On an anchored part they move its surface and not the part |
+| `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | The velocities a part starts with. A file stores them as `Velocity` and `RotVelocity`. In a script those are of one place: `Velocity` reads how fast the part's own position moves, and setting either goes by the root part's position and not the centre of mass. On an anchored part they move its surface and not the part |
 
 A part an enabled `Motor6D` or `Motor` holds is of one body with the other, at the place the [joint](rig-and-animation.md#joints) puts it; one held to a character's limb is no box. A part is added when first seen, replaced when any of these differs from what was last mirrored, and removed when it has left `Workspace`. When only places changed the body is moved and not replaced. Gravity is `Workspace.Gravity`. Welds and constraints are read in the same walk; see [constraints](constraints.md). The walk compares; it does not listen to signals, so it is the same in deferred and immediate mode.
 
@@ -145,7 +145,15 @@ A part whose `Touched` or `TouchEnded` something listens to holds a `TouchTransm
 
 ## The older movers
 
-`movers.rs` pulls the assembly of the part a mover is in before each of the 4 steps, with its own `P`, `D` and most force. The pull is worked out from where the step will leave the body, so a strong one on a light part settles on its goal and does not shoot past it. A `BodyVelocity` or `BodyPosition` holds a part a little under its goal against gravity, the less the higher its `P`. The laws are those of a damped spring; the public pages give the parts and not the sums, so they are **Proposed**, `RocketPropulsion`'s above all. A mover works on the side that simulates its part.
+`movers.rs` pulls the assembly of the part a mover is in before each of the 4 steps, with its own `P`, `D` and most force. The laws are those measured in Studio, but for `RocketPropulsion`'s, which are **Proposed**. In all of them a heavy part moves as a light one does, and only the most force or torque tells them apart:
+
+| Mover | Does |
+|---|---|
+| `BodyVelocity`, `BodyAngularVelocity` | Reaches its goal in one step, as far as `MaxForce` or `MaxTorque` allows. `P` does nothing |
+| `BodyPosition` | Accelerates by `P` × the distance − `D` × the speed, with gravity taken off, so it does not sag |
+| `BodyGyro` | Turns faster by (`P` × the sine of the angle − `D` × the turning) / 4 |
+
+The pull is worked out from where the step will leave the body, so a strong one settles on its goal and does not shoot past it. A mover works on the side that simulates its part.
 
 A `Motor` turns its part by at most `MaxVelocity` radians each scheduler step. `Rotate`, `RotateP` and `RotateV` are hinges, the last two driven at the speed of the face they are on.
 
@@ -204,7 +212,9 @@ A body's mass is its own volume times the density, so plastic parts weigh what `
 
 ### Meshes
 
-A `MeshPart` collides by its `CollisionFidelity`: `Box` as its box, `Hull` as the convex hull of its mesh, `Default` as up to 24 hulls that follow its hollows, and `PreciseConvexDecomposition` as up to 48 from a grid twice as fine. **Proposed:** the hulls are cut by `parry`'s V-HACD, a published method; Studio's own cuts are not public, so a mesh's hollows are followed about as closely and not in the same places. A hull keeps at most 96 corners. The hulls are cut once for each mesh and fidelity and stretched to each part's size. A `MeshPart`'s mass is that of its hulls. A union is the same, by the mesh it was [made into](meshes.md#unions).
+A `MeshPart` collides by its `CollisionFidelity`: `Box` as its box, `Hull` as the convex hull of its mesh, `Default` as up to 24 hulls that follow its hollows, and `PreciseConvexDecomposition` as up to 48 from a grid twice as fine. **Proposed:** the hulls are cut by `parry`'s V-HACD, a published method; Studio's own cuts are not public, so a mesh's hollows are followed about as closely and not in the same places. A hull keeps at most 96 corners. The hulls are cut once for each mesh and fidelity and stretched to each part's size. A union is the same, by the mesh it was [made into](meshes.md#unions).
+
+**Mass** (`bulk.rs`). A `MeshPart` or a union weighs what its mesh encloses, the same at every `CollisionFidelity`, as measured in Studio: never more than its box, and a twentieth of it for a mesh that encloses nothing. Where the place file holds `UnscaledVolume` and the numbers beside it, those are used instead, as Studio does. Where neither makes a sound solid, it weighs what its hulls do.
 
 The physics reads no files. `Physics::wanted_meshes()` names the meshes parts need, and `give_mesh` takes one, or word that it cannot be had; until then the part is its box. `placewright_simulation::MeshFeed` fetches them from the pack for a host, one to a call since cutting takes a while. The client, the game server and `placewright-cli run` each run one, over their own pack, or over the `assets` folder beside a place file played with no pack and the unions of that place. Both sides' packs carry meshes for this.
 

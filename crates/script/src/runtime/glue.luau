@@ -117,6 +117,9 @@ local signal_methods = {
 		return yield()
 	end,
 }
+-- The older names of two of them, which scripts still call.
+signal_methods.connect = signal_methods.Connect
+signal_methods.wait = signal_methods.Wait
 local signal_meta = {
 	__index = function(_, key)
 		local method = signal_methods[key]
@@ -131,9 +134,9 @@ local connected = raw.connected
 local disconnect = wrap(raw.disconnect)
 local connection_meta = {
 	__index = function(self, key)
-		if key == "Connected" then
+		if key == "Connected" or key == "connected" then
 			return connected(self)
-		elseif key == "Disconnect" then
+		elseif key == "Disconnect" or key == "disconnect" then
 			return disconnect
 		end
 		error(tostring(key) .. " is not a valid member of RBXScriptConnection", 2)

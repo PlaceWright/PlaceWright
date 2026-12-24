@@ -8,13 +8,14 @@ use placewright_core::{collision, material as variants, union, DataModel, Instan
 
 use super::{Mesh, Solids, PART_CLASS, TERRAIN_CLASS};
 use crate::assembly::Part;
+use crate::bulk::Bulk;
 use crate::shape::{Fit, HullId};
 use crate::sync::{ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::world::{BoxDesc, Motion, Surface};
 
 /// The number of `CollisionFidelity.Box`, and of the others that say how closely.
 const FIDELITY_HULL: u32 = 1;
-pub(super) const FIDELITY_BOX: u32 = 2;
+const FIDELITY_BOX: u32 = 2;
 const FIDELITY_PRECISE: u32 = 3;
 
 /// The mesh a part is made from.
@@ -106,12 +107,14 @@ impl Solids {
             } else {
                 None
             },
+            bulk: meshed.then(|| Bulk::stored(read)).flatten(),
             group: number,
         };
         Some(Part {
             desc,
             massless: read.flag("Massless", false),
             priority: read.whole("RootPriority", 0) as i32,
+            seat: read.is("Seat") || read.is("VehicleSeat"),
             queries: read.flag("CanQuery", true),
             touches: read.flag("CanTouch", true),
             grouped,
@@ -126,15 +129,14 @@ impl Solids {
     fn hulls_of(&mut self, model: &DataModel, id: InstanceId) -> Option<HullId> {
         let content = mesh_of(model, id)?;
         let fit = match model.read(id).item("CollisionFidelity", 0) {
-            FIDELITY_BOX => None,
-            FIDELITY_HULL => Some(Fit::Hull),
-            FIDELITY_PRECISE => Some(Fit::Close),
-            _ => Some(Fit::Cut),
+            FIDELITY_BOX => Fit::Box,
+            FIDELITY_HULL => Fit::Hull,
+            FIDELITY_PRECISE => Fit::Close,
+            _ => Fit::Cut,
         };
         if let Some(made) = self.made_hulls(model, &content, fit) {
             return made;
         }
-        let fit = fit?;
         match self.meshes.entry((content, fit)).or_insert(Mesh::Wanted) {
             Mesh::Wanted => None,
             Mesh::Told(hulls) => *hulls,

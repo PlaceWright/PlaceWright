@@ -9,6 +9,10 @@ use rapier3d::parry::shape::SharedShape;
 use rapier3d::parry::transformation::try_convex_hull;
 use rapier3d::parry::transformation::vhacd::{VHACDParameters, VHACD};
 use rapier3d::parry::transformation::voxelization::FillMode;
+use rapier3d::prelude::MassProperties;
+
+use crate::bulk::Bulk;
+use crate::world::BoxDesc;
 
 /// The smallest half extent a shape is given, in studs. Keeps a zero or negative size
 /// from making a degenerate shape.
@@ -26,6 +30,8 @@ const RESOLUTION: u32 = 40;
 /// How closely the hulls of a mesh are to follow it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Fit {
+    /// The box round the mesh, which weighs what the mesh does.
+    Box,
     /// One hull round the whole mesh.
     Hull,
     /// Cut into hulls where it is hollow.
@@ -56,9 +62,18 @@ const MOST_SIZES: usize = 4096;
 /// The hulls of the meshes parts collide as, each once however many parts have it.
 #[derive(Debug, Default)]
 pub struct Hulls {
-    /// Each mesh's hulls, their corners in a box from -1 to 1.
-    made: RefCell<Vec<Vec<Vec<Vector>>>>,
+    made: RefCell<Vec<Option<Made>>>,
     solids: RefCell<Sized>,
+}
+
+/// One mesh's hulls and what it encloses, in a box from -1 to 1.
+#[derive(Debug)]
+struct Made {
+    /// The corners of each hull.
+    hulls: Vec<Vec<Vector>>,
+    bulk: Option<Bulk>,
+    /// Whether it is that box itself.
+    is_box: bool,
 }
 
 impl Hulls {
@@ -67,9 +82,14 @@ impl Hulls {
     /// that encloses nothing.
     pub fn make(&self, mesh: MeshShape<'_>, fit: Fit) -> Option<HullId> {
         let MeshShape { corners, triangles } = mesh;
-        let corners = in_unit_box(corners)?;
+        let (corners, size) = in_unit_box(corners)?;
         let whole = hull_points(&corners)?;
         let hulls = match fit {
+            Fit::Box => {
+                let side = |n: usize, axis: usize| if n >> axis & 1 == 1 { 1.0 } else { -1.0 };
+                let corner = |n| Vector::new(side(n, 0), side(n, 1), side(n, 2));
+                vec![(0..8).map(corner).collect()]
+            }
             Fit::Hull => vec![whole],
             Fit::Cut | Fit::Close => {
                 let count = corners.len() as u32;
@@ -87,15 +107,25 @@ impl Hulls {
             }
         };
         let mut made = self.made.borrow_mut();
-        made.push(hulls);
+        made.push(Some(Made {
+            hulls,
+            bulk: Bulk::of(&corners, triangles, size),
+            is_box: fit == Fit::Box,
+        }));
         Some(HullId(made.len() as u32 - 1))
     }
 
     /// Moves the hulls just made, by a share of half the size of the part they are for.
     pub(crate) fn shift(&self, id: HullId, by: [f32; 3]) {
         let mut made = self.made.borrow_mut();
-        let hulls = made.get_mut(id.0 as usize).into_iter().flatten();
-        for point in hulls.flatten() {
+        let Some(Some(made)) = made.get_mut(id.0 as usize) else {
+            return;
+        };
+        if let Some(bulk) = &mut made.bulk {
+            bulk.shift(by);
+        }
+        made.is_box &= by == [0.0; 3];
+        for point in made.hulls.iter_mut().flatten() {
             *point += Vector::from(by);
         }
     }
@@ -104,14 +134,27 @@ impl Hulls {
     /// again.
     pub(crate) fn forget(&self, id: HullId) {
         if let Some(hulls) = self.made.borrow_mut().get_mut(id.0 as usize) {
-            *hulls = Vec::new();
+            *hulls = None;
         }
         self.solids.borrow_mut().retain(|(of, _), _| *of != id);
     }
 
     /// How many hulls those are.
     pub fn count(&self, id: HullId) -> usize {
-        self.made.borrow().get(id.0 as usize).map_or(0, Vec::len)
+        let made = self.made.borrow();
+        let made = made.get(id.0 as usize).and_then(Option::as_ref);
+        made.map_or(0, |made| made.hulls.len())
+    }
+
+    /// The mass of a part made from a mesh. `None` for one that weighs what its solid
+    /// does.
+    pub(crate) fn mass(&self, part: &BoxDesc, density: f32) -> Option<MassProperties> {
+        let of_mesh = || {
+            let made = self.made.borrow();
+            made.get(part.hulls?.0 as usize)?.as_ref()?.bulk
+        };
+        let bulk = part.bulk.or_else(of_mesh)?;
+        Some(bulk.mass(part.size.map(half), density))
     }
 
     fn solid(&self, id: HullId, half: [f32; 3]) -> Option<SharedShape> {
@@ -130,8 +173,12 @@ impl Hulls {
 
     fn stretched(&self, id: HullId, [x, y, z]: [f32; 3]) -> Option<SharedShape> {
         let made = self.made.borrow();
+        let made = made.get(id.0 as usize)?.as_ref()?;
+        if made.is_box {
+            return Some(SharedShape::cuboid(x, y, z));
+        }
         let mut hulls: Vec<SharedShape> = made
-            .get(id.0 as usize)?
+            .hulls
             .iter()
             .filter_map(|points| {
                 let points: Vec<Vector> = points
@@ -152,8 +199,8 @@ impl Hulls {
 }
 
 /// The corners moved and stretched so that the box round them is from -1 to 1. An axis
-/// they do not reach along stays at 0.
-fn in_unit_box(corners: &[[f32; 3]]) -> Option<Vec<Vector>> {
+/// they do not reach along stays at 0. With them, half the size that box was.
+fn in_unit_box(corners: &[[f32; 3]]) -> Option<(Vec<Vector>, [f32; 3])> {
     if corners.len() < 3 || !corners.iter().flatten().all(|n| n.is_finite()) {
         return None;
     }
@@ -173,10 +220,9 @@ fn in_unit_box(corners: &[[f32; 3]]) -> Option<Vec<Vector>> {
         }
     };
     let all = corners.iter();
-    Some(
-        all.map(|c| Vector::new(place(c, 0), place(c, 1), place(c, 2)))
-            .collect(),
-    )
+    let placed = all.map(|c| Vector::new(place(c, 0), place(c, 1), place(c, 2)));
+    let half = [0, 1, 2].map(|axis| (high[axis] - low[axis]) / 2.0);
+    Some((placed.collect(), half))
 }
 
 /// The corners of the hull round some points, thinned to [`MOST_POINTS`]: those
@@ -345,6 +391,101 @@ mod tests {
         };
         assert_eq!(inside(whole), (true, true));
         assert_eq!(inside(cut), (false, true));
+    }
+
+    /// Studio's masses of the same meshes, each the same at every `CollisionFidelity`.
+    #[test]
+    fn a_mesh_weighs_what_it_encloses() {
+        let ell = [
+            [0.0, 0.0],
+            [4.0, 0.0],
+            [4.0, 1.0],
+            [1.0, 1.0],
+            [1.0, 4.0],
+            [0.0, 4.0],
+        ];
+        let corners: Vec<[f32; 3]> = [0.0, 1.0]
+            .iter()
+            .flat_map(|z| ell.map(|[x, y]| [x, y, *z]))
+            .collect();
+        let mut triangles = Vec::new();
+        for [a, b, c] in [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]] {
+            triangles.push([c, b, a]);
+            triangles.push([a + 6, b + 6, c + 6]);
+        }
+        for i in 0..6 {
+            let j = (i + 1) % 6;
+            triangles.extend([[i, j, j + 6], [i, j + 6, i + 6]]);
+        }
+        let hulls = Hulls::default();
+        let weigh = |corners: &[[f32; 3]], triangles: &[[u32; 3]], fit, size: [f32; 3]| {
+            let id = hulls.make(mesh(corners, triangles), fit).unwrap();
+            let part = BoxDesc {
+                size,
+                hulls: Some(id),
+                cframe: placewright_core::value::CFrame::IDENTITY,
+                shape: PartShape::Block,
+                motion: crate::world::Motion::Dynamic,
+                collides: true,
+                surface: crate::world::Surface::PLASTIC,
+                bulk: None,
+                group: None,
+            };
+            let own = hulls.mass(&part, 1.0).unwrap();
+            // From the box's low corner, as the meshes are written.
+            let middle: [f32; 3] = own.local_com.into();
+            let middle = [0, 1, 2].map(|n| middle[n] + size[n] / 2.0);
+            (own, own.mass(), middle)
+        };
+        let near = |had: [f32; 3], wanted: [f32; 3]| {
+            assert!((0..3).all(|n| (had[n] - wanted[n]).abs() < 1e-3), "{had:?}");
+        };
+        let size = [4.0, 4.0, 1.0];
+        for fit in [Fit::Box, Fit::Hull, Fit::Cut, Fit::Close] {
+            let (_, mass, middle) = weigh(&corners, &triangles, fit, size);
+            assert!((mass - 7.0).abs() < 1e-3);
+            near(middle, [1.35714, 1.35714, 0.5]);
+        }
+        let mut inside: Vec<[u32; 3]> = triangles.iter().map(|[a, b, c]| [*c, *b, *a]).collect();
+        inside.reverse();
+        assert!((weigh(&corners, &inside, Fit::Hull, size).1 - 7.0).abs() < 1e-3);
+        // With two of its sides gone.
+        let open = &triangles[..triangles.len() - 4];
+        let (_, mass, middle) = weigh(&corners, open, Fit::Cut, size);
+        assert!((mass - 3.85333).abs() < 1e-3, "{mass}");
+        near(middle, [2.03567, 0.63218, 0.5]);
+        // Two boxes in each other weigh no more than the box round them.
+        let (mut two, mut sides) = (Vec::new(), Vec::new());
+        add_box(&mut two, &mut sides, [0.0; 3], [2.0; 3]);
+        let (own, mass, _) = weigh(&two, &sides, Fit::Cut, [2.0, 4.0, 6.0]);
+        // One box alone turns as the engine's own does.
+        let known = SharedShape::cuboid(1.0, 2.0, 3.0).mass_properties(1.0);
+        assert!((mass - 48.0).abs() < 1e-3);
+        let turns = |of: MassProperties| {
+            let mut all: [f32; 3] = of.principal_inertia().into();
+            all.sort_by(f32::total_cmp);
+            all
+        };
+        assert!((0..3).all(|n| (turns(own)[n] / turns(known)[n] - 1.0).abs() < 1e-3));
+        add_box(&mut two, &mut sides, [1.0, 0.0, 0.0], [3.0, 2.0, 2.0]);
+        let (_, mass, middle) = weigh(&two, &sides, Fit::Cut, [3.0, 2.0, 2.0]);
+        assert!((mass - 12.0).abs() < 1e-3);
+        near(middle, [1.5, 1.0, 1.0]);
+        // Sheets that cross enclose nothing.
+        let cross = [
+            [0.0, 0.0, 2.0],
+            [4.0, 0.0, 2.0],
+            [4.0, 4.0, 2.0],
+            [0.0, 4.0, 2.0],
+            [2.0, 0.0, 0.0],
+            [2.0, 0.0, 4.0],
+            [2.0, 4.0, 4.0],
+            [2.0, 4.0, 0.0],
+        ];
+        let sheets = [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]];
+        let (_, mass, middle) = weigh(&cross, &sheets, Fit::Hull, [4.0; 3]);
+        assert!((mass - 3.2).abs() < 1e-3);
+        near(middle, [2.0; 3]);
     }
 
     #[test]
