@@ -356,6 +356,7 @@ The runtime is not changed, so the id lives in the pack and is read at startup: 
 
 ## Not built yet
 
+- **Working out each place's id:** the ids come from the place files alone, by reading their scripts, and Roblox is never asked, since a game may never have been published. A place is not the id it teleports to, so two places name each other; with more, a comparison with `game.PlaceId`, the name beside an id set against the file names, and a table of ids shared by every place decide it, and each match leaves fewer to place. The developer is shown each guess with how sure it is, and can change it.
 - **Places by id for joining:** clients ask for place 0 of game 0, so a game is served at place 0; the start place's own id names it within the packs.
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
