@@ -195,6 +195,9 @@ opt-level = 2
 [profile.dev]
 debug = "line-tables-only"
 opt-level = 1
+# Incremental builds of optimised code leave crates here that do not fit together: the
+# linker then fails with LNK2019, "unresolved external symbol ... .llvm.<number>".
+incremental = false
 
 # The browser client's module: small, as it is downloaded. `scripts/build-web.sh` builds
 # with it.
