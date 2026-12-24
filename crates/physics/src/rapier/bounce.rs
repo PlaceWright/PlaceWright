@@ -1,15 +1,24 @@
 //! How what struck in a step bounces apart, in place of the engine's own way.
 
-use super::surfaces::{elasticity, friction};
+use super::surfaces::{elasticity, friction, SIDE_LEAN};
 use super::*;
 
 /// The speed, in studs a second, two surfaces must close at to bounce apart. Below
 /// it they have met to rest.
-const BOUNCE_SPEED: f32 = 20.0;
+const BOUNCE_SPEED: f32 = 3.0;
 
 /// How much further apart than the nearest, in studs, a point of a contact may have
 /// been and still count as part of what struck.
 const STRUCK_TOGETHER: f32 = 0.05;
+
+/// How far apart, in studs, two points of a contact must be to be an edge and not a
+/// corner.
+const EDGE: f32 = 0.1;
+
+/// How often the pushes of bounces that bear on each other are gone over, at most, and
+/// the change of speed, in studs a second, below which they agree.
+const ROUNDS: usize = 20;
+const AGREED: f32 = 0.01;
 
 /// One pair of surfaces that struck in the step and are to leave each other.
 struct Bounce {
@@ -22,6 +31,10 @@ struct Bounce {
     parting: f32,
     /// Whether the lighter body's centre of mass is over what struck: it landed flat.
     flat: bool,
+    /// Whether a cylinder struck along its [round side](lying).
+    lying: bool,
+    /// Whether an edge struck something that does not move.
+    edge: bool,
     /// The pair's friction.
     friction: f32,
 }
@@ -68,7 +81,11 @@ impl RapierWorld {
                     .collect();
                 let bodies = [manifold.data.rigid_body1, manifold.data.rigid_body2];
                 let normal = manifold.data.normal;
-                let (point, flat) = nearest_within(&struck, self.lighter(bodies), normal);
+                let (mut point, flat) = nearest_within(&struck, self.lighter(bodies), normal);
+                let along = lying(one, two, normal, &struck);
+                if let Some(along) = along {
+                    point = along;
+                }
                 let closing = (self.was_moving(bodies[1], point)
                     - self.was_moving(bodies[0], point))
                 .dot(normal);
@@ -79,32 +96,72 @@ impl RapierWorld {
                         normal,
                         parting: -closing * elasticity,
                         flat,
+                        lying: along.is_some(),
+                        edge: self.one_stands(bodies)
+                            && struck.iter().any(|p| (*p - struck[0]).length() > EDGE),
                         friction: friction(one, two),
                     });
                 }
             }
         }
-        for bounce in bounces {
-            if bounce.flat {
-                self.as_before(&bounce);
-            }
-            let parting = self.parting(&bounce);
-            if parting >= bounce.parting {
-                continue;
-            }
-            // What one unit of push does tells how much push is needed.
-            self.push(&bounce, 1.0);
-            let gained = self.parting(&bounce) - parting;
-            let pushed = if gained > f32::EPSILON {
-                (bounce.parting - parting) / gained
-            } else {
-                0.0
-            };
-            self.push(&bounce, pushed - 1.0);
-            if bounce.flat {
-                self.rub(&bounce, pushed);
+        for bounce in &bounces {
+            if bounce.flat || bounce.lying || bounce.edge {
+                self.as_before(bounce);
             }
         }
+        let pushes = self.part_together(&bounces);
+        for (bounce, pushed) in bounces.iter().zip(pushes) {
+            if pushed <= 0.0 {
+                continue;
+            }
+            if bounce.lying || (!bounce.flat && bounce.edge) {
+                self.grip(bounce, pushed);
+            } else if bounce.flat {
+                self.rub(bounce, pushed);
+            }
+        }
+    }
+
+    /// Pushes bodies apart until every pair parts at its speed or faster, going over
+    /// them until they agree: two wheels of one axle that land together leave it level,
+    /// where one push after the other would turn it. Returns the push of each.
+    fn part_together(&mut self, bounces: &[Bounce]) -> Vec<f32> {
+        let yielding: Vec<f32> = bounces.iter().map(|b| self.yielding(b)).collect();
+        let mut pushes = vec![0.0f32; bounces.len()];
+        for _ in 0..ROUNDS {
+            let mut most = 0.0f32;
+            for ((bounce, yielding), pushed) in bounces.iter().zip(&yielding).zip(&mut pushes) {
+                if *yielding <= 0.0 {
+                    continue;
+                }
+                let short = bounce.parting - self.parting(bounce);
+                let wanted = (*pushed + short / yielding).max(0.0);
+                let more = wanted - *pushed;
+                if more != 0.0 {
+                    self.push(bounce, more);
+                    *pushed = wanted;
+                    most = most.max(more.abs() * yielding);
+                }
+            }
+            if most < AGREED {
+                break;
+            }
+        }
+        pushes
+    }
+
+    /// How fast a bounce's surfaces part for a push of one unit.
+    fn yielding(&self, bounce: &Bounce) -> f32 {
+        let bodies = bounce.bodies.into_iter().flatten();
+        bodies
+            .filter_map(|handle| self.world.bodies.get(handle))
+            .filter(|body| body.is_dynamic())
+            .map(|body| {
+                let lever = (bounce.point - body.center_of_mass()).cross(bounce.normal);
+                let turned = body.mass_properties().effective_world_inv_inertia * lever;
+                1.0 / body.mass() + lever.dot(turned)
+            })
+            .sum()
     }
 
     /// Slows a flat landing's slide across the surface by what friction takes in a
@@ -136,6 +193,52 @@ impl RapierWorld {
                 }
             }
         }
+    }
+
+    /// Slows how what struck slides across the surface, at the point the blow went
+    /// through, by no more than friction takes in a blow of that push.
+    fn grip(&mut self, bounce: &Bounce, pushed: f32) {
+        let mut apart = Vector::ZERO;
+        let mut yielding = 0.0;
+        for (body, sign) in [(bounce.bodies[0], -1.0), (bounce.bodies[1], 1.0)] {
+            let Some(body) = body.and_then(|handle| self.world.bodies.get(handle)) else {
+                continue;
+            };
+            apart += body.velocity_at_point(bounce.point) * sign;
+        }
+        let across = apart - bounce.normal * apart.dot(bounce.normal);
+        let Some(way) = across.try_normalize() else {
+            return;
+        };
+        for body in bounce.bodies {
+            let body = body.and_then(|handle| self.world.bodies.get(handle));
+            let Some(body) = body.filter(|body| body.is_dynamic()) else {
+                continue;
+            };
+            let lever = (bounce.point - body.center_of_mass()).cross(way);
+            let turned = body.mass_properties().effective_world_inv_inertia * lever;
+            yielding += 1.0 / body.mass() + lever.dot(turned);
+        }
+        if yielding <= 0.0 {
+            return;
+        }
+        let impulse = way * (bounce.friction * pushed).min(across.length() / yielding);
+        for (body, sign) in [(bounce.bodies[0], 1.0), (bounce.bodies[1], -1.0)] {
+            if let Some(body) = body.and_then(|handle| self.world.bodies.get_mut(handle)) {
+                if body.is_dynamic() {
+                    body.apply_impulse_at_point(impulse * sign, bounce.point, true);
+                }
+            }
+        }
+    }
+
+    /// Whether one of two bodies does not move.
+    fn one_stands(&self, bodies: [Option<RigidBodyHandle>; 2]) -> bool {
+        !bodies.into_iter().all(|handle| {
+            handle
+                .and_then(|handle| self.world.bodies.get(handle))
+                .is_some_and(|body| body.is_dynamic())
+        })
     }
 
     /// The centre of mass of the lighter of two bodies that can be pushed.
@@ -201,6 +304,45 @@ impl RapierWorld {
             }
         }
     }
+}
+
+/// How far apart, along a cylinder's axis and as a part of its length, the points of a
+/// contact must be for it to have struck along its side.
+const LYING: f32 = 0.5;
+
+/// Where a blow goes through a cylinder that struck along its round side: not its
+/// middle but a point nearer the middle of the other body, by as much of half its
+/// length as it is off that middle for the other's own half length. Studio's record has
+/// it: cylinders dropped level in a row on one wide floor tip the more the further each
+/// is from the floor's middle, and towards it, and one that rolls into a wall is
+/// turned the same way. `None` for any other blow.
+fn lying(one: &Collider, two: &Collider, normal: Vector, struck: &[Vector]) -> Option<Vector> {
+    let side = |round: &Collider, other: &Collider| {
+        let cylinder = round.shape().as_cylinder()?;
+        let pose = round.position();
+        let axis = pose.rotation * Vector::Y;
+        if other.shape().as_ball().is_some() || axis.dot(normal).abs() > SIDE_LEAN {
+            return None;
+        }
+        let spots = || struck.iter().map(|p| (*p - pose.translation).dot(axis));
+        let from = spots().fold(f32::INFINITY, f32::min);
+        let to = spots().fold(f32::NEG_INFINITY, f32::max);
+        if to - from < LYING * 2.0 * cylinder.half_height {
+            return None;
+        }
+        let near = struck.iter().copied().sum::<Vector>() / struck.len() as f32;
+        let level = near - axis * (near - pose.translation).dot(axis);
+        let place = other.position();
+        let box_of = other.shape().compute_local_aabb();
+        let middle = place * box_of.center();
+        let own = place.rotation.inverse() * axis;
+        let half = box_of.half_extents().dot(own.abs());
+        let off = (middle - pose.translation).dot(axis);
+        let share = off / (half + cylinder.half_height);
+        let shift = (share * cylinder.half_height).clamp(from, to);
+        Some(level + axis * shift)
+    };
+    side(one, two).or_else(|| side(two, one))
 }
 
 /// The point of what struck that a push along `normal` should go through: the one

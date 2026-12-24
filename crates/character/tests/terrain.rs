@@ -191,7 +191,8 @@ fn it_swims_in_the_pond_and_walks_out_of_it() {
     let out = world.position();
     assert_eq!(world.state(), HumanoidState::Running, "{out:?}");
     assert!(out[0] < 20.0, "{out:?}");
-    assert!((out[1] - (10.1 + STANDING)).abs() < 0.3, "{out:?}");
+    // The meadow past the bank rises a little as it goes.
+    assert!((out[1] - (10.2 + STANDING)).abs() < 0.3, "{out:?}");
     assert_eq!(lean(&world), 0.0);
     assert_eq!(floor_material(&world), "Grass");
     let printed = world.printed();

@@ -447,3 +447,14 @@ fn ignoring_the_inset_is_a_view_of_the_screen_insets() {
     model.set(gui, "IgnoreGuiInset", Value::Bool(true)).unwrap();
     assert_eq!(model.get(gui, "ScreenInsets"), insets(0));
 }
+
+#[test]
+fn a_mesh_part_tells_how_large_its_mesh_was_made() {
+    let mut model = model();
+    let part = model.create_unchecked("MeshPart").unwrap();
+    let size = Value::Vector3([4.0, 5.0, 6.0]);
+    model.set_unchecked(part, "InitialSize", size).unwrap();
+    let larger = Value::Vector3([8.0, 10.0, 12.0]);
+    model.set_unchecked(part, "Size", larger).unwrap();
+    assert_eq!(vector(&model, part, "MeshSize"), [4.0, 5.0, 6.0]);
+}

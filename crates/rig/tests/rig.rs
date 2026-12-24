@@ -155,14 +155,15 @@ fn it_builds_into_a_model_scripts_can_find_their_way_in() {
         let part1 = Value::Instance(Some(inside));
         assert_eq!(model.get(joint, "Part1").unwrap(), part1, "{name}");
     }
-    // The rig's own parts are not the character's body in the physics world, and
-    // all are smooth plastic.
+    // The head and the torso collide, every part has its mass, and all are smooth
+    // plastic.
     let smooth = model.class_db().enum_item("Material", "SmoothPlastic");
     let smooth = Value::enum_item("Material", smooth.unwrap().value);
     for part in parts {
-        assert_eq!(model.get(*part, "CanCollide").unwrap(), Value::Bool(false));
-        let massless = Value::Bool(*part != root);
-        assert_eq!(model.get(*part, "Massless").unwrap(), massless);
+        let name = model.name(*part).unwrap();
+        let collides = Value::Bool(["Head", "UpperTorso", "LowerTorso"].contains(&&*name));
+        assert_eq!(model.get(*part, "CanCollide").unwrap(), collides, "{name}");
+        assert_eq!(model.get(*part, "Massless").unwrap(), Value::Bool(false));
         assert_eq!(model.get(*part, "Material").unwrap(), smooth);
     }
 }

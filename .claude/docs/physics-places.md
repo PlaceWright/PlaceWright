@@ -55,19 +55,20 @@ The record was made with no character in the place, each station cloned alone in
 
 | Stations | Share matching | Why |
 |---|---|---|
-| 04, 05, 13, 14, 15, 16, 24, 26, 27, 29 | 96 to 100% | |
-| 01, 02, 03, 07, 08, 09, 20, 28 | 90 to 97% | The misses are cylinders dropped from a height, which Studio tips onto an end, and sliding blocks that turn as they leave a ramp |
-| 06, 10, 17, 18, 19, 21 | 80 to 89% | Parts dropped on a corner or an edge tumble another way, and launched balls keep more of their speed along the ground than Studio's |
-| 11, 12, 25, 31 | 59 to 75% | Studio's round parts slow as they roll and stop; ours roll on. A round part comes back off a wall at another speed. Dominoes fall at another pace. Parts saved inside each other or sunk in the floor come apart another way |
-| 22 | 33% | Blocks that strike on a floor with no friction slide for the rest of the run, so a small difference in the blow becomes a large one. The balls are left out, see below |
-| 32 | 94% | A block turned by an `AngularVelocity`, a link of a chain and the longest pendulum drift from Studio's |
-| 30 | 72% | Welded balls and wheels that are dropped or roll differ as loose round parts do, and one dumbbell takes another way down its ramp |
+| 01, 02, 04, 05, 07, 08, 13, 14, 15, 20, 24, 26, 27, 29, 32 | 96 to 100% | |
+| 03, 09, 11, 16, 17, 19, 21 | 91 to 94% | Mostly parts that tumble another way: those dropped on a corner, and those that turn as they leave a ramp |
+| 10, 18, 25, 28, 31 | 83 to 88% | Dominoes fall at another pace, and parts saved inside each other or sunk in the floor come apart another way. 28 has only 12 parts, of which 2 miss |
+| 06 | 78% | Planks and blocks that strike each other as they are dropped |
+| 30 | 67% | Welded dumbbells and axles that land on a ramp drift to another side |
+| 12 | 63% | Balls and cylinders rolled over floors of set frictions end somewhere else. Why is not known |
+| 22 | 52% | Blocks that strike on a floor with no friction slide for the rest of the run, so a small difference in the blow becomes a large one. The balls and the rows are left out, see below |
 | 23 | none | Left out, see below |
 
 ## Broken in Studio
 
 Studio does these every time and they are not physics, so we do not match them. The parts they reach are held to nothing: `BROKEN_IN_STUDIO` in `crates/physics/tests/studio/mod.rs` lists them.
 
-- **A resting ball that does not move when struck.** In station 22 a ball sliding without friction at 40 studs a second strikes an identical ball at rest. The first time, the ball at rest stays where it is and the moving one comes back off it as off a wall; struck again two seconds later, it moves. Blocks in the same lanes pass their speed on as they should. Every part named `Ball...` is left out.
+- **A resting ball that does not move when struck.** In station 22 a ball sliding without friction at 40 studs a second strikes an identical ball at rest. The first time, the ball at rest stays where it is and the moving one comes back off it as off a wall; struck again two seconds later, it moves. Blocks in the same lanes pass their speed on as they should. A row of blocks at rest does the same. Every part named `Ball...` or `BlockRow...` is left out.
 - **Stacks that sink and fall.** In station 15 a tower of 12 plastic cubes saved at rest sinks half a stud in the first tenth of a second, sways, and falls over within about four seconds. Towers of ice fall; towers of metal stand. Every part named `Tower...` or `DensityTower...` is left out.
+- **Parts that fall late.** In station 17 the parts named `Cube...` lag by about a tenth of a second, as if Studio ran them at half speed while the place started. `LATE_IN_STUDIO` in the same file holds each to our part of that much earlier.
 - **Fast parts pass through thin walls.** In station 23, 55 of 90 parts end below the world. The whole station is left out and has no test.

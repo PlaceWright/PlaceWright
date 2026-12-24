@@ -290,12 +290,17 @@ pub(super) fn drive_one<W: PhysicsWorld>(
     } else {
         LAND_DISTANCE.max(-velocity[1] * dt)
     };
-    let rising =
-        (in_air && velocity[1] > RISING_SPEED) || (left_water && velocity[1] > LEAPING_SPEED);
-    let floor = if rising || jump {
+    let floor = if jump || (in_air && velocity[1] > RISING_SPEED) {
         None
     } else {
-        floor_under(model, world, humanoid, body, reach).filter(|floor| floor.above <= reach)
+        // What a steep bank gives a swimmer that goes up it is no leap.
+        let leaps = |floor: &Floor| {
+            let [nx, ny, nz] = floor.normal;
+            let along = -(nx * velocity[0] + nz * velocity[2]) / ny.max(0.1);
+            left_water && velocity[1] > LEAPING_SPEED + along.max(0.0)
+        };
+        floor_under(model, world, humanoid, body, reach)
+            .filter(|floor| floor.above <= reach && !leaps(floor))
     };
     if floor.is_some() && on_floor && auto_jump(model, world, humanoid, body, direction) {
         jump = true;

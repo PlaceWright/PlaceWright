@@ -253,3 +253,16 @@ fn a_script_is_asked_for_the_actor_above_it() {
     );
     assert_eq!(printed, ["true true nil"]);
 }
+
+#[test]
+fn the_older_name_of_a_torsion_springs_limits_still_works() {
+    let world = World::real();
+    let printed = world.printed(
+        r#"
+        local spring = Instance.new("TorsionSpringConstraint")
+        spring.LimitEnabled = true
+        print(spring.LimitsEnabled, spring.LimitEnabled)
+        "#,
+    );
+    assert_eq!(printed, ["true true"]);
+}

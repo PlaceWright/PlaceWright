@@ -4,8 +4,9 @@
 use crate::{DataModel, InstanceId};
 
 /// The older name, the class that has it, and the newer name.
-const NAMES: [(&str, &str, &str); 20] = [
+const NAMES: [(&str, &str, &str); 21] = [
     ("CoordinateFrame", "Camera", "CFrame"),
+    ("LimitEnabled", "TorsionSpringConstraint", "LimitsEnabled"),
     ("angularvelocity", "BodyAngularVelocity", "AngularVelocity"),
     ("archivable", "Instance", "Archivable"),
     ("brickColor", "BasePart", "BrickColor"),
@@ -29,7 +30,8 @@ const NAMES: [(&str, &str, &str); 20] = [
 
 /// The newer name of a member of an instance, if `key` is an older one.
 pub fn newer_name(model: &DataModel, id: InstanceId, key: &str) -> Option<&'static str> {
-    if !key.starts_with(|first: char| first.is_ascii_lowercase()) && key != NAMES[0].0 {
+    let capital = [NAMES[0].0, NAMES[1].0];
+    if !key.starts_with(|first: char| first.is_ascii_lowercase()) && !capital.contains(&key) {
         return None;
     }
     NAMES

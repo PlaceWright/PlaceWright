@@ -314,3 +314,62 @@ fn a_server_script_of_a_tool_runs_from_the_backpack_and_from_the_hand() {
     pair.frames(5);
     assert_eq!(pair.server_printed(), ["runs in Backpack", "held by Ada"]);
 }
+
+#[test]
+fn a_dead_character_whose_joints_hold_falls_over_as_one() {
+    let mut pair = pair();
+    on_server(
+        &mut pair,
+        r#"
+        game.Players.RespawnTime = 60
+        local humanoid = workspace.Ada.Humanoid
+        humanoid.BreakJointsOnDeath = false
+        humanoid.Health = 0
+        "#,
+    );
+    pair.frames(120);
+    let lies = r#"
+        local ada = workspace.Ada
+        local root, head = ada.HumanoidRootPart, ada.Head
+        print(head.Neck.Part0 ~= nil, math.abs(root.CFrame.UpVector.Y) < 0.3,
+            root.Position.Y > 0.3 and root.Position.Y < 2.1,
+            math.abs((head.Position - root.Position).Magnitude - 1.5) < 0.5)
+    "#;
+    assert_eq!(on_server(&mut pair, lies), ["true true true true"]);
+    assert_eq!(on_client(&mut pair, lies), ["true true true true"]);
+}
+
+/// A plank half over a ledge, which a player who walks out on it tips: near the player,
+/// whose own side moves it, or held back for the server to move.
+#[test]
+fn a_player_tips_a_plank_whichever_side_moves_it() {
+    for servers in [false, true] {
+        let mut pair = pair();
+        on_server(
+            &mut pair,
+            &format!(
+                r#"
+                local block = Instance.new("Part")
+                block.Anchored, block.Size = true, Vector3.new(10, 8, 10)
+                block.Position = Vector3.new(40, 4, 0)
+                block.Parent = workspace
+                local plank = Instance.new("Part")
+                plank.Name, plank.Size = "Plank", Vector3.new(16, 1, 4)
+                plank.Position = Vector3.new(44.2, 8.5, 0)
+                plank.Parent = workspace
+                if {servers} then plank:SetNetworkOwner(nil) end
+                "#
+            ),
+        );
+        pair.frames(60);
+        let up = "print(workspace.Plank.CFrame.UpVector.Y > 0.99)";
+        assert_eq!(on_server(&mut pair, up), ["true"]);
+        on_client(
+            &mut pair,
+            "workspace.Ada.HumanoidRootPart.CFrame = CFrame.new(51, 12.5, 0)",
+        );
+        pair.frames(90);
+        assert_eq!(on_server(&mut pair, up), ["false"], "{servers}");
+        assert_eq!(on_client(&mut pair, up), ["false"], "{servers}");
+    }
+}

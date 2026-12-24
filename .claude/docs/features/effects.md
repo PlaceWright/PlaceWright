@@ -11,7 +11,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `ParticleEmitter` | Built | |
 | `Beam`, `Trail` | Built | |
 | `Fire`, `Smoke`, `Sparkles` | Built | The look is ours. The older spellings of some properties are missing; see below |
-| `Explosion` | Partial | Leaves no crater in terrain; `ExplosionType` is not read |
+| `Explosion` | Built | |
 | `PointLight`, `SpotLight`, `SurfaceLight` | Built | |
 | `BlurEffect`, `BloomEffect`, `DepthOfFieldEffect`, `SunRaysEffect` | Built | |
 | `ColorCorrectionEffect` | Built | But for a colour table, which no public page describes |
@@ -86,7 +86,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 | `BlastPressure` | Built | Throws parts that are not anchored |
 | `DestroyJointRadiusPercent` | Built | Breaks joints, and so kills characters without a `ForceField` |
 | `Visible`, `TimeScale`, `LocalTransparencyModifier` | Built | |
-| `ExplosionType` | Not built | Terrain is left as it is |
+| `ExplosionType` | Built | Anything but `NoCraters` digs a ball of `BlastRadius` out of the terrain and leaves its water, unless `BlastPressure` is 0 |
 | `Hit` | Built | |
 
 ## The local lights

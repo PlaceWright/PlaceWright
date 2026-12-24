@@ -338,9 +338,8 @@ impl Rig {
     /// the rig says so, and each image a `Decal`
     /// inside its part. A part drawn as a head or with bevelled edges holds a
     /// `SpecialMesh` whose `MeshType` is `Head` or `Torso`. The root part is the
-    /// model's `PrimaryPart`. No part collides and every part but the root is
-    /// massless: the character's body in the physics world is the character
-    /// controller's, not the rig's.
+    /// model's `PrimaryPart`. The head and the torso collide and nothing else does, as
+    /// documented, and every part has its mass.
     pub fn build(&self, model: &mut DataModel) -> Result<InstanceId, Error> {
         let character = model.create("Model")?;
         model.set(character, "Name", Value::string(self.name.as_str()))?;
@@ -359,7 +358,6 @@ impl Rig {
 
         let mut parts = Vec::with_capacity(self.parts.len());
         for part in &self.parts {
-            let is_root = part.name == self.root;
             let id = model.create("Part")?;
             model.set(id, "Name", Value::string(part.name.as_str()))?;
             model.set(id, "Size", Value::Vector3(part.size))?;
@@ -367,12 +365,12 @@ impl Rig {
             model.set(id, "Transparency", Value::Number(part.transparency.into()))?;
             let cframe = CFrame::from_position(part.position);
             model.set(id, "CFrame", Value::CFrame(cframe))?;
-            model.set(id, "CanCollide", Value::Bool(false))?;
+            let collides = placewright_core::humanoid::TRUNK.contains(&part.name.as_str());
+            model.set(id, "CanCollide", Value::Bool(collides))?;
             // A new part has studs on top and inlets beneath; a body has neither.
             for face in ["TopSurface", "BottomSurface"] {
                 model.set(id, face, Value::enum_item("SurfaceType", 0))?;
             }
-            model.set(id, "Massless", Value::Bool(!is_root))?;
             if let Some(smooth) = model.class_db().enum_item("Material", "SmoothPlastic") {
                 model.set(id, "Material", Value::enum_item("Material", smooth.value))?;
             }

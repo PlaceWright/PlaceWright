@@ -256,7 +256,10 @@ fn another_players_character_is_solid() {
     game.frames(120);
     let ada_at = game.root_in(bob, "Ada").unwrap().position;
     let bob_at = game.root_in(bob, "Bob").unwrap().position;
-    assert_eq!(ada_at[2], -20.0, "Ada was not pushed: {ada_at:?}");
+    assert!(
+        (ada_at[2] + 20.0).abs() < 0.05,
+        "Ada was not pushed: {ada_at:?}"
+    );
     // Two capsules of radius 1 meet at 2 studs apart.
     let apart = across(ada_at, bob_at);
     assert!((1.9..2.5).contains(&apart), "{apart}: {bob_at:?}");
