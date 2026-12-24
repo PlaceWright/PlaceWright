@@ -405,3 +405,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: The renderer has a projection of its own for an orthographic camera, in place of the long lens, and draws `ViewStretch`. Proposed: a stretch of 2 makes things look twice as wide, since the page says only that it stretches the view.
 - 2026-12-24: Place ids for teleports are worked out from the place files' scripts alone, and shown to the developer to confirm. Roblox is never asked for them, since a game may never have been published.
 - 2026-12-24: In a game of one place every teleport goes to that place, whatever id it names, and no place id is asked for.
+- 2026-12-24: Place ids in the project file go up to 2^53 - 1, the largest a script holds exactly, and a game of one place may leave its id out. Proposed: how sure each clue makes an id, a number offered to a place no script names, and `check` warning of a difference without failing.

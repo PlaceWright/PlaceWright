@@ -93,11 +93,17 @@ fn places_have_their_own_ids_and_one_start() {
     assert_eq!((summary.scripts, summary.unresolved), (0, 0));
     assert!(summary.instances >= 2);
 
-    assert!(
-        wizard.set_place_id(1, 1).is_err(),
-        "ids are each the place's own"
+    wizard.type_place_id(1, "1");
+    let places = &wizard.project().places;
+    assert_eq!(
+        (places[0].id, places[1].id),
+        (2, 1),
+        "one not typed moves away"
     );
-    wizard.set_place_id(1, 7).unwrap();
+    wizard.type_place_id(0, "1");
+    assert!(!wizard.can_next(), "ids are each the place's own");
+    wizard.type_place_id(1, "7");
+    assert!(wizard.can_next());
     wizard.set_start(1);
     wizard.set_max_players(1, 9000);
     let places = &wizard.project().places;

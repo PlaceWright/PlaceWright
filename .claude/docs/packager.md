@@ -2,7 +2,7 @@
 
 The packager turns a project file and its place files into a game's [packs](packs.md). It is the library crate `placewright-packager`; the `placewright-cli` command is a thin face on it, and the [M9 wizard](wizard.md) calls the same functions. It is [M8](roadmap.md#m8-packager-m)'s.
 
-**Proposed:** everything in this doc but the file's name and format, `placewright.toml` in TOML.
+**Proposed:** everything in this doc but the file's name and format, `placewright.toml` in TOML, and [which id each place has](#which-id-each-place-has), where what is proposed is marked.
 
 ## Section map
 
@@ -18,7 +18,8 @@ The packager turns a project file and its place files into a game's [packs](pack
 10. [The runtimes](#the-runtimes)
 11. [The build id](#the-build-id)
 12. [Checks of the outputs](#checks-of-the-outputs)
-13. [Not built yet](#not-built-yet)
+13. [Which id each place has](#which-id-each-place-has)
+14. [Not built yet](#not-built-yet)
 
 ## The project file
 
@@ -27,7 +28,8 @@ The packager turns a project file and its place files into a game's [packs](pack
 ```toml
 [game]
 name = "My Game"       # required; names the files built. Not empty, none of / \ : * ? " < > |
-id = 0                 # the game id saved data and tickets are kept under; default 0
+id = 0                 # the game id saved data and tickets are kept under, 0 to
+                       # 9007199254740991; default 0
 key = "game-key"       # the folder the game key is kept in; default game-key
 icon = "icon.png"      # a square PNG: the game's exes and its window; no default
 version = "1.2.3"      # the game's version, on its exes; default 1.0
@@ -35,7 +37,8 @@ player-saves = "My Game"  # where the single-player game and the client keep sav
 saves = "save"         # where the hosted server keeps saved data, from its folder; default save
 
 [[places]]             # one for each place file
-id = 1                 # the id teleports name it by; each its own, 0 to 4294967295
+id = 1                 # the id teleports name it by; each its own, 1 to 9007199254740991.
+                       # A game of one place may leave it out, and it is then 1
 file = "My Game.rbxl"  # .rbxl or .rbxlx
 start = true           # players start here; needed when there are several places
 max-players = 50       # players one server of it takes, 1 to 700; default 50
@@ -57,6 +60,8 @@ extra-ids = [123456, 123457]  # assets to add that no place names in a way that 
 skipped-ids = [1234567]       # possible assets that are none; no default
 ```
 
+`places.id` is a real place id, up to 2^53 - 1, the largest whole number a script holds exactly. With several places every one needs its own, and the error for one without says to run `check` or open the wizard, which [work the ids out](#which-id-each-place-has). **Proposed:** a game of one place may still say `id = 0`.
+
 The single-player output's key is `standalone` because names that say single player are kept to startup by the [tier check guard](design/tier-guard.md).
 
 `sign` is a command, as a list of words or as text split at spaces; `{file}` stands for the exe's whole path, which is added as the last word if no word holds it. It runs in the project file's folder, only when `attach` is true; one that fails, or cannot be started, stops the build with its output. `coordinator` is `https://` or, for this machine, `http://`, with a host and a port; it is written into the client's join file, and the server's config is made to match it.
@@ -71,13 +76,16 @@ Kept for a later version, accepted and not acted on: the table `[avatar]`, for [
 
 **Reading and writing.** The file is read with [`toml_edit`](https://crates.io/crates/toml_edit) 0.25 (MIT or Apache-2.0), once with the position of every key and value, for the errors, and once as a document that can be changed. `Project::to_toml` writes the project back into that document: comments, layout, order and every field it does not know are kept; a known field the file gives keeps its place and comment with its new value; a default the file did not give is not added. A file read and written back unchanged is the same text. `toml_edit` was chosen over `toml` with `serde` because `serde` drops what it does not know, which the wizard must keep.
 
-**Errors** name the file, the line where one is to blame, what is wrong and what to do: `placewright.toml:5: places.id must be a whole number from 0 to 4294967295, written without quotes, as id = 0`. A file that is not TOML gives the parser's words and its line; an empty one, or one with no `[game]`, shows a smallest project file. A place file that is not there is named with where it was looked for.
+**Errors** name the file, the line where one is to blame, what is wrong and what to do: `placewright.toml:5: places.id must be a whole number from 1 to 9007199254740991, written without quotes, as id = 1`. A file that is not TOML gives the parser's words and its line; an empty one, or one with no `[game]`, shows a smallest project file. A place file that is not there is named with where it was looked for.
 
 ## The library
 
 | Function | Does |
 |---|---|
 | `project::read(path)`, `project::parse(path, text)` | Reads and checks a project file into a `Project`; `read` also checks each place file is there |
+| `project::read_unfinished(path)` | `read`, but places of several may have no id yet and get `NO_ID`, 0: for `check` and the wizard, which tell the ids |
+| `place_ids::of_project(project, reports, settled)` | [The id of each place](#which-id-each-place-has) as the scripts tell it, with how sure it is and why, the ids no place was given and where the scripts disagree; `settled` holds ids not to doubt |
+| `place_ids::report(project, reports)`, `untold(project, reports)`, `check_id(text)` | The lines `check` prints of the ids; the teleports whose place cannot be told; and the place id a text gives |
 | `Project::to_toml()` | The project as a project file; see above |
 | `Project::new(path, name)` | A project with no file behind it yet, for the [wizard](wizard.md) |
 | `project::check_name(name)` | Whether a game's name can name the files built |
@@ -105,7 +113,7 @@ placewright-cli build <placewright.toml> [--out <folder>] [--runtimes <folder>]
 placewright-cli build-id
 ```
 
-`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, the asset ids added by hand and left out, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
+`check` prints what the project file says (the game, where its key is and whether it is made, each place, the outputs; with a client or server, where players join, the hosting with the address its hosts join, and the server's save folder; the icon, the version, where players' saves go, the asset ids added by hand and left out, and a note for each field not acted on) and then each place's report; given a place file alone, it prints that place's report. The Baseplate's report lists its 84 instances in 55 services, the instances under each, no scripts, its eight references with the seven defaults mapped and the font set aside, and `unresolved: none`. It then says [which id each place has](#which-id-each-place-has), beside the project's own. After the places it lists [the project's assets](#the-games-own-assets), each once: its id, its kind, where it stands and every use. `build` prints each step to standard error, then a line `made <path>: <what>, build <id>` for each output and `skipped <output>: <why>` for each it could not make; `--out` defaults to `build` beside the project file, and `--runtimes` to `runtimes` beside the `placewright-cli` program. Both fail with the packager's words and exit 1. `build-id` prints the build id the runtimes must match.
 
 ## Baking
 
@@ -252,7 +260,7 @@ There is no download without a key: the service [answers 401](https://devforum.r
 
 A copy is `<id>`, with `<id>.record` holding its size, SHA-256 and type, written last. One that does not match its record, or has none, is fetched again. No failure is kept there, and no file the developer supplied by hand. The project gets its own copy in its assets folder, so it builds the same on another machine and with the cache cleared.
 
-**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
+**Tests** use a stand-in service on this machine and made-up ids and keys; none asks the real one. `crates/download/tests/fetch.rs` covers the requests as documented, the key kept from the content's host, each refusal, waiting, the cache shared, damaged and cleared, and two owners with two keys, one and none. `crates/packager/tests/assets.rs` covers the list, the ids added by hand, the folder and the packs; `crates/packager/tests/place_ids.rs` the ids of places; `crates/packager/tests/ids.rs` each way an id is joined, what is not taken, and how long a large script takes.
 
 ## What each pack holds
 
@@ -354,9 +362,44 @@ The runtime is not changed, so the id lives in the pack and is read at startup: 
 - `crates/packager/tests/outputs.rs` also lays out a server for many machines: each folder's files and config, the host holding the public half alone and no secret, the hosts joining where players do without `coordinator-for-hosts`, loopback addresses for a coordinator on this machine, and a build without `coordinator` refused.
 - `python scripts/outputs-check.py [--linux] [--web]` runs `fill-runtimes.sh`, builds every output from the Baseplate twice, the second build with one more place, and the server for many machines from a third project, under `<target>/outputs-check`, and checks: each Windows runtime loads only DLLs Windows ships; both single-player forms play from their folders with a bare environment (`PATH` only Windows' own folders, `--hidden --frames 150 --save`); the server output's executable, started with no arguments as a double-click starts it, serves the game from its `server.toml` and prints its banner, the first build's client joins it from its join file, and the second build's client is refused with `This copy of the game is a different version from the server's`; the packaged coordinator, given only `--save`, makes the agents' secret, which is copied into the host's folder, two packaged hosts started from it with their own `--save` join it, a host given a wrong secret is refused, and that build's client joins and is placed on a host; the server's zip lists the Linux server, `placewright-server-linux`, as `-rwxr-xr-x`; with `--web`, the browser output's page draws the start place from its own pack in headless Chrome, and, with the server output's own executable serving over plain HTTP, its browser output joins and a browser output of the second build, from another origin, shows the words for another version on its loading screen (`a_packaged_server_lets_its_own_browser_in_and_refuses_another_builds` in `crates/server/tests/browser.rs`). The start place's id is 5, so the page finds it through `placewright://places/start/view`.
 
+## Which id each place has
+
+A teleport names a place by its id, and a place file does not hold its own. The ids are worked out from the scripts of the place files alone (`place_ids/`): nothing is run, and Roblox is never asked, since a game may never have been published. The developer is shown each id with how sure it is and why, in `check` and in the [wizard](wizard.md), and can give another; what the project file says is what is used.
+
+**A game of one place needs no ids:** every teleport goes to that place, whatever id it names. `check` lists the ids its scripts name, and nothing is asked.
+
+**What is read.** The reading of the scripts and the following of values are those [assets are found with](#ids-joined-to-a-prefix).
+
+| In a script | Says |
+|---|---|
+| The first argument of `Teleport`, `TeleportAsync`, `TeleportToPlaceInstance`, `TeleportToPrivateServer`, `TeleportToSpawnByName`, `TeleportPartyAsync`, `ReserveServer` or `ReserveServerAsync` of `TeleportService`, called straight or through `pcall`, `xpcall` or `task.spawn` | The place goes to that id, so it is another place's |
+| `game.PlaceId == id`, or `~=` | The place may be that id |
+| `Names[game.PlaceId]`, `table.find(ids, game.PlaceId)` | The ids of the game's places |
+| A number of 7 digits or more under a name with the word `place`, as `DUNGEON_PLACE_ID`, or in an attribute or value object named so | A place's id |
+
+The names beside an id are the variable, field, key, module or object it is kept in, and a text beside it, as in `{ Name = "Lobby", Id = 123 }` and `[123] = "Lobby"`. The nearest that says anything is taken. A teleport to `game.PlaceId` is to the place itself and says nothing.
+
+**Which place has which id** is decided by these, the strongest first. Each place matched leaves fewer ids and places, so they are gone through again after every match, and no two places get one id.
+
+| Clue | How sure |
+|---|---|
+| A script only that place has compares `game.PlaceId` with one id | Sure |
+| The same with several ids, one of which it does not teleport to | Likely |
+| With two places, the id the other teleports to | Likely; a guess when the other names several, or the id's name is more like the other's file |
+| The name beside the id has the words of the place's file name, or one has all of the other's | Likely |
+| The two share a word; the place holds something of that very name; or the id is called `lobby`, `hub`, `main`, `menu`, `start` or `spawn` and players start in the place | A guess |
+| It is what is left, a place not being an id it teleports to: of a table every place has with one id for each place | Likely |
+| The same with no such table; or nothing teleports to it, and the start place is left | A guess |
+| No script names the place and every teleport was read | Any number does, and one is offered |
+
+A script that several places have, of the same name and source, says nothing of any one of them. Words every file name shares (`Sky Quest Lobby`, `Sky Quest Arena`), and plain ones (`place`, `id`, `game`), are left out, and numbers that differ (`Dungeon1`, `Dungeon2`) make names unlike. A place that fits several ids is given none, and the ids are named.
+
+**What `check` says:** for each place, the project's id, the scripts' id, how sure and why; then the ids no place has, with where they are named; where scripts disagree; and the teleports whose id is made as the game runs, with the line and why, as `cannot be told`. A place with no id, one the scripts say has another, and an id no place has are warnings. None of them fails the check.
+
+**Proposed:** the names of the levels and which clue gives which; the 7 digits; the start place's names; a number offered to a place no script names; and warnings that do not fail.
+
 ## Not built yet
 
-- **Working out each place's id:** the ids come from the place files alone, by reading their scripts, and Roblox is never asked, since a game may never have been published. A place is not the id it teleports to, so two places name each other; with more, a comparison with `game.PlaceId`, the name beside an id set against the file names, and a table of ids shared by every place decide it, and each match leaves fewer to place. The developer is shown each guess with how sure it is, and can change it. A game of one place needs no ids: every teleport in it goes to that place, whatever id it names.
 - **Places by id for joining:** clients ask for place 0 of game 0, so a game is served at place 0; the start place's own id names it within the packs.
 - **The Linux runtimes' file mode in a folder** copied from Windows, which the zip carries.
 - **The server executable reading more of its pack:** the rig and clips; player limits beyond the start place's.
