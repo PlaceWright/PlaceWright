@@ -9101,7 +9101,7 @@ return module
 				<Properties>
 					<token name="shape">1</token>
 					<token name="formFactorRaw">1</token>
-					<bool name="Anchored">false</bool>
+					<bool name="Anchored">true</bool>
 					<bool name="AudioCanCollide">true</bool>
 					<float name="BackParamA">-0.5</float>
 					<float name="BackParamB">0.5</float>
@@ -9260,7 +9260,7 @@ return module
 				<Properties>
 					<token name="shape">1</token>
 					<token name="formFactorRaw">1</token>
-					<bool name="Anchored">false</bool>
+					<bool name="Anchored">true</bool>
 					<bool name="AudioCanCollide">true</bool>
 					<float name="BackParamA">-0.5</float>
 					<float name="BackParamB">0.5</float>
@@ -9419,7 +9419,7 @@ return module
 				<Properties>
 					<token name="shape">1</token>
 					<token name="formFactorRaw">1</token>
-					<bool name="Anchored">false</bool>
+					<bool name="Anchored">true</bool>
 					<bool name="AudioCanCollide">true</bool>
 					<float name="BackParamA">-0.5</float>
 					<float name="BackParamB">0.5</float>
@@ -9578,7 +9578,7 @@ return module
 				<Properties>
 					<token name="shape">1</token>
 					<token name="formFactorRaw">1</token>
-					<bool name="Anchored">false</bool>
+					<bool name="Anchored">true</bool>
 					<bool name="AudioCanCollide">true</bool>
 					<float name="BackParamA">-0.5</float>
 					<float name="BackParamB">0.5</float>
@@ -9737,7 +9737,7 @@ return module
 				<Properties>
 					<token name="shape">1</token>
 					<token name="formFactorRaw">1</token>
-					<bool name="Anchored">false</bool>
+					<bool name="Anchored">true</bool>
 					<bool name="AudioCanCollide">true</bool>
 					<float name="BackParamA">-0.5</float>
 					<float name="BackParamB">0.5</float>
