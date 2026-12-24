@@ -29,7 +29,10 @@ enum State {
     /// The coordinator was asked, and its answer is waited for.
     Asked(AnswerWait),
     /// A teleport named the game server to connect to.
-    Told { departure: Departure, user: UserId },
+    Told {
+        departure: Box<Departure>,
+        user: UserId,
+    },
     /// The game server is connected to, and the join sent.
     Connected {
         client: Box<Client>,
@@ -63,7 +66,10 @@ impl Join {
     /// coordinator's answer along.
     pub fn follow(departure: Departure, user: UserId) -> Join {
         Join {
-            state: State::Told { departure, user },
+            state: State::Told {
+                departure: Box::new(departure),
+                user,
+            },
         }
     }
 
@@ -107,7 +113,7 @@ impl Join {
                     unreachable!("the state was matched above")
                 };
                 let server = departure.answer.server;
-                client.join_from(departure)?;
+                client.join_from(*departure)?;
                 self.state = State::Connected {
                     client: Box::new(client),
                     server,

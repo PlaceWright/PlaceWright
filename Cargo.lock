@@ -4301,6 +4301,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "ctrlc",
+ "placewright-assets",
  "placewright-character",
  "placewright-classdata",
  "placewright-core",

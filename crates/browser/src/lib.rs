@@ -73,6 +73,7 @@ type FarEnd = (Box<dyn Listener>, Option<Box<dyn Connection>>);
 pub struct BrowserClient {
     /// `None` once the player has left.
     client: Option<Client>,
+    connector: Box<dyn Connector>,
     /// The client pack the game's content comes from.
     pack: Option<String>,
     /// Whether the player has been teleported since the page last asked.
@@ -231,8 +232,11 @@ fn tell(progress: Option<&js_sys::Function>, step: Step) {
 }
 
 /// Opens a connection to a game server.
-fn connect(address: &ServerAddress) -> Result<Box<dyn Connection>, JsError> {
-    placewright_transport::web::WebTransportConnector::new()
+fn connect(
+    connector: &mut dyn Connector,
+    address: &ServerAddress,
+) -> Result<Box<dyn Connection>, JsError> {
+    connector
         .connect(&address.0)
         .map_err(|error| JsError::new(&limits::cannot_connect(&error.to_string())))
 }
@@ -290,6 +294,9 @@ pub async fn start(
     coordinator::sleep(0).await;
 
     let joining = coordinator.is_some();
+    // What reaches the game servers, the first and each one a teleport goes to.
+    let mut connector: Box<dyn Connector> =
+        Box::new(placewright_transport::web::WebTransportConnector::new());
     let mut user_id = None;
     let (connection, ticket, far_end) = match coordinator {
         Some(coordinator) => {
@@ -334,7 +341,7 @@ pub async fn start(
                 (clock() - asked) * 1000.0
             ));
             user_id = Some(user.user.0);
-            let connection = connect(&answer.address)?;
+            let connection = connect(&mut *connector, &answer.address)?;
             (connection, Some(answer.ticket), None)
         }
         None => {
@@ -373,6 +380,7 @@ pub async fn start(
     };
     Ok(BrowserClient {
         client: Some(client),
+        connector,
         pack,
         travelled: false,
         scripts_started: false,
@@ -666,7 +674,7 @@ impl BrowserClient {
         ));
         self.client = None;
         self.audio.silence();
-        let connection = connect(&departure.answer.address)?;
+        let connection = connect(&mut *self.connector, &departure.answer.address)?;
         let pack = self.pack.as_deref();
         let mut client = client_of(connection, pack, Some(&self.audio), self.size)?;
         client
