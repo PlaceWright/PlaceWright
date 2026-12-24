@@ -67,6 +67,7 @@ impl Client {
                 .send_message(Channel::Reliable, &message)
                 .map_err(|error| format!("cannot reach the game server: {error}"))?;
         }
+        self.send_wishes()?;
         for (_, message) in self.runtime.take_remotes() {
             let encode = Some(placewright_classdata::wire::encode_other as _);
             let wire = WireRemote::from_message(&message, &|id| self.mirror.name(id), encode);

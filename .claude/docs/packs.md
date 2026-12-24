@@ -49,11 +49,13 @@ Alternatives passed over: one archive (zip or tar) fetched whole, which a multi-
 Text, one record a line, written in a fixed order so that one pack always writes the same index:
 
 ```text
-placewright-pack 1
+placewright-pack 2
 build dev-0.0.0-wire1
 sides client server
 game <name>
 saves data|beside <folder>
+id <game id>
+place <place id> <most players> [start]
 piece <hash> <stored size> <encoding> <size> [at <offset>]
 asset <kind> <hash> <content id>
 alias <content id> <reference>
@@ -62,11 +64,13 @@ end <hash>
 
 - `game`: the game's name, as its project file gives it. Only a pack the [packager](packager.md) made has one; a packaged game keeps its saves and titles its window by it. **Proposed.**
 - `saves`: where the game's player side, the single-player game and the client, keeps a player's saves, when its project chooses (`game.player-saves`): `data` and a folder in the player's application data, or `beside` and a folder beside the game's exe, its parts separated by `/`. A client pack carries it and a server pack does not. The browser client reads the index with the same parser and does not use it. **Proposed.**
+- `id`: the game's id, which `game.GameId` tells and its saved data is kept under; left out for 0.
+- `place`: each place of the game, with the most players a server of it takes; `start` marks the one players join in. Every side's pack names them all, since a [teleport](design/teleports.md) may go to any.
 - `piece`: a piece's hash, how many bytes are stored, `none` or `deflate`, and how many bytes it holds decoded. `at` is its offset in a bundle; a folder has none. Pieces are sorted by hash.
 - `asset`: a content id, such as `placewright://sky/side`, its [kind](#kinds-and-sides) and its piece. Two assets with the same bytes share one piece. Sorted by id.
 - `alias`: a reference a place uses that stands for an asset, such as `rbxassetid://6444884337` for `placewright://sky/side`. A loader asked for either gets the asset. Sorted by reference.
 - `end`: the SHA-256 of every byte before its line. An index cut short or changed is refused.
-- The version is read from the first line before anything else, so an index of a newer version is named as one whatever else changed: `the game's files are a newer version (pack version 2) than this copy of the game reads (up to 1). Get the current version of the game and try again`.
+- The version is read from the first line before anything else, so an index of a newer version is named as one whatever else changed: `the game's files are a newer version (pack version 3) than this copy of the game reads (up to 2). Get the current version of the game and try again`.
 
 Text matches the rig and clip formats: written by hand in a test, readable in a diff, and read with no dependency. The index of the engine's own client pack is 40 KB.
 

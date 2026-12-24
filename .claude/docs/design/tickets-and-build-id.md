@@ -4,14 +4,17 @@ Part of the [headless core design](../core-design.md): join tickets, and the bui
 
 ## Tickets
 
-A ticket is what lets a user into the server a join was answered with: signed by the coordinator, checked by the game server itself with no call back to the coordinator. The roles crate holds what every side shares: `Ticket`, bytes; `Seat`, what a ticket gives (game, place, server, user id, `Name` and `DisplayName`); `TicketKey`, a 32-byte public key; and the trait the coordinator signs through:
+A ticket is what lets a user into the server a join was answered with: signed by the coordinator, checked by the game server itself with no call back to the coordinator. The roles crate holds what every side shares: `Ticket`, bytes; `Seat`, what a ticket gives (game, place, server, user id, `Name`, `DisplayName` and, for a [teleported](teleports.md) player, the `Arrival`); `TicketKey`, a 32-byte public key; and the trait the coordinator signs through:
 
 ```rust
 trait TicketIssuer {
     fn issue(&mut self, seat: &Seat) -> Ticket;
     fn key(&self) -> TicketKey;
+    fn random(&mut self) -> [u8; 16];
 }
 ```
+
+`random` gives bytes nobody can guess, never the same twice, from which the coordinator makes a server's `JobId` and a reserved server's access code.
 
 `placewright-ticket` holds the one scheme, and it is not client-safe. A client carries a ticket as bytes it does not read and links none of it.
 
@@ -21,13 +24,15 @@ trait TicketIssuer {
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | Version, `TICKET_VERSION`, 1 |
+| 0 | 1 | Version, `TICKET_VERSION`, 2 |
 | 1 | 8 | Game id |
 | 9 | 8 | Place id |
 | 17 | 8 | Server id |
 | 25 | 8 | User id, as the `i64`'s bits |
 | 33 | 4 + n | `Name`: a `u32` length, then UTF-8 |
 | | 4 + m | `DisplayName`, the same way |
+| | 1 | 1 for a teleported player, whose arrival follows; 0 otherwise |
+| | | The arrival: the game and place it left, everyone teleported with it, the spawn, the data's SHA-256 or nothing, the access code of the reserved server, and whether a script of a server asked |
 | | 8 | Issued at, in milliseconds |
 | | 8 | Expires at: the first moment it no longer admits |
 | | 16 | Nonce |

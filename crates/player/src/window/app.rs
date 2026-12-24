@@ -15,6 +15,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
 
 use super::view::View;
+use crate::client::Departure;
 use crate::dev::replay::Replay;
 use crate::dev::timings::{self, Timings};
 use crate::machine::gamepads::Gamepads;
@@ -23,7 +24,8 @@ use crate::screens::screen::Choice;
 use crate::session::game::Game;
 use crate::session::join::{Fault, Join, Joined};
 use crate::session::leave::leave;
-use crate::session::{pack, roles};
+use crate::session::pack;
+use crate::session::roles::Target;
 
 /// How long a run with no window on the screen waits between two frames of its
 /// loading screen; how long a join may take is `placewright_client::limits`.
@@ -31,6 +33,8 @@ const JOIN_TURN: std::time::Duration = std::time::Duration::from_millis(5);
 
 /// What every join of the game starts from, set at startup.
 pub struct Setup {
+    /// The game, and the place a player who joins it starts in.
+    pub target: Target,
     /// The game's name, which the loading screen shows.
     pub name: String,
     /// The window's title.
@@ -161,7 +165,8 @@ impl App {
                 self.draw_loading(Step::Joining, None, &empty_frame());
                 self.timings.mark("drew the first frame");
                 let now = self.opened.elapsed().as_secs_f64();
-                let join = Join::start(&mut *self.coordinator, roles::GAME, roles::PLACE, now);
+                let Target { game, place } = self.setup.target;
+                let join = Join::start(&mut *self.coordinator, game, place, now);
                 Phase::Joining(Box::new(join))
             }
             Phase::Joining(join) => self.joining(join),
@@ -248,10 +253,21 @@ impl App {
             ..
         } = game;
         drop(client);
+        let game = self.setup.target.game;
         self.left = self
             .left
             .clone()
-            .and(leave(&mut *self.coordinator, roles::GAME, server, user));
+            .and(leave(&mut *self.coordinator, game, server, user));
+    }
+
+    /// Goes with a teleported player to the server its own names: the game is closed,
+    /// whose server hears the player leave, and the next one joined.
+    pub fn depart(&mut self, game: Game, departure: Departure) -> Phase {
+        self.timings.mark("left for another place");
+        let user = game.user;
+        drop(game);
+        self.draw_loading(Step::Connecting, None, &empty_frame());
+        Phase::Joining(Box::new(Join::follow(departure, user)))
     }
 
     /// The game being played or shown behind a fault, if there is one.

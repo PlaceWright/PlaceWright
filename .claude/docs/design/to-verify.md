@@ -303,3 +303,9 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 333. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
 334. Every number of `FluidForces`: how fast a plate, a ball and a cube fall in the end, how far a tilted plate glides, whether faces turned away from the air are pulled, and how strong and how large the eddies of `AirTurbulenceIntensity` are. The design is in [air](physics.md#air).
 335. Whether characters feel the air.
+336. Which `TeleportState`s `OnTeleport` gives on each side, in which order, for a teleport a server's script asks for and one a client's own asks for. The design's order is in [teleports](teleports.md#what-scripts-see).
+337. Whether `TeleportAsync` raises, or only fires `TeleportInitFailed`, when no server is found, and what it returns without `TeleportOptions`. The design fires the event, and returns nothing.
+338. When `LocalPlayerArrivedFromTeleport` fires against `game.Loaded`, and where the arriving GUI is parented meanwhile. The design fires it first, and keeps the GUI under `CoreGui`.
+339. What `GetJoinData` holds for a client's own teleport, whether `Members` is there for a player sent alone, and what `TeleportData` keeps of an instance. The design leaves out where from and the data, gives `Members` for a group alone, and drops the instance with an error in the output.
+340. What a teleport does that names a `SpawnLocation` which is disabled, of another team or not there. The design spawns the player as usual.
+341. The words of the errors of `TeleportService`.

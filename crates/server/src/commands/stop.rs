@@ -17,6 +17,15 @@ impl Stop {
     /// Without it, input that ends asks nothing, so a command run with no input runs
     /// on.
     pub fn listen(at_end_of_input: bool) -> Result<Stop, String> {
+        Stop::listen_with(at_end_of_input, |_| false)
+    }
+
+    /// As [`listen`](Self::listen), handing `heard` each line of standard input that
+    /// does not ask for a stop. It says whether the line was for it.
+    pub fn listen_with(
+        at_end_of_input: bool,
+        mut heard: impl FnMut(&str) -> bool + Send + 'static,
+    ) -> Result<Stop, String> {
         let flag = Arc::new(AtomicBool::new(false));
         {
             let flag = Arc::clone(&flag);
@@ -35,6 +44,7 @@ impl Stop {
                                 flag.store(true, Ordering::Relaxed);
                                 return;
                             }
+                            Ok(line) if heard(&line) => {}
                             Ok(_) => crate::commands::start::line_heard(),
                             Err(_) => break,
                         }

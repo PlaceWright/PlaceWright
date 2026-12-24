@@ -55,7 +55,6 @@ pub(super) const PLAYER_METHODS: Methods = (
         ("GetFriendsInServerAsync", nobody),
         ("GetFriendsInUniverseAsync", nobody),
         ("GetFriendsWhoPlayedAsync", nobody),
-        ("GetJoinData", join_data),
         ("WaitForDataReady", yes),
         ("waitForDataReady", yes),
         ("GetNetworkPing", ping),
@@ -99,13 +98,6 @@ fn guest(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> Answer {
 
 fn nobody(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> Answer {
     lua.create_table()?.into_lua_multi(lua)
-}
-
-/// A player comes from nowhere in particular: the documented table with nothing in it.
-fn join_data(lua: &Lua, _: &Shared, _: InstanceId, _: &Args) -> Answer {
-    let data = lua.create_table()?;
-    data.raw_set("LaunchData", "")?;
-    data.into_lua_multi(lua)
 }
 
 /// The round trip the host measured, in seconds; none for a player on this machine. A

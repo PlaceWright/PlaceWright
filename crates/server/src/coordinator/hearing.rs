@@ -8,8 +8,8 @@
 use std::sync::mpsc;
 
 use placewright_roles::{
-    Coordinator, GameId, JoinAnswer, JoinError, JoinRequest, ServerId, ServerNotice, ServerRecord,
-    ServerReport, UserId,
+    Coordinator, GameId, JoinAnswer, JoinError, JoinRequest, ServerAsk, ServerId, ServerNotice,
+    ServerRecord, ServerReport, UserId,
 };
 
 /// A coordinator, and the channel its servers' word arrives on.
@@ -42,6 +42,12 @@ impl<C: Coordinator> Hearing<C> {
                     );
                     self.coordinator.leave(game, server, user);
                 }
+                ServerNotice::Asked {
+                    game,
+                    server,
+                    number,
+                    ask,
+                } => self.coordinator.asked(game, server, number, &ask),
                 other => eprintln!("warning: the coordinator does not know {other:?}"),
             }
         }
@@ -69,6 +75,11 @@ impl<C: Coordinator> Coordinator for Hearing<C> {
     fn leave(&mut self, game: GameId, server: ServerId, user: UserId) {
         self.hear();
         self.coordinator.leave(game, server, user);
+    }
+
+    fn asked(&mut self, game: GameId, server: ServerId, number: u64, ask: &ServerAsk) {
+        self.hear();
+        self.coordinator.asked(game, server, number, ask);
     }
 
     fn servers(&self, game: GameId) -> Vec<ServerRecord> {

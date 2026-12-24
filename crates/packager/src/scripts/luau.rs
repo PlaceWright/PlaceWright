@@ -23,8 +23,9 @@ pub enum Word<'s> {
     Text(&'s str),
     /// A number as written.
     Number(&'s str),
-    /// Any other sign, two-letter ones whole: every comparison is `<`, and one that sets
-    /// what it works on, as `*=`, is `+=` whatever it works out, but for `..=`.
+    /// Any other sign, two-letter ones whole: `~=` is `==`, every other comparison is `<`, and
+    /// one that sets what it works on, as `*=`, is `+=` whatever it works out, but for
+    /// `..=`.
     Sign(&'static str),
 }
 
@@ -59,6 +60,8 @@ pub enum Node<'s> {
     And(ExprId, ExprId),
     /// Worked out by arithmetic or a comparison.
     Worked(Vec<ExprId>),
+    /// Whether these are equal, or are not.
+    Equal(Vec<ExprId>),
     /// `...`
     Rest,
 }
@@ -251,7 +254,9 @@ impl<'s> Parser<'s> {
         let id = self.tree.exprs.len();
         let mut parts = Vec::new();
         match &node {
-            Node::Join(of) | Node::Either(of) | Node::Worked(of) => parts.extend(of),
+            Node::Join(of) | Node::Either(of) | Node::Worked(of) | Node::Equal(of) => {
+                parts.extend(of);
+            }
             Node::Index(a, b) | Node::And(a, b) => parts.extend([a, b]),
             Node::Call(on, args) | Node::Method(on, _, args) => {
                 parts.push(*on);
@@ -668,7 +673,7 @@ impl<'s> Parser<'s> {
             let binds = match op {
                 Some(Word::Name("or")) => 1,
                 Some(Word::Name("and")) => 2,
-                Some(Word::Sign("<" | ">")) => 3,
+                Some(Word::Sign("<" | ">" | "==")) => 3,
                 Some(Word::Sign("..")) => 4,
                 Some(Word::Sign("+" | "-")) => 5,
                 Some(Word::Sign("*" | "/" | "%")) => 6,
@@ -697,6 +702,7 @@ impl<'s> Parser<'s> {
                     left
                 }
                 4 => self.make(Node::Join(parts), line),
+                3 if op == Some(Word::Sign("==")) => self.make(Node::Equal(parts), line),
                 _ => self.make(Node::Worked(parts), line),
             };
         }
@@ -988,8 +994,8 @@ const LONG_SIGNS: [(&str, &str); 17] = [
     ("//", "/"),
     ("::", "::"),
     ("->", "->"),
-    ("==", "<"),
-    ("~=", "<"),
+    ("==", "=="),
+    ("~=", "=="),
     ("<=", "<"),
     (">=", "<"),
     ("+=", "+="),

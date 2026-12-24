@@ -33,6 +33,7 @@ use placewright_store::{place_save_folder, SqliteUserRecords};
 use placewright_ticket::{wall_clock, TicketSigner};
 
 use crate::commands::agent::Capacity;
+use crate::commands::pack::Places;
 use crate::commands::place::{from_env, DATA_URL_VAR, REDIS_URL_VAR};
 use crate::commands::stop::Stop;
 use crate::commands::{flags, pack};
@@ -40,7 +41,7 @@ use crate::launcher::child::{self, ChildSetup};
 use crate::launcher::ports::{self, OnPort, PortPool, PortRange};
 use placewright_server::face::{Asked, Face};
 
-/// The most players one server takes unless `--max-players` says otherwise.
+/// The most players one server takes unless `--max-players` or the pack says otherwise.
 const MAX_PLAYERS: usize = 50;
 
 /// The most game servers an agent runs at once unless `--max-servers` or the size of
@@ -121,9 +122,9 @@ pub struct Options {
     plain_http: bool,
     plain_http_on_network: bool,
     certificate: Option<(String, String)>,
-    game: GameId,
-    place_id: PlaceId,
-    max_players: usize,
+    game: Option<GameId>,
+    place_id: Option<PlaceId>,
+    max_players: Option<usize>,
     keep_empty: bool,
     ready_server: bool,
     allowed_origins: Vec<String>,
@@ -271,9 +272,9 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
     let mut plain_http_on_network = false;
     let mut certificate = None;
     let mut private_key = None;
-    let mut game = 0;
-    let mut place_id = 0;
-    let mut max_players = MAX_PLAYERS;
+    let mut game = None;
+    let mut place_id = None;
+    let mut max_players = None;
     let mut keep_empty = false;
     let mut ready_server = false;
     let mut allowed_origins = Vec::new();
@@ -308,13 +309,14 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
             "--allow-plain-http-on-network" => plain_http_on_network = true,
             "--certificate" => certificate = Some(value("a file")?),
             "--private-key" => private_key = Some(value("a file")?),
-            "--game-id" => game = flags::number(arg, &value("a number")?)?,
-            "--place-id" => place_id = flags::number(arg, &value("a number")?)?,
+            "--game-id" => game = Some(flags::number(arg, &value("a number")?)?),
+            "--place-id" => place_id = Some(flags::number(arg, &value("a number")?)?),
             "--max-players" => {
-                max_players = flags::number(arg, &value("a number")?)?;
-                if max_players == 0 {
+                let most = flags::number(arg, &value("a number")?)?;
+                if most == 0 {
                     return Err("`--max-players` needs at least one".to_owned());
                 }
+                max_players = Some(most);
             }
             "--keep-empty-servers" => keep_empty = true,
             "--ready-server" => ready_server = true,
@@ -364,8 +366,8 @@ fn parse_flags(command: Command, args: &[String]) -> Result<Parsed, String> {
         plain_http,
         plain_http_on_network,
         certificate,
-        game: GameId(game),
-        place_id: PlaceId(place_id),
+        game: game.map(GameId),
+        place_id: place_id.map(PlaceId),
         max_players,
         keep_empty,
         ready_server,
@@ -420,10 +422,11 @@ struct CoordinatorSide {
     tls: Option<std::sync::Arc<rustls::ServerConfig>>,
     web_root: Option<PathBuf>,
     identity: GuestIdentity,
+    places: Places,
 }
 
-/// The API's side, and a coordinator that knows the one place and signs tickets with
-/// a key made now, with no launcher yet.
+/// The API's side, and a coordinator that knows the game's places and signs tickets
+/// with a key made now, with no launcher yet.
 fn coordinator_side(
     options: &Options,
     save: &Path,
@@ -466,11 +469,16 @@ fn coordinator_side(
 
     let signer = TicketSigner::generate(wall_clock())?;
     let mut coordinator = InProcessCoordinator::new(Box::new(signer));
-    coordinator.add_place(options.game, options.place_id, options.max_players);
-    if options.keep_empty {
-        coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::Keep);
-    } else if options.ready_server {
-        coordinator.set_when_empty(options.game, options.place_id, WhenEmpty::KeepOne);
+    let path = options.place.as_deref().map(Path::new);
+    let places = pack::places(path, options.game, options.place_id)?;
+    for (place, most) in &places.all {
+        let most = options.max_players.or(*most).unwrap_or(MAX_PLAYERS);
+        coordinator.add_place(places.game, *place, most);
+        if options.keep_empty {
+            coordinator.set_when_empty(places.game, *place, WhenEmpty::Keep);
+        } else if options.ready_server && *place == places.start {
+            coordinator.set_when_empty(places.game, *place, WhenEmpty::KeepOne);
+        }
     }
     // Guests log in beside the coordinator, their records in the save folder,
     // or in a database shared with coordinators on other machines.
@@ -497,6 +505,7 @@ fn coordinator_side(
         tls,
         web_root,
         identity,
+        places,
     };
     Ok((side, coordinator))
 }
@@ -519,6 +528,7 @@ fn answer_until_stopped<C: Coordinator>(
         tls,
         web_root,
         mut identity,
+        places,
     } = side;
     let (ask, asks) = mpsc::channel();
     let mut face = Face::serve(
@@ -555,7 +565,7 @@ fn answer_until_stopped<C: Coordinator>(
             }
             Ok(Asked::Servers(answer)) => {
                 coordinator.poll();
-                let _ = answer.send(coordinator.servers(options.game));
+                let _ = answer.send(coordinator.servers(places.game));
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -625,8 +635,8 @@ fn child_launcher(
 
 /// Makes a game server ready for the start place, so that the first player waits for
 /// none. Returns `false`, having warned why, if none could be.
-fn make_ready(options: &Options, coordinator: &mut InProcessCoordinator) -> bool {
-    match coordinator.start_ready(options.game, options.place_id) {
+fn make_ready(places: &Places, coordinator: &mut InProcessCoordinator) -> bool {
+    match coordinator.start_ready(places.game, places.start) {
         Ok(Some(server)) => eprintln!("placewright-server: game server {server} is ready"),
         Ok(None) => {}
         Err(why) => {
@@ -651,6 +661,7 @@ fn run(options: &Options) -> Result<(), String> {
     let place = take_place(options.place.as_deref().unwrap_or_default())?;
     let save = save_of(options)?;
     let (side, mut coordinator) = coordinator_side(options, &save)?;
+    let places = side.places.clone();
     let stop = Stop::listen(false)?;
     let (tell, notices) = mpsc::channel();
     let setup = child_setup(options, place, save)?;
@@ -660,7 +671,7 @@ fn run(options: &Options) -> Result<(), String> {
     let ready = |coordinator: &mut Hearing<InProcessCoordinator>| {
         // Started once the API listens; joins asked meanwhile wait on the channel.
         if std::mem::take(&mut first) && options.ready_server {
-            make_ready(options, coordinator.inner());
+            make_ready(&places, coordinator.inner());
         }
     };
     answer_until_stopped(options, side, None, &mut coordinator, &stop, ready, || {})?;
@@ -688,6 +699,7 @@ fn coordinator(options: &Options) -> Result<(), String> {
         secret.display()
     );
     let (side, coordinator) = coordinator_side(options, &save)?;
+    let places = side.places.clone();
     let stop = Stop::listen(false)?;
     let (tell, notices) = mpsc::channel();
     let agents = Agents::new(secret_key, tell);
@@ -701,7 +713,7 @@ fn coordinator(options: &Options) -> Result<(), String> {
             coordinator.inner().add_launcher(launcher);
         }
         if came && to_ready {
-            to_ready = !make_ready(options, coordinator.inner());
+            to_ready = !make_ready(&places, coordinator.inner());
         }
     };
     let held = Arc::clone(&agents);
@@ -839,7 +851,7 @@ mod tests {
             Some(dir.join("game-key").display().to_string())
         );
         assert_eq!(options.listen, "0.0.0.0:50000");
-        assert_eq!(options.max_players, 8);
+        assert_eq!(options.max_players, Some(8));
         assert!(options.keep_empty && !options.plain_http && options.ready_server);
         assert_eq!(options.allowed_origins.len(), 1);
         assert_eq!(given("--listen 127.0.0.1:9").unwrap().listen, "127.0.0.1:9");
@@ -879,7 +891,7 @@ mod tests {
         );
         assert!(run.agent_secret.is_none() && run.max_servers.is_none());
         let coordinator = given(Command::Coordinator).unwrap();
-        assert_eq!(coordinator.max_players, 8);
+        assert_eq!(coordinator.max_players, Some(8));
         assert!(coordinator.redis_url.is_none());
         assert!(coordinator.server_ports.is_none());
         assert_eq!(
@@ -892,7 +904,7 @@ mod tests {
             Some("https://a.example:50000")
         );
         assert_eq!(agent.max_servers, Some(3));
-        assert_eq!(agent.max_players, MAX_PLAYERS);
+        assert_eq!(agent.max_players, None);
         assert_eq!(agent.listen, "127.0.0.1:0");
         // A flag of another command is refused by name; the coordinator needs no place.
         let why = parse(Command::Run, &args("a.rbxl --coordinator https://x")).err();

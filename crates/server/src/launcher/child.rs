@@ -7,7 +7,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use placewright_roles::{hex, RunningServer, ServerAddress, ServerId, ServerNotice, ServerSpec};
+use placewright_roles::{
+    hex, RunningServer, ServerAddress, ServerId, ServerNotice, ServerReply, ServerSpec,
+};
 use placewright_server::host::CLOSING_TIME;
 use placewright_server::lock;
 
@@ -74,8 +76,12 @@ pub fn start(
         .args(["--place-id", &spec.place.to_string()])
         .args(["--server-id", &spec.server.to_string()])
         .args(["--max-players", &spec.max_players.to_string()])
+        .args(["--job-id", &spec.job])
         .arg("--save")
         .arg(&setup.save);
+    if let Some(id) = &spec.private_server {
+        command.args(["--private-server-id", id]);
+    }
     if let Some(url) = &setup.data_url {
         command.env(crate::commands::place::DATA_URL_VAR, url);
     }
@@ -225,6 +231,13 @@ impl RunningServer for ChildServer {
         if let Some(input) = &mut self.input {
             // One that has already gone cannot hear it, and is seen to have gone.
             let _ = writeln!(input, "{}", control::STOP).and_then(|()| input.flush());
+        }
+    }
+
+    fn tell(&mut self, number: u64, reply: &ServerReply) {
+        if let Some(input) = &mut self.input {
+            let line = control::answer_line(number, reply);
+            let _ = writeln!(input, "{line}").and_then(|()| input.flush());
         }
     }
 

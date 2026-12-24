@@ -33,7 +33,8 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `Move`, `DistanceFromCharacter` | Built | |
 | The camera, control and display settings taken from `StarterPlayer` | Built | [Which](../design/client-scripts.md#the-starter-containers) |
 | `leaderstats` | Built | Kept and told to every client like any child |
-| `GetJoinData` | Partial | A table whose `LaunchData` is empty |
+| `GetJoinData` | Built | Where a [teleport](../design/teleports.md#data) came from and its data. `LaunchData` is empty: nobody joins by a link |
+| `PartyId` | Built | Empty: parties are the platform's |
 | `Presence` | Partial | `Connected` from the start: a player is made once its client has come |
 | `GetNetworkPing` | Built | The round trip, measured once a second; 0 in single player |
 | `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Partial | No friends, no groups, no membership |
@@ -41,7 +42,8 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `Kick` | Not built | |
 | `GetMouse` | Built | [The mouse](input.md#mouse) |
 | `Idled` | Built | [With input](input.md#the-rest) |
-| `Chatted`, `OnTeleport` | Not built | Can be connected |
+| `OnTeleport` | Built | [On both sides](../design/teleports.md#what-scripts-see) |
+| `Chatted` | Not built | Can be connected |
 | `GetCameraState`, `LoadCharacterWithAvatarRulesAsync` | Not built | They need Server Authority and avatar settings |
 | `SaveNumber`, `LoadNumber` and the rest of the older data saving | Not built | Roblox no longer keeps what they save |
 

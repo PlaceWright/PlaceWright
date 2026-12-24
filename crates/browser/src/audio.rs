@@ -145,6 +145,23 @@ impl PageAudio {
             }
         }
     }
+
+    /// Stops every voice: the client they were of is gone, and the next one numbers its
+    /// own from the start again.
+    pub fn silence(&self) {
+        let mut audio = self.0.borrow_mut();
+        audio.held.clear();
+        for (_, voice) in audio.voices.drain() {
+            end(&voice);
+        }
+    }
+}
+
+fn end(voice: &Voice) {
+    let node: &AudioScheduledSourceNode = voice.source.as_ref();
+    // One that has ended by itself is stopped already.
+    let _ = node.stop();
+    let _ = voice.gain.disconnect();
 }
 
 impl Output for PageAudio {
@@ -189,10 +206,7 @@ impl Output for PageAudio {
         let mut audio = self.0.borrow_mut();
         audio.held.retain(|held| held.voice != voice);
         if let Some(playing) = audio.voices.remove(&voice) {
-            let node: &AudioScheduledSourceNode = playing.source.as_ref();
-            // One that has ended by itself is stopped already.
-            let _ = node.stop();
-            let _ = playing.gain.disconnect();
+            end(&playing);
         }
     }
 }

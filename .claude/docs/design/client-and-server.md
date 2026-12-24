@@ -30,7 +30,7 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | Message | Kind | Channel | Holds |
 |---|---|---|---|
 | `ToClient::Changes` | 1 | Reliable | Whether it is the last of its list, and up to 1024 changes |
-| `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own, and the server's `JobId` |
+| `ToClient::LocalPlayer` | 2 | Reliable | The `Player` that is the client's own, and the server's `JobId`, game, place and `PrivateServerId`, and whether the player was teleported here |
 | `ToClient::Correct` | 3 | Reliable | A correction number, the root part of the client's character and the `CFrame` to put it at |
 | `ToClient::Moved` | 4 | Unreliable; reliable at rest | Where [another player's character](characters-over-the-wire.md#other-players-characters) is: a sequence number, the server's time, the root part, its `CFrame` and velocity, and whether it is at rest: 91 bytes as a frame |
 | `ToClient::States` | 5 | Reliable | Another player's `Humanoid` and the states it entered, in order (at most 64) |
@@ -41,7 +41,8 @@ A connection carries `ToClient` one way and `ToServer` the other, each a [frame]
 | `ToClient::Own` | 10 | Reliable | A group of [loose parts](characters-over-the-wire.md#loose-parts) the client simulates: its number, an epoch and the parts |
 | `ToClient::Disown` | 11 | Reliable | The number of a group it no longer simulates |
 | `ToClient::Clock` | 12 | Reliable | The server's time of the list of changes that comes next, sent before one that holds a `CFrame` or a velocity |
-| `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none. Who is joining is what the ticket says. The build id is first and stays first |
+| `ToClient::Teleport` | 14 | Reliable | What becomes of the player's [teleport](teleports.md): a state, the server to leave for, or why it stays |
+| `ToServer::Join` | 1 | Reliable | The client's [build id](tickets-and-build-id.md#the-build-id), then the [ticket](tickets-and-build-id.md#tickets)'s bytes, empty for none, then the data of a [teleport](teleports.md#data), empty for none. Who is joining is what the ticket says. The build id is first and stays first |
 | `ToServer::Moved` | 2 | Unreliable; reliable at rest | A sequence number, the last correction taken, the root part, its `CFrame` and velocity, and the `Humanoid`'s `MoveDirection`: 98 bytes as a frame |
 | `ToServer::Humanoid` | 3 | Reliable | The `Humanoid`, the states it entered since the last, in order (at most 64), its `FloorMaterial` and whether it jumped |
 | `ToServer::Animation` | 4 | Reliable | The `Animator` and, for each track that plays or fades out (at most 64): a key, the `AnimationId`, whether it plays and loops, its priority, time, speed, weight, the weight it fades to and how fast |
@@ -132,7 +133,7 @@ The signals of players are not part of the tree, so the client fires them as it 
 
 - A `Player` arriving under `Players` fires `PlayerAdded(player)`; one about to be removed fires `PlayerRemoving(player, Enum.PlayerExitReason.Unknown)`.
 - A `Player` whose `Character` changed fires `CharacterRemoving(old)` if it had one that still exists, then `CharacterAdded(new)` and `CharacterAppearanceLoaded(new)`. For a `Player` that arrived in the same list these fire after the resumption point that runs the listeners of `PlayerAdded`, so a listener that connects to `CharacterAdded` there hears of the first character, as on Roblox.
-- `ToClient::LocalPlayer` sets `Players.LocalPlayer` and `game.JobId`.
+- `ToClient::LocalPlayer` sets `Players.LocalPlayer` and what `game` tells of the server.
 
 Every other signal is the tree's own: applying a change queues `ChildAdded`, `Changed` and the rest as any change does. Once everything that arrived is applied, `Runtime::deliver()` runs one resumption point.
 

@@ -86,6 +86,8 @@ pub enum Why {
     NoObject(String),
     NoModule,
     Place,
+    /// It is `game.PlaceId`: the id of the place the script is in.
+    ThisPlace,
     TooLong,
 }
 
@@ -132,6 +134,7 @@ impl fmt::Display for Why {
             Why::NoObject(name) => write!(f, "the place has no `{name}` where it is looked for"),
             Why::NoModule => f.write_str("the module the id comes from was not found"),
             Why::Place => f.write_str("the id is a place in a list or a count"),
+            Why::ThisPlace => f.write_str("the id is the place's own"),
             Why::TooLong => f.write_str("the id goes through more steps than are followed"),
         }
     }
@@ -162,7 +165,7 @@ impl Seen {
         self.why.extend(other.why.iter().cloned());
     }
 
-    fn tables(&self) -> impl Iterator<Item = At> + '_ {
+    pub fn tables(&self) -> impl Iterator<Item = At> + '_ {
         self.vals.iter().filter_map(|val| match val {
             Val::Table(at) => Some(*at),
             _ => None,
@@ -436,7 +439,7 @@ impl<'t> Follower<'t> {
                 seen
             }
             Node::And(_, second) => (*self.eval(of(*second), env)).clone(),
-            Node::Worked(_) => Seen::why(Why::Arithmetic),
+            Node::Worked(_) | Node::Equal(_) => Seen::why(Why::Arithmetic),
             Node::Rest => Seen::why(Why::Argument(None)),
         }
     }
@@ -728,6 +731,12 @@ impl<'t> Follower<'t> {
         fields
     }
 
+    /// Every value of a table with its key, if it is given one.
+    pub fn entries(&mut self, table: At) -> Vec<(Option<At>, At)> {
+        self.steps = 0;
+        self.fields(table).all.clone()
+    }
+
     /// Everything a table holds. A number kept beside other things is only a guess, as
     /// which of them is read is not known.
     fn all_of(&mut self, table: At) -> Seen {
@@ -924,6 +933,7 @@ impl<'t> Follower<'t> {
                 return kept(&value, Origin::Object(id, None));
             }
             "Text" => return Seen::why(Why::Typed),
+            "PlaceId" if id == model.root() => return Seen::why(Why::ThisPlace),
             _ => {}
         }
         match self.child(id, name) {
@@ -1321,7 +1331,7 @@ impl<'t> Follower<'t> {
     }
 
     /// An expression in words, for a message: `Ids.Pick`.
-    fn words_of(&self, at: At) -> String {
+    pub fn words_of(&self, at: At) -> String {
         let tree = self.tree(at);
         match tree.node(at.expr) {
             Node::Name(bind) => tree.bindings[*bind].name.to_owned(),

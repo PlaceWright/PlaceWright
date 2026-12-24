@@ -1,0 +1,181 @@
+//! The Places step: the place files, the start place, and which id each place has.
+
+use eframe::egui::{self, Ui};
+use placewright_packager::place_ids::Confidence;
+
+use super::Dialogs;
+use crate::state::Wizard;
+use crate::style;
+
+/// Draws the step.
+pub(super) fn show(ui: &mut Ui, wizard: &mut Wizard, dialogs: &mut dyn Dialogs) {
+    style::page_title(ui, "Places");
+    style::muted(
+        ui,
+        "The place files that make up the game, saved from Studio as .rbxl or .rbxlx. \
+         Players start in the start place, and the others are reached by teleport.",
+    );
+    style::space_section(ui);
+    let mut remove = None;
+    let count = wizard.project().places.len();
+    for index in 0..count {
+        let place = wizard.project().places[index].clone();
+        let summary = wizard.summaries()[index].clone();
+        style::card(ui, |ui| {
+            ui.horizontal(|ui| {
+                let name = place
+                    .file
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                style::card_title(ui, &name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if style::ghost_button(ui, "Remove").clicked() {
+                        remove = Some(index);
+                    }
+                });
+            });
+            style::muted(ui, &place.file.display().to_string());
+            style::space_group(ui);
+            ui.label(format!(
+                "{} instances, {} scripts. Asset references: {} mapped to our own, {} set aside, \
+                 {} unresolved.",
+                summary.instances,
+                summary.scripts,
+                summary.mapped,
+                summary.set_aside,
+                summary.unresolved
+            ));
+            style::space_group(ui);
+            ui.horizontal(|ui| {
+                let mut start = place.start;
+                if ui
+                    .radio_value(&mut start, true, "Start place")
+                    .on_hover_text("Players start in this place")
+                    .clicked()
+                {
+                    wizard.set_start(index);
+                }
+                ui.add_space(16.0);
+                let label = ui.label("Players a server takes");
+                let mut players = place.max_players;
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut players)
+                            .range(1..=placewright_packager::project::MOST_PLAYERS),
+                    )
+                    .labelled_by(label.id)
+                    .changed()
+                {
+                    wizard.set_max_players(index, players);
+                }
+            });
+            if wizard.needs_place_ids() {
+                style::space_group(ui);
+                id(ui, wizard, index);
+            }
+        });
+        style::space_group(ui);
+    }
+    if let Some(index) = remove {
+        wizard.remove_place(index);
+    }
+    if count == 0 {
+        style::card(ui, |ui| {
+            style::muted(
+                ui,
+                "No places yet. Add the place files, or drop them on this window.",
+            );
+        });
+        style::space_group(ui);
+    }
+    teleports(ui, wizard);
+    if style::primary_button(ui, "Add place files...", true).clicked() {
+        for path in dialogs.pick_places() {
+            // A refusal is shown by the notice it sets.
+            let _ = wizard.add_place(&path);
+        }
+    }
+}
+
+/// A place's id: its field, and what the scripts say of it.
+fn id(ui: &mut Ui, wizard: &mut Wizard, index: usize) {
+    let Some(id) = wizard.place_id(index) else {
+        return;
+    };
+    let guess = id.guess.filter(|(_, sure)| *sure != Confidence::Any);
+    let other = guess.filter(|(guess, _)| id.typed && id.text.trim() != guess.to_string());
+    ui.horizontal(|ui| {
+        let label = ui.label("Place id");
+        let mut text = id.text.clone();
+        let field = egui::TextEdit::singleline(&mut text)
+            .desired_width(160.0)
+            .hint_text("The number teleports use");
+        if ui.add(field).labelled_by(label.id).changed() {
+            wizard.type_place_id(index, &text);
+        }
+        if let Some((guess, _)) = other {
+            if style::ghost_button(ui, &format!("Use {guess}")).clicked() {
+                wizard.use_guessed_id(index);
+            }
+        }
+    });
+    if let Some(problem) = &id.problem {
+        style::error_text(ui, problem);
+    }
+    let said = match guess {
+        Some((guess, Confidence::Sure)) => format!("Your scripts say {guess}, for sure. "),
+        Some((guess, Confidence::Likely)) => format!("Your scripts say {guess}, most likely. "),
+        Some((guess, _)) => format!("{guess} is a guess: check it. "),
+        None => String::new(),
+    };
+    style::muted(ui, &format!("{said}{}", id.why));
+}
+
+/// How many lines of a kind are shown before the rest are only counted.
+const SHOWN: usize = 20;
+
+/// What the developer may have to see to: the teleports whose place cannot be told, and
+/// the ids no place has. In a game of one place none of it matters.
+fn teleports(ui: &mut Ui, wizard: &Wizard) {
+    if !wizard.needs_place_ids() {
+        return;
+    }
+    let left: Vec<String> = wizard
+        .ids_of_no_place()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    for (title, about, lines) in [
+        (
+            "Clues that disagree",
+            "Check the ids of these places yourself.",
+            wizard.place_id_conflicts(),
+        ),
+        (
+            "Teleports that could not be read",
+            "Their ids are made as the game runs. Check that each is the id of a place above.",
+            wizard.untold_teleports(),
+        ),
+        (
+            "Ids no place has",
+            "Your scripts name these. Give each to the place it is, or add that place's file.",
+            &left,
+        ),
+    ] {
+        if lines.is_empty() {
+            continue;
+        }
+        style::card(ui, |ui| {
+            style::card_title(ui, title);
+            style::muted(ui, about);
+            for line in lines.iter().take(SHOWN) {
+                ui.label(line);
+            }
+            if lines.len() > SHOWN {
+                style::muted(ui, &format!("and {} more", lines.len() - SHOWN));
+            }
+        });
+        style::space_group(ui);
+    }
+}

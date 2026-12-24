@@ -73,7 +73,8 @@ fn open_to(model: &DataModel, spawn: InstanceId, player: InstanceId) -> bool {
 
 /// Chooses where the player's character spawns.
 ///
-/// `Player.RespawnLocation` is used if it is a `SpawnLocation` under `Workspace` that
+/// The first character of a player who was teleported to a `SpawnLocation` by name
+/// appears there. `Player.RespawnLocation` is used if it is a `SpawnLocation` under `Workspace` that
 /// is open to the player. Otherwise every enabled `SpawnLocation` under `Workspace`
 /// that is open to the player is a candidate, and `random` picks among them.
 pub(crate) fn choose(
@@ -84,13 +85,22 @@ pub(crate) fn choose(
     let Some(workspace) = model.service("Workspace") else {
         return NO_SPAWN;
     };
-    let asked = model
+    let named = crate::arriving::take(model, player).and_then(|name| {
+        let named = |id: &InstanceId| {
+            is_spawn(model, *id)
+                && model.name(*id).is_ok_and(|own| *own == *name)
+                && model.read(*id).flag("Enabled", true)
+                && open_to(model, *id, player)
+        };
+        let all = model.descendants(workspace).unwrap_or_default();
+        all.into_iter().find(named)
+    });
+    let respawn = model
         .read(player)
-        .instance_of("RespawnLocation", "SpawnLocation")
-        .filter(|spawn| {
-            model.is_descendant_of(*spawn, workspace).unwrap_or(false)
-                && open_to(model, *spawn, player)
-        });
+        .instance_of("RespawnLocation", "SpawnLocation");
+    let asked = named.or(respawn).filter(|spawn| {
+        model.is_descendant_of(*spawn, workspace).unwrap_or(false) && open_to(model, *spawn, player)
+    });
     let spawn = asked.or_else(|| {
         let open: Vec<InstanceId> = model
             .descendants(workspace)

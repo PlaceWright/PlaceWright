@@ -193,6 +193,17 @@ pub enum Do {
         ticket_key: String,
         /// The most players it takes.
         max_players: usize,
+        /// Its `JobId`, and its `PrivateServerId` if it is reserved.
+        job: String,
+        private_server: Option<String>,
+    },
+    /// Hand a game server the coordinator's answer to its question `number`, as
+    /// `placewright_login::servers::reply_word` writes it.
+    Tell {
+        game: u64,
+        server: u64,
+        number: u64,
+        reply: String,
     },
     Stop {
         game: u64,
@@ -235,6 +246,15 @@ pub enum Event {
     },
     /// A user's connection to a game server has closed.
     Left { game: u64, server: u64, user: i64 },
+    /// A game server asks something of the coordinator, as
+    /// `placewright_login::servers::ask_word` writes it; a [`Do::Tell`] with the same
+    /// number answers.
+    Asked {
+        game: u64,
+        server: u64,
+        number: u64,
+        ask: String,
+    },
     /// A game server has exited: `stopped`, `finished` or `failed`, with `why`.
     Exited {
         game: u64,

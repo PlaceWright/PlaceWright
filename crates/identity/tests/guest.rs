@@ -14,7 +14,7 @@ use placewright_login::{
 use placewright_roles::{
     Challenge, Coordinator, GameId, GuestProof, GuestPublicKey, Identity, InProcessCoordinator,
     InProcessLauncher, Login, LoginError, LoginRefusal, MemoryUserRecords, PlaceId, RunningServer,
-    ServerAddress, UserId, UserRecords, BUILD_ID,
+    ServerAddress, ServerReply, UserId, UserRecords, BUILD_ID,
 };
 use placewright_store::SqliteUserRecords;
 use placewright_ticket::TicketSigner;
@@ -243,6 +243,7 @@ impl RunningServer for Idle {
     fn stop(&mut self) {
         self.1 = true;
     }
+    fn tell(&mut self, _: u64, _: &ServerReply) {}
     fn exited(&mut self) -> Option<Result<(), String>> {
         self.1.then_some(Ok(()))
     }

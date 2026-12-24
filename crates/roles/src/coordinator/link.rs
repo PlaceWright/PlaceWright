@@ -75,6 +75,9 @@ impl CoordinatorLink for InProcessLink {
     }
 
     fn poll_join(&mut self) -> Option<Joined> {
+        // Nothing else gives the coordinator a turn while the player plays, and its
+        // servers may have asked it something.
+        self.coordinator.poll();
         self.answers.pop_front()
     }
 

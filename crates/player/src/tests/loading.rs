@@ -171,6 +171,7 @@ fn a_join_goes_through_its_steps_to_the_player_let_in() {
     let (place, save) = files("loading-join");
     let failed = Arc::new(AtomicBool::new(false));
     let setup = ServerSetup {
+        places: roles::Places::of(None),
         place: roles::PlaceFrom::File(place),
         scripts: Vec::new(),
         failed: Arc::clone(&failed),
