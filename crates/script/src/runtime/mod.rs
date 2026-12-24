@@ -281,6 +281,8 @@ pub(crate) struct Shared {
     /// What was asked of effects, and the explosions to set off.
     pub(crate) effects: crate::playback::effects::EffectState,
     pub(crate) lighting: crate::lighting::LightingState,
+    /// The paths scripts hold and the searches under way.
+    pub(crate) paths: crate::world::paths::PathState,
     /// What is drawn into each `WireframeHandleAdornment`.
     pub(crate) wires: crate::world::wires::WireState,
     /// Every tween and which of them move.
@@ -737,6 +739,7 @@ impl Runtime {
             sound: crate::playback::sound::SoundState::default(),
             effects: crate::playback::effects::EffectState::default(),
             lighting: crate::lighting::LightingState::default(),
+            paths: crate::world::paths::PathState::default(),
             wires: crate::world::wires::WireState::default(),
             tweens: crate::playback::tween::TweenState::default(),
             attributes: crate::instance::attributes::AttributeState::default(),
@@ -808,6 +811,7 @@ impl Runtime {
         crate::world::queries::register(&lua, &shared, &raw)?;
         crate::world::groups::register(&lua, &shared, &raw)?;
         crate::world::parts::register(&lua, &shared, &raw)?;
+        crate::world::paths::register(&lua, &shared, &raw)?;
         crate::world::joining::register(&lua, &shared, &raw)?;
         crate::world::movers::register(&lua, &shared, &raw)?;
         crate::world::contacts::register(&lua, &shared, &raw)?;
@@ -1152,6 +1156,7 @@ impl Runtime {
     pub fn step(&self, dt: f64) -> StepReport {
         // What the stores answered resumes its threads in this step.
         crate::stores::poll(&self.shared, &self.lua);
+        crate::world::paths::step(&self.shared);
         let mut host = StepDriver {
             shared: &self.shared,
         };

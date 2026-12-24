@@ -15,7 +15,7 @@ These are not built. Each is needed by the milestone named.
 12. **The whole scene is re-read every frame,** and only custom meshes and terrain are left out where they are out of view. It moves to change signals when place size makes that cost matter.
 13. **Input the interface takes is only marked.** `gameProcessedEvent` is true for it; `GuiObject.InputSink` and a layer's `InputSinkEnabled` are not read.
 14. **Some input falls short.** Keys are named as on a US keyboard, there is no input method editor on a desktop, a trackpad's pan is a wheel, the motors in triggers do not run, a phone does not shake, and a browser hears only gamepads of the standard layout. [The input list](../features/input.md) has every member.
-17. **A click is walked to in a straight line,** with jumps over what is low, and given up at a wall: there is no pathfinding. The default player module has no `GetCameras`.
+17. **The default player module has no `GetCameras`.** [Pathfinding](pathfinding.md) takes every part that collides to be in the way, whatever its collision group.
 19. **A `Humanoid` falls over only when told to,** as one box and not limb by limb. It does not trip, and a swimmer's or climber's capsule stays upright while its body leans.
 20. **A character is a capsule** with its colliding limbs beside it, so an arm that a script has collide is a box or a hull and the torso is round. In a seat it hits nothing. `CollisionType` is not read. One moved by a [`ControllerManager`](controllers.md) is a box about the head and the trunk.
 21. **A floor steeper than about 75 degrees holds no character,** whatever `MaxSlopeAngle` says, and neither does a gap narrower than the capsule that lies under its middle: the character drops until the capsule itself rests on the sides.

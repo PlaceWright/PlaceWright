@@ -9,6 +9,7 @@ pub(crate) mod materials;
 pub(crate) mod movers;
 pub(crate) mod params;
 pub(crate) mod parts;
+pub(crate) mod paths;
 pub(crate) mod queries;
 pub(crate) mod terrain;
 pub(crate) mod wires;

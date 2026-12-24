@@ -19,6 +19,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows, or on the work a frame spreads out, in the player or the browser |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |
 | [physics.md](design/physics.md) | Working on the Rapier world, keeping it in step with the tree, queries, touches, collision groups or the older movers |
+| [pathfinding.md](design/pathfinding.md) | Working on `PathfindingService`, how ways are searched for, what the search is told of the tree, or what it costs |
 | [constraints.md](design/constraints.md) | Working on attachments, welds, constraints and movers: how they move parts, how chains hold, what is drawn, what they cost |
 | [terrain.md](design/terrain.md) | Working on terrain: the voxel grid, reading `Terrain.SmoothGrid`, or the mesh of its surface |
 | [controllers.md](design/controllers.md) | Working on `ControllerManager`, its controllers, sensors, or the wheels of a `VehicleSeat` |
@@ -57,7 +58,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 |---|---|---|
 | `placewright-core` | Nothing of ours, and nothing from `rbx-dom` | Yes |
 | `placewright-classdata` | core, terrain, `rbx_reflection`, `rbx_reflection_database`, `rbx_types`; for `wasm32` only, `getrandom` | Yes |
-| `placewright-script` | core, classdata, rig, gui, text, players, roles, sound, terrain, `mlua` with the `luau` feature, `rbx_types`, `serde_json` | Yes |
+| `placewright-script` | core, classdata, rig, gui, text, players, roles, sound, terrain, mesh, solid, path, `mlua` with the `luau` feature, `rbx_types`, `serde_json` | Yes |
 | `placewright-place` | core, classdata, rig, replication, `rbx_dom_weak`, `rbx_binary`, `rbx_xml`, `rbx_types`, `rbx_reflection_database` | No |
 | `placewright-mesh` | Nothing | Yes |
 | `placewright-solid` | core, mesh | Yes |
@@ -65,6 +66,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | `placewright-scene` | core, classdata, gui, text, render, pack, terrain, mesh | Yes |
 | `placewright-physics` | core, terrain, `rapier3d` | Yes |
 | `placewright-terrain` | Nothing | Yes |
+| `placewright-path` | Nothing | Yes |
 | `placewright-character` | core, physics | Yes |
 | `placewright-rig` | core | Yes |
 | `placewright-starter` | core | Yes |

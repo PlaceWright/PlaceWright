@@ -7,7 +7,7 @@ use std::rc::Rc;
 use placewright_core::sensor::{FluidForce, Sensed};
 use placewright_core::value::{CFrame, CustomPhysicalProperties};
 use placewright_core::world::{
-    AssemblyView, Filter, Impulse, Overlap, PartContact, PartHit, PartWorld, Probe, Sending,
+    AssemblyView, Faces, Filter, Impulse, Overlap, PartContact, PartHit, PartWorld, Probe, Sending,
 };
 use placewright_core::{DataModel, InstanceId};
 
@@ -63,6 +63,21 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         self.0.borrow_mut().look(model, filter.world);
         let physics = self.0.borrow();
         physics.overlapping(probe, at, of, filter)
+    }
+
+    fn solids_between(
+        &self,
+        model: &DataModel,
+        low: [f32; 3],
+        high: [f32; 3],
+        each: &mut dyn FnMut(InstanceId, Faces<'_>),
+    ) {
+        self.0.borrow_mut().look(model, None);
+        self.0.borrow().solids.faces_between(low, high, each);
+    }
+
+    fn shapes_given(&self) -> u64 {
+        self.0.borrow().solids.given
     }
 
     fn touching(&self, model: &DataModel, part: InstanceId) -> Vec<InstanceId> {

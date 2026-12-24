@@ -79,7 +79,7 @@ Bound to the render step at priority 100. Each frame it calls `Humanoid:Move` on
 | `DynamicThumbstick`, and `Default` on touch | The thumbstick comes up where a thumb comes down in the lower left: 0.4 of the width and 0.67 of the height |
 | `Thumbstick` | It stays in its corner |
 | `Thumbpad`, `DPad` | A larger pad with arrows; `DPad` goes eight ways at full stride |
-| `ClickToMove` | A click or a tap in the world is walked to, straight, jumping over what is low and over gaps. It is given up after 1.5 seconds without getting nearer |
+| `ClickToMove` | A click or a tap in the world is walked to along a [path](pathfinding.md), with its jumps. If the path is closed ahead, or after 1.5 seconds without getting nearer to its next point, another is looked for, three in all. With no path the character stays where it is |
 
 The touch controls are a `ScreenGui` named `TouchGui` in `PlayerGui`, of our own design, smaller where the screen's shorter side is 500 pixels or less. They show while touch is preferred, `GuiService.TouchControlsEnabled` is on and `UserInputService.ModalEnabled` is off. A thumb that walks into something low jumps over it if `AutoJumpEnabled`.
 

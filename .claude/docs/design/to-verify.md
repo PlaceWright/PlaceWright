@@ -331,3 +331,21 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 730. Which joints a `VehicleSeat` counts and turns, and whether it holds the wheels of one nobody sits in. The design takes `Rotate`, `RotateP` and `RotateV`, and lets those of an empty seat with no pedals set run free.
 731. What the units of `Torque` and `TurnSpeed` are. The design takes studs a second squared and radians a second.
 732. Whether `Humanoid.TargetPoint` crosses to the server. The design keeps it on the client.
+700. How high a step an agent walks up without jumping, and how steep a slope. The design takes 1.9 studs and 60 degrees.
+701. How high, how far down and how wide an agent jumps. The design takes 6.5 studs up, 20 down and what the default character's jump reaches.
+702. How deep water is before a path swims, and how high its points are there. The design takes one step, 1.9 studs, and the surface.
+703. How far from a floor an end of a path may be. The design takes the floor nearest, up to about 3 studs aside, 16 below the point and 2 above it.
+704. Whether a jump is told by the waypoint it leaves from or the one it lands on. The design marks the landing, and a climb and a link at their far ends.
+705. What the `Label` of a waypoint on plain ground is. The design leaves it empty.
+706. Whether characters are in the way of a path. The design leaves out every part under a model with a `Humanoid`, and collision groups altogether.
+707. How much room a path leaves round corners, and how narrow a doorway may be. The design lets an agent through one a little narrower than twice its radius.
+708. How long a jump costs over walking, before `Costs`. The design adds 10 studs.
+709. Whether the action at the end of a climb is `Walk` or `Custom`. The design gives `Walk` with the label `Climb`.
+710. How much a path may take before it is given up as `NoPath`. The design looks at 250,000 floors.
+711. What `Path.Status` is before anything is computed. The design gives `NoPath`.
+712. Which index `Blocked` gives. The design gives the waypoint that the closed stretch leads to, the first if several closed at once.
+713. Which cost counts where modifiers overlap, or where a label and a material both have one. The design takes a label's over the material's, and the dearest of several labels.
+714. Whether a modifier's part that does not collide must touch the ground. The design counts one that floats up to a step above it.
+715. What `ComputeRawPathAsync` gives for a path longer than its limit. The design cuts it and gives `ClosestOutOfRange`.
+716. The words of the errors for wrong agent parameters, whether an unknown key raises one, and the error of `CheckOcclusionAsync` for a start out of range.
+717. What `ClickToMove` does where there is no path. The design leaves the character where it is.

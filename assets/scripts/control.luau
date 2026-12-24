@@ -12,6 +12,7 @@
 
 local ContextActionService = game:GetService("ContextActionService")
 local GuiService = game:GetService("GuiService")
+local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -31,11 +32,13 @@ local SMALL, LARGE, SMALL_SCREEN = 70, 110, 500
 local REACH = 0.5
 -- The part of the screen that a thumb may walk in, from the lower left corner.
 local WALK_AREA = UDim2.fromScale(0.4, 0.67)
--- A walk to a place that was clicked is over this near to it, in studs, and is given up
--- after so many seconds without getting nearer.
-local ARRIVED = 1.5
+-- A point on the way to a place that was clicked is reached this near to it, in studs.
+-- After so many seconds without getting nearer to it another way is looked for, a few
+-- times at the most.
+local REACHED = 0.8
 local GIVE_UP = 1.5
--- How far away a click reaches, and how far ahead a step or a gap is looked for.
+local MOST_TRIES = 3
+-- How far away a click reaches, and how far ahead a step is looked for.
 local CLICK_REACH = 1000
 local LOOK_AHEAD = 2.5
 
@@ -54,7 +57,9 @@ local stick = Vector3.zero
 local gas, brake = 0, 0
 local thumb = Vector3.zero
 local jumpTouch = nil
-local target = nil -- the place that was clicked
+-- The way to the place that was clicked: its `goal`, its `points`, which of them is `next`,
+-- and how often it was looked for.
+local walk = nil
 local nearest, stuck = math.huge, 0
 
 -- ----- Keys and gamepads -----
@@ -337,9 +342,51 @@ end
 
 -- ----- Walking to a click -----
 
-local function forgetTarget()
-	target = nil
+local function endWalk()
+	if walk and walk.blocked then
+		walk.blocked:Disconnect()
+	end
+	walk = nil
 	nearest, stuck = math.huge, 0
+end
+
+-- Goes for the next point of the way, jumping if that is how it is come to.
+local function goOn(way)
+	way.next += 1
+	nearest, stuck = math.huge, 0
+	local point = way.points[way.next]
+	if point and point.Action == Enum.PathWaypointAction.Jump then
+		humanoid.Jump = true
+	end
+end
+
+-- Finds the way to a place, and gives up if there is none.
+local function findWay(goal, tries)
+	local root = humanoid and humanoid.RootPart
+	if not root or tries > MOST_TRIES then
+		endWalk()
+		return
+	end
+	local way = { goal = goal, tries = tries, next = 1 }
+	endWalk()
+	walk = way
+	local path = PathfindingService:CreatePath({ WaypointSpacing = math.huge })
+	local computed = pcall(path.ComputeAsync, path, root.Position, goal)
+	if walk ~= way then
+		return
+	end
+	if not computed or path.Status ~= Enum.PathStatus.Success or not humanoid then
+		endWalk()
+		return
+	end
+	way.points = path:GetWaypoints()
+	-- What comes in the way behind the character does not matter.
+	way.blocked = path.Blocked:Connect(function(index)
+		if walk == way and index >= way.next then
+			findWay(goal, tries + 1)
+		end
+	end)
+	goOn(way)
 end
 
 local function onPlace(position)
@@ -351,8 +398,11 @@ local function onPlace(position)
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { player.Character }
 	local hit = workspace:Raycast(ray.Origin, ray.Direction * CLICK_REACH, params)
-	forgetTarget()
-	target = hit and hit.Position
+	if hit then
+		findWay(hit.Position, 1)
+	else
+		endWalk()
+	end
 end
 
 UserInputService.TouchTapInWorld:Connect(function(position, processed)
@@ -366,33 +416,47 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 end)
 
--- Whether a jump gets the character on: over what is at its feet but not at its head, or
--- over an edge.
-local function shouldJump(root, way, overGaps)
+-- Whether a jump gets the character on: over what is at its feet but not at its head.
+local function shouldJump(root, way)
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { player.Character }
 	params.RespectCanCollide = true
 	local half = root.Size.Y / 2
 	local feet = root.Position - Vector3.new(0, half + humanoid.HipHeight - 0.6, 0)
 	local ahead = way * LOOK_AHEAD
-	if workspace:Raycast(feet, ahead, params) then
-		local over = feet + Vector3.new(0, humanoid.JumpHeight, 0)
-		return workspace:Raycast(over, ahead, params) == nil
+	if not workspace:Raycast(feet, ahead, params) then
+		return false
 	end
-	return overGaps and workspace:Raycast(feet + ahead, Vector3.new(0, -4, 0), params) == nil
+	local over = feet + Vector3.new(0, humanoid.JumpHeight, 0)
+	return workspace:Raycast(over, ahead, params) == nil
 end
 
--- The way to the place that was clicked, straight ahead.
-local function walkToTarget(root, dt)
-	local way = (target - root.Position) * Vector3.new(1, 0, 1)
-	local left = way.Magnitude
-	stuck = if left < nearest - 0.1 then 0 else stuck + dt
-	nearest = math.min(nearest, left)
-	if left < ARRIVED or stuck > GIVE_UP then
-		forgetTarget()
-		return Vector3.zero
+-- The way to the next point. The character stands while its way is looked for.
+local function followWay(root, dt)
+	local way = walk
+	while way.points do
+		local point = way.points[way.next]
+		if not point then
+			endWalk()
+			break
+		end
+		local flat = Vector3.new(1, 0, 1)
+		local on = (point.Position - root.Position) * flat
+		local along = (point.Position - way.points[way.next - 1].Position) * flat
+		local left = on.Magnitude
+		-- One that was run past is reached too.
+		if left > REACHED and on:Dot(along) > 0 then
+			stuck = if left < nearest - 0.1 then 0 else stuck + dt
+			nearest = math.min(nearest, left)
+			if stuck > GIVE_UP then
+				task.spawn(findWay, way.goal, way.tries + 1)
+				break
+			end
+			return on.Unit
+		end
+		goOn(way)
 	end
-	return way.Unit
+	return Vector3.zero
 end
 
 -- ----- Each frame -----
@@ -400,7 +464,7 @@ end
 local function onCharacter(character)
 	humanoid = nil
 	steering = false
-	forgetTarget()
+	endWalk()
 	local found = character:WaitForChild("Humanoid", 10)
 	if found and player.Character == character then
 		humanoid = found
@@ -416,7 +480,7 @@ local function update(dt)
 	-- A place that sets the movement mode to Scriptable moves the character itself, and
 	-- so does one that turned the controls off.
 	if now == "Scriptable" or not module:IsEnabled() or humanoid.Health <= 0 then
-		forgetTarget()
+		endWalk()
 		module:Tell(Vector3.zero)
 		if steering then
 			steering = false
@@ -438,24 +502,20 @@ local function update(dt)
 		way += Vector3.new(0, 0, brake - gas)
 		module:Tell(way)
 		humanoid:Move(seat.CFrame:VectorToWorldSpace(way), false)
-	elseif way.Magnitude > 0 or not target or not root then
+	elseif way.Magnitude > 0 or not walk or not root then
 		if way.Magnitude > 0 then
-			forgetTarget()
+			endWalk()
 		end
 		-- Relative to the camera: -Z is the way it faces along the ground.
 		humanoid:Move(way, true)
 	else
-		local on = walkToTarget(root, dt)
-		humanoid:Move(on, false)
-		if on.Magnitude > 0 and shouldJump(root, on, true) then
-			humanoid.Jump = true
-		end
+		humanoid:Move(followWay(root, dt), false)
 	end
 	if next(jumpKeys) or jumpTouch then
 		humanoid.Jump = true
 	elseif usesTouch() and thumb.Magnitude > 0 and root and humanoid.AutoJumpEnabled then
 		local moving = humanoid.MoveDirection
-		if moving.Magnitude > 0 and shouldJump(root, moving.Unit, false) then
+		if moving.Magnitude > 0 and shouldJump(root, moving.Unit) then
 			humanoid.Jump = true
 		end
 	end
