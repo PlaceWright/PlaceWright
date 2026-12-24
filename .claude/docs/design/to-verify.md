@@ -318,3 +318,16 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 744. Whether solid parts hide `Handles` and `ArcHandles` from the eye and the pointer. The design says yes.
 745. How wide a `SelectionPartLasso` is and whether it is hidden by parts. The design draws 3 pixels, hidden.
 746. Whether `Clouds` cast a shadow on the ground. The design casts none, as no public source says they do.
+720. Whether a `ControllerManager` moves a character whose `Humanoid` has `EvaluateStateMachine` on, or is dead. The design has it do nothing.
+721. From where `GroundOffset` and `SearchDistance` are measured. The design takes the underside of the root part, and its front for a ladder.
+722. Whether a `GroundController` that loses its floor stops being `Active`. The design says so.
+723. How strongly and how softly a `GroundController` lifts, and how `Friction` limits it. The design takes out height at 20 a second with up to 4,000 studs a second squared, and lets it push across with the mixed friction times its weight.
+724. How far a `ClimbController` holds the part from what it climbs. The design leaves half a stud.
+725. How a `SwimController` lays the body for a `FacingDirection`, and how fast it gains speed. The design turns the top that way with the front down, and takes 0.2 seconds.
+726. The shape a `ControllerPartSensor` looks with, whether it sees parts that do not collide, and how its classic modes differ. The design sends a ball as wide as the part, passes those by, and has them look alike.
+727. What `OnSensorOutputChanged` does for a sensor nobody reads. The design fires it only when something reads the sensor.
+728. Where `CenterOfPressure` is measured from, and what `AtmosphereSensor` says with `FluidForces` off. The design measures from the centre of mass, and tells the air of `Workspace` all the same.
+729. What of a character collides while a manager moves it. The design takes a box about its head and trunk.
+730. Which joints a `VehicleSeat` counts and turns, and whether it holds the wheels of one nobody sits in. The design takes `Rotate`, `RotateP` and `RotateV`, and lets those of an empty seat with no pedals set run free.
+731. What the units of `Torque` and `TurnSpeed` are. The design takes studs a second squared and radians a second.
+732. Whether `Humanoid.TargetPoint` crosses to the server. The design keeps it on the client.

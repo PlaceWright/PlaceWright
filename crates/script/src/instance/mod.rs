@@ -13,7 +13,7 @@ use std::rc::Rc;
 use crate::runtime::Code;
 use mlua::{Lua, Table, UserData, UserDataFields, UserDataMethods, Value as LuaValue};
 use placewright_core::datamodel::CHILD_RENAMED;
-use placewright_core::{constraint, value_objects};
+use placewright_core::{constraint, sensor, value_objects};
 use placewright_core::{ClassDb, ConnectionId, DataModel, EnumKey, Error as TreeError, InstanceId};
 use placewright_core::{Listener, Signal, Value, ValueType};
 
@@ -328,6 +328,7 @@ pub(crate) fn register(
             if crate::interface::gui::is_worked_out(key) {
                 crate::interface::gui::refresh(&s);
             }
+            crate::characters::sensors::refresh(&s, id, key);
             if key == "InstanceCount" {
                 crate::runtime::settings::count_instances(&s, id);
             }
@@ -437,7 +438,9 @@ pub(crate) fn register(
                 (Value::String(name), "Name") => Value::String(short_name(name)),
                 (value, _) => {
                     let model = s.model.borrow();
-                    value_objects::constrained(&model, id, &key, &value).unwrap_or(value)
+                    value_objects::constrained(&model, id, &key, &value)
+                        .or_else(|| sensor::constrained(&model, id, &key, &value))
+                        .unwrap_or(value)
                 }
             };
             if !crate::world::parts::set(&s, id, &key, &value)? {

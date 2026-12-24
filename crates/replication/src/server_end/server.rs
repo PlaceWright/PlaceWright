@@ -12,7 +12,7 @@ use std::rc::Rc;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
 use placewright_core::value::CFrame;
 use placewright_core::workspace::gravity;
-use placewright_core::{DataModel, InstanceId, TreeChange, Value};
+use placewright_core::{sensor, DataModel, InstanceId, TreeChange, Value};
 
 use crate::messages::made::ViewMade;
 use crate::messages::message::{Change, Movement, ToClient};
@@ -977,6 +977,10 @@ fn within(
         Some(h) => {
             let of = model.read(h);
             let walk = of.number("WalkSpeed", 16.0).max(0.0);
+            // One moved by a `ControllerManager` goes as fast as that one says.
+            let root = placewright_core::humanoid::root_part(model, h);
+            let manager = root.and_then(|(_, root)| sensor::manager_of(model, root));
+            let walk = manager.map_or(walk, |id| walk.max(sensor::top_speed(model, id)));
             let jump = if !of.flag("UseJumpPower", true) {
                 (2.0 * pull * of.number("JumpHeight", 7.2).max(0.0)).sqrt()
             } else {

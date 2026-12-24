@@ -16,7 +16,7 @@ use crate::controller::{climbing_due, running_due, swimming_due};
 
 /// The signal that tells a speed in a state, and the speed, if it is due: `Running`
 /// over the ground, `Swimming` in every direction, `Climbing` upwards.
-fn speed_due(
+pub(crate) fn speed_due(
     state: HumanoidState,
     velocity: [f32; 3],
     told: f32,

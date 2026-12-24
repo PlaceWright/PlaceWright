@@ -16,6 +16,7 @@ pub mod ownership;
 pub mod part;
 pub mod remote;
 pub mod scale;
+pub mod sensor;
 pub mod streaming;
 pub mod touch;
 pub mod union;

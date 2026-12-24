@@ -138,7 +138,7 @@ In a [seat](seats-tools-teams.md#seats), the character is `Seated` and placed fr
 
 In `FallingDown`, `Ragdoll`, `PlatformStanding`, `Physics` and `Flying` the character is left to physics as one box that turns. One that stood is tipped over as it lets go. It gets up from `FallingDown` after 3 seconds and from `Ragdoll` after 1, through `GettingUp` for 0.4; from `PlatformStanding` when `PlatformStand` is set false; from the others when a script says so. **Proposed:** those times, the one box in place of loose limbs, and that nothing but a script or `PlatformStand` makes a character fall over: Roblox does not document when one trips.
 
-With `EvaluateStateMachine` off the state changes only when a script changes it.
+With `EvaluateStateMachine` off the state changes only when a script changes it, and a [`ControllerManager`](controllers.md) may hold the character up and move it.
 
 ## Walking to a point
 

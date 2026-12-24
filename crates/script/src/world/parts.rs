@@ -51,7 +51,7 @@ pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
 }
 
 /// Asks the host's world, if there is one.
-fn ask<R>(s: &Shared, ask: impl FnOnce(&dyn PartWorld, &DataModel) -> R) -> Option<R> {
+pub(crate) fn ask<R>(s: &Shared, ask: impl FnOnce(&dyn PartWorld, &DataModel) -> R) -> Option<R> {
     let world = s.world.host()?;
     let model = s.model.borrow();
     Some(ask(&*world, &model))
@@ -90,6 +90,10 @@ pub(crate) fn worked_out(s: &Shared, id: InstanceId, key: &str) -> Option<Value>
         "ResizeableFaces",
         "CollisionGroupId",
     ];
+    if key == "AreHingesDetected" {
+        let count = ask(s, |world, model| world.hinges(model, id));
+        return count.map(|count| Value::Int(count as i64));
+    }
     let is = |class: &str| s.model.borrow().is_a(id, class) == Ok(true);
     if key == "Active" && is("JointInstance") {
         let works = ask(s, |world, model| {

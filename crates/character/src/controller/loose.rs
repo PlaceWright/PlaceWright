@@ -1,6 +1,7 @@
 //! The states in which a character does not hold itself up, and getting up again.
 
 use placewright_core::humanoid::{self, HumanoidState};
+use placewright_core::sensor;
 use placewright_core::value::vector::{add, cross, scale};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -30,7 +31,8 @@ fn is_loose(state: HumanoidState) -> bool {
 
 /// One step of a character that is left to physics: true if it is. `PlatformStand` puts
 /// it there and takes it out; one that fell down or went limp gets up by itself; and
-/// one whose `EvaluateStateMachine` is off stays in the state it was in.
+/// one whose `EvaluateStateMachine` is off stays in the state it was in, and looks for
+/// no floor.
 pub(super) fn loose<W: PhysicsWorld>(
     model: &mut DataModel,
     world: &mut W,
@@ -75,15 +77,18 @@ pub(super) fn loose<W: PhysicsWorld>(
         }
     }
 
-    if body.form != Form::Loose {
+    // One whose forces come from a `ControllerManager` lies on nothing.
+    let driven = !evaluates && sensor::manager_of(model, body.root).is_some();
+    let form = if driven { Form::Driven } else { Form::Loose };
+    if body.form != form {
         body.rise = None;
-        body.reform(world, Form::Loose, &at);
+        body.reform(world, form, &at);
         let stood = matches!(before, HumanoidState::Running | HumanoidState::Landed);
         let falls = matches!(
             body.state,
             HumanoidState::FallingDown | HumanoidState::Ragdoll | HumanoidState::PlatformStanding
         );
-        if stood && falls {
+        if stood && falls && !driven {
             let id = BodyId::Instance(body.root);
             let spin = scale(at.right_vector(), -TIP_SPEED);
             world.set_angular_velocity(id, spin);
@@ -94,6 +99,9 @@ pub(super) fn loose<W: PhysicsWorld>(
         }
     }
     let _ = model.set(humanoid, "Jump", Value::Bool(false));
+    if !evaluates {
+        return true;
+    }
     let id = BodyId::Instance(body.root);
     let under = world.transform(id).and_then(|centre| {
         let reach = (body.shape.height + body.shape.float) / 2.0 + 0.2;
@@ -116,7 +124,7 @@ fn stand_up<W: PhysicsWorld>(
     body: &mut Body,
     at: &CFrame,
 ) {
-    if body.form != Form::Loose {
+    if !body.turns_freely() {
         return;
     }
     let id = BodyId::Instance(body.root);

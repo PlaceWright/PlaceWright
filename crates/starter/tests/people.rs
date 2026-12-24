@@ -69,6 +69,85 @@ fn the_number_keys_the_mouse_and_backspace_work_the_tools() {
 }
 
 #[test]
+fn a_click_with_a_tool_in_the_hand_is_noted_and_its_tip_is_shown_under_the_mouse() {
+    let world = World::new();
+    world.frames(30);
+    world.eval(TOOLS);
+    world.eval("game.Players.LocalPlayer.Backpack.Sword.ToolTip = 'Cuts'");
+    world.frames(2);
+    let click = || {
+        world.push(InputEvent::MouseButtonDown(MouseButton::Left));
+        world.push(InputEvent::MouseButtonUp(MouseButton::Left));
+        world.frames(1);
+        world.eval(
+            r#"
+            local player = game.Players.LocalPlayer
+            local at = player.Character.Humanoid.TargetPoint
+            print(at == Vector3.zero, (at - player:GetMouse().Hit.Position).Magnitude < 0.5)
+            "#,
+        )
+    };
+    world.mouse([0.0; 2]);
+    world.frames(1);
+    assert_eq!(click(), ["true false"], "with nothing in the hand");
+    press(&world, Key::One);
+    assert_eq!(click(), ["false true"]);
+
+    let tip = || {
+        world.frames(2);
+        world.eval(
+            r#"
+            local slots = game.Players.LocalPlayer.PlayerGui.DefaultTools
+            print(slots["1"].Tip.Visible and slots["1"].Tip.Text, slots["2"].Tip.Visible)
+            "#,
+        )
+    };
+    let over = |x: f32| {
+        world.push(InputEvent::MouseMove {
+            position: [x, 680.0],
+            delta: [1.0, 0.0],
+        });
+    };
+    assert_eq!(tip(), ["false false"]);
+    over(610.0);
+    assert_eq!(tip(), [" Cuts  false"]);
+    // The other says nothing of itself.
+    over(675.0);
+    assert_eq!(tip(), ["false false"]);
+}
+
+#[test]
+fn the_speed_of_the_vehicle_it_drives_is_shown() {
+    let world = World::new();
+    world.frames(30);
+    let shown = || {
+        world.frames(5);
+        world.eval(
+            r#"
+            local gui = game.Players.LocalPlayer.PlayerGui:FindFirstChild("DefaultSpeed")
+            print(gui and gui.Enabled, gui and gui.Back.Speed.Text, gui and gui.Back.Track.Bar.Size.X.Scale)
+            "#,
+        )
+    };
+    assert_eq!(shown(), ["nil nil nil"]);
+    world.eval(
+        r#"
+        workspace.Gravity = 0
+        local seat = Instance.new("VehicleSeat")
+        seat.Name, seat.MaxSpeed = "Cart", 40
+        seat.Position = Vector3.new(0, 30, 0)
+        seat.CanCollide = false
+        seat.Parent = workspace
+        seat:Sit(game.Players.LocalPlayer.Character.Humanoid)
+        seat.AssemblyLinearVelocity = Vector3.new(0, 0, -20)
+        "#,
+    );
+    assert_eq!(shown(), ["true Speed 20 0.5"]);
+    world.eval("workspace.Cart.HeadsUpDisplay = false");
+    assert_eq!(shown(), ["false Speed 20 0.5"]);
+}
+
+#[test]
 fn it_shows_that_it_sits_and_climbs() {
     let world = World::new();
     world.frames(30);

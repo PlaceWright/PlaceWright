@@ -97,6 +97,28 @@ local function makeSlot(index)
 	number.TextSize = 12
 	number.Text = tostring(index % 10)
 	number.Parent = button
+	-- What the tool says of itself, over its place while the mouse is on it.
+	local tip = Instance.new("TextLabel")
+	tip.Name = "Tip"
+	tip.AnchorPoint = Vector2.new(0.5, 1)
+	tip.Position = UDim2.new(0.5, 0, 0, -6)
+	tip.AutomaticSize = Enum.AutomaticSize.X
+	tip.Size = UDim2.fromOffset(0, 24)
+	tip.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
+	tip.BackgroundTransparency = 0.15
+	tip.BorderSizePixel = 0
+	tip.TextColor3 = Color3.new(1, 1, 1)
+	tip.TextSize = 14
+	tip.Visible = false
+	tip.Parent = button
+	button.MouseEnter:Connect(function()
+		local tool = tools[index]
+		tip.Text = if tool and tool.ToolTip ~= "" then ` {tool.ToolTip} ` else ""
+		tip.Visible = tip.Text ~= ""
+	end)
+	button.MouseLeave:Connect(function()
+		tip.Visible = false
+	end)
 	button.Activated:Connect(function()
 		if tools[index] then
 			toggle(tools[index])

@@ -422,3 +422,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: visible movers, `PlaneConstraint` and `RigidConstraint` are drawn as arrows, a square and a bar of our own.
 - 2026-12-24: Proposed: the pointer takes hold of handles as they were last drawn, and only of those a script listens to; a press on one is `gameProcessedEvent`.
 - 2026-12-24: Clouds cast no shadow on the ground, since no public page or staff announcement says Roblox's do.
+- 2026-12-24: Proposed: a `ControllerManager` works only while its character's `Humanoid` has `EvaluateStateMachine` off, by laws of ours, since the public pages give the settings and no sums.
+- 2026-12-24: Proposed: a `VehicleSeat` turns `Rotate` joints and their kin so that the wheels roll at the speed asked for; a `HingeConstraint` is left to scripts.

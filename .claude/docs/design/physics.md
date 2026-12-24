@@ -55,6 +55,7 @@ These see bodies where they were after the last step, and only bodies that colli
 | `terrain/`, `buoyancy.rs` | [The terrain](#terrain) and [its water](#water) |
 | `load.rs` | `press` and `set_riders`: what [characters](character.md#weight-and-pushing) do to the parts under them |
 | `air.rs` | [Air](#air) |
+| `controllers.rs`, `sensors.rs`, `ladder.rs`, `vehicles.rs` | [Controllers and sensors](controllers.md) |
 
 ## The Rapier world
 

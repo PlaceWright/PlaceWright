@@ -110,10 +110,35 @@ fn add_game(builder: &mut ClassDbBuilder) {
     }
 }
 
+/// Adds what a new controller, sensor and vehicle seat say.
+fn add_controllers(builder: &mut ClassDbBuilder) {
+    let nothing = Value::Vector3([0.0; 3]);
+    builder
+        .add_default("ControllerBase", "Active", Value::Bool(false))
+        .add_default(
+            "ControllerBase",
+            "BalanceRigidityEnabled",
+            Value::Bool(false),
+        )
+        .add_default("ControllerBase", "MoveSpeedFactor", Value::Number(1.0))
+        .add_default(
+            "SensorBase",
+            "UpdateType",
+            Value::enum_item("SensorUpdateType", 0),
+        )
+        .add_default("AtmosphereSensor", "AirDensity", Value::Number(0.0))
+        .add_default("AtmosphereSensor", "RelativeWindVelocity", nothing.clone())
+        .add_default("VehicleSeat", "AreHingesDetected", Value::Int(0));
+    for name in ["CenterOfPressure", "Force", "Torque"] {
+        builder.add_default("FluidForceSensor", name, nothing.clone());
+    }
+}
+
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_user_settings(builder);
     add_game(builder);
+    add_controllers(builder);
     crate::people::add_defaults(builder);
     let service = "UserInputService";
     builder

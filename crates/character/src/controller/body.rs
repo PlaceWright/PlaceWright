@@ -43,6 +43,9 @@ pub(super) enum Form {
     Upright,
     /// A box about the whole figure that turns and falls as any part does.
     Loose,
+    /// A box about the head and the trunk that turns freely, for the forces of a
+    /// `ControllerManager` to hold up and move.
+    Driven,
     /// None: it is where its seat has it.
     Seated,
 }
@@ -97,10 +100,34 @@ pub(super) struct Body {
 }
 
 impl Body {
+    /// Whether nothing holds the body upright, and it turns as any part does.
+    pub(super) fn turns_freely(&self) -> bool {
+        matches!(self.form, Form::Loose | Form::Driven)
+    }
+
+    /// The size of the box of a character that turns freely: from its soles to the top
+    /// of its head if it is loose, and else from the underside of its root part.
+    fn box_size(&self) -> [f32; 3] {
+        let shape = &self.shape;
+        let [wide, high, deep] = shape.sitting_size();
+        let legs = if self.form == Form::Loose {
+            shape.float
+        } else {
+            0.0
+        };
+        [wide, high + legs, deep]
+    }
+
+    /// The centre of that box as the root part sees it.
+    fn box_offset(&self) -> CFrame {
+        let legs = self.box_size()[1] - self.shape.height;
+        CFrame::from_position([0.0, -self.shape.root_offset - legs / 2.0, 0.0])
+    }
+
     /// Where the body's own centre is for a root part there.
     pub(super) fn centre(&self, root: &CFrame) -> CFrame {
         match self.form {
-            Form::Loose => root.times(&loose_offset(&self.shape)),
+            Form::Loose | Form::Driven => root.times(&self.box_offset()),
             _ => {
                 let [x, y, z] = root.position;
                 CFrame::from_position([x, y - self.shape.root_offset, z])
@@ -127,11 +154,11 @@ impl Body {
                 };
                 world.set_capsule(id, &desc);
             }
-            Form::Loose => world.set_box(
+            Form::Loose | Form::Driven => world.set_box(
                 id,
                 &BoxDesc {
                     cframe: at,
-                    size: loose_size(&self.shape),
+                    size: self.box_size(),
                     shape: PartShape::Block,
                     motion: Motion::Dynamic,
                     collides: true,
@@ -159,8 +186,8 @@ impl Body {
 
     /// Where the root part is for where the body is.
     pub(super) fn root_at(&self, body: &CFrame) -> CFrame {
-        if self.form == Form::Loose {
-            return body.times(&loose_offset(&self.shape).inverse());
+        if self.turns_freely() {
+            return body.times(&self.box_offset().inverse());
         }
         let [x, y, z] = body.position;
         let upright = leaning([x, y + self.shape.root_offset, z], self.yaw, self.tilt);
@@ -173,16 +200,6 @@ impl Body {
             None => upright,
         }
     }
-}
-
-/// The size of the box of a loose character: from its soles to the top of its head.
-fn loose_size(shape: &Shape) -> [f32; 3] {
-    [shape.radius * 2.0, shape.height + shape.float, shape.depth]
-}
-
-/// The centre of that box as the root part sees it.
-fn loose_offset(shape: &Shape) -> CFrame {
-    CFrame::from_position([0.0, -shape.root_offset - shape.float / 2.0, 0.0])
 }
 
 /// The capsule of a character with that root part and `Humanoid`.

@@ -3,7 +3,7 @@
 use placewright_core::humanoid::{self, HumanoidState};
 use placewright_core::value::vector::{dot, scale};
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_physics::{BodyId, PhysicsWorld, RayHit};
+use placewright_physics::{climbable, BodyId, PhysicsWorld, RayHit, Rung};
 
 use super::body::{turn_towards, yaw_towards, Body};
 use super::speed::climbing_due;
@@ -15,15 +15,7 @@ pub const CLIMB_SPEED: f32 = 0.7;
 /// How far ahead of its body a character takes hold of what it climbs, in studs.
 pub const CLIMB_REACH: f32 = 0.75;
 
-/// The space between two rungs of a ladder of parts, in studs: less is a wall, more is
-/// a window.
-pub const RUNG_GAP: [f32; 2] = [0.25, 2.5];
-
-/// How far a rung may stand ahead of another, in studs. Steps stand further.
-const RUNG_DEPTH: f32 = 0.5;
-
-/// How far apart the rays that look for rungs are, in studs.
-const RAY_STEP: f32 = 0.25;
+pub use placewright_physics::RUNG_GAP;
 
 /// How long a character that let go may not take hold again, in seconds.
 const LET_GO_SECONDS: f32 = 0.5;
@@ -32,6 +24,7 @@ const LET_GO_SECONDS: f32 = 0.5;
 const HOLD_GAIN: f32 = 10.0;
 
 /// What a character has before it to climb.
+#[derive(Clone, Copy)]
 struct Hold {
     /// How far ahead of the middle of its body it is.
     distance: f32,
@@ -54,34 +47,24 @@ fn hold<W: PhysicsWorld>(
     let feet = y - shape.height / 2.0 - shape.float;
     let reach = shape.radius + CLIMB_REACH;
     let top = shape.float + shape.height;
-    let mut last: Option<(f32, f32)> = None;
-    let mut ladder: Option<Hold> = None;
-    let mut height = RAY_STEP / 2.0;
-    while height < top {
-        let hit = world.cast_ray([x, feet + height, z], ahead, reach, Some(id));
-        if let Some(hit) = hit.filter(|hit| hit.normal[1].abs() < 0.7) {
-            let found = Hold {
+    climbable([0.0, top], |height| {
+        let hit = world.cast_ray([x, feet + height, z], ahead, reach, Some(id))?;
+        if hit.normal[1].abs() >= 0.7 {
+            return None;
+        }
+        let truss = matches!(hit.body, BodyId::Instance(part)
+            if model.is_a(part, "TrussPart").unwrap_or(false));
+        Some(Rung {
+            distance: hit.distance,
+            // A rung above the hips holds nobody on alone.
+            alone: truss || (climbs && height < shape.float + shape.height / 2.0),
+            what: Hold {
                 distance: hit.distance,
                 out: outwards(&hit),
-            };
-            let truss = matches!(hit.body, BodyId::Instance(part)
-                if model.is_a(part, "TrussPart").unwrap_or(false));
-            // A rung above the hips holds nobody on alone.
-            if truss || (climbs && height < shape.float + shape.height / 2.0) {
-                return Some(found);
-            }
-            if let Some((under, distance)) = last {
-                let gap = height - under - RAY_STEP;
-                let rung = (distance - hit.distance).abs() <= RUNG_DEPTH;
-                if rung && ladder.is_none() && (RUNG_GAP[0]..=RUNG_GAP[1]).contains(&gap) {
-                    ladder = Some(found);
-                }
-            }
-            last = Some((height, hit.distance));
-        }
-        height += RAY_STEP;
-    }
-    ladder
+            },
+        })
+    })
+    .map(|rung| rung.what)
 }
 
 fn outwards(hit: &RayHit) -> Option<[f32; 3]> {

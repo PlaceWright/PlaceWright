@@ -12,12 +12,14 @@ use placewright_terrain::Mesher;
 use crate::air::Air;
 use crate::assembly::{self, Part, Welds};
 use crate::constraint::Constraints;
+use crate::controllers::Drive;
 use crate::load::Load;
 use crate::movers::{turn_motor, Movers};
 use crate::rapier::RapierWorld;
 use crate::solids::touch::{self, Around, Touches};
 use crate::solids::Solids;
 use crate::terrain::body::{terrain_of, TerrainBody, TERRAIN_CHUNKS_PER_SYNC};
+use crate::vehicles::Wheels;
 use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld, Rider};
 
 /// How many times the world is stepped for each call of [`Physics::step`]. At the
@@ -142,6 +144,10 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     pub(crate) riders: Vec<Rider>,
     /// The air, where it pushes on parts.
     pub(crate) air: Air,
+    /// What the managers of controllers push in this step.
+    pub(crate) drives: Vec<Drive>,
+    /// How fast each driven wheel now turns.
+    pub(crate) wheels: Wheels,
     substeps: u32,
 }
 
@@ -197,6 +203,8 @@ impl<W: PhysicsWorld> Physics<W> {
             loads: Vec::new(),
             riders: Vec::new(),
             air: Air::default(),
+            drives: Vec::new(),
+            wheels: Wheels::default(),
             substeps: SUBSTEPS,
         }
     }
@@ -364,8 +372,13 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             self.constraints
                 .read(model, &all, &mut self.world, &self.claimed);
-            self.movers
-                .read(model, workspace, &mut self.world, &self.claimed);
+            self.movers.read(
+                model,
+                workspace,
+                &mut self.world,
+                &self.claimed,
+                &self.wheels,
+            );
             // A character is in the group its root part is in.
             for id in &self.claimed {
                 if self.world.contains(BodyId::Instance(*id)) {
@@ -563,6 +576,7 @@ impl<W: PhysicsWorld> Physics<W> {
                 self.solids.turning.insert(motor);
             }
         }
+        self.turn_wheels(model, dt as f32);
         self.sync(model);
         for (weld, offset) in self.welds.took.drain(..) {
             // Fails only for a weld already gone, which needs nothing more.
@@ -570,12 +584,14 @@ impl<W: PhysicsWorld> Physics<W> {
         }
         self.buoy();
         self.read_air(model);
+        self.read_controllers(model);
         self.heard = touch::listened(model);
         self.seen_contacts.clear();
         let part = (dt / f64::from(self.substeps)) as f32;
         for substep in 0..self.substeps {
             self.constraints.solve(&mut self.world, part);
             self.movers.solve(&mut self.world, part);
+            self.drive(part);
             self.press_on();
             self.blow(part);
             self.world.step(part);

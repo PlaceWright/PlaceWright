@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use placewright_core::sensor::FluidForce;
 use placewright_core::value::vector::{add, cross, dot, length, scale, sub};
+use placewright_core::value::CFrame;
 use placewright_core::workspace::wind;
 use placewright_core::{DataModel, InstanceId};
 use rapier3d::math::{Pose, Vector};
@@ -62,6 +64,10 @@ pub(crate) struct Air {
     time: f64,
     /// The outside of each part it blows on, by the shape it was read from.
     parts: BTreeMap<InstanceId, (SharedShape, Outside)>,
+    /// Whether a sensor wants to know what it pushes with.
+    asked: bool,
+    /// How it pushed each assembly in the last part of a step, by its root part.
+    felt: BTreeMap<InstanceId, FluidForce>,
 }
 
 impl std::fmt::Debug for Air {
@@ -73,9 +79,85 @@ impl std::fmt::Debug for Air {
     }
 }
 
+/// What `Workspace` says of the air: its density, the wind and how it gusts.
+fn settings(model: &DataModel) -> (f32, [f32; 3], f32) {
+    let Some(workspace) = model.service("Workspace") else {
+        return (DENSITY, [0.0; 3], 0.0);
+    };
+    let read = model.read(workspace);
+    (
+        read.number("AirDensity", DENSITY).max(0.0),
+        wind(model),
+        read.number("AirTurbulenceIntensity", 0.0).clamp(0.0, 1.0),
+    )
+}
+
 impl Air {
+    /// The air of the place as `Workspace` has it now, whether it pushes on parts or not.
+    pub(crate) fn of_place(&self, model: &DataModel) -> Air {
+        let (density, wind, turbulence) = settings(model);
+        Air {
+            density,
+            wind,
+            turbulence,
+            time: self.time,
+            ..Air::default()
+        }
+    }
+
+    /// How it pushed the assembly of that root part last.
+    pub(crate) fn felt_by(&self, root: InstanceId) -> FluidForce {
+        self.felt.get(&root).copied().unwrap_or_default()
+    }
+
+    /// The push of the air on the outside of a body and how it turns it about `at`, and
+    /// how strongly it holds the body back. The body moves by `moves`: the speed of its
+    /// `middle`, and its spin.
+    fn push(
+        &self,
+        outside: &Outside,
+        at: &CFrame,
+        middle: [f32; 3],
+        [linear, angular]: [[f32; 3]; 2],
+    ) -> ([f32; 3], [f32; 3], f32) {
+        let density = self.density_at(at.position[1]);
+        let wind = self.blows(at.position);
+        // The air as a point of the body meets it.
+        let meets = |point: [f32; 3]| {
+            let moves = add(linear, cross(angular, sub(point, middle)));
+            sub(wind, moves)
+        };
+        let (mut force, mut torque, mut hold) = ([0.0; 3], [0.0; 3], 0.0);
+        match outside {
+            Outside::Round(radius) => {
+                let air = meets(at.position);
+                // What the faces of a ball add up to.
+                let across = std::f32::consts::PI * radius * radius * 2.0 / 3.0;
+                hold = density / 2.0 * across * length(air);
+                force = scale(air, hold);
+            }
+            Outside::Faces(faces) => {
+                for face in faces {
+                    let point = at.point_to_world(face.middle);
+                    let out = at.vector_to_world(face.out);
+                    let air = meets(point);
+                    let into = -dot(air, out);
+                    if into <= 0.0 {
+                        continue;
+                    }
+                    let each = density / 2.0 * face.area * length(air);
+                    let push = scale(out, -each * into);
+                    hold += each;
+                    force = add(force, push);
+                    torque = add(torque, cross(sub(point, at.position), push));
+                }
+            }
+        }
+        (force, torque, hold)
+    }
+
     /// The air's velocity at a point.
-    fn blows(&self, at: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn blows(&self, at: [f32; 3]) -> [f32; 3] {
         if self.turbulence <= 0.0 {
             return self.wind;
         }
@@ -103,7 +185,7 @@ impl Air {
     }
 
     /// The density of the air at a height: as said at 0 and below, thinner above.
-    fn density_at(&self, height: f32) -> f32 {
+    pub(crate) fn density_at(&self, height: f32) -> f32 {
         self.density * exp(-height.max(0.0) / THINS_OVER)
     }
 }
@@ -172,18 +254,15 @@ impl<W: PhysicsWorld> Physics<W> {
             .as_ref()
             .is_some_and(|read| read.item("FluidForces", 0) == FORCES_ON);
         let was = std::mem::replace(&mut self.air.on, on);
-        let Some(read) = read.filter(|_| on) else {
+        if !on {
             if was {
                 self.air = Air::default();
             }
             return;
-        };
-        let now = (
-            read.number("AirDensity", DENSITY).max(0.0),
-            wind(model),
-            read.number("AirTurbulenceIntensity", 0.0).clamp(0.0, 1.0),
-        );
+        }
+        let now = settings(model);
         let air = &mut self.air;
+        air.asked = model.instances_of("FluidForceSensor").next().is_some();
         let changed = !was || now != (air.density, air.wind, air.turbulence);
         (air.density, air.wind, air.turbulence) = now;
         let mut last = std::mem::take(&mut air.parts);
@@ -217,6 +296,7 @@ impl<W: PhysicsWorld> Physics<W> {
             return;
         }
         self.air.time += f64::from(dt);
+        self.air.felt.clear();
         for (id, (_, outside)) in &self.air.parts {
             let body = BodyId::Instance(*id);
             let world = &self.world;
@@ -229,39 +309,7 @@ impl<W: PhysicsWorld> Physics<W> {
             ) else {
                 continue;
             };
-            let density = self.air.density_at(at.position[1]);
-            let wind = self.air.blows(at.position);
-            // The air as a point of the body meets it.
-            let meets = |point: [f32; 3]| {
-                let moves = add(linear, cross(angular, sub(point, middle)));
-                sub(wind, moves)
-            };
-            let (mut force, mut torque, mut hold) = ([0.0; 3], [0.0; 3], 0.0);
-            match outside {
-                Outside::Round(radius) => {
-                    let air = meets(at.position);
-                    // What the faces of a ball add up to.
-                    let across = std::f32::consts::PI * radius * radius * 2.0 / 3.0;
-                    hold = density / 2.0 * across * length(air);
-                    force = scale(air, hold);
-                }
-                Outside::Faces(faces) => {
-                    for face in faces {
-                        let point = at.point_to_world(face.middle);
-                        let out = at.vector_to_world(face.out);
-                        let air = meets(point);
-                        let into = -dot(air, out);
-                        if into <= 0.0 {
-                            continue;
-                        }
-                        let each = density / 2.0 * face.area * length(air);
-                        let push = scale(out, -each * into);
-                        hold += each;
-                        force = add(force, push);
-                        torque = add(torque, cross(sub(point, at.position), push));
-                    }
-                }
-            }
+            let (force, torque, hold) = (self.air).push(outside, &at, middle, [linear, angular]);
             // Thick air could turn a light part back within one step. It may only stop it.
             let share = 1.0 / (1.0 + 3.0 * hold * dt / mass.max(1e-6));
             let (force, torque) = (scale(force, share), scale(torque, share));
@@ -270,7 +318,54 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             if force.iter().chain(&torque).all(|n| n.is_finite()) {
                 (self.world).add_force(body, force, at.position, torque);
+                if self.air.asked {
+                    let root = self.body_of(*id).unwrap_or(*id);
+                    let felt = self.air.felt.entry(root).or_default();
+                    let about = add(torque, cross(sub(at.position, middle), force));
+                    felt.force = add(felt.force, force);
+                    felt.torque = add(felt.torque, about);
+                    felt.center = through(felt.force, felt.torque);
+                }
             }
+        }
+    }
+}
+
+/// Where a push goes through that turns a body so, from the middle it turns about: the
+/// nearest such point.
+fn through(force: [f32; 3], torque: [f32; 3]) -> [f32; 3] {
+    let strong = dot(force, force);
+    if strong > 0.0 {
+        scale(cross(force, torque), 1.0 / strong)
+    } else {
+        [0.0; 3]
+    }
+}
+
+impl<W: PhysicsWorld> Physics<W> {
+    /// How the air of the place would push one part that was at `at` and moved so, as
+    /// `FluidForceSensor:EvaluateAsync` tells.
+    pub fn fluid_force(
+        &mut self,
+        model: &DataModel,
+        part: InstanceId,
+        moves: [[f32; 3]; 2],
+        at: &CFrame,
+    ) -> FluidForce {
+        let Some((_, middle)) = self.mass_of(model, part) else {
+            return FluidForce::default();
+        };
+        let Some(solid) = self.solids.get(part) else {
+            return FluidForce::default();
+        };
+        let middle = at.point_to_world(middle);
+        let outside = outside(&solid.shape, solid.turned);
+        let (force, torque, _) = self.air.of_place(model).push(&outside, at, middle, moves);
+        let torque = add(torque, cross(sub(at.position, middle), force));
+        FluidForce {
+            force,
+            torque,
+            center: through(force, torque),
         }
     }
 }

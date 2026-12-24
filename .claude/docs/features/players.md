@@ -2,7 +2,7 @@
 
 The detail of the Players, Tools, and Teams and leaderboards rows of the [feature list](index.md). How they are built is in [players](../design/players.md) and [seats, tools and teams](../design/seats-tools-teams.md).
 
-Each line is Built, Partial or Not built, as in the feature list. A game of its own has no platform behind it: no accounts, friends or groups. What a script asks of one gets the answer in the note, so that a game written for Roblox goes on.
+Each line is Built, Partial or Not built, as in the feature list. A game of its own has no platform behind it: no accounts, friends or groups. What a script asks of one gets the answer in the note, so that a game written for Roblox goes on; such a line is marked Platform.
 
 ## Players
 
@@ -14,10 +14,11 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `GetNameFromUserIdAsync`, `GetUserIdFromNameAsync` | Partial | Know the players who are here; for anyone else they fail |
 | `GetHumanoidDescriptionFromUserId`, `CreateHumanoidModelFromUserId` and their `Async` forms | Partial | What the user [chose](../design/appearance.md#a-players-own-look), or else our default look |
 | `CreateHumanoidModelFromDescription` and its `Async` form | Built | R15, or an R6 body of our own |
-| `GetUserThumbnailAsync` | Partial | No picture, and not ready |
+| `GetUserThumbnailAsync` | Platform | No picture, and not ready |
 | `MaxPlayers` | Built | What the server was started with (`--max-players`); one more is refused |
 | `PreferredPlayers` | Partial | Held; the coordinator fills a server up to `MaxPlayers` |
-| `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync`, `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Not built | Fail, as when the platform is down |
+| `GetFriendsAsync`, `GetCharacterAppearanceInfoAsync`, `GetCharacterAppearanceAsync`, `GetHumanoidDescriptionFromOutfitId`, `GetProfileConfigurationFromUserIdAsync` | Platform | Fail, as when the platform is down |
+| `BanAsync`, `UnbanAsync`, `GetBanHistoryAsync` | Not built | Fail. A game can keep its own list in a data store and `Kick` |
 | `BubbleChat`, `ClassicChat` | Not built | With chat |
 
 ## Player
@@ -36,9 +37,9 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `GetJoinData` | Partial | A table whose `LaunchData` is empty |
 | `Presence` | Partial | `Connected` from the start: a player is made once its client has come |
 | `GetNetworkPing` | Built | The round trip, measured once a second; 0 in single player |
-| `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Partial | No friends, no groups, no membership |
+| `IsFriendsWith`, `IsInGroup`, `GetRankInGroup`, `GetRoleInGroup`, `GetFriendsOnline`, `IsVerified`, `MembershipType` and their kin | Platform | No friends, no groups, no membership |
 | `AddReplicationFocus`, `RemoveReplicationFocus`, `ReplicationFocus` | Partial | Do nothing: the whole place goes to every client |
-| `Kick` | Not built | |
+| `Kick` | Built | The player's client is told why |
 | `GetMouse` | Built | [The mouse](input.md#mouse) |
 | `Idled` | Built | [With input](input.md#the-rest) |
 | `Chatted`, `OnTeleport` | Not built | Can be connected |
@@ -54,18 +55,20 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `DevComputerMovementMode`, `DevComputerCameraMovementMode`, `DevTouchMovementMode`, `DevTouchCameraMovementMode` | Built | |
 | `StarterCharacter`, `StarterHumanoid`, `StarterHumanoidDescription` | Built | |
 | `StarterCharacterScripts`, `StarterPlayerScripts`, `CreateDefaultPlayerModule` | Built | |
-| `UserEmotesEnabled`, `LuaCharacterController`, `ClassicDeath`, layered clothing | Not built | Held |
+| `ClassicDeath` | Built | Off, `BreakJointsOnDeath` is off for each character, which falls over whole |
+| `UserEmotesEnabled` | Platform | Emotes a user owns. A game's own play whatever it says |
+| `LuaCharacterController`, layered clothing | Not built | Held |
 
 ## Tools
 
 | Member | Status | Note |
 |---|---|---|
 | `StarterPack`, `StarterGear`, `Backpack` | Built | Filled at each spawn |
-| `Equipped`, `Unequipped`, `Activated`, `Deactivated`, `Activate`, `Deactivate`, `Enabled` | Built | On the client and the server. `Equipped` has no `Mouse` to give |
+| `Equipped`, `Unequipped`, `Activated`, `Deactivated`, `Activate`, `Deactivate`, `Enabled` | Built | On the client and the server. The player's own client gets the `Mouse` with `Equipped` |
 | `Grip` and its four parts, `RequiresHandle`, `CanBeDropped`, `ManualActivationOnly` | Built | |
 | Dropping and picking up | Built | |
 | The bar of tools on the screen, its keys, `TextureId` | Built | [A default script](../design/client-scripts.md#the-tool-bar) of our own. No dragging, and no more than ten |
-| `ToolTip` | Not built | Held |
+| `ToolTip` | Built | Over the tool in the bar while the mouse is on it |
 | The arm that holds a tool, and `toolanim` | Built | Slash and lunge |
 | Scripts in a tool | Built | A `LocalScript` and a server `Script` run in the backpack and in the hand |
 

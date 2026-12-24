@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use placewright_core::sensor::{FluidForce, Sensed};
 use placewright_core::value::{CFrame, CustomPhysicalProperties};
 use placewright_core::world::{
     AssemblyView, Filter, Impulse, Overlap, PartContact, PartHit, PartWorld, Probe, Sending,
@@ -98,6 +99,24 @@ impl<W: PhysicsWorld> PartWorld for Answers<W> {
         back: bool,
     ) -> Option<[f32; 3]> {
         self.0.borrow_mut().torque(model, part, of, back)
+    }
+
+    fn sense(&self, model: &DataModel, sensor: InstanceId) -> Option<Sensed> {
+        self.0.borrow_mut().sense(model, sensor)
+    }
+
+    fn fluid_force(
+        &self,
+        model: &DataModel,
+        part: InstanceId,
+        moves: [[f32; 3]; 2],
+        at: &CFrame,
+    ) -> FluidForce {
+        self.0.borrow_mut().fluid_force(model, part, moves, at)
+    }
+
+    fn hinges(&self, model: &DataModel, seat: InstanceId) -> usize {
+        self.0.borrow_mut().hinges(model, seat).len()
     }
 
     fn is_grounded(&self, model: &DataModel, part: InstanceId) -> bool {

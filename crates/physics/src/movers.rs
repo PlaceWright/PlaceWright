@@ -14,6 +14,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
 use crate::constraint::{arc, body_of, turn_between};
+use crate::vehicles::Wheels;
 use crate::world::{BodyId, JointAxis, JointDesc, JointId, Motion, PhysicsWorld};
 
 /// How near its goal a `BodyPosition` says it is there, in studs.
@@ -149,6 +150,7 @@ impl Movers {
         workspace: InstanceId,
         world: &mut impl PhysicsWorld,
         claimed: &BTreeSet<InstanceId>,
+        wheels: &Wheels,
     ) {
         self.pass += 1;
         for class in placewright_core::mover::CLASSES {
@@ -198,7 +200,7 @@ impl Movers {
             }
             keep
         });
-        self.read_axles(model, workspace, world, claimed);
+        self.read_axles(model, workspace, world, claimed, wheels);
     }
 
     /// Adds the push of each mover to the next part of a step, `dt` seconds long.
@@ -255,6 +257,7 @@ impl Movers {
         workspace: InstanceId,
         world: &mut impl PhysicsWorld,
         claimed: &BTreeSet<InstanceId>,
+        wheels: &Wheels,
     ) {
         let mut now = BTreeMap::new();
         for class in ["Rotate", "RotateP", "RotateV", "VelocityMotor"] {
@@ -278,6 +281,7 @@ impl Movers {
                     "VelocityMotor" => Some(read.number("MaxVelocity", 0.0) * STEPS),
                     _ => surface_speed(model, one, &frame("C0"), self.time),
                 };
+                let speed = wheels.get(&id).copied().or(speed);
                 let about = speed.map_or(JointAxis::Free, |velocity| JointAxis::Driven {
                     velocity,
                     max_force: f32::MAX,

@@ -1,6 +1,7 @@
 //! What scripts ask of the simulated world about its parts, as the simulation answers
 //! it. The binding of scripts knows no physics: the host hands it one of these.
 
+use crate::classes::sensor::{FluidForce, Sensed};
 use crate::value::{CFrame, CustomPhysicalProperties};
 use crate::{DataModel, InstanceId};
 
@@ -216,6 +217,28 @@ pub trait PartWorld {
         _back: bool,
     ) -> Option<[f32; 3]> {
         None
+    }
+
+    /// What a sensor finds; none for what is no sensor.
+    fn sense(&self, _model: &DataModel, _sensor: InstanceId) -> Option<Sensed> {
+        None
+    }
+
+    /// How the air would push a part that moved so, its speed and then its spin, and
+    /// was there.
+    fn fluid_force(
+        &self,
+        _model: &DataModel,
+        _part: InstanceId,
+        _moves: [[f32; 3]; 2],
+        _at: &CFrame,
+    ) -> FluidForce {
+        FluidForce::default()
+    }
+
+    /// How many hinges a `VehicleSeat` turns.
+    fn hinges(&self, _model: &DataModel, _seat: InstanceId) -> usize {
+        0
     }
 
     /// Whether something anchored holds a part where it is.

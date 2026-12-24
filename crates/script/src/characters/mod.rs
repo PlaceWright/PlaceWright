@@ -5,6 +5,7 @@ mod humanoid;
 pub(crate) mod looks;
 mod moves;
 pub(crate) mod players;
+pub(crate) mod sensors;
 mod social;
 mod teams;
 mod tools;
@@ -31,6 +32,8 @@ const METHODS: &[Methods] = &[
     describe::METHODS,
     describe::ACCESSORY_METHODS,
     moves::METHODS,
+    sensors::METHODS,
+    sensors::FLUID_METHODS,
     players::PLAYERS_METHODS,
     players::PLAYER_METHODS,
     social::PLAYERS_METHODS,
@@ -54,6 +57,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
         placewright_players::appearance::DESCRIPTION,
         describe::SIGNALS,
     ),
+    (placewright_core::sensor::CLASS, sensors::SIGNALS),
     ("Team", teams::SIGNALS),
     ("Tool", tools::SIGNALS),
 ];
@@ -139,6 +143,7 @@ fn instance_arg(
 
 /// A script set a property: what others say of the same thing follows at once.
 pub(crate) fn was_set(shared: &Shared, id: InstanceId, property: &str) {
+    sensors::was_set(shared, id, property);
     let of = |classes: &[&'static str]| {
         let model = shared.model.borrow();
         let mut classes = classes.iter().copied();
@@ -188,7 +193,7 @@ pub(crate) fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> O
         "Torso" => ["UpperTorso", "Torso"],
         "LeftLeg" => ["LeftUpperLeg", "Left Leg"],
         "RightLeg" => ["RightUpperLeg", "Right Leg"],
-        _ => return None,
+        _ => return sensors::worked_out(model, id, property),
     };
     if !model.is_a(id, CLASS).ok()? {
         return None;

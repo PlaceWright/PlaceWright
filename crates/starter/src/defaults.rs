@@ -49,6 +49,12 @@ pub const TOOLS: DefaultScript = DefaultScript {
     source: include_str!("../../../assets/scripts/tools.luau"),
 };
 
+/// Shows how fast the vehicle goes that the player drives.
+pub const SPEED: DefaultScript = DefaultScript {
+    name: "DefaultSpeed",
+    source: include_str!("../../../assets/scripts/speed.luau"),
+};
+
 /// Shows each character's name and health over its head.
 pub const NAMES: DefaultScript = DefaultScript {
     name: "DefaultNames",
@@ -70,13 +76,14 @@ pub const PLACE_ANIMATE: &str = "Animate";
 pub const PLACE_CHARACTER_SOUNDS: &str = "RbxCharacterSounds";
 
 /// The default scripts.
-pub const ALL: [DefaultScript; 8] = [
+pub const ALL: [DefaultScript; 9] = [
     PLAYER_MODULE,
     CONTROL,
     CAMERA,
     ANIMATE,
     SOUNDS,
     TOOLS,
+    SPEED,
     NAMES,
     SELECTION,
 ];
@@ -122,6 +129,8 @@ pub struct Wanted {
     pub sounds: bool,
     /// The tools script.
     pub tools: bool,
+    /// The speed display.
+    pub speed: bool,
     /// The names script.
     pub names: bool,
     /// The selection script.
@@ -136,6 +145,7 @@ impl Wanted {
         animate: true,
         sounds: true,
         tools: true,
+        speed: true,
         names: true,
         selection: true,
     };
@@ -197,7 +207,7 @@ fn add(
 ///   child named `Animate` or one of the script's own name;
 /// - the sounds script goes into `StarterPlayerScripts`, unless it holds a child
 ///   named `RbxCharacterSounds` or one of the script's own name;
-/// - the tools, the names and the selection scripts go into `StarterPlayerScripts`, each unless it
+/// - the tools, the speed, the names and the selection scripts go into `StarterPlayerScripts`, each unless it
 ///   holds a child of the script's own name.
 ///
 /// `StarterPlayer` and the two containers are made if the place lacks them. The host
@@ -233,6 +243,7 @@ pub fn install(model: &mut DataModel, wanted: Wanted) -> Result<Installed, Error
     }
     for (script, wanted) in [
         (TOOLS, wanted.tools),
+        (SPEED, wanted.speed),
         (NAMES, wanted.names),
         (SELECTION, wanted.selection),
     ] {

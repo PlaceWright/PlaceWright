@@ -67,6 +67,26 @@ pub(super) fn icon(shared: &Shared, model: &DataModel) -> Option<String> {
     (!icon.is_empty()).then_some(icon)
 }
 
+/// The player clicked in the world: with a tool in the hand, its `Humanoid` says where.
+fn aim(shared: &Shared) {
+    let Some(mouse) = object(shared) else {
+        return;
+    };
+    let mut model = shared.model.borrow_mut();
+    if held_tool(&model).is_none() {
+        return;
+    }
+    let person = local_character(&model).and_then(|character| {
+        model
+            .find_first_child_of_class(character, "Humanoid")
+            .ok()?
+    });
+    if let Some((person, hit)) = person.zip(hit(shared, &model, mouse)) {
+        // Fails only for a `Humanoid` already gone.
+        let _ = model.set_unchecked(person, "TargetPoint", Value::Vector3(hit.point));
+    }
+}
+
 fn tell(shared: &Shared, signal: &str, args: &[Value]) {
     if let Some(id) = shared.mouse.object.get() {
         shared.mouse.busy.set(true);
@@ -102,6 +122,9 @@ pub(super) fn heard(shared: &Shared, event: InputEvent, took: bool) {
     if let Some(signal) = signal {
         tell(shared, signal, &[]);
     }
+    if !took && event == InputEvent::MouseButtonDown(MouseButton::Left) {
+        aim(shared);
+    }
     match event {
         InputEvent::KeyDown(key) if !took => tell(shared, "KeyDown", &[letter(shared, key)]),
         InputEvent::KeyUp(key) => tell(shared, "KeyUp", &[letter(shared, key)]),
@@ -111,6 +134,7 @@ pub(super) fn heard(shared: &Shared, event: InputEvent, took: bool) {
 
 /// A finger tapped the world, which is a click there.
 pub(super) fn tapped(shared: &Shared) {
+    aim(shared);
     tell(shared, "Button1Down", &[]);
     tell(shared, "Button1Up", &[]);
 }
