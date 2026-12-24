@@ -1,6 +1,6 @@
 -- The default names: the name of each character over its head, and its health once it is
--- hurt, as its Humanoid says they are to be shown. Original work, written against the
--- engine's own script API.
+-- hurt, as its Humanoid says they are to be shown. They look as Studio's do, by observation.
+-- Original work, written against the engine's own script API.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,40 +10,99 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 -- How often who is near is looked at, in seconds.
 local EVERY = 0.1
-local FULL, EMPTY = Color3.fromRGB(70, 200, 90), Color3.fromRGB(215, 60, 50)
+-- What colour the bar has at each share of the health, as Studio shows it.
+local COLORS = {
+	{ 0.1, 255, 28, 0 },
+	{ 0.15, 254, 33, 0 },
+	{ 0.2, 249, 53, 2 },
+	{ 0.25, 242, 91, 5 },
+	{ 0.3, 236, 140, 7 },
+	{ 0.35, 235, 186, 8 },
+	{ 0.4, 239, 217, 5 },
+	{ 0.45, 246, 232, 2 },
+	{ 0.5, 250, 235, 0 },
+	{ 0.55, 242, 234, 4 },
+	{ 0.6, 207, 232, 20 },
+	{ 0.65, 143, 236, 51 },
+	{ 0.7, 75, 244, 84 },
+	{ 0.75, 36, 251, 102 },
+	{ 0.8, 27, 252, 107 },
+}
+local GREY = Color3.fromRGB(100, 100, 100)
+-- Sizes in pixels: the bar between its two ends, one end, and how high they are.
+local BAR, END, TALL = 71, 3, 8
+local WIDTH, HEIGHT = 300, 60
 
 -- The sign over each Humanoid that has one.
 local signs = {}
 
+local function colorAt(share)
+	local before = COLORS[1]
+	for _, stop in COLORS do
+		if share <= stop[1] then
+			local between = if stop == before then 0 else (share - before[1]) / (stop[1] - before[1])
+			local from = Color3.fromRGB(before[2], before[3], before[4])
+			return from:Lerp(Color3.fromRGB(stop[2], stop[3], stop[4]), math.max(between, 0))
+		end
+		before = stop
+	end
+	return Color3.fromRGB(before[2], before[3], before[4])
+end
+
+local function frame(name, parent, x, y, width, height)
+	local made = Instance.new("Frame")
+	made.Name = name
+	made.Position = UDim2.fromOffset(x, y)
+	made.Size = UDim2.fromOffset(width, height)
+	made.BackgroundColor3 = GREY
+	made.BorderSizePixel = 0
+	made.Parent = parent
+	return made
+end
+
+-- The top of the bar is a stud and a half over the middle of the head, and the name over it.
 local function makeSign(head)
 	local sign = Instance.new("BillboardGui")
 	sign.Name = "DefaultName"
 	sign.Adornee = head
-	sign.Size = UDim2.fromOffset(200, 34)
-	sign.StudsOffsetWorldSpace = Vector3.new(0, 1.6, 0)
+	sign.Size = UDim2.fromOffset(WIDTH, HEIGHT)
+	sign.StudsOffsetWorldSpace = Vector3.new(0, 1.5, 0)
 	sign.ResetOnSpawn = false
 	local label = Instance.new("TextLabel")
 	label.Name = "Label"
 	label.BackgroundTransparency = 1
+	label.Position = UDim2.fromOffset(0, HEIGHT / 2 - 20)
 	label.Size = UDim2.new(1, 0, 0, 22)
+	label.Font = Enum.Font.SourceSans
 	label.TextColor3 = Color3.new(1, 1, 1)
 	label.TextStrokeTransparency = 0.5
 	label.TextSize = 18
 	label.Parent = sign
-	local back = Instance.new("Frame")
-	back.Name = "Health"
-	back.AnchorPoint = Vector2.new(0.5, 0)
-	back.Position = UDim2.new(0.5, 0, 0, 25)
-	back.Size = UDim2.fromOffset(80, 6)
-	back.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-	back.BorderSizePixel = 0
-	back.Parent = sign
-	local bar = Instance.new("Frame")
+	local wide = BAR + END * 2
+	local health = frame("Health", sign, (WIDTH - wide) / 2, HEIGHT / 2, wide, TALL)
+	health.BackgroundTransparency = 1
+	-- What is drawn in the colour of the health.
+	local lines = {}
+	local function line(...)
+		local made = frame("Line", ...)
+		table.insert(lines, made)
+		return made
+	end
+	for _, x in { 0, END + BAR } do
+		local outer = if x == 0 then 0 else wide - 1
+		frame("End", health, x, 2, END, TALL - 4)
+		line(health, x, 1, END, 1)
+		line(health, x, TALL - 2, END, 1)
+		line(health, outer, 2, 1, TALL - 4)
+	end
+	local middle = frame("Middle", health, END, 1, BAR, TALL - 2)
+	middle.BackgroundTransparency = 0.5
+	line(health, END, 0, BAR, 1)
+	line(health, END, TALL - 1, BAR, 1)
+	local bar = line(middle, 0, 2, 0, 2)
 	bar.Name = "Bar"
-	bar.BorderSizePixel = 0
-	bar.Parent = back
 	sign.Parent = playerGui
-	return sign
+	return { gui = sign, label = label, health = health, bar = bar, lines = lines }
 end
 
 local function isHidden(humanoid, character, head, eye)
@@ -96,23 +155,29 @@ local function lookAt(humanoid, eye, own)
 	local sign = signs[humanoid]
 	if not (name or health) then
 		if sign then
-			sign.Enabled = false
+			sign.gui.Enabled = false
 		end
 		return
 	end
-	if not sign or sign.Parent == nil then
+	if not sign or sign.gui.Parent == nil then
 		sign = makeSign(head)
 		signs[humanoid] = sign
 	end
-	sign.Enabled = true
-	sign.Adornee = head
-	sign.Label.Visible = name
-	sign.Label.Text = if humanoid.DisplayName ~= "" then humanoid.DisplayName else character.Name
-	sign.Health.Visible = health
+	sign.gui.Enabled = true
+	sign.gui.Adornee = head
+	sign.label.Visible = name
+	sign.label.Text = if humanoid.DisplayName ~= "" then humanoid.DisplayName else character.Name
+	sign.health.Visible = health
 	if health then
 		local share = math.clamp(humanoid.Health / math.max(humanoid.MaxHealth, 1e-3), 0, 1)
-		sign.Health.Bar.Size = UDim2.fromScale(share, 1)
-		sign.Health.Bar.BackgroundColor3 = EMPTY:Lerp(FULL, share)
+		if share ~= sign.share then
+			sign.share = share
+			sign.bar.Size = UDim2.new(share, 0, 0, 2)
+			local color = colorAt(share)
+			for _, line in sign.lines do
+				line.BackgroundColor3 = color
+			end
+		end
 	end
 end
 
@@ -145,7 +210,7 @@ RunService.Heartbeat:Connect(function(dt)
 		else
 			known[humanoid] = nil
 			if signs[humanoid] then
-				signs[humanoid]:Destroy()
+				signs[humanoid].gui:Destroy()
 				signs[humanoid] = nil
 			end
 		end

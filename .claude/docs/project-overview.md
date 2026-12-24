@@ -237,7 +237,9 @@ Physics, Humanoid movement and text layout will not match Roblox exactly. Games 
 
 ### Follow Roblox by default
 
-When a design choice is open, do as Roblox does, as far as public documentation and observed behaviour show it. Existing scripts assume Roblox's behaviour, so matching it is what lets them run unchanged. Choose differently only with a stated reason, and never at the cost of the [legal and content boundaries](#legal-and-content-boundaries): this is about how things behave, not about copying Roblox's code, assets or look.
+When a design choice is open, do as Roblox does, as far as public documentation and observed behaviour show it. Existing scripts assume Roblox's behaviour, so matching it is what lets them run unchanged. Choose differently only with a stated reason, and never at the cost of the [legal and content boundaries](#legal-and-content-boundaries): this is about how things behave and look, not about copying Roblox's code or assets.
+
+The interface a game gets by default, such as the speed display, the tool bar, the list of players, names and health, the touch controls and the selection, matches Studio's in layout, sizes, colours and behaviour. It is measured from what Studio shows and drawn by our own scripts: no script, image or font of Roblox's is copied, and its logo and top bar are left out. The [core menu](design/core-menu.md) is laid out and styled like Roblox's, and opens from the PlaceWright mark.
 
 ### Character ownership
 
@@ -347,7 +349,7 @@ These are hard rules for everyone working on the project, agents included.
 - **Clean room.** Implement only from public documentation, the public API dump and observed behaviour. Never read, use or reference leaked, decompiled or reverse-engineered Roblox client or server code. Class data (property names, types and defaults) comes from the reflection database bundled with `rbx-dom`, which its maintainers generate from Studio's own API dump and a Studio-saved place.
 - **No Roblox-owned content.** Never bundle Roblox's own scripts (player, camera, animation and chat modules), avatars, default assets or marketplace items. PlaceWright ships its own replacements.
 - **The developer's own assets only.** The packager downloads with the developer's credentials and only what they own or are permitted to use.
-- **No Roblox branding.** No use of the Roblox name, logo or look in the product, and no claim of affiliation. The [core menu](design/core-menu.md) alone is laid out and styled like Roblox's, with none of its names, logos, icons or images. The one use of the name allowed is to say what PlaceWright is compatible with, as in "Roblox-compatible game engine", with "Not affiliated with Roblox Corporation" near it.
+- **No Roblox branding.** No use of the Roblox name or logo in the product, and no claim of affiliation. The one use of the name allowed is to say what PlaceWright is compatible with, as in "Roblox-compatible game engine", with "Not affiliated with Roblox Corporation" near it.
 
 ### Legal review
 

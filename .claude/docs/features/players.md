@@ -83,4 +83,4 @@ Each line is Built, Partial or Not built, as in the feature list. A game of its 
 | `Team`: `AutoAssignable`, `TeamColor`, `GetPlayers`, `PlayerAdded`, `PlayerRemoved` | Built | |
 | Team spawns, `AllowTeamChangeOnTouch` | Built | |
 | `AutoColorCharacters`, `Score` | Not built | Held; Roblox no longer uses them |
-| The list of players on the screen | Built | [A default script](../design/client-scripts.md#the-list-of-players) of our own: names, `leaderstats` in columns, `IsPrimary` and `Priority`, teams with totals, Tab. The Friends and Global views need the platform |
+| The list of players on the screen | Built | [A default script](../design/client-scripts.md#the-list-of-players) of our own: names, `leaderstats` in columns, `IsPrimary` and `Priority`, teams, Tab. The Friends and Global views need the platform |

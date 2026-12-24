@@ -1,7 +1,7 @@
 -- The default list of players: who is here, at the top right of the screen, with what
 -- each player's leaderstats hold in columns beside the names, and grouped by team where
--- the place has teams. Tab shows it and takes it away. Original work, written against the
--- engine's own script API.
+-- the place has teams. Tab shows it and takes it away, and so does its cross. It looks as
+-- Studio's does, by observation. Original work, written against the engine's own script API.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,10 +12,18 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Sizes in pixels.
-local ROW, GAP, HEAD = 26, 2, 20
-local NAME, STAT = 160, 66
-local EDGE = 8
+-- Sizes in pixels: a player's row and a team's, the space over the first row without and
+-- with the names of the stats, and under the last one.
+local ROW, TEAM_ROW = 40, 24
+local TOP, TOP_WITH_STATS, BOTTOM = 18, 38, 6
+-- How wide the list is with no stat, what each adds, how wide a stat's column is, and what
+-- is right of the last one in a row. A row ends short of the list, by more for each stat.
+local WIDTH, WIDER, STAT, RIGHT = 165, 77, 64, 16
+-- What the list leaves of the screen's width.
+local LEAVES = 313
+-- Where the names of teams and players begin.
+local TEAM_NAME, PLAYER_NAME = 16, 39
+local EDGE = 5
 -- The most columns, and how much of the screen's height the list takes at most.
 local MOST_STATS = 4
 local TALLEST = 0.5
@@ -27,8 +35,9 @@ local MADE_A_FRAME = 12
 local LOOKED_A_FRAME = 10
 local EVERY = 0.1
 
-local DARK, LIGHT = Color3.fromRGB(30, 32, 38), Color3.new(1, 1, 1)
-local OWN = Color3.fromRGB(58, 84, 110)
+local BACK, DARK, LIGHT = Color3.fromRGB(18, 18, 21), Color3.fromRGB(32, 34, 39), Color3.fromRGB(247, 247, 248)
+local HEADING = Color3.fromRGB(188, 190, 200)
+local FONT = Font.fromEnum(Enum.Font.BuilderSansMedium)
 
 -- What is known of each player here, by the player.
 local people = {}
@@ -36,7 +45,6 @@ local people = {}
 local NEUTRAL = {}
 local headers = {}
 local gui, back, head, list
-local headCells = {}
 -- Whether something shown may have changed, and how many labels this frame may still make.
 local dirty = true
 local budget = 0
@@ -201,40 +209,54 @@ local function isBefore(a, b)
 	return a.order < b.order
 end
 
-local SHORT = { { 1e15, "Q" }, { 1e12, "T" }, { 1e9, "B" }, { 1e6, "M" } }
+local SHORT = { { 1e9, "B" }, { 1e6, "M" }, { 1e3, "K" } }
 
+local function withCommas(text)
+	local digits, tail = string.match(text, "^(%-?%d+)(.*)$")
+	if not digits then
+		return text
+	end
+	local count
+	repeat
+		digits, count = string.gsub(digits, "^(%-?%d+)(%d%d%d)", "%1,%2")
+	until count == 0
+	return digits .. tail
+end
+
+-- A number of up to six characters as it is, and a longer one cut short: to a whole number
+-- from a hundred up, and to one place after the point below.
 local function shown(value)
 	if value == nil then
 		return "-"
 	elseif not isNumber(value) or math.abs(value) == math.huge then
 		return tostring(value)
 	end
+	local text = if value % 1 == 0 and math.abs(value) < 1e15 then string.format("%d", value) else tostring(value)
+	if #text <= 6 then
+		return withCommas(text)
+	end
+	local size, unit = math.abs(value), ""
 	for _, step in SHORT do
-		if math.abs(value) >= step[1] then
-			return string.format("%.2f", value / step[1]) .. step[2]
+		if size >= step[1] then
+			size, unit = size / step[1], step[2]
+			break
 		end
 	end
-	local whole = if value % 1 == 0
-		then string.format("%d", value)
-		else (string.gsub(string.gsub(string.format("%.2f", value), "0+$", ""), "%.$", ""))
-	local digits, rest = string.match(whole, "^(%-?%d+)(.*)$")
-	local count
-	repeat
-		digits, count = string.gsub(digits, "^(%-?%d+)(%d%d%d)", "%1,%2")
-	until count == 0
-	return digits .. rest
+	local cut = if size >= 100 then math.floor(size) else math.floor(size * 10) / 10
+	local sign = if value < 0 and cut > 0 then "-" else ""
+	local whole = if cut % 1 == 0 then string.format("%.0f", cut) else string.format("%.1f", cut)
+	return sign .. withCommas(whole) .. unit
 end
 
 -- ----- The labels -----
 
-local function label(parent, x, width, align)
+local function label(parent, align, color, size)
 	budget -= 1
 	local made = Instance.new("TextLabel")
 	made.BackgroundTransparency = 1
-	made.Position = UDim2.fromOffset(x, 0)
-	made.Size = UDim2.new(0, width, 1, 0)
-	made.TextColor3 = LIGHT
-	made.TextSize = 15
+	made.FontFace = FONT
+	made.TextColor3 = color
+	made.TextSize = size
 	made.TextTruncate = Enum.TextTruncate.AtEnd
 	made.TextXAlignment = align
 	made.Parent = parent
@@ -243,17 +265,24 @@ end
 
 -- Writes texts into a line of labels, making those it lacks. Only what changed is set.
 -- Gives false if some are left for the next frame.
-local function fill(cells, parent, texts, count)
-	for index = 1, math.max(count, #cells) do
-		local cell = cells[index]
+local function fill(line, texts, count)
+	for index = 1, math.max(count, #line.cells) do
+		local cell = line.cells[index]
 		if not cell then
 			if budget <= 0 then
 				return false
 			end
-			local at = label(parent, NAME + (index - 1) * STAT, STAT - 6, Enum.TextXAlignment.Right)
+			local at = label(line.frame, Enum.TextXAlignment.Center, line.ink, line.size)
 			at.Name = "Stat" .. index
+			at.Size = UDim2.new(0, STAT, 1, 0)
 			cell = { label = at }
-			cells[index] = cell
+			line.cells[index] = cell
+		end
+		-- The columns end at the right.
+		local x = -RIGHT - STAT * (count - index + 1)
+		if cell.x ~= x then
+			cell.x = x
+			cell.label.Position = UDim2.new(1, x, 0, 0)
 		end
 		local text = if index <= count then texts[index] else ""
 		if cell.text ~= text then
@@ -261,19 +290,43 @@ local function fill(cells, parent, texts, count)
 			cell.label.Text = text
 		end
 	end
+	if line.count ~= count then
+		line.count = count
+		line.title.Size = UDim2.new(1, -line.from - (if count > 0 then RIGHT + STAT * count else 0), 1, 0)
+	end
 	return true
 end
 
-local function makeRow(name, color, transparency)
+-- A line of the list: a title that begins at `from`, and the cells of the stats.
+local function makeLine(name, from, size, ink)
 	local frame = Instance.new("Frame")
 	frame.Name = name
-	frame.BackgroundColor3 = color
-	frame.BackgroundTransparency = transparency
+	frame.BackgroundTransparency = 1
 	frame.BorderSizePixel = 0
-	frame.Size = UDim2.new(1, 0, 0, ROW)
-	local title = label(frame, 8, NAME - 12, Enum.TextXAlignment.Left)
+	local title = label(frame, Enum.TextXAlignment.Left, ink, size)
 	title.Name = "Title"
-	return { frame = frame, title = title, cells = {} }
+	title.Position = UDim2.fromOffset(from, 0)
+	return { frame = frame, title = title, cells = {}, from = from, size = size, ink = ink }
+end
+
+local function makeRow(title, from, tall)
+	local row = makeLine(title, from, 15, LIGHT)
+	row.frame.Size = UDim2.new(1, 0, 0, tall)
+	return row
+end
+
+-- A player's row is lighter under the mouse.
+local function makePlayerRow(name)
+	local row = makeRow(name, PLAYER_NAME, ROW)
+	local frame = row.frame
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame.MouseEnter:Connect(function()
+		frame.BackgroundTransparency = 0.83
+	end)
+	frame.MouseLeave:Connect(function()
+		frame.BackgroundTransparency = 1
+	end)
+	return row
 end
 
 -- Puts a row at a height with its name and stats.
@@ -282,7 +335,7 @@ local function place(row, y, title, texts, count)
 		row.text = title
 		row.title.Text = title
 	end
-	local whole = fill(row.cells, row.frame, texts, count)
+	local whole = fill(row, texts, count)
 	if row.y ~= y then
 		row.y = y
 		row.frame.Position = UDim2.fromOffset(0, y)
@@ -301,19 +354,41 @@ local function make()
 	back.Name = "Back"
 	back.AnchorPoint = Vector2.new(1, 0)
 	back.Position = UDim2.new(1, -EDGE, 0, EDGE)
-	back.BackgroundColor3 = DARK
-	back.BackgroundTransparency = 0.35
+	back.BackgroundColor3 = BACK
+	back.BackgroundTransparency = 0.3
 	back.BorderSizePixel = 0
 	back.Parent = gui
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = back
-	head = Instance.new("Frame")
-	head.Name = "Stats"
-	head.BackgroundTransparency = 1
-	head.Position = UDim2.fromOffset(0, 4)
-	head.Size = UDim2.new(1, 0, 0, HEAD)
-	head.Parent = back
+	head = makeLine("Stats", 14, 13, HEADING)
+	head.title.Text = "People"
+	head.frame.Position = UDim2.fromOffset(0, TOP)
+	head.frame.Size = UDim2.new(1, 0, 0, 16)
+	head.frame.Parent = back
+	local cross = Instance.new("TextButton")
+	cross.Name = "Close"
+	cross.BackgroundTransparency = 1
+	cross.Text = ""
+	cross.AutoButtonColor = false
+	cross.Selectable = false
+	cross.Position = UDim2.fromOffset(0, 0)
+	cross.Size = UDim2.fromOffset(22, 22)
+	for _, turned in { 45, -45 } do
+		local bar = Instance.new("Frame")
+		bar.Name = "Bar"
+		bar.AnchorPoint = Vector2.new(0.5, 0.5)
+		bar.Position = UDim2.fromOffset(11, 11)
+		bar.Size = UDim2.fromOffset(13, 1)
+		bar.BackgroundColor3 = LIGHT
+		bar.BorderSizePixel = 0
+		bar.Rotation = turned
+		bar.Parent = cross
+	end
+	cross.Activated:Connect(function()
+		open = false
+	end)
+	cross.Parent = back
 	list = Instance.new("ScrollingFrame")
 	list.Name = "List"
 	list.BackgroundTransparency = 1
@@ -344,7 +419,7 @@ local function groupsOf(everyone)
 		byTeam[team] = group
 		table.insert(groups, group)
 	end
-	local rest = { key = NEUTRAL, title = "Neutral", color = Color3.fromRGB(110, 114, 124), people = {} }
+	local rest = { key = NEUTRAL, title = "Neutral", color = Color3.new(1, 1, 1), people = {} }
 	for _, person in everyone do
 		local team = if person.player.Neutral then nil else person.player.Team
 		table.insert((team and byTeam[team] or rest).people, person)
@@ -355,18 +430,19 @@ local function groupsOf(everyone)
 	return groups
 end
 
--- What a team has of each stat: the sum of its players' numbers.
+-- What heads the players of a group in each column. For those on no team it is the sum of
+-- their numbers, and for a team nothing, as Studio has it.
 local function totals(group, count)
 	local texts = {}
 	for index = 1, count do
 		local sum = nil
 		for _, person in group.people do
 			local value = person.values[index]
-			if isNumber(value) then
+			if group.key == NEUTRAL and isNumber(value) then
 				sum = (sum or 0) + value
 			end
 		end
-		texts[index] = if sum then shown(sum) else ""
+		texts[index] = shown(sum)
 	end
 	return texts
 end
@@ -377,7 +453,8 @@ local function headerOf(group)
 		if budget <= 0 then
 			return nil
 		end
-		row = makeRow("Team", group.color, 0.2)
+		row = makeRow("Team", TEAM_NAME, TEAM_ROW)
+		row.frame.BackgroundTransparency = 0.5
 		headers[group.key] = row
 	end
 	if row.color ~= group.color then
@@ -422,7 +499,7 @@ local function arrange()
 	for index, column in columns do
 		names[index] = column.name
 	end
-	local whole = fill(headCells, head, names, #columns)
+	local whole = fill(head, names, #columns)
 	local y = 0
 	local used = {}
 	for _, group in groupsOf(everyone) do
@@ -440,13 +517,12 @@ local function arrange()
 			else
 				whole = false
 			end
-			y += ROW + GAP
+			y += TEAM_ROW
 		end
 		table.sort(group.people, isBefore)
 		for _, person in group.people do
 			if not person.row and budget > 0 then
-				local own = person.player == player
-				person.row = makeRow(person.player.Name, if own then OWN else DARK, if own then 0.3 else 0.6)
+				person.row = makePlayerRow(person.player.Name)
 			end
 			if person.row then
 				local texts = {}
@@ -457,7 +533,7 @@ local function arrange()
 			else
 				whole = false
 			end
-			y += ROW + GAP
+			y += ROW
 		end
 	end
 	for key, row in headers do
@@ -467,14 +543,17 @@ local function arrange()
 		end
 	end
 
-	local top = if #columns > 0 then HEAD + 4 else 4
-	local tall = math.min(math.max(y - GAP, 0), math.floor(screen().Y * TALLEST))
-	head.Visible = #columns > 0
-	back.Size = UDim2.fromOffset(NAME + #columns * STAT, top + tall + 4)
+	local top = if #columns > 0 then TOP_WITH_STATS else TOP
+	local short = math.max(#columns * 2 - 1, 0)
+	local wide = math.max(math.min(WIDTH + #columns * WIDER, screen().X - LEAVES), WIDTH)
+	local tall = math.min(y, math.floor(screen().Y * TALLEST))
+	head.frame.Visible = #columns > 0
+	head.frame.Size = UDim2.new(1, -short, 0, 16)
+	back.Size = UDim2.fromOffset(wide, top + tall + BOTTOM)
 	list.Position = UDim2.fromOffset(0, top)
-	list.Size = UDim2.new(1, 0, 0, tall)
-	list.CanvasSize = UDim2.fromOffset(0, y - GAP)
-	list.ScrollBarThickness = if y - GAP > tall then 4 else 0
+	list.Size = UDim2.new(1, -short, 0, tall)
+	list.CanvasSize = UDim2.fromOffset(0, y)
+	list.ScrollBarThickness = if y > tall then 4 else 0
 	return whole
 end
 
@@ -512,7 +591,7 @@ UserInputService.InputBegan:Connect(function(input, taken)
 end)
 
 local since = EVERY
-local height = 0
+local size = nil
 RunService.Heartbeat:Connect(function(dt)
 	since += dt
 	local show = isOn() and isOpen()
@@ -522,8 +601,8 @@ RunService.Heartbeat:Connect(function(dt)
 	if not show then
 		return
 	end
-	if screen().Y ~= height then
-		height = screen().Y
+	if screen() ~= size then
+		size = screen()
 		dirty = true
 	end
 	local looked = 0

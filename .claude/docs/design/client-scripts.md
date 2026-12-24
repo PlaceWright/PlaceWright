@@ -78,11 +78,11 @@ Bound to the render step at priority 100. Each frame it calls `Humanoid:Move` on
 | Mode | Does |
 |---|---|
 | `DynamicThumbstick`, and `Default` on touch | The thumbstick comes up where a thumb comes down in the lower left: 0.4 of the width and 0.67 of the height |
-| `Thumbstick` | It stays in its corner |
+| `Thumbstick` | It stays in its corner. **Proposed:** it looks as the dynamic one does at rest, and the pads as that with arrows |
 | `Thumbpad`, `DPad` | A larger pad with arrows; `DPad` goes eight ways at full stride |
 | `ClickToMove` | A click or a tap in the world is walked to along a [path](pathfinding.md), with its jumps. If the path is closed ahead, or after 1.5 seconds without getting nearer to its next point, another is looked for, three in all. With no path the character stays where it is |
 
-The touch controls are a `ScreenGui` named `TouchGui` in `PlayerGui`, of our own design, smaller where the screen's shorter side is 500 pixels or less. They show while touch is preferred, `GuiService.TouchControlsEnabled` is on and `UserInputService.ModalEnabled` is off. A thumb that walks into something low jumps over it if `AutoJumpEnabled`.
+The touch controls are a `ScreenGui` named `TouchGui` in `PlayerGui`. Where the screen's shorter side is 500 pixels or less the thumbstick is 74 pixels wide and the jump button 70, and otherwise 148 and 120. The dynamic thumbstick shows in its corner until it is first used; then only while a thumb is down, as a knob under it with a row of dots from where it came down. They show while touch is preferred, `GuiService.TouchControlsEnabled` is on and `UserInputService.ModalEnabled` is off. A thumb that walks into something low jumps over it if `AutoJumpEnabled`.
 
 ## The camera script
 
@@ -142,29 +142,38 @@ Where the `Humanoid`'s [`HumanoidDescription`](appearance.md#descriptions) names
 
 Any other state is the ground: jump and fall stop over 0.1 seconds, and a swim over 0.3. On entering `Swimming` only the fall stops: a jump out of the water is in it for a moment more, and plays to its end. `Humanoid.Died` stops them all over 0.2 seconds and nothing plays again.
 
+## What it looks like
+
+The interface of these scripts matches Studio's, [measured from what it shows](../project-overview.md#follow-roblox-by-default). Sizes are in pixels before the display's scale, and stand with the colours at the top of each script. The words use the names of Roblox's fonts, so they are drawn with [our stand-ins](text.md) and may be a pixel or two wider.
+
 ## The tool bar
 
-`DefaultTools` shows the player's tools in a row along the bottom of the screen, in the order they came: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. A gamepad's L1 and R1 go through the tools and its right trigger uses one, and a tap in the world does as a click. A tool's `ToolTip` is shown over it while the mouse is on it. Its look is our own.
+`DefaultTools` shows the player's tools in a row along the bottom of the screen: the image of `TextureId`, or the name. The keys 1 to 9 and 0, or a click on one, take it in the hand and put it away. The left mouse button uses the held tool while it is down, unless the interface takes the click or `ManualActivationOnly` is set, and Backspace drops it. `StarterGui:SetCoreGuiEnabled` with `Backpack` takes the bar and its keys away. A gamepad's L1 and R1 go through the row and its right trigger uses the held tool, and a tap in the world does as a click. A tool's `ToolTip` is shown over it while the mouse is on it.
+
+- **Places.** A tool takes the first free of ten places and keeps its number when another goes; the row closes up over an empty one. The numbers do not show on a touch screen. **Proposed:** a screen too narrow for ten has as many as fit.
+- **The panel.** The backquote key opens a panel over the row with the tools that found no place, and all ten places show. A click takes a tool in the hand; one dragged over another changes places with it. The box at the top searches by name. The key again, or a click elsewhere, closes it. Nothing opens it on a touch screen.
 
 ## The speed display
 
-`DefaultSpeed` shows how fast the `VehicleSeat` the player sits in goes, as a number and as a bar up to its `MaxSpeed`, over the tool bar, while the seat's `HeadsUpDisplay` is on.
+`DefaultSpeed` shows how fast the `VehicleSeat` the player sits in goes, as a whole number, rounded down, and as a row of 36 marks that light up from yellow to red, all of them at its `MaxSpeed`, over the tool bar, while the seat's `HeadsUpDisplay` is on.
 
 ## Names and health
 
-`DefaultNames` puts a sign over the head of each character but the player's own: its `DisplayName`, or else the model's name, and a bar of its health. It looks ten times a second at who is near enough, by `DisplayDistanceType`, `NameDisplayDistance`, `HealthDisplayDistance`, `HealthDisplayType` and `NameOcclusion`, as documented.
+`DefaultNames` puts a sign over the head of each character but the player's own: its `DisplayName`, or else the model's name, and a bar of its health, whose colour goes from red through yellow to green. The bar's top is 1.5 studs over the middle of the head, and its size on the screen does not change with distance. It looks ten times a second at who is near enough, by `DisplayDistanceType`, `NameDisplayDistance`, `HealthDisplayDistance`, `HealthDisplayType` and `NameOcclusion`, as documented.
 
 ## The list of players
 
-`DefaultPlayerList` shows who is here at the top right: each `DisplayName`, and beside it what the player's `leaderstats` hold, a column for each `ValueBase` by its name. Its look is our own.
+`DefaultPlayerList` shows who is here at the top right: each `DisplayName`, and beside it what the player's `leaderstats` hold, a column for each `ValueBase` by its name.
 
 - **Columns** go as the [public guide](https://create.roblox.com/docs/players/leaderboards) says: a stat with a `BoolValue` named `IsPrimary` that is true, then the higher `Priority`, then the one added first. The local player's own stats say which came first.
-- **Teams.** Where `Teams` holds any, each heads its players in its `TeamColor`, with the sum of their numbers in each column. Players on none come last, under `Neutral`.
-- **Tab** closes and opens it. `StarterGui:SetCoreGuiEnabled` with `PlayerList` takes it away, and Tab does not bring it back.
+- **Teams.** Where `Teams` holds any, each heads its players in its `TeamColor`, with a dash in each column. Players on none come last, under `Neutral`, with the sum of their numbers.
+- **Numbers** of up to six characters are shown whole, with commas. A longer one is cut, not rounded, to thousands, millions or billions with `K`, `M` or `B`: to a whole number from 100 up, and to one place below.
+- **Size.** 165 pixels wide and 77 more for each stat, but it leaves 313 of the screen.
+- **Tab** closes and opens it, and the cross in its corner closes it. `StarterGui:SetCoreGuiEnabled` with `PlayerList` takes it away, and Tab does not bring it back.
 - **It listens and does not look:** a change marks the list, which is brought up to date at most ten times a second, and only the texts and places that differ are set. A frame makes 12 labels and looks through 10 players' stats at most, and the next goes on, so 50 players joining at once are listed over some 20 frames. Closed, it does nothing. With a stat of 50 players changing every frame, an update takes about 3 ms in a release build, which `how_long_a_frame_takes_with_fifty_players` measures.
 
-**Proposed,** since no public page says: rows go by the first column, the greatest number first, then text, then players without it, then who joined first; four columns at most; a team with nobody is headed too, and teams keep the order of `Teams`; thousands get commas and a million and more is shortened; and the list starts closed on a touch screen whose shorter side is 500 pixels or less.
+**Proposed,** since neither a public page nor Studio with one player says: rows go by the first column, the greatest number first, then text, then players without it, then who joined first; four columns at most;  teams keep the order of `Teams`; it is at most half the screen high; and the list starts closed on a touch screen whose shorter side is 500 pixels or less.
 
 ## What is selected
 
-`DefaultSelection` shows where `GuiService.SelectedObject` is: an outline round it, or the object's own `SelectionImageObject` or `PlayerGui`'s, gliding from one to the next. What the selection does is [the interface's](gui.md#the-selection).
+`DefaultSelection` shows where `GuiService.SelectedObject` is: a white outline with a blue glow round it, or the object's own `SelectionImageObject` or `PlayerGui`'s, gliding from one to the next. What the selection does is [the interface's](gui.md#the-selection).

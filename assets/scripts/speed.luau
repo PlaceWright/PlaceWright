@@ -1,6 +1,6 @@
 -- The default speed display: how fast the vehicle goes whose seat the player drives from,
--- while that seat's HeadsUpDisplay is on. Original work, written against the engine's own
--- script API.
+-- while that seat's HeadsUpDisplay is on. It looks as Studio's does, by observation.
+-- Original work, written against the engine's own script API.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,9 +8,52 @@ local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local WIDTH, HEIGHT = 220, 44
+-- Sizes in pixels. The words are over a row of marks that light up from the left.
+local WORDS, PANEL = 23, 10
+local MARKS, MARK, PITCH, TALL = 36, 2, 4, 4
+local PADDING = 6
+local ROW = MARKS * PITCH - (PITCH - MARK)
+local WIDTH = ROW + PADDING * 2
+-- How far the panel is from the bottom of the screen: over the row of tools.
+local RAISED = 72
 
-local gui, bar, label
+local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+local UNLIT = Color3.fromRGB(74, 74, 74)
+local SLOW, MIDDLE, FAST = Color3.fromRGB(248, 231, 28), Color3.fromRGB(238, 157, 38), Color3.fromRGB(222, 75, 57)
+
+local gui, lit, number
+
+local function frame(name, parent, x, y, width, height, color, transparency)
+	local made = Instance.new("Frame")
+	made.Name = name
+	made.Position = UDim2.fromOffset(x, y)
+	made.Size = UDim2.fromOffset(width, height)
+	made.BackgroundColor3 = color
+	made.BackgroundTransparency = transparency
+	made.BorderSizePixel = 0
+	made.Parent = parent
+	return made
+end
+
+local function words(name, parent, align)
+	local made = Instance.new("TextLabel")
+	made.Name = name
+	made.BackgroundTransparency = 1
+	made.Size = UDim2.new(1, 0, 0, WORDS)
+	made.Font = Enum.Font.SourceSans
+	made.TextSize = 18
+	made.TextColor3 = WHITE
+	made.TextStrokeTransparency = 0.5
+	made.TextXAlignment = align
+	made.Parent = parent
+	return made
+end
+
+local function marks(parent, colorOf)
+	for index = 0, MARKS - 1 do
+		frame("Mark", parent, index * PITCH, 0, MARK, TALL, colorOf(index / (MARKS - 1)), 0)
+	end
+end
 
 local function make()
 	gui = Instance.new("ScreenGui")
@@ -19,37 +62,25 @@ local function make()
 	local back = Instance.new("Frame")
 	back.Name = "Back"
 	back.AnchorPoint = Vector2.new(0.5, 1)
-	-- Over the row of tools.
-	back.Position = UDim2.new(0.5, 0, 1, -80)
-	back.Size = UDim2.fromOffset(WIDTH, HEIGHT)
-	back.BackgroundColor3 = Color3.fromRGB(30, 32, 38)
-	back.BackgroundTransparency = 0.35
-	back.BorderSizePixel = 0
+	back.Position = UDim2.new(0.5, 0, 1, -RAISED)
+	back.Size = UDim2.fromOffset(WIDTH, WORDS + PANEL)
+	back.BackgroundTransparency = 1
 	back.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = back
-	label = Instance.new("TextLabel")
-	label.Name = "Speed"
-	label.BackgroundTransparency = 1
-	label.Position = UDim2.fromOffset(0, 4)
-	label.Size = UDim2.new(1, 0, 0, 22)
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.TextSize = 18
-	label.Parent = back
-	local track = Instance.new("Frame")
-	track.Name = "Track"
-	track.Position = UDim2.fromOffset(10, 30)
-	track.Size = UDim2.new(1, -20, 0, 6)
-	track.BackgroundColor3 = Color3.fromRGB(70, 74, 84)
-	track.BorderSizePixel = 0
-	track.Parent = back
-	bar = Instance.new("Frame")
-	bar.Name = "Bar"
-	bar.Size = UDim2.fromScale(0, 1)
-	bar.BackgroundColor3 = Color3.fromRGB(120, 200, 255)
-	bar.BorderSizePixel = 0
-	bar.Parent = track
+	words("Title", back, Enum.TextXAlignment.Left).Text = "Speed"
+	number = words("Speed", back, Enum.TextXAlignment.Right)
+	for index, transparency in { 0.8, 0.9, 0.96 } do
+		frame("Shadow", back, 0, WORDS + PANEL + index - 1, WIDTH, 1, BLACK, transparency)
+	end
+	local panel = frame("Panel", back, 0, WORDS, WIDTH, PANEL, Color3.fromRGB(50, 50, 50), 0.5)
+	local track = frame("Track", panel, PADDING, 3, ROW, TALL, BLACK, 1)
+	marks(track, function()
+		return UNLIT
+	end)
+	lit = frame("Lit", track, 0, 0, 0, TALL, BLACK, 1)
+	lit.ClipsDescendants = true
+	marks(lit, function(along)
+		return if along < 0.5 then SLOW:Lerp(MIDDLE, along * 2) else MIDDLE:Lerp(FAST, along * 2 - 1)
+	end)
 	gui.Parent = playerGui
 end
 
@@ -75,7 +106,7 @@ RunService.Heartbeat:Connect(function()
 	gui.Enabled = from ~= nil
 	if from then
 		local speed = from.AssemblyLinearVelocity.Magnitude
-		label.Text = `Speed {math.round(speed)}`
-		bar.Size = UDim2.fromScale(math.clamp(speed / math.max(from.MaxSpeed, 1), 0, 1), 1)
+		number.Text = tostring(math.floor(speed))
+		lit.Size = UDim2.new(math.clamp(speed / math.max(from.MaxSpeed, 1), 0, 1), 0, 0, TALL)
 	end
 end)

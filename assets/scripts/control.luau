@@ -5,7 +5,7 @@
 -- W, A, S, D and the up and down arrows walk, relative to the camera, and Space jumps. On
 -- a gamepad the left stick walks and A jumps. On a touch screen a thumbstick comes up
 -- where the lower left is touched, with a button to jump at the right. What is held
--- jumps again on landing.
+-- jumps again on landing. What a finger sees looks as Studio's does, by observation.
 --
 -- Keys and gamepads go through ContextActionService and are passed on, so a place that
 -- binds the same inputs and sinks them takes them from here.
@@ -25,9 +25,17 @@ local settings = UserSettings():GetService("UserGameSettings")
 local RENDER_PRIORITY = 100
 -- A stick pushed less than this does not walk.
 local DEAD_ZONE = 0.2
--- The size of the thumbstick and the jump button on a phone and on a larger screen, and
--- the shorter side of the screen that tells them apart, in pixels.
-local SMALL, LARGE, SMALL_SCREEN = 70, 110, 500
+-- The shorter side of a screen that counts as a phone's, in pixels. On a larger one the
+-- thumbstick is twice as large.
+local SMALL_SCREEN = 500
+-- How wide the thumbstick is on a phone, and how far its middle is from the corner; the
+-- same of its knob while a finger is on it.
+local STICK, STICK_AT, KNOB = 74, Vector2.new(66, 56), 44
+-- The dots from where the finger came down to the knob: how wide, how far apart, how many.
+local DOT, DOT_APART, DOTS = 9, 14.4, 6
+-- The jump button on a phone and on a larger screen, and its corner from that of the screen.
+local JUMP_SMALL, JUMP_SMALL_AT = 70, Vector2.new(95, 90)
+local JUMP_LARGE, JUMP_LARGE_AT = 120, Vector2.new(170, 210)
 -- How far a thumb goes for a full stride, as a share of the thumbstick's size.
 local REACH = 0.5
 -- The part of the screen that a thumb may walk in, from the lower left corner.
@@ -43,7 +51,7 @@ local CLICK_REACH = 1000
 local LOOK_AHEAD = 2.5
 
 local WHITE = Color3.new(1, 1, 1)
-local DARK = Color3.fromRGB(30, 33, 41)
+local BLACK = Color3.new(0, 0, 0)
 
 local humanoid = nil
 -- Whether the last frame steered the character, so that it is stopped once when the
@@ -120,28 +128,37 @@ end
 
 -- ----- Fingers -----
 
-local touchGui, controls, area, base, knob, jumpButton
+local touchGui, controls, area, base, knob, trail, jumpButton
+local dots = {}
 local walkTouch, centre = nil, nil
 local touchMode = nil
 
-local function round(class, name, parent)
+-- A disc about a point of its parent, of a colour that shows through.
+local function disc(class, name, parent, size, color, transparency)
 	local made = Instance.new(class)
 	made.Name = name
 	made.AnchorPoint = Vector2.new(0.5, 0.5)
-	made.BackgroundColor3 = DARK
-	made.BackgroundTransparency = 0.45
+	made.Position = UDim2.fromScale(0.5, 0.5)
+	made.Size = UDim2.fromOffset(size, size)
+	made.BackgroundColor3 = color
+	made.BackgroundTransparency = transparency
 	made.BorderSizePixel = 0
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0.5, 0)
 	corner.Parent = made
-	local ring = Instance.new("UIStroke")
-	ring.Color = WHITE
-	ring.Transparency = 0.5
-	ring.Thickness = 2
-	ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ring.Parent = made
 	made.Parent = parent
 	return made
+end
+
+-- A ring round a disc, so far from its edge.
+local function ring(round, apart, thickness, color, transparency)
+	local made = Instance.new("UIStroke")
+	made.Color = color
+	made.Transparency = transparency
+	made.Thickness = thickness
+	made.BorderOffset = UDim.new(apart / round.Size.X.Offset, 0)
+	made.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	made.Parent = round
 end
 
 -- A sign that points up, of two bars, turned by so many degrees.
@@ -177,25 +194,43 @@ local function addArrows(pad)
 	end
 end
 
+-- The thumbstick that comes up under a thumb shows where it will be only until it is used.
 local function letGo()
 	walkTouch = nil
 	thumb = Vector3.zero
 	if base then
-		base.Visible = touchMode ~= "DynamicThumbstick"
+		if trail.Visible then
+			base.Visible = false
+		end
+		trail.Visible = false
 		knob.Position = UDim2.fromScale(0.5, 0.5)
 	end
 end
 
-local function place(at)
-	-- Where a finger is and where the frame is both count from below the top bar.
-	local inside = at - controls.AbsolutePosition
-	base.Position = UDim2.fromOffset(inside.X, inside.Y)
+-- Shows the knob under the finger, and dots from where it came down.
+local function drawTrail(from, reach)
+	local scale = reach / (STICK * REACH)
+	local start = centre - controls.AbsolutePosition
+	trail.Position = UDim2.fromOffset(start.X, start.Y)
+	trail.Knob.Position = UDim2.fromOffset(from.X, from.Y)
+	local free = from.Magnitude - KNOB / 2 * scale
+	for index, dot in dots do
+		local along = (index - 1) * DOT_APART * scale
+		dot.Visible = along < free
+		if dot.Visible then
+			local at = from.Unit * along
+			dot.Position = UDim2.fromOffset(at.X, at.Y)
+		end
+	end
 end
 
 local function follow(at)
 	local from = Vector2.new(at.X, at.Y) - centre
 	local reach = base.AbsoluteSize.X * REACH
 	local pushed = math.min(from.Magnitude / reach, 1)
+	if touchMode == "DynamicThumbstick" then
+		drawTrail(from, reach)
+	end
 	if pushed < 0.05 then
 		thumb = Vector3.zero
 		knob.Position = UDim2.fromScale(0.5, 0.5)
@@ -210,6 +245,42 @@ local function follow(at)
 	end
 	thumb = Vector3.new(way.X, 0, way.Y) * pushed
 	knob.Position = UDim2.fromScale(0.5 + way.X * pushed * REACH, 0.5 + way.Y * pushed * REACH)
+end
+
+-- The sign on the jump button: a broad arrow up, over a line. The head is the upper half
+-- of a square stood on its corner. Places and sizes are shares of the button's.
+local function addJumpSign(button)
+	local function box(name, y, width, height)
+		local made = Instance.new("Frame")
+		made.Name = name
+		made.AnchorPoint = Vector2.new(0.5, 0)
+		made.Position = UDim2.fromScale(0.5, y)
+		made.Size = UDim2.fromScale(width, height)
+		made.BackgroundColor3 = WHITE
+		made.BackgroundTransparency = 0.4
+		made.BorderSizePixel = 0
+		made.Parent = button
+		return made
+	end
+	local head = box("Head", 0.33, 0.34, 0.2)
+	head.BackgroundTransparency = 1
+	head.ClipsDescendants = true
+	local square = Instance.new("Frame")
+	square.Name = "Square"
+	square.AnchorPoint = Vector2.new(0.5, 0.5)
+	square.Position = UDim2.fromScale(0.5, 0.9)
+	square.Size = UDim2.fromScale(0.72, 0.72)
+	square.SizeConstraint = Enum.SizeConstraint.RelativeXX
+	square.BackgroundColor3 = WHITE
+	square.BackgroundTransparency = 0.4
+	square.BorderSizePixel = 0
+	square.Rotation = 45
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.08, 0)
+	corner.Parent = square
+	square.Parent = head
+	box("Stem", 0.53, 0.13, 0.09)
+	box("Line", 0.635, 0.13, 0.015)
 end
 
 local function makeTouchControls(mode)
@@ -229,7 +300,8 @@ local function makeTouchControls(mode)
 
 	local camera = workspace.CurrentCamera
 	local screen = camera and camera.ViewportSize or Vector2.new(1280, 720)
-	local size = if math.min(screen.X, screen.Y) <= SMALL_SCREEN then SMALL else LARGE
+	local small = math.min(screen.X, screen.Y) <= SMALL_SCREEN
+	local scale = if small then 1 else 2
 
 	local walks = mode ~= "ClickToMove" and mode ~= "Scriptable"
 	area = Instance.new("Frame")
@@ -241,26 +313,49 @@ local function makeTouchControls(mode)
 	area.Active = true
 	area.Visible = walks
 	area.Parent = controls
-	base = round("Frame", "Thumbstick", controls)
-	local wide = if mode == "DPad" or mode == "Thumbpad" then 1.8 else 1.3
-	base.Size = UDim2.fromOffset(size * wide, size * wide)
-	base.Position = UDim2.new(0, size * (wide / 2 + 0.35), 1, -size * (wide / 2 + 0.35))
-	knob = round("Frame", "Knob", base)
-	knob.Size = UDim2.fromScale(0.42, 0.42)
-	knob.BackgroundColor3 = WHITE
-	knob.BackgroundTransparency = 0.35
+	local wide = (if mode == "DPad" or mode == "Thumbpad" then STICK * 1.4 else STICK) * scale
+	base = disc("Frame", "Thumbstick", controls, wide, BLACK, 1)
+	base.Position = UDim2.new(0, STICK_AT.X * scale, 1, -STICK_AT.Y * scale)
+	base.Visible = walks
+	local ground = disc("Frame", "Ground", base, wide - 9 * scale, BLACK, 0.5)
+	ring(ground, 0, 2.5 * scale, BLACK, 0.75)
+	ring(ground, 2.5 * scale, 2 * scale, BLACK, 0.5)
+	knob = disc("Frame", "Knob", base, 29 * scale, WHITE, 0.5)
+	ring(knob, 0, 1.5 * scale, BLACK, 0.7)
+	ring(knob, 1.5 * scale, 1 * scale, WHITE, 0.7)
 	knob.Visible = mode ~= "DPad"
 	if mode == "DPad" or mode == "Thumbpad" then
 		addArrows(base)
 	end
 
-	jumpButton = round("ImageButton", "JumpButton", controls)
+	trail = Instance.new("Frame")
+	trail.Name = "Trail"
+	trail.BackgroundTransparency = 1
+	trail.Size = UDim2.fromOffset(0, 0)
+	trail.Visible = false
+	trail.Parent = controls
+	for index = 1, DOTS do
+		local dot = disc("Frame", "Dot", trail, (if index == 1 then 3 else DOT) * scale, WHITE, 0.8 - index * 0.05)
+		ring(dot, 0, 0.6 * scale, BLACK, 0.9)
+		dots[index] = dot
+	end
+	local held = disc("Frame", "Knob", trail, (KNOB - 6) * scale, BLACK, 0.6)
+	ring(held, 0, 2 * scale, BLACK, 0.8)
+	ring(held, 2 * scale, 1 * scale, BLACK, 0.6)
+
+	local size, at = JUMP_LARGE, JUMP_LARGE_AT
+	if small then
+		size, at = JUMP_SMALL, JUMP_SMALL_AT
+	end
+	jumpButton = disc("ImageButton", "JumpButton", controls, size, BLACK, 1)
 	jumpButton.AutoButtonColor = false
 	jumpButton.Selectable = false
-	jumpButton.Size = UDim2.fromOffset(size, size)
-	jumpButton.Position = UDim2.new(1, -size * 0.95, 1, -size * 0.85)
+	jumpButton.Position = UDim2.new(1, size / 2 - at.X, 1, size / 2 - at.Y)
 	jumpButton.Visible = mode ~= "Scriptable"
-	addArrow(jumpButton, 0.5, UDim2.fromScale(0.5, 0.48), 0)
+	local face = disc("Frame", "Face", jumpButton, size * 0.874, BLACK, 0.5)
+	ring(face, 0, size * 0.04, WHITE, 0.8)
+	ring(face, size * 0.04, size * 0.023, BLACK, 0.5)
+	addJumpSign(jumpButton)
 
 	area.InputBegan:Connect(function(input)
 		if input.UserInputType ~= Enum.UserInputType.Touch or walkTouch then
@@ -269,9 +364,10 @@ local function makeTouchControls(mode)
 		local at = Vector2.new(input.Position.X, input.Position.Y)
 		walkTouch = input
 		if touchMode == "DynamicThumbstick" then
-			place(at)
-			base.Visible = true
 			centre = at
+			base.Visible = false
+			trail.Visible = true
+			drawTrail(Vector2.zero, base.AbsoluteSize.X * REACH)
 		else
 			centre = base.AbsolutePosition + base.AbsoluteSize / 2
 			follow(at)
@@ -280,7 +376,6 @@ local function makeTouchControls(mode)
 	jumpButton.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch then
 			jumpTouch = input
-			jumpButton.BackgroundTransparency = 0.15
 		end
 	end)
 	letGo()
@@ -298,7 +393,6 @@ UserInputService.TouchEnded:Connect(function(input)
 		letGo()
 	elseif input == jumpTouch then
 		jumpTouch = nil
-		jumpButton.BackgroundTransparency = 0.45
 	end
 end)
 

@@ -47,7 +47,7 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `BindAction`, `BindActionAtPriority`, `UnbindAction`, `UnbindAllActions` | Built | `Pass` and `Sink`, `Cancel` when unbound while held |
 | `BindActivate`, `UnbindActivate` | Built | |
 | `GetBoundActionInfo`, `GetAllBoundActionInfo` | Built | |
-| Touch buttons: `GetButton`, `SetTitle`, `SetImage`, `SetPosition`, `SetDescription` | Built | In our own design. No description is shown |
+| Touch buttons: `GetButton`, `SetTitle`, `SetImage`, `SetPosition`, `SetDescription` | Built | No description is shown |
 | `GetCurrentLocalToolIcon`, `LocalToolEquipped`, `LocalToolUnequipped` | Built | |
 | `Enum.PlayerActions` | Built | The default controls bind them, so a place can take them |
 

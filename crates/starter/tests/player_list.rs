@@ -85,9 +85,9 @@ fn it_names_who_is_here_and_sorts_them_by_the_first_stat() {
         "#,
     );
     let sorted = [
-        "Gold Rank",
-        "Anny 1.23M King",
-        "Boby 12,345.5 -",
+        "People Gold Rank",
+        "Anny 1.2M King",
+        "Boby 12.3K -",
         "Player 5 Pawn",
     ];
     assert_eq!(lines(&world), sorted);
@@ -101,8 +101,42 @@ fn it_names_who_is_here_and_sorts_them_by_the_first_stat() {
     world.frames(12);
     assert_eq!(
         lines(&world),
-        ["Gold Rank", "Player 2.00B Pawn", "Rob 12,345.5 -"]
+        ["People Gold Rank", "Player 2B Pawn", "Rob 12.3K -"]
     );
+}
+
+#[test]
+fn a_long_number_is_cut_short() {
+    let world = World::new();
+    world.frames(12);
+    eval(&world, "stat(Players.Player, 'N', 0, 'NumberValue')");
+    // As Studio shows them.
+    for (value, text) in [
+        ("1250", "1,250"),
+        ("123456", "123,456"),
+        ("-1500", "-1,500"),
+        ("-123456", "-123K"),
+        ("1234567", "1.2M"),
+        ("12345678", "12.3M"),
+        ("-9876543210", "-9.8B"),
+        ("1.5e12", "1,500B"),
+        ("1e15", "1,000,000B"),
+        ("0.004", "0.004"),
+        ("5.6789", "5.6789"),
+        ("100.26", "100.26"),
+        ("12.3456", "12.3"),
+        ("0.123456", "0.1"),
+        ("0.00012345", "0"),
+        ("999.999", "999"),
+        ("1234.56", "1.2K"),
+        ("999999.9", "999K"),
+    ] {
+        eval(
+            &world,
+            &format!("Players.Player.leaderstats.N.Value = {value}"),
+        );
+        assert_eq!(lines(&world)[1], format!("Player {text}"), "{value}");
+    }
 }
 
 #[test]
@@ -131,17 +165,17 @@ fn a_primary_stat_comes_first_and_then_the_higher_priority() {
     // Four at most; the first says the order.
     assert_eq!(
         lines(&world),
-        ["D C B A", "Anny 42 32 22 12", "Player 41 31 21 11"]
+        ["People D C B A", "Anny 42 32 22 12", "Player 41 31 21 11"]
     );
     eval(
         &world,
         "Players.Player.leaderstats.D.IsPrimary.Value = false",
     );
-    assert_eq!(lines(&world)[0], "C B A D");
+    assert_eq!(lines(&world)[0], "People C B A D");
 }
 
 #[test]
-fn teams_head_their_players_with_their_colour_and_totals() {
+fn teams_head_their_players_with_their_colour() {
     let world = World::new();
     world.eval(
         r#"
@@ -166,10 +200,10 @@ fn teams_head_their_players_with_their_colour_and_totals() {
         "#,
     );
     let grouped = [
-        "Points",
-        "[Red 3]",
+        "People Points",
+        "[Red -]",
         "Boby 3",
-        "[Blue 3]",
+        "[Blue -]",
         "Anny 2",
         "Player 1",
         "[Neutral 4]",
@@ -194,7 +228,13 @@ fn teams_head_their_players_with_their_colour_and_totals() {
         "#,
     );
     let moved = [
-        "Points", "[Red 7]", "Caty 4", "Boby 3", "[Sea 11]", "Player 9", "Anny 2",
+        "People Points",
+        "[Red -]",
+        "Caty 4",
+        "Boby 3",
+        "[Sea -]",
+        "Player 9",
+        "Anny 2",
     ];
     assert_eq!(lines(&world), moved);
     eval(&world, "Teams:ClearAllChildren()");
@@ -286,8 +326,8 @@ fn fifty_players_are_put_on_it_over_many_frames() {
         assert!(now - before <= 13, "{} labels in one frame", now - before);
         before = now;
     }
-    // A name and four stats for each, and the names of the stats.
-    assert_eq!(before, 50 * 5 + 4);
+    // A name and four stats for each, and the line over them.
+    assert_eq!(before, 50 * 5 + 5);
     let shown = lines(&world);
     assert_eq!(shown.len(), 51);
     assert_eq!(shown[1], "P50y 50 50 50 50");

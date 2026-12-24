@@ -1,6 +1,6 @@
 -- The default selection: an outline round what a gamepad or the keyboard has selected in
--- the interface, or the object's own SelectionImageObject. Original work, written against
--- the engine's own script API.
+-- the interface, or the object's own SelectionImageObject. It looks as Studio's does, by
+-- observation. Original work, written against the engine's own script API.
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
@@ -8,13 +8,29 @@ local RunService = game:GetService("RunService")
 
 local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
--- How far outside the object the outline goes, in pixels, and how quickly it closes on
--- the next one.
-local MARGIN = 4
+-- The outline: how thick its white line is, in pixels, and how far from the object.
+local LINE, APART = 6, 1
+local MARGIN = LINE + APART
+-- The glow on both sides of the line: how much shows at each pixel away from it.
+local GLOW = { 0.54, 0.4, 0.27, 0.17, 0.1, 0.05, 0.02 }
+local BLUE = Color3.fromRGB(0, 162, 255)
+-- How quickly it closes on the next object.
 local RATE = 25
 
 local gui, frame, usual
 local shown, image = nil, nil
+
+-- A line along the inside or the outside of the outline's edge, moved outwards by so much.
+local function line(position, offset, thickness, color, transparency)
+	local ring = Instance.new("UIStroke")
+	ring.Color = color
+	ring.Transparency = transparency
+	ring.Thickness = thickness
+	ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	ring.BorderStrokePosition = position
+	ring.BorderOffset = UDim.new(0, offset)
+	ring.Parent = usual
+end
 
 local function make()
 	gui = Instance.new("ScreenGui")
@@ -31,13 +47,13 @@ local function make()
 	usual.Size = UDim2.new(1, MARGIN * 2, 1, MARGIN * 2)
 	usual.Position = UDim2.fromOffset(-MARGIN, -MARGIN)
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
+	corner.CornerRadius = UDim.new(0, 2)
 	corner.Parent = usual
-	local ring = Instance.new("UIStroke")
-	ring.Color = Color3.fromRGB(120, 200, 255)
-	ring.Thickness = 3
-	ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	ring.Parent = usual
+	for index, shows in GLOW do
+		line(Enum.BorderStrokePosition.Outer, index - 1, 1, BLUE, 1 - shows)
+		line(Enum.BorderStrokePosition.Inner, 1 - index - LINE, 1, BLUE, 1 - shows)
+	end
+	line(Enum.BorderStrokePosition.Inner, 0, LINE, Color3.new(1, 1, 1), 0)
 	usual.Parent = frame
 	gui.Parent = playerGui
 end
