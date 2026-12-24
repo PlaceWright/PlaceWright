@@ -114,8 +114,6 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     /// Parts welded to one something else moves, in an order they can be placed in:
     /// the part each hangs from, itself, and where it is from that.
     pub(crate) hanging: Vec<(InstanceId, InstanceId, CFrame)>,
-    /// The parts the last step moved, from where and to where.
-    pub(crate) moved: Vec<(InstanceId, CFrame, CFrame)>,
     /// The constraints between parts.
     pub(crate) constraints: Constraints,
     /// The older movers, and the joints that turn.
@@ -187,7 +185,6 @@ impl<W: PhysicsWorld> Physics<W> {
             claimed: BTreeSet::new(),
             welds: Welds::default(),
             hanging: Vec::new(),
-            moved: Vec::new(),
             constraints: Constraints::default(),
             movers: Movers::default(),
             solids,
@@ -250,7 +247,11 @@ impl<W: PhysicsWorld> Physics<W> {
                 self.world.remove(BodyId::Instance(*id));
             }
         }
-        self.claimed = claimed;
+        if self.claimed != claimed {
+            // Which part of an assembly stands for it goes by them.
+            self.solids.forget_trees();
+            self.claimed = claimed;
+        }
     }
 
     /// Leaves every unanchored part to another simulation, as a client leaves them

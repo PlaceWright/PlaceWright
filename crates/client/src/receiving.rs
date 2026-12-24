@@ -19,7 +19,8 @@ impl Client {
     /// the scripts hear of it. Fails once the connection has closed.
     pub fn receive(&mut self) -> Result<(), String> {
         let mut applied = false;
-        let now = self.runtime.time();
+        // What others move is where it is at this frame, not at its last step.
+        let now = self.runtime.time() + self.past_steps;
         while let Some(message) = self
             .connection
             .recv_message::<ToClient>(Channel::Reliable)
@@ -80,8 +81,12 @@ impl Client {
                     self.correction = correction;
                     self.told_movement = None;
                     if let Some(root) = self.mirror.instance(root) {
-                        let mut model = self.runtime.model().borrow_mut();
-                        let _ = model.set(root, "CFrame", Value::CFrame(cframe));
+                        {
+                            let mut model = self.runtime.model().borrow_mut();
+                            model.record_places();
+                            let _ = model.set(root, "CFrame", Value::CFrame(cframe));
+                        }
+                        self.carry_joined();
                     }
                     applied = true;
                 }
@@ -135,11 +140,13 @@ impl Client {
                 Err(error) => self.warn(&format!("a message was dropped: {error}")),
             }
         }
+        self.runtime.model().borrow_mut().record_places();
         applied |= self.pose_remotes(now);
         {
             let mut model = self.runtime.model().borrow_mut();
             applied |= self.smooth.pose(&mut model, &self.mirror, now);
         }
+        self.carry_joined();
         if applied {
             self.runtime.deliver();
         }
@@ -216,7 +223,7 @@ impl Client {
 
     /// Puts the root part of each other player's living character where its
     /// movements say it was a moment ago, by the server's clock, at the client's
-    /// clock `now`; the rest of it follows from its joints and the tracks that play.
+    /// clock `now`; [`carry_joined`](Self::carry_joined) takes the rest of it along.
     /// Forgets the characters that are gone or dead. Returns whether any was put.
     fn pose_remotes(&mut self, now: f64) -> bool {
         if self.remotes.is_empty() {

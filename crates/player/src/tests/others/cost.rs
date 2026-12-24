@@ -69,3 +69,45 @@ fn the_cost_of_many_players() {
         );
     }
 }
+
+/// Not a check: prints what a client's frame costs with 31 other characters walking. Run
+/// it with `cargo test -p placewright-player --release -- --ignored --nocapture showing`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_cost_of_showing_others_walk() {
+    let mut game = Game::new(places::load(BASEPLATE));
+    for index in 0..32 {
+        game.join(&format!("P{index:02}"));
+        game.frames(2);
+    }
+    game.server.run_source(
+        "line",
+        r#"
+        for index, player in game.Players:GetPlayers() do
+            player.Character.HumanoidRootPart.CFrame = CFrame.new(index * 6 - 100, 4, 0)
+        end
+        "#,
+    );
+    game.frames(60);
+    for index in 0..32 {
+        game.push_input(index, InputEvent::KeyDown(Key::W));
+    }
+    game.frames(30);
+    let mut spent = [0.0; 2];
+    let rounds = 200;
+    for _ in 0..rounds {
+        game.server.pump_steps(1);
+        for joined in &mut game.clients[1..] {
+            joined.client.frame(1, Pace::step_length()).unwrap();
+        }
+        let client = &mut game.clients[0].client;
+        for (at, (steps, into_next)) in [(1, 0.25), (0, 0.75)].into_iter().enumerate() {
+            client.set_into_next(into_next);
+            let started = std::time::Instant::now();
+            client.frame(steps, Pace::step_length() / 2.0).unwrap();
+            spent[at] += started.elapsed().as_secs_f64();
+        }
+    }
+    let [step, between] = spent.map(|spent| spent / f64::from(rounds) * 1e3);
+    println!("31 others: a frame with a step {step:.3} ms, one between steps {between:.3} ms");
+}

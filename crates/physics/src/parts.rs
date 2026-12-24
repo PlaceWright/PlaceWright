@@ -1,6 +1,8 @@
 //! What a part is a member of: its assembly, how heavy that is and how it moves, and
 //! the pushes a script gives it.
 
+use std::collections::BTreeSet;
+
 use placewright_core::ownership::{Ownership, Wish};
 use placewright_core::value::vector::{add, cross, scale, sub};
 use placewright_core::value::{CFrame, CustomPhysicalProperties};
@@ -11,7 +13,7 @@ use rapier3d::prelude::MassProperties;
 use crate::constraint::body_of;
 use crate::rapier::{array, vector};
 use crate::shape::MeshShape;
-use crate::solids::joints::Together;
+use crate::solids::joints::{Held, Together};
 use crate::solids::{Solid, Solids};
 use crate::sync::{Physics, ANGULAR_VELOCITY, LINEAR_VELOCITY};
 use crate::world::{BodyId, Motion, PhysicsWorld};
@@ -39,13 +41,17 @@ impl<W: PhysicsWorld> Physics<W> {
 
     fn together(&mut self, model: &DataModel, part: InstanceId) -> Option<Together> {
         self.solids.refresh(model);
-        let leads = self
-            .claimed
-            .iter()
+        let leads = self.leads();
+        self.solids.assembly(model, part, &leads)
+    }
+
+    /// The parts of characters that have a body: their root parts.
+    fn leads(&self) -> BTreeSet<InstanceId> {
+        let claimed = self.claimed.iter();
+        claimed
             .filter(|id| self.world.contains(BodyId::Instance(**id)))
             .copied()
-            .collect();
-        self.solids.assembly(model, part, &leads)
+            .collect()
     }
 
     fn whole(&self, together: &Together) -> MassProperties {
@@ -282,6 +288,22 @@ impl<W: PhysicsWorld> Physics<W> {
         for (solids, _) in self.models.values_mut() {
             solids.give_mesh(model, content, mesh);
         }
+    }
+
+    /// The parts that move as one with each of `moved`, those themselves too, an assembly
+    /// at a time: its root first, and every other after the part that holds it.
+    pub fn held(
+        &mut self,
+        model: &DataModel,
+        moved: impl IntoIterator<Item = InstanceId>,
+    ) -> Vec<Held> {
+        let mut moved = moved.into_iter().peekable();
+        if moved.peek().is_none() {
+            return Vec::new();
+        }
+        self.solids.refresh(model);
+        let leads = self.leads();
+        self.solids.held(model, moved, &leads)
     }
 
     /// Where the parts of an assembly go when one of them is put somewhere: each other

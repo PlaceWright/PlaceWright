@@ -19,12 +19,6 @@ impl<W: PhysicsWorld> Physics<W> {
         &self.hanging
     }
 
-    /// The parts the last step moved: each with where it was before and where the step
-    /// put it.
-    pub fn moved(&self) -> &[(InstanceId, CFrame, CFrame)] {
-        &self.moved
-    }
-
     /// Whether any part is welded to one something else moves.
     pub fn hangs(&self) -> bool {
         !self.hanging.is_empty()
@@ -54,7 +48,6 @@ impl<W: PhysicsWorld> Physics<W> {
     /// The writes and the destruction queue their signals; the caller flushes them as
     /// it does for any other change.
     pub fn step(&mut self, model: &mut DataModel, dt: f64) {
-        self.moved.clear();
         self.solids.refresh(model);
         for motor in std::mem::take(&mut self.solids.turning) {
             if turn_motor(model, motor) {
@@ -121,7 +114,6 @@ impl<W: PhysicsWorld> Physics<W> {
             {
                 self.touches
                     .fly(*id, tracked.placed, now, tracked.desc.size);
-                self.moved.push((*id, tracked.placed, now));
                 tracked.placed = now;
             }
             tracked.desc.cframe = now;

@@ -27,6 +27,7 @@ use placewright_transport::{
 use crate::client::Client;
 use crate::server::{Door, GameServer};
 
+mod between;
 mod changes;
 mod controllers;
 mod costs;

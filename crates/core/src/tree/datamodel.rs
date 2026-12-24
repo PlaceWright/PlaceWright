@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use crate::classes::value_objects;
 use crate::tree::classdb::ClassDb;
+use crate::tree::placed::{Marks, Places};
 use crate::tree::tags::{self, TagIndex};
 use crate::value::{Value, ValueType};
 
@@ -311,8 +312,8 @@ pub fn is_motion(property: &str) -> bool {
     MOTION.contains(&property)
 }
 
-struct Instance {
-    class: Rc<str>,
+pub(super) struct Instance {
+    pub(super) class: Rc<str>,
     /// How many instances were made before it.
     serial: u64,
     name: Rc<str>,
@@ -322,10 +323,11 @@ struct Instance {
     /// How many times a property other than those of [`MOTION`] changed.
     settings: u64,
     connections: Vec<Connection>,
-    destroyed: bool,
+    pub(super) destroyed: bool,
     parent_locked: bool,
     /// How many times a property's value has changed.
     edits: u32,
+    pub(super) marks: Marks,
 }
 
 struct Slot {
@@ -355,6 +357,8 @@ pub struct DataModel {
     journal: Option<Vec<TreeChange>>,
     /// The changes each follower has not read yet; none for one that fell too far behind.
     followed: RefCell<Vec<Option<Vec<TreeChange>>>>,
+    /// Where what moves was, while that is recorded.
+    pub(super) places: Places,
     /// What other crates keep with an instance, one thing of each type.
     attached: RefCell<HashMap<(InstanceId, TypeId), Rc<dyn Any>>>,
 }
@@ -390,6 +394,7 @@ impl DataModel {
             tag_index: TagIndex::default(),
             journal: None,
             followed: RefCell::new(Vec::new()),
+            places: Places::default(),
             attached: RefCell::new(HashMap::new()),
         };
         model.root = model.allocate(ROOT_CLASS.into(), "Game".into());
@@ -430,6 +435,7 @@ impl DataModel {
             destroyed: false,
             parent_locked: false,
             edits: 0,
+            marks: Marks::default(),
         };
         let reused = self.free.pop().and_then(|index| {
             let slot = self.slots.get_mut(index as usize)?;
@@ -475,7 +481,7 @@ impl DataModel {
             .flat_map(|made| made.values().copied())
     }
 
-    fn inst(&self, id: InstanceId) -> Result<&Instance, Error> {
+    pub(super) fn inst(&self, id: InstanceId) -> Result<&Instance, Error> {
         self.slots
             .get(id.index as usize)
             .filter(|slot| slot.generation == id.generation)
@@ -483,7 +489,7 @@ impl DataModel {
             .ok_or(Error::StaleInstance)
     }
 
-    fn inst_mut(&mut self, id: InstanceId) -> Result<&mut Instance, Error> {
+    pub(super) fn inst_mut(&mut self, id: InstanceId) -> Result<&mut Instance, Error> {
         self.slots
             .get_mut(id.index as usize)
             .filter(|slot| slot.generation == id.generation)
@@ -721,7 +727,7 @@ impl DataModel {
     }
 
     /// The stored value, else the class default, else nil.
-    fn stored(&self, instance: &Instance, property: &str) -> Value {
+    pub(super) fn stored(&self, instance: &Instance, property: &str) -> Value {
         instance
             .properties
             .get(property)
@@ -933,6 +939,7 @@ impl DataModel {
                 id,
                 property: property.clone(),
             });
+            self.note_place(id, &property);
             let is_setting = !is_motion(&property);
             let instance = self.inst_mut(id)?;
             instance.settings += u64::from(is_setting);
@@ -1149,6 +1156,7 @@ impl DataModel {
             id,
             from: old_parent,
         });
+        self.note_coming(&moved, &old_chain);
         if let Some(new) = new_parent {
             if let Ok(parent) = self.inst_mut(new) {
                 parent.children.push(id);

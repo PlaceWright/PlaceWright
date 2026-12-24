@@ -18,7 +18,7 @@ pub use classes::{
     value_objects, workspace, world,
 };
 pub use motion::{easing, tween};
-pub use tree::{classdb, datamodel, tags};
+pub use tree::{classdb, datamodel, placed, tags};
 
 pub use tree::classdb::{
     ClassDb, ClassDbBuilder, ClassInfo, ClassTags, EnumInfo, EnumItem, EnumKey,

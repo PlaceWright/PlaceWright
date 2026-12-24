@@ -28,6 +28,8 @@ The root is the `DataModel` instance itself (`game`). It cannot be destroyed or 
 
 **The journal.** After `record_changes()` the tree keeps a list of what changed, in order, until `take_changes()` empties it: `Property { id, property }` for each stored property that took another value, `Name` among them, and `Parent { id, from }`, with the parent it had, for each instance that went under another parent or under none. Destroying records every instance of the subtree. An entry says what changed and not what to; whoever takes the journal reads the tree as it is by then. It is below signals: a change is recorded however it was made, [quietly](physics.md#keeping-it-in-step-with-the-tree) too, and no listener runs. A tree that was never asked keeps none. [Replication](client-and-server.md#what-a-client-is-told) uses it. `follow()` opens another list that is read and let go on its own, so one reader does not empty the next one's; [the parts index](physics.md#the-parts-index) has one, and so have [collections](#tags) while there are any. `set_value(id, property)` reads a stored value by the name the journal gives.
 
+**What moved, and from where.** From `record_places()` to `take_places()` the tree notes the first `CFrame` each instance had before it changed, and the `Transform` of each `Bone`, however it was changed. What came into `Workspace` meanwhile is left out. A client has [the last step](client-and-server.md#one-frame-of-both-sides) noted, to show it.
+
 ## Signals
 
 The core never calls a listener. A change **queues** events; the host takes them out and calls the listeners while holding no borrow of the `DataModel`. That is what lets a listener written in Luau read and change the tree.

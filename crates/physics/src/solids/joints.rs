@@ -8,7 +8,7 @@ use placewright_core::value::CFrame;
 use placewright_core::{constraint, DataModel, InstanceId};
 
 use super::Solids;
-use crate::assembly::{self, Weld};
+use crate::assembly::{self, Assembly, Weld};
 
 /// One joint or constraint that works.
 #[derive(Clone, Debug)]
@@ -33,6 +33,16 @@ pub(crate) struct Joints {
     held: BTreeSet<InstanceId>,
     /// The classes there are of them, once looked up.
     classes: Vec<Rc<str>>,
+    /// What holds what in the lots asked about, by the part that stands for each.
+    trees: BTreeMap<InstanceId, Rc<[Held]>>,
+}
+
+/// A part of an assembly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub part: InstanceId,
+    /// Where in the list the part that holds it is; none for the root of the assembly.
+    pub by: Option<usize>,
 }
 
 impl Joints {
@@ -68,6 +78,7 @@ impl Joints {
         self.of.clear();
         self.lots.clear();
         self.held.clear();
+        self.trees.clear();
         let Some(workspace) = workspace else {
             return;
         };
@@ -103,6 +114,10 @@ impl Joints {
                 }
             }
         }
+    }
+
+    pub(super) fn forget_trees(&mut self) {
+        self.trees.clear();
     }
 
     /// One part that stands for all those rigidly joined to a part: the same for two
@@ -187,12 +202,24 @@ impl Solids {
                 members: joined,
             });
         }
+        let groups = self.groups(&joined, leads);
+        groups.into_iter().find_map(|group| {
+            let members: Vec<InstanceId> = group.members.iter().map(|(id, _)| *id).collect();
+            members.contains(&part).then(|| Together {
+                root: members[0],
+                members,
+            })
+        })
+    }
+
+    /// The assemblies that parts joined to each other make, each with its root first.
+    fn groups(&self, joined: &[InstanceId], leads: &BTreeSet<InstanceId>) -> Vec<Assembly> {
         let mut parts = BTreeMap::new();
         let mut welds = Vec::new();
         let sits = joined
             .iter()
             .any(|id| self.part(*id).is_some_and(|part| part.seat));
-        for id in &joined {
+        for id in joined {
             let Some(mut part) = self.part(*id).copied() else {
                 continue;
             };
@@ -209,13 +236,69 @@ impl Solids {
                 });
             }
         }
-        let groups = assembly::group(&parts, &welds);
-        groups.into_iter().find_map(|group| {
-            let members: Vec<InstanceId> = group.members.iter().map(|(id, _)| *id).collect();
-            members.contains(&part).then(|| Together {
-                root: members[0],
-                members,
-            })
-        })
+        assembly::group(&parts, &welds)
+    }
+
+    /// See [`Physics::held`](crate::Physics::held).
+    pub(crate) fn held(
+        &mut self,
+        model: &DataModel,
+        moved: impl Iterator<Item = InstanceId>,
+        leads: &BTreeSet<InstanceId>,
+    ) -> Vec<Held> {
+        self.joints(model);
+        let mut all = Vec::new();
+        let mut done = BTreeSet::new();
+        for part in moved {
+            if self.joints.neighbours(part).next().is_none() {
+                all.push(Held { part, by: None });
+                continue;
+            }
+            let lot = self.joints.lot(part);
+            if !done.insert(lot) {
+                continue;
+            }
+            let tree = match self.joints.trees.get(&lot) {
+                Some(tree) => Rc::clone(tree),
+                None => {
+                    let tree: Rc<[Held]> = self.tree(lot, leads).into();
+                    self.joints.trees.insert(lot, Rc::clone(&tree));
+                    tree
+                }
+            };
+            let first = all.len();
+            all.extend(tree.iter().map(|held| Held {
+                by: held.by.map(|by| by + first),
+                ..*held
+            }));
+        }
+        all
+    }
+
+    /// What holds what among the parts joined to one.
+    fn tree(&self, part: InstanceId, leads: &BTreeSet<InstanceId>) -> Vec<Held> {
+        let mut tree = Vec::new();
+        for group in self.groups(&self.joints.joined(part), leads) {
+            let mut left: BTreeSet<InstanceId> = group.members.iter().map(|(id, _)| *id).collect();
+            let root = group.members[0].0;
+            left.remove(&root);
+            let mut next = tree.len();
+            tree.push(Held {
+                part: root,
+                by: None,
+            });
+            while let Some(from) = tree.get(next).map(|held: &Held| held.part) {
+                for to in self.joints.neighbours(from) {
+                    if left.remove(&to) {
+                        tree.push(Held {
+                            part: to,
+                            by: Some(next),
+                        });
+                    }
+                }
+                next += 1;
+            }
+        }
+        tree
     }
 }
