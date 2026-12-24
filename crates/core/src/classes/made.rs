@@ -1,0 +1,279 @@
+//! Meshes a running game makes: what solid modelling and `EditableMesh` come to.
+//!
+//! A part names its mesh by a content id. One the game came with is in its pack; one
+//! made as the game runs is kept here, with the tree it was made in, under a name of
+//! this module's. A server's reach its clients by that name.
+//!
+//! A name may end in where the middle of the mesh is in its part, as a share of the
+//! part's size: solid modelling keeps the frame of the part it began with, so what it
+//! makes need not lie about the middle of its own part.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use crate::tree::datamodel::{DataModel, InstanceId};
+use crate::tree::read::Reader;
+use crate::union;
+
+/// What the name of every mesh made as the game runs begins with.
+pub const SCHEME: &str = "placewright://made/";
+
+/// Between the name of a mesh and where its middle is in the part.
+const AT: char = '@';
+
+/// How many bytes of meshes are made here before those no part names are dropped.
+const ROOM: usize = 32 * 1024 * 1024;
+
+/// The name of a mesh whose middle is `middle` times the size of its part away from the
+/// middle of the part.
+pub fn off_centre(file: &str, middle: [f32; 3]) -> Rc<str> {
+    if middle == [0.0; 3] {
+        return file.into();
+    }
+    let [x, y, z] = middle;
+    format!("{file}{AT}{x},{y},{z}").into()
+}
+
+/// The file a content id names, and where the middle of the mesh is in its part, as a
+/// share of the part's size.
+pub fn split(content: &str) -> (&str, [f32; 3]) {
+    let parted = content.rsplit_once(AT).filter(|_| is_ours(content));
+    let read = parted.and_then(|(file, at)| {
+        let mut numbers = at.split(',').map(|n| n.parse::<f32>().ok());
+        let mut next = || numbers.next().flatten().filter(|n| n.is_finite());
+        Some((file, [next()?, next()?, next()?]))
+    });
+    read.unwrap_or((content, [0.0; 3]))
+}
+
+fn is_ours(content: &str) -> bool {
+    content.starts_with(SCHEME)
+}
+
+/// The mesh a part that is made of one names: a `MeshPart` or a union.
+pub fn mesh_of(part: Reader<'_>) -> Option<Rc<str>> {
+    let property = if part.is(union::CLASS) {
+        union::MESH
+    } else if part.is("MeshPart") {
+        "MeshContent"
+    } else {
+        return None;
+    };
+    part.content(property).filter(|name| !name.is_empty())
+}
+
+/// Where the middle of a part's solid is in the part, in studs. It is the part's own
+/// middle for all but what solid modelling made off it.
+pub fn middle_of(part: Reader<'_>) -> [f32; 3] {
+    let Some(name) = mesh_of(part).filter(|name| is_ours(name)) else {
+        return [0.0; 3];
+    };
+    let size = part.vector("Size").unwrap_or_default();
+    let (_, middle) = split(&name);
+    [0, 1, 2].map(|axis| middle[axis] * size[axis])
+}
+
+#[derive(Clone, Debug)]
+struct File {
+    bytes: Rc<[u8]>,
+    /// Counts up by one for each that is put here.
+    serial: u64,
+    /// Whether it was made here, and did not come from the server.
+    own: bool,
+}
+
+/// A mesh a script waits for, as it came from the game's pack.
+pub type Came = Result<Rc<[u8]>, String>;
+
+/// The meshes made in one tree, and those of the game's pack that scripts ask for.
+#[derive(Debug)]
+pub struct Made {
+    files: RefCell<BTreeMap<Rc<str>, File>>,
+    serial: Cell<u64>,
+    /// Counts up by one each time some are dropped.
+    drops: Cell<u64>,
+    /// How many bytes were made here since the last were dropped, and how many may be
+    /// before the next are.
+    since: Cell<usize>,
+    room: Cell<usize>,
+    wanted: RefCell<BTreeSet<Rc<str>>>,
+    asked: RefCell<BTreeSet<Rc<str>>>,
+    came: RefCell<BTreeMap<Rc<str>, Came>>,
+    fed: Cell<bool>,
+}
+
+impl Default for Made {
+    fn default() -> Made {
+        Made {
+            files: RefCell::default(),
+            serial: Cell::new(0),
+            drops: Cell::new(0),
+            since: Cell::new(0),
+            room: Cell::new(ROOM),
+            wanted: RefCell::default(),
+            asked: RefCell::default(),
+            came: RefCell::default(),
+            fed: Cell::new(false),
+        }
+    }
+}
+
+/// A 128-bit FNV-1a of some bytes, which names them.
+fn sum(bytes: &[u8]) -> u128 {
+    const START: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    const TIMES: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+    let mix = |sum: u128, byte: &u8| (sum ^ u128::from(*byte)).wrapping_mul(TIMES);
+    bytes.iter().fold(START, mix)
+}
+
+impl Made {
+    /// The meshes made in a tree.
+    pub fn of(model: &DataModel) -> Rc<Made> {
+        model.attached(model.root()).unwrap_or_default()
+    }
+
+    /// Keeps a mesh file made here and gives its name, which is the same for the same
+    /// bytes.
+    pub fn add(&self, bytes: Vec<u8>) -> Rc<str> {
+        let name: Rc<str> = format!("{SCHEME}{:032x}", sum(&bytes)).into();
+        if !self.files.borrow().contains_key(&name) {
+            self.since.set(self.since.get() + bytes.len());
+            self.put(&name, bytes.into(), true);
+        }
+        name
+    }
+
+    /// Keeps a mesh file under a name of its own, in place of what had that name.
+    pub fn put(&self, name: &str, bytes: Rc<[u8]>, own: bool) {
+        self.serial.set(self.serial.get() + 1);
+        let serial = self.serial.get();
+        let file = File { bytes, serial, own };
+        self.files.borrow_mut().insert(name.into(), file);
+    }
+
+    /// Forgets a mesh file, as one the server says no part names any more.
+    pub fn remove(&self, name: &str) {
+        if self.files.borrow_mut().remove(name).is_some() {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    /// The file a content id names, if it was made as the game ran.
+    pub fn file(&self, content: &str) -> Option<Rc<[u8]>> {
+        if !is_ours(content) {
+            return None;
+        }
+        let files = self.files.borrow();
+        files.get(split(content).0).map(|file| file.bytes.clone())
+    }
+
+    /// Which putting of a file this is, so that one put anew is known from the last.
+    pub fn serial(&self, file: &str) -> Option<u64> {
+        self.files.borrow().get(file).map(|file| file.serial)
+    }
+
+    /// How many times files were dropped.
+    pub fn drops(&self) -> u64 {
+        self.drops.get()
+    }
+
+    /// Drops the files made here that nothing in the tree names, once enough were made
+    /// that it matters. What makes meshes calls it before it makes more.
+    pub fn tidy(&self, model: &DataModel) {
+        if self.since.get() < self.room.get() {
+            return;
+        }
+        let mut named = BTreeSet::new();
+        for class in ["UnionOperation", "IntersectOperation", "NegateOperation"] {
+            named.extend(names_in(model, class, union::MESH));
+        }
+        for class in ["MeshPart", "SpecialMesh", "FileMesh"] {
+            named.extend(names_in(model, class, "MeshContent"));
+        }
+        let mut files = self.files.borrow_mut();
+        let before = files.len();
+        files.retain(|name, file| !file.own || named.contains(&**name));
+        let left: usize = files.values().map(|file| file.bytes.len()).sum();
+        if files.len() < before {
+            self.drops.set(self.drops.get() + 1);
+        }
+        self.since.set(0);
+        self.room.set(ROOM.max(left));
+    }
+
+    // ----- Meshes of the game's pack -----
+
+    /// A mesh of the game's pack as it came, or `None` if it has still to: it is wanted
+    /// from then on.
+    pub fn from_pack(&self, content: &str) -> Option<Came> {
+        let came = self.came.borrow().get(content).cloned();
+        if came.is_none() && self.asked.borrow_mut().insert(content.into()) {
+            self.wanted.borrow_mut().insert(content.into());
+        }
+        came
+    }
+
+    /// The meshes first wanted since this was last asked, for the host to fetch.
+    pub fn take_wanted(&self) -> BTreeSet<Rc<str>> {
+        self.fed.set(true);
+        self.wanted.take()
+    }
+
+    /// Whether the host fetches meshes at all.
+    pub fn is_fed(&self) -> bool {
+        self.fed.get()
+    }
+
+    /// Whether a script waits for a mesh.
+    pub fn is_awaited(&self, content: &str) -> bool {
+        self.asked.borrow().contains(content) && !self.came.borrow().contains_key(content)
+    }
+
+    /// Takes a mesh the host fetched.
+    pub fn give(&self, content: &str, came: Came) {
+        self.came.borrow_mut().insert(content.into(), came);
+    }
+}
+
+/// The files the instances of a class name in a property.
+fn names_in(model: &DataModel, class: &str, property: &str) -> Vec<String> {
+    let named = |id: InstanceId| {
+        let name = model.read(id).content(property)?;
+        is_ours(&name).then(|| split(&name).0.to_owned())
+    };
+    model.instances_of(class).filter_map(named).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_says_where_the_middle_is() {
+        let made = Made::default();
+        let file = made.add(vec![1, 2, 3]);
+        assert_eq!(made.add(vec![1, 2, 3]), file);
+        assert_eq!(off_centre(&file, [0.0; 3]), file);
+        let name = off_centre(&file, [0.25, -0.1, 1e-9]);
+        assert_eq!(split(&name), (&*file, [0.25, -0.1, 1e-9]));
+        assert_eq!(made.file(&name).as_deref(), Some(&[1, 2, 3][..]));
+        assert_eq!(split("rbxassetid://1@2,3,4").1, [0.0; 3]);
+        assert_eq!(
+            split("placewright://made/a@b,c").0,
+            "placewright://made/a@b,c"
+        );
+    }
+
+    #[test]
+    fn a_mesh_of_the_pack_is_wanted_once() {
+        let made = Made::default();
+        assert_eq!(made.from_pack("a"), None);
+        assert_eq!(made.take_wanted().len(), 1);
+        assert_eq!(made.from_pack("a"), None);
+        assert!(made.take_wanted().is_empty() && made.is_awaited("a"));
+        made.give("a", Err("none".to_owned()));
+        assert_eq!(made.from_pack("a"), Some(Err("none".to_owned())));
+        assert!(!made.is_awaited("a"));
+    }
+}

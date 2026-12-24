@@ -6,6 +6,7 @@ pub mod constraint;
 pub mod effects;
 pub mod humanoid;
 pub mod lighting;
+pub mod made;
 pub mod material;
 pub mod mechanism;
 pub mod model;

@@ -30,7 +30,7 @@ pub use read::read;
 pub const MOST_TRIANGLES: usize = 4_000_000;
 pub const MOST_VERTICES: usize = 4_000_000;
 
-/// A mesh at full detail. Space is the file's own: right-handed with Y up, in studs,
+/// A mesh. Space is the file's own: right-handed with Y up, in studs,
 /// about the middle of the box round the mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
@@ -38,6 +38,9 @@ pub struct Mesh {
     /// Three vertices for each triangle, anticlockwise seen from outside. Every one is
     /// a vertex there is.
     pub triangles: Vec<[u32; 3]>,
+    /// The triangles that stand for those at each lesser level of detail, the fullest
+    /// first; none for a mesh that has one level.
+    pub lesser: Vec<Vec<[u32; 3]>>,
     /// The skeleton, a parent always before its children; empty for a mesh that does
     /// not bend.
     pub bones: Vec<Bone>,

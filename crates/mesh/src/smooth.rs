@@ -15,6 +15,9 @@ fn sub(a: Vector, b: Vector) -> Vector {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+/// A face at a corner: the way it faces, how wide its own corner is there, and its colour.
+type Meets = (Vector, f32, [u8; 4]);
+
 /// One place in a grid finer than anything seen, for corners that are at one point.
 fn cell(at: Vector) -> [i64; 3] {
     at.map(|n| (f64::from(n) * 10_000.0).round() as i64)
@@ -22,7 +25,7 @@ fn cell(at: Vector) -> [i64; 3] {
 
 impl Mesh {
     /// The mesh with every face flat but for where it meets others at `degrees` or
-    /// less, and there the surface is shaded as if it curved. At 0 all of it is flat.
+    /// less in one colour, and there the surface is shaded as if it curved. At 0 all of it is flat.
     /// Its skeleton is left out.
     pub fn smoothed(&self, degrees: f32) -> Mesh {
         let least = degrees.clamp(0.0, 180.0).to_radians().cos() - 1e-4;
@@ -38,24 +41,26 @@ impl Mesh {
         let normals: Vec<Vector> = self.triangles.iter().map(flat).collect();
         // Each point's faces, and how wide a corner each has there: a face cut in two
         // counts as it did whole.
-        let mut around: HashMap<[i64; 3], Vec<(Vector, f32)>> = HashMap::new();
+        let mut around: HashMap<[i64; 3], Vec<Meets>> = HashMap::new();
+        let color = |triangle: &[u32; 3]| self.vertices[triangle[0] as usize].color;
         for (triangle, normal) in self.triangles.iter().zip(&normals) {
             let at = triangle.map(|n| self.vertices[n as usize].position);
             for n in 0..3 {
                 let to = [1, 2].map(|next| unit(sub(at[(n + next) % 3], at[n])));
                 let wide = dot(to[0], to[1]).clamp(-1.0, 1.0).acos();
                 let faces = around.entry(cell(at[n])).or_default();
-                faces.push((*normal, wide));
+                faces.push((*normal, wide, color(triangle)));
             }
         }
         let mut mesh = Mesh::default();
         let mut known: HashMap<(u32, [i64; 3]), u32> = HashMap::new();
         for (triangle, own) in self.triangles.iter().zip(&normals) {
+            let shown = color(triangle);
             mesh.triangles.push(triangle.map(|n| {
                 let vertex = self.vertices[n as usize];
                 let mut sum = [0.0; 3];
-                for (normal, wide) in &around[&cell(vertex.position)] {
-                    if dot(*normal, *own) >= least {
+                for (normal, wide, color) in &around[&cell(vertex.position)] {
+                    if *color == shown && dot(*normal, *own) >= least {
                         sum = [0, 1, 2].map(|axis| sum[axis] + normal[axis] * wide);
                     }
                 }
