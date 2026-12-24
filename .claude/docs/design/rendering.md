@@ -32,7 +32,7 @@ A `Frame` is plain data describing one picture, with no `wgpu` type in it. Space
 - `Face` is Right, Top, Back, Left, Bottom, Front: the block's +X, +Y, +Z, -X, -Y, -Z, numbered as the `NormalId` enum.
 - `Material` is what a block is made of: one for each item of the `Material` enum that a part can have, under the same name, so every item but `Air` and `Water`. `Finish` is what is moulded into a face over the material: `Smooth`, `Studs`, `Inlets`, `Universal` or `Grooves`.
 - `Tiling` is `Stretch`, the image once over the whole face, or `Repeat`, one copy for each `studs_per_tile` across and down whatever the size of the face, moved by `offset_studs`.
-- An `Image` is rows of RGBA bytes from the top, colour in sRGB, alpha straight. A surface names its image; the host gives the renderer the image under that name with `set_image`. A surface naming an image never given is not drawn.
+- An `Image` is rows of RGBA bytes from the top, colour in sRGB, alpha straight. A surface names its image; the host gives the renderer the image under that name with `set_image`. A surface naming an image never given is not drawn. One that changes is given in patches with `patch_image`, made by a `LiveImage` ([solid modelling](solid-modelling.md#editableimage)), and `forget` lets go of one.
 - Seen from outside the block, an image on a side face has the block's +Y at its top; on the top face it has -Z at its top, on the bottom face +Z. Tiles start at the face's top left corner, seen the same way. `uv_rows` is this mapping.
 
 ## Drawing

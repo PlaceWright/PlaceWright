@@ -28,7 +28,7 @@ pub(super) struct HeldGroup {
     pub(super) lies: Lies,
     pub(super) batches: Vec<Batch>,
     /// The painter's state its texture was drawn in, if it has been.
-    pub(super) drawn: Option<u64>,
+    pub(super) drawn: Option<(u64, u64)>,
 }
 
 /// A layer on the device.

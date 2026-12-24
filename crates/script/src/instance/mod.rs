@@ -519,6 +519,7 @@ pub(crate) fn register(
     })?;
     method("Destroy", |_, s, id, _| {
         or_fail(s.model.borrow_mut().destroy(id))?;
+        crate::solid::destroyed(s, id);
         flush_if_immediate(s);
         Ok(LuaValue::Nil)
     })?;

@@ -105,7 +105,7 @@ Each line is Built, Partial or Not built, as in the feature list. The lists hold
 
 | Property | Status | Note |
 |---|---|---|
-| `Image`, `ImageContent` | Built | From the pack; an `EditableImage` is not |
+| `Image`, `ImageContent` | Built | From the pack, or an [`EditableImage`](parts.md#editableimage) |
 | `ImageColor3`, `ImageTransparency` | Built | |
 | `ScaleType` with `SliceCenter`, `SliceScale` and `TileSize` | Built | All five |
 | `ImageRectOffset`, `ImageRectSize`, `ResampleMode` | Built | |

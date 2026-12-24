@@ -14,7 +14,7 @@ The design is in topic files in [design/](design/). Read the one the task needs;
 | [place-loading.md](design/place-loading.md) | Loading place files, or the headless `placewright-cli tree` and `run` commands |
 | [rendering.md](design/rendering.md) | Working on the renderer, the frame, lighting and sky, the scene, placeholder images, the windowed player or recorded input |
 | [meshes.md](design/meshes.md) | Working on mesh files, `MeshPart`, `SpecialMesh` with a file, `SurfaceAppearance` or posed bones |
-| [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, or a mesh the running game makes |
+| [solid-modelling.md](design/solid-modelling.md) | Working on the boolean operations, unions made by scripts, `GeometryService`, `EditableMesh`, `EditableImage`, or a mesh or image the running game makes |
 | [effects.md](design/effects.md) | Working on particles, beams, trails, fire, smoke, sparkles, explosions, local lights, post effects or clouds |
 | [loading-screen.md](design/loading-screen.md) | Working on the native player's loading and fault screens, its window's overlay or the join it shows, or on the work a frame spreads out, in the player or the browser |
 | [browser-client.md](design/browser-client.md) | Working on the browser client, its page, building it for the web or the browser check |

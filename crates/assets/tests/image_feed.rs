@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_core::made::Made;
+use placewright_core::picture::{Area, Canvas};
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{image, Kind, Loader, Location, MemoryFetch, PackBuilder, Side, Sides};
 use placewright_render::{
-    Frame, Image, MapKind, ModelMap, ModelMesh, Presented, RenderError, Renderer,
+    Frame, Image, LiveImage, MapKind, ModelMap, ModelMesh, Patch, Presented, RenderError, Renderer,
 };
 use placewright_scene::images::ImageFeed;
 use placewright_scene::{avatar, blocks, lighting, placeholders};
@@ -123,11 +124,25 @@ fn a_host_with_a_budget_decodes_and_gives_the_images_a_few_at_a_time() {
 struct Models {
     meshes: HashMap<String, bool>,
     maps: HashMap<(String, MapKind), bool>,
+    images: Vec<String>,
+    /// How many bytes were written of images that change, by what each is held as.
+    patched: HashMap<(String, Option<MapKind>), usize>,
+    forgotten: Vec<String>,
 }
 
 impl Renderer for Models {
     fn resize(&mut self, _: u32, _: u32) {}
-    fn set_image(&mut self, _: &str, _: &Image) {}
+    fn set_image(&mut self, name: &str, _: &Image) {
+        self.images.push(name.to_owned());
+    }
+    fn patch_image(&mut self, name: &str, live: &LiveImage, patches: &[Patch]) {
+        let written = patches.iter().map(Patch::bytes).sum::<usize>();
+        let key = (name.to_owned(), live.kind());
+        *self.patched.entry(key).or_default() += written;
+    }
+    fn forget(&mut self, name: &str) {
+        self.forgotten.push(name.to_owned());
+    }
     fn set_mesh(&mut self, name: &str, mesh: Option<ModelMesh>) {
         self.meshes.insert(name.to_owned(), mesh.is_some());
     }
@@ -240,13 +255,119 @@ fn a_mesh_the_game_makes_is_read_from_its_tree_and_let_go_with_it() {
         assert!(feed.poll(0.0).is_empty());
         let mut told = Models::default();
         feed.deliver(&mut told);
-        told.meshes.get(&*name).copied()
+        (told.meshes.contains_key(&*name), told.forgotten.len())
     };
-    assert_eq!(told(&mut feed), Some(true));
-    assert_eq!(told(&mut feed), None, "it is given once");
+    assert_eq!(told(&mut feed), (true, 0));
+    assert_eq!(told(&mut feed), (false, 0), "it is given once");
     // Made anew under its name, it is given again.
     made.put(&name, MESH.into(), true);
-    assert_eq!(told(&mut feed), Some(true));
+    assert_eq!(told(&mut feed), (true, 0));
     made.remove(&name);
-    assert_eq!(told(&mut feed), Some(false));
+    assert_eq!(told(&mut feed), (false, 1));
+    assert_eq!(told(&mut feed), (false, 0));
+}
+
+/// A part with a decal, and a mesh with a texture, each showing the image of a name.
+fn showing(name: &str) -> DataModel {
+    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let workspace = model.create_service("Workspace").unwrap();
+    let part = model.create("Part").unwrap();
+    decal(&mut model, part, name);
+    let mesh = model.create("MeshPart").unwrap();
+    for (property, of) in [("MeshContent", "mesh"), ("TextureContent", name)] {
+        let content = Value::Content(Some(of.into()));
+        model.set_unchecked(mesh, property, content).unwrap();
+    }
+    for one in [part, mesh] {
+        model.set_parent(one, Some(workspace)).unwrap();
+    }
+    model
+}
+
+fn drawn(feed: &mut ImageFeed, model: &DataModel) -> Models {
+    feed.follow(model);
+    let blocks = blocks(model);
+    feed.want(&blocks, &lighting(model));
+    feed.want_models(&blocks);
+    feed.poll(0.0);
+    let mut told = Models::default();
+    // With no budget at all.
+    feed.deliver_within(&mut told, &mut || false);
+    told
+}
+
+#[test]
+fn an_image_a_script_draws_on_is_given_whole_and_then_by_what_changed() {
+    let model = showing("placewright://made/drawn/1");
+    let canvas = Rc::new(Canvas::new([512, 512], vec![255; 512 * 512 * 4]).unwrap());
+    let made = Made::of(&model);
+    let name = made.keep_canvas(Rc::clone(&canvas), model.root());
+    assert_eq!(&*name, "placewright://made/drawn/1");
+    let mut feed = ImageFeed::new(placewright_assets::built_in("test", Side::Client).unwrap());
+    let kinds = [None, Some(MapKind::Over)].map(|kind| (name.to_string(), kind));
+
+    let first = drawn(&mut feed, &model);
+    for kind in &kinds {
+        assert!(first.patched[kind] > 512 * 512 * 4, "{kind:?}");
+    }
+    assert_eq!(feed.size_of(&name), Some([512, 512]));
+    assert!(drawn(&mut feed, &model).patched.is_empty());
+
+    let area = Area {
+        at: [100, 40],
+        size: [8, 8],
+    };
+    canvas.change(&[area], |_| {});
+    let next = drawn(&mut feed, &model);
+    for kind in &kinds {
+        assert!((1..2000).contains(&next.patched[kind]), "{kind:?}");
+    }
+
+    made.remove(&name);
+    let gone = drawn(&mut feed, &model);
+    assert!(gone.patched.is_empty() && gone.forgotten.is_empty());
+    let mut told = Models::default();
+    feed.deliver(&mut told);
+    assert_eq!(told.forgotten, [name.to_string()]);
+    assert_eq!(feed.size_of(&name), None);
+}
+
+#[test]
+fn an_image_the_sky_shows_is_given_whole_each_time() {
+    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let place = model.create_service("Lighting").unwrap();
+    let canvas = Rc::new(Canvas::new([8, 8], vec![255; 256]).unwrap());
+    let name = Made::of(&model).keep_canvas(Rc::clone(&canvas), model.root());
+    let sky = model.create("Sky").unwrap();
+    let content = Value::Content(Some(name.clone()));
+    model
+        .set_unchecked(sky, "SkyboxUpContent", content)
+        .unwrap();
+    model.set_parent(sky, Some(place)).unwrap();
+    let mut feed = ImageFeed::new(placewright_assets::built_in("test", Side::Client).unwrap());
+    for _ in 0..2 {
+        let told = drawn(&mut feed, &model);
+        assert_eq!(told.images, [name.to_string()]);
+        assert!(told.patched.is_empty());
+        canvas.change(&[canvas.area()], |_| {});
+    }
+}
+
+#[test]
+fn an_image_the_game_made_is_read_from_its_tree() {
+    let bytes = image::encode_png(2, 2, &[200; 16]).unwrap();
+    let name = {
+        let model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+        Made::of(&model).add(bytes.clone())
+    };
+    let model = showing(&name);
+    let made = Made::of(&model);
+    made.add(bytes);
+    let mut feed = ImageFeed::new(placewright_assets::built_in("test", Side::Client).unwrap());
+    drawn(&mut feed, &model);
+    let mut told = Models::default();
+    feed.deliver(&mut told);
+    assert_eq!(told.images, [name.to_string()]);
+    assert!(told.maps[&(name.to_string(), MapKind::Over)]);
+    assert_eq!(feed.size_of(&name), Some([2, 2]));
 }

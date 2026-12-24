@@ -10,6 +10,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value as LuaValue};
+use placewright_core::made::{self, Made};
 use placewright_core::remote::{Argument, Carried, RemoteLeaf, MOST_DEPTH, MOST_VALUES};
 use placewright_core::value::OtherValue;
 use placewright_core::{DataModel, EnumKey, Value};
@@ -266,6 +267,17 @@ fn arrived(shared: &Shared, lua: &Lua, leaf: &RemoteLeaf) -> mlua::Result<LuaVal
         RemoteLeaf::Value(value) => {
             if !is_real(&shared.model.borrow(), value) {
                 return Ok(LuaValue::Nil);
+            }
+            // What a client made did not cross with its name, and the server asks for
+            // none: it takes only what it has, and no object, which is named by a count
+            // of its own side.
+            if let Value::Content(Some(name)) = value {
+                if name.starts_with(made::SCHEME)
+                    && super::decides(shared)
+                    && (made::is_object(name) || !Made::of(&shared.model.borrow()).has(name))
+                {
+                    return shared.to_lua(lua, &Value::Content(None));
+                }
             }
             shared.to_lua(lua, value)
         }

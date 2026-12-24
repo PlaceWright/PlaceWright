@@ -138,16 +138,39 @@ What goes in is blocks, balls, cylinders, wedges, corner wedges, unions and `Mes
 |---|---|---|
 | `AssetService:CreateEditableMesh`, `CreateEditableMeshAsync` | Built | Of a mesh of the game's pack, of content the game made, or of another `EditableMesh`; `FixedSize` |
 | `AssetService:CreateMeshPartAsync` | Built | Of a mesh of the pack, or of an `EditableMesh` by `Content.fromObject` |
-| `AssetService:CreateDataModelContentAsync` | Partial | Of an `EditableMesh`. An `EditableImage` is not built |
-| `AssetService:CreateSurfaceAppearanceAsync` | Partial | Of images of the pack. An `EditableImage` is not built |
+| `AssetService:CreateDataModelContentAsync` | Built | Of an `EditableMesh` or an [`EditableImage`](#editableimage) |
 | Vertices, faces, normals, UVs and colours: `Add…`, `Get…`, `Set…`, `Remove…`, `ResetNormal`, `Triangulate`, `MergeVertices`, `Clear` | Built | Parts that show the mesh are drawn as it changes |
 | `Batch…` | Built | |
 | `RaycastLocal`, `FindClosestPointOnSurface`, `FindClosestVertex`, `FindVerticesWithinSphere` | Built | |
 | Bones and their weights | Built | A virtual bone is kept as such, and only one can be in a pose of a face |
 | `GetFacsPose`, `SetFacsPose`, `SetFacsBonePose`, `GetFacsPoses`, `GetFacsCorrectivePose`, `SetFacsCorrectivePose`, `GetFacsCorrectivePoses` | Built | A `MeshPart` made of the mesh moves with the `FaceControls` in it. A mesh from a file has no poses, as those in the file are [not read](../design/meshes.md#faces) |
-| `Destroy` | Partial | A part that shows the mesh keeps its last look |
+| `Destroy` | Built | A part that shows the mesh is drawn no more, and still collides as it did |
 
 An `EditableMesh` stays on the side that made it, as on Roblox: a part made of one on a server has no mesh on the clients. `CreateDataModelContentAsync` makes content that crosses.
+
+## `EditableImage`
+
+| Member | Status | Note |
+|---|---|---|
+| `AssetService:CreateEditableImage` | Built | `Size`, from 1 to 1024 pixels each way; 512 by 512 if none is given |
+| `AssetService:CreateEditableImageAsync` | Partial | Of an image of the game's pack, of content the game made, or of another `EditableImage`. A pack's image is not on a [separate server](../design/known-gaps.md), and `rbxthumb://` is not taken |
+| `Size` | Built | Read-only |
+| `ReadPixelsBuffer`, `WritePixelsBuffer` | Built | |
+| `DrawCircle`, `DrawLine`, `DrawRectangle` | Built | Each `ImageCombineType`, `ImageAlphaType` and `AntiAliasing` |
+| `DrawImage`, `DrawImageTransformed` | Built | `CombineType`, `AlphaBlendType`, `SamplingMode`, `PivotPoint` |
+| `DrawImageProjected`, `SampleImageProjected` | Partial | Of an `EditableMesh`. A `WrapTextureTransfer` raises an error |
+| `Destroy` | Built | What shows the image shows none |
+| `ReadPixels`, `WritePixels` | Not built | On no public page |
+
+`Content.fromObject(image)` can be set wherever content of an image is: `ImageLabel` and `ImageButton`, `Decal`, `Texture`, `MeshPart.TextureContent`, `SurfaceAppearance`, `Beam` and the rest. A change shows in the next frame. An `EditableImage` stays on the side that made it, as on Roblox; one kept by `CreateDataModelContentAsync` crosses.
+
+| What takes images | Status | Note |
+|---|---|---|
+| `AssetService:CreateSurfaceAppearanceAsync`, `CreateDecalAsync` | Built | |
+| `AssetService:ComposeDecalAsync`, `GetComposedDecalLayers` | Built | The maps of a composed decal read as `Opaque` content |
+| `AssetService:PromptCreateAssetAsync`, `PromptCreatePlatformContentAsync`, `CreateAssetAsync`, `CreateAssetVersionAsync` | Platform only | Each gives `UploadFailed` and no asset, and warns |
+| `AssetService:CreatePlatformContentAsync` | Platform only | Raises an error, as it does for every failure |
+| `AssetService:CreateTextureAsync` | Not built | |
 
 ## Adornments
 

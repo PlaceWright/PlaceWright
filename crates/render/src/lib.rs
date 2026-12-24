@@ -17,6 +17,7 @@ mod gui;
 mod highlight;
 mod image;
 mod lighting;
+mod live;
 pub mod math;
 mod models;
 mod parts;
@@ -48,6 +49,7 @@ pub use gui::{
 };
 pub use highlight::MOST_HIGHLIGHTS;
 pub use image::Image;
+pub use live::{LiveImage, Patch};
 pub use models::model::ModelMesh;
 pub use models::model_map::{MapKind, ModelMap};
 pub use parts::mesh::shape_mesh;
@@ -118,6 +120,20 @@ pub trait Renderer {
     /// no models ignores it.
     fn set_map(&mut self, name: &str, kind: MapKind, map: Option<ModelMap>) {
         let _ = (name, kind, map);
+    }
+
+    /// Gives the renderer pixels of an image that changes, which `live` made the patches
+    /// of: a surface names it as `name`, or a mesh's skin if `live` is of a kind. The
+    /// first patches are of the whole image. A renderer that draws no such image ignores
+    /// it.
+    fn patch_image(&mut self, name: &str, live: &LiveImage, patches: &[Patch]) {
+        let _ = (name, live, patches);
+    }
+
+    /// Lets go of every image and mesh held under `name`. What names it is then not
+    /// drawn, as before it was given.
+    fn forget(&mut self, name: &str) {
+        let _ = name;
     }
 
     /// Draws a frame and shows it.

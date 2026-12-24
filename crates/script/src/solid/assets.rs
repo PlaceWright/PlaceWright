@@ -1,16 +1,18 @@
-//! What scripts make of content: a part of a mesh, a `SurfaceAppearance`, and content
-//! of the running game, which an `EditableMesh` changes. `MeshPart:ApplyMesh` takes what the first of them makes.
+//! What scripts make of content: a part of a mesh, an `EditableMesh`, an
+//! `EditableImage`, and content of the running game. `MeshPart:ApplyMesh` takes what the
+//! first of them makes. Decals and surfaces are in `decals`.
 
 use std::rc::Rc;
 
 use mlua::{IntoLuaMulti, Lua, MultiValue, Table, Value as LuaValue};
 use placewright_classdata::Record;
+use placewright_core::made::DRAWN;
 use placewright_core::{InstanceId, Value};
 use placewright_mesh::EditMesh;
 use placewright_solid::{apply_mesh, mesh_part, read_mesh};
 
-use super::editable;
-use super::{add_waiting, flag, options, single, table, Try, ASSETS};
+use super::image::{self, pair_of};
+use super::{add_waiting, editable, flag, options, single, table, Try, ASSETS};
 use crate::runtime::call::{add_methods, cannot_cast, fail, instance_of, or_fail, Args};
 use crate::runtime::signal::flush_if_immediate;
 use crate::runtime::Shared;
@@ -22,7 +24,8 @@ pub(super) const METHODS: &[(&str, &str)] = &[
     ("CreateEditableMesh", ASSETS),
     ("CreateEditableMeshAsync", ASSETS),
     ("CreateDataModelContentAsync", ASSETS),
-    ("CreateSurfaceAppearanceAsync", ASSETS),
+    ("CreateEditableImage", ASSETS),
+    ("CreateEditableImageAsync", ASSETS),
 ];
 
 pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
@@ -32,9 +35,9 @@ pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         lua,
         shared,
         raw,
-        "CreateSurfaceAppearanceAsync",
+        "CreateEditableImageAsync",
         own,
-        create_appearance,
+        create_image,
     )?;
     add_waiting(
         lua,
@@ -57,44 +60,51 @@ pub(super) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Res
         shared,
         raw,
         ASSETS,
-        &[("CreateEditableMesh", create_blank)],
+        &[
+            ("CreateEditableMesh", create_blank),
+            ("CreateEditableImage", create_blank_image),
+        ],
     )?;
     add_methods(lua, shared, raw, "MeshPart", &[("ApplyMesh", apply)])
 }
 
-/// Where the mesh an argument that is a `Content` stands for is.
+/// Where what an argument that is a `Content` stands for is.
 #[derive(Clone)]
-enum Source {
+pub(super) enum Source {
     File(Rc<str>),
     /// The `EditableMesh` that edits it.
     Edited(InstanceId),
+    /// The `EditableImage` that draws it.
+    Drawn(InstanceId),
+}
+
+impl Source {
+    /// The image it is, or the failure that it is none.
+    pub(super) fn image(self) -> mlua::Result<image::From> {
+        match self {
+            Source::File(name) => Ok(image::From::File(name)),
+            Source::Drawn(id) => Ok(image::From::Drawn(id)),
+            Source::Edited(_) => fail("the content is of an object that is no image"),
+        }
+    }
 }
 
 /// What an argument that is a `Content` stands for. A text is taken for one.
-fn source(s: &Shared, given: &LuaValue) -> mlua::Result<Option<Source>> {
+pub(super) fn source(s: &Shared, given: &LuaValue) -> mlua::Result<Option<Source>> {
     match from_lua(given) {
         Ok(Value::Nil | Value::Content(None)) => Ok(None),
         Ok(Value::Content(Some(name)) | Value::String(name)) => {
-            let editor = editable::editor_of(s, &name);
-            Ok(Some(editor.map_or_else(
-                || Source::File(placewright_core::value::asset::canonical(&name).into()),
-                Source::Edited,
-            )))
+            Ok(Some(match editable::editor_of(s, &name) {
+                Some(editor) if name.starts_with(DRAWN) => Source::Drawn(editor),
+                Some(editor) => Source::Edited(editor),
+                None => Source::File(placewright_core::value::asset::canonical(&name).into()),
+            }))
         }
         Ok(value) => match Record::of(&value) {
             Some(Record::ContentObject(id)) => Ok(Some(Source::Edited(*id))),
             _ => cannot_cast(given, "Content"),
         },
         Err(_) => cannot_cast(given, "Content"),
-    }
-}
-
-/// The name of the file an argument that is a `Content` names.
-fn named(s: &Shared, given: &LuaValue) -> mlua::Result<Option<Rc<str>>> {
-    match source(s, given)? {
-        None => Ok(None),
-        Some(Source::File(name)) => Ok(Some(name)),
-        Some(Source::Edited(_)) => fail("content that is an object cannot be used here yet"),
     }
 }
 
@@ -107,20 +117,43 @@ fn create_part(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
         let name = match &source {
             Source::File(name) => name.clone(),
             Source::Edited(editor) => editable::show(s, *editor)?,
+            Source::Drawn(_) => return fail(NO_MESH),
         };
         let made = or_fail(mesh_part(&mut s.model.borrow_mut(), &name, &options))?;
         made.map(|part| s.instance(lua, part)).transpose()
     }))
 }
 
-/// The maps a `SurfaceAppearance` is made with, and the property each is.
-const MAPS: [(&str, &str); 5] = [
-    ("ColorMap", "ColorMapContent"),
-    ("MetalnessMap", "MetalnessMapContent"),
-    ("NormalMap", "NormalMapContent"),
-    ("RoughnessMap", "RoughnessMapContent"),
-    ("EmissiveMask", "EmissiveMaskContent"),
-];
+const NO_MESH: &str = "the content is of an object that is no mesh";
+
+fn create_blank_image(
+    lua: &Lua,
+    s: &Shared,
+    _: InstanceId,
+    args: &Args,
+) -> mlua::Result<MultiValue> {
+    let size = match table(args.get(1))? {
+        Some(options) => match options.raw_get("Size")? {
+            LuaValue::Nil => None,
+            given => Some(pair_of(&given)?),
+        },
+        None => None,
+    };
+    let made = image::create_blank(s, size)?;
+    s.instance(lua, made)?.into_lua_multi(lua)
+}
+
+fn create_image(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
+    let Some(source) = source(s, args.get(1))? else {
+        return fail("the content is of no image");
+    };
+    let from = source.image()?;
+    table(args.get(2))?;
+    Ok(single(move |lua, s| {
+        let made = image::copy(s, &from)?;
+        made.map(|made| s.instance(lua, made)).transpose()
+    }))
+}
 
 fn create_blank(lua: &Lua, s: &Shared, _: InstanceId, _: &Args) -> mlua::Result<MultiValue> {
     let made = editable::create(s, EditMesh::default())?;
@@ -138,6 +171,7 @@ fn create_editable(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> 
     Ok(single(move |lua, s| {
         let taken = match &source {
             Source::Edited(editor) => Some(editable::copy_of(s, *editor)?),
+            Source::Drawn(_) => return fail(NO_MESH),
             Source::File(name) => {
                 let mesh = or_fail(read_mesh(&s.model.borrow(), name))?;
                 let taken = mesh.map(|mesh| EditMesh::of_mesh(&mesh));
@@ -157,39 +191,19 @@ fn create_editable(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> 
 const SUCCESS: u32 = 1;
 
 fn create_content(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
-    let Some(Source::Edited(editor)) = source(s, args.get(1))? else {
-        return fail("the content has to be of an EditableMesh");
+    let Some(source @ (Source::Edited(_) | Source::Drawn(_))) = source(s, args.get(1))? else {
+        return fail("the content has to be of an EditableMesh or an EditableImage");
     };
     Ok(Box::new(move |lua, s| {
-        let name = editable::freeze(s, editor)?;
+        let name = match source {
+            Source::Drawn(id) => image::freeze(s, id)?,
+            Source::Edited(id) => editable::freeze(s, id)?,
+            Source::File(_) => return Ok(None),
+        };
         let result = Value::enum_item("CreateContentResult", SUCCESS);
         let made = [result, Value::Content(Some(name))];
         let made: mlua::Result<_> = made.iter().map(|value| s.to_lua(lua, value)).collect();
         made.map(Some)
-    }))
-}
-
-fn create_appearance(s: &Shared, _: InstanceId, args: &Args) -> mlua::Result<Try> {
-    let LuaValue::Table(given) = args.get(1) else {
-        return cannot_cast(args.get(1), "Dictionary");
-    };
-    let mut maps = Vec::new();
-    for (key, property) in MAPS {
-        if let Some(name) = named(s, &given.raw_get(key)?)? {
-            maps.push((property, name));
-        }
-    }
-    Ok(single(move |lua, s| {
-        let made = {
-            let mut model = s.model.borrow_mut();
-            let made = or_fail(model.create("SurfaceAppearance"))?;
-            for (property, name) in &maps {
-                let content = Value::Content(Some(name.clone()));
-                or_fail(model.set_unchecked(made, property, content))?;
-            }
-            made
-        };
-        s.instance(lua, made).map(Some)
     }))
 }
 

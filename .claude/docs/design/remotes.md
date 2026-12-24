@@ -21,6 +21,8 @@ Every remote and bindable copies what it is given (`remote/carry.rs`):
 - A table with something at 1 is a list: what it holds from there on, and nothing under any other key. Any other table keeps every key, as text. An instance as a key becomes `<Instance> (Name)`.
 - Metatables are lost. A table that holds itself is the error `tables cannot be cyclic`. A table met twice becomes two.
 - Across a remote, a function, a thread, a signal and a `TweenInfo` become nil. So does an instance the receiver does not have: on a client, one the server never told it of; on the server, one the client made. A `buffer`, an enum and `Enum` itself cross.
+- A [mesh or an image the server made](solid-modelling.md#meshes-and-images-the-running-game-makes) that an argument names is sent before the remote, an answer to `InvokeServer` included, unless the client has it. An unreliable event may overtake it, and then names what is not there yet.
+- **Nothing a client makes is taken by the server.** No message carries such a file from a client, and content that names one the server does not hold, or an `EditableMesh` or `EditableImage`, arrives as `Content.none`. Roblox documents no way for a client to give the server one.
 - Through a bindable, functions and everything else pass as they are.
 - Each listener is given tables of its own.
 - At most 64 tables inside each other and 262,144 values in one call. **Proposed:** both.

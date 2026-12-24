@@ -90,8 +90,8 @@ impl WireValue {
             Value::Instance(target) => Some(WireValue::Instance(target.and_then(net))),
             // No property holds one, and a remote passes none.
             Value::TweenInfo(_) => None,
-            // A mesh a script edits stays where it is edited, as on Roblox.
-            Value::Content(Some(name)) if name.starts_with(made::EDITED) => {
+            // A mesh or an image a script works on stays where it is, as on Roblox.
+            Value::Content(Some(name)) if made::is_object(name) => {
                 Some(WireValue::Plain(Value::Content(None)))
             }
             plain => Some(WireValue::Plain(plain.clone())),

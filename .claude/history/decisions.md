@@ -430,3 +430,7 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: `LoadCharacter` and its kin yield. Proposed: until the next step.
 - 2026-12-24: Seats, team spawns and dropped tools go by a character's limbs, within the distance of `Touched`.
 - 2026-12-24: Proposed: a mood animation loops at `Core` priority, and `StaticFacialAnimation` holds it at its beginning and lets nothing else move the face.
+- 2026-12-24: `EditableImage` is a canvas kept with the tree and named as content, so whatever takes an image takes one. The renderer is given only what changed.
+- 2026-12-24: Meshes and images the running game makes go from the server to clients alone, before the change or the remote that names them. Content a client made arrives as `Content.none`.
+- 2026-12-24: `Destroy` of an `EditableMesh` or `EditableImage` clears what shows it.
+- 2026-12-24: Proposed: how `EditableImage` lays points, edges and projections, and how `ComposeDecalAsync` flattens layers, listed as 780 to 796 in the design's list to verify.

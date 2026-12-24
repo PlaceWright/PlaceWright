@@ -100,6 +100,15 @@ impl Hulls {
         }
     }
 
+    /// Lets go of the hulls of a mesh no part has any more. Their name is not given
+    /// again.
+    pub(crate) fn forget(&self, id: HullId) {
+        if let Some(hulls) = self.made.borrow_mut().get_mut(id.0 as usize) {
+            *hulls = Vec::new();
+        }
+        self.solids.borrow_mut().retain(|(of, _), _| *of != id);
+    }
+
     /// How many hulls those are.
     pub fn count(&self, id: HullId) -> usize {
         self.made.borrow().get(id.0 as usize).map_or(0, Vec::len)

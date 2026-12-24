@@ -118,6 +118,8 @@ pub(crate) struct Solids {
     meshes: BTreeMap<(Rc<str>, shape::Fit), Mesh>,
     /// How many meshes were given so far.
     pub(crate) given: u64,
+    /// How often the running game had let go of what it made, when this last looked.
+    drops: u64,
     pub(crate) groups: CollisionGroups,
     /// The joints between parts, read again when one changed.
     joints: Joints,
@@ -176,6 +178,11 @@ impl Solids {
 
     /// Brings the parts up to date with the tree.
     pub(crate) fn refresh(&mut self, model: &DataModel) {
+        self.follow(model);
+        self.drop_gone(model);
+    }
+
+    fn follow(&mut self, model: &DataModel) {
         let place = model.service("Workspace");
         let workspace = match self.own {
             Some(own) => model.contains(own).then_some(own),

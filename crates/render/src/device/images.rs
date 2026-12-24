@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use crate::device::make::{bind, bind_image, texture_of_levels};
+use crate::device::make::{bind, bind_image, layers_of, texture_of_levels, write_patch};
 use crate::device::wgpu_renderer::WgpuRenderer;
 use crate::frame::plan;
 use crate::sky::{self, Small};
-use crate::{Image, Sky};
+use crate::{Image, LiveImage, MapKind, Patch, Sky};
 
 /// The sky images now bound: their names, the bind group, the sky's light and the turn
 /// it was worked out for.
@@ -73,6 +73,53 @@ pub(super) fn sky_names(sky: Option<&Sky>) -> Vec<Option<Rc<str>>> {
             sky.moon.clone(),
         ],
         None => vec![None; SKY_IMAGES],
+    }
+}
+
+/// Makes room on the device for an image that is patched.
+pub(super) fn hold_live(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    live: &LiveImage,
+) -> Held {
+    let texture = live_texture(device, live);
+    let view = texture.create_view(&Default::default());
+    Held {
+        group: bind_image(device, "live image", layout, &view, sampler),
+        view,
+        // The sky is given its images whole.
+        small: Small {
+            width: 1,
+            height: 1,
+            pixels: vec![[1.0; 3]],
+        },
+        texture,
+    }
+}
+
+/// A texture for an image that is patched, with nothing in it yet.
+pub(crate) fn live_texture(device: &wgpu::Device, live: &LiveImage) -> wgpu::Texture {
+    let [width, height] = live.size();
+    let kind = live.kind();
+    let format = kind.map_or(wgpu::TextureFormat::Rgba8UnormSrgb, MapKind::format);
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_DST
+        | wgpu::TextureUsages::COPY_SRC;
+    let size = [width, height, 1];
+    layers_of(device, "live image", size, live.levels(), format, usage)
+}
+
+/// Whether a texture is one [`live_texture`] would make.
+pub(crate) fn fits_live(texture: &wgpu::Texture, live: &LiveImage) -> bool {
+    [texture.width(), texture.height()] == live.size() && texture.mip_level_count() == live.levels()
+}
+
+pub(crate) fn write_patches(queue: &wgpu::Queue, texture: &wgpu::Texture, patches: &[Patch]) {
+    for patch in patches {
+        let [x, y] = patch.at;
+        let at = [x, y, 0];
+        write_patch(queue, texture, patch.level, at, patch.size, &patch.bytes);
     }
 }
 

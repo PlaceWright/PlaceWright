@@ -103,32 +103,10 @@ impl Image {
         if !self.rgba.chunks_exact(4).any(|pixel| pixel[3] == 0) {
             return None;
         }
-        let mut out = self.rgba.clone();
-        for y in 0..self.height {
-            for x in 0..self.width {
-                let at = (y as usize * self.width as usize + x as usize) * 4;
-                if self.rgba[at + 3] != 0 {
-                    continue;
-                }
-                let (mut sum, mut weight) = ([0u32; 3], 0u32);
-                for near_y in y.saturating_sub(1)..=(y + 1).min(self.height - 1) {
-                    for near_x in x.saturating_sub(1)..=(x + 1).min(self.width - 1) {
-                        let near = self.pixel(near_x, near_y);
-                        let alpha = u32::from(near[3]);
-                        for (sum, colour) in sum.iter_mut().zip(near) {
-                            *sum += u32::from(colour) * alpha;
-                        }
-                        weight += alpha;
-                    }
-                }
-                for (channel, sum) in sum.into_iter().enumerate() {
-                    if let Some(mean) = (sum + weight / 2).checked_div(weight) {
-                        out[at + channel] = mean as u8;
-                    }
-                }
-            }
-        }
-        Image::new(self.width, self.height, out)
+        let view = self.view();
+        Some(Image::from_fn(self.width, self.height, |x, y| {
+            view.bled(x, y)
+        }))
     }
 
     /// The picture and each smaller copy of it, down to a single pixel.
@@ -149,29 +127,87 @@ impl Image {
         }
         let width = (self.width / 2).max(1);
         let height = (self.height / 2).max(1);
+        let view = self.view();
         Some(Image::from_fn(width, height, |x, y| {
-            let mut colour = [0u32; 3];
-            let mut plain = [0u32; 3];
-            let mut alpha = 0u32;
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let source = self.pixel(
-                    (x * 2 + dx).min(self.width - 1),
-                    (y * 2 + dy).min(self.height - 1),
-                );
-                let a = u32::from(source[3]);
-                for channel in 0..3 {
-                    colour[channel] += u32::from(source[channel]) * a;
-                    plain[channel] += u32::from(source[channel]);
-                }
-                alpha += a;
-            }
-            let channel = |index: usize| {
-                (colour[index] + alpha / 2)
-                    .checked_div(alpha)
-                    .unwrap_or(plain[index] / 4) as u8
-            };
-            [channel(0), channel(1), channel(2), ((alpha + 2) / 4) as u8]
+            view.of_four(x, y, true)
         }))
+    }
+
+    pub(crate) fn view(&self) -> Pixels<'_> {
+        Pixels {
+            size: [self.width, self.height],
+            rgba: &self.rgba,
+        }
+    }
+}
+
+/// Pixels to read, wherever they are kept: rows from the top, four bytes each.
+#[derive(Clone, Copy)]
+pub(crate) struct Pixels<'a> {
+    pub(crate) size: [u32; 2],
+    pub(crate) rgba: &'a [u8],
+}
+
+impl Pixels<'_> {
+    pub(crate) fn at(&self, x: u32, y: u32) -> [u8; 4] {
+        let at = (y as usize * self.size[0] as usize + x as usize) * 4;
+        match self.rgba.get(at..at + 4) {
+            Some(&[red, green, blue, alpha]) => [red, green, blue, alpha],
+            _ => [0; 4],
+        }
+    }
+
+    /// The pixel of the copy half this size each way: the mean of the four it covers.
+    /// `by_alpha` weighs colour so, and a clear pixel then lends none.
+    pub(crate) fn of_four(&self, x: u32, y: u32, by_alpha: bool) -> [u8; 4] {
+        let columns = [x * 2, (x * 2 + 1).min(self.size[0] - 1)];
+        let rows = [y * 2, (y * 2 + 1).min(self.size[1] - 1)];
+        let (mut plain, mut weighed) = ([0u32; 4], [0u32; 3]);
+        for row in rows {
+            for column in columns {
+                let source = self.at(column, row).map(u32::from);
+                for channel in 0..4 {
+                    plain[channel] += source[channel];
+                }
+                for channel in 0..3 {
+                    weighed[channel] += source[channel] * source[3];
+                }
+            }
+        }
+        let alpha = plain[3];
+        if by_alpha && alpha == 0 {
+            return plain.map(|sum| (sum / 4) as u8);
+        }
+        if by_alpha {
+            let [red, green, blue] = weighed.map(|sum| ((sum + alpha / 2) / alpha) as u8);
+            return [red, green, blue, ((alpha + 2) / 4) as u8];
+        }
+        plain.map(|sum| ((sum + 2) / 4) as u8)
+    }
+
+    /// The pixel, or for a wholly clear one the mean colour of those beside it that are
+    /// not, as clear.
+    pub(crate) fn bled(&self, x: u32, y: u32) -> [u8; 4] {
+        let own = self.at(x, y);
+        if own[3] != 0 {
+            return own;
+        }
+        let (mut sum, mut weight) = ([0u32; 3], 0u32);
+        for near_y in y.saturating_sub(1)..=(y + 1).min(self.size[1] - 1) {
+            for near_x in x.saturating_sub(1)..=(x + 1).min(self.size[0] - 1) {
+                let near = self.at(near_x, near_y);
+                let alpha = u32::from(near[3]);
+                for (sum, colour) in sum.iter_mut().zip(near) {
+                    *sum += u32::from(colour) * alpha;
+                }
+                weight += alpha;
+            }
+        }
+        if weight == 0 {
+            return own;
+        }
+        let [red, green, blue] = sum.map(|sum| ((sum + weight / 2) / weight) as u8);
+        [red, green, blue, 0]
     }
 }
 

@@ -297,7 +297,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 327. How a `MeshPart` shows an `EditableMesh` whose size has changed since. The design keeps the scale it had when the part was made of it.
 328. Whether `EditableMesh:RaycastLocal` ends where its direction does and meets the backs of faces, and what it gives for a miss. The design ends it there, meets them, and gives nil.
 329. Which face's normal, colour and UV a new corner takes when its vertex has several, whether two faces that share one vertex are adjacent, and what `RemoveBone` does to the bones under it. The design takes the oldest face's, says no, and hangs them from the bone above.
-330. The words of the errors of solid modelling and of `EditableMesh`, and what a part shows once its `EditableMesh` is destroyed. The design leaves its last look.
+330. The words of the errors of solid modelling and of `EditableMesh`, and what a part shows once its `EditableMesh` is destroyed. The design draws it no more, and it still collides.
 331. What a loose part feels of a character that stands, walks, jumps and lands on it, and how hard a character pushes one it walks into. The design presses with its weight, up to 4 of them, gives a landing's blow, and pushes with at most 20,000.
 332. How a character with `BreakJointsOnDeath` off falls: which way, how fast, and whether it lies on its back or its front. The design tips it backwards at 5 radians a second.
 333. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
@@ -358,3 +358,20 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 826. How long `LoadCharacterAsync` yields. The design goes on in the next step.
 827. Whether a mood animation loops at `Core` priority, and which moment of it a face with `StaticFacialAnimation` shows. The design takes the first.
 828. Whether a character sits down when its root part or a held tool touches a seat. The design counts the root part and not the tool.
+780. What a new `EditableImage` holds. The design takes clear black.
+781. Whether a whole number is the middle of a pixel or its corner for `DrawCircle`, `DrawLine`, `DrawRectangle` and `DrawImage`, and how a number between is rounded. The design takes the middle for the first two and the pixel the point is in for the others.
+782. How wide the soft edge of a circle and a line is, and how thick a line is. The design takes half a pixel each side, and one pixel.
+783. Which way `DrawImageTransformed` turns, and where its edges fall. The design turns clockwise and lays the image by its edges.
+784. Whether combining is done on sRGB numbers. The design does so.
+785. The sums of `SoftLight` and of `NormalMapBlend`. The design takes the W3C's soft light, and brings the blended normal back to a length of one.
+786. What a pixel partly covered by `Overwrite` becomes. The design mixes the two, each weighed by its alpha.
+787. Whether `Position` of a projector is the middle of its box or its near side, and what is drawn on the far side of a mesh. The design takes the middle, and draws all in the box within the `FadeAngle`.
+788. How `DrawImageProjected` fades up to `FadeAngle`, and what it and `BlendIntensity` are if not given. The design takes 90 degrees and 1, and 180 for `SampleImageProjected`.
+789. What `CreateEditableImageAsync` makes of an image of over 1024 pixels. The design makes it smaller by a whole number.
+790. The words of the errors of `EditableImage`, and what its methods do with a region partly outside. The design raises an error for pixels read or written, and leaves out what is drawn outside.
+791. What an `ImageLabel`, a decal and a part show once their `EditableImage` is destroyed. The design shows no image.
+792. How `ComposeDecalAsync` takes layers of different sizes, and what is under the first layer's maps. The design makes each map as large as the largest, over full roughness, no metalness, a flat normal and no glow.
+793. How `UVScale` and `UVOffset` of a layer are applied. The design scales first, then moves, and repeats the maps.
+794. What the maps of a composed decal read as. The design has them read as `Opaque` content, where the reference says they are cleared.
+795. Which item `PromptCreatePlatformContentAsync` and `CreateAssetAsync` give where there is nowhere to upload. The design gives `UploadFailed`.
+796. What `Content` a client made reads as on the server. The design gives `Content.none`.
