@@ -57,7 +57,7 @@ fn face(model: &DataModel, head: InstanceId) -> Vec<(u8, f32)> {
 
 /// The file a part's mesh is. Where in the part it lies is for the block to say. One
 /// that a script edits is shown as it is now.
-fn file(mesh: &Rc<str>) -> Rc<str> {
+pub(crate) fn file(mesh: &Rc<str>) -> Rc<str> {
     if let Some(edited) = made::edited(mesh) {
         return edited.live.into();
     }
@@ -188,7 +188,7 @@ const DEEPEST: usize = 128;
 
 /// Adds the bones in `parent`, which is at `at` in the part's space, and those in them:
 /// each is where its `CFrame` puts it on what holds it, moved by its `Transform`.
-fn bones(
+pub(crate) fn bones(
     model: &DataModel,
     parent: InstanceId,
     at: &Transform,
@@ -217,7 +217,7 @@ fn bones(
 }
 
 /// `inner`, given in `outer`'s space, in the space `outer` is given in.
-fn within(outer: &Transform, inner: &Transform) -> Transform {
+pub(crate) fn within(outer: &Transform, inner: &Transform) -> Transform {
     let columns = [0, 1, 2].map(|axis| outer.direction_to_world(inner.axis(axis)));
     Transform {
         position: outer.point_to_world(inner.position),

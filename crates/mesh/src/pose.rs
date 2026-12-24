@@ -19,12 +19,12 @@ impl Frame {
         rotation: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
     };
 
-    fn turn(&self, v: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn turn(&self, v: [f32; 3]) -> [f32; 3] {
         self.rotation
             .map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
     }
 
-    fn place(&self, v: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn place(&self, v: [f32; 3]) -> [f32; 3] {
         let turned = self.turn(v);
         [0, 1, 2].map(|axis| turned[axis] + self.position[axis])
     }

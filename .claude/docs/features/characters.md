@@ -85,13 +85,29 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | Instance | Status | Note |
 |---|---|---|
 | `Accessory`, `Hat`, `AttachmentPoint` | Built | Held by a weld on the attachment of the same name |
-| Layered clothing | Partial | Hung as a rigid accessory. It is not fitted to the body |
+| Layered clothing | Partial | [Fitted to the body](#layered-clothing) where the garment and the body have their cages |
 | `BodyColors` | Built | |
 | `Shirt`, `Pants`, `ShirtGraphic` | Built | Drawn from the classic template on blocky limbs. A limb that is a custom mesh shows none |
 | `CharacterMesh` | Built | On an R6 body: its mesh with the overlay image, or else the base one |
 | Faces | Built | A `Decal` on the head |
 | Mood animations | Built | On a head that holds a `FaceControls` |
 | Dynamic heads from a mesh file, makeup | Not built | |
+
+## Layered clothing
+
+How a garment is fitted is in [appearance](../design/appearance.md#layered-clothing).
+
+| Member | Status | Note |
+|---|---|---|
+| `BaseWrap`: `CageMeshContent`, `CageMeshId`, `CageOrigin`, `ImportOrigin`, `CageOriginWorld`, `ImportOriginWorld` | Built | A script may give a cage an `EditableMesh` by `Content.fromObject`. `ImportOrigin` is kept and changes nothing |
+| `WrapLayer`: `ReferenceMeshContent`, `ReferenceMeshId`, `ReferenceOrigin`, `ReferenceOriginWorld`, `BindOffset`, `Enabled`, `Order`, `Puffiness`, `ShrinkFactor` | Built | |
+| `WrapLayer.AutoSkin`, `StarterPlayer.LoadCharacterLayeredClothing` | Built | A garment with no bones, and with `AutoSkin` off, is fitted and then stays rigid |
+| `WrapLayer`: `RotateUniformScaleContent`, `UniformScaleContent`, `NonUniformScaleContent` | Built | By the red of the image, as documented |
+| `WrapLayer.TargetShaping`, `WrapTarget.Stiffness` | Not built | Kept, and change nothing. `Stiffness` is deprecated |
+| `WrapTarget` as the surface clothes lie on | Built | The default character has none, so on it a garment keeps its own shape and only moves with the limbs |
+| `WrapDeformer`: what it draws, `SetCageMeshContent`, `CreateEditableMeshAsync`, `GetDeformedCFrameAsync` | Built | |
+| `WrapTextureTransfer`, `CreateTextureInCageSpaceAsync`, `CreateTextureInTargetSpaceAsync` | Not built | They need `EditableImage` |
+| `Color`, `DebugMode` | Not built | Studio's aids. Scripts may not use them |
 
 ## HumanoidDescription
 
@@ -100,6 +116,7 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | Scales and limb colours | Built | A colour that was never set leaves the limb as it is. `BodyTypeScale` and `ProportionScale` only stretch and narrow |
 | `Shirt`, `Pants`, `GraphicTShirt`, `Face` | Built | By an image of the game's with that id, or a model |
 | The accessory lists, `AccessoryDescription`, `GetAccessories`, `SetAccessories` | Partial | One given as an `Instance` always works. One given by id needs the game's model of that id, and [the packager bakes no models](../design/known-gaps.md) |
+| `AccessoryDescription`: `IsLayered`, `Order`, `Puffiness` | Built | Set on the garment's `WrapLayer`. `Position`, `Rotation` and `Scale` move a rigid one only |
 | `Head`, `Torso`, the arms and legs, `BodyPartDescription` | Partial | The same |
 | The animations | Built | The default animation script plays them, and a game's own `Animate` script is given them |
 | `MoodAnimation`, `StaticFacialAnimation` | Built | [Played by the default animation script](../design/client-scripts.md#the-animation-script), if the game holds the animation; a game's own `Animate` script gets it in its `mood` value |

@@ -2,10 +2,10 @@
 //! `BasePart`, the swapping of one part's mesh for another's, and `AssetService`'s
 //! parts of a mesh.
 
-mod assets;
+pub(crate) mod assets;
 mod batches;
 mod decals;
-mod editable;
+pub(crate) mod editable;
 mod editing;
 mod facs;
 mod image;
@@ -92,13 +92,15 @@ pub(crate) fn worked_out(model: &DataModel, id: InstanceId, key: &str) -> Option
 const PATIENCE: f64 = 5.0;
 
 /// One try at what a method is to give: `None` while it waits for a mesh.
-type Try = Box<dyn Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<MultiValue>>>;
+pub(crate) type Try = Box<dyn Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<MultiValue>>>;
 
 /// What reads the arguments of a method that waits, and gives what it is to try.
 type Start = fn(&Shared, InstanceId, &Args) -> mlua::Result<Try>;
 
 /// A try at one value.
-fn single(attempt: impl Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<LuaValue>> + 'static) -> Try {
+pub(crate) fn single(
+    attempt: impl Fn(&Lua, &Rc<Shared>) -> mlua::Result<Option<LuaValue>> + 'static,
+) -> Try {
     Box::new(move |lua, s| {
         let made = attempt(lua, s)?;
         Ok(made.map(|made| MultiValue::from_vec(vec![made])))
@@ -152,7 +154,7 @@ fn turn(s: &Rc<Shared>, waiting: Waiting) {
 }
 
 /// Adds a method that waits, which instances of any of `classes` have.
-fn add_waiting(
+pub(crate) fn add_waiting(
     lua: &Lua,
     shared: &Rc<Shared>,
     raw: &Table,

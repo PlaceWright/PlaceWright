@@ -434,3 +434,5 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Meshes and images the running game makes go from the server to clients alone, before the change or the remote that names them. Content a client made arrives as `Content.none`.
 - 2026-12-24: `Destroy` of an `EditableMesh` or `EditableImage` clears what shows it.
 - 2026-12-24: Proposed: how `EditableImage` lays points, edges and projections, and how `ComposeDecalAsync` flattens layers, listed as 780 to 796 in the design's list to verify.
+- 2026-12-24: Proposed: layered clothing is fitted by sums of our own in `placewright-mesh`, from the pairing by image coordinates that the public pages describe; each client makes the mesh once and bends it by the limbs. What is guessed is 800 to 816 in the design's list to verify.
+- 2026-12-24: Proposed: the default character gets no `WrapTarget`s until it has cages of our own; `Stiffness` and `TargetShaping` are left out.

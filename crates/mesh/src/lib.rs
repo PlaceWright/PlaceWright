@@ -23,6 +23,7 @@ mod face;
 mod pose;
 mod read;
 mod smooth;
+mod wrap;
 mod write;
 
 use std::fmt;
@@ -32,6 +33,10 @@ pub use edit::{EditMesh, Given, Id, Kind, NewBone, Spot};
 pub use face::{FacePose, FACE_CONTROLS};
 pub use pose::{Frame, Pose};
 pub use read::read;
+pub use wrap::{
+    bone_in_limb, fit, limb_bone, AutoSkin, Cage, FitMap, Garment, Keeps, Layer, Limb, Reshape,
+    Stretch,
+};
 
 /// The most triangles and vertices a mesh may have, far above what a mesh may be
 /// uploaded with.

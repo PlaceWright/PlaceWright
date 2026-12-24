@@ -381,3 +381,41 @@ fn a_description_lists_accessories_and_emotes() {
     );
     let _ = world;
 }
+
+#[test]
+fn layered_clothing_is_laid_as_its_description_says() {
+    let (_world, printed) = run(r#"
+        local function dressed(given, layered)
+            local jacket = hat("Jacket", "BodyFrontAttachment")
+            if layered then
+                local layer = Instance.new("WrapLayer")
+                layer.Puffiness = 0.25
+                layer.Parent = jacket.Handle
+            end
+            local d = Instance.new("HumanoidDescription")
+            local said = Instance.new("AccessoryDescription")
+            said.Instance = jacket
+            for name, value in given do said[name] = value end
+            said.Parent = d
+            humanoid:ApplyDescription(d)
+            local handle = character.Jacket.Handle
+            local kept = humanoid.HumanoidDescription.AccessoryDescription.IsLayered
+            return kept, handle.Size.Z, handle:FindFirstChild("WrapLayer"), handle
+        end
+        local big = Vector3.new(1, 1, 3)
+        local kept, long, layer = dressed({ IsLayered = true, Order = 4, Puffiness = 0.5, Scale = big, Position = Vector3.one }, true)
+        print(kept, math.round(long), layer.Order, layer.Puffiness)
+        kept, long, layer = dressed({ Order = 2 }, true)
+        print(kept, layer.Order, layer.Puffiness)
+        kept, long, layer = dressed({ IsLayered = true, Scale = big }, false)
+        print(kept, math.round(long), layer)
+        local d = Instance.new("HumanoidDescription")
+        d:SetAccessories({ { AssetId = 5, AccessoryType = Enum.AccessoryType.Jacket, Order = 3, Puffiness = 0.75 } }, false)
+        local listed = d:GetAccessories(false)[1]
+        print(listed.Order, listed.Puffiness, listed.IsLayered)
+        "#);
+    assert_eq!(
+        printed,
+        ["true 2 4 0.5", "true 2 0.25", "false 6 nil", "3 0.75 true"]
+    );
+}

@@ -89,6 +89,10 @@ So the parts are read and put together again, by the same [solid modelling](soli
 - A union that cannot be made keeps its box. The packager's report and the hosts' warnings name it and say why. The honest way out for the developer is to export the union as a mesh from Studio and use a `MeshPart`.
 - Without `UsePartColor` each face has the colour of the part it is from (`Shade::Paint`), the negative's on a cut; with it the part's own (`Shade::None`). `SmoothingAngle` smooths the edges under that angle, in the mesh the [feed](#loading) makes as `<mesh>#smooth=<degrees>`.
 
+## Meshes fitted to others
+
+Layered clothing and what a `WrapDeformer` reshapes are meshes the feed makes from others: see [layered clothing](appearance.md#layered-clothing).
+
 ## Not drawn
 
 - A material's pattern where an image covers it.

@@ -36,7 +36,7 @@ use placewright_render::{
 
 use parts::look::{self, Variants};
 pub use parts::look::{face_of, finish_named};
-use parts::{clothing, constraints, highlights, made, models};
+use parts::{clothing, constraints, highlights, made, models, worn};
 
 /// Every part under `Workspace`, as a block to draw, in tree order.
 ///
@@ -47,7 +47,8 @@ use parts::{clothing, constraints, highlights, made, models};
 /// `MeshType` is `Head` or `Torso` is drawn as a head, or as a block with bevelled
 /// edges, as large as the part times the mesh's `Scale` and moved by its `Offset`. A
 /// `MeshPart` that names a mesh, and a part whose `SpecialMesh` names one, are drawn as
-/// that mesh. Its `Decal` and `Texture` children that name an image become the block's
+/// that mesh. A garment with cages is drawn as it is [fitted](parts::worn) to its wearer.
+/// Its `Decal` and `Texture` children that name an image become the block's
 /// surfaces. A `ForceField` that shows is drawn as a
 /// [glowing ball](FORCE_FIELD_SIZE) round what it protects. A constraint or an
 /// attachment whose `Visible` is on is drawn as blocks of its own, after them all.
@@ -65,10 +66,12 @@ pub fn blocks_and_highlights(model: &DataModel) -> (Vec<Block>, Vec<Highlight>) 
     let mut blocks = Vec::new();
     let mut pins = Vec::new();
     let variants = Variants::default();
+    let worn = worn::Worn::of(model);
+    worn.refresh(model);
     let mut highlights = highlights::Highlights::read(model);
     let all = model.descendants(workspace).unwrap_or_default();
     for &id in &all {
-        if let Some(part) = block(model, id, &variants) {
+        if let Some(part) = block(model, id, &variants, &worn) {
             highlights.note(model, id, blocks.len());
             look::pins(model, id, &part, &mut pins);
             blocks.push(part);
@@ -155,7 +158,12 @@ pub fn camera(model: &DataModel) -> Option<Camera> {
     })
 }
 
-fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block> {
+fn block(
+    model: &DataModel,
+    id: InstanceId,
+    variants: &Variants,
+    worn: &worn::Worn,
+) -> Option<Block> {
     let is = |class: &str| model.is_a(id, class).unwrap_or(false);
     if !is("BasePart") || is("Terrain") {
         return None;
@@ -199,6 +207,14 @@ fn block(model: &DataModel, id: InstanceId, variants: &Variants) -> Option<Block
                 _ => 1.0,
             });
             offset = [0, 1, 2].map(|axis| -edited.middle[axis] * size[axis]);
+        }
+        let look = custom.is_some().then(|| worn.look(model, id)).flatten();
+        if let (Some(look), Some(custom)) = (look, &mut custom) {
+            // It is made in the part's own space, as large as it is to be.
+            custom.fit = placewright_render::Fit::Times;
+            custom.mesh = look.mesh;
+            custom.pose.extend(look.limbs);
+            (size, offset) = ([1.0; 3], [0.0; 3]);
         }
     } else if let Some((mesh, one_color)) = models::of_union(model, id) {
         (custom, own_color) = (Some(mesh), one_color);

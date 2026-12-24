@@ -134,11 +134,21 @@ fn add_controllers(builder: &mut ClassDbBuilder) {
     }
 }
 
+/// The cages of a wrap that has none yet, which the reflection data says nothing of.
+fn add_wraps(builder: &mut ClassDbBuilder) {
+    let wrap = "BaseWrap";
+    builder.add_default(wrap, "CageMeshContent", Value::Content(None));
+    for origin in ["CageOrigin", "ImportOrigin"] {
+        builder.add_default(wrap, origin, Value::CFrame(CFrame::IDENTITY));
+    }
+}
+
 /// Adds the defaults the database does not give.
 pub(crate) fn add_defaults(builder: &mut ClassDbBuilder) {
     add_user_settings(builder);
     add_game(builder);
     add_controllers(builder);
+    add_wraps(builder);
     crate::people::add_defaults(builder);
     let service = "UserInputService";
     builder

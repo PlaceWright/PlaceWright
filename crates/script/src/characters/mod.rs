@@ -10,6 +10,7 @@ mod social;
 mod teams;
 mod tools;
 mod waiting;
+pub(crate) mod wraps;
 
 use std::rc::Rc;
 
@@ -46,6 +47,7 @@ const METHODS: &[Methods] = &[
     tools::TOOL_METHODS,
     tools::SEAT_METHODS,
     tools::VEHICLE_SEAT_METHODS,
+    wraps::METHODS,
 ];
 
 /// The signals here, by class. Whoever simulates a character fires its `Humanoid`'s,
@@ -71,6 +73,7 @@ pub(crate) fn methods() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// Adds every method here to the method table the glue wraps.
 pub(crate) fn register(lua: &Lua, shared: &Rc<Shared>, raw: &Table) -> mlua::Result<()> {
+    wraps::register(lua, shared, raw)?;
     let table: Table = raw.raw_get("methods")?;
     let mut done = Vec::new();
     for (name, _) in methods() {
@@ -194,7 +197,10 @@ pub(crate) fn worked_out(model: &DataModel, id: InstanceId, property: &str) -> O
         "Torso" => ["UpperTorso", "Torso"],
         "LeftLeg" => ["LeftUpperLeg", "Left Leg"],
         "RightLeg" => ["RightUpperLeg", "Right Leg"],
-        _ => return sensors::worked_out(model, id, property),
+        _ => {
+            let wrap = wraps::worked_out(model, id, property);
+            return wrap.or_else(|| sensors::worked_out(model, id, property));
+        }
     };
     if !model.is_a(id, CLASS).ok()? {
         return None;

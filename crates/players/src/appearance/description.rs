@@ -135,7 +135,13 @@ pub fn accessories(model: &DataModel, description: InstanceId) -> Vec<Worn> {
             asset: read.whole("AssetId", 0),
             kind: read.item("AccessoryType", 0),
             order: layered.then(|| read.whole("Order", 0)),
-            puffiness: None,
+            // One that nobody set leaves the garment its own.
+            puffiness: read
+                .stored("Puffiness")
+                .and_then(|puffiness| match puffiness {
+                    Value::Number(puffiness) => Some(puffiness),
+                    _ => None,
+                }),
             position: read.vector("Position").unwrap_or([0.0; 3]),
             rotation: read.vector("Rotation").unwrap_or([0.0; 3]),
             scale: read.vector("Scale").unwrap_or([1.0; 3]),
@@ -188,6 +194,9 @@ pub fn set_accessories(
             ("Scale", Value::Vector3(worn.scale)),
         ] {
             model.set(made, name, value)?;
+        }
+        if let Some(puffiness) = worn.puffiness {
+            model.set(made, "Puffiness", Value::Number(puffiness))?;
         }
         model.set_parent(made, Some(description))?;
     }
