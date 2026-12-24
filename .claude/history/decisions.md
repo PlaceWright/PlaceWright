@@ -426,3 +426,7 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a `VehicleSeat` turns `Rotate` joints and their kin so that the wheels roll at the speed asked for; a `HingeConstraint` is left to scripts.
 - 2026-12-24: Pathfinding is a search of our own over one-stud columns in `placewright-path`, fed from the physics world. Proposed: its numbers, listed as 700 to 717 in the design's list to verify.
 - 2026-12-24: Proposed: `ClickToMove` walks a path, and the character stays where it is if there is none.
+- 2026-12-24: `EditableImage` is a canvas kept with the tree and named as content, so whatever takes an image takes one. The renderer is given only what changed.
+- 2026-12-24: Meshes and images the running game makes go from the server to clients alone, before the change or the remote that names them. Content a client made arrives as `Content.none`.
+- 2026-12-24: `Destroy` of an `EditableMesh` or `EditableImage` clears what shows it.
+- 2026-12-24: Proposed: how `EditableImage` lays points, edges and projections, and how `ComposeDecalAsync` flattens layers, listed as 780 to 796 in the design's list to verify.

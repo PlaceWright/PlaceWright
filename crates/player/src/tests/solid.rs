@@ -148,6 +148,9 @@ fn a_mesh_no_part_has_is_forgotten() {
         made.file(&name).is_some()
     };
     assert!(has(&pair));
+    pair.server.run_source("gone", "workspace.Once:Destroy()");
+    pair.frames(10);
+    assert!(has(&pair));
     Made::of(&pair.server.runtime().model().borrow()).remove(&name);
     pair.frames(10);
     assert!(!has(&pair));
@@ -182,4 +185,95 @@ fn an_edited_mesh_stays_on_its_side() {
     };
     assert_eq!(mesh("Edited"), None);
     assert!(Made::of(&model).file(&mesh("Kept").unwrap()).is_some());
+}
+
+/// An image a script on the server draws stays there, as Roblox has it; what it makes
+/// content of crosses with what names it.
+#[test]
+fn a_kept_image_crosses_and_one_that_is_drawn_on_does_not() {
+    let mut pair = joined();
+    pair.server.run_source(
+        "images",
+        r#"
+        local Assets = game:GetService("AssetService")
+        local image = Assets:CreateEditableImage({ Size = Vector2.new(6, 4) })
+        image:DrawRectangle(Vector2.zero, image.Size, Color3.new(0, 1, 0))
+        local _, kept = Assets:CreateDataModelContentAsync(Content.fromObject(image))
+        for name, content in { Drawn = Content.fromObject(image), Kept = kept } do
+            local decal = Instance.new("Decal")
+            decal.Name, decal.TextureContent, decal.Parent = name, content, workspace
+        end
+        "#,
+    );
+    pair.frames(10);
+    let model = pair.client.runtime.model().borrow();
+    let image = |name: &str| {
+        let decal = find(&model, &format!("Workspace.{name}")).unwrap();
+        model.read(decal).content("TextureContent")
+    };
+    assert_eq!(image("Drawn"), None);
+    let bytes = Made::of(&model).file(&image("Kept").unwrap()).unwrap();
+    let read = placewright_pack::image::decode(&bytes).unwrap();
+    assert_eq!((read.width, read.height), (6, 4));
+    assert_eq!(read.rgba[..4], [0, 255, 0, 255]);
+}
+
+/// Content only the arguments of a remote name, and only its answer, is there when the
+/// script that takes it runs.
+#[test]
+fn what_only_a_remote_names_comes_before_it() {
+    let mut pair = joined();
+    pair.server.run_source(
+        "remotes",
+        r#"
+        local Storage = game:GetService("ReplicatedStorage")
+        for name, class in { Told = "RemoteEvent", Asked = "RemoteFunction", Sent = "RemoteEvent" } do
+            local remote = Instance.new(class)
+            remote.Name, remote.Parent = name, Storage
+        end
+        local Assets = game:GetService("AssetService")
+        local function kept(color)
+            local image = Assets:CreateEditableImage({ Size = Vector2.new(3, 3) })
+            image:DrawRectangle(Vector2.zero, image.Size, color)
+            return select(2, Assets:CreateDataModelContentAsync(Content.fromObject(image)))
+        end
+        local mesh = Assets:CreateEditableMesh()
+        mesh:AddFace(mesh:AddVertex(Vector3.zero), mesh:AddVertex(Vector3.xAxis), mesh:AddVertex(Vector3.yAxis))
+        local _, shape = Assets:CreateDataModelContentAsync(Content.fromObject(mesh))
+        local image = kept(Color3.new(1, 0, 0))
+        local other = kept(Color3.new(0, 0, 1))
+        Storage.Asked.OnServerInvoke = function() return other end
+        Storage.Sent.OnServerEvent:Connect(function(_, content)
+            print("sent", content.SourceType.Name, content.Object)
+        end)
+        task.delay(0.2, function() Storage.Told:FireAllClients({ image = image, shape = shape }) end)
+        "#,
+    );
+    pair.frames(5);
+    pair.client.runtime.run_source(
+        "takes",
+        r#"
+        local Storage = game:GetService("ReplicatedStorage")
+        local Assets = game:GetService("AssetService")
+        local function red(content)
+            local image = Assets:CreateEditableImageAsync(content)
+            return buffer.readu8(image:ReadPixelsBuffer(Vector2.zero, Vector2.one), 0)
+        end
+        Storage.Told.OnClientEvent:Connect(function(told)
+            print("told", red(told.image), #Assets:CreateEditableMeshAsync(told.shape):GetFaces())
+        end)
+        print("asked", red(Storage.Asked:InvokeServer()))
+        local mine = Assets:CreateEditableImage()
+        local _, kept = Assets:CreateDataModelContentAsync(Content.fromObject(mine))
+        Storage.Sent:FireServer(kept)
+        Storage.Sent:FireServer(Content.fromObject(mine))
+        "#,
+    );
+    pair.frames(60);
+    let mut heard = lines_of(&pair.printed(), &["told", "asked"]);
+    heard.sort();
+    assert_eq!(heard, ["asked 0", "told 255 1"]);
+    // Nothing a client makes reaches the server, not even by its name.
+    let sent = lines_of(&pair.server_printed(), &["sent"]);
+    assert_eq!(sent, ["sent None nil", "sent None nil"]);
 }
