@@ -44,5 +44,6 @@ Once 32 MB have been made, those that nothing names any more are dropped. To a s
 - After a change the mesh is written out again once the running scripts have had their turn, however many changes there were.
 - It stays on the side it was made on: such content crosses the network as none.
 - The normal of a corner that has none given is that of all the faces that share it, the larger the more.
+- What the FACS methods give it moves a [face](meshes.md#faces). `SetFacsPose` with no bones clears a pose, and one that was never set has none. Only a virtual bone can be in one, and a combination takes no left and right unit together. **Proposed.**
 - A face of four corners is parted along its shorter diagonal. **Proposed.**
 - `RaycastLocal` reaches as far as its direction is long, and meets both sides of a face. **Proposed.**

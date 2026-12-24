@@ -293,6 +293,7 @@ fn advance(shared: &Shared, animator: InstanceId, dt: f64) {
         }
         if let Some(rig) = rig_of(&model, animator) {
             let (joints, numbers) = (player.mixer.pose(), player.mixer.numbers());
+            let joints = placewright_rig::description::retarget(&model, rig, joints);
             placewright_rig::apply_pose(&mut model, rig, &joints, &numbers, &mut player.posed);
         }
     }

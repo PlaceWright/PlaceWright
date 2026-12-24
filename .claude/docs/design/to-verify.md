@@ -303,3 +303,11 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 333. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
 334. Every number of `FluidForces`: how fast a plate, a ball and a cube fall in the end, how far a tilted plate glides, whether faces turned away from the air are pulled, and how strong and how large the eddies of `AirTurbulenceIntensity` are. The design is in [air](physics.md#air).
 335. Whether characters feel the air.
+760. How the poses of a face are mixed: whether moves and turns are added, and whether a combination counts by the product of its controls. The design does both.
+761. What `EditableMesh:SetFacsPose` does with no bones, what `GetFacsPose` gives for a unit with no pose, and the errors for a bone that is not virtual, a unit given twice and a left and a right one together. The design clears it, gives two empty tables, and refuses all three.
+762. Whether a `Bone` in a head overrides its face. The design says so.
+763. Whether a `Mask` of an animation graph takes the controls of a face by their names, or with `Head`. The design takes either.
+764. How an R15 animation is fitted to a rig that a `HumanoidRigDescription` describes: whether turns are carried from T-pose to T-pose, what a clavicle or a spine that the animation has not does, and what `OriginOffset` and each joint's `Size` and range do. The design carries turns, holds such joints in the T-pose, and ignores the rest.
+765. Whether a pose with a described rig's own name for a joint is used as it is. The design uses it.
+766. What each finger's angles are for a control of `DigitsRigDescription`, how long its last bone is taken to be, which way each of `Y` and `Z` turns, what `Range` and `Size` do, and what `GetFingerControl` gives before anything was set. The design is in [fingers](rig-and-animation.md#rigs-that-descriptions-describe).
+767. The error of the finger methods for an index that is not 1 to 5. The design raises one of its own.

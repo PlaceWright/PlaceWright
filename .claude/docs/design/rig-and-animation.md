@@ -157,6 +157,22 @@ The default R15 animations of Roblox's avatar play on the default rig: the 15 jo
 
 **Proposed:** unless `Workspace.Retargeting` is `Disabled`, a clip's moves, not its turns, are multiplied by the character's `HipHeight` over the clip's authored one, when the rig's holder is an R15 `Humanoid` and both are more than 0. So a crouch made on a tall character takes a short one down by as large a part of its height. `KeyframeSequence.AuthoredHipHeight` is documented as the height the animation was made for and not how it is used. An authored height of 1.35, which the reference calls the standard character's, is read as 2, which is what Studio now writes for one.
 
+## Rigs that descriptions describe
+
+`placewright_rig::description` reads the `HumanoidRigDescription` and the `DigitsRigDescription`s anywhere under a rig. The public pages say that a rig with them plays any R15 animation and that each joint's `TposeAdjustment` brings it to the T-pose, and not how. So all of this section is **Proposed**.
+
+**Fitting an animation.** `retarget` takes the pose the tracks mixed and gives the rig's own, just before it is applied.
+
+- Both rigs are thought of in a T-pose, where their limbs point the same ways. What is carried over is how each limb turns from there against the one it hangs from, about the axes of the root part. So the axes of a rig's joints, and bones between them that no description names, do not matter.
+- An R15 rig is in a T-pose with its arms raised by a quarter turn. The other's `TposeAdjustment` is the `Transform` its joint has in one.
+- A joint is matched as `Root` to `LowerTorso`, `Waist` to `UpperTorso`, `Neck` to `Head`, `LeftShoulder` to `LeftUpperArm` and so on. `Spine`, `Chest`, `HeadBase`, the clavicles and the toes go by their own names, and a finger's as `LeftHandIndex1` or `LeftIndex1`.
+- A joint the animation leaves is left. One that R15 rigs have not is held in the T-pose while the nearest that they have is moved.
+- A pose with the rig's own name for a joint, when no R15 part has it, was made for this rig and is used as it is.
+- A rig whose joints have the usual names and no `TposeAdjustment` is posed as if it had no description.
+- `ApplyJointVelocities` knows the joints by the names in the animation alone.
+
+**Fingers.** The three bones and the line from the knuckle to the tip are a figure with its corners on a circle, and Ptolemy's theorem gives its angles from that line's length, which is `X` of the control times the finger's. The knuckle bends to the palm by its angle in the figure, 90 degrees at most, then points aside about the vertical of the T-pose by `Y` and twists about the finger by `Z`. The last bone is taken to be as long as the one before it. A finger nothing has moved gives 1, 0, 0. `SetFingerTip` looks for the control that brings the tip nearest.
+
 ## Animation graphs
 
 `placewright_rig::graph` plays them. `read_graph` turns an `AnimationGraphDefinition` into a `Graph`, which never changes, and a `GraphPlay` is one track's playing of it. The rig crate has no Luau: the script crate works out the value of each expression before a step, in `playback/animation/formulas.rs`, with nothing in reach but the parameters and a few libraries, and with no loops, so that every one ends.
@@ -173,6 +189,7 @@ The default R15 animations of Roblox's avatar play on the default rig: the 15 jo
 - An `ObjectValue` that points at any other instance ties its property to the parameter of that instance's name. Whatever is in a state machine and has a `To` is a transition.
 - `InputPinData` is a version, a count, and each name after its length. A list of pins in another form is read as the pins its node type starts with.
 - A blend on a plane goes by gradient bands: an input counts fully where it stands and less towards every other. With `InputMode` by direction, a turn counts twice what a distance does.
+- A control of a face is blended as a joint is, and a `Mask` that does not name it takes it with `Head`.
 - A transition with no duration of its own takes 0.15 seconds.
 - An input that is selected starts again. One that is left in the middle of a blend holds the pose it had.
 - A `PrioritySelect` none of whose conditions holds stays as it is, and its interrupt rule keeps it only from an input higher up.

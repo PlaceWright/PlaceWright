@@ -9,6 +9,7 @@
 //! - [`providers`]: `KeyframeSequenceProvider` and `AnimationClipProvider`.
 //! - [`keyframes`]: `KeyframeSequence`, `Keyframe` and `Pose`.
 //! - [`curves`]: the curve classes and the values they are made of.
+//! - [`rig_description`]: the joints a rig's descriptions name, and its fingers.
 //! - [`formulas`] and [`pins`]: the expressions of an animation graph, and the inputs
 //!   of its nodes.
 
@@ -20,6 +21,7 @@ mod library;
 mod methods;
 mod pins;
 mod providers;
+mod rig_description;
 mod tracks;
 mod value_curve;
 
@@ -28,6 +30,7 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_rig::description::{BODY, HAND};
 use placewright_rig::graph::NODE_CLASS;
 
 use crate::runtime::call::{guard, share_method, Args};
@@ -50,7 +53,7 @@ const KEYFRAMES: &str = "KeyframeSequenceProvider";
 const CLIPS: &str = "AnimationClipProvider";
 
 /// The methods only some classes have, with a class that has each.
-pub(crate) const METHODS: [(&str, &str); 80] = [
+pub(crate) const METHODS: [(&str, &str); 88] = [
     ("LoadAnimation", ANIMATOR),
     ("LoadAnimation", CONTROLLER),
     ("LoadAnimation", HUMANOID),
@@ -131,6 +134,14 @@ pub(crate) const METHODS: [(&str, &str); 80] = [
     ("GetOrderedInputPinNames", NODE_CLASS),
     ("RemoveInputPin", NODE_CLASS),
     ("SetOrderedInputPinNames", NODE_CLASS),
+    ("GetJointFromName", BODY),
+    ("GetJointNames", BODY),
+    ("GetR15JointNames", BODY),
+    ("GetR6JointNames", BODY),
+    ("GetFingerControl", HAND),
+    ("GetFingerTip", HAND),
+    ("SetFingerControl", HAND),
+    ("SetFingerTip", HAND),
 ];
 
 /// The signals this module fires, by the class of the instance that has them.
@@ -225,6 +236,7 @@ pub(crate) fn register(
     providers::register(lua, shared, raw)?;
     keyframes::register(lua, shared, raw)?;
     pins::register(lua, shared, raw)?;
+    rig_description::register(lua, shared, raw)?;
     curves::register(lua, shared, raw)
 }
 

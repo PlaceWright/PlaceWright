@@ -183,7 +183,7 @@ pub struct Posed {
 
 /// The name an animation knows an instance by, if it is one that animations move, with
 /// its `Transform`: a joint goes by the part it moves, and a `Bone` by its own name.
-fn posable(model: &DataModel, id: InstanceId) -> Option<(Rc<str>, CFrame)> {
+pub(crate) fn posable(model: &DataModel, id: InstanceId) -> Option<(Rc<str>, CFrame)> {
     let class = model.class_name(id).ok()?;
     let moved = match &*class {
         JOINT_CLASS => joint(model, id)?.part1,

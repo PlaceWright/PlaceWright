@@ -414,3 +414,8 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a character whose joints hold as it dies is tipped backwards at 5 radians a second.
 - 2026-12-24: Proposed: an explosion takes a ball of its `BlastRadius` out of the terrain and leaves the water.
 - 2026-12-24: Proposed: the forces of the air, which `Workspace.FluidForces` turns on, follow a law of ours, since the public pages give the settings and no sums.
+- 2026-12-24: The poses of a face in a mesh file are not read. The only public description of their layout is a community write-up whose author says in its thread that it was reverse engineered. A face moves where a script gives its poses through `EditableMesh`, whose reference is public.
+- 2026-12-24: Root motion and `Animator:RegisterEvaluationParallelCallback` stay as they are: no public page describes them, and Roblox's staff say that root motion is not there yet.
+- 2026-12-24: Proposed: the poses of a face are added, and a combination counts by the product of its controls.
+- 2026-12-24: Proposed: an R15 animation is fitted to a rig that a `HumanoidRigDescription` describes by carrying each limb's turn from one T-pose to the other.
+- 2026-12-24: Proposed: the fingers of a `DigitsRigDescription` curl by a figure of our own from Ptolemy's theorem, which the reference names without the sums.

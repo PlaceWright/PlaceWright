@@ -11,7 +11,7 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `Animator` under a `Humanoid` or an `AnimationController` | Built | It must be in the game to load an animation |
 | `Motor6D.Transform`, `Bone.Transform` | Built | A joint is matched by the name of its `Part1`, a bone by its own |
 | `AnimationConstraint.Transform` | Built | Matched by the part of its `Attachment1` |
-| `FaceControls` | Partial | `NumberPose`s and the face's curves set its properties; nothing draws a face that moves |
+| `FaceControls` | Partial | `NumberPose`s and the face's curves set its properties, and a head whose poses a script gave to an [`EditableMesh`](parts.md#editablemesh) moves with them. The poses in a mesh file are not read: no public description of them was made without reverse engineering |
 | A track a client plays on its own character | Built | The server and every other client play it too |
 | A track the server plays, on a player's character or any other rig | Built | Every client plays it, and one that joins later is told of it |
 | A track a client plays on a rig that is not its character | Built | That client alone sees it |
@@ -30,8 +30,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `Animator:StepAnimations` | Built | |
 | `Animator.PreferLodEnabled` | Built | Kept; no track is ever throttled |
 | `Animator.EvaluationThrottled` | Built | Always false, since no evaluation is skipped |
-| `Animator.RootMotion`, `RootMotionWeight` | Partial | Read as no motion and 0. What takes root motion out of an animation is not documented |
-| `Animator:RegisterEvaluationParallelCallback` | Not built | Needs parallel Luau |
+| `Animator.RootMotion`, `RootMotionWeight` | Partial | Read as no motion and 0. Roblox's staff say that root motion is not there yet, and no public page describes it |
+| `Animator:RegisterEvaluationParallelCallback` | Not built | No public page says when it is called or with what |
 | `Animation.AnimationId` | Built | See [ids](#animations-by-id) |
 
 ## AnimationTrack
@@ -57,8 +57,8 @@ Each line is Built, Partial or Not built, as in the feature list. A line marked 
 | `FloatCurve`, `RotationCurve` | Built | Every method, with `FloatCurveKey` and `RotationCurveKey`; constant, linear and cubic keys with tangents |
 | `EulerRotationCurve`, `Vector3Curve` | Built | Every method and every `RotationOrder` |
 | `MarkerCurve` | Built | Every method |
-| `ValueCurve`, `ValueCurveKey` | Partial | Every method, for scripts. The bytes a file keeps its keys in are not documented, so one from a file has no keys, and its keys are not replicated. No animation is driven by one |
-| `AnimationRigData` | Partial | Loads and is kept; its methods are not documented |
+| `ValueCurve`, `ValueCurveKey` | Partial | Every method, for scripts. The bytes a file keeps its keys in are not documented, so one from a file has no keys, and its keys are not replicated. The public pages name nothing that one drives in an animation |
+| `AnimationRigData` | Partial | Loads and is kept. Its reference page gives it no members, so what it holds of the rig an animation was made on is not read |
 | `AnimationGraphDefinition` and its nodes | Built | See [animation graphs](#animation-graphs) |
 
 ## Animation graphs
@@ -83,11 +83,11 @@ An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation
 | Feature | Status | Note |
 |---|---|---|
 | Transitions | Built | Durations, curves, `WaitFor`, `When`, `Interruptible`, their triggers and each input's own overrides |
-| Parameters | Built | The graph's attributes, driven by `SetParameter`. One that sets itself back after it is read is not built: how a graph marks one is not documented |
+| Parameters | Built | The graph's attributes, driven by `SetParameter`. More than the 16 the pages advise still play |
 | Expressions | Built | Luau over the parameters, with `math`, `Vector2`, `Vector3`, `Color3` and `CFrame`. No loops or functions |
 | `AddInputPin`, `RemoveInputPin`, `GetOrderedInputPinNames`, `SetOrderedInputPinNames`, `InputPinsChanged` | Built | |
 | Markers of the clips | Built | |
-| Faces moved by a graph's clips | Not built | |
+| Faces moved by a graph's clips | Built | Blended as joints are. A `Mask` takes a control by its own name, or else with `Head`. **Proposed** |
 | The documented limits | Built | 256 nodes, 16 deep, 32 inputs of a `Blend2D`, 64 states, 8 transitions from each, 50 characters. A graph past one is refused with a warning |
 
 ## Animations by id
@@ -112,4 +112,18 @@ An `AnimationGraphDefinition` plays through an `AnimationTrack` as any animation
 | A joint no track moves | Built | Left for scripts to pose |
 | `AuthoredHipHeight` | Built | On an R15 `Humanoid`, moves are scaled to its `HipHeight`. **Proposed** |
 | `Workspace.Retargeting` | Built | `Disabled` plays moves as they were made; `Default` and `Enabled` fit them to the `HipHeight`, as above. No more of what it does is documented |
-| `HumanoidRigDescription`, `DigitsRigDescription` | Not built | Kept. How an animation is fitted to a rig they describe is not documented |
+| An R15 animation on a rig that a `HumanoidRigDescription` or `DigitsRigDescription` describes | Built | By the joints it names and their T-pose. How is [ours](../design/rig-and-animation.md#rigs-that-descriptions-describe). **Proposed** |
+| An animation made on another rig than an R15 one, on a third | Not built | What its rig was is in its `AnimationRigData` |
+
+## Rig descriptions
+
+| Member | Status | Note |
+|---|---|---|
+| `HumanoidRigDescription`: each joint and its `TposeAdjustment` | Built | |
+| `GetJointFromName`, `GetJointNames`, `GetR15JointNames`, `GetR6JointNames` | Built | |
+| Each joint's `RangeMin`, `RangeMax` and `Size`, and `OriginOffset` | Partial | Kept. The pages do not say what they do to an animation |
+| `DigitsRigDescription`: `Side`, each joint and its `TposeAdjustment` | Built | |
+| `SetFingerControl`, `GetFingerControl` | Built | The angles are ours, from the theorem the reference names |
+| `SetFingerTip` | Built | As near as the finger comes |
+| `GetFingerTip` | Built | Always `Vector3.zero`, as the reference says |
+| Each finger's `Range` and `Size` | Partial | Kept. What the solver does with them is not documented |

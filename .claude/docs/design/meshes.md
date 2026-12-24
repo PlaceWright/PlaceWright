@@ -13,13 +13,26 @@ The bytes are read as the [public community write-up](https://devforum.roblox.co
 | 1.00, 1.01 | Text, a corner at a time | Files written by hand |
 | 2.00 | A header, vertices of 36 or 40 bytes, triangles | Real files |
 | 3.00, 3.01 | As 2, with levels of detail | Files written by hand |
-| 4.00, 4.01, 5.00 | As 3, with a skeleton. What moves a face in 5 is not read | Real files of 4.01 |
+| 4.00, 4.01, 5.00 | As 3, with a skeleton. What moves a face in 5 is [not read](#faces) | Real files of 4.01 |
 | 6.00 | Named chunks, one after another; one not known is passed over | Files written by hand |
 | 7.00 | As 6, the mesh compressed with Draco: triangles in order, attributes plain, as whole numbers or quantized | Real files |
 
 Any other version, and Draco's EdgeBreaker, metadata and octahedral normals, are refused by name. Every count is held to the bytes left or to the most a mesh may have (4 million vertices or triangles, 8 Draco attributes) before anything is made for it, and a damaged file is an error and never a panic.
 
 `Mesh::posed(&Pose)` moves the vertices to where the bones are now. A bone the pose does not name keeps its place on its parent.
+
+## Faces
+
+A `Mesh` may have a `face`: where its bones go for each of the 50 controls of a `FaceControls` at its full, and for a combination of two or three. A script gives them to an [`EditableMesh`](solid-modelling.md#editablemesh), whose reference is public.
+
+- **From a file they are not read.** The one public description of how versions 5 and up keep them is the write-up above, whose author says in its thread that it was reverse engineered.
+- A mesh of ours that has them is written as version 4.00 with a block of our own after it, `placewright-face 1`, which no other reader looks at.
+- The scene reads the `FaceControls` in a head, each held to 0 to 1, and gives them in the `Pose`. A `Bone` in the part wins over the face for its own bone.
+
+**Proposed**, because the public pages do not say how poses are mixed:
+
+- The moves and turns of the poses are added, each by its control's number.
+- A combination adds how far its pose is from the sum of its controls' own, by the product of their numbers.
 
 ## From the tree
 

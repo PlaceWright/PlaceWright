@@ -143,8 +143,8 @@ What goes in is blocks, balls, cylinders, wedges, corner wedges, unions and `Mes
 | Vertices, faces, normals, UVs and colours: `Add…`, `Get…`, `Set…`, `Remove…`, `ResetNormal`, `Triangulate`, `MergeVertices`, `Clear` | Built | Parts that show the mesh are drawn as it changes |
 | `Batch…` | Built | |
 | `RaycastLocal`, `FindClosestPointOnSurface`, `FindClosestVertex`, `FindVerticesWithinSphere` | Built | |
-| Bones and their weights | Built | A virtual bone is kept as such and moves as any other |
-| `GetFacsPose`, `SetFacsPose` and the rest of the FACS methods | Not built | No face that moves is drawn |
+| Bones and their weights | Built | A virtual bone is kept as such, and only one can be in a pose of a face |
+| `GetFacsPose`, `SetFacsPose`, `SetFacsBonePose`, `GetFacsPoses`, `GetFacsCorrectivePose`, `SetFacsCorrectivePose`, `GetFacsCorrectivePoses` | Built | A `MeshPart` made of the mesh moves with the `FaceControls` in it. A mesh from a file has no poses, as those in the file are [not read](../design/meshes.md#faces) |
 | `Destroy` | Partial | A part that shows the mesh keeps its last look |
 
 An `EditableMesh` stays on the side that made it, as on Roblox: a part made of one on a server has no mesh on the clients. `CreateDataModelContentAsync` makes content that crosses.
