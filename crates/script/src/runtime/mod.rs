@@ -972,7 +972,6 @@ impl Runtime {
         self.resumption_point();
         crate::teleport::arrived(&self.shared);
         self.resumption_point();
-        crate::teleport::loaded(&self.shared);
         starting::loaded(&self.shared, player);
         self.resumption_point();
         let started = starting::start_client(&self.shared, &self.lua, player);

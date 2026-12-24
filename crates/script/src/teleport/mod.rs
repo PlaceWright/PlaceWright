@@ -27,8 +27,8 @@ use placewright_roles::{
     Arrival, Destination, GameId, JoinAnswer, PlaceId, Refused, ServerReply, Teleported, UserId,
 };
 
+pub(crate) use self::arriving::arrived;
 pub use self::arriving::Belongings;
-pub(crate) use self::arriving::{arrived, loaded};
 use crate::remote::session::is_here;
 use crate::runtime::signal::fire;
 use crate::runtime::task::{ResumeWith, Task};

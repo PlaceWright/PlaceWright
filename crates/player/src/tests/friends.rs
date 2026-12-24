@@ -22,6 +22,7 @@ pub(super) fn save(test: &str, player: &str) -> std::path::PathBuf {
 /// Starts taking in friends on 127.0.0.1, the place baked as a pack gives it, and returns the host's roles.
 fn host(test: &str) -> (Roles, Hosting) {
     let setup = ServerSetup {
+        places: roles::Places::of(None),
         place: PlaceFrom::Baked {
             name: "friends".to_owned(),
             bytes: Arc::new(super::packaged::baked(super::network::PLACE)),

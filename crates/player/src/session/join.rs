@@ -4,8 +4,8 @@
 //! at any step drops its connection, which cancels it.
 
 use placewright_client::limits;
-use placewright_client::Client;
-use placewright_roles::{CoordinatorLink, GameId, PlaceId, ServerId, UserId};
+use placewright_client::{Client, Departure};
+use placewright_roles::{CoordinatorLink, GameId, PlaceId, ServerAddress, ServerId, UserId};
 use placewright_transport::{Connection, Connector};
 use placewright_view::join::{AnswerWait, Step};
 
@@ -28,6 +28,8 @@ pub enum Progress {
 enum State {
     /// The coordinator was asked, and its answer is waited for.
     Asked(AnswerWait),
+    /// A teleport named the game server to connect to.
+    Told { departure: Departure, user: UserId },
     /// The game server is connected to, and the join sent.
     Connected {
         client: Box<Client>,
@@ -57,6 +59,14 @@ impl Join {
         }
     }
 
+    /// The join of a user who was teleported from another game server, which gave the
+    /// coordinator's answer along.
+    pub fn follow(departure: Departure, user: UserId) -> Join {
+        Join {
+            state: State::Told { departure, user },
+        }
+    }
+
     /// Takes the join one step on if it can, at `now` seconds. `client` makes the
     /// client on a new connection to the game server.
     pub fn poll(
@@ -82,16 +92,35 @@ impl Join {
         make: &mut dyn FnMut(Box<dyn Connection>) -> Result<Client, String>,
         now: f64,
     ) -> Result<Progress, String> {
+        let mut connect = |address: &ServerAddress| {
+            let connection = connector
+                .connect(&address.0)
+                .map_err(|error| limits::cannot_connect(&error.to_string()))?;
+            make(connection)
+        };
         match &mut self.state {
+            State::Told { departure, .. } => {
+                let mut client = connect(&departure.answer.address)?;
+                let State::Told { departure, user } =
+                    std::mem::replace(&mut self.state, State::Over)
+                else {
+                    unreachable!("the state was matched above")
+                };
+                let server = departure.answer.server;
+                client.join_from(departure)?;
+                self.state = State::Connected {
+                    client: Box::new(client),
+                    server,
+                    user,
+                };
+                Ok(Progress::Going(Step::Connecting))
+            }
             State::Asked(wait) => {
                 let Some(answer) = coordinator.poll_join() else {
                     return wait.look(now, None).map(Progress::Going);
                 };
                 let (answer, user) = answer.map_err(|error| reach_words(&error))?;
-                let connection = connector
-                    .connect(&answer.address.0)
-                    .map_err(|error| limits::cannot_connect(&error.to_string()))?;
-                let mut client = make(connection)?;
+                let mut client = connect(&answer.address)?;
                 client.join(&answer.ticket)?;
                 self.state = State::Connected {
                     client: Box::new(client),

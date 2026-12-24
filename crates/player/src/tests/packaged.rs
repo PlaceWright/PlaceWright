@@ -3,7 +3,7 @@
 
 use placewright_assets::content;
 use placewright_pack::{Kind, Sides};
-use placewright_roles::BUILD_ID;
+use placewright_roles::{PlaceId, BUILD_ID};
 
 use super::friends::save;
 use super::network::PLACE;
@@ -29,14 +29,6 @@ fn bundle() -> Vec<u8> {
     builder.build(BUILD_ID, Sides::BOTH).unwrap().bundle()
 }
 
-/// The start place [`bundle`] holds.
-fn expected() -> pack::StartPlace {
-    pack::StartPlace {
-        bytes: baked(PLACE),
-        game: Some("My Game".to_owned()),
-    }
-}
-
 #[test]
 fn the_runtime_finds_its_pack_given_then_attached_then_beside() {
     let folder = save("packaged", "game");
@@ -56,7 +48,7 @@ fn the_runtime_finds_its_pack_given_then_attached_then_beside() {
     let found = pack::find(None, &program).unwrap();
     assert_eq!(found, Found::Beside(beside.clone()));
     assert_eq!(found.game_name(), "MyGame");
-    assert_eq!(pack::start_place(&found).unwrap(), expected());
+    assert_eq!(pack::place(&found, None).unwrap(), baked(PLACE));
 
     // Attached is looked for before beside.
     let mut attached = b"MZ pretend this is the runtime".repeat(100);
@@ -64,7 +56,9 @@ fn the_runtime_finds_its_pack_given_then_attached_then_beside() {
     std::fs::write(&program, attached).unwrap();
     let found = pack::find(None, &program).unwrap();
     assert_eq!(found, Found::Attached(program.clone()));
-    assert_eq!(pack::start_place(&found).unwrap(), expected());
+    assert_eq!(pack::place(&found, None).unwrap(), baked(PLACE));
+    assert_eq!(pack::place(&found, Some(PlaceId(3))).unwrap(), baked(PLACE));
+    assert!(pack::place(&found, Some(PlaceId(4))).is_err());
     let content = pack::Content::read(Some(&found), None).unwrap();
     assert!(content.open(Some(&found)).is_ok());
 

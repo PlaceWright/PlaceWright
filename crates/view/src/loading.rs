@@ -7,7 +7,7 @@ use crate::WorldView;
 
 /// How long the loading screen waits for the images the world names before it shows
 /// the world without them, in seconds from when the player is let in.
-const IMAGE_WAIT: f64 = 15.0;
+pub(crate) const IMAGE_WAIT: f64 = 15.0;
 
 /// The wait, once the player is let in, for a world that can be shown.
 #[derive(Clone, Copy, Debug)]

@@ -237,7 +237,7 @@ pub(crate) struct Tree {
     by_id: HashMap<InstanceId, usize>,
     /// The layers, in the order they came.
     pub layers: Vec<usize>,
-    /// What layers may be in: the player's `PlayerGui` and the `Workspace`.
+    /// What layers may be in: the player's `PlayerGui`, the `Workspace` and `CoreGui`.
     pub places: Vec<InstanceId>,
     /// The last version given to a layer. No two are ever given the same.
     versions: u64,

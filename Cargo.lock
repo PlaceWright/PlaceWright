@@ -4452,6 +4452,7 @@ name = "placewright-view"
 version = "0.0.0"
 dependencies = [
  "placewright-client",
+ "placewright-pack",
  "placewright-render",
  "placewright-roles",
  "placewright-scene",

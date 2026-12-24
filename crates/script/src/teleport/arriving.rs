@@ -156,17 +156,12 @@ pub(crate) fn arrived(shared: &Shared) {
     fire(shared, service, "LocalPlayerArrivedFromTeleport", &[args]);
 }
 
-/// The place has loaded: the interface of the way is shown no more, unless a script has
-/// taken it.
-pub(crate) fn loaded(shared: &Shared) {
-    let Some(gui) = shared.teleport.client.arrived_gui.get() else {
-        return;
-    };
-    let mut model = shared.model.borrow_mut();
+/// The interface of the way, while it is still where it was put.
+fn waiting_gui(shared: &Shared) -> Option<InstanceId> {
+    let gui = shared.teleport.client.arrived_gui.get()?;
+    let model = shared.model.borrow();
     let core = model.service("CoreGui");
-    if core.is_some() && model.parent(gui) == Ok(core) {
-        let _ = model.set_parent(gui, None);
-    }
+    (core.is_some() && model.parent(gui) == Ok(core)).then_some(gui)
 }
 
 impl Runtime {
@@ -190,7 +185,7 @@ impl Runtime {
 
     /// On a client that has come from another server, before its scripts start: what it
     /// brought, and whether its player was teleported here with `data`. An interface it
-    /// brought is under `CoreGui` until the place has loaded.
+    /// brought is under `CoreGui` until [`arriving_gui_done`](Self::arriving_gui_done).
     pub fn arrive(&self, belongings: Belongings, data: Option<Argument>) {
         let client = &self.shared.teleport.client;
         client.arriving.set(true);
@@ -205,6 +200,20 @@ impl Runtime {
         if let (Ok(core), Ok(gui)) = (core, gui) {
             let _ = model.set_parent(gui, Some(core));
             client.arrived_gui.set(Some(gui));
+        }
+    }
+
+    /// Whether the interface that the player brought is shown over the place, which no
+    /// script has taken from there.
+    pub fn shows_arriving_gui(&self) -> bool {
+        waiting_gui(&self.shared).is_some()
+    }
+
+    /// The place can be seen: the interface of the way is shown no more, unless a
+    /// script has taken it.
+    pub fn arriving_gui_done(&self) {
+        if let Some(gui) = waiting_gui(&self.shared) {
+            let _ = self.shared.model.borrow_mut().set_parent(gui, None);
         }
     }
 }
