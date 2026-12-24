@@ -14,7 +14,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::interpolate::{DEFAULT_SPACING, INTERPOLATION_DELAY};
 use placewright_replication::{Change, Interpolator, Mirror, NetId, RemoteMovement, WireValue};
 
-use crate::FURTHEST_STEP;
+use crate::own_character::FURTHEST_STEP;
 
 /// How long after the last word of a part, in seconds, it is taken to have come to rest
 /// if no other list has said so. **Proposed.**

@@ -1,0 +1,296 @@
+//! What the client does with what the server sent: applies it to the tree, puts the other
+//! players' characters where they are, and says why a connection closed.
+
+use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID};
+use placewright_core::made::Made;
+use placewright_core::{InstanceId, Value};
+use placewright_players::remote;
+use placewright_replication::{close, Applied, Change, ToClient};
+use placewright_roles::{GameId, PlaceId};
+use placewright_script::{Here, TrackMirror};
+use placewright_simulation::tracks;
+use placewright_transport::close as transport_close;
+use placewright_transport::{Channel, ConnectionState, MessageConnection};
+
+use crate::{limits, Client};
+
+impl Client {
+    /// Takes everything the server has sent and applies it to the tree, then lets
+    /// the scripts hear of it. Fails once the connection has closed.
+    pub fn receive(&mut self) -> Result<(), String> {
+        let mut applied = false;
+        let now = self.runtime.time();
+        while let Some(message) = self
+            .connection
+            .recv_message::<ToClient>(Channel::Reliable)
+            .or_else(|| {
+                self.connection
+                    .recv_message::<ToClient>(Channel::Unreliable)
+            })
+        {
+            match message {
+                Ok(ToClient::Changes { changes, last }) => {
+                    self.waiting.extend(changes);
+                    if last {
+                        let later = self.apply(now);
+                        if !later.is_empty() {
+                            // The scripts hear of the new players before their
+                            // characters, as on Roblox, where a character is added
+                            // after its player: a `CharacterAdded` connected in
+                            // `PlayerAdded` hears the first.
+                            self.runtime.deliver();
+                            let mut model = self.runtime.model().borrow_mut();
+                            for (player, old) in later {
+                                remote::property_set(&mut model, player, "Character", &old);
+                            }
+                        }
+                        applied = true;
+                    }
+                }
+                Ok(ToClient::Teleport(word)) => {
+                    self.teleport_told(word);
+                    applied = true;
+                }
+                Ok(ToClient::LocalPlayer { player, server }) => {
+                    self.runtime.set_here(&Here {
+                        job: server.job,
+                        game: GameId(server.game),
+                        place: PlaceId(server.place),
+                        private_server: server.private_server,
+                    });
+                    if !server.arrived {
+                        self.luggage = None;
+                    }
+                    let Some(player) = self.mirror.instance(player) else {
+                        return Err("the game server named a player it never sent".to_owned());
+                    };
+                    remote::set_local_player(&mut self.runtime.model().borrow_mut(), player)
+                        .map_err(|error| error.to_string())?;
+                    self.player = Some(player);
+                    applied = true;
+                }
+                Ok(ToClient::Correct {
+                    correction,
+                    root,
+                    cframe,
+                }) => {
+                    // The server moved the character, or would not have it where this
+                    // side said: it goes where the server has it, as if a script had
+                    // moved it, and what was said before is stale.
+                    self.correction = correction;
+                    self.told_movement = None;
+                    if let Some(root) = self.mirror.instance(root) {
+                        let mut model = self.runtime.model().borrow_mut();
+                        let _ = model.set(root, "CFrame", Value::CFrame(cframe));
+                    }
+                    applied = true;
+                }
+                Ok(ToClient::Moved(movement)) => {
+                    let remote = self.remotes.entry(movement.root).or_default();
+                    remote.push(&movement, now);
+                }
+                Ok(ToClient::States { humanoid, states }) => {
+                    if let Some(humanoid) = self.mirror.instance(humanoid) {
+                        self.follow_states(humanoid, &states);
+                    }
+                    applied = true;
+                }
+                Ok(ToClient::Animation { animator, tracks }) => {
+                    if let Some(animator) = self.mirror.instance(animator) {
+                        let tracks: Vec<TrackMirror> = tracks.iter().map(tracks::mirror).collect();
+                        self.runtime.mirror_tracks(animator, &tracks);
+                    }
+                    applied = true;
+                }
+                Ok(ToClient::Terrain { terrain, chunks }) => {
+                    let model = self.runtime.model().borrow();
+                    if !self.mirror.apply_terrain(&model, terrain, &chunks) {
+                        drop(model);
+                        self.warn("terrain from the server was dropped");
+                    }
+                }
+                Ok(ToClient::Remote(call)) => {
+                    self.remote_arrived(call);
+                    applied = true;
+                }
+                Ok(ToClient::Own {
+                    group,
+                    epoch,
+                    parts,
+                }) => self.own(group, epoch, parts),
+                Ok(ToClient::Disown { group }) => self.disown(group),
+                Ok(ToClient::Made { name, bytes }) => {
+                    let model = self.runtime.model().borrow();
+                    Made::of(&model).told(&model, &name, bytes);
+                }
+                Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
+                Ok(ToClient::Ping { seconds, time }) => {
+                    // It was half the way there and back on its way here.
+                    let on_its_way = f64::from(seconds) / 2.0;
+                    self.runtime.hear_server_time(time + on_its_way);
+                    if let Some(player) = self.player {
+                        self.runtime.set_ping(player, f64::from(seconds));
+                    }
+                }
+                Err(error) => self.warn(&format!("a message was dropped: {error}")),
+            }
+        }
+        applied |= self.pose_remotes(now);
+        {
+            let mut model = self.runtime.model().borrow_mut();
+            applied |= self.smooth.pose(&mut model, &self.mirror, now);
+        }
+        if applied {
+            self.runtime.deliver();
+        }
+        self.load_meshes();
+        if self.player.is_some() {
+            self.join_sent = None;
+        }
+        match self.connection.state() {
+            // Its reason says it all, in the same words the coordinator uses.
+            ConnectionState::Closed(info)
+                if matches!(
+                    info.code,
+                    close::BUILD_MISMATCH
+                        | close::SHUT_DOWN
+                        | close::JOINED_ELSEWHERE
+                        | close::KICKED
+                        | close::FULL
+                ) =>
+            {
+                Err(info.reason.clone())
+            }
+            ConnectionState::Closed(info)
+                if self.player.is_none()
+                    && matches!(
+                        info.code,
+                        transport_close::UNREACHABLE
+                            | transport_close::HANDSHAKE_FAILED
+                            | transport_close::TIMED_OUT
+                    ) =>
+            {
+                Err(limits::cannot_connect(&info.reason))
+            }
+            ConnectionState::Closed(info) if self.player.is_none() && info.code == 0 => Err(
+                "The game server closed the connection before letting you in. Try joining again."
+                    .to_owned(),
+            ),
+            ConnectionState::Closed(info) if self.player.is_none() => Err(format!(
+                "the game server refused the join: {} (code {}). Try joining again.",
+                info.reason, info.code
+            )),
+            ConnectionState::Closed(info) if info.code == 0 => {
+                Err(limits::lost("the game server closed the connection"))
+            }
+            ConnectionState::Closed(info) => Err(limits::lost(&format!(
+                "{} (code {})",
+                info.reason, info.code
+            ))),
+            _ => match self.join_sent {
+                Some(sent) if (self.clock)() - sent > limits::LET_IN_LIMIT.as_secs_f64() => {
+                    Err(limits::NOT_LET_IN.to_owned())
+                }
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// Puts the `Humanoid` of another player's character through the states the
+    /// server said it entered, in order, firing what its controller would. Death is
+    /// this side's to see from the health it is told.
+    fn follow_states(&mut self, humanoid: InstanceId, states: &[u32]) {
+        let mut model = self.runtime.model().borrow_mut();
+        for state in states.iter().filter_map(|n| HumanoidState::from_number(*n)) {
+            let old = humanoid::state(&model, humanoid);
+            if old == HumanoidState::Dead {
+                break;
+            }
+            if state == HumanoidState::Dead || state == old {
+                continue;
+            }
+            humanoid::set_state(&mut model, humanoid, state);
+            self.followers.entered(&mut model, humanoid, old, state);
+        }
+    }
+
+    /// Puts the root part of each other player's living character where its
+    /// movements say it was a moment ago, by the server's clock, at the client's
+    /// clock `now`; the rest of it follows from its joints and the tracks that play.
+    /// Forgets the characters that are gone or dead. Returns whether any was put.
+    fn pose_remotes(&mut self, now: f64) -> bool {
+        if self.remotes.is_empty() {
+            return false;
+        }
+        let mut model = self.runtime.model().borrow_mut();
+        let (mirror, followers) = (&self.mirror, &mut self.followers);
+        self.remotes.retain(|root, remote| {
+            let Some(root) = mirror.instance(*root) else {
+                return false;
+            };
+            let Ok(Some(character)) = model.parent(root) else {
+                return false;
+            };
+            let humanoid = model
+                .find_first_child_of_class(character, HUMANOID)
+                .ok()
+                .flatten();
+            if humanoid.is_some_and(|h| humanoid::state(&model, h) == HumanoidState::Dead) {
+                return false;
+            }
+            // One in a seat is where this side has the seat.
+            let seated = humanoid.and_then(|h| humanoid::seated_frame(&model, h, root));
+            if let Some((cframe, velocity)) = remote.at(now).filter(|_| seated.is_none()) {
+                // As the simulation moves a part: no event.
+                let _ = model.set_quietly(root, "CFrame", Value::CFrame(cframe));
+                let velocity_value = Value::Vector3(velocity);
+                let _ = model.set_quietly(root, humanoid::ROOT_VELOCITY, velocity_value);
+                if let Some(humanoid) = humanoid {
+                    followers.moved(&mut model, humanoid, velocity);
+                }
+            }
+            true
+        });
+        followers.forget_gone(&model);
+        !self.remotes.is_empty()
+    }
+
+    /// Applies a whole list of changes, and fires the signals of players and
+    /// characters that the tree itself does not. The character of a player made in
+    /// this list is not announced: it is returned, with what `Character` read before,
+    /// for the caller to announce once `PlayerAdded` has been heard.
+    fn apply(&mut self, now: f64) -> Vec<(InstanceId, Value)> {
+        let mut model = self.runtime.model().borrow_mut();
+        let mut made = std::collections::HashSet::new();
+        let mut later = Vec::new();
+        for change in std::mem::take(&mut self.waiting) {
+            if let Change::Remove { id } = &change {
+                if let Some(instance) = self.mirror.instance(*id) {
+                    remote::removing(&mut model, instance);
+                }
+            }
+            let owned = |part| self.parts.owns(part);
+            let kept = (self.smooth).keep(&mut model, &self.mirror, &made, owned, change);
+            let Some(change) = kept else {
+                continue;
+            };
+            match self.mirror.apply(&mut model, change) {
+                Ok(Applied::Parented { id, parent }) => remote::parented(&mut model, id, parent),
+                Ok(Applied::Set { id, property, old }) => {
+                    if property == "Character" && made.contains(&id) {
+                        later.push((id, old));
+                    } else {
+                        remote::property_set(&mut model, id, &property, &old);
+                    }
+                }
+                Ok(Applied::Created(id)) => {
+                    made.insert(id);
+                }
+                Ok(Applied::Removed(_)) => {}
+                Err(error) => self.warn(&error.to_string()),
+            }
+        }
+        self.smooth.finish(&mut model, &self.mirror, now);
+        later
+    }
+}

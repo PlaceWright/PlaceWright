@@ -1,0 +1,102 @@
+//! What the host gives a client to load from the game's pack: fonts, meshes, animations
+//! and sounds. And whether the loading screen may go before they have come.
+
+use crate::{limits, AnimationFeed, Client, FontFeed, MeshFeed, Sounds};
+
+impl Client {
+    /// Gives the client the pack its interface's fonts come from. The host does it at
+    /// startup. A client given nothing lays words out and has no letters to draw.
+    pub fn set_fonts(&mut self, fonts: FontFeed) {
+        self.fonts = Some(fonts);
+    }
+
+    /// Gives the client the pack the meshes its parts collide as come from. The host does
+    /// it at startup. A client given nothing has them collide as their boxes.
+    pub fn set_meshes(&mut self, meshes: MeshFeed) {
+        self.meshes = Some(meshes);
+    }
+
+    /// Asks for the meshes parts collide as and takes one that has come.
+    /// [`receive`](Self::receive) does it, before the frame's steps.
+    pub(crate) fn load_meshes(&mut self) {
+        let warning = self.meshes.as_mut().and_then(|meshes| {
+            let model = self.runtime.model().borrow();
+            meshes.run(&model, &self.world, (self.clock)())
+        });
+        if let Some(warning) = warning {
+            self.warn(&warning);
+        }
+    }
+
+    /// Asks for the fonts the interface needs and takes those that have come.
+    /// [`frame`](Self::frame) does it before the render step, which lays out the words
+    /// that waited for them.
+    pub fn load_fonts(&mut self) {
+        let Some(fonts) = self.fonts.as_mut() else {
+            return;
+        };
+        let warnings = fonts.run(&mut self.runtime.gui(), (self.clock)());
+        for warning in warnings {
+            self.warn(&warning);
+        }
+    }
+
+    /// Gives the client the pack the game's own animations come from. The host does it at
+    /// startup, before the client's scripts start. A client given nothing has the
+    /// engine's own alone.
+    pub fn set_animations(&mut self, animations: AnimationFeed) {
+        self.animations = animations;
+    }
+
+    /// Whether the game has the default loading screen taken away before the world is
+    /// ready: a script called `ReplicatedFirst:RemoveDefaultLoadingScreen`, the player
+    /// brought an interface to show on the way from another place, or there is
+    /// something in `ReplicatedFirst` and the player was let in more than
+    /// [`limits::OWN_SCREEN_AFTER`] ago, `waited` being how long.
+    pub fn removes_loading_screen(&self, waited: f64) -> bool {
+        self.runtime.loading_screen_removed()
+            || self.runtime.shows_arriving_gui()
+            || waited > limits::OWN_SCREEN_AFTER && {
+                let model = self.runtime.model().borrow();
+                let first = model.service("ReplicatedFirst");
+                first.is_some_and(|first| model.children(first).is_ok_and(|c| !c.is_empty()))
+            }
+    }
+
+    /// Whether a font the interface needs has not come yet.
+    pub fn waits_for_fonts(&self) -> bool {
+        self.fonts.as_ref().is_some_and(|fonts| fonts.pending() > 0)
+    }
+
+    /// Gives the client what its sounds are heard through: the clips come from the
+    /// game's pack and play on the host's output. The host does it at startup, before
+    /// the client's scripts start. A client given nothing keeps its sounds' state and
+    /// plays none.
+    pub fn set_sounds(&mut self, sounds: Sounds) {
+        self.runtime.hear_sounds();
+        self.sounds = Some(sounds);
+    }
+
+    /// What scripts asked of effects since the last time, for whatever shows them.
+    pub fn take_effect_commands(&self) -> Vec<placewright_core::effects::EffectCommand> {
+        self.runtime.take_effect_commands()
+    }
+
+    /// Hands what the runtime asked of its sounds since the last frame to the output,
+    /// and tells the runtime of each clip that has come. [`frame`](Self::frame) does
+    /// it last; a host that runs a frame's parts itself calls it after the render
+    /// step.
+    pub fn play_sounds(&mut self) {
+        let Some(sounds) = self.sounds.as_mut() else {
+            return;
+        };
+        let commands = self.runtime.take_sound_commands();
+        let turn = sounds.run(commands, (self.clock)());
+        for (content, seconds) in turn.loaded {
+            self.runtime.sound_loaded(&content, seconds);
+        }
+        for warning in turn.warnings {
+            self.warn(&warning);
+        }
+    }
+}
