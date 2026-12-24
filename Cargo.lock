@@ -4121,6 +4121,7 @@ version = "0.0.0"
 dependencies = [
  "placewright-classdata",
  "placewright-core",
+ "placewright-mesh",
  "placewright-place",
  "placewright-terrain",
  "placewright-testkit",
@@ -4137,6 +4138,7 @@ dependencies = [
  "placewright-pack",
  "placewright-replication",
  "placewright-rig",
+ "placewright-solid",
  "placewright-testkit",
  "rbx_binary",
  "rbx_dom_weak",
@@ -4279,9 +4281,11 @@ dependencies = [
  "placewright-classdata",
  "placewright-core",
  "placewright-gui",
+ "placewright-mesh",
  "placewright-players",
  "placewright-rig",
  "placewright-roles",
+ "placewright-solid",
  "placewright-sound",
  "placewright-terrain",
  "placewright-text",
@@ -4341,6 +4345,15 @@ dependencies = [
  "placewright-script",
  "placewright-testkit",
  "placewright-transport",
+]
+
+[[package]]
+name = "placewright-solid"
+version = "0.0.0"
+dependencies = [
+ "placewright-classdata",
+ "placewright-core",
+ "placewright-mesh",
 ]
 
 [[package]]

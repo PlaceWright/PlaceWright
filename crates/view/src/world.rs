@@ -214,6 +214,7 @@ impl WorldView {
         if let Some(images) = &mut self.images {
             // An image asked for now is drawn once it has come; until then its surface
             // is not drawn.
+            images.follow(&client.runtime.model().borrow());
             images.want_frame(&frame);
             warnings.extend(meter.part("images", || {
                 images.poll_within(now, &mut budget.in_turn(feeding))

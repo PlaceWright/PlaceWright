@@ -617,6 +617,13 @@ impl GameServer {
             if changes.iter().any(places) {
                 self.send_to(index, &ToClient::Clock { time: now });
             }
+            let made = {
+                let model = self.runtime.model().borrow();
+                self.clients[index].view.made_before(&model, &changes)
+            };
+            for message in &made {
+                self.send_to(index, message);
+            }
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);
             }

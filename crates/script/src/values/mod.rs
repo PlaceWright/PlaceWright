@@ -336,7 +336,8 @@ pub(crate) fn field(
             &item.enum_name,
         )?)),
         (Value::Other(_) | Value::Content(_) | Value::PhysicalProperties(_), _) => {
-            let found = region::field(value, key)
+            let found = crate::solid::content_field(shared, value, key)
+                .or_else(|| region::field(value, key))
                 .or_else(|| small_types::field(value, key))
                 .or_else(|| records::field(value, key));
             return found.map(|found| to_lua(shared, lua, &found)).transpose();

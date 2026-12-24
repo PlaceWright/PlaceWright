@@ -30,6 +30,7 @@ placewright-text = { path = "crates/text" }
 placewright-gui = { path = "crates/gui" }
 placewright-terrain = { path = "crates/terrain" }
 placewright-mesh = { path = "crates/mesh" }
+placewright-solid = { path = "crates/solid" }
 placewright-store = { path = "crates/store" }
 placewright-ticket = { path = "crates/ticket" }
 placewright-login = { path = "crates/login" }

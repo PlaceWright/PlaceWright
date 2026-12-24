@@ -9,9 +9,9 @@ use std::rc::Rc;
 
 use placewright_mesh::{Bone, Frame as Rest, Mesh, Vertex};
 use placewright_render::{
-    Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fit, Frame, Image, Lighting,
-    MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer, Shade, Shape, Surface,
-    Tiling, Transform, WgpuRenderer,
+    Adorn, AdornCorner, AdornDepth, Block, Camera, Color, Face, Fidelity, Fit, Frame, Image,
+    Lighting, MapKind, Maps, Material, Model, ModelMap, ModelMesh, Placing, Renderer, Shade, Shape,
+    Surface, Tiling, Transform, WgpuRenderer,
 };
 use support::{close, near, renderer, rgb};
 
@@ -44,6 +44,7 @@ fn block(mesh: &str, size: [f32; 3]) -> Block {
             double_sided: false,
             skin: None,
             shade: Shade::Times,
+            fidelity: Fidelity::Automatic,
         })),
     }
 }
@@ -215,6 +216,51 @@ fn a_mesh_painted_by_its_vertices_shows_them_or_the_parts_colour() {
     assert!(g > 60 && r < g / 3 && b < g / 3, "{:?}", [r, g, b]);
     let [r, g, b] = shown(Shade::None, RED);
     assert!(r > 60 && g < r / 3 && b < r / 3, "{:?}", [r, g, b]);
+}
+
+#[test]
+fn a_mesh_far_away_is_drawn_at_a_lesser_level_of_detail() {
+    let Some(mut renderer) = renderer(SIZE, SIZE, true) else {
+        return;
+    };
+    // The full mesh is a square; the lesser level is its lower half alone.
+    let vertex = |x: f32, y: f32| Vertex {
+        position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        color: [255; 4],
+        ..Default::default()
+    };
+    let mesh = Mesh {
+        vertices: vec![
+            vertex(-0.5, -0.5),
+            vertex(0.5, -0.5),
+            vertex(0.5, 0.5),
+            vertex(-0.5, 0.5),
+        ],
+        triangles: vec![[0, 1, 2], [0, 2, 3]],
+        lesser: vec![vec![[0, 1, 2]]],
+        ..Mesh::default()
+    };
+    renderer.set_mesh("card", Some(ModelMesh::new(mesh)));
+    // It fills the same of the picture however far it is. What only the full mesh covers
+    // is its upper left.
+    let mut whole = |away: f32, fidelity| {
+        let mut card = block("card", [away, away, 1.0]);
+        card.transform.position[2] = -away;
+        card.model.as_mut().unwrap().fidelity = fidelity;
+        let mut shown = frame(vec![card], Vec::new());
+        shown.camera.transform = Transform::IDENTITY;
+        let image = draw(&mut renderer, &shown);
+        assert!(
+            rgb(&image, 260, 260)[0] > 20,
+            "{away}: its lower right shows"
+        );
+        rgb(&image, 140, 140)[0] > 20
+    };
+    assert!(whole(200.0, Fidelity::Automatic));
+    assert!(!whole(300.0, Fidelity::Automatic));
+    assert!(whole(300.0, Fidelity::Precise));
+    assert!(!whole(20.0, Fidelity::Performance));
 }
 
 /// A square two studs wide facing the camera, `away` before it.

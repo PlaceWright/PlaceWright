@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_render::{AlphaMode, Block, Color, Face, Fit, Lay, Shade, Shape};
+use placewright_render::{AlphaMode, Block, Color, Face, Fidelity, Fit, Lay, Shade, Shape};
 use placewright_scene::blocks;
 
 struct Tree {
@@ -254,4 +254,52 @@ fn a_union_shows_the_colours_of_its_parts_or_its_own() {
     assert_eq!(&*model.mesh, "placewright://unions/a#smooth=30");
     assert_eq!(model.shade, Shade::None);
     assert_eq!(block.color, Color::new(1.0, 0.0, 0.0));
+}
+
+#[test]
+fn how_finely_a_mesh_is_drawn_is_as_its_part_asks() {
+    let mut tree = Tree::new();
+    let part = tree.part("MeshPart", [4.0; 3]);
+    tree.content(part, "MeshContent", "rbxassetid://9");
+    let fidelity = |tree: &Tree| tree.blocks()[0].model.as_ref().unwrap().fidelity;
+    assert_eq!(fidelity(&tree), Fidelity::Automatic);
+    for (item, wanted) in [
+        ("Precise", Fidelity::Precise),
+        ("Performance", Fidelity::Performance),
+        ("Automatic", Fidelity::Automatic),
+    ] {
+        tree.item(part, "RenderFidelity", "RenderFidelity", item);
+        assert_eq!(fidelity(&tree), wanted, "{item}");
+    }
+}
+
+#[test]
+fn what_solid_modelling_made_off_its_part_is_drawn_and_measured_there() {
+    let mut tree = Tree::new();
+    let part = tree.part("UnionOperation", [4.0, 2.0, 2.0]);
+    tree.content(part, "Content", "placewright://made/a@0.5,0,-1");
+    let block = &tree.blocks()[0];
+    assert_eq!(mesh(block), "placewright://made/a");
+    assert_eq!(block.transform.position, [2.0, 0.0, -2.0]);
+    let model = tree.add("Model", tree.workspace);
+    tree.model.set_parent(part, Some(model)).unwrap();
+    let (middle, size) = placewright_core::model::bounding_box(&tree.model, model);
+    assert_eq!((middle.position, size), ([2.0, 0.0, -2.0], [4.0, 2.0, 2.0]));
+}
+
+#[test]
+fn a_part_of_a_mesh_a_script_edits_keeps_the_scale_it_was_made_at() {
+    use placewright_core::made::{edited, Made};
+    let mut tree = Tree::new();
+    let made = Made::of(&tree.model);
+    let live = made.name_edited(tree.workspace);
+    let name = made.keep_edited(&live, [1].into(), [2.0, 4.0, 1.0], [1.0, 0.0, 0.0]);
+    let part = tree.part("MeshPart", [4.0; 3]);
+    tree.content(part, "MeshContent", &name);
+    let block = &tree.blocks()[0];
+    let model = block.model.as_ref().unwrap();
+    assert_eq!((&model.mesh, model.fit), (&live, Fit::Times));
+    assert_eq!(edited(&name).unwrap().live, &*live);
+    assert_eq!(block.size, [2.0, 1.0, 4.0]);
+    assert_eq!(block.transform.position, [-2.0, 0.0, 0.0]);
 }

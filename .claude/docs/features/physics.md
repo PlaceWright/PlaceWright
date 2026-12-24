@@ -55,7 +55,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `BreakJoints`, `breakJoints`, `MakeJoints`, `makeJoints`, on a part or a `Model` | Built | `MakeJoints` joins touching surfaces by their `SurfaceType` |
 | `Workspace:JoinToOutsiders`, `UnjoinFromOutsiders`, `BreakJoints`, `MakeJoints` | Built | |
 | `CanSetNetworkOwnership`, `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto` | Built | See [replication](replication.md#network-ownership) |
-| `UnionAsync`, `SubtractAsync`, `IntersectAsync` | Not built | Solid modelling as the game runs |
+| `UnionAsync`, `SubtractAsync`, `IntersectAsync` | Built | In [parts](parts.md#solid-modelling) |
 
 ## Shapes
 
@@ -64,9 +64,9 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | Block, ball, cylinder | Built | Mass as `GetMass` gives in Studio |
 | `WedgePart`, `CornerWedgePart` | Built | Exact |
 | `TrussPart` | Built | Collides as its box |
-| `MeshPart` | Partial | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes). The physics takes the mesh; no host hands it one yet, so in play it is still its box |
+| `MeshPart` | Built | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes) |
 | A part with a `SpecialMesh` | Built | Collides as the part, whatever it shows, as on Roblox |
-| `UnionOperation` and other solid modelling | Built | Collides as its `CollisionFidelity` says, once it is [made a mesh](../design/meshes.md#unions); one that cannot be is its box |
+| `UnionOperation` and other solid modelling | Built | Collides as its `CollisionFidelity` says, once it is [made a mesh](../design/meshes.md#unions), from the place or by a script; one that cannot be is its box |
 | `Terrain` | Built | A mesh of its surface for each chunk, rebuilt only where the terrain changed; see [terrain](terrain.md#collision) |
 
 ## Behaviour against Studio
@@ -95,7 +95,7 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `WeldConstraint` | Built | `Part0`, `Part1`, `Enabled`, `Active` |
 | `RigidConstraint` | Built | |
 | `Attachment` | Built | Its frame, axes and world properties, read and set; nested ones too |
-| `Bone` | Partial | An attachment. `Transform` is held and read and moves no mesh |
+| `Bone` | Built | An attachment. Its `CFrame` and `Transform` bend the mesh it is in |
 | `HingeConstraint` | Built | Free, motor and servo, limits, `Restitution`, `CurrentAngle` |
 | `BallSocketConstraint` | Built | Cone and twist limits, `Restitution`, `MaxFrictionTorque` |
 | `PrismaticConstraint` | Built | Free, motor and servo, limits, `CurrentPosition` |

@@ -47,7 +47,7 @@ Most games use several of these.
 | Sound | Partial | A `Sound` plays, loops and stops at its volume, from a WAV file. Not positioned; no `SoundGroup`, effects, MP3 or Ogg, and none of the newer audio API | [sound](../design/sound.md) |
 | Data stores | Partial | `DataStoreService` with `GetAsync`, `SetAsync`, `UpdateAsync`, `IncrementAsync` and `RemoveAsync`. No ordered data stores, key listing, versions, metadata or budgets | [store-services](../design/store-services.md) |
 | Images and textures | Partial | `Decal`, `Texture` and `Sky` draw the project's own PNG and JPEG images and our placeholders for the defaults. No other type | [rendering](../design/rendering.md#placeholder-images) |
-| Meshes and unions | Partial | `MeshPart` and `SpecialMesh` draw mesh files of versions 1 to 7, with their image or a whole `SurfaceAppearance`, decals, and bent to where their `Bone`s stand, which animations move. A union is made again from the parts it was made of, drawn and collided with; no real one has been tried yet. No solid modelling from scripts, and no lesser levels of detail | [parts](parts.md#meshpart), [meshes](../design/meshes.md) |
+| Meshes and unions | Built | `MeshPart` and `SpecialMesh` draw mesh files of versions 1 to 7, with their image or a whole `SurfaceAppearance`, decals, and bent to where their `Bone`s stand, which animations move. A union is made again from the parts it was made of, drawn and collided with; no real one has been tried yet. Scripts join, cut, sweep and break parts, and make and change meshes with `EditableMesh`. Lesser levels of detail are drawn far away, where the mesh file holds them | [parts](parts.md#meshpart), [meshes](../design/meshes.md), [solid modelling](../design/solid-modelling.md) |
 | Asset download | Partial | Places and scripts are searched for asset ids, those joined to a prefix from a variable, table or module among them; ids can be added by hand; the wizard downloads them with the developer's key or takes files by hand. PNG, JPEG, WAV and mesh files and animations reach the game; other images and sounds and models are kept and not used. Not yet run against the real service | [packager](../packager.md#the-games-own-assets) |
 | Utility services | Partial | `Debris:AddItem`. No `HttpService` (JSON, GUIDs, requests) or `ContentProvider` | [scheduler-and-luau](../design/scheduler-and-luau.md#the-luau-binding) |
 | Tools | Partial | `Tool`, `Backpack`, `StarterPack`, equipping, `Activated`, grips, dropping and picking up, on both sides, and our own tool bar. `Equipped` gives no `Mouse`, and there is no tool tip | [players](players.md#tools) |
@@ -84,6 +84,6 @@ Few games need these, and some stand on Roblox's own platform.
 |---|---|---|---|
 | Platform services | Not built | Badges, groups, friends, `SocialService`, `PolicyService`, `AnalyticsService`, `InsertService`, `AssetService` | |
 | Parallel Luau | Not built | `Actor`, `task.desynchronize`, `SharedTable` | |
-| Viewports and video | Not built | `ViewportFrame`, `VideoFrame`, `EditableImage`, `EditableMesh` | |
+| Viewports and video | Not built | `ViewportFrame`, `VideoFrame`, `EditableImage`. `EditableMesh` is with [meshes](parts.md#editablemesh) | |
 | Faces and inverse kinematics | Not built | Face animation, `IKControl` | |
 | Voice, VR and haptics | Not built | Voice chat, `VRService`, `HapticService` | |

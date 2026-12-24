@@ -4,7 +4,7 @@ Part of the [headless core design](../core-design.md): reading mesh files, and d
 
 ## Reading a mesh file
 
-`placewright_mesh::read(bytes)` gives a `Mesh`: vertices with a position, a normal, image coordinates and a colour; triangles; and, for a mesh that bends, its bones and up to four of them for each vertex. It is at full detail: the triangles of the lesser levels of detail are left out.
+`placewright_mesh::read(bytes)` gives a `Mesh`: vertices with a position, a normal, image coordinates and a colour; triangles; and, for a mesh that bends, its bones and up to four of them for each vertex. The triangles of each lesser level of detail, which share the vertices, are kept apart in `lesser`.
 
 The bytes are read as the [public community write-up](https://devforum.roblox.com/t/roblox-filemesh-format-specification/326114) describes them and as the files themselves show, and the compressed part of version 7 as the public [Draco specification](https://google.github.io/draco/spec/) does.
 
@@ -25,7 +25,7 @@ Any other version, and Draco's EdgeBreaker, metadata and octahedral normals, are
 
 `placewright-scene` gives a block a `Model` in these cases:
 
-- **A `MeshPart` with `MeshContent`**: `Fit::Fill`, the mesh stretched so its box is the part's `Size`. The `Bone`s in the part, by name, are its pose: each `CFrame` on what holds it, moved by its `Transform`. `DoubleSided` shows the backs of faces.
+- **A `MeshPart` with `MeshContent`**: `Fit::Fill`, the mesh stretched so its box is the part's `Size`. One that shows an [`EditableMesh`](solid-modelling.md#editablemesh) is `Fit::Times`, at the scale it was made at. The `Bone`s in the part, by name, are its pose: each `CFrame` on what holds it, moved by its `Transform`. `DoubleSided` shows the backs of faces.
 - **A `SpecialMesh` of type `FileMesh` with `MeshContent`**: `Fit::Times`, at its own size times `Scale`, moved by `Offset`, whatever the part's `Size`. Its image is multiplied by `VertexColor`.
 
 What is over it is a `Skin`. A `SurfaceAppearance` in the part gives it, with its colour, normal, roughness and metalness images, `AlphaMode` and `Color`; without one, the part's `TextureContent` does, laid over the part's colour. A mesh with neither is drawn in the part's colour and material.
@@ -46,6 +46,7 @@ The `ImageFeed` asks for each mesh and image as a picture first names it, and ha
 - `ModelPainter` keeps one vertex and index buffer for each mesh and one copy of each image, whatever the number of parts that show them. Parts alike are drawn as instances in one call.
 - **Bending** is done in the vertex shader (`bend.wgsl`): each frame's bones go to the device in one storage buffer, and a mesh's weights are held beside it. A device whose vertex shader can read no storage buffer has the mesh bent on the processor, once for each pose, and kept 120 frames after it was last drawn. `Attached::bent_on_processor` asks for that, and a test holds the two to the same picture. A `Bone` an animation moves changes the pose every frame, so many animated creatures at once cost the processor that work each frame and keep 120 poses each.
 - **Images on faces.** A `Decal` or `Texture` is the mesh drawn once more under its image, laid flat along the face's axis over the box of the mesh as it was made, on every point turned towards that face. So one on a creature moves with its skin.
+- **Levels of detail.** `RenderFidelity` and how far the camera is from the nearest of the mesh's box choose the level: from 250 studs the middle one of those the file holds, from 500 the least. The [public reference](https://create.roblox.com/docs/reference/engine/enums/RenderFidelity) gives the distances for `Automatic`, and only says that `Performance` is lower: here it is one step lower. **Proposed.** Which file level each of the three is is **Proposed** too. Nothing makes a lesser level where a file holds none. A shadow is cast by the level that is drawn. A `SpecialMesh` is always drawn in full.
 - A part outside the view is not drawn, nor into a shadow map it cannot cast into.
 - A pipeline is made when a frame first wants it, through the [runner](rendering.md#the-renderers-start).
 - A mesh is shaded by the same source as a block (`shade.wgsl`), so the two look alike in one light, haze and shadow.
@@ -67,17 +68,15 @@ A mesh is also what its part [collides as](physics.md#meshes).
 - What it collides as (`PhysicsData`) is [described in part](https://devforum.roblox.com/t/some-info-on-sharedstrings-for-custom-collision-data-meshparts-unions-etc/294588) on the forum, where staff warn that it changes. It is not read.
 - The parts it was made of (`ChildData`, `ChildData2`) are a plain binary model file, as [a study of saved files](https://devforum.roblox.com/t/solid-modeling-serialization-format-unofficial-spec/4510356) found by saving places and looking, and as [the public format](https://dom.rojo.space/binary) reads. Its author states that method, so it is within the clean-room rule.
 
-So the parts are read and put together again. `placewright_mesh::Solid` is a solid of flat faces with a colour each: a part's shape, or a closed mesh. `join` unites, cuts or crosses two of them by trees of planes, a method long published, and `into_mesh` closes the gaps where a corner of one face lies on the edge of another. A ball has 32 sides round, as has a cylinder.
+So the parts are read and put together again, by the same [solid modelling](solid-modelling.md) that scripts use.
 
-- A negative is a `NegateOperation`, or a part tagged `rbxNegated`. All the others are united first, or crossed for an `IntersectOperation`, and then the negatives are cut out.
+- A negative is a `NegateOperation`, or a part tagged `rbxNegated` or `rbxNegate`. All the others are united first, or crossed for an `IntersectOperation`, and then the negatives are cut out.
 - A union whose parts are in an asset (`Content` names it) has them from the project's assets, as `<id>.rbxm`.
 - A solid that is not within 3% or 0.05 studs of the `InitialSize` the file states is thrown away, so a misread is a box and a warning and never a wrong shape.
 - A union that cannot be made keeps its box. The packager's report and the hosts' warnings name it and say why. The honest way out for the developer is to export the union as a mesh from Studio and use a `MeshPart`.
 - Without `UsePartColor` each face has the colour of the part it is from (`Shade::Paint`), the negative's on a cut; with it the part's own (`Shade::None`). `SmoothingAngle` smooths the edges under that angle, in the mesh the [feed](#loading) makes as `<mesh>#smooth=<degrees>`.
-- A mesh has at most 60,000 faces.
 
 ## Not drawn
 
-- Lesser levels of detail: a mesh is drawn in full however far away it is, which an integrated adapter feels.
 - A material's pattern where an image covers it.
 - What is see-through and overlaps itself is drawn in the file's order.

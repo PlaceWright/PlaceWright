@@ -11,6 +11,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use crate::parts::{made, models};
+use placewright_core::made::{Made as GameMeshes, SCHEME};
+use placewright_core::DataModel;
 use placewright_pack::{image, Loaded, Loader};
 use placewright_render::{
     Block, Frame, Image, Lighting, MapKind, ModelMap, ModelMesh, Renderer, Runner, Terrain,
@@ -60,6 +62,11 @@ pub struct ImageFeed {
     away: usize,
     back: (Sender<Done>, Receiver<Done>),
     ready: VecDeque<(String, Made)>,
+    /// The meshes the running game makes, which are in no pack, and those of them asked
+    /// for: which putting of each, and how many had been dropped then.
+    game: Rc<GameMeshes>,
+    of_game: HashMap<Rc<str>, u64>,
+    drops: u64,
     /// The width and height of each image that has come.
     sizes: HashMap<Rc<str>, [u32; 2]>,
 }
@@ -67,6 +74,11 @@ pub struct ImageFeed {
 /// How many things that have come may wait to be decoded before no more are taken from
 /// the loader, so a game with many large images does not hold them all at once.
 const MOST_ARRIVED: usize = 32;
+
+/// The file of the mesh a picture names.
+fn file_of(name: &str) -> &str {
+    models::of_smoothed(name).map_or(name, |(file, _)| file)
+}
 
 /// Makes of what came each thing it is wanted as.
 fn make(id: &str, result: Result<Vec<u8>, String>, uses: &[Use]) -> Done {
@@ -129,8 +141,58 @@ impl ImageFeed {
             away: 0,
             back: channel(),
             ready: VecDeque::new(),
+            game: Rc::default(),
+            of_game: HashMap::new(),
+            drops: 0,
             sizes: HashMap::new(),
         }
+    }
+
+    /// Takes the meshes the running game makes from its tree, and lets the
+    /// renderer let go of those it no longer has.
+    pub fn follow(&mut self, model: &DataModel) {
+        let meshes = GameMeshes::of(model);
+        let same = Rc::ptr_eq(&self.game, &meshes);
+        if same && self.drops == meshes.drops() {
+            return;
+        }
+        self.drops = meshes.drops();
+        let ready = &mut self.ready;
+        self.of_game.retain(|name, _| {
+            let stays = same && meshes.serial(file_of(name)).is_some();
+            if !stays {
+                ready.push_back((name.to_string(), Made::Mesh(None)));
+            }
+            stays
+        });
+        self.game = meshes;
+    }
+
+    /// Reads a mesh the running game made, once for each time it is made anew. One it has
+    /// not is not drawn, and looked for again with the next picture.
+    fn ask_game(&mut self, name: &Rc<str>) {
+        let file = file_of(name);
+        let Some(serial) = self.game.serial(file) else {
+            return;
+        };
+        if self.of_game.get(name) == Some(&serial) {
+            return;
+        }
+        let Some(bytes) = self.game.file(file) else {
+            return;
+        };
+        self.of_game.insert(name.clone(), serial);
+        let used = match models::of_smoothed(name) {
+            Some((_, degrees)) => Use::Smoothed(degrees),
+            None => Use::Mesh,
+        };
+        self.uses.entry(file.into()).or_default().push(used);
+        // What it was before is not worth reading any more.
+        self.arrived.retain(|came| came.id != file);
+        self.arrived.push_back(Loaded {
+            id: file.to_owned(),
+            result: Ok(bytes.to_vec()),
+        });
     }
 
     /// Has what comes decoded by `runner`, at most `at_once` at a time, and not where
@@ -141,6 +203,9 @@ impl ImageFeed {
 
     /// Asks for something that has not been asked for as this before.
     fn ask(&mut self, name: &Rc<str>, used: Use) {
+        if used == Use::Mesh && name.starts_with(SCHEME) {
+            return self.ask_game(name);
+        }
         let key = (name.clone(), used);
         if self.asked.contains(&key) {
             return;

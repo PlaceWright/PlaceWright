@@ -1,6 +1,8 @@
 //! A custom mesh made ready for the device: its corners as the shader reads them, with
 //! the way its images run across it worked out.
 
+use std::ops::Range;
+
 use placewright_mesh::{Mesh, Vertex};
 
 use crate::math::{cross, dot, length, minus};
@@ -16,6 +18,8 @@ pub(crate) const MODEL_VERTEX_BYTES: usize = 40;
 pub struct ModelMesh {
     pub(crate) vertices: Vec<u8>,
     pub(crate) indices: Vec<u32>,
+    /// Which of the indices are each level of detail's, the fullest first.
+    pub(crate) levels: Vec<Range<u32>>,
     /// The lowest and highest corner of the box round it.
     pub(crate) low: [f32; 3],
     pub(crate) high: [f32; 3],
@@ -28,6 +32,14 @@ pub struct ModelMesh {
 impl ModelMesh {
     pub fn new(mesh: Mesh) -> ModelMesh {
         let (corners, indices) = corners(&mesh);
+        let mut end = 0;
+        let counts = [&mesh.triangles].into_iter().chain(&mesh.lesser);
+        let levels = counts.map(|triangles| {
+            let start = end;
+            end += triangles.len() as u32 * 3;
+            start..end
+        });
+        let levels = levels.collect();
         let bend = (!mesh.bones.is_empty()).then(|| {
             let from: Vec<u32> = corners.iter().map(|corner| corner.from).collect();
             Bend::new(&mesh, &from)
@@ -54,6 +66,7 @@ impl ModelMesh {
         ModelMesh {
             vertices,
             indices,
+            levels,
             low,
             high,
             bends: (!mesh.bones.is_empty()).then(|| Box::new(mesh)),
@@ -75,13 +88,16 @@ struct Corner {
 }
 
 /// Each corner, one that triangles of both sides share made two, and with them the
-/// triangles' corners.
+/// corners of the triangles, level of detail after level. A lesser level says nothing of
+/// a vertex a fuller one has.
 fn corners(mesh: &Mesh) -> (Vec<Corner>, Vec<u32>) {
     let count = mesh.vertices.len();
     // What the triangles round each vertex say, of each side.
     let mut sums = vec![[None::<[f32; 3]>; 2]; count];
     let mut sides = Vec::with_capacity(mesh.triangles.len());
-    for triangle in &mesh.triangles {
+    let full = mesh.triangles.len();
+    let triangles = || mesh.triangles.iter().chain(mesh.lesser.iter().flatten());
+    for (number, triangle) in triangles().enumerate() {
         let [a, b, c] = triangle.map(|v| &mesh.vertices[v as usize]);
         let edge = |to: &Vertex| minus(to.position, a.position);
         let turn = |to: &Vertex| [to.uv[0] - a.uv[0], to.uv[1] - a.uv[1]];
@@ -95,7 +111,11 @@ fn corners(mesh: &Mesh) -> (Vec<Corner>, Vec<u32>) {
         sides.push(triangle.map(|v| {
             let normal = mesh.vertices[v as usize].normal;
             let mirrored = known && dot(cross(normal, right), up) < 0.0;
-            let sum = sums[v as usize][usize::from(mirrored)].get_or_insert([0.0; 3]);
+            let sums = &mut sums[v as usize];
+            if number >= full && sums[usize::from(!mirrored)].is_some() {
+                return !mirrored;
+            }
+            let sum = sums[usize::from(mirrored)].get_or_insert([0.0; 3]);
             if known {
                 for i in 0..3 {
                     sum[i] += right[i];
@@ -120,9 +140,7 @@ fn corners(mesh: &Mesh) -> (Vec<Corner>, Vec<u32>) {
             }
         }
     }
-    let indices = mesh
-        .triangles
-        .iter()
+    let indices = triangles()
         .zip(&sides)
         .flat_map(|(triangle, sides)| {
             [0, 1, 2].map(|i| places[triangle[i] as usize][usize::from(sides[i])])

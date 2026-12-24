@@ -4,17 +4,17 @@
 //! model file, as a [public study of saved
 //! files](https://devforum.roblox.com/t/solid-modeling-serialization-format-unofficial-spec/4510356)
 //! found. A union that was uploaded names an asset that holds the same. The parts are
-//! put together again here, with [solids of our own](placewright_mesh::Solid). The mesh
+//! put together again here, with [solids of our own](placewright_solid). The mesh
 //! the file also keeps is scrambled and nobody has published how, so it is left alone.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_core::part::PartShape;
-use placewright_core::tags::Tags;
 use placewright_core::{union, ClassDb, DataModel, InstanceId, Reader, Value};
 use placewright_mesh::{Join, Solid};
 use placewright_pack::{ids, Hash};
+use placewright_solid::{color_of, fills, form_of, is_negated, TOO_MANY};
 
 use crate::{detect, load_model, Format};
 
@@ -87,7 +87,7 @@ pub fn make_unions(model: &mut DataModel, asset: &dyn Fn(&str) -> Option<Vec<u8>
             let known = made.entry(key).or_insert_with(|| {
                 let solid = maker.join(&parts, kind, 0)?;
                 agrees(&solid, stated)?;
-                let mesh = solid.into_mesh();
+                let mesh = solid.merged().into_mesh();
                 let bytes = mesh.write();
                 let name = ids::union(&Hash::of(&bytes));
                 if !unions.meshes.iter().any(|(known, _)| *known == name) {
@@ -213,11 +213,14 @@ impl Maker<'_> {
             Kind::Joined => Join::Union,
             Kind::Crossed => Join::Intersect,
         };
-        let whole = all(whole, how)?.ok_or("the place holds none of the parts it is made of")?;
-        let solid = match all(cut, Join::Union)? {
-            Some(cut) => whole.join(&cut, Join::Subtract).ok_or(TOO_MANY)?,
-            None => whole,
-        };
+        if whole.is_empty() {
+            return Err("the place holds none of the parts it is made of".to_owned());
+        }
+        let mut solid = Solid::all(whole, how).ok_or(TOO_MANY)?;
+        if !cut.is_empty() {
+            let cut = Solid::all(cut, Join::Union).ok_or(TOO_MANY)?;
+            solid = solid.join(&cut, Join::Subtract).ok_or(TOO_MANY)?;
+        }
         if solid.is_empty() {
             return Err("nothing is left of its parts".to_owned());
         }
@@ -230,32 +233,20 @@ impl Maker<'_> {
         let size = of
             .finite_vector("Size")
             .ok_or("one of its parts has no size")?;
-        let color = |of: Reader<'_>| {
-            let color = of.color("Color", [1.0; 3]);
-            color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
-        };
         let solid = if of.is(union::CLASS) {
             let parts = self.parts_of(of)?;
             let solid = self.join(&parts, kind_of(of), deep + 1)?;
             let solid = if of.flag("UsePartColor", false) {
-                solid.colored(color(of))
+                solid.colored(color_of(of))
             } else {
                 solid
             };
             fills(&solid, size)
         } else if of.is("MeshPart") {
             let solid = self.mesh(of)?;
-            fills(&solid.colored(color(of)), size)
+            fills(&solid.colored(color_of(of)), size)
         } else {
-            let shape = PartShape::of(of.model, of.id);
-            let solid = match shape {
-                PartShape::Block => Solid::block(),
-                PartShape::Ball => Solid::ball(),
-                PartShape::Cylinder => Solid::cylinder(),
-                PartShape::Wedge => Solid::wedge(),
-                PartShape::CornerWedge => Solid::corner_wedge(),
-            };
-            fills(&solid.colored(color(of)), shape.extent(size))
+            form_of(PartShape::of(of.model, of.id), size).colored(color_of(of))
         };
         Ok(solid.placed([1.0; 3], place.rotation, place.position))
     }
@@ -275,49 +266,4 @@ impl Maker<'_> {
         });
         known.clone()
     }
-}
-
-const TOO_MANY: &str = "it has too many faces";
-
-/// A solid stretched to a size and put about the middle.
-fn fills(solid: &Solid, size: [f32; 3]) -> Solid {
-    let (low, high) = solid.bounds();
-    let stretch = [0, 1, 2].map(|axis| {
-        let own = high[axis] - low[axis];
-        if own > 0.0 {
-            (f64::from(size[axis]) / own) as f32
-        } else {
-            1.0
-        }
-    });
-    let middle = [0, 1, 2].map(|axis| (-(low[axis] + high[axis]) / 2.0) as f32 * stretch[axis]);
-    const LEVEL: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    solid.placed(stretch, LEVEL, middle)
-}
-
-/// Whether a part is cut out of the others: one made a negative, by its class, or by its
-/// tag in newer files.
-fn is_negated(of: Reader<'_>) -> bool {
-    let tagged = || {
-        let tags = of.value("Tags")?;
-        let found = Tags::of(&tags)?.iter().any(|tag| &**tag == "rbxNegated");
-        Some(found)
-    };
-    of.is("NegateOperation") || tagged() == Some(true)
-}
-
-/// Puts solids together, each half of them first, so that none is gone through more than
-/// it must be. `None` if there are none.
-fn all(mut solids: Vec<Solid>, how: Join) -> Result<Option<Solid>, String> {
-    while solids.len() > 1 {
-        let mut next = Vec::with_capacity(solids.len().div_ceil(2));
-        for pair in solids.chunks(2) {
-            next.push(match pair {
-                [a, b] => a.join(b, how).ok_or(TOO_MANY)?,
-                rest => rest[0].clone(),
-            });
-        }
-        solids = next;
-    }
-    Ok(solids.pop())
 }

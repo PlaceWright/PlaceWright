@@ -3,7 +3,10 @@
 use crate::bytes::{float, whole, Reader};
 use crate::{draco, Bone, Frame, Mesh, MeshError, Vertex, MOST_TRIANGLES, MOST_VERTICES};
 
-/// Reads a mesh file of any version from 1.00 to 7.00, at full detail.
+/// The most levels of detail taken from a file; the usual has four.
+const MOST_LEVELS: usize = 16;
+
+/// Reads a mesh file of any version from 1.00 to 7.00.
 pub fn read(bytes: &[u8]) -> Result<Mesh, MeshError> {
     let line = bytes
         .iter()
@@ -15,7 +18,7 @@ pub fn read(bytes: &[u8]) -> Result<Mesh, MeshError> {
         .and_then(|line| line.trim_end().strip_prefix("version "))
         .ok_or(MeshError::NotAMesh)?;
     let rest = &bytes[line + 1..];
-    let mut parts = match version {
+    let parts = match version {
         "1.00" => text(rest, 0.5)?,
         "1.01" => text(rest, 1.0)?,
         "2.00" => sized(&mut Reader::new(rest), false)?,
@@ -24,7 +27,6 @@ pub fn read(bytes: &[u8]) -> Result<Mesh, MeshError> {
         "6.00" | "7.00" => chunks(&mut Reader::new(rest))?,
         other => return Err(MeshError::Unknown(format!("version {other:.8}"))),
     };
-    parts.keep_full_detail();
     parts.finish()
 }
 
@@ -53,23 +55,28 @@ struct Skin {
 }
 
 impl Parts {
-    /// Drops the triangles of the lesser levels of detail, which follow the fullest's.
-    fn keep_full_detail(&mut self) {
-        if let [first, second, ..] = self.levels[..] {
-            let (first, second) = (first as usize, second as usize);
-            // A table that says nothing, as one of nothing but noughts, is not heeded.
-            if first < second && second <= self.triangles.len() {
-                self.triangles.truncate(second);
-                self.triangles.drain(..first);
-            }
+    /// Parts the fullest level of detail's triangles from those of the lesser ones,
+    /// which follow them and which it gives, the fullest first.
+    fn part_levels(&mut self) -> Vec<Vec<[u32; 3]>> {
+        let count = self.triangles.len();
+        // A table that says nothing, as one of nothing but noughts, is not heeded.
+        let sound = |ends: &[u32]| ends[0] < ends[1] && ends[1] as usize <= count;
+        let mut runs: Vec<&[u32]> = self.levels.windows(2).take_while(|e| sound(e)).collect();
+        runs.truncate(MOST_LEVELS);
+        let cut = |ends: &&[u32]| self.triangles[ends[0] as usize..ends[1] as usize].to_vec();
+        let mut levels = runs.iter().map(cut).collect::<Vec<_>>().into_iter();
+        if let Some(full) = levels.next() {
+            self.triangles = full;
         }
+        levels.collect()
     }
 
-    fn finish(self) -> Result<Mesh, MeshError> {
+    fn finish(mut self) -> Result<Mesh, MeshError> {
         let count = self.vertices.len() as u32;
         if self.triangles.iter().flatten().any(|v| *v >= count) {
             return Err(MeshError::Damaged("a triangle has a vertex it does not"));
         }
+        let lesser = self.part_levels();
         let mut vertices = self.vertices;
         for vertex in &mut vertices {
             let numbers = vertex.position.iter().chain(&vertex.uv);
@@ -82,6 +89,7 @@ impl Parts {
         Ok(Mesh {
             vertices,
             triangles: self.triangles,
+            lesser,
             bones,
             weights,
         })

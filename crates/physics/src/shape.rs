@@ -91,6 +91,15 @@ impl Hulls {
         Some(HullId(made.len() as u32 - 1))
     }
 
+    /// Moves the hulls just made, by a share of half the size of the part they are for.
+    pub(crate) fn shift(&self, id: HullId, by: [f32; 3]) {
+        let mut made = self.made.borrow_mut();
+        let hulls = made.get_mut(id.0 as usize).into_iter().flatten();
+        for point in hulls.flatten() {
+            *point += Vector::from(by);
+        }
+    }
+
     /// How many hulls those are.
     pub fn count(&self, id: HullId) -> usize {
         self.made.borrow().get(id.0 as usize).map_or(0, Vec::len)

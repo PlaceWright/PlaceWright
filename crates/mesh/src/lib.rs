@@ -1,6 +1,7 @@
 //! Reads mesh files, the format every custom mesh of a game is delivered in, into
 //! plain vertices and triangles, and puts a skinned mesh in a pose. It also makes meshes
-//! of our own: a [`Solid`] joined and cut of others, which is what a union is.
+//! of our own: a [`Solid`] joined and cut of others, which is what a union is, and an
+//! [`EditMesh`], which is changed one vertex and face at a time.
 //!
 //! The bytes are laid out as the public community write-up describes them,
 //! <https://devforum.roblox.com/t/roblox-filemesh-format-specification/326114>, and as
@@ -14,6 +15,7 @@
 mod bytes;
 mod csg;
 mod draco;
+mod edit;
 mod pose;
 mod read;
 mod smooth;
@@ -22,6 +24,7 @@ mod write;
 use std::fmt;
 
 pub use csg::{Join, Solid};
+pub use edit::{EditMesh, Given, Id, Kind, NewBone, Spot};
 pub use pose::{Frame, Pose};
 pub use read::read;
 
@@ -30,7 +33,7 @@ pub use read::read;
 pub const MOST_TRIANGLES: usize = 4_000_000;
 pub const MOST_VERTICES: usize = 4_000_000;
 
-/// A mesh at full detail. Space is the file's own: right-handed with Y up, in studs,
+/// A mesh. Space is the file's own: right-handed with Y up, in studs,
 /// about the middle of the box round the mesh.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
@@ -38,6 +41,9 @@ pub struct Mesh {
     /// Three vertices for each triangle, anticlockwise seen from outside. Every one is
     /// a vertex there is.
     pub triangles: Vec<[u32; 3]>,
+    /// The triangles that stand for those at each lesser level of detail, the fullest
+    /// first; none for a mesh that has one level.
+    pub lesser: Vec<Vec<[u32; 3]>>,
     /// The skeleton, a parent always before its children; empty for a mesh that does
     /// not bend.
     pub bones: Vec<Bone>,
