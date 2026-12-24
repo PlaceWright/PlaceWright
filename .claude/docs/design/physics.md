@@ -47,7 +47,8 @@ These see bodies where they were after the last step, and only bodies that colli
 |---|---|
 | `world.rs` | The trait and what crosses it |
 | `rapier.rs`, `rapier/` | `RapierWorld`. `api.rs` has the trait's methods, `body.rs` makes bodies, `bounce.rs` what struck, `surfaces.rs` how touching surfaces rub and carry, `figure.rs` what a character's body carries, `joint.rs`, `force.rs` and `look.rs` as named |
-| `sync.rs` | `Physics`: keeping the world in step with the tree |
+| `sync.rs`, `mirror.rs` | `Physics`: bringing the world up to date with the tree, and one body of it |
+| `step.rs` | A step: what moved is written back to the tree, and what fell or touched is told |
 | `solids/` | [The parts index](#the-parts-index): what a part is made of, joints, queries and touches |
 | `lookup.rs`, `parts.rs`, `answers.rs` | [Queries](#queries), what a part is a member of, and `Answers`, which gives both to scripts |
 | `shape.rs` | The solids of parts, and the hulls of [meshes](#meshes) |
