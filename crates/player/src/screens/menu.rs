@@ -111,14 +111,7 @@ impl Menu {
                 ours || self.open
             }
             InputEvent::MouseButtonDown(_) => self.open || on_button(pointer),
-            InputEvent::KeyDown(_)
-            | InputEvent::Text(_)
-            | InputEvent::MouseMove { .. }
-            | InputEvent::MouseWheel(_)
-            | InputEvent::Trackpad { .. }
-            | InputEvent::PadButton { .. }
-            | InputEvent::PadStick { .. } => self.open,
-            _ => false,
+            _ => self.open && event.is_play(),
         }
     }
 

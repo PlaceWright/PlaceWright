@@ -1,6 +1,6 @@
 # The core menu and the window
 
-Part of the [headless core design](../core-design.md): the menu the native player draws over a game, and whether its window fills the screen. It is `screens/menu.rs` in the player.
+Part of the [headless core design](../core-design.md): the menu drawn over a game, and whether the game fills the screen, in the native player (`screens/menu.rs`) and in the [browser client](browser-client.md) (`page/menu.js`). What follows is the native player's; [what a browser changes](#in-a-browser) is below.
 
 ## What it shows
 
@@ -12,7 +12,7 @@ The developer hides it with [`options.hide-core-menu`](../packager.md#the-projec
 
 ## What the game hears
 
-The game goes on under the menu. `Menu::takes` is asked of every input before the game is: while the menu is open it takes all but what lets go of a key or a button, and closed it takes Escape and what is pressed on the button. While the player types in a text box Escape ends the typing and opens nothing.
+The game goes on under the menu. `Menu::takes` is asked of every input before the game is: while the menu is open it takes all that is the player's play (`InputEvent::is_play`), which is all but what lets go of a key or a button, and closed it takes Escape and what is pressed on the button. While the player types in a text box Escape ends the typing and opens nothing.
 
 As the menu opens the runtime is given `InputEvent::Menu(true)`: every key, button, finger and gamepad control held is let go of, a text box loses its focus, `GuiService.MenuIsOpen` is true and `MenuOpened` fires. `Menu(false)` fires `MenuClosed`. The pointer is free and shown meanwhile, whatever the game asked. `Runtime::take_of_bar` says how much of the top bar the button takes, 64 pixels, so `GuiService.TopbarInset`, `GetInsetArea` and a `ScreenGui` of `TopbarSafeInsets` begin after it.
 
@@ -22,9 +22,21 @@ F11 goes between a window and the whole screen, as in Roblox, on the loading and
 
 A packaged game starts as its [`options.fullscreen`](../packager.md#the-project-file) says. A place file, a run with `--host`, whose join code the window's title shows, and one with `--size` start in a window; `--fullscreen` and `--windowed` override all of these. A `--hidden` run never fills the screen. What a player changes is not kept for the next run. Scripts read it with `UserGameSettings:InFullScreen` and hear `FullscreenChanged`.
 
-**Proposed:** F11; no question before leaving; the start in a window for `--host` and `--size`; the menu's sizes and colours.
+## In a browser
+
+The page has the menu once a game is joined, and not in the static scene of a pack. It is elements of the page over the canvas, laid out as the native player draws it, and tells the module when it opens (`menu`), when the page fills the screen (`fullscreen`) and how much of the top bar the button takes (`take_of_bar`), which passes it to the runtime as the native player does. `options.hide-core-menu` leaves it out, and `options.fullscreen` says how the game starts; a pack that holds no game, as in development, starts in the page. What differs:
+
+- **The button** is 44 of the canvas's pixels wide, and no less than 36 of the page's where the main pointer is a finger. On a phone it is then lower than the top bar, and the menu names no keys.
+- **Fullscreen** may be asked for only as the player presses something, so a game that starts fullscreen fills the screen at the first click, tap or key. Where a page may not fill the screen at all, as on an iPhone, the menu has no Fullscreen row. The browser's own fullscreen counts as on, and only the browser can leave it.
+- **Escape** is kept by the browser to free a held pointer and to leave fullscreen, and the page is not told of it. So the menu opens when the pointer or fullscreen goes without the page having asked. Where the browser already lets the page have Escape (the `keyboard-lock` permission) it is locked in fullscreen and reaches the page; the page never has the player asked for it.
+- **F11** is the page's in a window. In fullscreen a browser may keep it, and the menu then opens as for Escape.
+- **Leave** closes the connection, leaves fullscreen and shows **You left the game** with a **Rejoin** button, which loads the page again: a page cannot close its own tab.
+- **A teleport** closes the menu, and fullscreen stays.
+
+`tests/browser/menu.mjs` plays it in Chrome, but for a teleport, a browser that lets the page have Escape, and the keys a browser keeps, which DevTools cannot press.
+
+**Proposed:** F11; no question before leaving; the start in a window for `--host` and `--size`; the menu's sizes and colours; in a browser, the button's least size, fullscreen at the first press, the menu that opens for an Escape the browser kept, and the words after leaving.
 
 ## Not built
 
-- The browser client has no core menu and no fullscreen of its own.
 - A gamepad neither opens the menu nor moves about in it.

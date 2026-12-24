@@ -133,7 +133,10 @@ async function play({ page, evaluate, status, waitFor, mouse, key, screenshot, s
   await evaluate("document.exitPointerLock()");
   await expect("taken back", "arrow", false);
   result.turnedWhileFree = await turns();
+  // The core menu opened for it; it goes with Resume, and the next click has the lock.
   await sleep(1500);
+  await evaluate("document.getElementById('core-menu-resume').click()");
+  await sleep(200);
   await click();
   await expect("clicked again", "none", true);
 

@@ -47,6 +47,10 @@
 //! - In the tenth, `tests/browser/pointer.mjs` watches the page's cursor and its pointer lock while the
 //!   right button turns the camera and in first person.
 //!
+//! - In the eleventh, `tests/browser/menu.mjs` opens the core menu of a packaged game, goes
+//!   in and out of fullscreen, leaves and joins again; then plays the game with the menu
+//!   hidden and a window to start in, as its developer may choose.
+//!
 //! The server's log must show each user given a ticket, joining and leaving. They need
 //! Chrome, so they are ignored by default: `bash scripts/browser-check.sh` runs them.
 //! `PLACEWRIGHT_CHROME` names the browser if it is not where it usually is.
@@ -375,14 +379,11 @@ fn remotes_and_a_players_parts_cross_to_a_browser() {
     }
 }
 
-#[test]
-#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
-fn a_browsers_player_is_teleported_between_places() {
-    let dir = folder("browser", "teleports");
-    let web = client_web(&dir);
-    let project = placewright_packager::read(&travel::write(&dir).unwrap()).unwrap();
+/// Starts the server of a packaged game in `dir`, with its browser client.
+fn run_packaged(dir: &Path, project: &placewright_packager::Project) -> Running {
+    let web = client_web(dir);
     let built =
-        placewright_packager::build(&project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
+        placewright_packager::build(project, placewright_roles::BUILD_ID, &mut |_| {}).unwrap();
     std::fs::remove_dir_all(web.join("pack")).unwrap();
     for (pack, folder) in [
         (&built.client, web.join("pack")),
@@ -390,7 +391,15 @@ fn a_browsers_player_is_teleported_between_places() {
     ] {
         placewright_assets::write_folder(pack, &folder).unwrap();
     }
-    let running = run(&dir, &web, Some(&dir.join("pack")), &[]);
+    run(dir, &web, Some(&dir.join("pack")), &[])
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browsers_player_is_teleported_between_places() {
+    let dir = folder("browser", "teleports");
+    let project = placewright_packager::read(&travel::write(&dir).unwrap()).unwrap();
+    let running = run_packaged(&dir, &project);
     let page = format!("{}/client-check.html?trips=2", running.url);
     let Said { checks, done, .. } = open(&dir, &page, true);
     let log = stop(running, 1).join("\n");
@@ -591,13 +600,14 @@ fn native_walk() -> String {
 
 /// Runs a driver of `tests/browser` by its name, to its end, and returns the JSON it
 /// ended with.
-fn drive(name: &str, url: &str, work: &Path) -> String {
+fn drive(name: &str, url: &str, work: &Path, extra: &[&str]) -> String {
     let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/browser/{name}.mjs"));
     let mut node = Command::new("node")
         .arg(&driver)
         .arg(url)
         .arg(chrome())
         .arg(work)
+        .args(extra)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -665,7 +675,7 @@ fn a_browser_player_and_a_windows_player_see_each_other_move() {
     let (native_errors, _) = collect(native.stderr.take().unwrap());
     let mut native = Stopped(native);
 
-    let done = drive("mixed", &running.url, &dir.join("page"));
+    let done = drive("mixed", &running.url, &dir.join("page"), &[]);
 
     // The native client closes by itself once its recorded input ends.
     let waited = Instant::now();
@@ -744,7 +754,7 @@ fn a_browser_plays_by_touch_and_by_gamepad() {
     let client = include_str!("browser/devices.luau");
     std::fs::write(&place, remotes::scripted(client, "")).unwrap();
     let running = run(&dir, &web, Some(&place), &[]);
-    let done = drive("devices", &running.url, &dir.join("page"));
+    let done = drive("devices", &running.url, &dir.join("page"), &[]);
     stop(running, 1);
     assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
     let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
@@ -768,7 +778,7 @@ fn a_browser_has_one_pointer_and_none_in_first_person() {
     let place = dir.join("pointer.rbxlx");
     std::fs::write(&place, remotes::scripted("", "")).unwrap();
     let running = run(&dir, &web, Some(&place), &[]);
-    let done = drive("pointer", &running.url, &dir.join("page"));
+    let done = drive("pointer", &running.url, &dir.join("page"), &[]);
     stop(running, 1);
     assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
     let field = |name: &str| number(&done, name).unwrap_or_else(|| panic!("no {name} in {done}"));
@@ -780,6 +790,34 @@ fn a_browser_has_one_pointer_and_none_in_first_person() {
     assert!(field("arrowInFirstPerson") < 0.5, "{done}");
     assert!(field("turned") > 5.0, "{done}");
     assert!(field("turnedWhileFree") < 0.5, "{done}");
+}
+
+#[test]
+#[ignore = "opens headless Chrome: run scripts/browser-check.sh"]
+fn a_browser_has_the_core_menu_unless_its_developer_hid_it() {
+    for which in ["shown", "hidden"] {
+        let dir = folder("browser", &format!("menu-{which}"));
+        let place = dir.join("menu.rbxlx");
+        let client = include_str!("browser/menu.luau");
+        let server = r#"local out = Instance.new("RemoteEvent")
+out.Name = "Out"
+out.Parent = game:GetService("ReplicatedStorage")
+out.OnServerEvent:Connect(function(player) player:Kick("Enough") end)"#;
+        std::fs::write(&place, remotes::scripted(client, server)).unwrap();
+        let project = dir.join("placewright.toml");
+        std::fs::write(
+            &project,
+            "[game]\nname = \"Menu\"\n\n[[places]]\nid = 1\nfile = \"menu.rbxlx\"\nstart = true\n",
+        )
+        .unwrap();
+        let mut project = placewright_packager::read(&project).unwrap();
+        project.options.hide_core_menu = which == "hidden";
+        project.options.fullscreen = which == "shown";
+        let running = run_packaged(&dir, &project);
+        let done = drive("menu", &running.url, &dir.join("page"), &[which]);
+        stop(running, 1);
+        assert!(done.contains(r#""ok":true"#), "the page failed: {done}");
+    }
 }
 
 #[test]

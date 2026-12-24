@@ -36,11 +36,59 @@
     display: none; font: inherit; padding: 8px 22px; border: 0; border-radius: 4px;
     background: #4aa3df; color: #fff; cursor: pointer;
   }
-  #loading.failed button { display: block; }
+  #loading.failed button, #loading.left button { display: block; }
+  #loading.left .bar { display: none; }
+  /* The core menu, laid out as the native player draws it. */
+  #core-menu, #core-menu-button { font: 18px/1 system-ui, "Segoe UI", sans-serif; color: #fff; user-select: none; }
+  #core-menu [hidden], #core-menu[hidden], #core-menu-button[hidden] { display: none; }
+  #core-menu {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.59); outline: none; touch-action: none;
+  }
+  #core-menu .panel { width: min(640px, calc(100vw - 16px)); }
+  #core-menu .tab, #core-menu button { background: rgba(32, 33, 39, 0.96); border-radius: 8px; box-sizing: border-box; }
+  #core-menu .tab { position: relative; height: 48px; display: flex; align-items: center; justify-content: center; }
+  #core-menu .tab::after {
+    content: ""; position: absolute; bottom: 0; left: calc(50% - 50px); width: 100px; height: 3px; background: #fff;
+  }
+  #core-menu button { font: inherit; color: inherit; border: 0; padding: 0 20px; cursor: pointer; touch-action: manipulation; }
+  #core-menu button:hover { background: rgba(62, 63, 69, 0.96); }
+  #core-menu button:active { background: rgba(43, 44, 50, 0.96); }
+  #core-menu button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  #core-menu kbd { font: 12px/1 inherit; font-size: 12px; color: #b8bac2; border: 1px solid #b8bac2; border-radius: 4px; padding: 3px 6px; margin-left: 12px; }
+  @media (pointer: coarse) { #core-menu kbd { display: none; } }
+  #core-menu-fullscreen { width: 100%; height: 56px; margin-top: 12px; display: flex; align-items: center; }
+  #core-menu-state { margin-left: auto; width: 220px; max-width: 45%; display: flex; justify-content: space-between; }
+  #core-menu-state::before { content: "\2039"; color: #b8bac2; }
+  #core-menu-state::after { content: "\203a"; color: #b8bac2; }
+  #core-menu .choices { display: flex; gap: 16px; margin-top: 24px; }
+  #core-menu .choices button { flex: 1; height: 60px; font-size: 20px; border: 1px solid #555760; }
+  #core-menu-button {
+    position: fixed; padding: 0; border: 0; border-radius: 50%; background: rgba(18, 18, 22, 0.92);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation;
+  }
+  #core-menu-button:hover { background: rgba(51, 51, 55, 0.92); }
+  #core-menu-button svg { height: 59%; fill: #fff; pointer-events: none; }
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0"></canvas>
+<!-- The core menu: hidden until there is a game, and gone where its developer hid it. The
+     mark is the three pieces of branding/placewright.svg. The menu is first, so that the
+     button is over what it dims. -->
+<div id="core-menu" role="dialog" aria-label="Menu" tabindex="-1" hidden>
+  <div class="panel">
+    <div class="tab">Settings</div>
+    <button id="core-menu-fullscreen" type="button">Fullscreen<kbd>F11</kbd><span id="core-menu-state">Off</span></button>
+    <div class="choices">
+      <button id="core-menu-leave" type="button">Leave</button>
+      <button id="core-menu-resume" type="button">Resume<kbd>Esc</kbd></button>
+    </div>
+  </div>
+</div>
+<button id="core-menu-button" type="button" aria-label="Menu" tabindex="-1" hidden>
+  <svg viewBox="19 5 64 92" aria-hidden="true"><path d="M23 24 62 5 80 15 40 34Z"/><path d="M19 28 40 40V92L32 97 19 89Z"/><path d="M46 44 53 35 83 20V56L46 75V62L71 49V37L46 50Z"/></svg>
+</button>
 <div id="loading" role="status" aria-live="polite">
   <h1 id="loading-title"></h1>
   <div class="bar" id="loading-bar"><div class="fill" id="loading-fill"></div></div>
@@ -89,23 +137,38 @@
       status.loaded = false;
       status.drawnAt = undefined;
       for (const step of ["connected", "letIn", "presented", "loaded"]) delete status.timings[step];
+      this.back();
+    },
+    // Over the game, where it is no longer in the page once it has faded.
+    back() {
       this.box.classList.remove("done");
       if (!this.box.isConnected) document.body.append(this.box);
     },
+    // The player left: nothing goes on until they ask to play again.
+    left() {
+      status.loaded = false;
+      this.back();
+      this.box.classList.add("left");
+      this.text.textContent = "You left the game.";
+      const again = document.getElementById("loading-again");
+      again.textContent = "Rejoin";
+      again.focus();
+    },
     failed(text, title) {
-      this.box.classList.remove("done");
+      this.back();
       this.box.classList.toggle("over", status.loaded === true);
       if (title) document.getElementById("loading-title").textContent = title;
       this.box.classList.add("failed");
       this.bar.classList.remove("busy");
       this.text.textContent = text;
-      if (!this.box.isConnected) document.body.append(this.box);
     },
   };
   document.getElementById("loading-title").textContent = document.title;
   // Trying again is loading the page again.
   document.getElementById("loading-again").addEventListener("click", () => location.reload());
+  let menu;
   const fail = (error) => {
+    menu?.gone();
     status.error = String(error?.message ?? error);
     console.error("placewright-browser:", error);
     // Over a game already shown, the fault is the connection's.
@@ -144,6 +207,12 @@
     const { default: init, start } = await import("./pkg/placewright_browser.js");
     const { bind } = await import("./wasi-shim.js");
     const { listen } = await import("./input.js");
+    const { coreMenu, fillScreen } = await import("./menu.js");
+    // The browser leaves fullscreen for an Escape it does not tell the page of.
+    const screen = fillScreen((is, asked) => {
+      menu?.filled(is);
+      if (!is && !asked) menu?.open();
+    });
     const canvas = document.getElementById("canvas");
     const fit = () => {
       const scale = window.devicePixelRatio || 1;
@@ -166,20 +235,34 @@
     loading.say(coordinator === undefined ? "Starting…" : "Joining the game…");
     const client = await start(canvas, pack, coordinator, progress);
     mark("started");
+    let left = false;
     status.leave = () => client.leave();
+    menu = coreMenu(canvas, client, screen, {
+      playing: () => status.loaded === true,
+      leave() {
+        left = true;
+        client.leave();
+        menu.gone();
+        screen.leave();
+        loading.left();
+      },
+    });
+    if (client.starts_fullscreen()) screen.atFirstPress();
     status.characters = () => JSON.parse(client.characters());
     status.camera = () => JSON.parse(client.camera());
     status.user = client.user();
-    const input = listen(canvas, client);
+    const input = listen(canvas, client, menu, screen);
     status.started = true;
     status.startedMs = performance.now();
     status.renderer = client.renderer();
     const tick = (now) => {
       try {
         if (fit()) client.resize(canvas.width, canvas.height);
+        menu.settle();
         input.before();
         client.frame(now);
         if (client.travelled()) {
+          menu.close();
           loading.again();
           status.teleports += 1;
         }
@@ -201,7 +284,7 @@
         // scene when only a pack was named, and any frame otherwise. A frame has been
         // presented when the browser calls for the next one. While the terrain is
         // built and the shaders are compiled the screen stays up and says so.
-        if (!status.loaded) {
+        if (!status.loaded && !left) {
           if (status.drawnAt !== undefined) {
             mark("presented");
             mark("loaded");

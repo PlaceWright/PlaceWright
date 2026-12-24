@@ -11,7 +11,7 @@
 //! the delta. The page asks for pointer lock while it is held; if the browser does
 //! not grant it, the pointer still moves, and its movement is reported all the same.
 
-use placewright_script::{InputEvent, Key, MouseButton};
+use placewright_script::{InputEvent, Key, MouseBehavior, MouseButton};
 use wasm_bindgen::prelude::*;
 
 use crate::BrowserClient;
@@ -23,17 +23,26 @@ const LINES_PER_NOTCH: f64 = 3.0;
 
 impl BrowserClient {
     pub(crate) fn push(&mut self, event: InputEvent) {
+        if self.window.menu_open && event.is_play() {
+            return;
+        }
         if let Some(client) = &mut self.client {
             client.runtime.push_input(event);
         }
     }
 
-    /// Holds or frees the pointer as scripts last asked, after a frame.
+    /// Holds or frees the pointer as scripts last asked, after a frame. The core menu is
+    /// pressed with a free pointer, whatever the game made of it.
     pub(crate) fn hold_pointer(&mut self) {
         let Some(client) = &self.client else { return };
         let [width, height] = self.size.map(|side| side as f32);
         let middle = [width / 2.0, height / 2.0];
-        self.mouse.follow(client.runtime.mouse_behavior(), middle);
+        let behavior = if self.window.menu_open {
+            MouseBehavior::Default
+        } else {
+            client.runtime.mouse_behavior()
+        };
+        self.mouse.follow(behavior, middle);
     }
 }
 
@@ -42,8 +51,12 @@ impl BrowserClient {
     /// A key went down or came up: `code` is the event's `KeyboardEvent.code`.
     /// Returns whether the engine has the key, so the page keeps it from the browser.
     /// A key going down is when the browser lets the page's audio start. One held down
-    /// goes down again and again, which typing alone heeds.
+    /// goes down again and again, which typing alone heeds. Once the player has left, the
+    /// keys are the browser's again.
     pub fn key(&mut self, code: &str, down: bool) -> bool {
+        if self.client.is_none() {
+            return false;
+        }
         if down {
             self.audio.unlock();
         }

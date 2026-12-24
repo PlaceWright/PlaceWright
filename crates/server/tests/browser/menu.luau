@@ -1,0 +1,25 @@
+-- Says in the page's console what the core menu tells the game, for `menu.mjs`.
+local Gui = game:GetService("GuiService")
+local Input = game:GetService("UserInputService")
+local Settings = UserSettings():GetService("UserGameSettings")
+
+Gui.MenuOpened:Connect(function() print(`SAID opened {Gui.MenuIsOpen}`) end)
+Gui.MenuClosed:Connect(function() print(`SAID closed {Gui.MenuIsOpen}`) end)
+Settings.FullscreenChanged:Connect(function(is) print(`SAID fullscreen {is} {Settings:InFullScreen()}`) end)
+Input.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		print(`SAID down {input.KeyCode.Name}`)
+	end
+end)
+Input.InputBegan:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.K then
+		game:GetService("ReplicatedStorage"):WaitForChild("Out"):FireServer()
+	end
+end)
+Input.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Keyboard then
+		print(`SAID up {input.KeyCode.Name}`)
+	end
+end)
+task.wait(0.5)
+print(`SAID bar {Gui.TopbarInset.Min.X}`)

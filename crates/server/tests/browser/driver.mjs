@@ -159,7 +159,7 @@ export async function drive(name, chrome, workDir, play) {
       return path;
     };
 
-    await play({ page, evaluate, status, waitFor, key, mouse, screenshot, printed, say, result });
+    await play({ page, evaluate, status, waitFor, key, mouse, screenshot, printed, errors, say, result });
     result.errors = errors;
     result.ok = errors.length === 0;
   } catch (error) {

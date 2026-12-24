@@ -639,8 +639,8 @@ fn options(ui: &mut Ui, wizard: &mut Wizard) {
     style::page_title(ui, "Options");
     style::muted(
         ui,
-        "How your players see the game: for the single-player game and the Windows client. \
-         The browser client has no core menu, and its page is the browser's to show.",
+        "How your players see the game, in the single-player game, the Windows client and the \
+         browser client.",
     );
     style::space_section(ui);
     let mut options = wizard.project().options;
@@ -661,7 +661,8 @@ fn options(ui: &mut Ui, wizard: &mut Wizard) {
         style::muted(
             ui,
             "The game starts filling the screen; otherwise it starts in a window. F11 goes \
-             from one to the other, with the core menu or without it.",
+             from one to the other, with the core menu or without it. In a browser the page \
+             fills the screen at the player's first click, tap or key.",
         );
     });
     wizard.set_options(options);

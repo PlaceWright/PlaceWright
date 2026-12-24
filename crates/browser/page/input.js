@@ -11,12 +11,12 @@ const AGAIN_MS = 4000;
 const scale = () => window.devicePixelRatio || 1;
 
 /** Listens to every device for as long as the page is open. Returns what is to be done
- * before and after each frame. */
-export function listen(canvas, client) {
+ * before and after each frame. The core `menu` has first say of a key. */
+export function listen(canvas, client, menu, screen) {
   const box = typingBox(canvas, client);
   const devices = tellDevices(client);
-  keys(client, box, devices);
-  const pointer = holdPointer(canvas, client);
+  keys(client, box, devices, menu);
+  const pointer = holdPointer(canvas, client, menu, screen);
   mouse(canvas, client, pointer);
   fingers(canvas, client, box);
   sensors(client, devices);
@@ -53,13 +53,16 @@ function tellDevices(client) {
 }
 
 /** The keyboard, heard on the whole window. */
-function keys(client, box, devices) {
+function keys(client, box, devices, menu) {
   const key = (down) => (event) => {
+    if (menu.takes(event, down)) return;
     // While the player types on the screen the letters come from the box.
     if (box.takes(event)) return;
     if (event.code) devices.found("keyboard");
     // The browser keeps its own shortcuts: with Control or Meta held, and F5 and F12.
     const own = event.ctrlKey || event.metaKey || event.code === "F5" || event.code === "F12";
+    // It goes in and out of fullscreen, which the game does not hear.
+    if (event.code === "F11") return;
     // An on-screen keyboard names its keys and gives no code.
     if (client.key(event.code || event.key, down) && !own) event.preventDefault();
     // A key that types is named by the character; the others have longer names.
@@ -263,13 +266,20 @@ function gamepads(client) {
  * A browser locks it only soon after a click or a key, so one that refused, as when the
  * wheel alone went to first person, is asked again at the next. Until then the pointer is
  * hidden and its movement still counts. A player who takes it back with Escape, or by
- * leaving the page, has the page's pointer and turns nothing until they click. */
-function holdPointer(canvas, client) {
+ * leaving the page, has the page's pointer and turns nothing until they click; the core
+ * menu, if there is one, opens for that Escape, which the page does not hear. */
+function holdPointer(canvas, client, menu, screen) {
   const locked = () => document.pointerLockElement === canvas;
   // Whether scripts held it after the last frame, and whether the player took it back.
   let held = false;
   let had = false;
   let letGo = false;
+  // Whether the page itself is giving the lock back.
+  let freeing = false;
+  const free = () => {
+    freeing = true;
+    document.exitPointerLock();
+  };
   const ask = () => {
     if (!held || locked()) return;
     try {
@@ -281,10 +291,16 @@ function holdPointer(canvas, client) {
       had = true;
       letGo = false;
       // Scripts may have freed it before the browser gave it.
-      if (!held) document.exitPointerLock();
+      if (!held) free();
     } else {
-      letGo = held && had;
+      const taken = held && had && !freeing;
       had = false;
+      freeing = false;
+      // Going in or out of fullscreen takes the lock too, and the player did not ask.
+      letGo = taken && !screen.changing();
+      if (taken && !letGo) ask();
+      // A page left for another loses it as well, and no menu is wanted there.
+      if (letGo && document.hasFocus()) menu.open();
     }
   });
   canvas.addEventListener("mousedown", ask);
@@ -303,7 +319,7 @@ function holdPointer(canvas, client) {
         held = now;
         letGo = false;
         if (held) ask();
-        else if (locked()) document.exitPointerLock();
+        else if (locked()) free();
       }
       const cursor = letGo || client.pointer_shown() ? worn() : "none";
       if (cursor === shown) return;

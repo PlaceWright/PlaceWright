@@ -414,6 +414,25 @@ pub enum InputEvent {
     Fullscreen(bool),
 }
 
+impl InputEvent {
+    /// Whether this is the player working the game, which a host's own menu over the game
+    /// keeps from it. What lets go of a key or a button is not: the game always hears it.
+    pub fn is_play(&self) -> bool {
+        matches!(
+            self,
+            InputEvent::KeyDown(_)
+                | InputEvent::Text(_)
+                | InputEvent::MouseButtonDown(_)
+                | InputEvent::MouseMove { .. }
+                | InputEvent::MouseWheel(_)
+                | InputEvent::Touch { .. }
+                | InputEvent::Trackpad { .. }
+                | InputEvent::PadButton { .. }
+                | InputEvent::PadStick { .. }
+        )
+    }
+}
+
 /// What a script asked the mouse to do, for the host to carry out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum MouseBehavior {

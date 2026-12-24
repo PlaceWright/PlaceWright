@@ -1,0 +1,195 @@
+// The core menu over the game in a page and its fullscreen, driven over Chrome's DevTools
+// protocol. The menu's parts are pressed where the page has them, with the mouse.
+//
+// Usage: node menu.mjs <coordinator url> <chrome> <work folder> shown|hidden
+//
+// `hidden` plays a game whose developer hid the menu. DevTools' keys do not reach the
+// browser's own handling, so where the browser would keep an Escape for itself the page is
+// made to lose the pointer, or fullscreen, as it then does.
+//
+// Writes `MENU <text>` lines as it goes, and a last `MENU-DONE <json>`.
+import { drive, own, sleep } from "./driver.mjs";
+
+const [url, chrome, workDir, which] = process.argv.slice(2);
+const SIZE = { width: 800, height: 450, deviceScaleFactor: 1.25, mobile: false };
+const AT = [600, 300];
+
+async function play({ page, evaluate, waitFor, key, mouse, screenshot, printed, errors, say, result }) {
+  await page("Emulation.setDeviceMetricsOverride", SIZE);
+  const loaded = () =>
+    waitFor("the game to be seen", (s) => s.joined && own(s) && s.frames > 60, 45_000).then(() => sleep(800));
+  // What the game's script said since it was last asked, once it has said `what`.
+  let read = 0;
+  const said = async (what) => {
+    const at = () => printed.findIndex((text, i) => i >= read && text.includes(`SAID ${what}`));
+    await waitFor(`"${what}" after ${JSON.stringify(printed.slice(read))}`, () => at() >= 0, 10_000);
+    const passed = printed.slice(read, at() + 1).filter((text) => text.includes("SAID "));
+    read = at() + 1;
+    say(what);
+    return passed;
+  };
+  const none = async (why) => {
+    await sleep(400);
+    const more = printed.slice(read).filter((text) => text.includes("SAID "));
+    if (more.length) throw new Error(`${why}: the game was told ${JSON.stringify(more)}`);
+  };
+  const expect = async (what, expression) => {
+    const began = Date.now();
+    while (!(await evaluate(`Boolean(${expression})`))) {
+      if (Date.now() - began > 5000) throw new Error(`${what}: not so`);
+      await sleep(50);
+    }
+    say(what);
+  };
+  const click = async (x, y) => {
+    await mouse("mouseMoved", x, y);
+    await mouse("mousePressed", x, y, { button: "left", buttons: 1, clickCount: 1 });
+    await mouse("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: 1 });
+  };
+  const press = async (id) => {
+    const [x, y] = JSON.parse(await evaluate(`(() => {
+      const box = document.getElementById("${id}").getBoundingClientRect();
+      return JSON.stringify([box.x + box.width / 2, box.y + box.height / 2]);
+    })()`));
+    await click(x, y);
+  };
+  const tap = async (code, name, number) => {
+    await key("keyDown", code, name, number);
+    await key("keyUp", code, name, number);
+  };
+  const escape = () => tap("Escape", "Escape", 27);
+  const filled = "document.fullscreenElement";
+
+  await page("Page.navigate", { url: `${url}/?join` });
+  await loaded();
+  if (which === "hidden") {
+    await said("bar 0");
+    await expect("no button", "!document.getElementById('core-menu-button') && !document.getElementById('core-menu')");
+    await click(...AT);
+    await none("a press");
+    await expect("in a window, as its developer chose", `!${filled}`);
+    await escape();
+    await said("down Escape");
+    await said("up Escape");
+    await tap("F11", "F11", 122);
+    await said("fullscreen true true");
+    await evaluate("document.exitFullscreen()");
+    await said("fullscreen false false");
+    await none("fullscreen left");
+    // The server puts the player out: the game stays in sight behind the words for it.
+    await tap("KeyK", "k", 75);
+    await expect("the words for it", `document.getElementById("loading-title")?.textContent === "Disconnected"
+      && document.getElementById("loading").classList.contains("over")`);
+    result.screenshot = await screenshot("disconnected.png");
+    errors.splice(0);
+    return;
+  }
+
+  // The button is 44 of the canvas's pixels wide, 12 from its left, with 8 after it.
+  await said("bar 64");
+  await expect("in a window at first", `!${filled}`);
+  await screenshot("closed.png");
+  await click(...AT);
+  await said("fullscreen true true");
+  await expect("the first press fills the screen", filled);
+
+  // A key held as the menu opens is let go of, and one pressed under it is not heard.
+  await key("keyDown", "KeyW", "w", 87);
+  await said("down W");
+  await press("core-menu-button");
+  const opening = await said("opened true");
+  if (!opening.some((text) => text.includes("up W"))) await said("up W");
+  await key("keyUp", "KeyW", "w", 87);
+  await tap("KeyE", "e", 69);
+  await click(760, 420); // Beside the menu, on the dimmed game.
+  await none("under the menu");
+  await screenshot("open.png");
+  await press("core-menu-fullscreen");
+  await said("fullscreen false false");
+  await expect("the row says so", "document.getElementById('core-menu-state').textContent === 'Off'");
+  await press("core-menu-resume");
+  await said("closed false");
+  await tap("KeyE", "e", 69);
+  await said("down E");
+  await said("up E");
+
+  // Escape is the menu's, and a key of its button's does not press it again.
+  await escape();
+  await said("opened true");
+  await escape();
+  await said("closed false");
+  await press("core-menu-button");
+  await said("opened true");
+  await press("core-menu-button");
+  await said("closed false");
+  await tap("Space", " ", 32);
+  await said("down Space");
+  await said("up Space");
+  await none("space");
+
+  // The browser frees the pointer for an Escape the page does not hear.
+  await mouse("mouseMoved", ...AT);
+  await mouse("mousePressed", ...AT, { button: "right", buttons: 2, clickCount: 1 });
+  await expect("the right button holds the pointer", "document.pointerLockElement");
+  await sleep(200);
+  await evaluate("document.exitPointerLock()");
+  await said("opened true");
+  await mouse("mouseReleased", ...AT, { button: "right", buttons: 0, clickCount: 1 });
+  await expect("the pointer is free", "!document.pointerLockElement");
+  await sleep(400);
+  await escape();
+  await said("closed false");
+  // One the page frees itself opens nothing.
+  await mouse("mousePressed", ...AT, { button: "right", buttons: 2, clickCount: 1 });
+  await expect("it is held again", "document.pointerLockElement");
+  // Nor does going to fullscreen and back with it held.
+  await tap("F11", "F11", 122);
+  await said("fullscreen true true");
+  await tap("F11", "F11", 122);
+  await said("fullscreen false false");
+  await mouse("mouseReleased", ...AT, { button: "right", buttons: 0, clickCount: 1 });
+  await expect("and let go", "!document.pointerLockElement");
+  await none("the pointer let go");
+  await expect("nor is the menu there", "document.getElementById('core-menu').hidden");
+
+  // It leaves fullscreen for one too.
+  await tap("F11", "F11", 122);
+  await said("fullscreen true true");
+  await sleep(800);
+  await evaluate("document.exitFullscreen()");
+  await said("opened true");
+  await press("core-menu-fullscreen");
+  await expect("fullscreen again", filled);
+
+  await press("core-menu-leave");
+  await expect("left, and out of fullscreen", `!${filled} && document.getElementById("loading").classList.contains("left")`);
+  await expect("the menu went", "!document.getElementById('core-menu-button')");
+  await sleep(500);
+  result.screenshot = await screenshot("left.png");
+  await tap("Tab", "Tab", 9);
+  read = printed.length;
+  await press("loading-again");
+  await said("bar 64");
+  await loaded();
+  await expect("joined again", "window.placewright.joined && document.getElementById('core-menu-button')");
+
+  // On a phone, by touch: a button large enough for a finger, and the menu within the page.
+  await page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 3, mobile: true });
+  const button = "document.getElementById('core-menu-button').getBoundingClientRect()";
+  await expect("a button for a finger", `${button}.width === 36`);
+  await page("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 20, y: 20, id: 0 }] });
+  await page("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await said("opened true");
+  await expect("the menu within the page", `(() => {
+    const all = [...document.querySelectorAll("#core-menu .panel, #core-menu button")];
+    return all.every((part) => {
+      const box = part.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && part.scrollWidth <= part.clientWidth;
+    });
+  })()`);
+  await sleep(300);
+  await screenshot("phone.png");
+}
+
+drive("MENU", chrome, workDir, play).then(() => process.exit(0));

@@ -28,12 +28,14 @@ mod coordinator;
 mod devices;
 mod fetch;
 mod input;
+mod menu;
 mod scene;
 mod storage;
 
 use coordinator::FetchCoordinator;
 use placewright_client::{limits, AnimationFeed, Client, Departure, FontFeed, MeshFeed, Sounds};
 use placewright_login::{GuestKey, KeyStore, MemoryKeyStore, SEED_LEN};
+use placewright_pack::Index;
 use placewright_render::{Automatic, Presented, Renderer, WgpuRenderer};
 use placewright_roles::{CoordinatorLink, ServerAddress};
 use placewright_scene::images::ImageFeed;
@@ -114,6 +116,8 @@ pub struct BrowserClient {
     /// Whether the last picture held the pointer, so the page's own is not to show.
     pointer_drawn: bool,
     devices: devices::PageDevices,
+    /// What the page has told of the core menu and of whether it fills the screen.
+    window: menu::PageWindow,
     /// The page's audio, started at the first key or button.
     audio: audio::PageAudio,
 }
@@ -191,16 +195,16 @@ fn guest_key() -> Result<GuestKey, JsError> {
 /// How long the page waits for its client pack's index before it joins.
 const INDEX_WAIT_MS: i32 = 30_000;
 
-/// The build id of the client pack at `pack` and what a join asks for, from its index.
-/// `None` if the pack has no index there, as in development with no pack; the runtime's
-/// own id is kept.
-async fn game_of(pack: &str) -> Result<Option<(String, Target)>, String> {
+/// The index of the client pack at `pack`: it gives the game's build id, what a join asks
+/// for and what the developer chose of the window. `None` if the pack has no index there,
+/// as in development with no pack; the runtime's own id is kept.
+async fn index_of(pack: &str) -> Result<Option<Index>, String> {
     let mut loader = scene::loader(pack);
     let mut waited = 0;
     loop {
         loader.poll(f64::from(waited) / 1000.0);
         if let Some(index) = loader.index() {
-            return Ok(Some((index.build.clone(), Target::of(Some(index)))));
+            return Ok(Some(index.clone()));
         }
         match loader.failure() {
             Some(placewright_pack::LoadError::Missing { .. }) => return Ok(None),
@@ -298,6 +302,7 @@ pub async fn start(
     let mut connector: Box<dyn Connector> =
         Box::new(placewright_transport::web::WebTransportConnector::new());
     let mut user_id = None;
+    let mut options = menu::NO_GAME;
     let (connection, ticket, far_end) = match coordinator {
         Some(coordinator) => {
             // The game's build is in its client pack: read it before asking to join,
@@ -305,9 +310,11 @@ pub async fn start(
             // It gives the game's id and its start place's too.
             let mut target = Target::default();
             if let Some(pack) = pack.as_deref() {
-                if let Some((build, of)) = game_of(pack).await.map_err(|e| JsError::new(&e))? {
-                    target = of;
-                    placewright_roles::build::set_game(&build).map_err(|e| JsError::new(&e))?;
+                if let Some(index) = index_of(pack).await.map_err(|e| JsError::new(&e))? {
+                    target = Target::of(Some(&index));
+                    options = menu::options_of(&index);
+                    let build = &index.build;
+                    placewright_roles::build::set_game(build).map_err(|e| JsError::new(&e))?;
                     log(&format!("placewright-browser: the game is build {build}"));
                 }
             }
@@ -400,6 +407,7 @@ pub async fn start(
         pointer_seen: None,
         pointer_drawn: false,
         devices: devices::PageDevices::default(),
+        window: menu::PageWindow::new(options, joining),
         audio,
     })
 }
@@ -462,6 +470,7 @@ impl BrowserClient {
             pointer: self
                 .pointer_seen
                 .or(self.mouse.held_at())
+                .filter(|_| !self.window.menu_open)
                 .and_then(|_| self.world.pointer(client, &self.mouse)),
         };
         self.pointer_drawn = shot.pointer.is_some();
@@ -599,6 +608,7 @@ impl BrowserClient {
     /// coordinator. Frames after it draw nothing new.
     pub fn leave(&mut self) {
         self.client = None;
+        self.audio.silence();
     }
 
     /// The user the coordinator logged the page in as, or 0 before a join.
@@ -680,6 +690,7 @@ impl BrowserClient {
         client
             .join_from(departure)
             .map_err(|error| JsError::new(&error))?;
+        self.window.tell_new(&client.runtime);
         self.client = Some(client);
         self.world = WorldView::new(pack.map(|pack| ImageFeed::new(scene::loader(pack))));
         self.scripts_started = false;

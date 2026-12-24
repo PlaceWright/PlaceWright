@@ -59,7 +59,7 @@ folder = "assets"      # the files of the game's own assets, each named for its 
 extra-ids = [123456, 123457]  # assets to add that no place names in a way that can be read; no default
 skipped-ids = [1234567]       # possible assets that are none; no default
 
-[options]              # the window of the single-player game and the Windows client
+[options]              # the window of the single-player game and both clients
 hide-core-menu = false # leave the core menu and its button out; default false
 fullscreen = true      # start filling the screen; default true
 ```
@@ -76,7 +76,7 @@ The single-player output's key is `standalone` because names that say single pla
 
 `assets.folder` is where [the game's own assets](#the-games-own-assets) are. `extra-ids` and `skipped-ids` are [the developer's own word](#ids-added-by-hand) on which ids are assets; what is in either that [cannot be an id](#which-numbers-can-be-ids) is an error naming it. **Proposed:** the two fields and their names.
 
-`options` is how the window of the single-player game and the Windows client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen. The pack index carries it in its [`options` line](packs.md#the-index).
+`options` is how the window of the single-player game, the Windows client and the browser client is: whether the [core menu](design/core-menu.md) is hidden, and whether the game starts fullscreen, which in a browser is [at the first press](design/core-menu.md#in-a-browser). The pack index carries it in its [`options` line](packs.md#the-index).
 
 Kept for a later version, accepted and not acted on: the table `[avatar]`, for [a player's own look](design/appearance.md#a-players-own-look). Any other field is not an error: it is noted with its line, kept as written, and the note asks for its spelling to be checked.
 
