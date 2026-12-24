@@ -17,6 +17,7 @@ mod lighting;
 mod playback;
 mod remote;
 mod runtime;
+mod solid;
 mod stores;
 mod teleport;
 mod values;

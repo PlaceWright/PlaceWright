@@ -2,10 +2,12 @@
 //! holds and where each piece is.
 //!
 //! ```text
-//! placewright-pack 1
+//! placewright-pack 2
 //! build dev-0.0.0-wire1
 //! sides client server
 //! game <name>
+//! id <game id>
+//! place <place id> <most players> [start]
 //! saves data|beside <folder>
 //! piece <hash> <stored size> <encoding> <size> [at <offset>]
 //! asset <kind> <hash> <content id>
@@ -13,7 +15,7 @@
 //! end <hash>
 //! ```
 //!
-//! Lines come in that order, pieces sorted by hash, assets by content id and aliases
+//! Lines come in that order, places as the game's project lists them, pieces sorted by hash, assets by content id and aliases
 //! by reference, so one pack always writes the same index. `end` is the SHA-256 of
 //! every byte before its line: an index cut short or changed is refused.
 
@@ -24,7 +26,7 @@ use crate::hash::Hash;
 
 /// The newest index this build reads. An index of a later version is refused with
 /// [`IndexError::Newer`].
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 const MAGIC: &str = "placewright-pack";
 
@@ -246,6 +248,17 @@ pub struct Asset {
     pub piece: Hash,
 }
 
+/// One place of the game a pack is for, whether or not the pack holds it: a client's
+/// pack names the places it may be teleported to, and holds none of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub id: u64,
+    /// The most players one server of it takes.
+    pub max_players: u32,
+    /// Whether players who join the game start here. One place does.
+    pub start: bool,
+}
+
 /// What a pack holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Index {
@@ -258,6 +271,10 @@ pub struct Index {
     /// The game's name, as its project file gives it, if the pack was made for a
     /// game: a packaged game keeps its saves and titles its window by it.
     pub game: Option<String>,
+    /// The game's id, 0 for a pack that was not made for one.
+    pub game_id: u64,
+    /// The game's places, in its project's order; none for a pack not made for a game.
+    pub places: Vec<Place>,
     /// Where the game's player side keeps a player's saves, if its project chose. A
     /// client pack carries it and a server pack does not: a hosted server's saves
     /// are set where it runs.
@@ -301,6 +318,12 @@ impl fmt::Display for IndexError {
 impl std::error::Error for IndexError {}
 
 impl Index {
+    /// The place players who join the game start in; `None` for a pack not made for a
+    /// game.
+    pub fn start_place(&self) -> Option<&Place> {
+        self.places.iter().find(|place| place.start)
+    }
+
     /// The asset a content id or a reference names, with the id it is held under.
     pub fn resolve<'a>(&'a self, id: &'a str) -> Option<(&'a str, &'a Asset)> {
         let id = self.aliases.get(id).map_or(id, String::as_str);
@@ -334,6 +357,13 @@ impl Index {
         let _ = writeln!(out, "sides {}", self.sides.names().join(" "));
         if let Some(game) = &self.game {
             let _ = writeln!(out, "game {game}");
+        }
+        if self.game_id != 0 {
+            let _ = writeln!(out, "id {}", self.game_id);
+        }
+        for place in &self.places {
+            let start = if place.start { " start" } else { "" };
+            let _ = writeln!(out, "place {} {}{start}", place.id, place.max_players);
         }
         if let Some(saves) = &self.saves {
             let _ = writeln!(out, "saves {} {}", saves.word(), saves.folder());
@@ -399,6 +429,8 @@ impl Index {
         let mut build = None;
         let mut sides = None;
         let mut game = None;
+        let mut game_id = 0;
+        let mut places: Vec<Place> = Vec::new();
         let mut saves = None;
         let mut pieces = BTreeMap::new();
         let mut assets = BTreeMap::new();
@@ -409,6 +441,19 @@ impl Index {
             match word {
                 "build" if !rest.is_empty() => build = Some(rest.to_owned()),
                 "game" if !rest.is_empty() => game = Some(rest.to_owned()),
+                "id" => {
+                    game_id = rest
+                        .parse()
+                        .map_err(|_| malformed(number, "the game's id is not a number"))?;
+                }
+                "place" => {
+                    let place = parse_place(rest)
+                        .filter(|place| places.iter().all(|other| other.id != place.id))
+                        .ok_or_else(|| {
+                            malformed(number, "a place is `place <id> <most players> [start]`")
+                        })?;
+                    places.push(place);
+                }
                 "saves" => {
                     saves = match rest.split_once(' ') {
                         Some(("data", folder)) if !folder.is_empty() => {
@@ -474,10 +519,17 @@ impl Index {
                 _ => return Err(malformed(number, &format!("`{word}` starts no line"))),
             }
         }
+        if !places.is_empty() && places.iter().filter(|place| place.start).count() != 1 {
+            return Err(IndexError::Damaged(
+                "one of its places is the start".to_owned(),
+            ));
+        }
         Ok(Index {
             build: build.ok_or_else(|| malformed(2, "the build is missing"))?,
             sides: sides.ok_or_else(|| malformed(3, "the sides are missing"))?,
             game,
+            game_id,
+            places,
             saves,
             pieces,
             assets,
@@ -499,6 +551,8 @@ impl Index {
             build: self.build.clone(),
             sides: side.into(),
             game: self.game.clone(),
+            game_id: self.game_id,
+            places: self.places.clone(),
             saves: match side {
                 Side::Client => self.saves.clone(),
                 Side::Server => None,
@@ -525,6 +579,21 @@ fn malformed(line: usize, what: &str) -> IndexError {
         line,
         what: what.to_owned(),
     }
+}
+
+fn parse_place(text: &str) -> Option<Place> {
+    let mut words = text.split(' ');
+    let (id, max_players) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
+    let start = match words.next() {
+        None => false,
+        Some("start") => true,
+        Some(_) => return None,
+    };
+    words.next().is_none().then_some(Place {
+        id,
+        max_players,
+        start,
+    })
 }
 
 fn parse_piece(rest: &str) -> Option<Piece> {

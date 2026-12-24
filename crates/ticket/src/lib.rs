@@ -294,6 +294,11 @@ impl TicketGate {
         self.game
     }
 
+    /// The place this gate's server runs.
+    pub fn place(&self) -> PlaceId {
+        self.place
+    }
+
     /// The server this gate guards.
     pub fn server(&self) -> ServerId {
         self.server

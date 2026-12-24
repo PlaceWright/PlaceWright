@@ -29,7 +29,9 @@ mod write;
 pub use fetch::{Answer, Fetch, FetchError, Reply, Span};
 pub use file_type::FileType;
 pub use hash::Hash;
-pub use index::{Asset, Encoding, Index, IndexError, Kind, Piece, Saves, Side, Sides, VERSION};
+pub use index::{
+    Asset, Encoding, Index, IndexError, Kind, Piece, Place, Saves, Side, Sides, VERSION,
+};
 pub use loader::{
     LoadError, Loaded, Loader, Location, ATTEMPT_TIMEOUT, MAX_ATTEMPTS, MAX_IN_FLIGHT, RETRY_DELAYS,
 };

@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 use placewright_character::Follower;
 use placewright_core::humanoid::{self, HumanoidState, CLASS as HUMANOID, ROOT_PART_NAME};
+use placewright_core::made::Made;
 use placewright_core::ownership::Ownership;
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
@@ -667,6 +668,10 @@ impl Client {
                     parts,
                 }) => self.own(group, epoch, parts),
                 Ok(ToClient::Disown { group }) => self.disown(group),
+                Ok(ToClient::Made { name, bytes }) => {
+                    let made = Made::of(&self.runtime.model().borrow());
+                    made.told(&name, bytes);
+                }
                 Ok(ToClient::Clock { time }) => self.smooth.set_time(time),
                 Ok(ToClient::Ping { seconds }) => {
                     if let Some(player) = self.player {

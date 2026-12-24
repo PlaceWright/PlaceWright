@@ -664,7 +664,7 @@ fn clean_traceback(text: &str) -> String {
 ///
 /// The host must hold no borrow of the `DataModel` while it calls a method here.
 pub struct Runtime {
-    lua: Lua,
+    pub(crate) lua: Lua,
     pub(crate) shared: Rc<Shared>,
 }
 
@@ -803,6 +803,7 @@ impl Runtime {
         sandbox::register_globals(&lua, &shared, &raw)?;
         crate::stores::register(&lua, &shared, &raw)?;
         crate::playback::animation::register_yielding(&lua, &shared, &raw)?;
+        crate::solid::register(&lua, &shared, &raw)?;
         crate::teleport::register(&lua, &shared, &raw)?;
         crate::remote::register(&lua, &shared, &raw)?;
         crate::world::queries::register(&lua, &shared, &raw)?;

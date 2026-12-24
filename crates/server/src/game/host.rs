@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use placewright_core::DataModel;
-use placewright_roles::{RunningServer, ServerAddress};
+use placewright_roles::{RunningServer, ServerAddress, ServerReply};
 use placewright_script::{Outcome, OutputSink, Runtime, Stores};
 use placewright_transport::Listener;
 
@@ -38,21 +38,12 @@ pub fn give_real_time(runtime: &Runtime) {
     runtime.set_random_seed(RandomState::new().build_hasher().finish());
 }
 
-/// A name for a running server that no other has: a random UUID, for `game.JobId`.
-fn new_job_id() -> String {
+/// A name for a running server that no other has: a random UUID, for the `game.JobId` of
+/// one that no coordinator named.
+pub fn new_job_id() -> String {
     let half = || RandomState::new().build_hasher().finish();
     let bits = (u128::from(half()) << 64) | u128::from(half());
-    // Version 4, and the variant every UUID of it has.
-    let bits = bits & !(0xf << 76) & !(0x3 << 62) | (0x4 << 76) | (0x2 << 62);
-    let hex = format!("{bits:032x}");
-    [
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..],
-    ]
-    .join("-")
+    placewright_roles::uuid(bits.to_be_bytes())
 }
 
 /// What a server thread runs, a turn at a time.
@@ -90,12 +81,8 @@ impl Served {
     ) -> Result<Served, String> {
         let started = Instant::now();
         let clock = move || started.elapsed().as_secs_f64();
-        let prepare = |runtime: &Runtime| {
-            give_real_time(runtime);
-            runtime.set_job_id(&new_job_id());
-        };
         let server =
-            GameServer::start_prepared(model, listener, door, stores, sink, clock, prepare)?;
+            GameServer::start_prepared(model, listener, door, stores, sink, clock, give_real_time)?;
         for (name, source) in scripts {
             if server.run_source(name, source) == Outcome::Failed {
                 failed();
@@ -144,6 +131,8 @@ fn turn_and_wait(turns: &mut impl Turns) {
 /// A game server running on a thread of its own.
 pub struct ServerThread {
     address: ServerAddress,
+    /// Hands the server what the coordinator answers.
+    replies: mpsc::Sender<(u64, ServerReply)>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     /// How it ended, once it has been seen to.
@@ -153,9 +142,11 @@ pub struct ServerThread {
 impl ServerThread {
     /// Starts a thread that makes its server with `start` and then gives it turns
     /// until it is stopped. Returns once the server is made, so a server that cannot
-    /// start is an error here.
+    /// start is an error here. What the coordinator answers the server goes on
+    /// `replies`, whose other end is in the server's door.
     pub fn spawn<T: Turns + 'static>(
         address: ServerAddress,
+        replies: mpsc::Sender<(u64, ServerReply)>,
         start: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<ServerThread, String> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -180,6 +171,7 @@ impl ServerThread {
         match started.recv() {
             Ok(Ok(())) => Ok(ServerThread {
                 address,
+                replies,
                 stop,
                 thread: Some(thread),
                 ended: None,
@@ -213,6 +205,11 @@ impl RunningServer for ServerThread {
 
     fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn tell(&mut self, number: u64, reply: &ServerReply) {
+        // A server that has ended waits for no answer.
+        let _ = self.replies.send((number, reply.clone()));
     }
 
     fn exited(&mut self) -> Option<Result<(), String>> {

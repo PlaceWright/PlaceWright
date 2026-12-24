@@ -99,6 +99,9 @@ pub enum ToClient {
     },
     /// The server or another client simulates that group from now on.
     Disown { group: u32 },
+    /// A mesh the running game made, as a mesh file, which changes after this name. One
+    /// of no bytes is to be forgotten.
+    Made { name: String, bytes: Vec<u8> },
     /// What becomes of the teleport of the client's player.
     Teleport(TeleportWord),
 }
@@ -246,7 +249,8 @@ const PING: u8 = 9;
 const OWN: u8 = 10;
 const DISOWN: u8 = 11;
 const CLOCK: u8 = 12;
-const TELEPORT: u8 = 13;
+const MADE: u8 = 13;
+const TELEPORT: u8 = 14;
 
 const JOIN: u8 = 1;
 const MOVED: u8 = 2;
@@ -339,6 +343,7 @@ impl Message for ToClient {
             ToClient::Clock { .. } => CLOCK,
             ToClient::Own { .. } => OWN,
             ToClient::Disown { .. } => DISOWN,
+            ToClient::Made { .. } => MADE,
             ToClient::Teleport(_) => TELEPORT,
         }
     }
@@ -401,6 +406,10 @@ impl Message for ToClient {
                 }
             }
             ToClient::Disown { group } => out.u32(*group),
+            ToClient::Made { name, bytes } => {
+                out.str(name);
+                out.bytes(bytes);
+            }
             ToClient::Teleport(word) => word.write(out),
         }
     }
@@ -464,6 +473,10 @@ impl Message for ToClient {
             },
             DISOWN => ToClient::Disown {
                 group: payload.u32()?,
+            },
+            MADE => ToClient::Made {
+                name: payload.str()?.to_owned(),
+                bytes: payload.bytes()?.to_vec(),
             },
             TELEPORT => ToClient::Teleport(TeleportWord::read(payload)?),
             other => return Err(FrameError::UnknownKind(other)),

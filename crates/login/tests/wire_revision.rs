@@ -25,7 +25,7 @@ use placewright_ticket::TicketSigner;
 use placewright_transport::{encode, Control, Message};
 
 /// The revision and the sum of the samples at that revision.
-const RECORDED: (&str, u32) = ("6", 581_590_821);
+const RECORDED: (&str, u32) = ("7", 679_573_322);
 
 fn track() -> TrackReport {
     TrackReport {
@@ -201,6 +201,10 @@ fn frames() -> Vec<Vec<u8>> {
             parts: vec![NetId(13)],
         },
         ToClient::Disown { group: 4 },
+        ToClient::Made {
+            name: "placewright://made/00".to_owned(),
+            bytes: vec![1, 2, 3],
+        },
     ] {
         frames.push(frame(&message));
     }

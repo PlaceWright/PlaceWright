@@ -23,9 +23,10 @@ use placewright_http::agent::{
     self, AgentJoin, AgentJoined, AgentSecret, AgentServer, Challenge, Do, Event, News, Order,
     Orders, OrdersAsk,
 };
+use placewright_login::servers;
 use placewright_roles::{
     GameId, LaunchError, Launcher, PlaceId, ReportSink, ServerAddress, ServerId, ServerNotice,
-    ServerReport, ServerSpec, ServerState, ServerStatus, Unreachable, UserId,
+    ServerReply, ServerReport, ServerSpec, ServerState, ServerStatus, Unreachable, UserId,
 };
 use tokio::sync::Notify;
 
@@ -307,7 +308,7 @@ async fn news(State(agents): State<Arc<Agents>>, body: Bytes) -> Response {
         Ok(news) => news,
         Err(error) => return unreadable(&error),
     };
-    let mut lefts = Vec::new();
+    let mut told = Vec::new();
     {
         let mut hub = agents.hub();
         let Some((number, joined)) = heard_from(&mut hub, &news.token) else {
@@ -327,11 +328,27 @@ async fn news(State(agents): State<Arc<Agents>>, body: Bytes) -> Response {
                     };
                     joined.started.insert(server, Err(error));
                 }
-                Event::Left { game, server, user } => lefts.push(ServerNotice::Left {
+                Event::Left { game, server, user } => told.push(ServerNotice::Left {
                     game: GameId(game),
                     server: ServerId(server),
                     user: UserId(user),
                 }),
+                Event::Asked {
+                    game,
+                    server,
+                    number: asked,
+                    ask,
+                } => match servers::read_ask(&ask) {
+                    Some(ask) => told.push(ServerNotice::Asked {
+                        game: GameId(game),
+                        server: ServerId(server),
+                        number: asked,
+                        ask,
+                    }),
+                    None => eprintln!(
+                        "warning: what game server {server} on agent {number} asks does not read"
+                    ),
+                },
                 Event::Exited {
                     game,
                     server,
@@ -349,7 +366,7 @@ async fn news(State(agents): State<Arc<Agents>>, body: Bytes) -> Response {
     }
     agents.heard.notify_all();
     let notices = lock(&agents.notices);
-    for notice in lefts {
+    for notice in told {
         // A coordinator that is gone has nobody left to tell.
         let _ = notices.send(notice);
     }
@@ -416,6 +433,8 @@ impl Launcher for AgentLauncher {
                     server,
                     ticket_key: agent::hex(&spec.ticket_key.0),
                     max_players: spec.max_players,
+                    job: spec.job.clone(),
+                    private_server: spec.private_server.clone(),
                 },
             );
         }
@@ -473,6 +492,22 @@ impl Launcher for AgentLauncher {
             );
         }
         Ok(())
+    }
+
+    fn tell(&mut self, game: GameId, server: ServerId, number: u64, reply: &ServerReply) {
+        let mut hub = self.agents.hub();
+        if let Some(joined) = hub.agents.get_mut(&self.number) {
+            let reply = servers::reply_word(reply);
+            AgentLauncher::order(
+                joined,
+                Do::Tell {
+                    game: game.0,
+                    server: server.0,
+                    number,
+                    reply,
+                },
+            );
+        }
     }
 
     fn servers(&self) -> Vec<ServerStatus> {

@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;
 
+use placewright_core::made::Made;
 use placewright_core::DataModel;
 use placewright_pack::{Loaded, Loader};
 use placewright_physics::MeshShape;
@@ -33,8 +34,10 @@ impl MeshFeed {
     /// next call. The host calls it between steps; `now` is its clock in seconds.
     /// Returns a warning for a mesh that cannot be had, whose parts stay boxes.
     pub fn run(&mut self, model: &DataModel, world: &World, now: f64) -> Option<String> {
+        let made = Made::of(model);
         let wanted: Vec<Rc<str>> = world.borrow().wanted_meshes().collect();
-        for name in wanted {
+        // Scripts ask for meshes too, to work on.
+        for name in wanted.into_iter().chain(made.take_wanted()) {
             if self.asked.insert(Rc::clone(&name)) {
                 self.loader.request(&name);
             }
@@ -43,6 +46,10 @@ impl MeshFeed {
         let Loaded { id, result } = self.arrived.pop_front()?;
         // One changed for another and back is asked for again.
         self.asked.remove(id.as_str());
+        if made.is_awaited(&id) {
+            let came = result.as_ref().map(|bytes| Rc::from(&**bytes));
+            made.give(&id, came.map_err(|error| error.to_string()));
+        }
         let read = result
             .map_err(|error| error.to_string())
             .and_then(|bytes| placewright_mesh::read(&bytes).map_err(|error| error.to_string()));

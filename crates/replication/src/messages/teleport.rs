@@ -5,9 +5,11 @@
 //! player hands it to the client, which hands it to the server it arrives at; that one
 //! compares it with the hash in the ticket.
 
+use placewright_core::remote::Argument;
 use placewright_transport::{FrameError, Reader, Writer};
 
-use crate::messages::wire::NetId;
+use crate::messages::remote::{decode_arguments, encode_arguments};
+use crate::messages::wire::{DecodeOther, EncodeOther, NetId};
 
 /// The most bytes the data of one teleport takes.
 pub const MOST_TELEPORT_DATA: usize = 1024 * 1024;
@@ -69,6 +71,25 @@ pub struct TeleportWish {
 const STATE: u8 = 1;
 const GO: u8 = 2;
 const FAILED: u8 = 3;
+
+/// The data of a teleport as bytes: none for no data. The same data is always the same
+/// bytes, so their hash can stand for it.
+pub fn encode_data(data: Option<&Argument>, other: Option<EncodeOther>) -> Vec<u8> {
+    data.map_or_else(Vec::new, |data| {
+        encode_arguments(std::slice::from_ref(data), &|_| None, other)
+    })
+}
+
+/// Reads [`encode_data`].
+pub fn decode_data(
+    bytes: &[u8],
+    other: Option<DecodeOther>,
+) -> Result<Option<Argument>, FrameError> {
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    Ok(decode_arguments(bytes, &|_| None, other)?.pop())
+}
 
 fn read_data(payload: &mut Reader<'_>) -> Result<Vec<u8>, FrameError> {
     let data = payload.bytes()?;

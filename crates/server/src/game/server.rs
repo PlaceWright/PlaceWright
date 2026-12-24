@@ -11,7 +11,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
     close, Change, ClientView, MovementLimits, Replicator, ToClient, ToServer, Verdict,
 };
-use placewright_roles::{build, NoticeSink, ServerNotice, UserId};
+use placewright_roles::{build, NoticeSink, UserId, UserRecord};
 use placewright_script::{
     ExitReason, Outcome, OutputSink, Request, Runtime, SoundPlayed, Stores, TrackMirror, User,
     DEFAULT_SCRIPT_TIMEOUT,
@@ -25,6 +25,7 @@ use std::rc::Rc;
 
 use crate::game::ownership::Owners;
 use crate::game::remotes::Calls;
+use crate::game::teleports::{Departing, Replies};
 use crate::pace::Pace;
 use crate::simulation::{self, animations::AnimationFeed, tracks, MeshFeed};
 
@@ -34,6 +35,10 @@ pub(super) struct Remote {
     pub(super) view: ClientView,
     /// The user its ticket admitted, once it has joined.
     pub(super) user: Option<UserId>,
+    /// The user as its ticket named it.
+    pub(super) record: Option<UserRecord>,
+    /// Set once it was told to go to another server.
+    pub(super) departing: Option<Departing>,
     /// Whether its player has left while the connection closes.
     left: bool,
     /// The remotes it used that the scripts have not heard of yet.
@@ -59,6 +64,12 @@ pub struct Door {
     /// The coordinator seats no more; a server that is told none takes all who hold a
     /// ticket.
     pub max_players: Option<usize>,
+    /// The server's `JobId`, and its `PrivateServerId`, which is empty for a server open
+    /// to all.
+    pub job: String,
+    pub private_server: String,
+    /// What the coordinator answers. A server that has none cannot teleport anybody.
+    pub replies: Option<Replies>,
 }
 
 /// The code a connection is closed with for each refusal of a ticket.
@@ -76,7 +87,7 @@ fn close_code(refusal: Refusal) -> u32 {
 pub struct GameServer {
     pub(super) runtime: Runtime,
     listener: Box<dyn Listener>,
-    door: Door,
+    pub(super) door: Door,
     pub(super) clients: Vec<Remote>,
     /// Whether the server is to stop.
     closing: bool,
@@ -179,6 +190,10 @@ impl GameServer {
         runtime.set_script_timeout(DEFAULT_SCRIPT_TIMEOUT);
         runtime.set_stores(stores);
         runtime.carry_remotes();
+        runtime.set_here(&Self::here(&door));
+        if door.replies.is_some() {
+            runtime.carry_teleports();
+        }
         // A player's character is moved by that player's client. The server moves
         // the characters nobody else does.
         let world = simulation::attach(&runtime, |model, character| {
@@ -252,6 +267,7 @@ impl GameServer {
             simulation::step(&self.runtime, &|_| true);
         }
         self.send();
+        self.run_teleports();
     }
 
     /// Gives the server the pack the meshes its parts collide as come from. The host does
@@ -291,6 +307,8 @@ impl GameServer {
                 connection,
                 view: ClientView::new(),
                 user: None,
+                record: None,
+                departing: None,
                 left: false,
                 calls: Calls::default(),
                 measured: None,
@@ -325,11 +343,7 @@ impl GameServer {
                 self.leave(index, ExitReason::Unknown);
                 let gone = self.clients.remove(index);
                 if let Some(user) = gone.user {
-                    (self.door.notices)(&ServerNotice::Left {
-                        game: self.door.gate.game(),
-                        server: self.door.gate.server(),
-                        user,
-                    });
+                    self.give_back(self.door.gate.server(), user);
                 }
             } else {
                 index += 1;
@@ -339,7 +353,11 @@ impl GameServer {
 
     fn handle(&mut self, index: usize, message: ToServer) {
         match message {
-            ToServer::Join { build_id, ticket } => {
+            ToServer::Join {
+                build_id,
+                ticket,
+                data,
+            } => {
                 if self.clients[index].view.player().is_some() {
                     return;
                 }
@@ -362,29 +380,38 @@ impl GameServer {
                 // A user is in a server once. One who joins again, as from a second
                 // window, takes the place of the connection that was here: that one is
                 // told why and its player goes, and since the user still has the seat,
-                // the coordinator is not told of a leave.
+                // the coordinator is not told of a leave, unless the user was teleported
+                // from here to here and has a seat for each.
                 for other in 0..self.clients.len() {
                     if other == index || self.clients[other].user != Some(seat.user) {
                         continue;
                     }
                     let replaced = &mut self.clients[other];
                     replaced.user = None;
+                    let here = self.door.gate.server();
+                    let twice = replaced.departing.is_some_and(|to| to.server == here);
                     replaced
                         .connection
                         .close(close::JOINED_ELSEWHERE, JOINED_ELSEWHERE_REASON);
                     self.leave(other, ExitReason::Unknown);
+                    if twice {
+                        self.give_back(here, seat.user);
+                    }
                 }
                 let seated = self.clients.iter().filter(|c| c.here().is_some()).count();
                 if self.door.max_players.is_some_and(|most| seated >= most) {
                     let connection = &mut self.clients[index].connection;
                     connection.close(close::FULL, FULL_REASON);
-                    (self.door.notices)(&ServerNotice::Left {
-                        game: self.door.gate.game(),
-                        server: self.door.gate.server(),
-                        user: seat.user,
-                    });
+                    self.give_back(self.door.gate.server(), seat.user);
                     return;
                 }
+                let arrival = self.arrival(&seat, &data);
+                let arrived = arrival.is_some();
+                self.clients[index].record = Some(UserRecord {
+                    user: seat.user,
+                    name: seat.name.clone(),
+                    display_name: seat.display_name.clone(),
+                });
                 let user = User {
                     name: seat.name,
                     display_name: seat.display_name,
@@ -392,7 +419,7 @@ impl GameServer {
                 };
                 let joined = self
                     .runtime
-                    .add_player(&user)
+                    .add_arriving_player(&user, arrival)
                     .map_err(|error| error.to_string())
                     .and_then(|player| {
                         // The player's settings, and the starter scripts into its
@@ -417,12 +444,8 @@ impl GameServer {
                         // client's. The others hear of the new player now too.
                         self.send();
                         let player = self.replicator.name(player);
-                        let job = {
-                            let model = self.runtime.model().borrow();
-                            let job = model.read(model.root()).text("JobId");
-                            job.map(|job| job.to_string()).unwrap_or_default()
-                        };
-                        self.send_to(index, &ToClient::LocalPlayer { player, job });
+                        let server = self.facts(arrived);
+                        self.send_to(index, &ToClient::LocalPlayer { player, server });
                     }
                     Err(error) => {
                         warn(&format!("a player could not join: {error}"));
@@ -447,6 +470,7 @@ impl GameServer {
                 }
             }
             ToServer::Remote(call) => self.remote_arrived(index, call),
+            ToServer::Teleport(wish) => self.teleport_wished(index, wish),
             ToServer::Moved(movement) => {
                 let Some(part) = self.replicator.instance(movement.root) else {
                     return;
@@ -616,6 +640,13 @@ impl GameServer {
             };
             if changes.iter().any(places) {
                 self.send_to(index, &ToClient::Clock { time: now });
+            }
+            let made = {
+                let model = self.runtime.model().borrow();
+                self.clients[index].view.made_before(&model, &changes)
+            };
+            for message in &made {
+                self.send_to(index, message);
             }
             for message in ToClient::batches(changes) {
                 self.send_to(index, &message);

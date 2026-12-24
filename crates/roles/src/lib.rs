@@ -49,8 +49,8 @@ pub use coordinator::launcher::{
 };
 pub use coordinator::link::{CoordinatorLink, InProcessLink, Joined};
 pub use coordinator::teleport::{
-    Arrival, Destination, Refused, Reservation, ServerAsk, ServerReply, Teleport, TeleportError,
-    Teleported, MOST_TELEPORTED,
+    uuid, Arrival, Destination, Refused, Reservation, ServerAsk, ServerReply, Teleport,
+    TeleportError, Teleported, MOST_TELEPORTED,
 };
 pub use coordinator::ticket::{Seat, Ticket, TicketIssuer, TicketKey};
 pub use coordinator::{

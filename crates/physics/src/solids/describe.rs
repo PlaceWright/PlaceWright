@@ -14,7 +14,7 @@ use crate::world::{BoxDesc, Motion, Surface};
 
 /// The number of `CollisionFidelity.Box`, and of the others that say how closely.
 const FIDELITY_HULL: u32 = 1;
-const FIDELITY_BOX: u32 = 2;
+pub(super) const FIDELITY_BOX: u32 = 2;
 const FIDELITY_PRECISE: u32 = 3;
 
 /// The mesh a part is made from.
@@ -126,11 +126,15 @@ impl Solids {
     fn hulls_of(&mut self, model: &DataModel, id: InstanceId) -> Option<HullId> {
         let content = mesh_of(model, id)?;
         let fit = match model.read(id).item("CollisionFidelity", 0) {
-            FIDELITY_BOX => return None,
-            FIDELITY_HULL => Fit::Hull,
-            FIDELITY_PRECISE => Fit::Close,
-            _ => Fit::Cut,
+            FIDELITY_BOX => None,
+            FIDELITY_HULL => Some(Fit::Hull),
+            FIDELITY_PRECISE => Some(Fit::Close),
+            _ => Some(Fit::Cut),
         };
+        if let Some(made) = self.made_hulls(model, &content, fit) {
+            return made;
+        }
+        let fit = fit?;
         match self.meshes.entry((content, fit)).or_insert(Mesh::Wanted) {
             Mesh::Wanted => None,
             Mesh::Told(hulls) => *hulls,

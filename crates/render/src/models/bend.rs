@@ -219,6 +219,7 @@ mod tests {
         Mesh {
             vertices: vec![vertex(0.0), vertex(1.0), vertex(0.5)],
             triangles: vec![[0, 1, 2]],
+            lesser: Vec::new(),
             bones: vec![bone("a", 0.0), bone("b", 1.0)],
             weights: vec![
                 [(0, 1.0), (0, 0.0), (0, 0.0), (0, 0.0)],

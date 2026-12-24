@@ -536,6 +536,20 @@ pub struct Model {
     /// The images on it. Without them it is drawn as the block's material.
     pub skin: Option<Skin>,
     pub shade: Shade,
+    pub fidelity: Fidelity,
+}
+
+/// Which of a custom mesh's levels of detail is drawn. One of a single level is drawn
+/// whole however far it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fidelity {
+    /// A lesser one the further it is from the camera.
+    Automatic,
+    /// The fullest.
+    #[default]
+    Precise,
+    /// One step less than at that distance.
+    Performance,
 }
 
 /// What the colours of a custom mesh's vertices are to it.

@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use crate::classes::made;
 use crate::tree::datamodel::{DataModel, Error, InstanceId, Signal};
 use crate::value::vector::{add, cross, dot, length, scale, sub};
 use crate::value::{CFrame, Value};
@@ -49,8 +50,10 @@ pub fn primary_part(model: &DataModel, id: InstanceId) -> Option<InstanceId> {
 type Box3 = (CFrame, [f32; 3]);
 
 fn part_box(model: &DataModel, id: InstanceId) -> Box3 {
-    let size = model.read(id).vector("Size").unwrap_or([0.0; 3]);
-    (frame_of(model, id), size)
+    let part = model.read(id);
+    let size = part.vector("Size").unwrap_or([0.0; 3]);
+    let middle = CFrame::IDENTITY.with_position(made::middle_of(part));
+    (frame_of(model, id).times(&middle), size)
 }
 
 /// How far a box reaches from its middle along a direction of length one.

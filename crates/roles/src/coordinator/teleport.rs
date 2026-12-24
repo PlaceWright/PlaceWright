@@ -164,7 +164,7 @@ impl From<JoinError> for TeleportError {
 }
 
 /// Sixteen bytes as a UUID of version 4.
-pub(crate) fn uuid(bytes: [u8; 16]) -> String {
+pub fn uuid(bytes: [u8; 16]) -> String {
     let bits = u128::from_be_bytes(bytes);
     let bits = bits & !(0xf << 76) & !(0x3 << 62) | (0x4 << 76) | (0x2 << 62);
     let digits = format!("{bits:032x}");

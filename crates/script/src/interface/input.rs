@@ -64,6 +64,7 @@ pub(crate) fn has_class_method(model: &DataModel, id: InstanceId, method: &str) 
         .chain(crate::teleport::methods())
         .chain(crate::interface::methods())
         .chain(crate::camera::methods())
+        .chain(crate::solid::methods())
         .filter(|(name, _)| *name == method)
         .map(|(_, class)| class)
         .peekable();

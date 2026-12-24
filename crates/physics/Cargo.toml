@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 placewright-core.workspace = true
+# The hulls of the meshes the running game makes.
+placewright-mesh.workspace = true
 placewright-terrain.workspace = true
 # No `parallel` and no `simd-*`: the crate is client-safe and single-threaded.
 # `enhanced-determinism` makes a run give the same numbers on every machine and in

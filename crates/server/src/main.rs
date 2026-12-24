@@ -70,9 +70,15 @@ place:
   --ticket-key <hex>   the coordinator's public key for join tickets, 64 hex
                        digits. Without one no ticket is admitted
   --game-id N, --place-id N, --server-id N
-                       the ids the coordinator gave this server (default 0, 0, 0)
+                       the ids the coordinator gave this server. A server pack
+                       gives its game's id and its start place's; for a place
+                       file each is 0 by default
+  --job-id <id>, --private-server-id <id>
+                       what scripts read as game.JobId (default: one made at
+                       random) and, for a reserved server, game.PrivateServerId
   --max-players N      the most players this server takes, which scripts read as
-                       Players.MaxPlayers. Without it, all who hold a ticket
+                       Players.MaxPlayers. Without it, what the pack says of the
+                       place, or all who hold a ticket
   --save <folder>      keep the game's saved data in this folder instead of the
                        user's own application data folder
   --data-url <url>     keep the game's saved data in a Postgres database shared
@@ -112,8 +118,11 @@ run:
                        serve HTTPS with this certificate chain and key, in PEM,
                        instead of the game key's
   --game-id N, --place-id N
-                       the ids of the game and of the place (default 0, 0)
-  --max-players N      the most players one server takes (default 50)
+                       the ids of the game and of the place players start in. A
+                       server pack gives them; for a place file each is 0 by
+                       default
+  --max-players N      the most players one server takes, of every place (default:
+                       what the pack says of each, or 50)
   --keep-empty-servers keep a server running when its last player leaves
   --ready-server       start a game server for the place at startup, and keep the
                        last one running when it empties, so a player waits for
