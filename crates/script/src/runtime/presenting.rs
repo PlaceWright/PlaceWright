@@ -1,0 +1,180 @@
+//! What a host plays and shows of a runtime, and what it tells it: animations, effects,
+//! sounds, input, the interface and the camera.
+
+use placewright_core::input::{InputEvent, MouseBehavior};
+use placewright_core::InstanceId;
+
+use crate::interface::input;
+use crate::runtime::Runtime;
+use crate::world::camera::{self, CameraView};
+
+impl Runtime {
+    /// Makes a clip loadable by scripts under a content name: an `Animation` whose
+    /// `AnimationId` is that name gives it to `Animator:LoadAnimation`. The bundled
+    /// clips are known from the start, under the names in `placewright_rig::bundled`.
+    /// The documented ways of writing one asset id name one clip: a clip added as
+    /// `rbxassetid://123` loads for `http://www.roblox.com/asset/?id=123` too.
+    pub fn add_animation(&self, name: &str, clip: placewright_rig::Clip) {
+        self.shared.animation.add_clip(name, clip);
+    }
+
+    /// Says the host answers for the animations scripts and places name that the
+    /// runtime does not have: from now on [`take_wanted_animations`](Self::take_wanted_animations)
+    /// gives their ids and the host gives each back with
+    /// [`animation_loaded`](Self::animation_loaded). Without a host that does, an id
+    /// nobody added names nothing. The host says so at startup.
+    pub fn feed_animations(&self) {
+        crate::playback::animation::feed(&self.shared);
+    }
+
+    /// The ids of the animations to load, asked for since this was last called.
+    pub fn take_wanted_animations(&self) -> Vec<String> {
+        crate::playback::animation::take_wanted(&self.shared)
+    }
+
+    /// Gives the runtime an animation it asked for, or says why there is none. The
+    /// tracks loaded from it go on from there, and the threads that wait for it are
+    /// resumed.
+    pub fn animation_loaded(&self, id: &str, asset: Result<crate::AnimationAsset, String>) {
+        crate::playback::animation::loaded(&self.shared, id, asset);
+        self.resumption_point();
+    }
+
+    /// What each track of an `Animator` that plays or still fades out is doing: what
+    /// a server tells the clients that do not play on it themselves.
+    pub fn animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
+        use crate::playback::animation::{tracks_of, Whose};
+        tracks_of(&self.shared, animator, Whose::All)
+    }
+
+    /// As [`animator_tracks`](Self::animator_tracks), without the tracks that follow
+    /// another side's: what a client tells its server of the `Animator` of its own
+    /// character, and the server that client.
+    pub fn own_animator_tracks(&self, animator: InstanceId) -> Vec<crate::TrackMirror> {
+        use crate::playback::animation::{tracks_of, Whose};
+        tracks_of(&self.shared, animator, Whose::Own)
+    }
+
+    /// Every `Animator` that has loaded a track and is still there.
+    pub fn animators(&self) -> Vec<InstanceId> {
+        self.shared.animation.animators()
+    }
+
+    /// Makes an `Animator` play what the other side's copy of it plays, as told by
+    /// [`animator_tracks`](Self::animator_tracks) there: a server's copy of a
+    /// character follows the client that owns it. See `TrackMirror`.
+    pub fn mirror_tracks(&self, animator: InstanceId, tracks: &[crate::TrackMirror]) {
+        crate::playback::animation::mirror(&self.shared, animator, tracks);
+    }
+
+    /// What scripts asked of effects since the last time, for whatever shows them. A
+    /// runtime whose host never asks keeps none.
+    pub fn take_effect_commands(&self) -> Vec<placewright_core::effects::EffectCommand> {
+        crate::playback::effects::take(&self.shared)
+    }
+
+    /// What scripts have drawn into each `WireframeHandleAdornment`, for whatever shows
+    /// them.
+    pub fn wires(&self) -> std::cell::Ref<'_, placewright_core::adorn::Wires> {
+        crate::world::wires::wires(&self.shared)
+    }
+
+    /// Says what is drawn of the adornments the pointer can take hold of, as whatever
+    /// draws them does each frame. The pointer finds none until it has.
+    pub fn set_handles(&self, handles: Vec<placewright_core::adorn::Handle>) {
+        self.shared.handles.show(handles);
+    }
+
+    /// Sets off each `Explosion` that has entered `Workspace` since the last time and
+    /// that `own` says is this side's to set off: one replicated from the other side
+    /// has gone off there. A host calls it after each step, as the simulation crate's
+    /// `step` does.
+    pub fn set_off_explosions(&self, own: &dyn Fn(placewright_core::InstanceId) -> bool) {
+        crate::playback::effects::explode(&self.shared, own);
+    }
+
+    /// Says the host plays this runtime's sounds: from now on
+    /// [`take_sound_commands`](Self::take_sound_commands) gives what to play. A
+    /// runtime whose host never says so keeps no commands, and its sounds still keep
+    /// their state: `Playing`, `IsPlaying` and, once a clip's length is known, their
+    /// time and `Ended`. The host says so at startup.
+    pub fn hear_sounds(&self) {
+        crate::playback::sound::hear(&self.shared);
+    }
+
+    /// What the host's output is to do since this was last called: load, play, change
+    /// and stop sounds, in order. Every `Sound` is looked at first, so a change a
+    /// script made in the render step is in it. The host calls it once a frame.
+    pub fn take_sound_commands(&self) -> Vec<placewright_sound::Command> {
+        crate::playback::sound::take_commands(&self.shared)
+    }
+
+    /// Says the clip `content` names has loaded and is `seconds` long. From then on a
+    /// `Sound` that plays it keeps time and ends, and each that names it has its
+    /// `TimeLength` and `IsLoaded` set and fires `Loaded`.
+    pub fn sound_loaded(&self, content: &str, seconds: f64) {
+        crate::playback::sound::loaded(&self.shared, content, seconds);
+        self.resumption_point();
+    }
+
+    /// Reports something that happened to the keyboard, the mouse or the window.
+    /// Scripts are told at the start of the next [`render_step`](Self::render_step),
+    /// in the order the events were pushed.
+    pub fn push_input(&self, event: InputEvent) {
+        self.shared.input.push(event);
+    }
+
+    /// The local player's interface, for the host to draw as the last
+    /// [`render_step`](Self::render_step) left it and to give fonts.
+    pub fn gui(&self) -> std::cell::RefMut<'_, placewright_gui::Gui> {
+        self.shared.gui.gui.borrow_mut()
+    }
+
+    /// Whether a finger that taps there, in the viewport's pixels, begins to type in a
+    /// text box, for a host that must bring up its keyboard while it hears the tap.
+    pub fn text_box_at(&self, pixel: [f32; 2]) -> bool {
+        crate::interface::gui::text_box_at(&self.shared, pixel)
+    }
+
+    /// Whether the player is typing in a text box, so that the host keeps its on-screen
+    /// keyboard up.
+    pub fn is_typing(&self) -> bool {
+        crate::interface::gui::is_typing(&self.shared)
+    }
+
+    /// What scripts asked the mouse to do: `UserInputService.MouseBehavior`. The host
+    /// locks or frees the pointer to match.
+    pub fn mouse_behavior(&self) -> MouseBehavior {
+        input::mouse_behavior(&self.shared)
+    }
+
+    /// Whether scripts want the pointer shown: `UserInputService.MouseIconEnabled`.
+    pub fn mouse_icon_enabled(&self) -> bool {
+        input::mouse_icon_enabled(&self.shared)
+    }
+
+    /// The image scripts want as the mouse pointer: `UserInputService.MouseIcon`. Empty
+    /// for the usual pointer.
+    pub fn mouse_icon(&self) -> String {
+        input::mouse_icon(&self.shared)
+    }
+
+    /// What changed of how hard the gamepads' motors are to run since this was last asked.
+    pub fn take_rumble(&self) -> Vec<placewright_core::input::Rumble> {
+        crate::interface::haptics::take(&self.shared)
+    }
+
+    /// Tells scripts the size of what the host draws into, in pixels: the current
+    /// camera's `ViewportSize`. If the workspace has no current camera, its first
+    /// `Camera` becomes the current one, or a new one is made. The property's change
+    /// signals are delivered at the next resumption point.
+    pub fn set_viewport_size(&self, size: [f32; 2]) {
+        camera::set_viewport_size(&self.shared, size);
+    }
+
+    /// The current camera as the host draws it: `Workspace.CurrentCamera` with its
+    /// `CFrame` and `FieldOfView`. `None` if the workspace has no current camera.
+    pub fn camera(&self) -> Option<CameraView> {
+        camera::view(&self.shared)
+    }
+}
