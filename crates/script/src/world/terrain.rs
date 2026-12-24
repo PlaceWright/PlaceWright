@@ -391,6 +391,37 @@ fn fill_shape(grid: &mut Grid, shape: &Shape, material: Material) {
     edit(grid, low, high);
 }
 
+/// Takes a ball out of the solid ground, as an explosion does. Water stays, and is what
+/// is left where it stood among the ground.
+pub(crate) fn crater(
+    s: &Shared,
+    id: InstanceId,
+    centre: [f32; 3],
+    radius: f32,
+) -> mlua::Result<()> {
+    if radius.is_nan() || radius <= 0.0 || !centre.iter().all(|n| n.is_finite()) {
+        return Ok(());
+    }
+    let shape = Shape::Ball {
+        centre: centre.map(f64::from),
+        radius: f64::from(radius),
+    };
+    let (low, high) = shape.bounds();
+    let live = live(s, id)?;
+    live.borrow_mut().grid_mut().edit(low, high, |at, old| {
+        let q = shape.amount(centre_of(at));
+        if q <= 0.0 || old.solid == 0 {
+            return old;
+        }
+        let left = merge(old, Material::AIR, q, shape.quantise(q));
+        Voxel {
+            liquid: old.liquid,
+            ..left
+        }
+    });
+    Ok(())
+}
+
 // ----- Arguments -----
 
 fn region(args: &Args, n: usize) -> mlua::Result<([f32; 3], [f32; 3])> {
