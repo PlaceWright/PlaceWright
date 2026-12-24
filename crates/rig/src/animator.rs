@@ -527,10 +527,8 @@ impl Animator {
                 level.push((weight, pose));
             };
             if let Some(graph) = &track.graph {
-                for (part, (whole, pose)) in graph.pose() {
-                    if *whole > 0.0 {
-                        give(part, track.weight * whole, *pose);
-                    }
+                for (part, whole, pose) in graph.joints() {
+                    give(part, track.weight * whole, pose);
                 }
                 continue;
             }
@@ -552,10 +550,19 @@ impl Animator {
     pub fn numbers(&self) -> BTreeMap<Rc<str>, f64> {
         let mut given: BTreeMap<Rc<str>, Levels<f64>> = BTreeMap::new();
         for track in self.moving() {
-            for (control, number) in track.clip.numbers_at(track.time) {
-                let levels = given.entry(control.clone()).or_default();
+            let mut give = |control: Rc<str>, weight: f64, number: f64| {
+                let levels = given.entry(control).or_default();
                 let level = levels.entry(track.priority).or_default();
-                level.push((track.weight, number));
+                level.push((weight, number));
+            };
+            if let Some(graph) = &track.graph {
+                for (control, whole, number) in graph.numbers() {
+                    give(control.into(), track.weight * whole, number);
+                }
+                continue;
+            }
+            for (control, number) in track.clip.numbers_at(track.time) {
+                give(control.clone(), track.weight, number);
             }
         }
         let mixed = |levels: &Levels<_>| mix(levels, 0.0, mean).clamp(0.0, 1.0);

@@ -6,8 +6,28 @@ use std::rc::Rc;
 use crate::pose::JointPose;
 
 /// A pose: for each joint, by the part it moves, how much of it there is, 0 to 1, and
-/// where it is. What is under a joint that is less than whole shows through.
+/// where it is. What is under a joint that is less than whole shows through. A face's
+/// controls are among them, [each as a joint](control).
 pub type GraphPose = BTreeMap<Rc<str>, (f64, JointPose)>;
+
+/// What the name of a face's control begins with in a pose, which no part's name does. A
+/// control is kept as a joint that moves along X by its number, so that every node
+/// blends it as it does a joint.
+const CONTROL: char = '\u{1}';
+
+/// A control and its number, as a pose keeps them.
+pub(super) fn control(name: &str, number: f64) -> (Rc<str>, (f64, JointPose)) {
+    let pose = JointPose {
+        translation: [number, 0.0, 0.0],
+        ..JointPose::REST
+    };
+    (format!("{CONTROL}{name}").into(), (1.0, pose))
+}
+
+/// The control a pose has under this name, if it is not a joint's.
+pub(super) fn control_named(name: &str) -> Option<&str> {
+    name.strip_prefix(CONTROL)
+}
 
 /// Every joint either pose moves.
 fn joints<'a>(a: &'a GraphPose, b: &'a GraphPose) -> impl Iterator<Item = &'a Rc<str>> {

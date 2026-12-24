@@ -9,10 +9,11 @@ use std::rc::Rc;
 
 use placewright_core::Value;
 
-use super::blend::{add, along, mean, mix, on_plane, over, subtract, GraphPose};
+use super::blend::{add, along, control_named, mean, mix, on_plane, over, subtract, GraphPose};
 use super::measure::Measure;
 use super::{Graph, Node, NodeKind, Properties, Source};
 use crate::clip::{Clip, Easing, Marker};
+use crate::pose::JointPose;
 
 /// The seconds a blend from one input to the next takes where none are given.
 pub(super) const TRANSITION: f64 = 0.15;
@@ -202,6 +203,27 @@ impl GraphPlay {
     /// The pose as the last step left it.
     pub fn pose(&self) -> &GraphPose {
         &self.pose
+    }
+
+    /// Every joint of the [pose](Self::pose) that is there at all, with how much of it.
+    pub fn joints(&self) -> impl Iterator<Item = (&Rc<str>, f64, JointPose)> {
+        let joints = self.shown();
+        joints.filter(|(name, ..)| control_named(name).is_none())
+    }
+
+    /// Every control of a face the pose moves, with how much of it there is and its
+    /// number.
+    pub fn numbers(&self) -> impl Iterator<Item = (&str, f64, f64)> {
+        let shown = self.shown();
+        shown.filter_map(|(name, whole, pose)| {
+            Some((control_named(name)?, whole, pose.translation[0]))
+        })
+    }
+
+    fn shown(&self) -> impl Iterator<Item = (&Rc<str>, f64, JointPose)> {
+        let all = self.pose.iter();
+        all.filter(|(_, (whole, _))| *whole > 0.0)
+            .map(|(name, (whole, pose))| (name, *whole, *pose))
     }
 
     /// Moves on by `dt` seconds, and returns the numbers of the markers passed. Time
@@ -398,7 +420,12 @@ impl GraphPlay {
         let invert = self.flag(of, "Invert", false);
         let weight = self.number(of, "Weight", 1.0).clamp(0.0, 1.0);
         let masked = out.pose.iter().map(|(joint, (whole, pose))| {
-            let own = mask.get(joint).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+            let own = match control_named(joint) {
+                // A face goes with its head unless the mask names the control.
+                Some(control) => mask.get(control).or_else(|| mask.get("Head")),
+                None => mask.get(joint),
+            };
+            let own = own.copied().unwrap_or(0.0).clamp(0.0, 1.0);
             let own = if invert { 1.0 - own } else { own };
             (joint.clone(), (whole * own * weight, *pose))
         });

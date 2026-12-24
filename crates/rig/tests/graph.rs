@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use placewright_core::{DataModel, InstanceId, Value};
+use placewright_rig::curve::{FloatKey, Interpolation};
 use placewright_rig::graph::{read_graph, write_pins, Graph, GraphPlay, PINS_PROPERTY};
-use placewright_rig::{Animator, Clip, TrackEvent};
+use placewright_rig::{Animator, Clip, NumberChannel, TrackEvent};
 
 const ADD: u32 = 1;
 const OVER: u32 = 2;
@@ -121,17 +122,23 @@ impl Build {
 
 /// `1`: a second long, the head from 0 to 1 stud along X. `2`: two seconds, the head 0
 /// to 2 along Y. `still-N`: a second with the head N studs along X. `arm`: the arm.
+/// `jaw-N`: a second with a face's jaw N of the way down, and the head at 1.
 fn clip(id: &str) -> Clip {
     let frames = match id {
         "1" => "length 1\nat 0\nHead pos 0 0 0\nat 1\nHead pos 1 0 0\n".to_owned(),
         "2" => "length 2\nat 0\nHead pos 0 0 0\nat 2\nHead pos 0 2 0\n".to_owned(),
         "arm" => "length 1\nat 0\nHead pos 5 0 0\nArm pos 5 0 0\n".to_owned(),
+        jaw if jaw.starts_with("jaw-") => "length 1\nat 0\nHead pos 1 0 0\n".to_owned(),
         other => {
             let at = other.strip_prefix("still-").unwrap();
             format!("length 1\nat 0\nHead pos {at} 0 0\n")
         }
     };
     let mut clip = Clip::parse(&format!("placewright-animation 1\n{frames}")).unwrap();
+    if let Some(open) = id.strip_prefix("jaw-") {
+        let key = FloatKey::new(0.0, open.parse().unwrap(), Interpolation::Linear);
+        clip.set_number("JawDrop", NumberChannel::Curve(vec![key]));
+    }
     for (time, name) in [(0.0, "start"), (0.5, "half")] {
         clip.markers.push(placewright_rig::Marker {
             time,
@@ -287,6 +294,50 @@ fn poses_are_laid_over_added_taken_away_and_masked() {
         let there = play.pose().get("Arm").map_or(0.0, |(whole, _)| *whole);
         assert_eq!(there, arm);
     }
+}
+
+#[test]
+fn a_face_is_blended_and_masked_with_its_head() {
+    let jaw = |build: &mut Build, from: InstanceId| -> Vec<(String, f64, f64)> {
+        let play = build.play(from);
+        assert!(play.joints().all(|(joint, ..)| &**joint == "Head"));
+        let numbers = play.numbers();
+        numbers
+            .map(|(name, whole, n)| (name.to_owned(), whole, (n * 1e3).round() / 1e3))
+            .collect()
+    };
+    let mut build = Build::new();
+    let (shut, open) = (build.clip("jaw-0.2", &[]), build.clip("jaw-0.8", &[]));
+    let line = build.node(BLEND_1D, &[("Position", n(0.5))]);
+    build.wire(line, "A", shut, &[("Position", n(0.0))]);
+    build.wire(line, "B", open, &[("Position", n(1.0))]);
+    let given = jaw(&mut build, line);
+    assert_eq!(given, [("JawDrop".to_owned(), 1.0, 0.5)]);
+
+    // By its own name, by its head's, and for neither.
+    for (named, whole) in [("JawDrop", Some(0.5)), ("Head", Some(0.5)), ("Arm", None)] {
+        let mut build = Build::new();
+        let clip = build.clip("jaw-0.8", &[]);
+        let mask = build.node(MASK, &[]);
+        build.wire(mask, "Pose", clip, &[]);
+        let weights = build.child(mask, "ObjectValue", "Mask");
+        build.set(weights, named, n(0.5));
+        let given = jaw(&mut build, mask);
+        let expected = whole.map(|whole| ("JawDrop".to_owned(), whole, 0.8));
+        assert_eq!(given, Vec::from_iter(expected), "{named}");
+    }
+
+    // A track of the graph gives the face its numbers.
+    let mut build = Build::new();
+    let clip = build.clip("jaw-0.8", &[]);
+    let play = build.play(clip);
+    let mut animator = Animator::new();
+    let track = animator.load(Rc::new(Clip::empty("graph")));
+    animator.track_mut(track).unwrap().set_graph(play);
+    animator.play(track, 0.0, 1.0, 1.0);
+    animator.advance(0.1);
+    assert_eq!(animator.pose().len(), 1);
+    assert!(near(animator.numbers()["JawDrop"], 0.8));
 }
 
 #[test]

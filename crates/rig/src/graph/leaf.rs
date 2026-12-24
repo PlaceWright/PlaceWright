@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use super::blend::control;
 use super::play::{GraphPlay, Stepped, MARKER_BITS};
 use super::Node;
 use crate::clip::Clip;
@@ -133,8 +134,10 @@ impl GraphPlay {
             pose.translation = pose.translation.map(|n| n * scale);
             (part.clone(), (1.0, pose))
         });
+        let numbers = clip.numbers_at(shown);
+        let controls = numbers.map(|(name, number)| control(name, number));
         Stepped {
-            pose: Rc::new(pose.collect()),
+            pose: Rc::new(pose.chain(controls).collect()),
             events,
             done,
         }
