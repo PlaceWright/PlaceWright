@@ -25,6 +25,9 @@ use crate::window::app::{App, Coming, Phase, Setup};
 pub struct Failure {
     pub words: String,
     pub shown: bool,
+    /// Whether the game was played and closed all the same: it is for whoever checks the
+    /// run, and no trouble of the player's.
+    pub played: bool,
 }
 
 impl From<String> for Failure {
@@ -32,6 +35,7 @@ impl From<String> for Failure {
         Failure {
             words,
             shown: false,
+            played: false,
         }
     }
 }
@@ -279,12 +283,17 @@ pub fn run(options: &Options) -> Result<(), Failure> {
     drop(hosting);
     ran?;
     match app.failure {
-        Some((words, shown)) => Err(Failure { words, shown }),
+        Some((words, shown)) => Err(Failure {
+            words,
+            shown,
+            played: false,
+        }),
         None => match app.left {
             Err(error) => Err(error.into()),
-            Ok(()) if app.failed.get() || server_failed.load(Ordering::Relaxed) => {
-                Err("a script raised an error, or the game server failed".into())
-            }
+            Ok(()) if app.failed.get() || server_failed.load(Ordering::Relaxed) => Err(Failure {
+                played: true,
+                ..Failure::from("a script raised an error, or the game server failed")
+            }),
             Ok(()) => Ok(()),
         },
     }

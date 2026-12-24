@@ -54,13 +54,18 @@ fn main() -> ExitCode {
     };
     match run(&options) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(Failure { words, shown }) => {
+        Err(Failure {
+            words,
+            shown,
+            played,
+        }) => {
             if !shown {
                 eprintln!("placewright-player: {words}");
             }
             // A game started with no arguments was opened by a player, who may see no
-            // console: words the window could not show are shown in a box.
-            if args.is_empty() && !shown {
+            // console: words the window could not show are shown in a box. A game that was
+            // played says nothing as it closes, whatever its scripts did.
+            if args.is_empty() && !shown && !played {
                 notice::show(&words);
             }
             ExitCode::FAILURE
