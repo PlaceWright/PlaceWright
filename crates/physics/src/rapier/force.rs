@@ -10,7 +10,7 @@ impl RapierWorld {
                 body.reset_forces(false);
                 body.reset_torques(false);
                 body.set_linear_damping(0.0);
-                body.set_angular_damping(0.0);
+                body.set_angular_damping(TURN_DRAG);
             }
         }
         let mut drags: BTreeMap<(u32, u32), f32> = BTreeMap::new();
@@ -51,7 +51,7 @@ impl RapierWorld {
             // large.
             if let Some(drag) = drags.get(&key) {
                 body.set_linear_damping(*drag);
-                body.set_angular_damping(*drag);
+                body.set_angular_damping(*drag + TURN_DRAG);
             }
             self.was_forced.push(handle);
         }

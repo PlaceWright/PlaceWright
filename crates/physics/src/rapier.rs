@@ -38,6 +38,18 @@ use crate::world::{
 /// tolerances are stated in metres and scale by this.
 const STUDS_PER_METRE: f32 = 1.0 / 0.28;
 
+/// How fast every body's turning falls away, a second, whatever it touches. Studio's
+/// record has it: a ball left spinning without friction loses this much, and a rolling
+/// one the 2 parts in 7 of it that turning is of its motion. Nothing slows how a body
+/// goes along.
+const TURN_DRAG: f32 = 0.0513;
+
+/// How hard a contact pushes bodies out of each other: the rate it answers at, and the
+/// fastest it may move them. Stiffer than the engine's own, which lets a struck stack
+/// sink into itself and spread the blow; these come nearest Studio's record.
+const CONTACT_RATE: f32 = 45.0;
+const CONTACT_PUSH_OUT: f32 = 30.0;
+
 struct Entry {
     /// The body, shared by every part welded into it.
     body: RigidBodyHandle,
@@ -129,6 +141,11 @@ impl RapierWorld {
         world.integration_parameters.length_unit = STUDS_PER_METRE;
         // Long chains of joints settle on their forces over several steps.
         world.integration_parameters.warmstart_joints = true;
+        let settings = &mut world.integration_parameters;
+        settings.contact_softness.natural_frequency = CONTACT_RATE;
+        settings.normalized_max_corrective_velocity = CONTACT_PUSH_OUT;
+        // Contacts found afresh each step come nearer Studio's record than kept ones.
+        settings.contact_recycling = false;
         world.gravity = Vector::new(0.0, -DEFAULT_GRAVITY, 0.0);
         let ground = world.insert_body(RigidBodyBuilder::fixed());
         RapierWorld {

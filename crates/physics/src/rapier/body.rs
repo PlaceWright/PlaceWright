@@ -96,7 +96,7 @@ impl RapierWorld {
         let origin = pose(&first.desc.cframe);
         let body = match first.desc.motion {
             Motion::Fixed => RigidBodyBuilder::fixed(),
-            Motion::Dynamic => RigidBodyBuilder::dynamic(),
+            Motion::Dynamic => RigidBodyBuilder::dynamic().angular_damping(TURN_DRAG),
         };
         let handle = self.world.insert_body(body.pose(origin));
         let mut masses = Vec::with_capacity(members.len());
