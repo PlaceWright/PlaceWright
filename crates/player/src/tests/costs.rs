@@ -93,3 +93,58 @@ fn the_cost_of_walking() {
         server_time / f64::from(frames) * 1e6
     );
 }
+
+/// The mean milliseconds of a client's frame that runs a step, and of one drawn between
+/// two steps, over `rounds` of both.
+fn frame_costs(server: &mut GameServer, client: &mut Client, rounds: u32) -> [f64; 2] {
+    let mut spent = [0.0; 2];
+    for _ in 0..rounds {
+        server.pump_steps(1);
+        for (at, (steps, into_next)) in [(1, 0.25), (0, 0.75)].into_iter().enumerate() {
+            client.set_into_next(into_next);
+            let started = std::time::Instant::now();
+            client.frame(steps, Pace::step_length() / 2.0).unwrap();
+            spent[at] += started.elapsed().as_secs_f64();
+        }
+    }
+    spent.map(|spent| spent / f64::from(rounds) * 1e3)
+}
+
+/// Not a check: prints what a client's frame costs with 2,000 loose parts it simulates
+/// on their way, and with 10,000 parts that stand still. Run it with `cargo test -p
+/// placewright-player --release -- --ignored --nocapture showing`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn the_cost_of_showing_what_moves() {
+    let moving = r#"
+        workspace.Gravity = 0
+        for index = 0, 1999 do
+            local part = Instance.new("Part")
+            part.Size = Vector3.one
+            part.CanCollide = false
+            part.Position = Vector3.new(index % 50 * 3 - 75, 20 + index // 50 * 3, 0)
+            part.Parent = workspace
+            part:SetNetworkOwner(game.Players.Ada)
+            part.AssemblyLinearVelocity = Vector3.new(0, 1, 2)
+            part.AssemblyAngularVelocity = Vector3.new(0, 1, 0)
+        end
+    "#;
+    let still = r#"
+        for index = 0, 9999 do
+            local part = Instance.new("Part")
+            part.Size = Vector3.one
+            part.Anchored = true
+            part.Position = Vector3.new(index % 100 * 3 - 150, 0.5, index // 100 * 3 + 20)
+            part.Parent = workspace
+        end
+    "#;
+    for (what, source) in [("2,000 parts moving", moving), ("10,000 still", still)] {
+        let (mut server, mut client) = joined(place());
+        client.start_scripts(Wanted::ALL).unwrap();
+        frame_costs(&mut server, &mut client, 30);
+        server.run_source("parts", source);
+        frame_costs(&mut server, &mut client, 60);
+        let [step, between] = frame_costs(&mut server, &mut client, 300);
+        println!("{what}: a frame with a step {step:.3} ms, one between steps {between:.3} ms");
+    }
+}

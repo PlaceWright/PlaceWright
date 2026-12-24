@@ -14,7 +14,6 @@ use std::rc::Rc;
 
 use placewright_character::Follower;
 use placewright_core::ownership::Ownership;
-use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_replication::{
     Change, Interpolator, Mirror, Movement, NetId, ToServer, TrackReport,
@@ -28,7 +27,9 @@ use placewright_transport::{Channel, Connection, ConnectionState, MessageConnect
 
 use placewright_simulation as simulation;
 pub use placewright_simulation::animations::AnimationFeed;
+use placewright_simulation::pace::Pace;
 
+mod between;
 mod feeds;
 mod fonts;
 mod ground;
@@ -94,13 +95,11 @@ pub struct Client {
     dead_for: Option<f64>,
     /// How far the frame is into the step that is not yet due, from 0 to 1.
     into_next: f64,
-    /// The root part of the client's own character and where it was before the last
-    /// step ran.
-    before_step: Option<(InstanceId, [f32; 3])>,
-    /// The parts of the client's own character, and those it simulates, that are shown
-    /// between two steps:
-    /// each with where the simulation has it and where it is shown.
-    shown_between: Vec<(InstanceId, CFrame, CFrame)>,
+    /// How far the frame's own time is past the runtime's, in seconds: that stands still
+    /// from one step to the next.
+    past_steps: f64,
+    /// What the last step moved, and what is shown between it and the next.
+    between: between::Between,
     /// What brings the interface's fonts, if the host gave it anything.
     fonts: Option<FontFeed>,
     /// What brings the game's own animations.
@@ -191,8 +190,8 @@ impl Client {
             join_sent: None,
             dead_for: None,
             into_next: 1.0,
-            before_step: None,
-            shown_between: Vec::new(),
+            past_steps: 0.0,
+            between: between::Between::default(),
             fonts: None,
             animations: AnimationFeed::default(),
             meshes: None,
@@ -249,14 +248,25 @@ impl Client {
     /// The host draws after it, from the tree as the render step left it. Fails once
     /// the connection has closed.
     pub fn frame(&mut self, steps: u32, passed: f64) -> Result<(), String> {
-        let steps = if self.holds_steps() { 0 } else { steps };
+        let held = self.holds_steps();
+        let steps = if held { 0 } else { steps };
         self.settle();
+        self.past_steps = if held {
+            0.0
+        } else {
+            (f64::from(steps) + self.into_next - 1.0) * Pace::step_length()
+        };
         let talked = self.receive();
-        for _ in 0..steps {
-            self.before_step = self.own_root();
+        for left in (0..steps).rev() {
+            if left == 0 {
+                self.runtime.model().borrow_mut().record_places();
+            }
             // An explosion the server told of has gone off there.
             let mirror = &self.mirror;
             simulation::step(&self.runtime, &|id| mirror.name(id).is_none());
+        }
+        if steps > 0 {
+            self.take_step();
         }
         talked.and_then(|()| self.send())?;
         self.show_between();

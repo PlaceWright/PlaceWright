@@ -279,7 +279,15 @@ impl Solids {
 
     /// Whether a change of a property changes what is joined to what.
     fn changes_joints(&self, model: &DataModel, id: InstanceId, property: &str) -> bool {
-        const FROM_STEP_TO_STEP: [&str; 3] = ["Transform", "CurrentAngle", "ReplicateCurrentAngle"];
+        // Where a joint holds its parts is not what it holds.
+        const FROM_STEP_TO_STEP: [&str; 6] = [
+            "Transform",
+            "CurrentAngle",
+            "ReplicateCurrentAngle",
+            "C0",
+            "C1",
+            "CFrame",
+        ];
         const OF_PARTS: [&str; 5] = ["Anchored", "Massless", "RootPriority", "Size", "Parent"];
         if FROM_STEP_TO_STEP.contains(&property) {
             return false;
@@ -459,6 +467,11 @@ impl Solids {
             self.joints.read(model, self.workspace);
         }
         &self.joints
+    }
+
+    /// Has the trees of [`held`](Self::held) made anew.
+    pub(crate) fn forget_trees(&mut self) {
+        self.joints.forget_trees();
     }
 
     // ----- Meshes -----

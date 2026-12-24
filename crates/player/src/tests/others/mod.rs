@@ -9,6 +9,7 @@ use placewright_testkit::links::{CountReceived, Vanishing};
 use super::*;
 
 mod animated;
+mod between;
 mod coming;
 mod cost;
 mod death;
