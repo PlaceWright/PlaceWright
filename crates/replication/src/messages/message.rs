@@ -503,14 +503,14 @@ impl ToClient {
     }
 
     /// The channel the message goes on: a movement that is not at rest, an unreliable
-    /// event and a ping as a datagram, everything else reliably.
+    /// event as a datagram, everything else reliably. A ping is among the rest: a client
+    /// still busy with its first frame drops datagrams, and it waits for the first.
     pub fn channel(&self) -> Channel {
         match self {
             ToClient::Moved(movement) if !movement.rest => Channel::Unreliable,
             ToClient::Remote(WireRemote::Event {
                 reliable: false, ..
-            })
-            | ToClient::Ping { .. } => Channel::Unreliable,
+            }) => Channel::Unreliable,
             _ => Channel::Reliable,
         }
     }

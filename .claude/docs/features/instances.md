@@ -43,7 +43,7 @@ The queries are in [physics](physics.md#queries), the camera in [camera](camera.
 
 | Member | Note |
 |---|---|
-| `GetServerTimeNow` | The time on the server, which a client follows once a second and little by little, and which never goes back |
+| `GetServerTimeNow` | The time on the server, which a client hears once a second, and which never goes back |
 | `PersistentLoaded` | On the server as a player joins, after `PlayerAdded` and before the character; on a client just before `game.Loaded`. The whole place is sent, so the persistent models are there with the rest |
 | `DistributedGameTime`, `GetNumAwakeParts`, `GetPhysicsThrottling`, `GetRealPhysicsFPS`, `PGSIsEnabled` | The simulation is never slowed below the game: 100 and 60 |
 | `JoinToOutsiders`, `UnjoinFromOutsiders` | |

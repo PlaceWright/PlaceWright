@@ -24,9 +24,14 @@ fn the_time_on_the_server_is_followed_and_never_goes_back() {
     assert_eq!(read(), 1005.0, "the first word is taken as it is");
     now.set(1001.0);
     world.runtime.hear_server_time(1006.5);
-    assert!((read() - 1006.05).abs() < 1e-6, "a little of what is new");
-    world.runtime.hear_server_time(900.0);
-    assert!((read() - 1006.05).abs() < 1e-6, "not back");
+    assert_eq!(read(), 1006.5, "a later time is taken as it is");
+    world.runtime.hear_server_time(1006.1);
+    assert_eq!(read(), 1006.5, "not back");
+    now.set(1002.0);
+    assert!(
+        (read() - 1007.46).abs() < 1e-6,
+        "a little of what is earlier"
+    );
 }
 
 #[test]

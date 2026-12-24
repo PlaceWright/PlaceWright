@@ -22,8 +22,8 @@ pub(crate) struct Clock {
     told: Cell<f64>,
 }
 
-/// How far off the server's clock may be found to be, in seconds, and still be followed
-/// little by little, and how much of that it goes at a time.
+/// How far behind what was thought the server's clock may be found to be, in seconds, and
+/// still be followed little by little, and how much of that it goes at a time.
 const NEAR: f64 = 1.0;
 const EASE: f64 = 0.1;
 
@@ -69,7 +69,8 @@ impl Shared {
         clock.told.get()
     }
 
-    /// Hears what the time on the server is now.
+    /// Hears what the time on the server is now. A word that was held up on its way says
+    /// too early a time and never too late a one, so a later time is taken as it is.
     pub(crate) fn hear_server_time(&self, time: f64) {
         if !time.is_finite() {
             return;
@@ -77,7 +78,7 @@ impl Shared {
         let ahead = time - self.unix_time();
         let follow = |was: f64| was + (ahead - was) * EASE;
         let was = self.clock.ahead.get();
-        let was = was.filter(|was| (ahead - was).abs() < NEAR);
+        let was = was.filter(|was| ahead < *was && was - ahead < NEAR);
         self.clock.ahead.set(Some(was.map_or(ahead, follow)));
     }
 

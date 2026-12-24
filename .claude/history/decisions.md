@@ -439,4 +439,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: the default character gets no `WrapTarget`s until it has cages of our own; `Stiffness` and `TargetShaping` are left out.
 - 2026-12-24: A teleport is asked of the coordinator by the game server and answered with a seat and a ticket for each player. The data goes with the client and its hash in the ticket. Proposed: at most 1 MiB of data, 30 seconds for a client to go, our loading screen between the two servers, and reserved servers forgotten when the coordinator stops.
 - 2026-12-24: The wire's revision is 8: the ping says the time on the server, and made files may be images, may end with the poses of a face and may come before a remote that names them.
-- 2026-12-24: Proposed: a client's `GetServerTimeNow` goes a tenth of the way to each new word of the server's time, once a second, and never back.
+- 2026-12-24: Proposed: a client's `GetServerTimeNow` hears the server's time once a second: a later time is taken as it is, since a word held up on its way says too early a one, and of an earlier one a tenth. It never goes back.
