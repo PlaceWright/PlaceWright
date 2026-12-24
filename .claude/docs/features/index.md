@@ -56,7 +56,7 @@ Most games use several of these.
 | Highlights | Built | `Highlight` on a part, a mesh or a whole model, by parent or `Adornee`, with every property, changed as the game runs, up to the limit of 255. How overlapping and nested ones look is not yet compared with Studio | [highlight](../design/highlight.md) |
 | Particles and trails | Partial | `ParticleEmitter`, `Beam`, `Trail`, `Fire`, `Smoke`, `Sparkles` and `Explosion`. `Emit` and `Clear` work on the client alone | [effects](effects.md) |
 | Chat | Not built | `TextChatService`, the chat window, bubble chat | |
-| Teleports | Not built | `TeleportService` between places, reserved servers, teleport data. The coordinator's join that it stands on is built | [roles](../design/roles.md) |
+| Teleports | Built | `TeleportService` between the places of a game: alone and in groups, to a chosen or a reserved server, with data, an interface on the way and a spawn; `GetJoinData`, `OnTeleport`. Players' own private servers, parties and other experiences are the platform's, and there are none | [teleports](../design/teleports.md) |
 
 ## Less common
 

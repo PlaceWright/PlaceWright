@@ -54,7 +54,7 @@ pub fn write(folder: &Path) -> std::io::Result<PathBuf> {
     std::fs::write(
         &project,
         "[game]\nname = \"Two Places\"\nid = 5\n\n\
-         [[places]]\nid = 101\nfile = \"lobby.rbxlx\"\n\n\
+         [[places]]\nid = 101\nfile = \"lobby.rbxlx\"\nstart = true\n\n\
          [[places]]\nid = 102\nfile = \"arena.rbxlx\"\n",
     )?;
     Ok(project)

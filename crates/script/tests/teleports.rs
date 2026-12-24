@@ -239,7 +239,7 @@ fn a_reserved_server_and_a_players_server_are_asked_for() {
     let caught = "print(pcall(function() \
                   game:GetService('TeleportService'):ReserveServerAsync(9) end))";
     let (_, lines) = ask(caught, refusal(Refused::NotFound));
-    assert_eq!(lines, ["false no"]);
+    assert_eq!(lines, ["false test:1: no"]);
 }
 
 #[test]

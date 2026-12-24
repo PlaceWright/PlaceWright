@@ -20,7 +20,8 @@ const USAGE: &str = "usage: placewright-server <command> [arguments]
 
 commands:
   place <place> [--listen <address>] [--host <host>] [--ticket-key <hex>]
-        [--game-id N] [--place-id N] [--server-id N] [--max-players N] [--save <folder>]
+        [--game-id N] [--place-id N] [--server-id N] [--job-id <id>]
+        [--private-server-id <id>] [--max-players N] [--save <folder>]
         [--data-url <url>] [--redis-url <url>] [--server-script <file.luau>]...
         [--steps N] [--seconds S] [--launched]
                        run one game server for a place file, with no client

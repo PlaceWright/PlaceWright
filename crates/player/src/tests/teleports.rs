@@ -347,6 +347,46 @@ fn a_guest_is_teleported_between_server_processes_with_data() {
     drop(process);
 }
 
+#[test]
+fn a_guest_is_teleported_between_servers_an_agent_runs() {
+    let folder = files("agents");
+    let game = game(&LOBBY_SENDS, &ARENA_RETURNS, 10);
+    let pack = game.build(BUILD_ID, Sides::SERVER).unwrap();
+    let server_pack = folder.join("server-pack");
+    write_folder(&pack, &server_pack).unwrap();
+    let save = folder.join("save");
+    let mut coordinator = Process::start(
+        Command::new(super::network::server_program())
+            .arg("coordinator")
+            .arg(&server_pack)
+            .arg("--save")
+            .arg(&save),
+    );
+    let url = coordinator.coordinator_address();
+    let agent = Process::start(
+        Command::new(super::network::server_program())
+            .arg("agent")
+            .arg(&server_pack)
+            .args(["--coordinator", &url, "--game-key"])
+            .arg(save.join(PUBLIC_FILE))
+            .arg("--agent-secret")
+            .arg(save.join("agent-secret"))
+            .arg("--save")
+            .arg(folder.join("agent")),
+    );
+    let started = Instant::now();
+    let joined = |line: &String| line.contains("joined the coordinator");
+    while !agent.lines().iter().any(joined) {
+        assert!(started.elapsed() < PATIENCE, "{:?}", agent.lines());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let key = std::fs::read_to_string(save.join(PUBLIC_FILE)).unwrap();
+    let key = GamePublicKey::from_hex(&key).unwrap();
+    let roles = Roles::joining(&url, Some(key), &folder.join("guest")).unwrap();
+    drop(there_and_back(roles));
+    drop((agent, coordinator));
+}
+
 /// The lobby waits for two players and sends both to one reserved server; the arena says
 /// who came and with whom.
 const LOBBY_RESERVES: Scripts = Scripts {

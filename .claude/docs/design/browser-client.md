@@ -29,6 +29,8 @@ A joined client takes the images its picture names from a client [pack](../packs
 
 With neither, there is no game server: the client's tree holds only its own camera, so the page shows the empty scene, the background colour, and no client script starts. In every case a script compiled in, `GREETING`, prints from Luau and prints again after a `task.wait`, which shows the frames step the scheduler. The page keeps `window.placewright`: whether the client started, the frames drawn, when the module was ready, the client started and the first frame was drawn, `shown`, whether it has joined, the user it joined as, how many instances the server has told of, how many images have come and how many are awaited, how many chunks of the terrain wait to be meshed or built (`terrainWaiting`), any error, `leave()`, and for checks `characters()`, each player's name and where its character's root part is, and `camera()`, the camera's position, rotation and field of view. Setting its `snapshot` to `"wanted"` makes the next frame replace it with the canvas as a PNG data URL, since a WebGPU canvas can be read only in the task that drew it.
 
+**Teleports.** When a server [sends its player on](teleports.md), the module closes its client, connects a new one to the server named and says so once through `travelled()`; the page then shows its loading screen again and counts it in `placewright.teleports`. The canvas, the renderer and the audio stay.
+
 ## The loading screen
 
 The page covers the canvas with a loading screen until there is something to see, so a wait never looks like a fault. It shows the page's title, a bar and one line of words:

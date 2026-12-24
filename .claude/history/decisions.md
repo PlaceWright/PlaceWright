@@ -415,3 +415,4 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Proposed: a character whose joints hold as it dies is tipped backwards at 5 radians a second.
 - 2026-12-24: Proposed: an explosion takes a ball of its `BlastRadius` out of the terrain and leaves the water.
 - 2026-12-24: Proposed: the forces of the air, which `Workspace.FluidForces` turns on, follow a law of ours, since the public pages give the settings and no sums.
+- 2026-12-24: A teleport is asked of the coordinator by the game server and answered with a seat and a ticket for each player. The data goes with the client and its hash in the ticket. Proposed: at most 1 MiB of data, 30 seconds for a client to go, our loading screen between the two servers, and reserved servers forgotten when the coordinator stops.
