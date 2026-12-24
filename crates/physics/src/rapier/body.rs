@@ -306,6 +306,7 @@ impl RapierWorld {
     }
 
     pub(super) fn remove(&mut self, id: BodyId) -> bool {
+        self.set_limbs(id, &[]);
         let Some(entry) = self.bodies.remove(&id) else {
             return false;
         };

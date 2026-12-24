@@ -41,8 +41,8 @@ Each line is Built, Partial or Not built, as in the feature list.
 | Healing | Built | A hundredth a second for a player's character, unless it holds a script named `Health` |
 | `ForceField` | Built | In the character, its root part or a model around it |
 | `RequiresNeck` | Built | |
-| `BreakJointsOnDeath` | Partial | Off, the body stays standing where it died instead of falling over |
-| `GetCanCollideOnDeath` | Partial | Gives the fallback it was asked with: there are no avatar rules |
+| `BreakJointsOnDeath` | Built | Off, the body falls over with its joints whole |
+| `GetCanCollideOnDeath` | Built | Gives the fallback it was asked with, as documented for a place with no avatar rules |
 
 ## Humanoid: name and health on the screen
 
@@ -75,7 +75,8 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `AutomaticScalingEnabled` and the six scale values | Built | R15 only, as documented |
 | `BuildRigFromAttachments`, `ReplaceBodyPartR15`, `GetBodyPartR15`, `GetLimb` | Built | |
 | `RigType` | Built | R6 and R15, from a `StarterCharacter` or a made model |
-| `CollisionType`, `UsesAvatarCollider` | Not built | Held. Every character is one capsule |
+| `CollisionType` | Not built | Held. Deprecated; every character is a capsule |
+| `UsesAvatarCollider` | Built | False, as in a place with no avatar rules |
 | `ApplyAvatarRulesAsync` | Not built | There are no avatar settings |
 | `AddStatus`, `AddCustomStatus` and the rest of the statuses | Not built | Roblox calls them unfinished and says not to use them |
 
@@ -111,7 +112,7 @@ Each line is Built, Partial or Not built, as in the feature list.
 | `VehicleSeat`: the same, and `Throttle`, `Steer`, `ThrottleFloat`, `SteerFloat` | Built | From the driver's controls, on the server too |
 | `VehicleSeat`: `MaxSpeed`, `Torque`, `TurnSpeed`, `AreHingesDetected` | Not built | Held. The seat turns no motors by itself; a script drives constraints from the pedals |
 | `HeadsUpDisplay` | Not built | No speed is shown |
-| The weight of a rider | Not built | A vehicle feels no rider, and a rider's body hits nothing |
+| The weight of a rider | Built | A seat feels its rider. The rider's own body hits nothing |
 
 ## The player's own avatar
 

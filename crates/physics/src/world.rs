@@ -211,6 +211,32 @@ impl CapsuleDesc {
     }
 }
 
+/// A solid a body carries besides its own shape, such as what a character holds. It adds
+/// no mass, and nothing rubs on it or bounces off it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LimbDesc {
+    /// Names it: what a query that meets it answers.
+    pub id: BodyId,
+    /// The solid, and its collision group. Its `cframe`, motion and surface count for
+    /// nothing.
+    pub solid: BoxDesc,
+    /// Where it is from the body.
+    pub offset: CFrame,
+}
+
+/// Someone who rides on a part and weighs on it, and stops nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rider {
+    /// The part.
+    pub on: BodyId,
+    /// Where the rider's middle is from the part.
+    pub offset: CFrame,
+    /// The box the mass fills.
+    pub size: [f32; 3],
+    /// What the rider weighs.
+    pub mass: f32,
+}
+
 /// One fixed surface of triangles, such as a piece of terrain, in world space.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshDesc {
@@ -321,6 +347,22 @@ pub trait PhysicsWorld {
 
     /// Adds a capsule, or replaces the body of that id with it, at rest.
     fn set_capsule(&mut self, id: BodyId, desc: &CapsuleDesc);
+
+    /// Gives a body solids to carry besides its own, in place of those it had: each moves
+    /// with it. They go with the body when it is removed or made again.
+    fn set_limbs(&mut self, id: BodyId, limbs: &[LimbDesc]);
+
+    /// Says whether a body's own shape collides. One that does not is seen by no query and
+    /// still finds the [`ground`](Self::ground).
+    fn set_collides(&mut self, id: BodyId, collides: bool);
+
+    /// Gives a body of one shape a mass, spread through it, in place of its volume times
+    /// its density.
+    fn set_mass(&mut self, id: BodyId, mass: f32);
+
+    /// Everyone who rides on a part: each adds to the mass of the body the part is in.
+    /// Replaces those given before.
+    fn set_riders(&mut self, riders: &[Rider]);
 
     /// Adds a fixed body made of the given surfaces of triangles, or replaces the body
     /// of that id with it. It never moves, is solid on both sides, and is seen by

@@ -252,6 +252,29 @@ pub fn walk_goal(model: &DataModel, humanoid: InstanceId) -> [f32; 3] {
         .map_or(point, |on| on.point_to_world(point))
 }
 
+/// The parts of a character's body that collide, by name: its head and torso.
+pub const TRUNK: [&str; 4] = ["Head", "Torso", "UpperTorso", "LowerTorso"];
+
+/// The limbs of a character's body, by name. They do not collide.
+pub const LIMBS: [&str; 16] = [
+    "Left Arm",
+    "Right Arm",
+    "Left Leg",
+    "Right Leg",
+    "LeftUpperArm",
+    "LeftLowerArm",
+    "LeftHand",
+    "RightUpperArm",
+    "RightLowerArm",
+    "RightHand",
+    "LeftUpperLeg",
+    "LeftLowerLeg",
+    "LeftFoot",
+    "RightUpperLeg",
+    "RightLowerLeg",
+    "RightFoot",
+];
+
 /// The weld that holds a sitting character to its seat, by its name. It is in the seat,
 /// with the seat as its `Part0` and the root part as its `Part1`.
 pub const SEAT_WELD: &str = "SeatWeld";

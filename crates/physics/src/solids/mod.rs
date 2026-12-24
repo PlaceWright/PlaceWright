@@ -47,7 +47,7 @@ pub(crate) struct Solid {
     pub(crate) part: Part,
     pub(crate) shape: SharedShape,
     /// How the shape is turned in the part.
-    turned: Pose,
+    pub(crate) turned: Pose,
     /// Where the shape is.
     pub(crate) at: Pose,
 }

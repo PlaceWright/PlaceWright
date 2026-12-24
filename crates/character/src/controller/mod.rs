@@ -17,12 +17,14 @@
 mod body;
 mod climb;
 mod errand;
+mod figure;
 mod loose;
 mod push;
 mod seat;
 mod speed;
 mod swim;
 mod walk;
+mod weight;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,7 +33,7 @@ use placewright_core::ownership::Ownership;
 use placewright_core::value::CFrame;
 use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, Value};
-use placewright_physics::{BodyId, CapsuleDesc, Motion, Physics, PhysicsWorld};
+use placewright_physics::{BodyId, CapsuleDesc, Motion, Physics, PhysicsWorld, Rider};
 
 pub use body::{HEAD_ROOM, RISE_SECONDS};
 pub use climb::{CLIMB_REACH, CLIMB_SPEED, RUNG_GAP};
@@ -47,8 +49,10 @@ pub use walk::{AIR_ACCELERATION, GROUND_ACCELERATION, HEIGHT_GAIN, STICK_DISTANC
 
 use body::{shape_of, turn_and_lean, yaw_towards, Body, Form, Shape};
 use errand::Errands;
+use figure::{figure_of, keep_collisions, Figure};
 use push::push_loose;
 use walk::{drive_one, enter, flat, Tick};
+use weight::{press, Press};
 
 /// The property of the root part that holds how fast it turns.
 const ROOT_SPIN: &str = "AssemblyAngularVelocity";
@@ -76,6 +80,10 @@ pub struct Characters {
     /// it, by `Humanoid` with its root part.
     riders: Vec<(InstanceId, InstanceId)>,
     errands: Errands,
+    /// What each does to the loose part it stands on, by `Humanoid`.
+    presses: BTreeMap<InstanceId, Press>,
+    /// The living characters of the last step: each `Humanoid` with what holds it.
+    living: Vec<(InstanceId, InstanceId)>,
     /// Says whether a character is this controller's to move, if not all are.
     only: Option<Only>,
 }
@@ -199,13 +207,18 @@ impl Characters {
         let mut found = find(model);
 
         // No part of a character is a box of its own: the capsule is its whole body.
-        // A dead character is let go: only its root part is kept from the world.
+        // A dead character is let go: only the root part of one that came apart is kept
+        // from the world, and one whose joints hold falls over as the one body it is.
         let mut claimed = BTreeSet::new();
+        self.living.clear();
         for (humanoid, character, root) in &found {
             if humanoid::state(model, *humanoid) == HumanoidState::Dead {
-                claimed.insert(*root);
+                if model.read(*humanoid).flag("BreakJointsOnDeath", true) {
+                    claimed.insert(*root);
+                }
                 continue;
             }
+            self.living.push((*humanoid, *character));
             for part in model.descendants(*character).unwrap_or_default() {
                 if model.is_a(part, PART_CLASS).unwrap_or(false) {
                     claimed.insert(part);
@@ -230,7 +243,15 @@ impl Characters {
             }
             keep
         });
-        self.hold(model, physics.world_mut(), &others);
+        let mut figures = BTreeMap::new();
+        for (humanoid, character, root) in found.iter().chain(&others) {
+            if humanoid::state(model, *humanoid) != HumanoidState::Dead {
+                let loose = (self.bodies.get(humanoid)).is_some_and(|b| b.form == Form::Loose);
+                let figure = figure_of(model, physics, *character, *root, loose);
+                figures.insert(*humanoid, figure);
+            }
+        }
+        self.hold(model, physics.world_mut(), &others, &figures);
         let everyone = found
             .iter()
             .chain(&others)
@@ -262,12 +283,18 @@ impl Characters {
             terrain: physics.terrain_materials(),
             water: physics.terrain_water(),
         };
-        for (humanoid, character, root) in found {
+        for (humanoid, character, root) in found.iter().copied() {
             if humanoid::state(model, humanoid) == HumanoidState::Dead {
                 self.let_go(model, physics.world_mut(), humanoid);
                 continue;
             }
             self.adopt(model, physics.world_mut(), humanoid, character, root);
+            if let (Some(body), Some(figure)) = (self.bodies.get(&humanoid), figures.get(&humanoid))
+            {
+                if let Some(at) = model.read(root).cframe("CFrame") {
+                    figure.dress(physics.world_mut(), root, &body.centre(&at));
+                }
+            }
             let errand = self.errands.step(model, humanoid, root, tick.dt, true);
             let way = errand.unwrap_or_else(|| humanoid::walk_direction(model, humanoid));
             if let Some(body) = self.bodies.get_mut(&humanoid) {
@@ -275,6 +302,51 @@ impl Characters {
                 drive_one(model, physics.world_mut(), humanoid, body, &tick);
             }
         }
+        self.weigh(
+            model,
+            physics,
+            found.iter().chain(&others),
+            &figures,
+            tick.dt,
+        );
+    }
+
+    /// Has every living character weigh on what it stands or sits on.
+    fn weigh<'a, W: PhysicsWorld>(
+        &mut self,
+        model: &DataModel,
+        physics: &mut Physics<W>,
+        everyone: impl Iterator<Item = &'a (InstanceId, InstanceId, InstanceId)>,
+        figures: &BTreeMap<InstanceId, Figure>,
+        dt: f32,
+    ) {
+        let mut riders = Vec::new();
+        let mut presses = BTreeMap::new();
+        for (humanoid, character, root) in everyone {
+            let Some(figure) = figures.get(humanoid) else {
+                continue;
+            };
+            let shape = shape_of(model, *character, *humanoid, *root);
+            let ours = self.bodies.get(humanoid);
+            let sits = ours.map_or_else(
+                || humanoid::seated_frame(model, *humanoid, *root).is_some(),
+                |body| body.form == Form::Seated,
+            );
+            if sits {
+                riders.extend(rider(model, *humanoid, *root, &shape, figure.mass));
+                continue;
+            }
+            if ours.is_some_and(|body| body.form == Form::Loose) {
+                continue;
+            }
+            let last = self.presses.get(humanoid).copied();
+            let who = (*humanoid, *root);
+            if let Some(now) = press(model, physics, who, &shape, figure.mass, last, dt) {
+                presses.insert(*humanoid, now);
+            }
+        }
+        self.presses = presses;
+        physics.set_riders(riders);
     }
 
     /// Holds each living character another side moves as a fixed capsule where its
@@ -284,6 +356,7 @@ impl Characters {
         model: &DataModel,
         world: &mut W,
         others: &[(InstanceId, InstanceId, InstanceId)],
+        figures: &BTreeMap<InstanceId, Figure>,
     ) {
         let mut living = BTreeSet::new();
         self.riders.clear();
@@ -311,6 +384,9 @@ impl Characters {
                 world.set_capsule(id, &desc);
                 self.held.insert(*root, shape);
             }
+            if let Some(figure) = figures.get(humanoid) {
+                figure.dress(world, *root, &CFrame::from_position(centre));
+            }
         }
         let moved: BTreeSet<InstanceId> = self.bodies.values().map(|body| body.root).collect();
         self.held.retain(|root, _| {
@@ -324,8 +400,9 @@ impl Characters {
     }
 
     /// Stops moving a character whose `Humanoid` is dead: the change of state is
-    /// announced, it walks nowhere, and its body leaves the world. Its root part
-    /// stays where it died; its other parts are the world's own from now on.
+    /// announced, it walks nowhere, and its body leaves the world. The root part of one
+    /// that came apart stays where it died; its other parts are the world's own from now
+    /// on.
     fn let_go<W: PhysicsWorld>(
         &mut self,
         model: &mut DataModel,
@@ -442,9 +519,16 @@ impl Characters {
                 let _ = model.set_quietly(*root, "CFrame", Value::CFrame(at));
             }
         }
+        for (humanoid, character) in &self.living {
+            keep_collisions(model, *humanoid, *character);
+        }
         for (humanoid, body) in &mut self.bodies {
             let id = BodyId::Instance(body.root);
             let world = physics.world();
+            // A dead one's root part is a part like any other.
+            if body.state == HumanoidState::Dead {
+                continue;
+            }
             let (cframe, velocity) = if body.form == Form::Seated {
                 (
                     humanoid::seated_frame(model, *humanoid, body.root),
@@ -484,4 +568,23 @@ impl Characters {
             }
         }
     }
+}
+
+/// A character as the rider of its seat.
+fn rider(
+    model: &DataModel,
+    humanoid: InstanceId,
+    root: InstanceId,
+    shape: &Shape,
+    mass: f32,
+) -> Option<Rider> {
+    let seat = humanoid::seat_of(model, humanoid)?;
+    let at = humanoid::seated_frame(model, humanoid, root)?;
+    let place = model.read(seat).cframe("CFrame")?;
+    Some(Rider {
+        on: BodyId::Instance(seat),
+        offset: place.inverse().times(&at),
+        size: shape.sitting_size(),
+        mass,
+    })
 }

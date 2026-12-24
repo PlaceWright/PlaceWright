@@ -29,6 +29,13 @@ pub(super) struct Shape {
     depth: f32,
 }
 
+impl Shape {
+    /// The box a sitting character's mass fills.
+    pub(super) fn sitting_size(&self) -> [f32; 3] {
+        [self.radius * 2.0, self.height, self.depth]
+    }
+}
+
 /// What a character's body is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Form {

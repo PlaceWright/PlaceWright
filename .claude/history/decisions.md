@@ -403,3 +403,9 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-23: Proposed: `Ambient` alone lights what is under a roof, told by a map of the roofs round the camera, and `Haze`, `Glare`, `Decay` and `Offset` follow the words of their pages with strengths of ours.
 - 2026-12-23: Surface types show on `Plastic` alone and hinges and motors as pins. Proposed: the pins, the trusses, the older ramps and the adornments have sizes of ours, as no page gives any.
 - 2026-12-23: The renderer has a projection of its own for an orthographic camera, in place of the long lens, and draws `ViewStretch`. Proposed: a stretch of 2 makes things look twice as wide, since the page says only that it stretches the view.
+- 2026-12-24: Physics is held nearer Studio's record: turning falls away by 0.0513 a second and going along by nothing, surfaces bounce above 3 studs a second, a cylinder struck along its side is pushed off its middle, and bounces of one step are worked out together. All read from the record of the physics places; the stations match in 4,521 parts of 4,797, up from 4,330.
+- 2026-12-24: A `Humanoid` keeps the head and torso colliding and the limbs not, as Roblox documents, and what else of a character collides is carried by its capsule. Proposed: no part of the default rig is `Massless`.
+- 2026-12-24: Proposed: a character presses on what it stands on by how its floor moves, up to 4 of its weights, and pushes up to 8 loose bodies the way it goes.
+- 2026-12-24: Proposed: a character whose joints hold as it dies is tipped backwards at 5 radians a second.
+- 2026-12-24: Proposed: an explosion takes a ball of its `BlastRadius` out of the terrain and leaves the water.
+- 2026-12-24: Proposed: the forces of the air, which `Workspace.FluidForces` turns on, follow a law of ours, since the public pages give the settings and no sums.

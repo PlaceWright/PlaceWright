@@ -15,7 +15,9 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | Sleeping | Built | A part at rest is not simulated or written |
 | Fast parts | Built | As in Studio, one can pass through a thin wall. It is told of what it passed: see [touches](#touches) |
 | `Workspace:GetNumAwakeParts`, `GetRealPhysicsFPS`, `GetPhysicsThrottling`, `PGSIsEnabled`, `DistributedGameTime` | Built | Nothing is ever slowed, so the rate is always 60 and the throttling 100 |
-| `Workspace.PhysicsSteppingMethod` | Platform only | Every part is stepped at 240 Hz, whichever is asked for |
+| `Workspace.PhysicsSteppingMethod`, `NextGenerationPhysicsSolver`, `UseFixedSimulation` | Platform only | Every part is stepped at 240 Hz, whichever is asked for |
+| `Workspace.FluidForces`, `AirDensity`, `AirTurbulenceIntensity`, and `GlobalWind` on parts | Built | Off unless the place file turns `FluidForces` on, as on Roblox, which gives scripts no way to. [The law is ours](../design/physics.md#air) |
+| `WorldRoot:StepPhysics`, `IKMoveTo`, `PhysicsSettings` | Platform only | For plugins and Studio |
 
 ## Part properties
 
@@ -36,6 +38,9 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `AssemblyLinearVelocity`, `AssemblyAngularVelocity` | Built | The whole assembly's, from whichever part. On an anchored part they move its surface, as a conveyor or turntable |
 | `ResizeIncrement`, `ResizeableFaces`, `ExtentsCFrame`, `ExtentsSize` | Built | |
 | `Velocity`, `RotVelocity`, `SpecificGravity`, `Friction`, `Elasticity`, `brickColor`, `formFactor` | Built | Older names |
+| `EnableFluidForces` | Built | |
+| `MeshSize` | Built | As the place file states it |
+| `FluidFidelity` | Built | Each choice blows on the hulls the part collides as |
 | `ReceiveAge` | Platform only | Reads its default |
 
 ## Part methods
@@ -64,7 +69,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | Block, ball, cylinder | Built | Mass as `GetMass` gives in Studio |
 | `WedgePart`, `CornerWedgePart` | Built | Exact |
 | `TrussPart` | Built | Collides as its box |
-| `MeshPart` | Partial | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes). The physics takes the mesh; no host hands it one yet, so in play it is still its box |
+| `MeshPart` | Built | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes), on the server and on each client. It is its box until its mesh has come |
 | A part with a `SpecialMesh` | Built | Collides as the part, whatever it shows, as on Roblox |
 | `UnionOperation` and other solid modelling | Built | Collides as its `CollisionFidelity` says, once it is [made a mesh](../design/meshes.md#unions); one that cannot be is its box |
 | `Terrain` | Built | A mesh of its surface for each chunk, rebuilt only where the terrain changed; see [terrain](terrain.md#collision) |
@@ -77,11 +82,11 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 |---|---|---|
 | Dropping and resting | Built | |
 | Friction and sliding, with weights | Built | A block can turn as it leaves a ramp where Studio's does not |
-| Elasticity and bouncing, with weights | Built | The bounce is our own, above 20 studs a second |
+| Elasticity and bouncing, with weights | Built | The bounce is our own, above 3 studs a second |
 | Stacks, piles, seesaws | Built | |
-| Rolling | Partial | A round part never slows as it rolls; Studio's stops |
-| Tumbling | Partial | A part dropped on a corner or an edge tumbles another way; a cylinder dropped from a height is not tipped onto an end |
-| Collisions between moving parts | Partial | A round part comes back off a wall at another speed; dominoes fall at another pace |
+| Rolling | Built | A round part slows as Studio's does, by the turning it loses. Parts that must roll to a stop by friction alone are the furthest off, 63% of them matching |
+| Tumbling | Built | A cylinder dropped from a height is tipped onto an end as in Studio. Where a block that lands on a corner comes to rest is matched for nine in ten |
+| Collisions between moving parts | Built | Dominoes fall at Studio's pace for 88%. Welded wheels and dumbbells on a ramp drift to another side, 67% |
 
 ## Joints and constraints
 
@@ -95,7 +100,7 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `WeldConstraint` | Built | `Part0`, `Part1`, `Enabled`, `Active` |
 | `RigidConstraint` | Built | |
 | `Attachment` | Built | Its frame, axes and world properties, read and set; nested ones too |
-| `Bone` | Partial | An attachment. `Transform` is held and read and moves no mesh |
+| `Bone` | Built | An attachment that [bends the mesh](../design/meshes.md) it is in, by its `CFrame` and `Transform` |
 | `HingeConstraint` | Built | Free, motor and servo, limits, `Restitution`, `CurrentAngle` |
 | `BallSocketConstraint` | Built | Cone and twist limits, `Restitution`, `MaxFrictionTorque` |
 | `PrismaticConstraint` | Built | Free, motor and servo, limits, `CurrentPosition` |
@@ -105,16 +110,17 @@ Held to Studio's record of the 32 [physics places](../physics-places.md#where-we
 | `RopeConstraint` | Built | `Restitution`, the winch, `CurrentDistance` |
 | `RodConstraint` | Built | Both limit angles, `CurrentDistance` |
 | `SpringConstraint` | Built | `MaxForce`, length limits, `CurrentLength` |
-| `TorsionSpringConstraint` | Built | `MaxTorque`, the limit cone, `Restitution` |
+| `TorsionSpringConstraint` | Built | `MaxTorque`, the limit cone, `Restitution`; `LimitEnabled`, the older name of `LimitsEnabled` |
 | `AlignPosition`, `AlignOrientation` | Built | One and two attachments, each `ForceLimitMode`, `RigidityEnabled`, `ReactionForceEnabled` |
 | `LinearVelocity`, `AngularVelocity` | Built | Vector, line and plane; each `RelativeTo` |
 | `VectorForce`, `Torque`, `LineForce` | Built | |
 | `AnimationConstraint` | Built | Kinematic, and by force |
 | `NoCollisionConstraint` | Built | |
+| `SoftlockServoUponReachingTarget`, `SoftlockAngularServoUponReachingTarget`, `GetDebugAppliedForce`, `GetDebugAppliedTorque` | Not built | Deprecated, and no public page says what they do. The first two are held |
 | `Visible` on a constraint or attachment | Partial | Drawn in [a look of our own](../design/constraints.md#what-is-drawn); movers, `PlaneConstraint` and `RigidConstraint` are not |
 | `BodyVelocity`, `BodyPosition`, `BodyGyro`, `BodyAngularVelocity`, `BodyForce`, `BodyThrust` | Built | Every property under both its names, `GetLastForce`, `lastForce`, `ReachedTarget` |
 | `RocketPropulsion` | Built | `Fire`, `Abort`, `ReachedTarget` and every property |
-| `Explosion` | Partial | Throws parts, breaks joints and fires `Hit`; leaves no crater. See [effects](effects.md#explosion) |
+| `Explosion` | Built | Throws parts, breaks joints, fires `Hit` and digs a crater in terrain. See [effects](effects.md#explosion) |
 
 ## Collision groups
 
@@ -155,8 +161,9 @@ Each is on `Workspace` and on a `WorldModel`, which sees only its own parts. The
 
 | Feature | Status | Note |
 |---|---|---|
-| A character against the world | Partial | One capsule; see [the character](../design/character.md). Its limbs stop nothing, and are found by queries and touches |
+| A character against the world | Built | A capsule for the head and torso; its limbs collide where `CanCollide` is on, as does what it holds or wears. See [the character](../design/character.md#the-body) |
+| The weight of a character | Built | It presses on the loose part it stands on, lands on or sits in, by what its parts weigh |
 | A velocity, a push or an older mover on a character's root part | Built | On the side that moves it |
-| A character pushing loose parts | Partial | Only along the way it walks and only the first part met; one another side simulates moves after the time the word takes to cross |
+| A character pushing loose parts | Built | The way it walks or is thrown, up to 8 bodies at once. One that another side simulates moves after the time the word takes to cross, as on Roblox |
 | A character carried by a moving floor | Built | A loose part, a conveyor or a turntable; not an anchored part a script moves, as on Roblox |
 | Network ownership of loose parts | Built | See [replication](replication.md#network-ownership) |

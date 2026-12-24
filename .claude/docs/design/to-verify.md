@@ -39,7 +39,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 35. The state of a character sliding down a floor steeper than `MaxSlopeAngle`. The design says `Freefall`.
 36. Whether a `Move` direction shorter than 1 walks slower, and whether its vertical part is ignored. The design does both.
 37. The character's acceleration, its control in the air, how fast it turns and how it settles at its standing height. All are choices; see [movement](character.md#movement).
-38. What collides for a character. Roblox collides its parts; the design has one capsule of radius 1 and height 3 about the root part.
+38. How wide and high the body of a character is where it meets walls and ceilings. Roblox collides its head and torso; the design has one capsule of radius 1 and height 3 about the root part for both.
 39. `CanCollide` and `Transparency` of the root part of a character. The design leaves `CanCollide` at its default and sets `Transparency` to 1.
 40. What a track that does not loop does at its end. The design holds its last pose, stops it and fades it out over 0.1 seconds.
 41. Whether a stopped track goes on through its clip while it fades out, and whether `DidLoop` fires then. The design moves it on and does not fire.
@@ -49,7 +49,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 45. Which properties of an `AnimationTrack` fire `Changed`. The design writes `TimePosition` quietly and announces the others.
 46. Where a deferred listener of `Stepped` runs. Roblox's documentation has a script write `Motor6D.Transform` in `Stepped` to pose a joint over an animation, which needs the listener to run before the parts are placed. The design runs deferred listeners at the end of the step, after the simulation and the placing.
 47. Which part is the root of an assembly. Roblox chooses by rules of its own; the design takes the part that joints hang from and no joint holds.
-48. `CanCollide` and `Massless` on the parts of a default character. The design sets `CanCollide` false on all and `Massless` true on all but the root.
+48. `Massless` on the parts of a default character, and what the character weighs. The design sets it on none.
 49. Every lighting constant and the tone curve. They are fitted to Studio's picture of the Baseplate at three times of day with its own `Lighting` values, so how the picture follows `Brightness`, `ExposureCompensation`, `EnvironmentDiffuseScale`, `EnvironmentSpecularScale` and `ShadowSoftness` at other values is a guess. The two environment scales are not used.
 50. How `Ambient` and `OutdoorAmbient` combine, and what counts as indoors. The design takes the larger outdoors and `Ambient` alone under a roof, within 160 studs of the camera, with an edge a few studs soft.
 51. How `ColorShift_Top` and `ColorShift_Bottom` tint the light. The design multiplies the sun's light by one plus the first, and lights what faces away from it by the second, a quarter as strong as the sun.
@@ -289,3 +289,8 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 319. What `UsePartColor` does to the parts inside a union of unions, and how `SmoothingAngle` treats an edge at just that angle.
 320. Whether a `Camera.ViewStretch` of 2 makes things look wider or narrower, and which axis it stretches in each `OrthographicMode`.
 321. What sky an orthographic camera shows, how near and how far it draws, and whether haze is measured from the camera's plane.
+322. What a loose part feels of a character that stands, walks, jumps and lands on it, and how hard a character pushes one it walks into. The design presses with its weight, up to 4 of them, gives a landing's blow, and pushes with at most 20,000.
+323. How a character with `BreakJointsOnDeath` off falls: which way, how fast, and whether it lies on its back or its front. The design tips it backwards at 5 radians a second.
+324. The shape of an `Explosion`'s crater, and what it does to water. The design takes a ball of `BlastRadius` out of the ground and leaves the water.
+325. Every number of `FluidForces`: how fast a plate, a ball and a cube fall in the end, how far a tilted plate glides, whether faces turned away from the air are pulled, and how strong and how large the eddies of `AirTurbulenceIntensity` are. The design is in [air](physics.md#air).
+326. Whether characters feel the air.

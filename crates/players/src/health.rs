@@ -9,7 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use placewright_core::humanoid::{self, HumanoidState, CLASS};
+use placewright_core::humanoid::{self, HumanoidState, CLASS, TRUNK};
+use placewright_core::value::vector::{add, cross, scale};
 use placewright_core::value::CFrame;
 use placewright_core::{DataModel, InstanceId, Value};
 
@@ -189,6 +190,8 @@ impl Health {
                 let breaks = model.read(humanoid).flag("BreakJointsOnDeath", true);
                 if breaks && !self.follows {
                     break_joints(model, character, root);
+                } else if !self.follows {
+                    topple(model, root);
                 }
             }
         }
@@ -199,11 +202,35 @@ impl Health {
 /// that the rig is seen to come apart and not to drop as one.
 const TIP_DEGREES: f32 = 20.0;
 
+/// How fast a dead character whose joints hold is tipped over backwards, in radians per
+/// second: it is one body that nothing holds up any more, and it would balance where it
+/// stood. It drops the length of its legs first, which collide with nothing, and at this
+/// speed it is past balancing by the time its torso lands.
+const TOPPLE_SPEED: f32 = 5.0;
+
+fn topple(model: &mut DataModel, root: InstanceId) {
+    let read = model.read(root);
+    let Some(at) = read.cframe("CFrame") else {
+        return;
+    };
+    // About the bottom of its torso, so its middle goes along.
+    let spin = scale(at.right_vector(), TOPPLE_SPEED);
+    let half = read.vector("Size").map_or(0.0, |size| size[1] / 2.0);
+    let velocity = read.finite_vector(humanoid::ROOT_VELOCITY);
+    let velocity = add(velocity.unwrap_or_default(), cross(spin, [0.0, half, 0.0]));
+    for (name, value) in [
+        ("AssemblyAngularVelocity", spin),
+        (humanoid::ROOT_VELOCITY, velocity),
+    ] {
+        let _ = model.set_quietly(root, name, Value::Vector3(value));
+    }
+}
+
 /// Takes a character apart: every joint under it is destroyed, and every part but the
 /// root is tipped a little, each another way. The parts are then the world's own.
-/// Those of a rig collide with nothing, so they drop through the floor and are gone
-/// once they pass `Workspace.FallenPartsDestroyHeight`, as a dead character's limbs
-/// do in Studio.
+/// Those of its body collide with nothing, so they drop through the floor and are gone
+/// once they pass `Workspace.FallenPartsDestroyHeight`, as a dead character's limbs do
+/// in Studio.
 fn break_joints(model: &mut DataModel, character: InstanceId, root: InstanceId) {
     let mut loose = 0;
     for id in model.descendants(character).unwrap_or_default() {
@@ -223,6 +250,9 @@ fn break_joints(model: &mut DataModel, character: InstanceId, root: InstanceId) 
                 };
                 let tipped = at.times(&CFrame::from_euler_xyz([x, 0.0, z]));
                 let _ = model.set_quietly(id, "CFrame", Value::CFrame(tipped));
+            }
+            if model.name(id).is_ok_and(|name| TRUNK.contains(&&*name)) {
+                let _ = model.set_quietly(id, "CanCollide", Value::Bool(false));
             }
             loose += 1;
         }

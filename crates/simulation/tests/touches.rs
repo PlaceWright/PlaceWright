@@ -144,7 +144,7 @@ fn parts_of_one_assembly_do_not_touch_and_groups_count_only_when_asked() {
 fn a_destroyed_part_is_parted_from_and_a_loose_end_stops_telling() {
     touches(
         r#"
-        local ball = part { Name = "Ball", Position = Vector3.new(0, 2.5, 0) }
+        local ball = part { Name = "Ball", Position = Vector3.new(0, 2.02, 0) }
         local of_floor = log(workspace.Floor)
         task.wait(0.5)
         ball:Destroy()

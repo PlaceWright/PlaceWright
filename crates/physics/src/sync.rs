@@ -9,14 +9,16 @@ use placewright_core::world::PartContact;
 use placewright_core::{collision, DataModel, InstanceId, Value};
 use placewright_terrain::Mesher;
 
+use crate::air::Air;
 use crate::assembly::{self, Part, Welds};
 use crate::constraint::Constraints;
+use crate::load::Load;
 use crate::movers::{turn_motor, Movers};
 use crate::rapier::RapierWorld;
 use crate::solids::touch::{self, Around, Touches};
 use crate::solids::Solids;
 use crate::terrain::body::{terrain_of, TerrainBody, TERRAIN_CHUNKS_PER_SYNC};
-use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld};
+use crate::world::{BodyId, BoxDesc, MemberDesc, Motion, PhysicsWorld, Rider};
 
 /// How many times the world is stepped for each call of [`Physics::step`]. At the
 /// scheduler's 60 steps a second this simulates at 240 Hz.
@@ -135,6 +137,11 @@ pub struct Physics<W: PhysicsWorld = RapierWorld> {
     /// Whether the terrain's body is built only by [`Physics::build_terrain`].
     pub(crate) host_builds_terrain: bool,
     pub(crate) pass: u64,
+    /// The pushes of the next step.
+    pub(crate) loads: Vec<Load>,
+    pub(crate) riders: Vec<Rider>,
+    /// The air, where it pushes on parts.
+    pub(crate) air: Air,
     substeps: u32,
 }
 
@@ -187,6 +194,9 @@ impl<W: PhysicsWorld> Physics<W> {
             follows: Followed::None,
             host_builds_terrain: false,
             pass: 0,
+            loads: Vec::new(),
+            riders: Vec::new(),
+            air: Air::default(),
             substeps: SUBSTEPS,
         }
     }
@@ -388,6 +398,7 @@ impl<W: PhysicsWorld> Physics<W> {
             }
             keep
         });
+        self.world.set_riders(&self.riders);
     }
 
     /// Brings one body up to date with the tree: the parts welded into it, the root
@@ -558,15 +569,19 @@ impl<W: PhysicsWorld> Physics<W> {
             let _ = model.set_unchecked_quietly(weld, assembly::HELD_AT, Value::CFrame(offset));
         }
         self.buoy();
+        self.read_air(model);
         self.heard = touch::listened(model);
         self.seen_contacts.clear();
         let part = (dt / f64::from(self.substeps)) as f32;
         for substep in 0..self.substeps {
             self.constraints.solve(&mut self.world, part);
             self.movers.solve(&mut self.world, part);
+            self.press_on();
+            self.blow(part);
             self.world.step(part);
             self.note_contacts(f64::from(substep + 1) * f64::from(part));
         }
+        self.loads.clear();
         self.movers.tell(model, &self.world);
         let floor = model.service("Workspace").and_then(|workspace| {
             let read = model.read(workspace);

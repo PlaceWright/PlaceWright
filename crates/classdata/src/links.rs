@@ -9,6 +9,7 @@
 //! - **Friction.** A ball socket's `MaxFrictionTorque` is stored under another name.
 //! - **Velocities.** `Velocity` and `RotVelocity`, the names files store, are views of
 //!   `AssemblyLinearVelocity` and `AssemblyAngularVelocity`.
+//! - **Meshes.** `MeshSize` is a view of `InitialSize`, the one files store.
 //! - **Time of day.** `ClockTime` is a view of `TimeOfDay`, the one files store.
 //! - **Brick colours.** A part's `BrickColor` is the palette colour nearest its `Color`.
 //! - **Fonts.** `Font`, the older enum, is a view of `FontFace`.
@@ -90,6 +91,12 @@ pub(crate) fn add_links(builder: &mut ClassDbBuilder) {
         PropertyLink::new("AssemblyAngularVelocity")
             .with_view("RotVelocity", same, set_same)
             .with_fires(["AssemblyAngularVelocity", "RotVelocity"]),
+    );
+    builder.add_link(
+        "TriangleMeshPart",
+        PropertyLink::new("InitialSize")
+            .with_view("MeshSize", same, set_same)
+            .with_fires(["MeshSize"]),
     );
     // A file stores whether a script is off; scripts ask whether it is on.
     builder.add_link(
