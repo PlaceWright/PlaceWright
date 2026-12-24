@@ -409,3 +409,9 @@ A record of when things were decided. This is not guidance: the docs in `.claude
 - 2026-12-24: Meshes the running game makes are kept with its tree under names of their own and sent to clients before the first change that names them. A mesh an `EditableMesh` edits stays on its side, as on Roblox.
 - 2026-12-24: Proposed: `RenderFidelity` chooses among the levels of detail a mesh file holds, the middle one from 250 studs and the least from 500, and `Performance` is one step lower.
 - 2026-12-24: Place ids in the project file go up to 2^53 - 1, the largest a script holds exactly, and a game of one place may leave its id out. Proposed: how sure each clue makes an id, a number offered to a place no script names, and `check` warning of a difference without failing.
+- 2026-12-24: Physics is held nearer Studio's record: turning falls away by 0.0513 a second and going along by nothing, surfaces bounce above 3 studs a second, a cylinder struck along its side is pushed off its middle, and bounces of one step are worked out together. All read from the record of the physics places; the stations match in 4,521 parts of 4,797, up from 4,330.
+- 2026-12-24: A `Humanoid` keeps the head and torso colliding and the limbs not, as Roblox documents, and what else of a character collides is carried by its capsule. Proposed: no part of the default rig is `Massless`.
+- 2026-12-24: Proposed: a character presses on what it stands on by how its floor moves, up to 4 of its weights, and pushes up to 8 loose bodies the way it goes.
+- 2026-12-24: Proposed: a character whose joints hold as it dies is tipped backwards at 5 radians a second.
+- 2026-12-24: Proposed: an explosion takes a ball of its `BlastRadius` out of the terrain and leaves the water.
+- 2026-12-24: Proposed: the forces of the air, which `Workspace.FluidForces` turns on, follow a law of ours, since the public pages give the settings and no sums.

@@ -127,3 +127,42 @@ fn a_client_builds_its_terrain_under_a_budget_and_steps_once_it_is_built() {
     client.frame(3, 0.05).unwrap();
     assert!(client.runtime.time() > time);
 }
+
+/// An explosion on the server digs the ground both sides stand on.
+#[test]
+fn a_crater_the_server_digs_reaches_the_client() {
+    let mut place = places::load(TERRAIN);
+    let workspace = place.service("Workspace").unwrap();
+    place
+        .set_unchecked(workspace, "StreamingEnabled", Value::Bool(false))
+        .unwrap();
+    let mut pair = Pair::over(place, |connection| Box::new(connection));
+    pair.join();
+    pair.client.start_scripts(Wanted::ALL).unwrap();
+    pair.frames(30);
+    let ground = r#"
+        local hit = workspace:Raycast(Vector3.new(300, 60, 300), Vector3.new(0, -200, 0))
+        print(math.round(hit.Position.Y))
+    "#;
+    let both = |pair: &mut Pair| {
+        pair.server_output.borrow_mut().clear();
+        pair.output.borrow_mut().clear();
+        pair.server.run_source("ground", ground);
+        pair.client.runtime.run_source("ground", ground);
+        [pair.server_printed().join(""), pair.printed().join("")]
+    };
+    assert_eq!(both(&mut pair), ["10", "10"]);
+    pair.server.run_source(
+        "blast",
+        r#"
+        local blast = Instance.new("Explosion")
+        blast.Position, blast.BlastRadius = Vector3.new(300, 10, 300), 8
+        blast.Parent = workspace
+        "#,
+    );
+    pair.frames(60);
+    let [theirs, ours] = both(&mut pair);
+    let deep: f32 = theirs.parse().unwrap();
+    assert!((1.0..=4.0).contains(&deep), "{deep}");
+    assert_eq!(theirs, ours);
+}

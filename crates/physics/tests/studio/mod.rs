@@ -21,6 +21,7 @@ pub type Track = Vec<Option<[f32; 3]>>;
 
 /// A station played twice: by Studio, from the record, and by us.
 pub struct Run {
+    station: String,
     /// The simulated time of each sample, the first 0.
     pub times: Vec<f64>,
     /// Each loose part's path below the station folder.
@@ -29,6 +30,8 @@ pub struct Run {
     pub studio: Vec<Track>,
     /// Where we have it.
     pub ours: Vec<Track>,
+    /// How we have it turned at each sample, by rows.
+    pub turned: Vec<Vec<[[f32; 3]; 3]>>,
     /// How many seconds Studio's own recordings agree about each part. What it does
     /// after that is chance.
     pub agreed: Vec<f64>,
@@ -40,9 +43,9 @@ pub fn tolerance(travelled: f32, speed: f32) -> f32 {
     0.5 + 0.15 * travelled + 0.05 * speed
 }
 
-fn position(model: &DataModel, id: InstanceId) -> Option<[f32; 3]> {
+fn place(model: &DataModel, id: InstanceId) -> Option<CFrame> {
     match model.get(id, "CFrame") {
-        Ok(Value::CFrame(CFrame { position, .. })) => Some(position),
+        Ok(Value::CFrame(place)) => Some(place),
         _ => None,
     }
 }
@@ -56,9 +59,17 @@ const BROKEN_IN_STUDIO: &[(&str, &str)] = &[
     ("15-", "DensityTower"),
     // A ball at rest stays where it is the first time another strikes it.
     ("22-", "Ball"),
+    // So does a row of blocks at rest.
+    ("22-", "BlockRow"),
     // Fast parts pass through thin walls and fall out of the world.
     ("23-", ""),
 ];
+
+/// Parts Studio's record has fall late: the start of a station's file name, the start of
+/// the parts' names, when the delay is over and how many samples long it is. Studio ran
+/// them at half speed for a fifth of a second as the place started. Each is held to our
+/// part of that much earlier, or to ours as it is if it was not one of those delayed.
+const LATE_IN_STUDIO: &[(&str, &str, f64, usize)] = &[("17-", "Cube", 0.4, 2)];
 
 /// Whether a part is one Studio's [broken behaviour](BROKEN_IN_STUDIO) reaches.
 fn broken_in_studio(station: &str, part: &str) -> bool {
@@ -134,6 +145,7 @@ pub fn run(station: &str) -> Run {
 
     let mut physics = Physics::new();
     let mut ours: Vec<Track> = vec![Vec::new(); parts.len()];
+    let mut turned = vec![Vec::new(); parts.len()];
     let mut step = 0u32;
     for time in &times {
         let until = (time * RATE).round() as u32;
@@ -141,15 +153,19 @@ pub fn run(station: &str) -> Run {
             physics.step(&mut model, 1.0 / RATE);
             step += 1;
         }
-        for (track, part) in ours.iter_mut().zip(&parts) {
-            track.push(position(&model, *part));
+        for ((track, turned), part) in ours.iter_mut().zip(&mut turned).zip(&parts) {
+            let at = place(&model, *part);
+            track.push(at.map(|at| at.position));
+            turned.push(at.map_or([[0.0; 3]; 3], |at| at.rotation));
         }
     }
     Run {
+        station: station.to_string(),
         times,
         names,
         studio,
         ours,
+        turned,
         agreed,
     }
 }
@@ -163,6 +179,15 @@ impl Run {
     /// How many seconds our part keeps within [`tolerance`] of Studio's, counted no
     /// further than Studio agrees with itself about it.
     pub fn matched(&self, part: usize) -> f64 {
+        let late = LATE_IN_STUDIO.iter().find(|(file, name, ..)| {
+            self.station.starts_with(file) && self.names[part].starts_with(name)
+        });
+        let delayed = late.map_or(0.0, |(.., over, by)| self.matched_late(part, *over, *by));
+        self.matched_late(part, 0.0, 0).max(delayed)
+    }
+
+    /// [`Run::matched`] against our part `late` samples earlier, from `over` seconds on.
+    fn matched_late(&self, part: usize, over: f64, late: usize) -> f64 {
         let limit = self.agreed[part];
         let (mut travelled, mut matched) = (0.0f32, 0.0);
         let mut before = self.studio[part][0];
@@ -170,7 +195,8 @@ impl Run {
             if *time > limit {
                 break;
             }
-            let (studio, ours) = (self.studio[part][at], self.ours[part][at]);
+            let studio = self.studio[part][at];
+            let ours = self.ours[part][at.saturating_sub(late)];
             let near = match (studio, ours, before) {
                 (Some(studio), Some(ours), Some(before)) => {
                     let moved = distance(studio, before);
@@ -180,7 +206,7 @@ impl Run {
                     } else {
                         moved / (time - self.times[at - 1]) as f32
                     };
-                    distance(studio, ours) <= tolerance(travelled, speed)
+                    *time < over || distance(studio, ours) <= tolerance(travelled, speed)
                 }
                 (None, None, _) => true,
                 _ => false,

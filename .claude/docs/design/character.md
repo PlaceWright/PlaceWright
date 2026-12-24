@@ -5,7 +5,7 @@ Part of the [headless core design](../core-design.md): what a character is and h
 `placewright-character` has two modules, kept apart because they end up on different sides of the wire:
 
 - `build` makes a character in the tree. When and where one is made is the server's business.
-- `controller` moves every character in the tree. It has a file for each thing it does: walking, swimming, climbing, sitting, lying loose, walking to a point, and pushing. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](../project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them. `Characters::take_entered()` gives the states each character it moves entered since the last call, in order, for a client to [tell its server](characters-over-the-wire.md#the-character-across-the-wire).
+- `controller` moves every character in the tree. It has a file for each thing it does: walking, swimming, climbing, sitting, lying loose, walking to a point, pushing, weighing, and what of its body collides. It is the simulation of a player's own character, which runs on that player's client; see [character ownership](../project-overview.md#character-ownership). `Characters::move_only(mine)` leaves some characters to another simulation: `mine` is asked each step about each character and says whether this controller moves it. One it does not move gets no body and nothing of it is written, but its parts are still kept from physics, so they stay where the other side's word puts them. `Characters::take_entered()` gives the states each character it moves entered since the last call, in order, for a client to [tell its server](characters-over-the-wire.md#the-character-across-the-wire).
 - `follow` fires, on a copy of a character the other side moves, the signals the controller would: `Follower` on a game server.
 
 ## What a character is
@@ -57,7 +57,11 @@ A root part whose `CFrame` is not the one last written was moved by a script: th
 
 ## The body
 
-One upright capsule that cannot rotate and has no friction and no bounce, under the root part's `BodyId`. No part of a character is a box: the capsule is all of it that collides.
+One upright capsule that cannot rotate and has no friction and no bounce, under the root part's `BodyId`. It stands for the head, the torso and the root part, and collides while any of them has `CanCollide` on. Every other part that has it on, such as an arm, a tool or a hat, is a solid the capsule carries, in the place its joint puts it.
+
+After each step a `Humanoid` sets `CanCollide` on for the head and the torso and off for the arms and legs, as Roblox documents, so a script that wants an arm to collide says so in every step, or turns `EvaluateStateMachine` off.
+
+The body weighs what the character's parts weigh together, all it holds and wears included.
 
 | Measure | Is | With the default root part |
 |---|---|---|
@@ -90,6 +94,15 @@ Every number here is a choice for the feel pass to tune, not a measurement.
 | Turning | With `AutoRotate`, towards the direction walked at 720 degrees a second, in the air too. Otherwise the turn is kept |
 | Jumping | The vertical velocity becomes `JumpPower` if `UseJumpPower`, else the square root of 2 times `Workspace.Gravity` times `JumpHeight`. With 7.2 and 196.2 the rise is about 7.17 studs: steps of 1/240 of a second cost 0.03 |
 
+## Weight and pushing
+
+- **Weight.** A character presses on the loose part it stands on, at its feet, with its weight: a plank half over a ledge tips. What falls away under it is pressed less and what lifts it more, up to `MOST_WEIGHTS` (4) of its weight. One that lands gives the part the blow that brings the two to one speed.
+- **Riding.** One in a [seat](seats-tools-teams.md#seats) adds its mass to the seat's body, where it sits.
+- **Pushing.** Each loose body within reach, along the way it walks or, when it walks nowhere, the way it is thrown or carried, is brought towards a little more than its speed by at most `PUSH_FORCE` (20,000): up to 8 bodies in a step, the nearest first. It does not push what it stands on.
+- All of it is done by the side that moves the part, whichever side moves the character. A part another side moves feels it after the time the word takes to cross.
+
+**Proposed:** the press worked out from how the floor moves, as the capsule floats over it and touches nothing; its limit; and the force of a push.
+
 ## Swimming
 
 A character swims in the [terrain's water](physics.md#water), read each step from `Physics::terrain_water()`. Its numbers are set to [what Studio does](../terrain-place.md#swimming); depths are of the root part's centre under the surface.
@@ -104,7 +117,7 @@ A character swims in the [terrain's water](physics.md#water), read each step fro
 | Changing speed | It closes on the velocity it swims at by `SWIM_RESPONSE` (40 a second), and on the one it drifts at by `WATER_DRAG` (14), which also slows one that falls in |
 | `Jump` | Less than `JUMP_OUT_DEPTH` (4) deep, it leaps out as from the floor. Deeper, it swims up at `JUMP_SWIM_SPEED` (13.4), or `JUMP_SWIM_LIFT` (1.7) faster upwards while swimming along |
 | The body | It turns towards the way it swims, whatever `AutoRotate` says, and tips forward: lying flat when swimming level, by `TILT_SHARE` (0.75) of the slope when swimming up or down, upright when treading water. The root part's `CFrame` leans; the capsule stays upright |
-| Near the shore | Where the ground under it is above its standing height, less `PRONE_DROP` (0.8) when lying flat, it is lifted to it, so it climbs a bank and leaves the water running |
+| Near the shore | Where the ground under it is above its standing height, less `PRONE_DROP` (0.8) when lying flat, it is lifted to it, so it climbs a bank and leaves the water running. What a steep bank gives it upwards is no leap |
 | `Swimming` disabled | It sinks in `Freefall` at `SINK_SPEED` (12.5) and walks on the bottom |
 
 `MoveDirection` is the direction asked for, up and down included, and `FloorMaterial` is `Air`.
@@ -151,7 +164,7 @@ A new character is in `None` until its first step.
 | `Landed` | `Running` | The next step, if a floor still holds it |
 | Any but `Jumping` and `Freefall` | `Freefall` | No floor holds it |
 | Any other | `Running` | A floor holds it |
-| Any | `Dead` | The state was set to `Dead`, by the [server](players.md#health-and-death) or by `ChangeState`. Nothing leaves it: the controller lets the character go |
+| Any | `Dead` | The state was set to `Dead`, by the [server](players.md#health-and-death) or by `ChangeState`. Nothing leaves it: the controller lets the character go, whose parts are then loose ones, but for the root part of one [whose joints broke](players.md#health-and-death) |
 
 `ChangeState` to any other state sets it at once. The next step fires `StateChanged` for it and then moves on from it by the table. A jump with no speed, from a `JumpHeight` or `JumpPower` of zero, does not happen.
 

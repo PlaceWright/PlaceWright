@@ -176,3 +176,47 @@ fn an_explosion_without_pressure_only_tells_and_one_kills_only_the_unshielded() 
     world.steps(2);
     assert_eq!(world.run("print(_G.one.Health, _G.two.Health)"), ["0 100"]);
 }
+
+#[test]
+fn an_explosion_digs_a_crater_as_wide_as_it_reaches_and_leaves_the_water() {
+    let world = World::new();
+    {
+        let mut model = world.runtime.model().borrow_mut();
+        let workspace = model.service("Workspace").unwrap();
+        let terrain = model.create_unchecked("Terrain").unwrap();
+        model.set_parent(terrain, Some(workspace)).unwrap();
+    }
+    let dug = |set: &str| {
+        world.run(&format!(
+            r#"
+            local terrain = workspace.Terrain
+            terrain:Clear()
+            terrain:FillBlock(CFrame.new(0, -16, 0), Vector3.new(96, 32, 96), Enum.Material.Rock)
+            terrain:FillBlock(CFrame.new(-32, 8, 0), Vector3.new(16, 16, 16), Enum.Material.Water)
+            local blast = Instance.new("Explosion")
+            blast.Position, blast.BlastRadius = Vector3.zero, 12
+            {set}
+            blast.Parent = workspace
+            "#
+        ));
+        world.steps(2);
+        world.run(
+            r#"
+            local function at(x, y)
+                local low = Vector3.new(x, y, 0)
+                local material, solid = workspace.Terrain:ReadVoxels(Region3.new(low, low + Vector3.one * 4), 4)
+                return material[1][1][1].Name .. " " .. math.floor(solid[1][1][1] * 10 + 0.5)
+            end
+            print(at(0, -8), at(0, -20), at(20, -4), at(-32, 4))
+            "#,
+        )
+    };
+    assert_eq!(dug(""), ["Air 0 Rock 10 Rock 10 Water 10"]);
+    let whole = ["Rock 10 Rock 10 Rock 10 Water 10"];
+    assert_eq!(
+        dug("blast.ExplosionType = Enum.ExplosionType.NoCraters"),
+        whole
+    );
+    assert_eq!(dug("blast.BlastPressure = 0"), whole);
+    assert_eq!(dug("blast.Position = Vector3.new(-32, 8, 0)"), whole);
+}

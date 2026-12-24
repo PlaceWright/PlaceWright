@@ -11,10 +11,12 @@
 //!
 //! Lengths are studs, times are seconds. The design is in `.claude/docs/design/physics.md`.
 
+mod air;
 mod answers;
 mod assembly;
 mod buoyancy;
 mod constraint;
+mod load;
 mod lookup;
 mod material;
 mod movers;
@@ -28,6 +30,7 @@ mod world;
 
 pub use answers::Answers;
 pub use buoyancy::{WATER_DENSITY, WATER_DRAG};
+pub use load::Load;
 pub use placewright_core::world::{Filter, PartHit, Probe, Sending};
 pub use rapier::RapierWorld;
 pub use shape::{Fit, HullId, Hulls, MeshShape};
@@ -37,5 +40,5 @@ pub use terrain::water::TerrainWater;
 pub use terrain::TerrainMaterials;
 pub use world::{
     BodyId, BoxDesc, CapsuleDesc, Contact, Form, GroundHit, JointAxis, JointDesc, JointId,
-    MemberDesc, MeshDesc, Motion, PhysicsWorld, RayHit, Surface,
+    LimbDesc, MemberDesc, MeshDesc, Motion, PhysicsWorld, RayHit, Rider, Surface,
 };

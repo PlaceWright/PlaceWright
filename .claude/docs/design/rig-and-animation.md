@@ -28,7 +28,7 @@ image <Name> <part> <face> <content name>
 
 `Rig::parse(&str)` reads one. `Rig::build(&mut DataModel)` makes it in the tree and returns a `Model` with no parent:
 
-- a `Part` of `SmoothPlastic` for each part, named as the file names it, at its rest place, with `CanCollide` false, smooth top and bottom faces and, for all but the root, `Massless` true;
+- a `Part` of `SmoothPlastic` for each part, named as the file names it, at its rest place, with `CanCollide` true for the head and the torso and false for the rest, and smooth top and bottom faces. **Proposed:** none is `Massless`, so a character weighs what its parts do;
 - a `SpecialMesh` named `Mesh` inside each part with a shape, its `MeshType` `Head` or `Torso`;
 - a `Decal` for each image, inside its part, with `Face` and `TextureContent`;
 - a `Motor6D` for each joint, inside its child part or, if the rig says so, its parent, with `Part0`, `Part1`, `C0` and `C1`;

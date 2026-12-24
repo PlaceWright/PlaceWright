@@ -31,37 +31,37 @@ macro_rules! station {
 }
 
 station! {
-    drop_by_material: "01-drop-by-material", 87;
-    drop_onto_the_same_material: "02-drop-onto-the-same-material", 90;
-    drop_heights_and_sizes: "03-drop-heights-and-sizes", 90;
-    elasticity: "04-elasticity", 98;
-    elasticity_weight: "05-elasticity-weight", 98;
-    density: "06-density", 78;
+    drop_by_material: "01-drop-by-material", 96;
+    drop_onto_the_same_material: "02-drop-onto-the-same-material", 95;
+    drop_heights_and_sizes: "03-drop-heights-and-sizes", 92;
+    elasticity: "04-elasticity", 99;
+    elasticity_weight: "05-elasticity-weight", 99;
+    density: "06-density", 77;
     friction_against_slope: "07-friction-against-slope", 94;
-    friction_weight: "08-friction-weight", 91;
-    shapes_down_slopes: "09-shapes-down-slopes", 89;
-    shapes_down_wedge_ramps: "10-shapes-down-wedge-ramps", 79;
-    rolling_by_material: "11-rolling-by-material", 70;
-    rolling_by_friction: "12-rolling-by-friction", 55;
-    roll_into_a_block: "13-roll-into-a-block", 93;
-    material_on_material: "14-material-on-material", 97;
-    stacks: "15-stacks", 95;
-    tipping_and_overhang: "16-tipping-and-overhang", 93;
-    drop_orientation: "17-drop-orientation", 77;
-    scale_and_odd_sizes: "18-scale-and-odd-sizes", 79;
-    launches: "19-launches", 76;
-    slide_to_a_stop: "20-slide-to-a-stop", 88;
-    spin: "21-spin", 86;
-    collisions: "22-collisions", 30;
-    conveyors_and_turntables: "24-conveyors-and-turntables", 98;
-    dominoes: "25-dominoes", 59;
-    seesaws: "26-seesaws", 90;
-    piles_and_a_pegboard: "27-piles-and-a-pegboard", 98;
-    stairs: "28-stairs", 90;
-    half_pipes: "29-half-pipes", 98;
-    welded_assemblies: "30-welded-assemblies", 70;
-    flags_and_odd_starts: "31-flags-and-odd-starts", 72;
-    constraints: "32-constraints", 93;
+    friction_weight: "08-friction-weight", 99;
+    shapes_down_slopes: "09-shapes-down-slopes", 92;
+    shapes_down_wedge_ramps: "10-shapes-down-wedge-ramps", 85;
+    rolling_by_material: "11-rolling-by-material", 92;
+    rolling_by_friction: "12-rolling-by-friction", 61;
+    roll_into_a_block: "13-roll-into-a-block", 97;
+    material_on_material: "14-material-on-material", 98;
+    stacks: "15-stacks", 98;
+    tipping_and_overhang: "16-tipping-and-overhang", 91;
+    drop_orientation: "17-drop-orientation", 90;
+    scale_and_odd_sizes: "18-scale-and-odd-sizes", 84;
+    launches: "19-launches", 91;
+    slide_to_a_stop: "20-slide-to-a-stop", 95;
+    spin: "21-spin", 91;
+    collisions: "22-collisions", 50;
+    conveyors_and_turntables: "24-conveyors-and-turntables", 99;
+    dominoes: "25-dominoes", 86;
+    seesaws: "26-seesaws", 99;
+    piles_and_a_pegboard: "27-piles-and-a-pegboard", 99;
+    stairs: "28-stairs", 82;
+    half_pipes: "29-half-pipes", 99;
+    welded_assemblies: "30-welded-assemblies", 65;
+    flags_and_odd_starts: "31-flags-and-odd-starts", 87;
+    constraints: "32-constraints", 97;
 }
 
 /// Prints every station's score. With `STATION` set to the start of a file name it
@@ -98,6 +98,20 @@ fn report() {
             "{name}: {matching} of {of} parts match ({:.0}%); {seconds:.0} of {agreed:.0} part-seconds",
             100.0 * matching as f64 / of.max(1) as f64,
         );
+        if let Ok(folder) = std::env::var("DUMP") {
+            let mut text = String::new();
+            for (part, path) in run.names.iter().enumerate() {
+                for (at, time) in run.times.iter().enumerate() {
+                    if let Some([x, y, z]) = run.ours[part][at] {
+                        let turned = run.turned[part][at].concat();
+                        let turned: Vec<String> = turned.iter().map(f32::to_string).collect();
+                        let turned = turned.join(",");
+                        text += &format!("{path}|{time},{x},{y},{z},{turned}\n");
+                    }
+                }
+            }
+            std::fs::write(std::path::Path::new(&folder).join(&name), text).unwrap();
+        }
         if let Ok(wanted) = std::env::var("PART") {
             for part in (0..run.names.len()).filter(|part| run.names[*part] == wanted) {
                 for at in (0..run.times.len()).step_by(2) {

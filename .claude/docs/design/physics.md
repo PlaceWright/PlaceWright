@@ -22,6 +22,8 @@ A body is named by a `BodyId` the caller chooses: `Instance(InstanceId)` for a p
 | `is_near(id, form, within)`, `meets(id, form, direction, reach, margin)` | Whether a solid is near a body, and where one sent on its way meets it: how [queries](#queries) ask about the terrain |
 | `add_force(id, force, point, torque)` | Pushes a body in the next step only |
 | `center_of_mass`, `turned_by(id, axis)` | A body's centre of mass, and how readily it turns |
+| `set_limbs(id, limbs)`, `set_collides(id, collides)`, `set_mass(id, mass)` | What a character's body carries besides its own shape, whether that shape collides, and what the whole weighs |
+| `set_riders(riders)` | The masses that ride on bodies, each a box somewhere on one |
 | `remove`, `contains`, `len` | As named |
 | `step(dt)` | Advances the simulation |
 | `transform`, `set_transform` | A body's `CFrame`. Setting it keeps the velocity |
@@ -44,23 +46,29 @@ These see bodies where they were after the last step, and only bodies that colli
 | File | Holds |
 |---|---|
 | `world.rs` | The trait and what crosses it |
-| `rapier.rs`, `rapier/bounce.rs`, `rapier/surfaces.rs` | `RapierWorld`; how what struck bounces; how touching surfaces rub and carry |
+| `rapier.rs`, `rapier/` | `RapierWorld`. `api.rs` has the trait's methods, `body.rs` makes bodies, `bounce.rs` what struck, `surfaces.rs` how touching surfaces rub and carry, `figure.rs` what a character's body carries, `joint.rs`, `force.rs` and `look.rs` as named |
 | `sync.rs` | `Physics`: keeping the world in step with the tree |
 | `solids/` | [The parts index](#the-parts-index): what a part is made of, joints, queries and touches |
 | `lookup.rs`, `parts.rs`, `answers.rs` | [Queries](#queries), what a part is a member of, and `Answers`, which gives both to scripts |
 | `shape.rs` | The solids of parts, and the hulls of [meshes](#meshes) |
 | `assembly.rs`, `constraint/`, `movers.rs` | [Welds and constraints](constraints.md), and [the older movers](#the-older-movers) |
 | `terrain/`, `buoyancy.rs` | [The terrain](#terrain) and [its water](#water) |
+| `load.rs` | `press` and `set_riders`: what [characters](character.md#weight-and-pushing) do to the parts under them |
+| `air.rs` | [Air](#air) |
 
 ## The Rapier world
 
 - `rapier3d` with `enhanced-determinism` and without `parallel` or SIMD: one thread, and the same numbers on every machine and in the browser. The cost is speed: software maths in place of the processor's, and 8-lane SIMD cannot be turned on with it.
 - Rapier's tolerances are in metres. A stud is 0.28 m, so the length unit is 1 / 0.28.
 - Touching bodies use the mean of their frictions and of their elasticities, each counted by its weight: (a × weight a + b × weight b) / (weight a + weight b), as Roblox documents. A capsule is the exception: the lower of the two is used for both, so a capsule with no elasticity never bounces and one with no friction slides on anything.
-- The bounce is ours, not Rapier's: Rapier is given no elasticity. After each step, every pair of surfaces that pressed on each other in it and were closing faster than 20 studs a second is pushed apart, once, to part at the pair's elasticity times the speed it closed at. Slower than that, surfaces meet and stay, as Studio's do. Rapier's own bounce pushes at each point of a contact in turn, once, and left a block that landed flat turning.
+- The bounce is ours, not Rapier's: Rapier is given no elasticity. After each step, every pair of surfaces that pressed on each other in it and were closing faster than 3 studs a second is pushed apart, to part at the pair's elasticity times the speed it closed at. Slower than that, surfaces meet and stay, as Studio's do. Rapier's own bounce pushes at each point of a contact in turn, once, and left a block that landed flat turning.
+  - Bounces of one step that bear on each other are gone over until they agree, so two wheels of one axle that land together leave it level.
+  - A cylinder that strikes along its round side is pushed through a point nearer the middle of what it struck, by as much of half its length as it is off that middle for the other's half length. Studio's record shows it; it is what tips a dropped cylinder onto an end.
   - The push goes through the point of what struck that is nearest under the lighter body's centre of mass.
   - Where that centre is over what struck, the body landed flat. Its bodies first take back the velocities they had before the step, because Rapier's stop of such a landing also leaves it turning, and a cylinder dropped on its end fell over. Friction then takes from their slide across each other what it takes in a blow of that push, through the centres of mass, so nothing turns.
 - A cylinder's contacts on its round side are moved to under its axis before they are solved. Rapier keeps a contact point from step to step while a pair has hardly moved, so a rolling cylinder's point trailed behind its axis, where the floor's push turned it further: a cylinder set down at rest crept off and gathered speed.
+- A body's turning falls away by 0.0513 a second, whatever it touches, and its going along by nothing: both are read from Studio's record. A ball that rolls slows by the share of its motion that is turning.
+- Contacts answer at a natural frequency of 45 and part bodies by up to 30 length units a second, stiffer than Rapier's own, and none is kept from step to step. These come nearest Studio's record.
 - A capsule has continuous collision detection on; parts do not.
 - A size is never less than 0.001 studs, and a body given a position or size that is not a number is not added.
 
@@ -166,6 +174,18 @@ Water is read from the live grid's liquid occupancy, never meshed. A voxel holdi
 
 `crates/physics/tests/water.rs` holds it to the terrain place: a ray down at each point of `rays.csv` over the pond stops within a quarter stud of the water Studio found, at 4, and with `IgnoreWater` finds the ground under it; a ray from under the water finds nothing above. Wood and plastic blocks float with 0.35 and 0.7 of their height under, a metal one sinks to the bottom, and the floating ones fall asleep. On a grid made in the test, water written to the live grid stops rays and lifts a block from the floor after the next sync, lower water lowers it, and drained it settles on the floor again; a terrain with no water, and parts far from the pond, cost nothing.
 
+## Air
+
+Where `Workspace.FluidForces` is `Experimental`, `air.rs` pushes on each loose part whose `EnableFluidForces` is on, before each of the 4 steps. **Proposed**, as the public pages name the settings and give no law:
+
+- Each flat piece of a part's outside that meets the air is pushed by half the air's density, its area, the speed of the air and the share of that speed that comes straight at it. Faces turned away feel nothing. So a cube is held back about as much as a real one, a falling plate comes to a steady speed, and a tilted one glides. A cylinder counts as 16 sides and a ball is worked out whole.
+- A push is held under what would turn a part back within a step, so thick air stops a light part and never throws it.
+- Density thins with height to 5% at 100,000 studs, as documented.
+- `GlobalWind` is the air's own speed. `AirTurbulenceIntensity` adds three sizes of eddy, up to that share of the wind, and in still air up to about 19 studs a second.
+- Air wakes a part it pushes with more than 5% of the part's weight.
+
+With `FluidForces` off none of this is read. Characters feel no air.
+
 ## Shapes
 
 `placewright_core::part::PartShape` is a part's solid, shared with the renderer: a `WedgePart` is a wedge and a `CornerWedgePart` a corner wedge; a `Part` is what its `Shape`, an item of `PartType`, names; anything else, a `TrussPart` among them, is a block. A `MeshPart` and a union are blocks until [their mesh](#meshes) is given. Each is laid out along the part's own axes as Studio's ray casts and masses show it, which is where these come from:
@@ -178,7 +198,7 @@ Water is read from the live grid's liquid occupancy, never meshed. A voxel holdi
 | Wedge | The bottom and the back (+Z) face are whole; the slope runs from the bottom of the front (-Z) edge to the top of the back. Half the box | The convex hull of its six corners |
 | CornerWedge | A pyramid on the whole bottom whose peak stands over the corner at +X and -Z: its right and front faces are triangles. A third of the box | The convex hull of its five corners |
 
-A body's mass is its own volume times the density, so plastic parts weigh what `GetMass` gives in Studio for every shape. Balls and cylinders roll: Rapier has no rolling resistance, so a ball on the flat rolls on until friction elsewhere stops it.
+A body's mass is its own volume times the density, so plastic parts weigh what `GetMass` gives in Studio for every shape. Balls and cylinders roll, and slow by [the turning they lose](#the-rapier-world).
 
 ### Meshes
 

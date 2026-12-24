@@ -33,6 +33,8 @@ pub(crate) const SIGNALS: (&str, &[&str]) = (EXPLOSION, &["Hit"]);
 const EMITS: f64 = 16.0;
 /// The widest an explosion reaches, in studs.
 const MOST_RADIUS: f64 = 100.0;
+/// `Enum.ExplosionType.NoCraters`. Any other digs.
+const NO_CRATERS: u32 = 0;
 /// How long an explosion stays in the tree once it has gone off, in seconds.
 const LASTS: f64 = 3.0;
 /// How long its pressure pushes, in seconds: a part gains the speed that pressure on
@@ -122,10 +124,11 @@ fn character(model: &DataModel, part: InstanceId) -> Option<(InstanceId, Instanc
 
 /// What one explosion does: it tells of each part it reaches, throws those that are
 /// free, breaks the joints near its middle and so kills whoever they held together,
-/// and leaves the tree a little later.
+/// digs a crater as wide as it reaches, and leaves the tree a little later.
 fn set_off(shared: &Rc<Shared>, id: InstanceId) {
     let mut hits = Vec::new();
     let mut time_scale = 1.0;
+    let mut crater = None;
     {
         let mut model = shared.model.borrow_mut();
         let Some(workspace) = model.service("Workspace") else {
@@ -141,6 +144,7 @@ fn set_off(shared: &Rc<Shared>, id: InstanceId) {
         let breaks = read
             .wide_number("DestroyJointRadiusPercent", 1.0)
             .clamp(0.0, 1.0) as f32;
+        let craters = !matches!(model.get(id, "ExplosionType"), Ok(Value::Enum(kind)) if kind.value == NO_CRATERS);
         time_scale = read.wide_number("TimeScale", time_scale);
         let mut broken = Vec::new();
         let mut joints = Vec::new();
@@ -165,6 +169,12 @@ fn set_off(shared: &Rc<Shared>, id: InstanceId) {
             }
         }
         if pressure > 0.0 {
+            let terrain = model.find_first_child_of_class(workspace, "Terrain");
+            crater = terrain
+                .ok()
+                .flatten()
+                .filter(|_| craters)
+                .map(|terrain| (terrain, middle, radius));
             for (part, _) in &hits {
                 throw(&mut model, *part, middle, pressure);
             }
@@ -172,6 +182,10 @@ fn set_off(shared: &Rc<Shared>, id: InstanceId) {
         if !broken.is_empty() {
             break_joints(&mut model, &broken, &joints);
         }
+    }
+    if let Some((terrain, middle, radius)) = crater {
+        // Fails only for a terrain already gone, which needs nothing more.
+        let _ = crate::world::terrain::crater(shared, terrain, middle, radius);
     }
     for (part, far) in hits {
         let args = [Value::Instance(Some(part)), Value::Number(f64::from(far))];

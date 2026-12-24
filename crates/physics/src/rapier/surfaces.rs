@@ -186,7 +186,7 @@ impl Round {
 
 /// How far a contact's normal may lean along a cylinder's axis and still be a
 /// contact on its round side.
-const SIDE_LEAN: f32 = 0.2;
+pub(super) const SIDE_LEAN: f32 = 0.2;
 
 /// Moves a cylinder's contacts on its round side to where the normal from its axis
 /// meets its surface. The engine keeps a contact point from step to step while the
