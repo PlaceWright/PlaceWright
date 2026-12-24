@@ -14,6 +14,7 @@ use placewright_core::value::CFrame;
 use placewright_core::workspace::gravity;
 use placewright_core::{DataModel, InstanceId, TreeChange, Value};
 
+use crate::messages::made::ViewMade;
 use crate::messages::message::{Change, Movement, ToClient};
 use crate::messages::terrain::{self, Streaming, TerrainSends, Unwritten, ViewTerrain};
 use crate::messages::wire::{EncodeOther, NetId, WireValue};
@@ -161,6 +162,7 @@ pub struct ClientView {
     pub(crate) owned: Owned,
     /// What it holds of the terrain while the place streams.
     terrain: ViewTerrain,
+    made: ViewMade,
     /// Whether this view is of the whole tree, as the server itself holds it: every
     /// service, every instance and every property. No client is given one; the
     /// packager writes a baked place with it.
@@ -681,6 +683,12 @@ impl Replicator {
 }
 
 impl ClientView {
+    /// The meshes the running game made that `changes` are the first to name, to be sent
+    /// before them, and those the client is to forget.
+    pub fn made_before(&mut self, model: &DataModel, changes: &[Change]) -> Vec<ToClient> {
+        self.made.before(model, changes)
+    }
+
     /// A client that has been told nothing.
     pub fn new() -> Self {
         Self::default()

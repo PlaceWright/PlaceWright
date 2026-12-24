@@ -1,5 +1,7 @@
 //! Custom meshes and their images on the device.
 
+use std::ops::Range;
+
 use wgpu::util::DeviceExt;
 
 use crate::device::make::{layers_of, write_patch};
@@ -10,7 +12,7 @@ pub(super) struct HeldMesh {
     pub(super) id: u32,
     pub(super) vertices: wgpu::Buffer,
     pub(super) indices: wgpu::Buffer,
-    pub(super) count: u32,
+    pub(super) levels: Vec<Range<u32>>,
     pub(super) low: [f32; 3],
     pub(super) high: [f32; 3],
     pub(super) bends: Option<Box<placewright_mesh::Mesh>>,
@@ -47,7 +49,7 @@ pub(super) fn hold_mesh(
         id,
         vertices: buffer("model", &mesh.vertices, wgpu::BufferUsages::VERTEX),
         indices: buffer("model corners", &indices, wgpu::BufferUsages::INDEX),
-        count: mesh.indices.len() as u32,
+        levels: mesh.levels,
         low: mesh.low,
         high: mesh.high,
         bends: mesh.bends,

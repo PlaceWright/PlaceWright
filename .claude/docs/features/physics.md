@@ -60,7 +60,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `BreakJoints`, `breakJoints`, `MakeJoints`, `makeJoints`, on a part or a `Model` | Built | `MakeJoints` joins touching surfaces by their `SurfaceType` |
 | `Workspace:JoinToOutsiders`, `UnjoinFromOutsiders`, `BreakJoints`, `MakeJoints` | Built | |
 | `CanSetNetworkOwnership`, `SetNetworkOwner`, `GetNetworkOwner`, `SetNetworkOwnershipAuto`, `GetNetworkOwnershipAuto` | Built | See [replication](replication.md#network-ownership) |
-| `UnionAsync`, `SubtractAsync`, `IntersectAsync` | Not built | Solid modelling as the game runs |
+| `UnionAsync`, `SubtractAsync`, `IntersectAsync` | Built | In [parts](parts.md#solid-modelling) |
 
 ## Shapes
 
@@ -71,7 +71,7 @@ Each line is Built, Partial or Not built, as in the feature list, or Platform on
 | `TrussPart` | Built | Collides as its box |
 | `MeshPart` | Built | Collides by its `CollisionFidelity`: its box, its hull, or [cut into hulls](../design/physics.md#meshes), on the server and on each client. It is its box until its mesh has come |
 | A part with a `SpecialMesh` | Built | Collides as the part, whatever it shows, as on Roblox |
-| `UnionOperation` and other solid modelling | Built | Collides as its `CollisionFidelity` says, once it is [made a mesh](../design/meshes.md#unions); one that cannot be is its box |
+| `UnionOperation` and other solid modelling | Built | Collides as its `CollisionFidelity` says, once it is [made a mesh](../design/meshes.md#unions), from the place or by a script; one that cannot be is its box |
 | `Terrain` | Built | A mesh of its surface for each chunk, rebuilt only where the terrain changed; see [terrain](terrain.md#collision) |
 
 ## Behaviour against Studio

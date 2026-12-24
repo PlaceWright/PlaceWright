@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use placewright_core::made::Made;
 use placewright_core::{DataModel, InstanceId, Value};
 use placewright_pack::{image, Kind, Loader, Location, MemoryFetch, PackBuilder, Side, Sides};
 use placewright_render::{
@@ -218,4 +219,34 @@ fn a_mesh_and_the_images_over_it_come_and_one_that_cannot_is_told() {
             ])
         );
     }
+}
+
+#[test]
+fn a_mesh_the_game_makes_is_read_from_its_tree_and_let_go_with_it() {
+    let mut model = DataModel::new(Rc::new(placewright_classdata::class_db()));
+    let workspace = model.create_service("Workspace").unwrap();
+    let made = Made::of(&model);
+    let name = made.add(MESH.to_vec());
+    let part = model.create("MeshPart").unwrap();
+    model.set_parent(part, Some(workspace)).unwrap();
+    let content = Value::Content(Some(name.clone()));
+    model.set_unchecked(part, "MeshContent", content).unwrap();
+
+    let loader = placewright_assets::built_in("test", Side::Client).unwrap();
+    let mut feed = ImageFeed::new(loader);
+    let told = |feed: &mut ImageFeed| {
+        feed.follow(&model);
+        feed.want_models(&blocks(&model));
+        assert!(feed.poll(0.0).is_empty());
+        let mut told = Models::default();
+        feed.deliver(&mut told);
+        told.meshes.get(&*name).copied()
+    };
+    assert_eq!(told(&mut feed), Some(true));
+    assert_eq!(told(&mut feed), None, "it is given once");
+    // Made anew under its name, it is given again.
+    made.put(&name, MESH.into(), true);
+    assert_eq!(told(&mut feed), Some(true));
+    made.remove(&name);
+    assert_eq!(told(&mut feed), Some(false));
 }

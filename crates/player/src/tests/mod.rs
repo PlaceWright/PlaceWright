@@ -48,6 +48,7 @@ mod pointer;
 mod remotes;
 mod replicated;
 mod servers;
+mod solid;
 mod sound;
 mod terrain;
 mod walking;

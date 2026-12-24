@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mlua::{Lua, Table, Value as LuaValue};
 use placewright_classdata::{CurveKey, Record};
 use placewright_core::value::{CFrame, CustomPhysicalProperties, UDim2};
-use placewright_core::{EnumKey, Value};
+use placewright_core::{made, EnumKey, Value};
 
 use crate::runtime::call::{fail, guard, instance_of, Args};
 use crate::runtime::Shared;
@@ -19,6 +19,8 @@ pub(crate) const INTERPOLATION: &str = "KeyInterpolationMode";
 /// The numbers of `KeyInterpolationMode.Constant` and `Cubic`.
 const CONSTANT: u32 = 0;
 const CUBIC: u32 = 2;
+/// The number of `ContentSourceType.Opaque`: of what the running game made.
+const OPAQUE: u32 = 3;
 
 fn number(n: f32) -> Value {
     Value::Number(f64::from(n))
@@ -43,6 +45,13 @@ fn curve_field<V: Clone>(
 pub(crate) fn field(value: &Value, key: &str) -> Option<Value> {
     let source = |number| Value::enum_item("ContentSourceType", number);
     match value {
+        Value::Content(Some(uri)) if uri.starts_with(made::SCHEME) => {
+            return Some(match key {
+                "SourceType" => source(OPAQUE),
+                "Uri" | "Object" => Value::Nil,
+                _ => return None,
+            })
+        }
         Value::Content(uri) => {
             return Some(match key {
                 "SourceType" => source(u32::from(uri.is_some())),

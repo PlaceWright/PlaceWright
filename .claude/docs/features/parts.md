@@ -74,7 +74,10 @@ On any face of any shape, on a `MeshPart`, a `SpecialMesh` and a union.
 | `MeshId`, `MeshContent` | Built | |
 | `TextureID`, `TextureContent` | Built | |
 | `DoubleSided` | Built | |
-| `RenderFidelity` | Partial | Read by nothing: a mesh is drawn at full detail at any distance, as `Precise` is |
+| `RenderFidelity` | Built | `Automatic` draws the middle one of the levels of detail its file holds from 250 studs, and the least from 500; `Precise` the full one always; `Performance` one step lower than `Automatic` (**Proposed**). A mesh of one level is drawn in full |
+| `MeshSize` | Built | Of a mesh made by a script, and of one whose place states it |
+| `ApplyMesh` | Built | Mesh, image and fidelities. `Size` stays |
+| `FluidFidelity` | Partial | Kept. Air and water push on the part's own box |
 | `CollisionFidelity` | Built | In [physics](physics.md) |
 | `Bone`s in it | Built | They bend the mesh on the graphics device, by `CFrame` and `Transform` |
 
@@ -111,11 +114,40 @@ A union is made again from the parts it was made of, which its place file or its
 | `SmoothingAngle` | Built | |
 | `CollisionFidelity` | Built | |
 | `TriangleCount` | Built | Of our mesh, so not Studio's number |
-| `RenderFidelity` | Partial | Drawn at full detail, as `Precise` is |
-| `SubstituteGeometry` | Not built | |
-| `BasePart:UnionAsync`, `SubtractAsync`, `IntersectAsync`, and `GeometryService` | Not built | Solid modelling as the game runs: a mesh made then has no way to the players |
+| `RenderFidelity` | Built | As of a `MeshPart`. A union has one level of detail, so it is always drawn in full |
+| `SubstituteGeometry` | Built | The shape and the `Size` of another union |
 
 A union stays its box, and the packager and the hosts say which and why, when its parts are not in the place or the project's assets, when one of its parts is a mesh the game does not have, or when what they make is not the size the place states.
+
+## Solid modelling
+
+What scripts make of parts as the game runs, as [the design](../design/solid-modelling.md) says. What a server makes reaches every client, one that joins later too.
+
+| Member | Status | Note |
+|---|---|---|
+| `BasePart:UnionAsync`, `SubtractAsync`, `IntersectAsync` | Built | With `CollisionFidelity` and `RenderFidelity`. An operation that would leave nothing raises an error |
+| `GeometryService:UnionAsync`, `SubtractAsync`, `IntersectAsync` | Built | Each option: `CollisionFidelity`, `RenderFidelity`, `FluidFidelity`, `SplitApart`, `UseOffCenterCoordinates`. One that would leave nothing gives an empty array |
+| `SplitApartAsync`, `SweepPartAsync`, `FragmentAsync`, `GenerateFragmentSites` | Built | |
+| `CalculateConstraintsToPreserve` | Built | Each option |
+
+What goes in is blocks, balls, cylinders, wedges, corner wedges, unions and `MeshPart`s with closed meshes. A mesh that is not closed raises an error.
+
+## `EditableMesh`
+
+| Member | Status | Note |
+|---|---|---|
+| `AssetService:CreateEditableMesh`, `CreateEditableMeshAsync` | Built | Of a mesh of the game's pack, of content the game made, or of another `EditableMesh`; `FixedSize` |
+| `AssetService:CreateMeshPartAsync` | Built | Of a mesh of the pack, or of an `EditableMesh` by `Content.fromObject` |
+| `AssetService:CreateDataModelContentAsync` | Partial | Of an `EditableMesh`. An `EditableImage` is not built |
+| `AssetService:CreateSurfaceAppearanceAsync` | Partial | Of images of the pack. An `EditableImage` is not built |
+| Vertices, faces, normals, UVs and colours: `Add…`, `Get…`, `Set…`, `Remove…`, `ResetNormal`, `Triangulate`, `MergeVertices`, `Clear` | Built | Parts that show the mesh are drawn as it changes |
+| `Batch…` | Built | |
+| `RaycastLocal`, `FindClosestPointOnSurface`, `FindClosestVertex`, `FindVerticesWithinSphere` | Built | |
+| Bones and their weights | Built | A virtual bone is kept as such and moves as any other |
+| `GetFacsPose`, `SetFacsPose` and the rest of the FACS methods | Not built | No face that moves is drawn |
+| `Destroy` | Partial | A part that shows the mesh keeps its last look |
+
+An `EditableMesh` stays on the side that made it, as on Roblox: a part made of one on a server has no mesh on the clients. `CreateDataModelContentAsync` makes content that crosses.
 
 ## Adornments
 

@@ -176,9 +176,13 @@ fn version_2_reads_with_and_without_colours() {
 }
 
 #[test]
-fn only_the_fullest_level_of_detail_is_kept() {
-    check(&read(&version_3()).unwrap(), [10, 20, 30, 40]);
-    check(&read(&version_6()).unwrap(), [10, 20, 30, 40]);
+fn the_lesser_levels_of_detail_are_kept_apart() {
+    for file in [version_3(), version_6()] {
+        let mesh = read(&file).unwrap();
+        check(&mesh, [10, 20, 30, 40]);
+        assert_eq!(mesh.lesser, [vec![[2, 1, 0]]]);
+    }
+    assert!(read(&version_2(40)).unwrap().lesser.is_empty());
 }
 
 #[test]

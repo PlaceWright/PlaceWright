@@ -51,8 +51,13 @@ impl WgpuRenderer {
         let drawn = [self.config.width, self.config.height]
             .map(|side| drawn_side(side, self.targets.resolution));
         let marks = self.highlights.number(&self.queue, frame, drawn);
-        self.models
-            .plan(&self.device, &self.queue, &frame.blocks, marks);
+        self.models.plan(
+            &self.device,
+            &self.queue,
+            &frame.blocks,
+            frame.camera.transform.position,
+            marks,
+        );
         // Whether a highlight is in view, which takes passes of its own.
         let highlit = self.highlights.plan(
             &self.device,
