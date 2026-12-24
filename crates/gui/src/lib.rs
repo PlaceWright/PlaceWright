@@ -69,6 +69,8 @@ pub struct LayerLook {
     /// How much the light of the world colours it, from 0 to 1.
     pub light_influence: f32,
     pub brightness: f32,
+    /// Whether its pixels are the interface's, as on the screen, and not a part's.
+    pub on_screen: bool,
 }
 
 /// Everything there is to know of an object to draw it.
@@ -110,6 +112,9 @@ pub struct Gui {
     pub fonts: Fonts,
     /// How much of the top bar, from its left, the host's own buttons take, in pixels.
     pub taken_of_bar: f32,
+    /// How many of the window's pixels a pixel of the interface is, across and down: the
+    /// display's scale.
+    pub scale: f32,
     tree: Tree,
     pages: Pages,
     player: Option<InstanceId>,
@@ -126,6 +131,7 @@ impl Default for Gui {
         Gui {
             fonts: Fonts::new(),
             taken_of_bar: 0.0,
+            scale: 1.0,
             tree: Tree::default(),
             pages: Pages::default(),
             player: None,
@@ -209,7 +215,7 @@ impl Gui {
             let node = solver.tree.get(index);
             let layer = solver.tree.layer(index);
             let (mut size, place, distance) =
-                world::locate(model, node.id, layer, view, self.player);
+                world::locate(model, node.id, layer, view, self.scale, self.player);
             let origin = match layer.kind {
                 LayerKind::Screen { insets: 2, .. } => [0.0; 2],
                 // Beside the bar's own buttons.
@@ -357,6 +363,7 @@ impl Gui {
                     version: layer.version,
                     light_influence: layer.light_influence,
                     brightness: layer.brightness,
+                    on_screen: !matches!(layer.kind, LayerKind::Surface { .. }),
                 };
                 Some((order, -layer.distance, look))
             })

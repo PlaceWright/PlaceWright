@@ -256,6 +256,7 @@ pub fn run(options: &Options) -> Result<(), Failure> {
             fullscreen,
             unpaced: options.unpaced,
             size: options.size,
+            scale: options.scale,
             replay,
             screenshot: options.screenshot.clone(),
             loading_screenshot: options.loading_screenshot.clone(),

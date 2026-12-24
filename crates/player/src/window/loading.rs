@@ -158,9 +158,9 @@ impl App {
             }
         }
         if let Some(view) = &self.view {
-            let [width, height] = view.size();
-            if width > 0 && height > 0 {
-                runtime.set_viewport_size([width as f32, height as f32]);
+            let size = view.size();
+            if size[0] > 0 && size[1] > 0 {
+                view.display.tell(runtime, size);
             }
         }
         let mut world = WorldView::new(Some(images));

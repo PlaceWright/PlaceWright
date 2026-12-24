@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use placewright_pack::image::{encode_png_with, Effort};
 use placewright_render::{Frame, Image, Renderer};
+use placewright_view::Display;
 use winit::dpi::PhysicalPosition;
 use winit::window::{CustomCursor, Window};
 
@@ -14,6 +15,8 @@ use crate::screens::ui::Ui;
 pub struct View {
     pub renderer: Box<dyn Renderer>,
     pub window: Arc<Window>,
+    /// How large the display is set to show things.
+    pub display: Display,
     /// The pointers a script may ask for.
     pub cursors: Vec<Cursor>,
     /// Lays out the screens drawn over the picture.
@@ -26,14 +29,16 @@ impl View {
         [size.width, size.height]
     }
 
-    /// Its middle, in pixels from its top left.
+    /// Its middle, in the game's pixels from its top left.
     pub fn middle(&self) -> [f32; 2] {
-        let size = self.window.inner_size();
-        [size.width as f32 / 2.0, size.height as f32 / 2.0]
+        let [width, height] = self.size();
+        let size = self.display.to_game([width as f32, height as f32]);
+        size.map(|side| side / 2.0)
     }
 
-    /// Puts the pointer at a place in it, in pixels from its top left.
+    /// Puts the pointer at a place in it, in the game's pixels from its top left.
     pub fn put_pointer(&self, at: [f32; 2]) {
+        let at = self.display.to_picture(at);
         let _ = self
             .window
             .set_cursor_position(PhysicalPosition::new(f64::from(at[0]), f64::from(at[1])));

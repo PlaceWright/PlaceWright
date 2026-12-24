@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use placewright_render::{Renderer, WgpuRenderer};
+use placewright_view::Display;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
@@ -27,6 +28,27 @@ const SHORTEST_FRAME: std::time::Duration = std::time::Duration::from_millis(2);
 const HIDDEN_FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
 
 impl App {
+    /// The display's scale, of which the system says `scale`: the one given on the
+    /// command line, or, for a window no one sees, none, so that its pictures are the
+    /// same on any machine.
+    fn display(&self, scale: f64) -> Display {
+        let scale = if self.setup.hidden { 1.0 } else { scale };
+        Display::new(self.setup.scale.unwrap_or(scale))
+    }
+
+    /// Tells the game the size of the window, if it has one.
+    fn tell_size(&mut self) {
+        let Some((size, display)) = self.view.as_ref().map(|view| (view.size(), view.display))
+        else {
+            return;
+        };
+        if size[0] > 0 && size[1] > 0 {
+            if let Some(game) = self.game_mut() {
+                display.tell(&game.client.runtime, size);
+            }
+        }
+    }
+
     /// Takes the graphics device once its thread has made it, and readies the window
     /// with it: the renderer, the pointers and the screens drawn over the picture.
     fn take_graphics(&mut self, event_loop: &ActiveEventLoop) {
@@ -72,10 +94,12 @@ impl App {
                 })
             })
             .collect();
-        let ui = Ui::new(window.scale_factor() as f32);
+        let display = self.display(window.scale_factor());
+        let ui = Ui::new(display.scale());
         let view = View {
             renderer: Box::new(renderer),
             window,
+            display,
             cursors,
             ui,
         };
@@ -105,6 +129,12 @@ impl ApplicationHandler for App {
             .with_visible(false);
         let attributes = match self.setup.size {
             Some((wide, high)) => attributes.with_inner_size(PhysicalSize::new(wide, high)),
+            // One no one sees is as large on any machine.
+            None if self.setup.hidden => {
+                let scale = f64::from(self.display(1.0).scale());
+                attributes
+                    .with_inner_size(LogicalSize::new(1280.0, 720.0).to_physical::<u32>(scale))
+            }
             None => attributes.with_inner_size(LogicalSize::new(1280.0, 720.0)),
         };
         let fills = self.setup.fullscreen && !self.setup.hidden;
@@ -125,6 +155,17 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = &event {
+            let display = self.display(*scale_factor);
+            if let Some(view) = self.view.as_mut() {
+                view.display = display;
+                view.ui.set_scale(display.scale());
+                // The menu is laid out anew.
+                self.menu_drawn = None;
+            }
+            self.tell_size();
+            return;
+        }
         if let Some(view) = self.view.as_mut() {
             view.ui.window_event(&event);
         }
@@ -145,13 +186,7 @@ impl ApplicationHandler for App {
                     view.renderer.resize(size.width, size.height);
                     view.window.request_redraw();
                 }
-                if size.width > 0 && size.height > 0 {
-                    if let Some(game) = self.game_mut() {
-                        game.client
-                            .runtime
-                            .set_viewport_size([size.width as f32, size.height as f32]);
-                    }
-                }
+                self.tell_size();
                 return;
             }
             WindowEvent::RedrawRequested => {
@@ -187,7 +222,10 @@ impl ApplicationHandler for App {
             _ => {}
         }
         match &mut self.phase {
-            Phase::Playing(game) if game.shown => game.window_event(&event, &mut self.menu),
+            Phase::Playing(game) if game.shown => {
+                let display = self.view.as_ref().map(|view| view.display);
+                game.window_event(&event, &mut self.menu, display.unwrap_or_default());
+            }
             _ => {}
         }
     }

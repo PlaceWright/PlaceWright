@@ -31,3 +31,18 @@ fn the_quality_is_automatic_unless_fixed_or_hidden() {
     assert!(quality(&[place, "--quality", "11"]).is_err());
     assert!(quality(&[place, "--quality"]).is_err());
 }
+
+/// `--scale` shows the interface as a display set to that scale does.
+#[test]
+fn the_displays_scale_can_be_given() {
+    let scale = |list: &[&str]| {
+        let args: Vec<String> = list.iter().map(|arg| arg.to_string()).collect();
+        parse(&args).map(|options| options.scale)
+    };
+    let place = "place.rbxlx";
+    assert_eq!(scale(&[place]), Ok(None));
+    assert_eq!(scale(&[place, "--scale", "1.75"]), Ok(Some(1.75)));
+    for wrong in ["0", "9", "large", "NaN"] {
+        assert!(scale(&[place, "--scale", wrong]).is_err(), "{wrong}");
+    }
+}

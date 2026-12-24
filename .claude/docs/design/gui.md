@@ -34,9 +34,9 @@ A layer is a `ScreenGui` in the local player's `PlayerGui`, or a `SurfaceGui` or
 
 - **Order.** World layers come before screen ones, the farthest first and those `AlwaysOnTop` last. Screen layers go by `DisplayOrder` and then by their order in the tree.
 - **The top bar.** Pixels count from 58 below the window's top. `ScreenInsets` `CoreUISafeInsets` gives the room below that bar, `DeviceSafeInsets` and `None` the whole window with its top at -58, and `TopbarSafeInsets` the bar itself, right of the [core menu's](core-menu.md) button. `GuiService:GetGuiInset` gives 0, 58 and 0, 0.
-- A GUI's pixel is a pixel of the window, whatever the display's scale.
+- **The display's scale.** A GUI's pixel is as many of the window's as the display is set to show things larger, 1.75 at 175%, as in Studio. All the game sees is in its own pixels: `ViewportSize`, rounded up to whole ones, the pointer and fingers. `Display` in `placewright-view` turns one into the other for both hosts, and the painter paints in the window's pixels, so edges and letters are sharp. A `SurfaceGui` keeps its own pixels.
 - **`SurfaceGui`.** On the face of its `Adornee`, or else its parent, 0.01 studs or so off it, and seen from the front only. `SizingMode` `FixedSize` stretches `CanvasSize` over the face; `PixelsPerStud` takes the size from the face.
-- **`BillboardGui`.** Its size's scale is in studs and its offset in pixels. It is worked out in the window's pixels, on whole ones, so its words stay sharp at every distance. `AlwaysOnTop` makes it a layer over the picture, under every `ScreenGui`.
+- **`BillboardGui`.** Its size's scale is in studs and its offset in pixels. It is put on whole pixels of the window, so its words stay sharp at every distance. `AlwaysOnTop` makes it a layer over the picture, under every `ScreenGui`.
 - A `MaxDistance` of 0 is no limit.
 - **Light.** `LightInfluence` mixes full light with the day's: the outdoor ambient plus the sun by its height, up to 1. `Brightness` multiplies the result. Shadows do not fall on a GUI.
 

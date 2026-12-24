@@ -144,6 +144,8 @@ struct Held {
 pub struct GuiPainter {
     atlas: Atlas,
     held: HashMap<InstanceId, Held>,
+    /// The display's scale they were painted for.
+    scale: f32,
     painted: usize,
 }
 
@@ -166,6 +168,7 @@ impl GuiPainter {
         GuiPainter {
             atlas: Atlas::new(ATLAS),
             held: HashMap::new(),
+            scale: 1.0,
             painted: 0,
         }
     }
@@ -208,14 +211,28 @@ impl GuiPainter {
     ) -> Vec<GuiLayer> {
         let light = daylight(lighting);
         let looks = gui.layers();
+        let scale = gui.scale;
+        if self.scale != scale {
+            self.scale = scale;
+            self.held.clear();
+        }
         // Painting reads the interface and draws letters with its fonts, both at once.
         let mut fonts = std::mem::take(&mut gui.fonts);
         self.held
             .retain(|id, _| looks.iter().any(|layer| layer.id == *id));
         let mut layers = Vec::with_capacity(looks.len());
         for layer in looks {
+            // What is laid out in the interface's pixels is painted in the window's, so
+            // that it is sharp at any scale.
+            let by = if layer.on_screen { scale } else { 1.0 };
             let place = match layer.place {
-                Where::Screen { offset } => GuiPlace::Screen { offset },
+                Where::Screen { offset } => GuiPlace::Screen {
+                    offset: if by == 1.0 {
+                        offset
+                    } else {
+                        offset.map(|n| (n * by).round())
+                    },
+                },
                 Where::World {
                     origin,
                     right,
@@ -223,8 +240,8 @@ impl GuiPainter {
                     on_top,
                 } => GuiPlace::World {
                     origin,
-                    right,
-                    down,
+                    right: right.map(|n| n / by),
+                    down: down.map(|n| n / by),
                     on_top,
                     light: light.map(|light| {
                         let influence = layer.light_influence.clamp(0.0, 1.0);
@@ -243,6 +260,7 @@ impl GuiPainter {
                     let steps = gui.steps(layer.index);
                     let mut brush = Brush {
                         gui,
+                        by,
                         fonts: &mut fonts,
                         images,
                         atlas: &mut self.atlas,
@@ -315,6 +333,8 @@ impl Lie {
 /// Paints one layer.
 struct Brush<'a> {
     gui: &'a Gui,
+    /// How many of the pixels it is painted in one that it was laid out in is.
+    by: f32,
     fonts: &'a mut Fonts,
     images: &'a mut ImageFeed,
     atlas: &'a mut Atlas,
@@ -427,24 +447,49 @@ impl<'a> Brush<'a> {
         }
     }
 
-    fn step(&mut self, step: Step) {
+    /// An object with its place in the pixels it is painted in. Its words keep the
+    /// layout's own.
+    fn look(&self, index: usize) -> Option<Look<'a>> {
         let gui: &'a Gui = self.gui;
+        let mut look = gui.look(index)?;
+        let by = self.by;
+        if by == 1.0 {
+            return Some(look);
+        }
+        let place = &mut look.place;
+        place.position = place.position.map(|n| n * by);
+        place.size = place.size.map(|n| n * by);
+        place.scale *= by;
+        place.clip = place.clip.map(|n| n * by);
+        place.inner_clip = place.inner_clip.map(|n| n * by);
+        look.words_box = look.words_box.map(|n| n * by);
+        if let Some(caret) = &mut look.caret {
+            caret.bar = caret.bar.map(|bar| bar.map(|n| n * by));
+            for selected in &mut caret.selected {
+                *selected = selected.map(|n| n * by);
+            }
+        }
+        Some(look)
+    }
+
+    fn step(&mut self, step: Step) {
         match step {
             Step::Open(_) => self.levels.push(Vec::new()),
             Step::Close(index) => {
                 let quads = self.levels.pop().unwrap_or_default();
-                if let Some(look) = gui.look(index) {
+                if let Some(look) = self.look(index) {
                     self.group(&look, quads);
                 }
             }
             Step::Object(index) => {
-                if let Some(look) = gui.look(index) {
+                if let Some(look) = self.look(index) {
                     self.object(&look);
                 }
             }
             Step::Bars(index) => {
-                if let Some(look) = gui.look(index) {
-                    self.bars(&look, gui.bars(index));
+                if let Some(look) = self.look(index) {
+                    let bars = self.gui.bars(index);
+                    self.bars(&look, bars);
                 }
             }
         }
@@ -794,10 +839,11 @@ impl<'a> Brush<'a> {
                 transparency.unwrap_or(style.transparency),
             )
         };
+        let by = self.by;
         let mark = |rect: &placewright_text::Rect| {
-            let [x, y] = [at[0] + rect.x, at[1] + rect.y];
+            let [x, y] = [at[0] + rect.x * by, at[1] + rect.y * by];
             lie.quad(
-                [x, y, x + rect.width, y + rect.height],
+                [x, y, x + rect.width * by, y + rect.height * by],
                 ink(rect.colour, rect.transparency),
                 GuiPaint::Solid,
             )
@@ -866,6 +912,12 @@ impl<'a> Brush<'a> {
         if !shown(colour) {
             return;
         }
+        let (key, pen) = if self.by == 1.0 {
+            (key, pen)
+        } else {
+            let (key, x) = key.scaled(self.by, pen[0]);
+            (key, [x, (pen[1] * self.by).round()])
+        };
         let slot = self.atlas.slot(self.fonts, key);
         let [width, height] = slot.size.map(|side| side as f32);
         let [x, y] = [at[0] + pen[0] + slot.left, at[1] + pen[1] + slot.top];
@@ -895,7 +947,7 @@ impl<'a> Brush<'a> {
         };
         let colour = alpha(style.bar_colour, style.bar_transparency);
         for bar in bars.into_iter().flatten() {
-            let edges = bar.thumb.map(f32::round);
+            let edges = bar.thumb.map(|n| (n * self.by).round());
             let mut quad = lie.quad(edges, colour, GuiPaint::Solid);
             quad.corners = [quad.half[0].min(quad.half[1]); 4];
             self.push(quad);

@@ -38,8 +38,8 @@ These are not built. Each is needed by the milestone named.
 41. **Destroyed instances are never released.** A destroyed character leaves the tree but keeps its slots in the `DataModel`, as every destroyed instance does: nothing knows when no script refers to it any more.
 42. **Health and the spawn locations are found by walking every instance under `Workspace`,** the first once a step.
 43. **One thin ray finds what is in the camera's way,** so the edge of the view can still cut into a wall or the ground.
-44. **A pointer is drawn at its image's size in pixels** whatever the display's scale, in the player and in a browser alike.
-46. **Not everything is shown between steps.** An anchored part that the server moves takes each new place as the word of it comes, so on a display faster than 60 pictures a second it still moves in jumps. What a tween or a script does to the interface, a size, a colour or the controls of a face also goes once a step.
+44. **Our own pointers are drawn at their image's size in pixels** whatever the display's scale, in the player and in a browser alike. One of the game's is scaled as its interface is.
+46. **Not everything is shown between steps.** What a tween or a script does to the interface, a size, a colour or the controls of a face also goes once a step.
 47. **A track a script registered an animation for is seen on one side,** as on Roblox.
 49. **QUIC's limits.** A client that joins in the moment a certificate is renewed may hold the old address and be refused until it asks again, an address without a certificate hash is refused, a browser client has no WebTransport fallback where UDP is blocked, and nothing holds back a client that sends faster than its server reads: what arrives is queued without a limit, on the loopback too.
 50. **The coordinator's API is the first cut.** A join that starts a server holds every request behind it until that server is up; a native client cannot check a public authority's certificate against the system's roots; a game server that hangs but does not exit is not told from a healthy one; and the windowed player cannot play alone and let others join in one run.

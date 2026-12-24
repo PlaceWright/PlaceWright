@@ -10,7 +10,7 @@ use placewright_core::value::CFrame;
 use placewright_script::InputEvent;
 use wasm_bindgen::prelude::*;
 
-use crate::BrowserClient;
+use crate::{page_display, BrowserClient};
 
 /// What a metre each second each second is of the pull of gravity.
 const GRAVITY: f32 = 1.0 / 9.80665;
@@ -73,7 +73,7 @@ impl BrowserClient {
             // Some browsers number fingers below nought.
             id: id as i64 as u64,
             phase,
-            position: [x, y],
+            position: page_display().to_game([x, y]),
         });
     }
 
@@ -188,7 +188,9 @@ impl BrowserClient {
     /// The on-screen keyboard covers this part of the canvas, in its pixels, or none of
     /// it with a height of nought.
     pub fn screen_keyboard(&mut self, y: f32, height: f32) {
-        let width = self.size[0] as f32;
+        let display = page_display();
+        let [width, _] = display.viewport(self.size);
+        let [y, height] = display.to_game([y, height]);
         let place = (height > 0.0).then_some([0.0, y, width, height]);
         self.push(InputEvent::ScreenKeyboard(place));
     }
@@ -197,7 +199,10 @@ impl BrowserClient {
     /// up while it hears the tap: a browser allows it at no other time.
     pub fn text_box_at(&self, x: f32, y: f32) -> bool {
         let client = self.client.as_ref();
-        client.is_some_and(|client| client.runtime.text_box_at([x, y]))
+        client.is_some_and(|client| {
+            let at = page_display().to_game([x, y]);
+            client.runtime.text_box_at(at)
+        })
     }
 
     /// Whether the player is typing in a text box, so the page keeps the keyboard up.

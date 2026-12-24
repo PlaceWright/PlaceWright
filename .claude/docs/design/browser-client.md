@@ -78,7 +78,7 @@ The page listens for its DOM events and hands each to the module, which turns it
 | `keydown`, `keyup` on the window | `key(code, down)` | `KeyDown`, `KeyUp`. The page stops the browser's own handling of a key the engine has, unless Control or Meta is held or it is F5 or F12; a repeat is for a text box alone |
 | `keydown` whose `key` is one character, without Control or Meta | `text(key)` | `Text`, for a [text box](gui.md#typing) |
 | `mousedown` on the canvas, `mouseup` on the window | `button(index, down)` | `MouseButtonDown`, `MouseButtonUp`. The canvas's context menu is turned off |
-| `mousemove` on the window | `pointer_moved(x, y, dx, dy, locked)` | `MouseMove`, positions in the canvas's pixels (CSS pixels times the device pixel ratio) |
+| `mousemove` on the window | `pointer_moved(x, y, dx, dy, locked)` | `MouseMove`. The page gives positions in the canvas's pixels, CSS pixels times the device pixel ratio, and the module turns them into the game's, which are CSS pixels |
 | `wheel` on the canvas | `wheel(deltaY, deltaMode)` | `MouseWheel`: 100 pixels, 3 lines or 1 page a notch, the sign turned to positive away |
 | `wheel` with Control held | `pinch(deltaY)` | `Trackpad`: a browser tells of a pinch so |
 | `touchstart`, `touchmove`, `touchend`, `touchcancel` on the canvas | `touch(id, phase, x, y)` | `Touch`. The page does not scroll or zoom, and no mouse comes of it |

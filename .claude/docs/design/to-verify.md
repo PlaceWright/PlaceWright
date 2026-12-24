@@ -120,7 +120,7 @@ Part of the [headless core design](../core-design.md): behaviour still to check 
 150. What `Clone` does with a service, and with `game`. The design raises an error.
 151. Whether `Changed` fires when an attribute is set. The design does not fire it. Also the words of the errors for a bad name and a bad type.
 152. What `RunService:IsServer` and `IsClient` give where one process plays the whole game. The design says true for both.
-153. The height of the top bar, which is the inset of a `ScreenGui`, and whether it is the same at every window size and display scale. The design has 58 pixels, and counts a GUI's pixel as one of the window's.
+153. The height of the top bar, which is the inset of a `ScreenGui`, and whether it is the same at every window size and display scale. The design has 58 of the game's pixels.
 154. Where a `ScreenGui` with each `ScreenInsets` begins and how large it is; above all `TopbarSafeInsets`, which the design gives the whole width of the bar.
 155. Whether `MouseEnter`, `MouseMoved` and `InputBegan` with `MouseMovement` fire on an object that another one covers. The design fires them on all.
 156. What a button with `Active` off fires. The design fires `MouseButton1Click` and not `Activated`, and lets the press through to the game.

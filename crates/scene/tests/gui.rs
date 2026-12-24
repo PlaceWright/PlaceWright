@@ -9,7 +9,7 @@ use placewright_core::{DataModel, InstanceId, Value};
 use placewright_gui::{Gui, View};
 use placewright_pack::image::encode_png;
 use placewright_pack::{Kind, Loader, Location, MemoryFetch, PackBuilder, Sides};
-use placewright_render::{GuiLayer, GuiPaint, GuiQuad, Lighting};
+use placewright_render::{GuiLayer, GuiPaint, GuiPlace, GuiQuad, Lighting};
 use placewright_scene::gui::GuiPainter;
 use placewright_scene::images::ImageFeed;
 
@@ -231,4 +231,37 @@ fn a_canvas_group_is_one_picture_faded_together() {
     assert_eq!(main.len(), 1);
     assert_eq!(main[0].paint, GuiPaint::Group(0));
     assert_eq!(main[0].colour[3], 0.75);
+}
+
+/// On a display set to 175% a pixel of the interface is 1.75 of the picture's, which its
+/// edges are on whole ones of, while scripts read it as it was laid out.
+#[test]
+fn a_larger_display_scale_paints_it_larger_and_lays_it_out_alike() {
+    let mut w = World::new();
+    let screen = w.screen;
+    let frame = w.put(
+        screen,
+        "Frame",
+        &[
+            ("Position", px(10, 20)),
+            ("Size", px(100, 41)),
+            ("BorderSizePixel", Value::Int(0)),
+        ],
+    );
+    let edges = |layers: &[GuiLayer]| {
+        let quad = &layers[0].shapes.quads[0];
+        let [x, y] = quad.centre;
+        let [w, h] = quad.half;
+        [x - w, y - h, x + w, y + h]
+    };
+    assert_eq!(edges(&w.paint()), [10.0, 20.0, 110.0, 61.0]);
+    w.gui.scale = 1.75;
+    let layers = w.paint();
+    assert_eq!(edges(&layers), [18.0, 35.0, 193.0, 107.0]);
+    let GuiPlace::Screen { offset } = layers[0].place else {
+        panic!("{:?}", layers[0].place);
+    };
+    assert_eq!(offset, [0.0, 102.0]);
+    let size = w.model.get(frame, "AbsoluteSize").unwrap();
+    assert_eq!(size, Value::Vector2([100.0, 41.0]));
 }

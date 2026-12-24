@@ -170,8 +170,16 @@ impl Runtime {
         crate::interface::haptics::take(&self.shared)
     }
 
-    /// Tells scripts the size of what the host draws into, in pixels: the current
-    /// camera's `ViewportSize`. If the workspace has no current camera, its first
+    /// Says how many of the pixels the host draws into a pixel of the interface is: the
+    /// display's scale. Everything else the runtime is told or tells is in the
+    /// interface's pixels: the viewport's size, the pointer, fingers. The interface is
+    /// painted in the host's, so that it is sharp.
+    pub fn set_display_scale(&self, scale: f32) {
+        self.shared.gui.gui.borrow_mut().scale = scale;
+    }
+
+    /// Tells scripts the size of what the host draws into, in the interface's pixels:
+    /// the current camera's `ViewportSize`. If the workspace has no current camera, its first
     /// `Camera` becomes the current one, or a new one is made. The property's change
     /// signals are delivered at the next resumption point.
     pub fn set_viewport_size(&self, size: [f32; 2]) {
